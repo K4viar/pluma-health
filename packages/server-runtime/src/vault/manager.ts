@@ -28,7 +28,11 @@ import {
   createVaultWithMasterKey,
   openVaultWithMasterKey,
 } from "@medsuite/vault-store";
-import { readVaultSyncedMeta, syncVaultMetaIntoSystemState } from "../auth/local-auth";
+import {
+  readVaultSyncedMeta,
+  syncVaultMetaIntoSystemState,
+  toVaultPublicProfiles,
+} from "../auth/local-auth";
 import { readVaultMeta, vaultMetaPath, writeVaultMetaAtomic } from "./meta-store";
 import type { OsKeyringMetaEnvelope, VaultMeta } from "./meta-store";
 import { createSystemOsKeyring } from "./os-keyring";
@@ -273,9 +277,15 @@ export class VaultManager {
     return meta;
   }
 
-  async createVault(
+  async createVault<A = undefined>(
     input: CreateVaultManagerInput,
-  ): Promise<{ vault: Vault; recoveryKey: string; status: VaultStatus }> {
+    initialize?: (vault: Vault) => Promise<A>,
+  ): Promise<{
+    vault: Vault;
+    recoveryKey: string;
+    status: VaultStatus;
+    prepared: A | undefined;
+  }> {
     if (this.access.kind !== "locked") {
       throw new VaultLifecycleError({
         code: "already-unlocked",
@@ -286,15 +296,16 @@ export class VaultManager {
     const lease = this.serverLease ?? acquireVaultLease(this.vaultPath);
     try {
       await this.retireOsUnlock(recoverVaultCreation(lease, this.metaPath));
-      return await this.createUnderLease(input, lease);
+      return await this.createUnderLease(input, lease, initialize);
     } finally {
       if (!this.serverLease) lease.close();
     }
   }
 
-  private async createUnderLease(
+  private async createUnderLease<A>(
     input: CreateVaultManagerInput,
     lease: ReturnType<typeof acquireVaultLease>,
+    initialize?: (vault: Vault) => Promise<A>,
   ) {
     if (existsSync(this.vaultPath) || existsSync(this.metaPath)) {
       throw new VaultLifecycleError({
@@ -333,15 +344,20 @@ export class VaultManager {
           account: meta.envelopes.osKeyring.account,
         };
       }
-      publishVaultCreation(lease, this.metaPath, meta, (staged) => {
+      const prepared = await publishVaultCreation(lease, this.metaPath, meta, async (staged) => {
         const vault = createVaultWithMasterKey(staged, vaultId, vmk, recovery);
         try {
-          validateNativeVaultOnOpen(vault);
           syncVaultMetaIntoSystemState(vault, {
             recoveryKeyEnvelope: meta.envelopes.recoveryKey,
             inactivityTimeoutMinutes: meta.inactivityTimeoutMinutes,
             exposeProfilesOnLan: meta.exposeProfilesOnLan,
           });
+          const initialized = await initialize?.(vault);
+          validateNativeVaultOnOpen(vault);
+          return {
+            publicProfiles: toVaultPublicProfiles(vault),
+            prepared: initialized,
+          };
         } finally {
           vault.close();
         }
@@ -350,7 +366,7 @@ export class VaultManager {
       created = openVaultWithMasterKey(this.vaultPath, vmk);
       this.attachVault(created);
       const status = await this.getVaultStatus();
-      return { vault: created, recoveryKey, status };
+      return { vault: created, recoveryKey, status, prepared };
     } catch (error) {
       this.attachVault(null);
       created?.close();
@@ -643,7 +659,10 @@ export class VaultManager {
   async rotateMasterPassword(
     currentPassword: string,
     newPassword: string,
-    audit: readonly { command: AppendCommand; reducer: ProjectionReducer }[] = [],
+    audit: readonly {
+      command: AppendCommand;
+      reducer: ProjectionReducer;
+    }[] = [],
   ): Promise<VaultStatus> {
     const vault = this.requireUnlocked();
     validateMasterPassword(newPassword);
@@ -727,7 +746,7 @@ export class VaultManager {
   syncPublicProfiles(profiles: readonly VaultPublicProfile[]): void {
     if (!existsSync(this.metaPath)) return;
     const meta = readVaultMeta(this.metaPath);
-    if (!meta) return;
+    if (!meta || JSON.stringify(meta.publicProfiles) === JSON.stringify(profiles)) return;
     writeVaultMetaAtomic(this.metaPath, {
       ...meta,
       updatedAt: new Date().toISOString(),

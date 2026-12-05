@@ -18,7 +18,14 @@ export function registerLocalResourceRoutes(
     c.header("Cache-Control", "no-store");
     const resources = localClient(c) ? input.managedResources : undefined;
     return c.json(
-      encode(resources?.manager.status() ?? { supported: false, directory: null, resources: [] }),
+      encode(
+        resources?.manager.status() ?? {
+          supported: false,
+          directory: null,
+          availableDiskBytes: null,
+          resources: [],
+        },
+      ),
     );
   });
   app.post("/api/settings/local-resources", async (c) => {

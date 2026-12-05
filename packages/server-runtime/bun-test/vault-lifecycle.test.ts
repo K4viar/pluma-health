@@ -7,6 +7,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +17,7 @@ import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
 import { readNativeSystemAudit } from "@medsuite/projections/system-audit";
 import { createVault, openVault } from "@medsuite/vault-store";
 import { VaultLifecycleService, makeVaultLifecycleLayer } from "../src/services/vault-lifecycle";
+import { createInitialLocalAdmin } from "../src/auth/local-auth";
 import { beginVaultReplacement } from "../src/services/native-vault-files";
 import { createSystemOsKeyring, VaultManager, readVaultMeta, vaultMetaPath } from "../src/vault";
 
@@ -263,6 +265,41 @@ test("vault creation can retry after its metadata directory becomes available", 
     manager.lock();
   }
 });
+
+test("first-run identity is staged before publication and unchanged profiles leave metadata in place", async () => {
+  const { path, runtime, service } = await fixture();
+  const metaPath = vaultMetaPath(path);
+  const createAdmin = (vault: Parameters<typeof createInitialLocalAdmin>[0]) =>
+    createInitialLocalAdmin(vault, { name: "Pessoa Sintética", password: passphrase });
+
+  await expect(
+    runtime.runPromise(
+      service.create(passphrase, async (vault) => {
+        await createAdmin(vault);
+        throw new Error("Synthetic onboarding interruption");
+      }),
+    ),
+  ).rejects.toThrow();
+  expect(existsSync(path)).toBe(false);
+  expect(existsSync(metaPath)).toBe(false);
+  expect(existsSync(path + ".create-journal")).toBe(false);
+  expect((await runtime.runPromise(service.status)).state).toBe("uninitialized");
+
+  const created = await runtime.runPromise(service.create(passphrase, createAdmin));
+  expect(created.status).toMatchObject({
+    state: "unlocked",
+    publicProfiles: [{ displayName: "Pessoa Sintética" }],
+  });
+  expect(created.recoveryKey.length).toBeGreaterThanOrEqual(52);
+  const inode = statSync(metaPath, { bigint: true }).ino;
+  await runtime.runPromise(service.lock(() => Effect.void));
+  const opened = await runtime.runPromise(service.unlock(passphrase));
+  expect(opened).toMatchObject({
+    state: "unlocked",
+    publicProfiles: [{ id: created.prepared?.id }],
+  });
+  expect(statSync(metaPath, { bigint: true }).ino).toBe(inode);
+}, 15000);
 
 test("restart rolls back only the database linked by an unfinished creation", async () => {
   const { path, runtime, service } = await fixture();

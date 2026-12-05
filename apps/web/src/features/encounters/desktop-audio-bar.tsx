@@ -159,6 +159,7 @@ export function DesktopAudioBar({
   const [device, setDevice] = useState("");
   const [share, setShare] = useState(false);
   const [deviceError, setDeviceError] = useState("");
+  const [hasMicrophone, setHasMicrophone] = useState<boolean | null>(null);
   const sources = useRef<CaptureSources>({ microphone: "", display: false });
   const sessionQuery = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const canMintToken = Boolean(
@@ -181,9 +182,16 @@ export function DesktopAudioBar({
     const current = clientRuntime.makeVoiceCapture(client, {
       openMicrophone: (input) => {
         const selection = sources.current;
-        return selection.display || selection.microphone
-          ? openDesktopRecorder(input, selection)
-          : createBrowserPcmRecorder(input);
+        const recorder =
+          selection.display || selection.microphone
+            ? openDesktopRecorder(input, selection)
+            : createBrowserPcmRecorder(input);
+        return recorder.catch((cause: unknown) => {
+          setDeviceError(
+            "Não foi possível acessar o microfone. Confira as permissões ou conecte um celular.",
+          );
+          throw cause;
+        });
       },
     });
     setCapture(current);
@@ -206,10 +214,12 @@ export function DesktopAudioBar({
             (item) => item.kind === "audioinput" && item.deviceId && item.deviceId !== "default",
           );
           setMicrophones(inputs);
+          setHasMicrophone(items.some((item) => item.kind === "audioinput"));
           setDevice((previous) =>
             inputs.some((item) => item.deviceId === previous) ? previous : "",
           );
-          setDeviceError("");
+          if (!items.some((item) => item.kind === "audioinput"))
+            setDeviceError("Nenhum microfone encontrado. Conecte um dispositivo ou use o celular.");
 
           return undefined;
         },
@@ -253,11 +263,12 @@ export function DesktopAudioBar({
             !capture ||
             phase === "stopping" ||
             remoteRecordingActive ||
-            (phase === "idle" && !connected)
+            (phase === "idle" && (!connected || hasMicrophone === false))
           }
           onClick={() => {
             if (phase !== "idle") void capture?.stop();
             else {
+              setDeviceError("");
               sources.current = { microphone: device, display: share };
               void capture?.start();
             }
@@ -288,7 +299,14 @@ export function DesktopAudioBar({
                   ? `Salvando transcrição do ${remoteDeviceLabel}…`
                   : `Gravando pelo ${remoteDeviceLabel}`
               : {
-                  idle: "Microfone disponível",
+                  idle:
+                    hasMicrophone === false
+                      ? "Sem microfone"
+                      : deviceError
+                        ? "Microfone indisponível"
+                        : hasMicrophone === null
+                          ? "Verificando microfone"
+                          : "Microfone disponível",
                   starting: "Preparando microfone e motor de transcrição. Aguarde para falar.",
                   recording: "Motor pronto · Gravando",
                   stopping: "Salvando transcrição…",

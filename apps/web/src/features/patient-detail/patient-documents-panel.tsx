@@ -182,7 +182,7 @@ export function PatientDocumentsPanel({
                 }
                 download={document.fileName}
               >
-                Abrir arquivo
+                Baixar arquivo
               </a>
             </div>
           ),

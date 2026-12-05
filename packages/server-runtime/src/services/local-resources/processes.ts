@@ -48,8 +48,18 @@ async function awaitHealth(
   readyFile?: string,
 ): Promise<void> {
   signal.throwIfAborted();
-  if (worker.child.exitCode !== null || Date.now() >= deadline)
-    throw new Error("O motor local não iniciou. Confira os requisitos de hardware.");
+  if (worker.child.exitCode !== null) {
+    const code = worker.child.exitCode >>> 0;
+    if (code === 0xc0000135 || code === 0xc0000139)
+      throw new Error(
+        "O motor local não carregou uma biblioteca nativa (0x" +
+          code.toString(16) +
+          "). Reinstale o aplicativo atualizado e teste novamente.",
+      );
+    throw new Error("O motor local encerrou com código " + worker.child.exitCode + ".");
+  }
+  if (Date.now() >= deadline)
+    throw new Error("O motor local não iniciou no prazo. Confira os requisitos de hardware.");
   if (!readyFile || existsSync(readyFile)) {
     const response = await fetch(worker.base + "/health", {
       signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]),
@@ -295,7 +305,9 @@ export class PortableProcesses {
     const secret = crypto.randomUUID();
     const child = Bun.spawn(
       [
-        join(files.runtime, "llama-server.exe"),
+        process.platform === "win32"
+          ? join(files.runtime, "llama-server.exe")
+          : join(files.runtime, "llama-" + files.runtime.split(/[\\/]/u).at(-1), "llama-server"),
         "-m",
         join(files.model, "d1-2B-Q8_0.gguf"),
         "--device",
@@ -320,7 +332,12 @@ export class PortableProcesses {
         stdin: "pipe",
         stdout: "ignore",
         stderr: "ignore",
-        env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, LLAMA_API_KEY: secret },
+        env: {
+          PATH: process.env.PATH,
+          SYSTEMROOT: process.env.SYSTEMROOT,
+          LLAMA_API_KEY: secret,
+          HOME: process.env.HOME,
+        },
         windowsHide: true,
       },
     );

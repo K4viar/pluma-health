@@ -597,3 +597,59 @@ test("evicts an idle model while a smaller active model stays leased", async () 
     ),
   );
 });
+
+test("CPU fallback does not reserve VRAM or unload an active GPU model", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scheduler = yield* makeGpuScheduler({
+          readVram: () => Effect.succeed({ freeMib: 100, totalMib: 12_000 }),
+        });
+        let handoffs = 0;
+        let unloaded = 0;
+        yield* scheduler.register({
+          id: "heavy_llm",
+          vramMib: 9600,
+          exclusive: true,
+          load: () => Effect.void,
+          unload: () =>
+            Effect.sync(() => {
+              unloaded++;
+            }),
+        });
+        for (const id of ["nemotron", "openmed_pii"] as const) {
+          yield* scheduler.register({
+            id,
+            vramMib: 3500,
+            resolveVramMib: () => Effect.succeed(0),
+            load: () => Effect.void,
+            unload: () => Effect.void,
+          });
+        }
+        yield* scheduler.withLease(
+          "heavy_llm",
+          Effect.gen(function* () {
+            for (const id of ["nemotron", "openmed_pii"] as const) {
+              yield* scheduler.withLease(
+                id,
+                Effect.gen(function* () {
+                  const status = yield* scheduler.status();
+                  expect(status.slots.find((slot) => slot.id === id)?.vramMib).toBe(0);
+                  expect(status.slots.find((slot) => slot.id === "heavy_llm")?.activeLeases).toBe(
+                    1,
+                  );
+                }),
+                () =>
+                  Effect.sync(() => {
+                    handoffs++;
+                  }),
+              );
+            }
+            expect(handoffs).toBe(0);
+            expect(unloaded).toBe(0);
+          }),
+        );
+      }),
+    ),
+  );
+});

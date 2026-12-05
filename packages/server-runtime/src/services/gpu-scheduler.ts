@@ -7,6 +7,7 @@ export type GpuSlotId =
 export interface GpuSlotRegistration {
   readonly id: GpuSlotId;
   readonly vramMib: number;
+  readonly resolveVramMib?: () => Effect.Effect<number, unknown>;
   readonly exclusive?: boolean;
   readonly idleUnloadMs?: number;
   readonly isResident?: () => boolean;
@@ -76,6 +77,7 @@ export class GpuScheduler extends Context.Service<
 
 interface SlotState {
   registration: GpuSlotRegistration;
+  reservedVramMib: number;
   loaded: boolean;
   activeLeases: number;
   lastUsedAt: number;
@@ -189,7 +191,7 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
     const loadedVramMib = () => {
       let total = 0;
       for (const state of slots.values()) {
-        if (state.loaded) total += state.registration.vramMib;
+        if (state.loaded) total += state.reservedVramMib;
       }
       return total;
     };
@@ -199,8 +201,8 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
       for (const other of slots.values()) {
         if (other === target || !other.loaded) continue;
         if (
-          target.registration.vramMib > 0 &&
-          other.registration.vramMib > 0 &&
+          target.reservedVramMib > 0 &&
+          other.reservedVramMib > 0 &&
           (target.registration.exclusive || other.registration.exclusive)
         ) {
           conflicts.push(other);
@@ -239,20 +241,24 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
                 )
                   yield* unloadSlot(target);
                 if (!target.loaded) {
+                  target.reservedVramMib = yield* restore(
+                    target.registration.resolveVramMib?.() ??
+                      Effect.succeed(target.registration.vramMib),
+                  );
                   const conflicts = conflictingLoaded(target);
                   if (conflicts.some((slot) => slot.activeLeases > 0)) return released;
                   const toEvict = new Set(conflicts);
-                  const reservation = target.registration.vramMib;
+                  const reservation = target.reservedVramMib;
                   if (reservation > 0) {
                     const vram = yield* restore(readVram());
                     let free = vram?.freeMib ?? Math.max(0, fallbackTotalVramMib - loadedVramMib());
-                    for (const slot of conflicts) free += slot.registration.vramMib;
+                    for (const slot of conflicts) free += slot.reservedVramMib;
                     const needed = reservation + safetyMarginMib;
                     const candidates = [...slots.values()]
                       .filter(
                         (slot) =>
                           slot.loaded &&
-                          slot.registration.vramMib > 0 &&
+                          slot.reservedVramMib > 0 &&
                           slot.activeLeases === 0 &&
                           !toEvict.has(slot),
                       )
@@ -260,12 +266,12 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
                     for (const slot of candidates) {
                       if (free >= needed) break;
                       toEvict.add(slot);
-                      free += slot.registration.vramMib;
+                      free += slot.reservedVramMib;
                     }
                     if (
                       free < needed &&
                       [...slots.values()].some(
-                        (slot) => slot.registration.vramMib > 0 && slot.activeLeases > 0,
+                        (slot) => slot.reservedVramMib > 0 && slot.activeLeases > 0,
                       )
                     )
                       return released;
@@ -343,9 +349,11 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
           const existing = slots.get(registration.id);
           if (existing) {
             existing.registration = registration;
+            if (!existing.loaded) existing.reservedVramMib = registration.vramMib;
           } else {
             slots.set(registration.id, {
               registration,
+              reservedVramMib: registration.vramMib,
               loaded: false,
               activeLeases: 0,
               lastUsedAt: 0,
@@ -417,7 +425,7 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
               id: state.registration.id,
               loaded: state.loaded,
               activeLeases: state.activeLeases,
-              vramMib: state.registration.vramMib,
+              vramMib: state.reservedVramMib,
               exclusive: Boolean(state.registration.exclusive),
               lastUsedAt: state.lastUsedAt,
             })),

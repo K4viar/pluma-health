@@ -35,9 +35,13 @@ export interface VaultLifecycleOptions extends VaultManagerOptions {
 
 export interface VaultLifecycleServiceShape {
   readonly status: Effect.Effect<VaultStatus, VaultLifecycleError>;
-  readonly create: (
+  readonly create: <A = undefined>(
     input: string | CreateVaultManagerInput,
-  ) => Effect.Effect<{ status: VaultStatus; recoveryKey: string }, VaultLifecycleError>;
+    initialize?: (vault: Vault) => Promise<A>,
+  ) => Effect.Effect<
+    { status: VaultStatus; recoveryKey: string; prepared: A | undefined },
+    VaultLifecycleError
+  >;
   readonly unlock: (passphrase: string) => Effect.Effect<VaultStatus, VaultLifecycleError>;
   readonly unlockWithOsKeyring: Effect.Effect<VaultStatus, VaultLifecycleError>;
   readonly unlockWithRecoveryKey: (
@@ -90,7 +94,10 @@ export function makeVaultLifecycleLayer(path: string, options: VaultLifecycleOpt
     VaultLifecycleService,
     Effect.gen(function* () {
       const lease = yield* Effect.acquireRelease(
-        Effect.try({ try: () => acquireVaultLease(path), catch: () => failure("unavailable") }),
+        Effect.try({
+          try: () => acquireVaultLease(path),
+          catch: () => failure("unavailable"),
+        }),
         (heldLease) => Effect.sync(() => heldLease.close()),
       );
       const manager = new VaultManager(path, options, lease);
@@ -143,13 +150,12 @@ export function makeVaultLifecycleLayer(path: string, options: VaultLifecycleOpt
 
       const postOpen = async (
         opened: Vault,
-        lifecycleEvent: "VaultInitialized.v1" | "VaultUnlocked.v1" | "VaultRecoveredWithKey.v1",
-        isCreate: boolean,
+        lifecycleEvent: "VaultUnlocked.v1" | "VaultRecoveredWithKey.v1",
       ): Promise<void> => {
         if (recovery) opened.verifyCheckpoint(recovery.checkpoint);
-        if (!isCreate) await validateStoredIdentity(opened);
-        const sealed = !isCreate && opened.snapshotSealed();
-        const awaitingImport = isCreate || sealed ? null : opened.pendingImport();
+        await validateStoredIdentity(opened);
+        const sealed = opened.snapshotSealed();
+        const awaitingImport = sealed ? null : opened.pendingImport();
         validateNativeVaultOnOpen(opened, recovery !== null || sealed || awaitingImport !== null);
         if (recovery) {
           await manager.retireOsUnlock(recovery.previousMeta).catch(() => undefined);
@@ -161,7 +167,7 @@ export function makeVaultLifecycleLayer(path: string, options: VaultLifecycleOpt
           finishVaultReplacement(path);
           recovery = null;
         }
-        if (!isCreate) await enrollImportedDevice(opened, sealed, awaitingImport);
+        await enrollImportedDevice(opened, sealed, awaitingImport);
         recordEvent(opened, { type: lifecycleEvent, actor: null, data: {} });
         manager.syncPublicProfiles(toVaultPublicProfiles(opened));
       };
@@ -180,87 +186,90 @@ export function makeVaultLifecycleLayer(path: string, options: VaultLifecycleOpt
       );
 
       const runOpenFlow = <A>(
-        openAction: (checkpoint: unknown) => Promise<{ vault: Vault; extra: A }>,
-        lifecycleEvent: "VaultInitialized.v1" | "VaultUnlocked.v1" | "VaultRecoveredWithKey.v1",
-        isCreate: boolean,
-      ) =>
-        openExclusively(
-          Effect.tryPromise({
-            try: async (signal) => {
-              if (disposed) throw failure("disposed");
-              if (manager.current) throw failure("already-unlocked");
-              if (isCreate && options.checkpointPath) throw failure("unavailable");
-              const checkpoint = options.checkpointPath
-                ? readCheckpoint(options.checkpointPath)
-                : undefined;
-              const { vault: opened, extra } = await openAction(checkpoint);
-              if (disposed || signal.aborted) {
-                manager.attachVault(null);
-                opened.close();
-                throw failure(disposed ? "disposed" : "unavailable");
-              }
-              try {
-                await postOpen(opened, lifecycleEvent, isCreate);
-              } catch (error) {
-                manager.attachVault(null);
-                opened.close();
-                throw error;
-              }
-              return { status: await manager.getVaultStatus(), extra };
-            },
-            catch: (error) =>
-              error instanceof VaultLifecycleError ? error : failure("unavailable"),
-          }),
-        );
+        openAction: (
+          checkpoint: unknown,
+          signal: AbortSignal,
+        ) => Promise<{ vault: Vault; extra: A }>,
+        lifecycleEvent?: "VaultUnlocked.v1" | "VaultRecoveredWithKey.v1",
+      ) => {
+        const open = Effect.tryPromise({
+          try: async (signal) => {
+            if (disposed) throw failure("disposed");
+            if (manager.current) throw failure("already-unlocked");
+            if (!lifecycleEvent && options.checkpointPath) throw failure("unavailable");
+            const checkpoint = options.checkpointPath
+              ? readCheckpoint(options.checkpointPath)
+              : undefined;
+            const { vault: opened, extra } = await openAction(checkpoint, signal);
+            if (disposed || signal.aborted) {
+              manager.attachVault(null);
+              opened.close();
+              throw failure(disposed ? "disposed" : "unavailable");
+            }
+            try {
+              if (lifecycleEvent) await postOpen(opened, lifecycleEvent);
+            } catch (error) {
+              manager.attachVault(null);
+              opened.close();
+              throw error;
+            }
+            return { status: await manager.getVaultStatus(), extra };
+          },
+          catch: (error) => (error instanceof VaultLifecycleError ? error : failure("unavailable")),
+        });
+        // A retry must not recover the creation journal while its initializer still has the staged vault open.
+        return openExclusively(lifecycleEvent ? open : Effect.uninterruptible(open));
+      };
 
-      const create = (input: string | CreateVaultManagerInput) => {
+      const create = <A = undefined>(
+        input: string | CreateVaultManagerInput,
+        initialize?: (vault: Vault) => Promise<A>,
+      ) => {
         const normalized: CreateVaultManagerInput =
           typeof input === "string" ? { masterPassword: input } : input;
-        return runOpenFlow(
-          async () => {
-            const created = await manager.createVault(normalized);
-            return { vault: created.vault, extra: created.recoveryKey };
-          },
-          "VaultInitialized.v1",
-          true,
-        ).pipe(
+        return runOpenFlow(async (_, signal) => {
+          const { vault, recoveryKey, prepared } = await manager.createVault(
+            normalized,
+            async (staged) => {
+              recordEvent(staged, {
+                type: "VaultInitialized.v1",
+                actor: null,
+                data: {},
+              });
+              const initialized = await initialize?.(staged);
+              if (disposed || signal.aborted) throw failure(disposed ? "disposed" : "unavailable");
+              return initialized;
+            },
+          );
+          return { vault, extra: { recoveryKey, prepared } };
+        }).pipe(
           Effect.map(({ status: nextStatus, extra }) => ({
             status: nextStatus,
-            recoveryKey: extra,
+            ...extra,
           })),
         );
       };
 
       const unlock = (passphrase: string) =>
-        runOpenFlow(
-          async (checkpoint) => {
-            const opened = await manager.unlockWithMasterPassword(passphrase, { checkpoint });
-            return { vault: opened.vault, extra: undefined };
-          },
-          "VaultUnlocked.v1",
-          false,
-        ).pipe(Effect.map(({ status: nextStatus }) => nextStatus));
-
-      const unlockWithOsKeyring = runOpenFlow(
-        async (checkpoint) => {
-          const opened = await manager.unlockWithOsKeyring({ checkpoint });
+        runOpenFlow(async (checkpoint) => {
+          const opened = await manager.unlockWithMasterPassword(passphrase, {
+            checkpoint,
+          });
           return { vault: opened.vault, extra: undefined };
-        },
-        "VaultUnlocked.v1",
-        false,
-      ).pipe(Effect.map(({ status: nextStatus }) => nextStatus));
+        }, "VaultUnlocked.v1").pipe(Effect.map(({ status: nextStatus }) => nextStatus));
+
+      const unlockWithOsKeyring = runOpenFlow(async (checkpoint) => {
+        const opened = await manager.unlockWithOsKeyring({ checkpoint });
+        return { vault: opened.vault, extra: undefined };
+      }, "VaultUnlocked.v1").pipe(Effect.map(({ status: nextStatus }) => nextStatus));
 
       const unlockWithRecoveryKey = (recoveryKey: string, newMasterPassword: string) =>
-        runOpenFlow(
-          async (checkpoint) => {
-            const opened = await manager.unlockWithRecoveryKey(recoveryKey, newMasterPassword, {
-              checkpoint,
-            });
-            return { vault: opened.vault, extra: undefined };
-          },
-          "VaultRecoveredWithKey.v1",
-          false,
-        ).pipe(Effect.map(({ status: nextStatus }) => nextStatus));
+        runOpenFlow(async (checkpoint) => {
+          const opened = await manager.unlockWithRecoveryKey(recoveryKey, newMasterPassword, {
+            checkpoint,
+          });
+          return { vault: opened.vault, extra: undefined };
+        }, "VaultRecoveredWithKey.v1").pipe(Effect.map(({ status: nextStatus }) => nextStatus));
 
       const tryAutoUnlockOnStartup = openExclusively(
         Effect.tryPromise({
@@ -269,11 +278,13 @@ export function makeVaultLifecycleLayer(path: string, options: VaultLifecycleOpt
             const checkpoint = options.checkpointPath
               ? readCheckpoint(options.checkpointPath)
               : undefined;
-            const unlocked = await manager.tryAutoUnlockOnStartup({ checkpoint });
+            const unlocked = await manager.tryAutoUnlockOnStartup({
+              checkpoint,
+            });
             const opened = manager.current;
             if (!unlocked || !opened) return false;
             try {
-              await postOpen(opened, "VaultUnlocked.v1", false);
+              await postOpen(opened, "VaultUnlocked.v1");
               return true;
             } catch {
               manager.attachVault(null);
@@ -339,7 +350,11 @@ export function makeVaultLifecycleLayer(path: string, options: VaultLifecycleOpt
       const setOsUnlock = (actor: NativeActor, currentPassword: string, enabled: boolean) =>
         withUnlockedMutation(async (vault) => {
           const next = await manager.setOsUnlock(currentPassword, enabled);
-          recordEvent(vault, { type: "VaultOsUnlockChanged.v1", actor, data: { enabled } });
+          recordEvent(vault, {
+            type: "VaultOsUnlockChanged.v1",
+            actor,
+            data: { enabled },
+          });
           return next;
         });
 

@@ -7,8 +7,10 @@ import { AppError } from "@medsuite/shared/errors";
 import { GpuScheduler } from "../gpu-scheduler";
 import { NativeOcr } from "../ocr-backend";
 import { nemotronVramMib, testNemotronInstallation } from "../nemotron-transcription";
+import { probeTorchVram } from "../local-ai-backends";
 import { LocalResources } from "./manager";
 import { PortableProcesses } from "./processes";
+import { runProgram } from "./artifacts";
 import type { ResourceFiles, ResourceHost } from "./installation";
 
 export type { ResourceHost } from "./installation";
@@ -67,6 +69,18 @@ export class ManagedResources {
     return files && this.ocr(files);
   }
 
+  resolveOpenMed() {
+    const files = this.manager.installation("deidentification");
+    return (
+      files && {
+        python: files.python,
+        model: files.model,
+        sidecar: this.host.piiSidecar,
+        cwd: files.runtime,
+      }
+    );
+  }
+
   resolveNemotron() {
     const files = this.manager.installation("transcription");
     return files && { python: files.python, models: files.model };
@@ -74,18 +88,28 @@ export class ManagedResources {
 
   probe(id: LocalResourceId, files: ResourceFiles, signal: AbortSignal) {
     const test = this.testResource(id, files, signal);
-    if (id !== "assistant" && id !== "transcription") return test;
+    if (id !== "assistant" && id !== "transcription" && id !== "deidentification") return test;
     return Effect.gen(function* () {
       const scheduler = yield* GpuScheduler;
       yield* scheduler.register({
         id: "resource_test",
         exclusive: true,
-        vramMib: id === "transcription" ? nemotronVramMib : 9600,
+        vramMib: id === "transcription" ? nemotronVramMib : id === "deidentification" ? 1350 : 9600,
+        ...(id !== "assistant" && {
+          resolveVramMib: () =>
+            probeTorchVram(
+              files.python,
+              id === "transcription" ? nemotronVramMib : 1350,
+              id === "transcription",
+            ),
+        }),
         idleUnloadMs: 0,
         load: () => Effect.void,
         unload: () => Effect.void,
       });
-      return yield* scheduler.withLease("resource_test", test);
+      return yield* scheduler
+        .withLease("resource_test", test)
+        .pipe(Effect.ensuring(scheduler.unregister("resource_test")));
     });
   }
 
@@ -99,19 +123,47 @@ export class ManagedResources {
           },
           catch: (error) => error,
         }).pipe(Effect.ensuring(Effect.promise(() => this.processes.stopStrata())));
+      case "deidentification":
+        return Effect.tryPromise({
+          try: async () => {
+            const output = await runProgram(
+              [
+                files.python,
+                "-I",
+                "-u",
+                this.host.piiSidecar,
+                "--model",
+                files.model,
+                "--self-test",
+              ],
+              {
+                cwd: files.runtime,
+                signal,
+                env: { ...process.env, HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1" },
+              },
+            );
+            return (
+              "OpenMed PII identificou dados fictícios localmente. " + output.trim().slice(-160)
+            );
+          },
+          catch: (error) => error,
+        });
       case "scores":
-        return Effect.tryPromise(async () => {
-          const answers = await this.processes.withDecisionModel(files, signal, (model) =>
-            Effect.runPromise(
-              model.decide("A amostra fictícia é azul.", {
-                sample: { type: "noul", instructions: "A amostra é azul?" },
-              }),
-              { signal },
-            ),
-          );
-          if (answers.sample?.type !== "noul" || answers.sample.noul < 0.5)
-            throw new Error("O d1-2B não classificou a amostra de teste.");
-          return "O d1-2B respondeu pela mesma rota usada para selecionar escores.";
+        return Effect.tryPromise({
+          try: async () => {
+            const answers = await this.processes.withDecisionModel(files, signal, (model) =>
+              Effect.runPromise(
+                model.decide("A amostra fictícia é azul.", {
+                  sample: { type: "noul", instructions: "A amostra é azul?" },
+                }),
+                { signal },
+              ),
+            );
+            if (answers.sample?.type !== "noul" || answers.sample.noul < 0.5)
+              throw new Error("O d1-2B não classificou a amostra de teste.");
+            return "O d1-2B respondeu pela mesma rota usada para selecionar escores.";
+          },
+          catch: (error) => error,
         });
       case "ocr":
         return Effect.gen({ self: this }, function* () {
@@ -136,7 +188,7 @@ export class ManagedResources {
           const frames = Array.from({ length: Math.ceil(bytes.length / 8000) }, (_, index) =>
             bytes.subarray(index * 8000, (index + 1) * 8000),
           );
-          yield* testNemotronInstallation(
+          const ready = yield* testNemotronInstallation(
             { python: files.python, models: files.model },
             this.host.nemotronSidecar,
             {
@@ -146,7 +198,14 @@ export class ManagedResources {
               frames: Stream.fromIterable(frames),
             },
           );
-          return "O Nemotron emitiu transcrição final para o áudio sintético.";
+          return (
+            "O Nemotron emitiu transcrição final para o áudio sintético." +
+            (ready?.device
+              ? " Dispositivo: " +
+                ready.device.toUpperCase() +
+                (ready.dtype ? " · " + ready.dtype : "")
+              : "")
+          );
         });
     }
     throw new Error("Recurso local desconhecido.");
@@ -161,6 +220,15 @@ export class ManagedResources {
         return yield* Effect.promise(() => this.processes.stopStrata());
       });
     if (id === "ocr") return Effect.flatMap(NativeOcr, (ocr) => ocr.stop());
+    if (id === "deidentification")
+      return Effect.gen(function* () {
+        const scheduler = yield* GpuScheduler;
+        if (!(yield* scheduler.evict("openmed_pii")))
+          return yield* Effect.fail(
+            new AppError("Aguarde a desidentificação em andamento terminar.", 409),
+          );
+        return undefined;
+      });
     if (id === "transcription")
       return Effect.gen(function* () {
         const scheduler = yield* GpuScheduler;

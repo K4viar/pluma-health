@@ -9,6 +9,7 @@ import {
 } from "@medsuite/ai-pipeline";
 import { PiiCategory } from "@medsuite/contracts/ai/deidentification";
 import type { LocalProvider } from "@medsuite/contracts/ai/provider-config";
+import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
 import { Context, Effect, Schema } from "effect";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -20,8 +21,40 @@ import type { ManagedResources } from "./local-resources";
 
 type SchedulerShape = Context.Service.Shape<typeof GpuScheduler>;
 
+export function probeTorchVram(python: string, vramMib: number, requireBf16 = false) {
+  return Effect.tryPromise({
+    try: async (signal) => {
+      const condition = requireBf16
+        ? "torch.cuda.is_available() and torch.cuda.is_bf16_supported()"
+        : "torch.cuda.is_available()";
+      const child = Bun.spawn([python, "-I", "-c", `import torch; print(int(${condition}))`], {
+        stdout: "pipe",
+        stderr: "pipe",
+        windowsHide: true,
+        signal,
+        timeout: 30_000,
+        killSignal: "SIGKILL",
+      });
+      const [output, diagnostic, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      const result = output.trim();
+      if (code !== 0 || (result !== "0" && result !== "1"))
+        throw new Error(
+          "Não foi possível verificar o dispositivo PyTorch local. " +
+            diagnostic.trim().slice(-450),
+        );
+      return result === "1" ? vramMib : 0;
+    },
+    catch: (error) => (error instanceof Error ? error : new Error("Falha ao verificar PyTorch.")),
+  });
+}
+
 const OpenMedReady = Schema.Struct({
   type: Schema.Literal("openmed_pii.ready"),
+  device: Schema.optionalKey(Schema.Literals(["cpu", "cuda"])),
   port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })),
 });
 const OpenMedResponse = Schema.Struct({
@@ -141,18 +174,24 @@ export function makeOpenMedPiiBackend(
 ): Effect.Effect<DeidentifierDetector | undefined> {
   return Effect.gen(function* () {
     const localAiDir = options.localAiDirectory ?? defaultLocalAiDirectory();
-    const modelDir = join(localAiDir, "models", "openmed-pii-pt");
-    const sidecarPath = join(localAiDir, "pii_sidecar.py");
-    const python = findPythonBinary(localAiDir);
-    if (!python || !existsSync(sidecarPath) || !existsSync(join(modelDir, "model.safetensors"))) {
-      return undefined;
-    }
+    const installation = () => {
+      const managed = options.managedResources?.resolveOpenMed();
+      if (managed) return managed;
+      const model = join(localAiDir, "models", "openmed-pii-pt");
+      const sidecar = join(localAiDir, "pii_sidecar.py");
+      const python = findPythonBinary(localAiDir);
+      return python && existsSync(sidecar) && existsSync(join(model, "model.safetensors"))
+        ? { python, model, sidecar, cwd: localAiDir }
+        : undefined;
+    };
+    if (!options.managedResources && !installation()) return undefined;
 
     let active:
       | {
           readonly child: Bun.Subprocess<"pipe", "pipe", "ignore">;
           readonly port: number;
           readonly token: string;
+          readonly device: "cpu" | "cuda" | undefined;
         }
       | undefined;
 
@@ -165,10 +204,15 @@ export function makeOpenMedPiiBackend(
 
     const load = () =>
       Effect.gen(function* () {
-        if (active && active.child.exitCode === null) return;
+        if (active && active.child.exitCode === null) return undefined;
+        const files = installation();
+        if (!files) {
+          yield* Effect.fail(new Error("Instale e ative OpenMed PII em Recursos locais."));
+          return undefined;
+        }
         const token = crypto.randomUUID();
-        const child = Bun.spawn([python, "-I", "-u", sidecarPath, "--model", modelDir], {
-          cwd: localAiDir,
+        const child = Bun.spawn([files.python, "-I", "-u", files.sidecar, "--model", files.model], {
+          cwd: files.cwd,
           stdin: "pipe",
           stdout: "pipe",
           stderr: "ignore",
@@ -206,12 +250,19 @@ export function makeOpenMedPiiBackend(
           Effect.timeout("60 seconds"),
           Effect.onError(() => stopChild(child)),
         );
-        active = { child, port: info.port, token };
+        active = { child, port: info.port, token, device: info.device };
+        return undefined;
       });
 
     yield* scheduler.register({
       id: "openmed_pii",
       vramMib: 1350,
+      resolveVramMib: () => {
+        const files = installation();
+        return files
+          ? probeTorchVram(files.python, 1350)
+          : Effect.fail(new Error("OpenMed PII indisponível."));
+      },
       exclusive: false,
       idleUnloadMs: options.idleUnloadMs ?? 60_000,
       load,
@@ -219,35 +270,44 @@ export function makeOpenMedPiiBackend(
     });
 
     const detector: DeidentifierDetector = (texts, contextPii, signal) =>
-      Effect.runPromise(
-        scheduler.withLease(
-          "openmed_pii",
-          Effect.tryPromise({
-            try: async (abortSignal): Promise<readonly DetectedPiiEntity[]> => {
-              const current = active;
-              if (!current) throw new Error("OpenMed PII indisponível.");
-              const response = await fetch(`http://127.0.0.1:${current.port}/v1/deidentify`, {
-                method: "POST",
-                proxy: false,
-                headers: {
-                  "Content-Type": "application/json",
-                  Authorization: `Bearer ${current.token}`,
+      !installation()
+        ? Promise.reject(
+            new ZdrPolicyViolationError({
+              message: "Ative OpenMed PII em Recursos locais para usar a desidentificação.",
+            }),
+          )
+        : Effect.runPromise(
+            scheduler.withLease(
+              "openmed_pii",
+              Effect.tryPromise({
+                try: async (abortSignal): Promise<readonly DetectedPiiEntity[]> => {
+                  const current = active;
+                  if (!current) throw new Error("OpenMed PII indisponível.");
+                  const response = await fetch(`http://127.0.0.1:${current.port}/v1/deidentify`, {
+                    method: "POST",
+                    proxy: false,
+                    headers: {
+                      "Content-Type": "application/json",
+                      Authorization: `Bearer ${current.token}`,
+                    },
+                    body: JSON.stringify({ texts, contextPii }),
+                    redirect: "error",
+                    signal: AbortSignal.any([
+                      abortSignal,
+                      AbortSignal.timeout(current.device === "cpu" ? 120_000 : 25_000),
+                    ]),
+                  });
+                  if (!response.ok) {
+                    await response.body?.cancel();
+                    throw new Error(`HTTP ${response.status}`);
+                  }
+                  return decodeResponse(await response.json()).entities;
                 },
-                body: JSON.stringify({ texts, contextPii }),
-                redirect: "error",
-                signal: AbortSignal.any([abortSignal, AbortSignal.timeout(25_000)]),
-              });
-              if (!response.ok) {
-                await response.body?.cancel();
-                throw new Error(`HTTP ${response.status}`);
-              }
-              return decodeResponse(await response.json()).entities;
-            },
-            catch: () => new Error("Falha ao executar OpenMed PII local."),
-          }),
-        ),
-        { signal },
-      );
+                catch: () => new Error("Falha ao executar OpenMed PII local."),
+              }),
+            ),
+            { signal },
+          );
 
     return detector;
   });

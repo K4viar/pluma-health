@@ -45,7 +45,7 @@ export function registerNativeVaultRoutes(
   access: NativeRouteAccess,
   security: ReturnType<typeof registerNativeRequestSecurity>,
 ) {
-  const { execute, withVault, syncProfiles, actor } = access;
+  const { execute, actor } = access;
   const { secureCookie, isLoopbackClient, resolveClientIp } = security;
 
   app.get("/api/vault/status", async (c) => {
@@ -65,48 +65,45 @@ export function registerNativeVaultRoutes(
     const masterPassword = body.masterPassword ?? body.passphrase;
     if (!masterPassword) throw new AppError("Informe a senha mestra do cofre.", 400);
     allowVaultVerification(c);
+    const profile = body.profile;
     const created = await execute(
       Effect.gen(function* () {
-        return yield* (yield* VaultLifecycleService).create({
-          masterPassword,
-          ...(body.enableOsUnlock !== undefined ? { enableOsUnlock: body.enableOsUnlock } : {}),
-          ...(body.inactivityTimeoutMinutes !== undefined
-            ? { inactivityTimeoutMinutes: body.inactivityTimeoutMinutes }
-            : {}),
-          ...(body.exposeProfilesOnLan !== undefined
-            ? { exposeProfilesOnLan: body.exposeProfilesOnLan }
-            : {}),
-        });
+        return yield* (yield* VaultLifecycleService).create(
+          {
+            masterPassword,
+            ...(body.enableOsUnlock !== undefined ? { enableOsUnlock: body.enableOsUnlock } : {}),
+            ...(body.inactivityTimeoutMinutes !== undefined
+              ? { inactivityTimeoutMinutes: body.inactivityTimeoutMinutes }
+              : {}),
+            ...(body.exposeProfilesOnLan !== undefined
+              ? { exposeProfilesOnLan: body.exposeProfilesOnLan }
+              : {}),
+          },
+          profile
+            ? async (vault) => {
+                const admin = await createInitialLocalAdmin(vault, {
+                  name: profile.name,
+                  email: profile.email,
+                  crm: profile.crm,
+                  specialty: profile.specialty,
+                  password: profile.password ?? masterPassword.slice(0, 128),
+                  pin: profile.pin,
+                });
+                return createSessionForUser(
+                  vault,
+                  admin.id,
+                  requestSessionMetadata(c, resolveClientIp),
+                );
+              }
+            : undefined,
+        );
       }),
     );
 
-    if (body.profile) {
-      const profile = body.profile;
-      const accountPassword = profile.password ?? masterPassword.slice(0, 128);
-      const { user, token } = await withVault(async (vault) => {
-        const createdAdmin = await createInitialLocalAdmin(vault, {
-          name: profile.name,
-          email: profile.email,
-          crm: profile.crm,
-          specialty: profile.specialty,
-          password: accountPassword,
-          pin: profile.pin,
-        });
-        const started = createSessionForUser(
-          vault,
-          createdAdmin.id,
-          requestSessionMetadata(c, resolveClientIp),
-        );
-        return { user: started.user, token: started.token };
-      });
-      await syncProfiles();
-      const updatedStatus = await execute(
-        Effect.gen(function* () {
-          return yield* (yield* VaultLifecycleService).status;
-        }),
-      );
+    if (created.prepared) {
+      const { user, token } = created.prepared;
       c.header("Set-Cookie", buildSessionCookie(token, { secure: secureCookie }));
-      return c.json({ status: updatedStatus, recoveryKey: created.recoveryKey, user }, 201);
+      return c.json({ status: created.status, recoveryKey: created.recoveryKey, user }, 201);
     }
 
     return c.json({ status: created.status, recoveryKey: created.recoveryKey }, 201);

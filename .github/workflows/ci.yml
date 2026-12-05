@@ -92,6 +92,11 @@ jobs:
       - name: Test
         run: bun run test
 
+      - name: Verify CPU and CUDA device selection
+        run: |
+          python3 -B -m unittest discover -s apps/nemotron -p test_inference_device.py
+          python3 -B -m unittest discover -s apps/local-ai -p test_pii_sidecar.py
+
       - name: Verify system invariants
         run: bun run invariants:verify
 

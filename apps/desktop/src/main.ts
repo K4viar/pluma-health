@@ -8,10 +8,13 @@ import {
   nativeTheme,
   screen,
   shell,
+  type DownloadItem,
+  type Event,
+  type WebContents,
   type MenuItemConstructorOptions,
   type MessageBoxOptions,
 } from "electron";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { mkdirSync } from "node:fs";
 import {
   isAllowedSameOriginNavigation,
@@ -121,7 +124,12 @@ function buildApplicationMenu(origin: string): Menu {
         { type: "separator" },
         { label: "Tela cheia", role: "togglefullscreen" },
         ...(!app.isPackaged
-          ? [{ label: "Ferramentas de desenvolvedor", role: "toggleDevTools" as const }]
+          ? [
+              {
+                label: "Ferramentas de desenvolvedor",
+                role: "toggleDevTools" as const,
+              },
+            ]
           : []),
       ],
     },
@@ -203,7 +211,11 @@ function configureContextMenu(window: BrowserWindow): void {
         { label: "Recortar", role: "cut", enabled: editFlags.canCut },
         { label: "Copiar", role: "copy", enabled: editFlags.canCopy },
         { label: "Colar", role: "paste", enabled: editFlags.canPaste },
-        { label: "Selecionar tudo", role: "selectAll", enabled: editFlags.canSelectAll },
+        {
+          label: "Selecionar tudo",
+          role: "selectAll",
+          enabled: editFlags.canSelectAll,
+        },
       );
     }
     if (items.length) Menu.buildFromTemplate(items).popup({ window });
@@ -282,6 +294,19 @@ function createMainWindow(targetUrl: string, userData: string): BrowserWindow {
       isAllowedSameOriginNavigation(requestingOrigin, trustedOrigin),
   );
 
+  const session = window.webContents.session;
+  const onDownload = (_event: Event, item: DownloadItem, contents: WebContents) => {
+    if (
+      contents !== window.webContents ||
+      !isAllowedSameOriginNavigation(item.getURL(), trustedOrigin)
+    )
+      return;
+    const filename = basename(item.getFilename());
+    if (filename) item.setSaveDialogOptions({ title: `Salvar ${filename}` });
+  };
+  session.on("will-download", onDownload);
+  window.once("closed", () => session.off("will-download", onDownload));
+
   restrictNavigation(window, trustedOrigin);
 
   configureContextMenu(window);
@@ -336,7 +361,9 @@ async function bootstrap(): Promise<void> {
   const config = {
     ...baseConfig,
     ...(devWebUrl &&
-      baseConfig.webOrigin === undefined && { webOrigin: new URL(devWebUrl).origin }),
+      baseConfig.webOrigin === undefined && {
+        webOrigin: new URL(devWebUrl).origin,
+      }),
     ...(process.platform === "win32" &&
       baseConfig.vaultPath === undefined && {
         vaultPath: join(userData, "clinic.pepvault"),

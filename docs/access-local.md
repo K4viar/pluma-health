@@ -76,22 +76,36 @@ revisa propostas de IA. Um alerta de bloqueio impede a emissão.
 
 ## IA local e Cloud ZDR
 
-### Recursos portáteis no Windows Desktop
+### Recursos portáteis no Desktop
 
 Abra **Configurações → Recursos locais** com o perfil administrador. Selecione a função clínica,
 clique em **Instalar** e aguarde o teste de prontidão. Quando aparecer **Pronto para uso**, ative
 a função na lista. O teste usa uma amostra fictícia e a instalação roda enquanto o prontuário
 continua aberto.
 
-O Electron fornece o `uv.exe`. O primeiro uso baixa o CPython portátil e instala as dependências
+O Electron fornece o `uv` nativo (`uv.exe` no Windows). No Windows x64, o instalador
+também contém as DLLs redistribuíveis do Microsoft Visual C++, copiadas para os motores locais
+sem exigir instalação global ou privilégios administrativos. Não é necessário instalar Python,
+Git, CUDA Toolkit ou uv manualmente para os recursos gerenciados. O primeiro uso baixa o CPython portátil e instala as dependências
 fixadas no `uv.lock`. O OCR usa as bibliotecas nativas distribuídas com `tesserocr` e `pypdfium2`.
-O Liquid d1-2B e o OCR usam CPU. O Nemotron usa PyTorch CUDA em modo eager, com
+O Liquid d1-2B e o OCR usam CPU. O Nemotron usa PyTorch CUDA BF16 em modo eager quando
+disponível ou CPU FP32, com
 identificação de falantes ao vivo e refinamento dos segmentos. Ao clicar em **Iniciar gravação**,
 aguarde **Motor pronto · Gravando** para começar a falar. A preparação pode levar até quatro minutos
 e pode ser cancelada. Ao encerrar a última gravação ativa, o Pluma Health persiste os refinamentos,
 encerra o Nemotron e libera a GPU antes de gerar texto com o Strata.
 
-O perfil do app, o cofre padrão e os logs ficam em `%APPDATA%\MedSuite`. A pasta padrão dos
+O catálogo gerenciado oferece OCR, Liquid, Nemotron e OpenMed PII em Windows x64, Linux x64
+(glibc) e macOS Apple Silicon (macOS 15+). No Mac Intel (macOS 15+), oferece OCR e Liquid;
+o PyTorch fixado não publica wheel oficial para essa arquitetura. O Inkling gerenciado requer
+Windows x64 com GPU NVIDIA compatível. Em máquinas sem CUDA, os recursos compatíveis usam
+PyTorch CPU, sem baixar o pacote CUDA. A disponibilidade de binários não substitui o teste de
+prontidão no computador. A primeira instalação requer internet e espaço livre para os pesos,
+as dependências e os arquivos temporários. O painel separa o espaço livre da unidade da estimativa
+necessária e acompanha uma instalação por vez. No Linux e macOS, a pasta padrão dos recursos fica
+no perfil do aplicativo, em `resources`.
+
+No Windows, o perfil do app, o cofre padrão e os logs ficam em `%APPDATA%\MedSuite`. A pasta padrão dos
 artefatos é `%LOCALAPPDATA%\MedSuite\data`. É possível escolher uma pasta curta e local antes
 de instalar. A seleção rejeita OneDrive e outras pastas sincronizadas. As versões do motor e
 dos pesos são fixadas pelo catálogo do app. Atualizar, reinstalar, voltar à versão anterior e
@@ -144,19 +158,20 @@ e indique o executável com `PEP_LOCAL_LLAMA_SERVER_BIN`. Reinicie o Pluma Healt
 **Liquid d1-2B** na função correspondente em **Preparar IA**.
 
 Para instalar também o OpenMed PII, execute o instalador sem `--ocr-only` ou `--d1-only`.
-O OpenMed PII exige uma GPU NVIDIA compatível com CUDA 13.2. O instalador verifica se o
-PyTorch consegue acessar a GPU.
+O OpenMed PII usa CUDA quando disponível ou CPU FP32, mantendo o mesmo modelo e a
+desidentificação local. A execução em CPU pode ser mais lenta. Para atualizar uma instalação
+existente do sidecar, execute o instalador novamente.
 
-Para transcrição com separação de vozes em um computador com GPU NVIDIA que suporta CUDA
-BF16, execute `uv run --no-project --python 3.13.16 apps/nemotron/install.py`. Em Provedores de IA, selecione
+Para transcrição com separação de vozes (CUDA BF16 quando disponível ou CPU FP32), execute
+`uv run --no-project --python 3.13.16 apps/nemotron/install.py`. Em Provedores de IA, selecione
 **NVIDIA Nemotron** em **Transcrição de áudio**. O servidor abre o processo auxiliar ao iniciar a
-primeira captura e o encerra junto com o Pluma Health Desktop. O instalador verifica a GPU e extrai
+primeira captura e o encerra junto com o Pluma Health Desktop. O instalador verifica o ambiente PyTorch e extrai
 os pesos antes do uso. Execute o instalador novamente se você só tem os arquivos `.nemo`.
 A instalação pode usar
 `PEP_LOCAL_NEMOTRON_DIR` para trocar o diretório padrão. Ao iniciar o aplicativo, use a mesma
 variável ou `--nemotron-directory` para indicar esse diretório.
 
-Ao iniciar uma nova captura com o Nemotron descarregado, o servidor aguarda as tarefas de
+Em hosts com GPU, ao iniciar uma nova captura com o Nemotron descarregado, o servidor aguarda as tarefas de
 inferência que usam a GPU, solicita o descarregamento do Strata configurado e verifica a
 disponibilidade da reserva de VRAM antes de iniciar o processo auxiliar. A variável
 `PEP_LOCAL_GPU_HANDOFF_TIMEOUT_MS` ajusta o prazo para a troca, de 30 segundos por padrão
@@ -168,7 +183,7 @@ O refinamento reutiliza o áudio já processado pelo encoder. Para manter apenas
 greedy, inicie o servidor com `PEP_LOCAL_REFINEMENT_ENABLED=0`. A variável
 `PEP_LOCAL_FUNNEL1_CONFIG` aceita um objeto JSON com os limiares que deseja ajustar, por exemplo
 `{"dTie":0.06}`. Uma configuração inválida registra um erro local e mantém a captura greedy.
-O tempo limite de cada decodificação B1 começa quando ela recebe a GPU. Ao parar a captura, um
+O tempo limite de cada decodificação B1 começa quando recebe a reserva de execução. Ao parar a captura, um
 limite independente encerra a espera por todos os refinamentos pendentes e conserva os finais
 greedy correspondentes.
 
@@ -180,7 +195,9 @@ e um LLM local configurado, execute `bun run verify:audio-review --ai-url URL --
 Para habilitar uma função de texto em Cloud ZDR, configure também o `deidentifier` com um LLM
 compatível com a API da OpenAI em um endereço de loopback do host (ou `OpenMed PII`). O operador
 cadastra a rota HTTPS, o modelo e a credencial ZDR no servidor. Se o desidentificador ou a rota
-falhar nas validações, o servidor recusa o envio. [Segurança e escopo](security-compliance.md)
+falhar nas validações, o servidor recusa o envio. Se o OpenMed configurado estiver desativado, o
+servidor pede a reativação antes do envio por Cloud ZDR. A seleção local de escores e prescrições
+pelo Liquid continua disponível. [Segurança e escopo](security-compliance.md)
 
 ## Google Agenda
 

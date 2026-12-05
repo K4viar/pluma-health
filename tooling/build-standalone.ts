@@ -202,7 +202,8 @@ copyFileSync(
   join(nemotronOutput, "funnel1-defaults.json"),
 );
 if (process.platform !== "win32" && platform !== "windows") chmodSync(leanOutput, 0o755);
-if (platform === "windows" && arch === "x64") await exportPortableResources(root, dirname(outfile));
+if (((platform === "windows" || platform === "linux") && arch === "x64") || platform === "darwin")
+  await exportPortableResources(root, dirname(outfile), platform + "-" + arch);
 const receipt = {
   version: 1,
   target,

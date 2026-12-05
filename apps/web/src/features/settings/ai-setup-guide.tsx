@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import type { AiSetupStatus } from "@medsuite/contracts/ai/provider-config";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
@@ -135,15 +136,17 @@ function LocalResources({ status }: { status: AiSetupStatus | undefined }) {
           </li>
         ))}
       </ul>
-      <p className="mt-3">Nemotron e OpenMed PII exigem GPU NVIDIA com CUDA.</p>
-      <a
+      <p className="mt-3">
+        Nemotron e OpenMed PII usam GPU NVIDIA compatível quando disponível ou CPU, com desempenho
+        reduzido.
+      </p>
+      <Link
         className="mt-3 inline-block underline"
-        href="/docs/access-local.md"
-        target="_blank"
-        rel="noreferrer"
+        to="/settings"
+        search={{ section: "resources", resource: "deidentification" }}
       >
-        Guia de instalação dos recursos locais
-      </a>
+        Instalar e testar recursos locais
+      </Link>
     </details>
   );
 }

@@ -24,7 +24,10 @@ extraResources:
       - nemotron/*.py
       - nemotron/funnel1-defaults.json
       - uv.exe
+      - uv
+      - vc-runtime/*.dll
       - local-ai/ocr_sidecar.py
+      - local-ai/pii_sidecar.py
       - local-ai/portable/**/*
 win:
   target:

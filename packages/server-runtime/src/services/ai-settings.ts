@@ -10,6 +10,8 @@ import {
 import type { NativeActor } from "@medsuite/contracts/native-patient";
 import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
 import { Context, Effect, Layer } from "effect";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { NativeClinicalService } from "./native-clinical";
 import type { ClinicalContext } from "../native-clinical/context";
 import { stableId } from "./encounter-identity";
@@ -17,6 +19,8 @@ import { readLocalAuthState } from "../auth/local-auth";
 import { GpuScheduler } from "./gpu-scheduler";
 import { inspectAiServicesStatus, inspectAiSetup } from "./ai-setup";
 import {
+  defaultLocalAiDirectory,
+  findPythonBinary,
   makeD1DecisionBackend,
   makeHeavyLlmWrapper,
   makeOpenMedPiiBackend,
@@ -287,6 +291,24 @@ export function makeAiSettingsLayer(
             }),
           put: (actor, input) =>
             clinical.perform(actor, ({ context }) => {
+              const managed = localAiOptions?.managedResources;
+              if (
+                input.deidentifier?.kind === "openmed_pii" &&
+                managed &&
+                !managed.resolveOpenMed() &&
+                !options.openMedPiiDetector
+              ) {
+                const dir = localAiOptions?.localAiDirectory ?? defaultLocalAiDirectory();
+                if (
+                  !findPythonBinary(dir) ||
+                  !existsSync(join(dir, "pii_sidecar.py")) ||
+                  !existsSync(join(dir, "models", "openmed-pii-pt", "model.safetensors"))
+                )
+                  throw new ZdrPolicyViolationError({
+                    message:
+                      "Instale, teste e ative OpenMed PII em Recursos locais antes de salvar.",
+                  });
+              }
               make(input);
               return saveSettings(context, input);
             }),

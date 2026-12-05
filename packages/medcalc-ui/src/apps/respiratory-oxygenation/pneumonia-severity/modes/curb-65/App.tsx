@@ -199,7 +199,11 @@ const App: React.FC<CalculatorAppProps> = ({ meta, tool, onToolChange }) => {
               <CalculatorBooleanChoice
                 id="curb-confusion"
                 label="Confusão"
-                description="AMTS ≤8 ou nova desorientação em pessoa, lugar ou tempo."
+                description={
+                  hasConfirmedDefaults
+                    ? "AMTS ≤8 ou nova desorientação em pessoa, lugar ou tempo."
+                    : "AMTS ≤8 ou nova desorientação em pessoa, lugar ou tempo. A resposta pré-selecionada é um rascunho até a confirmação."
+                }
                 error={fieldError("confusion")}
                 value={input.confusion === "" ? null : input.confusion === "yes"}
                 onChange={(value) =>

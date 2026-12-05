@@ -86,7 +86,7 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await signInAsAdmin(page);
   await createPatientAndOpen(page, {
     name: "Paciente Agenda Lab E2E",
-    cpf: "111.444.777-35",
+    cpf: "372.948.160-69",
   });
   const patientUrl = page.url();
 

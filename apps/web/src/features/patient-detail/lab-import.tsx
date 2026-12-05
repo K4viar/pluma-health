@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   labAnalyteLabel,
   labApproval,
@@ -9,10 +9,11 @@ import {
 import { ocrMediaTypes, type LabExtractionProposal } from "@medsuite/contracts/ai/ocr";
 import { Button, Field, Input } from "../../components/ui/primitives";
 import { clinicalApi } from "../../lib/api/client";
+import { queryKeys } from "../../lib/api";
 import { readOcrUpload } from "../../lib/ocr-upload";
 import { useAbortableFileRead } from "../../lib/use-abortable-file-read";
 import { LibraryDialog } from "../library/library-controls";
-import { AiSetupLink } from "../settings/ai-setup-link";
+import { Link } from "@tanstack/react-router";
 
 export function LabImport({
   patientId,
@@ -59,6 +60,13 @@ function LabImportDialog({
   const [proposal, setProposal] = useState<typeof LabExtractionProposal.Type>();
   const [rows, setRows] = useState<LabReviewRow[]>([]);
   const request = useAbortableFileRead();
+  const setup = useQuery({
+    queryKey: queryKeys.aiServicesStatus,
+    queryFn: clinicalApi.getAiServicesStatus,
+    retry: false,
+  });
+
+  const ocrStatus = setup.data?.services.find((service) => service.id === "ocr");
   const approval = proposal ? labApproval(rows, proposal.revision) : null;
   const save = useMutation({
     mutationFn: ({ id, input }: { id: string; input: NonNullable<typeof approval> }) =>
@@ -142,7 +150,23 @@ function LabImportDialog({
           </span>
         </label>
         <p className="text-sm text-clinical-muted">
-          A leitura precisa do OCR no computador da clínica. Confira a instalação em <AiSetupLink />
+          {ocrStatus && (
+            <>
+              OCR local:{" "}
+              {ocrStatus.state === "connected"
+                ? "disponível"
+                : (ocrStatus.detail ?? ocrStatus.providerLabel)}
+              .{" "}
+            </>
+          )}
+          A leitura precisa do OCR no computador da clínica. Confira a instalação e ativação em{" "}
+          <Link
+            to="/settings"
+            search={{ section: "resources", resource: "ocr" }}
+            className="font-medium underline"
+          >
+            Recursos locais → Leitura de laudos
+          </Link>
           .
         </p>
         <label className="flex items-center gap-2 text-sm">

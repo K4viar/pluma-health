@@ -40,12 +40,14 @@ export function recoverVaultCreation(lease: VaultLease, metaPath: string): Vault
   return committed ? null : pending;
 }
 
-export function publishVaultCreation(
+export async function publishVaultCreation<A>(
   lease: VaultLease,
   metaPath: string,
   meta: VaultMeta,
-  initialize: (staged: string) => void,
-): void {
+  initialize: (
+    staged: string,
+  ) => Promise<{ publicProfiles: VaultMeta["publicProfiles"]; prepared: A }>,
+): Promise<A> {
   const path = lease.path;
   const staged = stagedPath(path, meta.vaultId);
   if (
@@ -60,12 +62,13 @@ export function publishVaultCreation(
   writeVaultMetaAtomic(path + ".create-journal", meta, { exclusive: true });
   let committed = false;
   try {
-    initialize(staged);
+    const { publicProfiles, prepared } = await initialize(staged);
     syncDirectory(dirname(path));
     linkSync(staged, path);
     syncDirectory(dirname(path));
-    writeVaultMetaAtomic(metaPath, meta, { exclusive: true });
+    writeVaultMetaAtomic(metaPath, { ...meta, publicProfiles }, { exclusive: true });
     committed = true;
+    return prepared;
   } finally {
     finishCreation(path, meta.vaultId, committed);
   }

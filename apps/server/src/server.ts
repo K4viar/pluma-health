@@ -36,14 +36,18 @@ function createManagedResources(options: NativeServerOptions, sidecarPath: strin
   const configDirectory = process.env.MEDSUITE_DESKTOP_USER_DATA;
   if (
     !options.desktopShell ||
-    process.platform !== "win32" ||
-    process.arch !== "x64" ||
+    !(
+      ((process.platform === "win32" || process.platform === "linux") && process.arch === "x64") ||
+      process.platform === "darwin"
+    ) ||
     !configDirectory
   )
     return undefined;
   const packaged = Bun.embeddedFiles.length > 0;
   const serverDirectory = dirname(process.execPath);
-  const uv = packaged ? join(serverDirectory, "uv.exe") : process.env.MEDSUITE_DEV_UV;
+  const uv = packaged
+    ? join(serverDirectory, process.platform === "win32" ? "uv.exe" : "uv")
+    : process.env.MEDSUITE_DEV_UV;
   if (!uv || !existsSync(uv)) return undefined;
   const localAi = packaged
     ? join(serverDirectory, "local-ai")
@@ -53,12 +57,21 @@ function createManagedResources(options: NativeServerOptions, sidecarPath: strin
     configDirectory,
     defaultDirectory:
       process.env.MEDSUITE_DEV_DATA_DIR ??
-      join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "MedSuite", "data"),
+      (process.platform === "win32"
+        ? join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "MedSuite", "data")
+        : join(configDirectory, "resources")),
     uv,
     project,
     ocrSidecar: join(localAi, "ocr_sidecar.py"),
+    piiSidecar: join(localAi, "pii_sidecar.py"),
+    vcRuntime: packaged
+      ? join(serverDirectory, "vc-runtime")
+      : (process.env.MEDSUITE_DEV_VC_RUNTIME ?? join(serverDirectory, "vc-runtime")),
     nemotronSidecar: sidecarPath,
-    systemTar: join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "tar.exe"),
+    systemTar:
+      process.platform === "win32"
+        ? join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "tar.exe")
+        : "/usr/bin/tar",
     ocrSample: join(project, "ocr-test.png"),
     speechSample: join(project, "speech-test.pcm"),
   });

@@ -1,7 +1,18 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, join, relative } from "node:path";
+import {
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Schema } from "effect";
@@ -103,6 +114,22 @@ export async function runProgram(
   return out;
 }
 
+export async function inventoryDigest(directory: string, path: string) {
+  const resolved = await realpath(path);
+  const root = await realpath(directory);
+  const descendant = relative(root, resolved);
+  if (descendant.startsWith("..") || isAbsolute(descendant))
+    throw new Error("O pacote contém um link fora do diretório gerenciado.");
+  const metadata = await lstat(path);
+  if (metadata.isSymbolicLink()) {
+    const target = await readlink(path);
+    if (isAbsolute(target)) throw new Error("O pacote contém um link absoluto.");
+    return "symlink:" + target;
+  }
+  if (!metadata.isFile()) throw new Error("O pacote contém um tipo de arquivo inesperado.");
+  return sha256(path);
+}
+
 async function expandedFiles(directory: string, signal: AbortSignal) {
   const files: Record<string, string> = {};
   await inOrder(
@@ -110,10 +137,9 @@ async function expandedFiles(directory: string, signal: AbortSignal) {
     async (entry) => {
       signal.throwIfAborted();
       if (entry.isDirectory()) return;
-      if (!entry.isFile()) throw new Error("O pacote contém um tipo de arquivo inesperado.");
       if (entry.name.endsWith(".pyc") && basename(entry.parentPath) === "__pycache__") return;
       const path = join(entry.parentPath, entry.name);
-      files[relative(directory, path)] = await sha256(path);
+      files[relative(directory, path)] = await inventoryDigest(directory, path);
     },
   );
   return files;

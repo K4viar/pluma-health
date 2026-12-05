@@ -11,12 +11,16 @@ import { type DiarizedSpeakers, whisperBackend } from "./local-transcription";
 import {
   makeNemotronBackend,
   nemotronInstallationFor,
+  type NemotronInstallation,
   type NemotronInstallationOptions,
 } from "./nemotron-transcription";
 
 export interface LiveAudioOptions extends NemotronInstallationOptions {
   readonly managedAiSettings?: (config: ClinicianAiSettings) => ClinicianAiSettings;
   readonly sidecarPath?: string;
+  readonly resolveNemotronVramMib?: (
+    installation: NemotronInstallation,
+  ) => Effect.Effect<number, unknown>;
   readonly transcription?: (provider: LocalProvider) => LocalTranscriptionBackend;
   readonly diarize?: (
     provider: LocalProvider,
@@ -36,6 +40,7 @@ export function makeTranscriptionLayer(options: LiveAudioOptions = {}) {
             () => nemotronInstallationFor(options),
             options.sidecarPath,
             scheduler._tag === "Some" ? scheduler.value : undefined,
+            options.resolveNemotronVramMib,
           )
         : undefined;
       return transcriptionEngineLayer({

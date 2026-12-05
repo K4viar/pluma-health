@@ -165,7 +165,11 @@ export function SettingsPage() {
           ) : null}
 
           {activeSection === "ai" && canConfigureAi ? <AiSettingsSection key={user?.id} /> : null}
-          {activeSection === "resources" && manage ? <LocalResourcesSection /> : null}
+          {activeSection === "resources" && manage ? (
+            <LocalResourcesSection
+              key={new URLSearchParams(location.searchStr).get("resource") ?? "default"}
+            />
+          ) : null}
 
           {activeSection === "schedule" ? <ScheduleSettingsSection /> : null}
           {activeSection === "services" ? <ServicesSettingsSection /> : null}

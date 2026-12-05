@@ -60,7 +60,9 @@ export function MedCalcHubPage() {
     return CATALOG;
   }, [view, favorites, recentOrder]);
   const results = useMemo(() => {
-    const matches = prepareCatalogSearch(candidates, query, { allowsFuzzy: fuzzyReady })({
+    const matches = prepareCatalogSearch(candidates, query, {
+      allowsFuzzy: fuzzyReady,
+    })({
       category: search.category ?? null,
       intent: search.intent ?? null,
       includeGroups: view !== "all",
@@ -147,7 +149,9 @@ export function MedCalcHubPage() {
           <Select
             value={search.category ?? ""}
             onChange={(event) =>
-              setFilters({ category: parseHubSearch({ category: event.target.value }).category })
+              setFilters({
+                category: parseHubSearch({ category: event.target.value }).category,
+              })
             }
           >
             <option value="">Todas as categorias</option>
@@ -162,7 +166,9 @@ export function MedCalcHubPage() {
           <Select
             value={search.intent ?? ""}
             onChange={(event) =>
-              setFilters({ intent: parseHubSearch({ intent: event.target.value }).intent })
+              setFilters({
+                intent: parseHubSearch({ intent: event.target.value }).intent,
+              })
             }
           >
             <option value="">Todas as finalidades</option>
@@ -242,14 +248,14 @@ export function MedCalcHubPage() {
                   onClick={(event) => {
                     if (isUnmodifiedPrimaryClick(event)) rememberHubResult(search, entry.key);
                   }}
-                  className="mr-10 w-fit rounded-sm text-base font-semibold text-sage-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 dark:text-sage-200"
+                  className="mr-10 block rounded-sm after:absolute after:inset-0 after:rounded-xl text-base font-semibold text-sage-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 dark:text-sage-200"
                 >
                   {entry.name}
                   {approximate ? (
                     <span className="ml-2 text-xs font-normal text-clinical-muted"> Sugestão</span>
                   ) : null}
                 </Link>
-                <div className="absolute top-1 right-1">
+                <div className="absolute top-1 right-1 z-10">
                   <CalculatorFavoriteButton
                     entryKey={entry.key}
                     name={entry.name}

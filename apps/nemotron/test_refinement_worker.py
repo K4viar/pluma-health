@@ -140,7 +140,8 @@ class TestRefinementQueue(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(sidecar, "LiveSession", Streaming), patch.object(sidecar, "RefinementDecoder", Decoder), \
              patch.object(sidecar, "write_status", status), patch.dict(os.environ, {"PEP_LOCAL_REFINEMENT_ENABLED": "1"}):
-            task = asyncio.create_task(sidecar.run_server("test", (None, None, None)))
+            asr = SimpleNamespace(device=SimpleNamespace(type="cpu"))
+            task = asyncio.create_task(sidecar.run_server("test", (asr, None, None)))
             try:
                 port = await asyncio.wait_for(ready, 3)
                 async with connect(f"ws://127.0.0.1:{port}/transcribe", additional_headers={"Authorization": "Bearer test"}) as ws:

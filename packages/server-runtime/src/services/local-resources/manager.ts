@@ -1,5 +1,5 @@
 import {
-  LocalResourceId,
+  type LocalResourceId,
   LocalResourceVerification,
   type LocalResourceAction,
   type LocalResourceCommand,
@@ -8,14 +8,22 @@ import {
 } from "@medsuite/contracts/ai/local-resources";
 import { AppError } from "@medsuite/shared/errors";
 import { Schema } from "effect";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statfsSync,
+  writeFileSync,
+} from "node:fs";
 import { realpath, rm } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { totalmem } from "node:os";
-import { catalog, type ResourceRelease } from "./catalog";
+import { catalog, supportedResources, type ResourceRelease } from "./catalog";
 import { inOrder } from "./artifacts";
 import {
   dataDirectory,
+  provisionNativeRuntime,
   downloadBytes,
   installPaths,
   occupiedBytes,
@@ -38,6 +46,7 @@ const document = Schema.Struct({
     transcription: Schema.optionalKey(stored),
     ocr: Schema.optionalKey(stored),
     scores: Schema.optionalKey(stored),
+    deidentification: Schema.optionalKey(stored),
   }),
 });
 type Entry = typeof stored.Type;
@@ -57,6 +66,21 @@ function message(error: unknown) {
   return error instanceof Error ? error.message.slice(0, 700) : "A operação foi interrompida.";
 }
 
+function availableDiskBytes(directory: string) {
+  let path = directory;
+  while (!existsSync(path)) {
+    const parent = dirname(path);
+    if (parent === path) return null;
+    path = parent;
+  }
+  try {
+    const disk = statfsSync(path);
+    return disk.bavail * disk.bsize;
+  } catch {
+    return null;
+  }
+}
+
 export class LocalResources {
   readonly host: ResourceHost;
   private readonly statePath: string;
@@ -66,6 +90,7 @@ export class LocalResources {
   private working: Promise<void> | undefined;
   private accepting = false;
   private readonly controller = new AbortController();
+  private operation: AbortController | undefined;
   private vramMib: number | null = null;
 
   constructor(host: ResourceHost) {
@@ -80,8 +105,12 @@ export class LocalResources {
     } else {
       this.directory = host.defaultDirectory;
     }
-    const smi = join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "nvidia-smi.exe");
-    if (existsSync(smi)) {
+    const smi =
+      Bun.which("nvidia-smi") ??
+      (process.platform === "win32"
+        ? join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "nvidia-smi.exe")
+        : undefined);
+    if (smi && existsSync(smi)) {
       const child = Bun.spawn([smi, "--query-gpu=memory.total", "--format=csv,noheader,nounits"], {
         stdout: "pipe",
         stderr: "ignore",
@@ -106,18 +135,26 @@ export class LocalResources {
   }
 
   installation(id: LocalResourceId, allowDisabled = false): ResourceFiles | undefined {
+    if (!supportedResources().includes(id)) return undefined;
     const entry = this.entries[id];
     const release = releaseFor(id, entry?.version);
     if (!release || (!allowDisabled && !entry?.enabled)) return undefined;
     const paths = installPaths(this.directory, id, release);
-    return existsSync(paths.runtime) && existsSync(paths.model) ? paths : undefined;
+    const present = existsSync(paths.runtime) && existsSync(paths.model);
+    const pythonRequired = id === "ocr" || id === "transcription" || id === "deidentification";
+    return present &&
+      (!pythonRequired || existsSync(paths.python)) &&
+      (id !== "deidentification" || existsSync(join(paths.model, "model.safetensors")))
+      ? paths
+      : undefined;
   }
 
   status(): LocalResourcesStatus {
     return {
       directory: this.directory,
+      availableDiskBytes: availableDiskBytes(this.directory),
       supported: true,
-      resources: LocalResourceId.literals.map((id) => {
+      resources: supportedResources().map((id) => {
         const entry = this.entries[id];
         const { stable, previous } = catalog[id];
         const installed = Boolean(this.installation(id, true));
@@ -134,10 +171,15 @@ export class LocalResources {
             installed && entry?.version === stable.version ? (previous?.version ?? null) : null,
           occupiedBytes: installed ? (entry?.occupiedBytes ?? 0) : 0,
           downloadBytes: downloadBytes(id, stable),
+          requiredFreeBytes: downloadBytes(id, stable) + stable.workingBytes,
           hardwareWarning: lowRam
             ? "RAM recomendada: " + String(release.ramGib) + " GiB."
             : lowVram
-              ? "GPU NVIDIA com " + String(release.vramMib) + " MiB de VRAM recomendada."
+              ? id === "transcription" || id === "deidentification"
+                ? "GPU NVIDIA com " +
+                  String(release.vramMib) +
+                  " MiB de VRAM recomendada; sem CUDA BF16, use CPU (mais lento)."
+                : "GPU NVIDIA com " + String(release.vramMib) + " MiB de VRAM recomendada."
               : null,
           verification: installed ? (entry?.verification ?? null) : null,
           job: this.jobs.get(id) ?? null,
@@ -151,6 +193,13 @@ export class LocalResources {
     probe: ResourceProbe,
     deactivate: (id: LocalResourceId) => Promise<void>,
   ) {
+    if (input.kind === "cancel") {
+      const phase = this.jobs.get(input.id)?.phase;
+      if (!this.operation || phase !== "downloading")
+        throw new AppError("Somente o download dos arquivos pode ser cancelado nesta fase.", 409);
+      this.operation.abort(new Error("Download cancelado. A instalação pode ser retomada."));
+      return this.status();
+    }
     if (this.working || this.accepting)
       throw new AppError("Aguarde a operação de recursos em andamento.", 409);
     this.accepting = true;
@@ -162,7 +211,7 @@ export class LocalResources {
   }
 
   private async applyCommand(
-    input: LocalResourceCommand,
+    input: Exclude<LocalResourceCommand, { kind: "cancel" }>,
     probe: ResourceProbe,
     deactivate: (id: LocalResourceId) => Promise<void>,
   ) {
@@ -181,6 +230,8 @@ export class LocalResources {
       return this.status();
     }
     const { id } = input;
+    if (!supportedResources().includes(id))
+      throw new AppError("Este recurso não tem um motor compatível com este sistema.", 409);
     if (input.kind === "enable") {
       const entry = this.entries[id];
       if (!entry || !this.installation(id, true) || (input.enabled && !entry.verification?.ready))
@@ -222,11 +273,29 @@ export class LocalResources {
       );
     }
     this.setJob(id, action, "preparing", 0, 0);
-    this.working = this.execute(id, action, target, current, probe, deactivate)
+    const operation = new AbortController();
+    this.operation = operation;
+    this.working = this.execute(
+      id,
+      action,
+      target,
+      current,
+      probe,
+      deactivate,
+      AbortSignal.any([this.controller.signal, operation.signal]),
+    )
       .catch((error: unknown) => {
-        this.setJob(id, action, "failed", 0, 0, message(error));
+        this.setJob(
+          id,
+          action,
+          "failed",
+          0,
+          0,
+          message(operation.signal.aborted ? operation.signal.reason : error),
+        );
       })
       .finally(() => {
+        this.operation = undefined;
         this.working = undefined;
       });
     return this.status();
@@ -270,9 +339,9 @@ export class LocalResources {
     current: ResourceRelease | undefined,
     probe: ResourceProbe,
     deactivate: (id: LocalResourceId) => Promise<void>,
+    signal: AbortSignal,
   ) {
     const root = await dataDirectory(this.directory);
-    const signal = this.controller.signal;
     const prior = this.entries[id];
     const paths = installPaths(root, id, target);
     if (action === "remove") {
@@ -282,9 +351,10 @@ export class LocalResources {
       delete this.entries[id];
       this.save();
       if (
-        (id === "ocr" || id === "transcription") &&
+        (id === "ocr" || id === "transcription" || id === "deidentification") &&
         !this.entries.ocr &&
-        !this.entries.transcription
+        !this.entries.transcription &&
+        !this.entries.deidentification
       ) {
         const cache = join(root, ".uv-cache");
         if (existsSync(cache) && (await realpath(cache)) === cache)
@@ -307,6 +377,7 @@ export class LocalResources {
     let diagnostic: string;
     try {
       await verifyInstallation(root, id, target, signal);
+      await provisionNativeRuntime(this.host, id, paths);
       diagnostic = await probe(id, paths, signal);
       ready = true;
     } catch (error) {

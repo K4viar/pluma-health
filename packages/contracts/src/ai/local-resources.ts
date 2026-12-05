@@ -1,6 +1,12 @@
 import { Schema } from "effect";
 
-export const LocalResourceId = Schema.Literals(["assistant", "transcription", "ocr", "scores"]);
+export const LocalResourceId = Schema.Literals([
+  "assistant",
+  "transcription",
+  "ocr",
+  "scores",
+  "deidentification",
+]);
 export type LocalResourceId = typeof LocalResourceId.Type;
 
 export const LocalResourceAction = Schema.Literals([
@@ -44,6 +50,7 @@ export const LocalResourceStatus = Schema.Struct({
   rollback: Schema.NullOr(Schema.String),
   occupiedBytes: Schema.Number,
   downloadBytes: Schema.Number,
+  requiredFreeBytes: Schema.Number,
   hardwareWarning: Schema.NullOr(Schema.String),
   verification: Schema.NullOr(LocalResourceVerification),
   job: Schema.NullOr(LocalResourceJob),
@@ -52,6 +59,7 @@ export type LocalResourceStatus = typeof LocalResourceStatus.Type;
 
 export const LocalResourcesStatus = Schema.Struct({
   directory: Schema.NullOr(Schema.String),
+  availableDiskBytes: Schema.NullOr(Schema.Number),
   supported: Schema.Boolean,
   resources: Schema.Array(LocalResourceStatus),
 });
@@ -64,6 +72,7 @@ export const LocalResourceCommand = Schema.Union([
     action: LocalResourceAction,
   }),
   Schema.Struct({ kind: Schema.Literal("enable"), id: LocalResourceId, enabled: Schema.Boolean }),
+  Schema.Struct({ kind: Schema.Literal("cancel"), id: LocalResourceId }),
   Schema.Struct({
     kind: Schema.Literal("directory"),
     directory: Schema.String.check(Schema.isMaxLength(200)),

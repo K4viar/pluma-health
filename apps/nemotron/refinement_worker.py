@@ -59,7 +59,8 @@ class RefinementDecoder:
                 self.decoder = self._load()
             encoded = tensor.unsqueeze(0).to(device=self.asr.device, dtype=torch.float32)
             lengths = torch.tensor([encoded.shape[-1]], device=encoded.device, dtype=torch.int64)
-            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+            amp = torch.amp.autocast("cuda", dtype=torch.bfloat16) if encoded.device.type == "cuda" else nullcontext()
+            with amp:
                 hypotheses, = self.decoder.rnnt_decoder_predictions_tensor(encoded, lengths, return_hypotheses=True)
                 self.decoder.compute_confidence(hypotheses)
             rows = [{

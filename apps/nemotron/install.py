@@ -80,9 +80,7 @@ def install_environment(target):
             "https://download.pytorch.org/whl/cu132", "torch==2.12.0+cu132")
     wheels = ("pyarrow==26.0.1",) if os.name == "nt" else ()
     run("uv", "pip", "install", "--python", str(python), "websockets==16.0", *wheels)
-    if subprocess.run([str(python), "-c",
-                       "import torch; raise SystemExit(not torch.cuda.is_bf16_supported())"]).returncode:
-        raise RuntimeError("Nemotron exige uma GPU NVIDIA com CUDA BF16 disponível no PyTorch.")
+    run(str(python), "-c", "import torch; print('Nemotron: CUDA BF16' if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else 'Nemotron: CPU FP32')")
 
 
 def acquire_install_lock(file):

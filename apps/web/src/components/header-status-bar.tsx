@@ -299,8 +299,8 @@ function MicrophoneStatusControl({
         : "Aguardando uma consulta em andamento para sincronizar.",
     },
     idle: {
-      label: "Sem mic",
-      badgeText: "Nenhum microfone conectado",
+      label: "Sem mic remoto",
+      badgeText: "Nenhum celular conectado como microfone",
       badgeTone: "slate" as const,
       pillClass:
         "border-clinical-border bg-clinical-surface-subtle/80 text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text",

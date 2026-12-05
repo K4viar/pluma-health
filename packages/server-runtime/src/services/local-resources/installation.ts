@@ -1,9 +1,16 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, realpath, stat, statfs } from "node:fs/promises";
+import { copyFile, mkdir, readdir, realpath, stat, statfs } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { LocalResourceId } from "@medsuite/contracts/ai/local-resources";
 import { resourcePackages, type ResourceRelease } from "./catalog";
-import { inOrder, installPackage, readReceipt, runProgram, sha256 } from "./artifacts";
+import {
+  inOrder,
+  installPackage,
+  inventoryDigest,
+  readReceipt,
+  runProgram,
+  sha256,
+} from "./artifacts";
 
 export interface ResourceFiles {
   root: string;
@@ -18,8 +25,54 @@ export interface ResourceHost {
   uv: string;
   project: string;
   ocrSidecar: string;
+  piiSidecar: string;
+  vcRuntime: string;
   nemotronSidecar: string;
   systemTar: string;
+}
+
+function runtimeSuffix(id: LocalResourceId) {
+  return id === "ocr" ? "-ocr" : id === "deidentification" ? "-pii" : "";
+}
+
+const vcRuntimeNames = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"] as const;
+
+function checkNativePrerequisites(host: ResourceHost) {
+  if (
+    process.platform === "win32" &&
+    !vcRuntimeNames.every((name) => existsSync(join(host.vcRuntime, name)))
+  )
+    throw new Error(
+      "O pacote do Pluma Health não contém o runtime Microsoft Visual C++ x64. Reinstale o aplicativo com o instalador atualizado.",
+    );
+}
+
+export async function provisionNativeRuntime(
+  host: ResourceHost,
+  id: LocalResourceId,
+  files: ResourceFiles,
+) {
+  if (process.platform !== "win32") return;
+  checkNativePrerequisites(host);
+  const targets =
+    id === "scores"
+      ? [files.runtime]
+      : id === "assistant"
+        ? [join(files.runtime, "engine"), join(files.runtime, "control", "python")]
+        : [
+            join(files.runtime, "python"),
+            dirname(files.python),
+            join(files.runtime, ".venv", "Lib", "site-packages", "torch", "lib"),
+          ];
+  await inOrder(targets.filter(existsSync), async (target) => {
+    await inOrder(await readdir(host.vcRuntime), async (name) => {
+      if (
+        /^(?:msvcp140|vcruntime140|concrt140|vccorlib140)[a-z0-9_]*\.dll$/iu.test(name) &&
+        !existsSync(join(target, name))
+      )
+        await copyFile(join(host.vcRuntime, name), join(target, name));
+    });
+  });
 }
 
 export function installPaths(
@@ -27,22 +80,31 @@ export function installPaths(
   id: LocalResourceId,
   release: ResourceRelease,
 ): ResourceFiles {
-  const runtime = join(root, resourcePackages[release.runtime].path + (id === "ocr" ? "-ocr" : ""));
+  const runtime = join(root, resourcePackages[release.runtime].path + runtimeSuffix(id));
   return {
     root,
     runtime,
     model: join(root, resourcePackages[release.model].path),
-    python: join(runtime, ".venv", "Scripts", "python.exe"),
+    python:
+      process.platform === "win32"
+        ? join(runtime, ".venv", "Scripts", "python.exe")
+        : join(runtime, ".venv", "bin", "python"),
   };
 }
 
 const isSynced =
-  /(?:^|[\\/])(?:OneDrive[^\\/]*|Dropbox|iCloudDrive|Google Drive|My Drive)(?:[\\/]|$)/iu;
+  /(?:^|[\\/])(?:OneDrive[^\\/]*|Dropbox|iCloudDrive|Mobile Documents|CloudStorage|Google Drive|My Drive)(?:[\\/]|$)/iu;
 const rejectDirectory = () =>
-  new Error("Escolha uma pasta local curta, com até 110 caracteres, fora do OneDrive.");
+  new Error(
+    "Escolha uma pasta local fora do OneDrive e de outros serviços de sincronização (até 110 caracteres no Windows).",
+  );
 
 export async function dataDirectory(path: string) {
-  if (!isAbsolute(path) || !/^[a-z]:[\\/]/iu.test(path) || path.length > 110 || isSynced.test(path))
+  if (
+    !isAbsolute(path) ||
+    (process.platform === "win32" && (!/^[a-z]:[\\/]/iu.test(path) || path.length > 110)) ||
+    isSynced.test(path)
+  )
     throw rejectDirectory();
   const candidate = resolve(path);
   if (dirname(candidate) === candidate) throw rejectDirectory();
@@ -55,9 +117,8 @@ export async function dataDirectory(path: string) {
     process.env.OneDriveConsumer,
   ];
   if (
-    !/^[a-z]:[\\/]/iu.test(resolved) ||
+    (process.platform === "win32" && (!/^[a-z]:[\\/]/iu.test(resolved) || resolved.length > 110)) ||
     isSynced.test(resolved) ||
-    resolved.length > 110 ||
     synced.some(
       (dir) => dir && (resolved.toLowerCase() + "\\").startsWith(resolve(dir).toLowerCase() + "\\"),
     )
@@ -87,7 +148,7 @@ async function verifyPackage(
       signal.throwIfAborted();
       if (isAbsolute(entry) || entry.startsWith(".."))
         throw new Error("O inventário do pacote contém um caminho inesperado.");
-      if ((await sha256(join(unpacked, entry))) !== hash)
+      if ((await inventoryDigest(unpacked, join(unpacked, entry))) !== hash)
         throw new Error("A integridade do pacote " + file.name + " mudou. Reinstale o recurso.");
     });
   });
@@ -106,10 +167,7 @@ export async function occupiedBytes(directory: string) {
 
 function packagesFor(id: LocalResourceId, release: ResourceRelease) {
   const runtime = resourcePackages[release.runtime];
-  return [
-    { ...runtime, path: runtime.path + (id === "ocr" ? "-ocr" : "") },
-    resourcePackages[release.model],
-  ];
+  return [{ ...runtime, path: runtime.path + runtimeSuffix(id) }, resourcePackages[release.model]];
 }
 
 export function downloadBytes(id: LocalResourceId, release: ResourceRelease) {
@@ -137,6 +195,7 @@ export async function stageInstallation(
   signal: AbortSignal,
   progress: (phase: "downloading" | "installing", bytes: number, total: number) => void,
 ) {
+  checkNativePrerequisites(host);
   const download = downloadBytes(id, release);
   const disk = await statfs(root);
   if (disk.bavail * disk.bsize < download + release.workingBytes)
@@ -150,9 +209,37 @@ export async function stageInstallation(
     );
     offset += pkg.files.reduce((bytes, file) => bytes + file.bytes, 0);
   });
-  if (id === "transcription" || id === "ocr") {
+  await provisionNativeRuntime(host, id, files);
+  if (id === "transcription" || id === "ocr" || id === "deidentification") {
     progress("installing", download, download);
-    const executable = join(files.runtime, "python", "python.exe");
+    const executable =
+      process.platform === "win32"
+        ? join(files.runtime, "python", "python.exe")
+        : join(files.runtime, "python", "bin", "python3.13");
+    const smi =
+      Bun.which("nvidia-smi") ??
+      (process.platform === "win32"
+        ? join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "nvidia-smi.exe")
+        : undefined);
+    const gpu =
+      id !== "ocr" &&
+      process.env.CUDA_VISIBLE_DEVICES !== "" &&
+      process.env.CUDA_VISIBLE_DEVICES !== "-1" &&
+      process.platform !== "darwin" &&
+      smi &&
+      existsSync(smi)
+        ? await runProgram([smi, "-L"], { cwd: root, signal }).then(
+            (output) => /GPU \d+:/u.test(output),
+            () => false,
+          )
+        : false;
+    signal.throwIfAborted();
+    const project =
+      process.platform === "darwin" && process.arch === "x64"
+        ? join(host.project, "ocr")
+        : gpu && id !== "ocr"
+          ? host.project
+          : join(host.project, "cpu");
     const args = [
       host.uv,
       "sync",
@@ -163,16 +250,19 @@ export async function stageInstallation(
       "--python",
       executable,
       "--project",
-      host.project,
+      project,
       "--link-mode",
       "copy",
       "--quiet",
     ];
     if (id === "transcription") args.push("--extra", "speech");
+    if (id === "deidentification") args.push("--extra", "pii");
     await runProgram(args, {
       cwd: files.runtime,
       env: {
         PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        USERPROFILE: process.env.USERPROFILE,
         SYSTEMROOT: process.env.SYSTEMROOT,
         TEMP: process.env.TEMP,
         TMP: process.env.TMP,
@@ -182,5 +272,6 @@ export async function stageInstallation(
       signal,
     });
   }
+  await provisionNativeRuntime(host, id, files);
   return files;
 }

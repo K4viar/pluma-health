@@ -98,14 +98,14 @@ def python_in_venv(venv_dir):
     return venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def has_cuda_transformers(python_path):
+def has_transformers(python_path):
     if not python_path.is_file():
         return False
     probe = subprocess.run(
         [
             str(python_path),
             "-c",
-            "import torch, transformers, safetensors; assert torch.cuda.is_available()",
+            "import torch, transformers, safetensors; torch.empty(1, device='cpu')",
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -116,7 +116,7 @@ def has_cuda_transformers(python_path):
 def ensure_venv(target):
     venv_dir = target / "venv"
     python = python_in_venv(venv_dir)
-    if has_cuda_transformers(python):
+    if has_transformers(python):
         return
     if not python.is_file():
         subprocess.run(["uv", "venv", str(venv_dir), "--python", "3.13.16"], check=True)
@@ -138,8 +138,8 @@ def ensure_venv(target):
         ],
         check=True,
     )
-    if not has_cuda_transformers(python):
-        raise RuntimeError("OpenMed PII exige PyTorch com acesso a uma GPU NVIDIA com CUDA.")
+    if not has_transformers(python):
+        raise RuntimeError("Não foi possível preparar o PyTorch e Transformers para OpenMed PII.")
 
 
 def install_ocr(target):

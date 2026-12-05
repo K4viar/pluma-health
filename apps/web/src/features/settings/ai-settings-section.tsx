@@ -189,7 +189,7 @@ function ProviderFields({
           <option value="local">Provedor Local</option>
           {role === "stt" ? <option value="nemotron">NVIDIA Nemotron</option> : null}
           {role === "deidentifier" ? (
-            <option value="openmed_pii">OpenMed PII Português (568M GPU)</option>
+            <option value="openmed_pii">OpenMed PII Português (568M · CPU/GPU)</option>
           ) : null}
           {role === "score_router" || role === "rx_selector" ? (
             <option value="d1_2b">Liquid d1-2B Q8_0 (Decision Model CPU)</option>
@@ -209,7 +209,7 @@ function ProviderFields({
       {role === "deidentifier" ? (
         <p className="text-xs text-clinical-muted">
           {value.kind === "openmed_pii"
-            ? "OpenMed-PII-Portuguese-SnowflakeMed-Large-568M roda localmente em BF16 na GPU com carregamento sob demanda."
+            ? "OpenMed PII roda localmente, em GPU compatível ou CPU FP32 (mais lento). Instale, teste e ative em Recursos locais antes de salvar."
             : "Um modelo pequeno roda no servidor da clínica e remove identificadores pessoais antes de cada requisição ao Cloud ZDR."}
         </p>
       ) : null}

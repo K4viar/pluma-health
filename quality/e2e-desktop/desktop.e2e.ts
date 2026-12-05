@@ -327,11 +327,16 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     await expect(status.getByText("Pluma Health Desktop", { exact: true })).toBeVisible();
     await expect(status.getByText("Conectado", { exact: true })).toBeVisible();
 
-    if (packaged && process.platform === "win32" && process.arch === "x64") {
-      await page.goto(origin + "/settings?section=resources");
+    if (packaged) {
+      await page.goto(origin + "/settings?section=resources&resource=ocr");
       const list = page.getByRole("navigation", { name: "Funções clínicas locais" });
-      await expect(list.getByRole("button")).toHaveCount(4);
-      await list.getByRole("button", { name: /Leitura de laudos/u }).click();
+      await expect(list.getByRole("button")).toHaveCount(
+        process.platform === "win32"
+          ? 5
+          : process.platform === "darwin" && process.arch === "x64"
+            ? 2
+            : 4,
+      );
       const detail = page.getByRole("region", { name: "Leitura de laudos" });
       await expect(detail.getByText("Não instalado", { exact: true })).toBeVisible();
       await expect(detail.getByRole("button", { name: /Instalar/u })).toBeEnabled();

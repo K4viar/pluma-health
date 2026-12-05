@@ -1048,6 +1048,7 @@ test("Nemotron reports insufficient GPU memory on audio.start without acknowledg
           models: join(directory, "models"),
         }),
         sidecarPath,
+        resolveNemotronVramMib: () => Effect.succeed(3500),
       },
       gpu: {
         handoffTimeoutMs: 35,

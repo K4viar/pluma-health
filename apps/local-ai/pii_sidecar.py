@@ -174,22 +174,26 @@ def merge_spans(text, raw_spans):
     return [(s, e, cat) for s, e, cat in merged if e > s]
 
 
+def inference_device_and_dtype(torch):
+    if not torch.cuda.is_available():
+        return "cpu", torch.float32
+    return "cuda", torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+
+
 class OpenMedPiiEngine:
     def __init__(self, model_dir):
         import torch
         from transformers import AutoModelForTokenClassification, AutoTokenizer
 
-        if not torch.cuda.is_available():
-            raise RuntimeError("CUDA indisponível para OpenMed PII.")
-        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        self.device, dtype = inference_device_and_dtype(torch)
         self.torch = torch
-        self.dtype_name = "bfloat16" if dtype == torch.bfloat16 else "float16"
+        self.dtype_name = str(dtype).removeprefix("torch.")
         self.tokenizer = AutoTokenizer.from_pretrained(str(model_dir), local_files_only=True)
         self.model = AutoModelForTokenClassification.from_pretrained(
             str(model_dir),
             local_files_only=True,
             dtype=dtype,
-        ).to("cuda").eval()
+        ).to(self.device).eval()
         self.id2label = {int(k): v for k, v in self.model.config.id2label.items()}
         self.lock = Lock()
 
@@ -208,7 +212,7 @@ class OpenMedPiiEngine:
         )
         offset_windows = encoded.pop("offset_mapping").tolist()
         encoded.pop("overflow_to_sample_mapping", None)
-        inputs = {key: value.to("cuda") for key, value in encoded.items()}
+        inputs = {key: value.to(self.device) for key, value in encoded.items()}
         with self.lock, self.torch.inference_mode():
             logits = self.model(**inputs).logits
             pred_windows = logits.argmax(dim=-1).cpu().tolist()
@@ -290,7 +294,7 @@ def run_server(engine, token):
             if not self.authorized():
                 self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
                 return
-            self.send_json(HTTPStatus.OK, {"ok": True, "device": "cuda", "dtype": engine.dtype_name})
+            self.send_json(HTTPStatus.OK, {"ok": True, "device": engine.device, "dtype": engine.dtype_name})
 
         def do_POST(self):
             if self.path != "/v1/deidentify":
@@ -333,7 +337,7 @@ def run_server(engine, token):
             server.shutdown()
 
     Thread(target=watch_stdin, daemon=True).start()
-    write_status("openmed_pii.ready", port=server.server_address[1], dtype=engine.dtype_name)
+    write_status("openmed_pii.ready", port=server.server_address[1], device=engine.device, dtype=engine.dtype_name)
     try:
         server.serve_forever()
     finally:
@@ -343,7 +347,17 @@ def run_server(engine, token):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True, type=Path)
+    parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
+    if args.self_test:
+        engine = OpenMedPiiEngine(args.model)
+        entities = engine.predict_text("A paciente fictícia Maria Silva usa o e-mail exemplo@example.com.", {})
+        if not any(item["category"] == "name" and "Maria" in item["text"] for item in entities):
+            raise RuntimeError("OpenMed PII não identificou o nome fictício.")
+        if not any(item["category"] == "email" and item["text"] == "exemplo@example.com" for item in entities):
+            raise RuntimeError("OpenMed PII não identificou o e-mail fictício.")
+        print(f"{engine.device.upper()} {engine.dtype_name}", flush=True)
+        return
     token = os.environ.get("MEDSUITE_LOCAL_AI_TOKEN")
     if not token:
         raise RuntimeError("Token do sidecar OpenMed PII ausente.")

@@ -128,13 +128,15 @@ async function makeRedactor(
   let entities: readonly DetectedPiiEntity[];
   try {
     const detected = await Effect.runPromise(
-      Effect.tryPromise((abortSignal) => detector(texts, contextPii, abortSignal)).pipe(
-        Effect.timeout("30 seconds"),
-      ),
+      Effect.tryPromise({
+        try: (abortSignal) => detector(texts, contextPii, abortSignal),
+        catch: (error) => error,
+      }).pipe(Effect.timeout("30 seconds")),
       { signal },
     );
     entities = decodeDetection({ entities: [...detected] }).entities;
-  } catch {
+  } catch (error) {
+    if (error instanceof ZdrPolicyViolationError) throw error;
     throw new ZdrPolicyViolationError({
       message: "O modelo local de desidentificação não retornou uma resposta válida.",
     });

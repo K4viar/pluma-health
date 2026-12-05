@@ -101,7 +101,18 @@ export async function createPatientAndOpen(
   if (input.sex) await drawer.getByLabel("Sexo/gênero").selectOption(input.sex);
   await drawer.getByLabel("CPF").fill(input.cpf);
   await drawer.getByLabel("Telefone").fill(input.phone ?? "(11) 99999-0000");
-  await drawer.getByRole("button", { name: "Criar e abrir prontuário" }).click();
+  const submit = drawer.getByRole("button", { name: "Criar e abrir prontuário" });
+  await expect(submit).toBeEnabled();
+  const [created] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/patients",
+    ),
+    submit.click(),
+  ]);
+  expect(created.status(), await created.text()).toBe(201);
+  await expect(drawer).toBeHidden();
   await expect(page.getByRole("heading", { name: input.name })).toBeVisible();
 }
 

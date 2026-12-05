@@ -1,19 +1,141 @@
 import { expect, setSystemTime, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Schema } from "effect";
+import { ModelRegistry } from "@medsuite/ai-pipeline";
 import { SttProvider } from "@medsuite/contracts/ai/provider-config";
-import type { CloudZdrProvider, LocalProvider } from "@medsuite/contracts/ai/provider-config";
+import type {
+  ClinicianAiSettings,
+  CloudZdrProvider,
+  LocalProvider,
+} from "@medsuite/contracts/ai/provider-config";
 import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
 import type { NativeActor } from "@medsuite/contracts/native-patient";
 import { makeNativeRuntime } from "../src/native-runtime";
 import { AiSettingsService } from "../src/services/ai-settings";
 import { EncounterAiService } from "../src/services/encounter-ai";
+import { ManagedResources } from "../src/services/local-resources";
+import { catalog, supportedResources } from "../src/services/local-resources/catalog";
+import { installPaths } from "../src/services/local-resources/installation";
 import { NativeClinicalService } from "../src/services/native-clinical";
 import { NativePatientService } from "../src/services/native-patient";
 import { VaultLifecycleService } from "../src/services/vault-lifecycle";
+
+test("deactivating managed OpenMed preserves local decisions and blocks cloud generation", async () => {
+  if (!supportedResources().includes("deidentification")) return;
+  const directory = await mkdtemp(join(tmpdir(), "medsuite-managed-ai-"));
+  const openMed = catalog.deidentification.stable;
+  const paths = installPaths(directory, "deidentification", openMed);
+  await mkdir(dirname(paths.python), { recursive: true });
+  await mkdir(paths.model, { recursive: true });
+  await writeFile(paths.python, "");
+  await writeFile(join(paths.model, "model.safetensors"), "");
+  await writeFile(
+    join(directory, "local-resources.json"),
+    JSON.stringify({
+      directory,
+      entries: {
+        deidentification: {
+          version: openMed.version,
+          enabled: true,
+          occupiedBytes: 0,
+          verification: { at: new Date().toISOString(), ready: true, message: "Synthetic test" },
+        },
+      },
+    }),
+  );
+  const resources = new ManagedResources({
+    configDirectory: directory,
+    defaultDirectory: directory,
+    uv: "",
+    project: "",
+    ocrSidecar: "",
+    piiSidecar: "",
+    vcRuntime: "",
+    nemotronSidecar: "",
+    systemTar: "",
+    ocrSample: "",
+    speechSample: "",
+  });
+  const cloud = new MockLanguageModelV4();
+  const config = {
+    deidentifier: { kind: "openmed_pii" },
+    score_router: { kind: "d1_2b" },
+    rx_selector: { kind: "d1_2b" },
+    scribe: {
+      kind: "cloud_zdr",
+      providerId: "synthetic",
+      baseUrl: "https://zdr.example.invalid/v1",
+      model: "test",
+      apiKeyRef: "test",
+      zdrAllowlistId: "test",
+      requireDeidentification: true,
+    },
+  } satisfies ClinicianAiSettings;
+  const answer = { protocol: { type: "noul", noul: 0.9 } } as const;
+  const runtime = makeNativeRuntime(join(directory, "clinic.pepvault"), {
+    localAi: { managedResources: resources, localAiDirectory: join(directory, "external") },
+    models: {
+      allowlist: [
+        { id: "test", providerId: "synthetic", baseUrl: config.scribe.baseUrl, models: ["test"] },
+      ],
+      models: { scribe: cloud },
+      d1DecisionModel: { decide: () => Effect.succeed(answer) },
+    },
+  });
+  const actor: NativeActor = {
+    id: "synthetic-clinician",
+    name: "Médica Sintética",
+    role: "clinician",
+  };
+  try {
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const vault = yield* VaultLifecycleService;
+        const settings = yield* AiSettingsService;
+        const registry = yield* ModelRegistry;
+        yield* vault.create("SYNTHETIC_MANAGED_AI_RECOVERY");
+        yield* settings.put(actor, config);
+        yield* Effect.promise(() =>
+          resources.manager.command(
+            { kind: "enable", id: "deidentification", enabled: false },
+            async () => "Unused",
+            async () => {},
+          ),
+        );
+        const saveError = yield* Effect.flip(settings.put(actor, config));
+        expect(saveError).toBeInstanceOf(ZdrPolicyViolationError);
+        for (const role of ["score_router", "rx_selector"] as const) {
+          const result = yield* settings.withSettings(
+            config,
+            Effect.gen(function* () {
+              const model = yield* registry.getDecisionModel(role);
+              return yield* model!.decide("Consulta fictícia.", {
+                protocol: { type: "noul", instructions: "O protocolo se aplica?" },
+              });
+            }),
+          );
+          expect(result).toEqual(answer);
+        }
+        const scribe = yield* settings.withSettings(config, registry.get("scribe"));
+        yield* Effect.promise(async () => {
+          await expect(
+            Promise.resolve(
+              scribe.doGenerate({ prompt: [{ role: "system", content: "Consulta fictícia." }] }),
+            ),
+          ).rejects.toThrow("Ative OpenMed PII em Recursos locais para usar a desidentificação.");
+        });
+        expect(cloud.doGenerateCalls).toHaveLength(0);
+      }),
+    );
+  } finally {
+    await runtime.dispose();
+    await resources.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test("an active encounter sends new measurements to Cloud ZDR without patient identifiers", async () => {
   const directory = await mkdtemp(join(tmpdir(), "medsuite-encounter-ai-"));

@@ -49,6 +49,9 @@ const patientDetailSearchSchema = Schema.Struct({
 
 const patientsSearchSchema = Schema.Struct({ new: flagParam });
 const settingsSearchSchema = Schema.Struct({
+  resource: Schema.optionalKey(
+    Schema.Literals(["assistant", "transcription", "ocr", "scores", "deidentification"]),
+  ),
   section: optionalSearchField(Schema.String.check(Schema.isBetweenCodePoints(1, 80))),
 });
 const assistantSearchSchema = Schema.Struct({
