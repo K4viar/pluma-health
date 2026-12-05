@@ -3,7 +3,14 @@ import {
   clinicalReviewOptions,
   type RxSuggestionContext,
 } from "@medsuite/client-runtime/rx-library";
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import {
+  clinicalTemplateFields,
+  clinicalTemplateFieldKey,
+  readClinicalTemplateField,
+  countClinicalTemplateFields,
+  hasClinicalTemplatePolicy,
+  richTextToPlainText,
+} from "@medsuite/shared/rich-text";
 import { useToast } from "@medsuite/ui";
 import type { RefObject } from "react";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
@@ -512,6 +519,41 @@ function EncounterNoteEditor({
     append,
     applyScribe: (proposal) => {
       if (!editor || !canEdit() || proposal.pendingReview?.length) return false;
+      const original = readRichText(editor.getJSON());
+      const fields = clinicalTemplateFields(original);
+      if (countClinicalTemplateFields(original) || hasClinicalTemplatePolicy(original)) {
+        const replacements: { from: number; to: number; replacement: JSONContent[] }[] = [];
+        editor.state.doc.descendants((node, position) => {
+          const field = readClinicalTemplateField(node.toJSON());
+          if (!field || fields.filter(({ id }) => id === field.id).length !== 1) return;
+          const key = clinicalTemplateFieldKey(field);
+          const value = proposal.sections[key]?.trim();
+          if (!value || proposal.conflicts.some(({ field: conflict }) => conflict === key)) return;
+          const marks = node.marks.map((mark) => mark.toJSON());
+          const replacement = value
+            .split(/\r?\n/u)
+            .flatMap((text, index): JSONContent[] => [
+              ...(index ? [{ type: "hardBreak" }] : []),
+              ...(text ? [{ type: "text", text, marks }] : []),
+            ]);
+          replacements.push({ from: position, to: position + node.nodeSize, replacement });
+        });
+        if (!replacements.length) return false;
+        // Replace individual ranges, not the full Yjs document.
+        const transaction = editor.state.tr;
+        for (const { from, to, replacement } of replacements.toReversed()) {
+          transaction.replaceWith(
+            from,
+            to,
+            replacement.map((node) => editor.schema.nodeFromJSON(node)),
+          );
+        }
+        editor.view.dispatch(transaction);
+        return true;
+      }
+      // A semantic proposal that has no remaining matching fields is stale, not a free-text note.
+      if (Object.keys(proposal.sections).some((key) => / \[campo:[0-9a-f-]{36}\]$/iu.test(key)))
+        return false;
       const blocks = scribeSectionBlocks(proposal, {
         motivo: reasonForEncounter,
         avaliação: assessment,

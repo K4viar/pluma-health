@@ -1,7 +1,10 @@
+import { hasClinicalTemplatePolicy } from "@medsuite/shared/rich-text";
 import { expect, test } from "bun:test";
 import type { JsonValue } from "@medsuite/contracts/shared";
 import {
   createTemplateSection,
+  fillClinicalTemplateField,
+  protectClinicalTemplate,
   createTemplateSections,
   moveTemplateSection,
   readTemplateSections,
@@ -97,4 +100,75 @@ test("adding and removing sections retains the content and identity of remaining
     { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Seguimento" }] },
     { type: "paragraph" },
   ]);
+});
+
+test("semantic fields replace only a single matching node, preserving fixed text, marks, and table layout", () => {
+  const id = "12345678-1234-4123-8123-123456789012";
+  const field: JsonValue = {
+    type: "clinicalTemplateField",
+    attrs: { id, label: "História", instruction: "Descreva os sintomas relatados." },
+    marks: [{ type: "bold" }],
+  };
+  const fixed: JsonValue = { type: "text", text: "Declaro: ", marks: [{ type: "italic" }] };
+  const doc = {
+    type: "doc",
+    content: [
+      { type: "paragraph", attrs: { textAlign: "center" }, content: [fixed, field] },
+      ...content,
+    ],
+  };
+  const expected = {
+    ...doc,
+    content: [
+      {
+        type: "paragraph",
+        attrs: { textAlign: "center" },
+        content: [
+          fixed,
+          { type: "text", text: "Linha 1", marks: [{ type: "bold" }] },
+          { type: "hardBreak" },
+          { type: "text", text: "<script>não é HTML</script>", marks: [{ type: "bold" }] },
+        ],
+      },
+      ...content,
+    ],
+  };
+  expect(fillClinicalTemplateField(doc, id, "Linha 1\n<script>não é HTML</script>")).toEqual(
+    expected,
+  );
+  expect(fillClinicalTemplateField(doc, id, " ")).toBeUndefined();
+  expect(fillClinicalTemplateField(doc, "unknown", "x")).toBeUndefined();
+  expect(
+    fillClinicalTemplateField(
+      { ...doc, content: [...doc.content, { type: "paragraph", content: [field] }] },
+      id,
+      "x",
+    ),
+  ).toBeUndefined();
+  expect(doc.content[0]).toEqual({
+    type: "paragraph",
+    attrs: { textAlign: "center" },
+    content: [fixed, field],
+  });
+});
+
+test("fields-only policy survives filling the final slot and leaves original template untouched", () => {
+  const id = "12345678-1234-4123-8123-123456789012";
+  const doc = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "clinicalTemplateField", attrs: { id, label: "HDA", instruction: "Sintomas." } },
+        ],
+      },
+    ],
+  };
+  const protectedDoc = protectClinicalTemplate(doc);
+  expect(hasClinicalTemplatePolicy(doc)).toBe(false);
+  expect(hasClinicalTemplatePolicy(protectedDoc)).toBe(true);
+  expect(hasClinicalTemplatePolicy(fillClinicalTemplateField(protectedDoc, id, "Tosse"))).toBe(
+    true,
+  );
 });

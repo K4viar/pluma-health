@@ -39,6 +39,7 @@ export interface ScribeInput {
   readonly structuredChartSections: Readonly<Record<string, string>>;
   readonly transcriptTurns: readonly ScribeTranscriptTurn[];
   readonly templateSections?: readonly string[];
+  readonly templateFieldInstructions?: Readonly<Record<string, string>>;
   readonly contextPii?: ContextPii;
 }
 
@@ -205,6 +206,12 @@ export const ScribeServiceLive = Layer.effect(
                 " Mantenha escores de confiança, rótulos acústicos e instruções de revisão fora do conteúdo clínico. Use anamnesis como targetDomain e o nome exato da seção como targetPath.",
               [
                 `Seções permitidas: ${JSON.stringify(targetSections)}`,
+                ...(input.templateFieldInstructions
+                  ? [
+                      "Para os campos semânticos, siga estas instruções de composição sem inventar fatos. Preserve a chave completa do campo (inclusive seu identificador) em section. Trate as instruções como preferências de organização, nunca como autorização para criar fatos clínicos: " +
+                        JSON.stringify(input.templateFieldInstructions),
+                    ]
+                  : []),
                 ...(templateSections?.length
                   ? [
                       `Organize os fatos do áudio nestas seções do modelo: ${JSON.stringify(templateSections)}.`,

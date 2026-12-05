@@ -1,6 +1,12 @@
 import { VidaasSigningPanel } from "../vidaas-signing-panel";
 import type { RxSuggestionContext } from "@medsuite/client-runtime/rx-library";
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import {
+  clinicalTemplateFields,
+  countClinicalTemplateFields,
+  hasClinicalTemplatePolicy,
+  richTextToPlainText,
+} from "@medsuite/shared/rich-text";
+import { fillClinicalTemplateField } from "@medsuite/client-runtime/template-sections";
 import { listLibraryTemplates } from "../../lib/api/library";
 import type { Consultation } from "@medsuite/contracts/consultation";
 import type { EncounterDocument } from "@medsuite/contracts/clinical/encounter-documents";
@@ -1025,17 +1031,35 @@ function AdditionalDocument({
   const [dirty, setDirty] = useState(false);
   const [assistOpen, setAssistOpen] = useState(false);
   const [assistInstruction, setAssistInstruction] = useState("");
+  const allFields = clinicalTemplateFields(content);
+  const pendingFields = countClinicalTemplateFields(content);
+  const fieldsOnlyTemplate = Boolean(snapshot.templateId) || hasClinicalTemplatePolicy(content);
+  const fields = allFields.filter(
+    (field) => allFields.filter(({ id }) => id === field.id).length === 1,
+  );
+  const [fieldId, setFieldId] = useState("");
+  const selectedField = fields.find((field) => field.id === fieldId);
   const assist = useMutation({
-    mutationFn: (source: EncounterDocument["contentJson"]) =>
+    mutationFn: ({
+      source,
+      field,
+    }: {
+      source: EncounterDocument["contentJson"];
+      field?: typeof selectedField;
+    }) =>
       improveDocumentWithAssistant({
         consultationId,
         documentTitle: title.trim() || snapshot.title,
         currentText: richTextToPlainText(source),
-        instruction: assistInstruction.trim(),
+        instruction: field ? field.instruction : assistInstruction.trim(),
+        ...(field && { templateField: { label: field.label, instruction: field.instruction } }),
         effort: "medium",
       }),
   });
-  const proposal = assist.variables === content ? assist.data : undefined;
+  const proposal =
+    assist.variables?.source === content && assist.variables?.field?.id === selectedField?.id
+      ? assist.data
+      : undefined;
   const save = useMutation({
     mutationFn: (action?: "certify" | "amend") =>
       updateEncounterDocument(consultationId, document.id, {
@@ -1220,6 +1244,7 @@ function AdditionalDocument({
                 save.isPending ||
                 !title.trim() ||
                 !richTextToPlainText(content).trim() ||
+                pendingFields > 0 ||
                 approvalReason.trim().length < 5 ||
                 (Boolean(snapshot.certification) && !dirty)
               }
@@ -1228,17 +1253,29 @@ function AdditionalDocument({
               {snapshot.certification ? "Aprovar adendo" : "Aprovar versão final"}
             </Button>
           </div>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={save.isPending}
-            onClick={() => {
-              setAssistOpen(!assistOpen);
-              assist.reset();
-            }}
-          >
-            <Sparkles size={15} /> {assistOpen ? "Fechar revisão IA" : "Revisar redação com IA"}
-          </Button>
+          {pendingFields > 0 && (
+            <p className="text-sm text-clinical-muted">
+              Preencha ou remova os campos IA pendentes antes de aprovar o documento.
+            </p>
+          )}
+          {(fields.length > 0 || !fieldsOnlyTemplate) && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={save.isPending}
+              onClick={() => {
+                setAssistOpen(!assistOpen);
+                assist.reset();
+              }}
+            >
+              <Sparkles size={15} />{" "}
+              {assistOpen
+                ? "Fechar revisão IA"
+                : fields.length
+                  ? "Preencher campo com IA"
+                  : "Revisar redação com IA"}
+            </Button>
+          )}
           {(dirty || snapshot.updatedAt !== document.updatedAt) && (
             <Button variant="secondary" disabled={save.isPending} onClick={reload}>
               Recarregar versão salva
@@ -1258,26 +1295,51 @@ function AdditionalDocument({
             patientId={snapshot.patientId}
           />
         )}
-      {canWrite && assistOpen && (
+      {canWrite && assistOpen && (fields.length > 0 || !fieldsOnlyTemplate) && (
         <div className="mt-3 grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-3">
-          <Field label="Instrução de revisão (somente proposta; exige aprovação manual)">
-            <Textarea
-              value={assistInstruction}
-              maxLength={1000}
-              placeholder="Ex.: Organizar em parágrafos objetivos sem alterar fatos clínicos."
-              onChange={(event) => setAssistInstruction(event.target.value)}
-            />
-          </Field>
+          {fields.length ? (
+            <Field label="Campo a preencher">
+              <Select
+                value={fieldId}
+                onChange={(event) => {
+                  setFieldId(event.target.value);
+                  assist.reset();
+                }}
+              >
+                <option value="">Selecione o campo</option>
+                {fields.map((field) => (
+                  <option key={field.id} value={field.id}>
+                    {field.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : (
+            <Field label="Instrução de revisão (somente proposta; exige aprovação manual)">
+              <Textarea
+                value={assistInstruction}
+                maxLength={1000}
+                placeholder="Ex.: Organizar em parágrafos objetivos sem alterar fatos clínicos."
+                onChange={(event) => setAssistInstruction(event.target.value)}
+              />
+            </Field>
+          )}
+          {selectedField && (
+            <p className="text-sm text-clinical-muted">{selectedField.instruction}</p>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant="secondary"
               disabled={
                 assist.isPending ||
-                !assistInstruction.trim() ||
-                !richTextToPlainText(content).trim()
+                (fields.length
+                  ? !selectedField
+                  : !assistInstruction.trim() || !richTextToPlainText(content).trim())
               }
-              onClick={() => assist.mutate(content)}
+              onClick={() =>
+                assist.mutate({ source: content, ...(selectedField && { field: selectedField }) })
+              }
             >
               {assist.isPending ? "Gerando proposta..." : "Gerar proposta"}
             </Button>
@@ -1291,18 +1353,38 @@ function AdditionalDocument({
             <div className="grid gap-2 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-sm">
               <p className="font-semibold">Proposta para revisão clínica</p>
               <p className="text-clinical-muted">{proposal.summary}</p>
-              <p className="whitespace-pre-wrap">{proposal.proposedText}</p>
+              {proposal.fieldStatus === "missing" ? (
+                <p className="text-sm text-clinical-muted">
+                  Campo mantido pendente: informação clínica insuficiente.
+                </p>
+              ) : (
+                <p className="whitespace-pre-wrap">{proposal.proposedText}</p>
+              )}
+              {proposal.citations.map((citation) => (
+                <p
+                  key={citation.sourceKind + citation.sourceId + citation.excerpt}
+                  className="text-xs text-clinical-muted"
+                >
+                  {citation.title}: {citation.excerpt}
+                </p>
+              ))}
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
+                  disabled={Boolean(selectedField && proposal.fieldStatus !== "filled")}
                   onClick={() => {
-                    setContent(docFromPlainText(proposal.proposedText));
+                    if (selectedField && proposal.fieldStatus !== "filled") return;
+                    const updated = selectedField
+                      ? fillClinicalTemplateField(content, selectedField.id, proposal.proposedText)
+                      : docFromPlainText(proposal.proposedText);
+                    if (!updated) return;
+                    setContent(updated);
                     markDirty();
                     assist.reset();
                     setAssistOpen(false);
                   }}
                 >
-                  Aplicar no editor
+                  {selectedField ? "Aplicar somente neste campo" : "Aplicar no editor"}
                 </Button>
                 <Button type="button" variant="secondary" onClick={() => assist.reset()}>
                   Descartar proposta

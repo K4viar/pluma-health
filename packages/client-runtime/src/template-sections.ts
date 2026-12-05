@@ -1,4 +1,9 @@
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import {
+  clinicalTemplateFields,
+  clinicalTemplatePolicyBlocks,
+  readClinicalTemplateField,
+  richTextToPlainText,
+} from "@medsuite/shared/rich-text";
 import type { JsonValue } from "@medsuite/contracts/shared";
 
 export type TemplateSection = {
@@ -119,4 +124,54 @@ export function updateTemplateSection(
   const index = sections.findIndex((section) => section.key === key);
   const current = sections[index];
   return current ? sections.with(index, { ...current, ...patch }) : sections;
+}
+
+/** Replace exactly one unresolved field. Preserve every other node, including its marks and attributes. */
+export function fillClinicalTemplateField<T extends TemplateDocument>(
+  source: T,
+  fieldId: string,
+  value: string,
+): T | undefined {
+  if (
+    !value.trim() ||
+    clinicalTemplateFields(source).filter((field) => field.id === fieldId).length !== 1
+  )
+    return undefined;
+  const fill = (node: JsonValue): JsonValue[] => {
+    if (!node || typeof node !== "object" || Array.isArray(node)) return [node];
+    if (readClinicalTemplateField(node)?.id === fieldId) {
+      const marks = Array.isArray(node.marks) ? { marks: node.marks } : {};
+      return value
+        .trim()
+        .split(/\r?\n/u)
+        .flatMap((line, index): JsonValue[] => [
+          ...(index ? [{ type: "hardBreak" }] : []),
+          ...(line ? [{ type: "text", text: line, ...marks }] : []),
+        ]);
+    }
+    return Array.isArray(node.content)
+      ? [{ ...node, content: node.content.flatMap(fill) }]
+      : [node];
+  };
+  return { ...source, content: source.content?.flatMap(fill) };
+}
+
+export function protectClinicalTemplate<T extends TemplateDocument>(source: T): T {
+  return {
+    ...source,
+    content: source.content?.map((node): JsonValue => {
+      if (
+        !node ||
+        typeof node !== "object" ||
+        Array.isArray(node) ||
+        !clinicalTemplatePolicyBlocks.some((type) => type === node.type)
+      )
+        return node;
+      const attrs =
+        node.attrs && typeof node.attrs === "object" && !Array.isArray(node.attrs)
+          ? node.attrs
+          : {};
+      return { ...node, attrs: { ...attrs, clinicalTemplatePolicy: "fields-only" } };
+    }),
+  };
 }

@@ -78,12 +78,19 @@ export const sendAssistantMessageInputSchema = Schema.Struct({
 export const assistantDocumentAssistInputSchema = Schema.Struct({
   consultationId: idSchema,
   documentTitle: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  templateField: Schema.optional(
+    Schema.Struct({
+      label: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+      instruction: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
+    }),
+  ),
   currentText: Schema.String.check(Schema.isMaxLength(40000)),
   instruction: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4000)),
   effort: withFieldDefault(assistantEffortSchema, () => "medium" as const),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const assistantDocumentAssistOutputSchema = Schema.Struct({
+  fieldStatus: Schema.optional(Schema.Literals(["filled", "missing"])),
   proposedText: Schema.String,
   summary: Schema.String,
   citations: Schema.Array(assistantCitationSchema).pipe(Schema.mutable),

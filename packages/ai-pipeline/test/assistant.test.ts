@@ -190,3 +190,64 @@ test("document improvement returns a proposal and only resolves supplied source 
     citations: [source],
   });
 });
+
+test("semantic field proposals preserve missing slots and require patient-specific citations", async () => {
+  const chart = {
+    sourceKind: "chart" as const,
+    sourceId: "synthetic-chart",
+    title: "Anotação manual",
+    excerpt: "Retorno em 14 dias.",
+  };
+  const cases = [
+    {
+      response: {
+        fieldStatus: "missing",
+        proposedText: "Alergias: pendente",
+        summary: "Sem dados.",
+        sourceNumbers: [1],
+      },
+      expected: { fieldStatus: "missing", proposedText: "", citations: [] },
+    },
+    {
+      response: {
+        fieldStatus: "filled",
+        proposedText: "Retorno em 14 dias.",
+        summary: "Fonte clínica.",
+        sourceNumbers: [1, 1],
+      },
+      expected: { fieldStatus: "filled", proposedText: "Retorno em 14 dias.", citations: [chart] },
+    },
+    {
+      response: {
+        fieldStatus: "filled",
+        proposedText: "Retorno em 7 dias.",
+        summary: "Fonte inválida.",
+        sourceNumbers: [2],
+      },
+      expected: { fieldStatus: "missing", proposedText: "", citations: [] },
+    },
+  ];
+  for (const { response, expected } of cases) {
+    const model = new MockLanguageModelV4({
+      doGenerate: async ({ prompt }) => {
+        expect(JSON.stringify(prompt)).toContain("fieldStatus");
+        expect(JSON.stringify(prompt)).not.toContain(source.excerpt);
+        return generated(JSON.stringify(response));
+      },
+    });
+    const result = await Effect.runPromise(
+      Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+        service.improveDocument({
+          ...input,
+          sources: [source, chart],
+          consultationId: crypto.randomUUID(),
+          documentTitle: "Relatório",
+          currentText: "Texto fixo.",
+          instruction: "Descreva apenas a conduta registrada.",
+          templateField: { label: "Conduta", instruction: "Descreva apenas a conduta registrada." },
+        }),
+      ).pipe(Effect.provide(layer(model))),
+    );
+    expect(result).toMatchObject(expected);
+  }
+});

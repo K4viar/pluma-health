@@ -1,3 +1,4 @@
+import { clinicalTemplateFields, countClinicalTemplateFields } from "@medsuite/shared/rich-text";
 import { createHash } from "node:crypto";
 import { Schema } from "effect";
 import {
@@ -254,6 +255,15 @@ export class NativeLibrary {
   private validateTemplateContent(content: DocumentTemplate["contentJson"]) {
     if (content.type !== "doc" || !content.content?.length)
       throw new AppError("Informe o conteúdo do modelo.", 400);
+    const fields = clinicalTemplateFields(content);
+    if (
+      fields.length !== countClinicalTemplateFields(content) ||
+      new Set(fields.map(({ id }) => id)).size !== fields.length
+    )
+      throw new AppError(
+        "Modelo contém campos IA inválidos ou duplicados. Remova e reinsira os campos duplicados.",
+        400,
+      );
   }
 
   trashTemplate(id: string, reason = "Modelo enviado para a lixeira"): void {

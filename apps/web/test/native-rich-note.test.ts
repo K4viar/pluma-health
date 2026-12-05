@@ -351,3 +351,37 @@ test("task markers cycle across split Yjs text nodes while preserving content an
   current(doc);
   doc.destroy();
 });
+
+test("semantic fields and typography survive the collaborative JSON/Yjs roundtrip", () => {
+  const field = {
+    type: "clinicalTemplateField",
+    attrs: {
+      id: "12345678-1234-4123-8123-123456789012",
+      label: "HDA",
+      instruction: "Sintomas relatados.",
+    },
+  };
+  const doc = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Texto fixo",
+            marks: [{ type: "clinicalTypography", attrs: { fontSize: 18, fontFamily: "Georgia" } }],
+          },
+          field,
+        ],
+      },
+    ],
+  };
+  const web = prosemirrorJSONToYDoc(schema, doc, "default");
+  const native = new Doc();
+  applyUpdate(native, encodeStateAsUpdate(web));
+  expect(current(native).eq(schema.nodeFromJSON(doc))).toBe(true);
+  expect(richTextToPlainText(current(native).toJSON())).toBe("Texto fixo");
+  web.destroy();
+  native.destroy();
+});

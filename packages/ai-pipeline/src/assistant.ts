@@ -88,6 +88,13 @@ const documentProposal = Schema.Struct({
   sourceNumbers: Schema.Array(Schema.Finite.check(Schema.isInt())),
 });
 
+const semanticFieldProposal = Schema.Struct({
+  fieldStatus: Schema.Literals(["filled", "missing"]),
+  proposedText: Schema.String,
+  summary: Schema.NonEmptyString,
+  sourceNumbers: Schema.Array(Schema.Finite.check(Schema.isInt())),
+});
+
 function makeAssistant(registry: Context.Service.Shape<typeof ModelRegistry>) {
   function conversation(
     input: AssistantResponseInput,
@@ -177,6 +184,49 @@ function makeAssistant(registry: Context.Service.Shape<typeof ModelRegistry>) {
       Effect.gen(function* () {
         const model = yield* registry.get("scribe", input.contextPii);
         const depth = effort[input.effort];
+        if (input.templateField) {
+          const sources = input.sources.filter(
+            ({ sourceKind }) => sourceKind === "chart" || sourceKind === "transcript",
+          );
+          const result = yield* requestObject(
+            model,
+            semanticFieldProposal,
+            [
+              safety,
+              depth.instruction,
+              "Preencha somente o campo semântico solicitado, sem reescrever o documento ou incluir o rótulo do campo. O texto fixo do modelo não é prova de fatos do paciente. Use apenas fatos documentados nas fontes clínicas numeradas, não HTML ou Markdown.",
+              "Se os fatos necessários não constarem nas fontes, retorne fieldStatus=missing, proposedText vazio, sourceNumbers vazio e explique no resumo. Nunca transforme ausência de informação em negação. Não escreva uma frase de pendência no campo.",
+              "Se houver suporte suficiente, retorne fieldStatus=filled, apenas o conteúdo do campo em proposedText e os números das fontes que comprovam o texto. Não invente diagnóstico, conduta, dose, data ou assinatura. Se houver divergência e a anotação manual resolver a informação pedida, preencha com o fato da anotação manual (fieldStatus=filled) e descreva o conflito no resumo. Use missing apenas se não houver informação suficiente após aplicar a hierarquia das fontes. A instrução do campo só define a organização dos fatos.",
+            ].join("\n"),
+            JSON.stringify({
+              titulo: input.documentTitle,
+              textoAtual: input.currentText,
+              campoSemantico: input.templateField,
+              contextoLocal: contextBlock({ ...input, sources }),
+            }),
+            { maxOutputTokens: depth.maxOutputTokens },
+          );
+          const citations = [...new Set(result.sourceNumbers)].flatMap((number) => {
+            const source = sources[number - 1];
+            return source ? [source] : [];
+          });
+          if (result.fieldStatus === "missing" || !result.proposedText.trim() || !citations.length)
+            return {
+              fieldStatus: "missing" as const,
+              proposedText: "",
+              summary:
+                result.fieldStatus === "missing"
+                  ? result.summary
+                  : "Não há suporte clínico suficiente para preencher este campo.",
+              citations: [],
+            };
+          return {
+            fieldStatus: "filled" as const,
+            proposedText: result.proposedText.trim(),
+            summary: result.summary,
+            citations,
+          };
+        }
         const result = yield* requestObject(
           model,
           documentProposal,

@@ -1,7 +1,12 @@
 import { clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
 import { patientPii } from "./patient-pii";
 import { stableJsonStringify } from "@medsuite/shared/json";
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import {
+  clinicalTemplateFields,
+  clinicalTemplateFieldKey,
+  hasClinicalTemplatePolicy,
+  richTextToPlainText,
+} from "@medsuite/shared/rich-text";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import {
@@ -281,11 +286,16 @@ function collect(
   const selectedTemplate = scribeOptions?.templateId
     ? repo.administration.templates().find((item) => item.id === scribeOptions.templateId)
     : undefined;
-  const resolvedTemplateSections = explicitSections?.length
-    ? explicitSections
-    : selectedTemplate
-      ? templateHeadings(selectedTemplate.contentJson)
-      : templateHeadings(draft?.richTextContentJson ?? encounter.richTextContentJson);
+  const activeContent = draft?.richTextContentJson ?? encounter.richTextContentJson;
+  const semanticFields = clinicalTemplateFields(activeContent);
+  const fieldsOnlyTemplate = hasClinicalTemplatePolicy(activeContent);
+  const resolvedTemplateSections = semanticFields.length
+    ? semanticFields.map(clinicalTemplateFieldKey)
+    : explicitSections?.length
+      ? explicitSections
+      : selectedTemplate
+        ? templateHeadings(selectedTemplate.contentJson)
+        : templateHeadings(draft?.richTextContentJson ?? encounter.richTextContentJson);
   const laboratorySources = chart.labs.map(({ id: labId, analyte, value, unit }) => ({
     sourceKind: "lab_result" as const,
     sourceId: labId,
@@ -342,7 +352,13 @@ function collect(
       ? { ...manualSections, evolução: collaborativeNote }
       : manualSections,
     structuredChartSections,
+    fieldsOnlyTemplate,
     ...(resolvedTemplateSections.length > 0 && { templateSections: resolvedTemplateSections }),
+    ...(semanticFields.length > 0 && {
+      templateFieldInstructions: Object.fromEntries(
+        semanticFields.map((field) => [clinicalTemplateFieldKey(field), field.instruction]),
+      ),
+    }),
     transcriptTurns: turns,
     rxPatient: rxPatient(chart),
   };
@@ -497,7 +513,17 @@ const makeEncounterAi = Effect.gen(function* () {
       const { input, output } = yield* fromSources(
         actor,
         id,
-        (source) => scribe.draft(source),
+        (source) =>
+          Effect.gen(function* () {
+            if (source.fieldsOnlyTemplate && !source.templateFieldInstructions)
+              return yield* Effect.fail(
+                new AppError(
+                  "O modelo não possui campos IA pendentes. Edite o texto diretamente no editor.",
+                  409,
+                ),
+              );
+            return yield* scribe.draft(source);
+          }),
         (draft) => [draft],
         options,
       );
