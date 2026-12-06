@@ -40,7 +40,7 @@ const liveInvariantAdapters = {
     verifyLiveApproval(check, {
       models: {
         models: {
-          score_router: new MockLanguageModelV4({
+          score_extractor: new MockLanguageModelV4({
             doGenerate: [...approvalScoreReplies, ...approvalScoreReplies].map((reply) =>
               textResponse(JSON.stringify(reply)),
             ),
