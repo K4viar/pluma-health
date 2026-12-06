@@ -52,6 +52,7 @@ export const ComputableScoreCard = Schema.Struct({
   severity: NonEmptyString,
   interpretation: NonEmptyString,
   engineStamp: EngineStamp,
+  engineResult: Schema.optional(jsonValueSchema),
 });
 export type ComputableScoreCard = Schema.Schema.Type<typeof ComputableScoreCard>;
 
@@ -59,6 +60,7 @@ export const PartialScoreCard = Schema.Struct({
   ...cardFields,
   kind: Schema.Literal("partial"),
   missingFields: Schema.NonEmptyArray(NonEmptyString),
+  interimUnavailable: Schema.optional(Schema.Literal(true)),
   interimInterpretation: Schema.optional(
     Schema.Struct({
       summary: NonEmptyString,

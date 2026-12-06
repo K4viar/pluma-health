@@ -3,32 +3,8 @@ import { publicInstrumentDocSchema } from "@medsuite/medcalc-core/registry/docum
 import type { LeanCatalogResponse } from "@medsuite/medcalc-core/lean/index";
 import { MCP_BATCH_MAX_ITEMS, MCP_HTTP_VERSIONS, MCP_LEGACY_BATCH_VERSION } from "./version";
 
-function buildMcpToolDescriptors(catalog: LeanCatalogResponse) {
-  return catalog.calculators.map((calc) => ({
-    name: `medcalc_${calc.id.replaceAll("-", "_")}`,
-    title: calc.name,
-    description: `${calc.description} (versão clínica ${calc.clinicalVersion}; execução determinística em Lean 4).`,
-    calculatorId: calc.id,
-    clinicalVersion: calc.clinicalVersion,
-    category: calc.category,
-    inputSchema: { ...calc.inputSchema, type: "object" },
-    resultSchema: calc.resultSchema,
-    annotations: {
-      readOnlyHint: true,
-      idempotentHint: true,
-      openWorldHint: false,
-    },
-  }));
-}
-
-export function buildMcpToolsResponse(catalog: LeanCatalogResponse, apiVersion: string) {
-  return {
-    apiVersion,
-    engineVersion: catalog.engineVersion,
-    protocolCompatibility: "mcp-tool-schema-v1",
-    tools: buildMcpToolDescriptors(catalog),
-  };
-}
+import { buildMcpToolsResponse } from "@medsuite/medcalc-core/mcp/catalog";
+export { buildMcpToolsResponse };
 
 type JsonSchema = Record<string, unknown>;
 

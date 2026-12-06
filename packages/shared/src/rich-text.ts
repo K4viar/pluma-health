@@ -105,12 +105,13 @@ export function readClinicalTemplateField(node: unknown): ClinicalTemplateField 
   )
     return undefined;
   const kind = "kind" in node.attrs ? node.attrs.kind : undefined;
-  if (kind != null && !clinicalTemplateFieldKinds.some((value) => value === kind)) return undefined;
+  const fieldKind = clinicalTemplateFieldKinds.find((value) => value === kind);
+  if (kind != null && fieldKind === undefined) return undefined;
   return {
     id,
     label,
     instruction,
-    ...(kind != null && { kind: kind as ClinicalTemplateFieldKind }),
+    ...(fieldKind !== undefined && { kind: fieldKind }),
   };
 }
 

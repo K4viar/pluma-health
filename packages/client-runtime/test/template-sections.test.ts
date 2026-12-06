@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { JsonValue } from "@medsuite/contracts/shared";
 import {
   createTemplateSection,
+  appendTemplateSectionField,
   fillClinicalTemplateField,
   protectClinicalTemplate,
   createTemplateSections,
@@ -171,4 +172,24 @@ test("fields-only policy survives filling the final slot and leaves original tem
   expect(hasClinicalTemplatePolicy(fillClinicalTemplateField(protectedDoc, id, "Tosse"))).toBe(
     true,
   );
+});
+
+test("mobile typed field authoring preserves existing rich content and prevents flattening", () => {
+  const field = {
+    id: "12345678-1234-4123-8123-123456789012",
+    label: "Potássio",
+    instruction: "Resultado atual.",
+    kind: "result" as const,
+  };
+  const initial = sections();
+  const changed = appendTemplateSectionField(initial, "section-0", field);
+  expect(writeTemplateSections(changed)).toEqual([
+    ...content.slice(0, 2),
+    { type: "paragraph", content: [{ type: "clinicalTemplateField", attrs: field }] },
+    ...content.slice(2),
+  ]);
+  expect(
+    writeTemplateSections(updateTemplateSection(changed, "section-0", { body: "plain text" })),
+  ).toEqual(writeTemplateSections(changed));
+  expect(appendTemplateSectionField(changed, "section-1", field)).toBe(changed);
 });

@@ -186,8 +186,15 @@ function PartialScoreFields({
       className="space-y-2"
     >
       <h4 className="font-semibold">Dados pendentes</h4>
+      {card.interimUnavailable && (
+        <p role="alert">
+          Avaliação parcial indisponível. Nenhum total calculado. Revise a segurança clínica
+          diretamente.
+        </p>
+      )}
       {card.interimInterpretation ? (
         <div role="alert">
+          <p className="font-medium">Avaliação parcial — sem escore total</p>
           <p>{card.interimInterpretation.summary}</p>
           {card.interimInterpretation.warnings?.map((w) => (
             <p key={w.message}>{w.message}</p>

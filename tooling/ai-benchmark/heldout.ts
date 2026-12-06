@@ -103,7 +103,7 @@ for (const [id, text, expected] of routes)
     group: "score-routing",
     description: id,
     async run(ctx) {
-      const input = { ...ids, sources: [src(text)] };
+      const input = { ...ids, sources: [src(text)], ...(ctx.routing && { routing: ctx.routing }) };
       const output = await score(ctx, (s) => s.selectCalculators(input));
       return {
         input: { ...input, expected },
@@ -121,7 +121,8 @@ for (const [id, text, expected] of routes)
           ),
           check(
             "Unique bounded selection",
-            new Set(output).size === output.length && output.length <= 3,
+            new Set(output).size === output.length &&
+              (ctx.routing?.limit === null || output.length <= (ctx.routing?.limit ?? 3)),
           ),
         ],
       };

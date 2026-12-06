@@ -11,6 +11,8 @@ import {
   getLeanCatalog,
   priorityCalculators,
 } from "../src";
+import { createLocalMedCalcMcpClient } from "../src/mcp/client";
+import { calculatorRoutingPurpose } from "../src/mcp/catalog";
 import { parseFiniteNumber } from "../src/shared/lib/numbers";
 
 const pressureId = "pressao-arterial-media-pam";
@@ -74,6 +76,29 @@ describe("MedCalc core", () => {
       expect(calculator.clinicalTriggers[0]?.keywords.length).toBeGreaterThan(0);
       expect(calculator.clinicalTriggers[0]?.contexts.length).toBeGreaterThan(0);
     }
+  });
+
+  it("discovers the complete evidence-backed catalog and evaluates through MCP JSON-RPC", async () => {
+    const mcp = createLocalMedCalcMcpClient();
+    const [tools, catalog] = await Promise.all([mcp.listTools(), getLeanCatalog()]);
+    expect(tools).toHaveLength(calculatorRegistry.length);
+    expect(new Set(tools.map((tool) => tool.name)).size).toBe(tools.length);
+    for (const calc of catalog.calculators) {
+      expect(calc.evidence?.publicDocs?.length).toBeGreaterThan(0);
+      expect(calculatorRoutingPurpose(calc)).toContain(calc.description);
+      expect(
+        tools.find((tool) => tool.name === calc.id.replaceAll("-", "_"))?.description,
+      ).toContain(calc.description);
+    }
+    const envelope = await mcp.callCalculator(pressureId, {
+      systolicBpMmHg: 120,
+      diastolicBpMmHg: 60,
+    });
+    expect(envelope).toMatchObject({ ok: true, calculatorId: pressureId, value: { mapMmHg: 80 } });
+    expect(
+      await mcp.callCalculator(pressureId, { systolicBpMmHg: 80, diastolicBpMmHg: 80 }),
+    ).toMatchObject({ ok: false, code: "INVALID_INPUT" });
+    await expect(mcp.callCalculator("invalid", {})).rejects.toThrow();
   });
 
   it("advertises object input JSON Schemas and keeps clinical refinements in Effect validation", () => {

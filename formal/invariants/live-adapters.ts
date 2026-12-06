@@ -207,10 +207,7 @@ function scoreEvaluator(
       ];
     });
     const model = new MockLanguageModelV4({
-      doGenerate: [
-        textResponse(JSON.stringify({ ids: ["cage"] })),
-        textResponse(JSON.stringify({ fields: source })),
-      ],
+      doGenerate: [textResponse(JSON.stringify({ fields: source }))],
     });
     const layer = scorePipelineLayer({
       ...native,
@@ -218,20 +215,23 @@ function scoreEvaluator(
         observeLean(input);
         return native.evaluate(id, input, options);
       },
-    }).pipe(Layer.provide(modelRegistryLayer({}, { models: { score_router: model } })));
+    }).pipe(Layer.provide(modelRegistryLayer({}, { models: { score_extractor: model } })));
     return Effect.runPromise(
       Effect.gen(function* () {
         const score = yield* ScorePipeline;
-        const [card] = yield* score.propose({
-          ...proposalContext,
-          sources: [
-            {
-              sourceKind: "manual_note",
-              sourceId: "note",
-              text: ["Avaliação CAGE.", ...source.map(({ excerpt }) => excerpt)].join("\n"),
-            },
-          ],
-        });
+        const [card] = yield* score.extractCalculators(
+          {
+            ...proposalContext,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note",
+                text: ["Avaliação CAGE.", ...source.map(({ excerpt }) => excerpt)].join("\n"),
+              },
+            ],
+          },
+          ["cage"],
+        );
         if (!card) return yield* Effect.fail(new Error("CAGE card missing"));
         return card;
       }).pipe(Effect.provide(layer)),

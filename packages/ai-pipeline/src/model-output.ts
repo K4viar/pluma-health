@@ -1,10 +1,19 @@
 import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
 import { toJsonSchema } from "@medsuite/contracts/schema-export";
-import { generateText, jsonSchema, NoObjectGeneratedError, Output, dynamicTool, stepCountIs } from "ai";
+import {
+  generateText,
+  jsonSchema,
+  NoObjectGeneratedError,
+  Output,
+  dynamicTool,
+  stepCountIs,
+  type JSONSchema7,
+} from "ai";
 import { Effect, Schema } from "effect";
 
 export class AiPipelineError extends Schema.TaggedError<AiPipelineError>()("AiPipelineError", {
   message: Schema.String,
+  code: Schema.optional(Schema.Literal("score_router_unconfigured")),
 }) {}
 
 export function requestObject<A, I>(
@@ -70,63 +79,79 @@ export function requestObject<A, I>(
 
 export const selectedIds = Schema.Struct({ ids: Schema.Array(Schema.String) });
 
-// Native SDK tool execution is bound to the one selected calculator. The
-// model cannot select another instrument or write clinical state.
-export function requestCalculatorTool<A, I, R, E>(
+type CalculatorToolDescriptor = {
+  name: string;
+  description: string;
+  inputSchema?: JSONSchema7;
+};
+
+type CalculatorToolJob<A, R, E> = CalculatorToolDescriptor & {
+  execute: (input: A) => Effect.Effect<R, E>;
+};
+
+// One model turn, an explicit allowlist of read-only calculator tools, and
+// at most one invocation per tool. Results are never inferred from model prose.
+export function requestCalculatorTools<A, I, R, E>(
   model: Exclude<Parameters<typeof generateText>[0]["model"], string>,
   schema: Schema.Codec<A, I>,
   system: string,
   prompt: string,
-  execute: (input: A) => Effect.Effect<R, E>,
+  jobs: readonly CalculatorToolJob<A, R, E>[],
 ) {
   return Effect.tryPromise({
     try: async (abortSignal) => {
-      let output: R | undefined;
-      let invoked = false;
+      const outputs = new Map<string, R>();
+      const invoked = new Set<string>();
       const decode = Schema.decodeUnknownResult(schema, { onExcessProperty: "ignore" });
-      const inputSchema = jsonSchema<unknown>(toJsonSchema(schema), {
-        validate(value) {
-          const parsed = decode(value);
-          return parsed._tag === "Success"
-            ? { success: true, value: parsed.success }
-            : { success: false, error: new Error("Entrada inválida.") };
-        },
-      });
+      const tools = Object.fromEntries(
+        jobs.map((job) => [
+          job.name,
+          dynamicTool({
+            description: job.description,
+            inputSchema: jsonSchema(job.inputSchema ?? toJsonSchema(schema), {
+              validate(value) {
+                const parsed = decode(value);
+                return parsed._tag === "Success"
+                  ? { success: true, value: parsed.success }
+                  : { success: false, error: new Error("Entrada inválida.") };
+              },
+            }),
+            execute: async (input, options) => {
+              if (invoked.has(job.name)) throw new Error("Somente uma execução por proposta.");
+              invoked.add(job.name);
+              const output = await Effect.runPromise(
+                job.execute(
+                  Schema.decodeUnknownSync(schema, { onExcessProperty: "ignore" })(input),
+                ),
+                { signal: options.abortSignal ?? abortSignal },
+              );
+              outputs.set(job.name, output);
+              return output;
+            },
+          }),
+        ]),
+      );
+      const first = jobs[0];
+      if (!first) return outputs;
       await generateText({
         model,
         system:
           system +
-          "\nUse a ferramenta calcular exatamente uma vez, mesmo quando faltarem dados. O resultado oficial vem da ferramenta; não calcule por conta própria.",
+          (jobs.length === 1
+            ? `\nChame ${first.name} uma vez, mesmo com dados ausentes. Não calcule o resultado.`
+            : "\nChame cada uma das ferramentas selecionadas exatamente uma vez, mesmo com dados ausentes. Não escolha outros instrumentos nem calcule resultados."),
         prompt,
         abortSignal,
-        maxOutputTokens: 3500,
+        maxOutputTokens: Math.min(8192, 3500 * jobs.length),
         maxRetries: 0,
         telemetry: { isEnabled: false },
-        tools: {
-          calcular: dynamicTool({
-            description:
-              "Avalia as entradas documentadas na calculadora selecionada. Retorna resultado formal ou campos pendentes; não grava prontuário.",
-            inputSchema,
-            execute: async (input, options) => {
-              if (invoked) throw new Error("Somente uma execução por proposta.");
-              invoked = true;
-              output = await Effect.runPromise(
-                execute(Schema.decodeUnknownSync(schema, { onExcessProperty: "ignore" })(input)),
-                {
-                  signal: options.abortSignal ?? abortSignal,
-                },
-              );
-              return output;
-            },
-          }),
-        },
-        toolChoice: { type: "tool", toolName: "calcular" },
-        stopWhen: stepCountIs(2),
-        prepareStep: ({ stepNumber }) =>
-          stepNumber > 0 ? { toolChoice: "none" as const, activeTools: [] } : {},
+        tools,
+        toolChoice: jobs.length === 1 ? { type: "tool", toolName: first.name } : "required",
+        stopWhen: stepCountIs(1),
       });
-      if (output === undefined) throw new Error("A ferramenta não retornou resultado.");
-      return output;
+      if ([...invoked].some((name) => !outputs.has(name)))
+        throw new Error("Uma ferramenta não retornou resultado.");
+      return outputs;
     },
     catch: (error) =>
       error instanceof ZdrPolicyViolationError
@@ -136,4 +161,26 @@ export function requestCalculatorTool<A, I, R, E>(
               "Não foi possível executar a calculadora por chamada de ferramenta. Verifique o suporte do provedor.",
           }),
   });
+}
+
+export function requestCalculatorTool<A, I, R, E>(
+  model: Exclude<Parameters<typeof generateText>[0]["model"], string>,
+  schema: Schema.Codec<A, I>,
+  system: string,
+  prompt: string,
+  execute: (input: A) => Effect.Effect<R, E>,
+  descriptor: CalculatorToolDescriptor = {
+    name: "calcular",
+    description:
+      "Avalia as entradas documentadas na calculadora selecionada. Retorna resultado formal ou campos pendentes; não grava prontuário.",
+  },
+) {
+  return requestCalculatorTools(model, schema, system, prompt, [{ ...descriptor, execute }]).pipe(
+    Effect.flatMap((outputs) => {
+      const output = outputs.get(descriptor.name);
+      return output === undefined
+        ? Effect.fail(new AiPipelineError({ message: "A ferramenta não retornou resultado." }))
+        : Effect.succeed(output);
+    }),
+  );
 }

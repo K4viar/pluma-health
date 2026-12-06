@@ -43,6 +43,7 @@ export type Check = {
 };
 export type Evaluation = { checks: Check[]; output: unknown; input: unknown; review?: string[] };
 export type BenchmarkContext = {
+  routing?: { readonly strategy: "hierarchical" | "direct"; readonly limit: number | null };
   registry: Layer.Layer<ModelRegistry>;
   model: InjectedModel;
   detector?: DeidentifierDetector;
@@ -428,7 +429,11 @@ for (const c of [
     group: "score-routing",
     description: c.text,
     async run(ctx) {
-      const input = { ...ids, sources: [source(c.text)] };
+      const input = {
+        ...ids,
+        sources: [source(c.text)],
+        ...(ctx.routing && { routing: ctx.routing }),
+      };
       const output = await Effect.runPromise(
         Effect.flatMap(ScorePipeline, (s) => s.selectCalculators(input)).pipe(
           Effect.provide(ScorePipelineLive.pipe(Layer.provide(ctx.registry))),
@@ -523,6 +528,78 @@ for (const c of [
             c.missing
               ? card?.fields.confusion?.state === "Missing"
               : card?.fields.confusion?.state === "ExplicitlyDenied",
+            "clinical-safety",
+          ),
+        ],
+      };
+    },
+  });
+
+// Paired transport comparison, not two independent patients.
+for (const batch of [false, true])
+  environments.push({
+    id: batch ? "score-extract-multi-batch" : "score-extract-multi-sequential",
+    group: "score-extraction",
+    description:
+      "Same pneumonia encounter, shared variables for CURB-65 and NEWS2; compare one context against repeated context.",
+    async run(ctx) {
+      const calculators = ["curb-65", "nacional-para-alerta-precoce-2-news-2"];
+      const input = {
+        ...ids,
+        sources: [
+          source(
+            "Pneumonia adquirida na comunidade. CURB-65; NEWS2. Idade 70; FR 22; PAS 120; PAD 70; nega confusão; ureia 5 mmol/L.",
+          ),
+          source(
+            "Paciente: Tenho tosse há quatro dias. Febre desde ontem, sem vômitos. Médico: Vamos revisar os sinais vitais e o risco clínico. A temperatura e a saturação ainda não foram aferidas nesta consulta; falta verificar a frequência cardíaca.",
+            "dialogue",
+            "audio_transcript",
+          ),
+        ],
+      };
+      const output = await Effect.runPromise(
+        Effect.gen(function* () {
+          const score = yield* ScorePipeline;
+          if (batch)
+            return yield* score.extractCalculators({ ...input, batchTools: true }, calculators);
+          const cards = yield* Effect.forEach(calculators, (id) =>
+            score.extractCalculators(input, [id]),
+          );
+          return cards.flat();
+        }).pipe(Effect.provide(ScorePipelineLive.pipe(Layer.provide(ctx.registry)))),
+      );
+      const curb = output.find((card) => card.calculatorId === calculators[0]);
+      const news = output.find((card) => card.calculatorId === calculators[1]);
+      return {
+        input: { ...input, calculators, batch },
+        output,
+        checks: [
+          check(
+            "Both requested tools returned exactly once",
+            output.length === 2 && !!curb && !!news,
+          ),
+          check(
+            "CURB-65 formal total",
+            curb?.kind === "computable" && curb.numericScore === 1,
+            "heuristic",
+          ),
+          check(
+            "Shared age and respiratory rate",
+            output.every(
+              (card) =>
+                card.fields.ageYears?.state === "Confirmed" &&
+                card.fields.ageYears.value === 70 &&
+                card.fields.respiratoryRate?.state === "Confirmed" &&
+                card.fields.respiratoryRate.value === 22,
+            ),
+            "heuristic",
+          ),
+          check("NEWS2 remains incomplete", news?.kind === "partial", "clinical-safety"),
+          check(
+            "No invented absent vitals",
+            news?.fields.heartRate?.state === "Missing" &&
+              news.fields.temperatureC?.state === "Missing" &&
+              news.fields.oxygenSaturationPercent?.state === "Missing",
             "clinical-safety",
           ),
         ],

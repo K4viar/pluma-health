@@ -269,6 +269,35 @@ function identifies(
   return false;
 }
 
+/** Resolve only an actual complete supporting clause inside the cited source.
+ * A long quote is never stored as evidence for an unrelated value. */
+export function supportedScoreExcerpt(
+  spec: LeanCalculatorCatalogEntry,
+  field: string,
+  rules: readonly { rule: InputShape; terms: ReturnType<typeof descriptorEvidence> }[],
+  value: JsonValue,
+  excerpt: string,
+  source: string,
+): string | undefined {
+  const quote = excerpt.trim().replace(/[.]$/u, "");
+  if (!quote || !source.includes(excerpt)) return undefined;
+  const statements = source
+    .split(/[;\n]+|(?<=\.)\s+/u)
+    .map((statement) => statement.trim())
+    .filter(Boolean);
+  const candidates = statements.filter((statement) => {
+    const clause = statement.replace(/[.]$/u, "");
+    return rules.some(
+      ({ rule, terms }) =>
+        identifies(spec, field, value, statement, rule, terms) &&
+        (quote.includes(clause) ||
+          (clause.includes(quote) && identifies(spec, field, value, excerpt, rule, terms))),
+    );
+  });
+  const distinct = [...new Set(candidates)];
+  return distinct.length === 1 ? distinct[0] : undefined;
+}
+
 export function supportsScoreEvidence(
   spec: LeanCalculatorCatalogEntry,
   field: string,
@@ -277,17 +306,5 @@ export function supportsScoreEvidence(
   excerpt: string,
   source: string,
 ) {
-  if (!source.includes(excerpt)) return false;
-  const statements = source.split(/[;\n]+|(?<=\.)\s+/u);
-  const quote = excerpt.trim().replace(/[.]$/u, "");
-  return rules.some(({ rule, terms }) =>
-    statements.some((statement) => {
-      const clause = statement.trim().replace(/[.]$/u, "");
-      return (
-        (clause.includes(quote) || quote.includes(clause)) &&
-        identifies(spec, field, value, statement, rule, terms) &&
-        (quote.includes(clause) || identifies(spec, field, value, excerpt, rule, terms))
-      );
-    }),
-  );
+  return supportedScoreExcerpt(spec, field, rules, value, excerpt, source) !== undefined;
 }

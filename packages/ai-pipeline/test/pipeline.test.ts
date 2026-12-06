@@ -741,7 +741,7 @@ test("ambiguous MedCalc measurements retain their source, missing gaps stay miss
     expect(first?.fields.respiratoryRate).toMatchObject({
       state: "Confirmed",
       value: 32,
-      evidence: { excerpt: "FR 32" },
+      evidence: { excerpt: "FR 32." },
       pendingReview: [{ uncertaintyId: "u-resp", targetPath: "fields.respiratoryRate" }],
     });
     expect(first?.pendingReview).toEqual(first?.fields.respiratoryRate?.pendingReview);
@@ -838,7 +838,7 @@ test("reviewed calculator fields retain their units and categorical choices and 
   }
 });
 
-test("scores cap selection, preserve missing/denied states, require mode inputs and evaluate through native Lean", async () => {
+test("explicit calculator execution preserves missing/denied states, requires mode inputs and evaluates through MCP", async () => {
   const clinicalText =
     "CURB-65. Sem dispneia. Nega confusão. FR 22; PAS 120; PAD 70; idade 70; ureia 5 mmol/L. Sem dados sobre câncer ativo.";
   const model = responses(
@@ -866,6 +866,7 @@ test("scores cap selection, preserve missing/denied states, require mode inputs 
         },
       ],
     },
+    { fields: [] },
     { fields: [confirmed("mode", "curb-65", "CURB-65")] },
   );
   const adapter = createNativeLeanEngineAdapter();
@@ -895,8 +896,9 @@ test("scores cap selection, preserve missing/denied states, require mode inputs 
       "curb-65",
       "heart-score",
       "padua",
+      "qtc",
     ]);
-    expect(model.doGenerateCalls).toHaveLength(3);
+    expect(model.doGenerateCalls).toHaveLength(4);
     const [curb, heart, padua] = cards;
     expect(Schema.is(ComputableScoreCard)(curb)).toBe(true);
     expect(curb).toMatchObject({
@@ -912,7 +914,7 @@ test("scores cap selection, preserve missing/denied states, require mode inputs 
     expect(curb.references.some(({ citation }) => citation.includes("Lim WS"))).toBe(true);
     expect(curb.fields["confusion"]).toMatchObject({
       state: "ExplicitlyDenied",
-      evidence: { excerpt: "Nega confusão" },
+      evidence: { excerpt: "Nega confusão." },
     });
     expect(curb.fields["respiratoryRate"]).toMatchObject({
       state: "Confirmed",
@@ -1657,6 +1659,8 @@ test("calculator evidence preserves complete cited clauses, known structured res
     expect(cards[2]?.fields.qrsDurationMs).toMatchObject({ state: "Confirmed", value: 92 });
     expect(cards[2]?.kind).toBe("partial");
     expect(cards[3]?.kind).toBe("partial");
+    expect(cards[3]).not.toHaveProperty("numericScore");
+    expect(cards[3]).not.toHaveProperty("scoreDisplay");
     expect(cards[3]?.fields.interest).toMatchObject({ state: "Confirmed", value: 1 });
     expect(cards[3]?.fields.selfHarm).toMatchObject({ state: "Confirmed", value: 1 });
     expect(
@@ -1678,7 +1682,7 @@ test("automatic calculator selection never invokes a generative model without a 
       ),
     ),
   );
-  const result = await Effect.runPromise(
+  const result = Effect.runPromise(
     Effect.gen(function* () {
       const score = yield* ScorePipeline;
       return yield* score.propose({
@@ -1688,6 +1692,144 @@ test("automatic calculator selection never invokes a generative model without a 
       });
     }).pipe(Effect.provide(layer)),
   );
-  expect(result).toEqual([]);
+  await expect(result).rejects.toThrow("modelo de decisão");
   expect(model.doGenerateCalls).toHaveLength(0);
+});
+
+test("dated distinct observations retain the cited measurement and its source provenance", async () => {
+  const model = responses({ fields: [confirmed("hba1cPercent", 6.4, "HbA1c: 6,4%")] });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const layer = scorePipelineLayer(adapter).pipe(
+      Layer.provide(
+        Layer.succeed(ModelRegistry, makeModelRegistry({}, { models: { score_extractor: model } })),
+      ),
+    );
+    const cards = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "lab_result",
+                sourceId: "current",
+                text: "HbA1c: 6,4%",
+                observedAt: "2026-06-13",
+              },
+              {
+                sourceKind: "lab_result",
+                sourceId: "older",
+                text: "HbA1c: 9,4%",
+                observedAt: "2025-06-13",
+              },
+              {
+                sourceKind: "audio_transcript",
+                sourceId: "speaker",
+                text: "Meu irmão tinha HbA1c 10%.",
+                speaker: "companion",
+                observedAt: date,
+                timestampMs: 300,
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        ),
+      ).pipe(Effect.provide(layer)),
+    );
+    expect(cards[0]?.fields.hba1cPercent).toMatchObject({
+      state: "Confirmed",
+      value: 6.4,
+      evidence: { sourceId: "current", observedAt: "2026-06-13" },
+    });
+    expect(cards[0]).toHaveProperty("engineResult");
+    expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain("falante=companion");
+    expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain("data=2025-06-13");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("a broad quote is reduced to the actual supporting clause and cannot change measurement units", async () => {
+  const text = "Consulta de rotina; FR 22 irpm; Ureia: 9 mg/dL; FC 78 bpm.";
+  const model = responses({
+    fields: [
+      confirmed("respiratoryRate", 22, text),
+      confirmed("urea", { value: 9, unit: "mmol-l" }, text),
+      confirmed("confusion", true, text),
+    ],
+  });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const cards = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [{ sourceKind: "audio_transcript", sourceId: "turn", text }],
+          },
+          ["curb-65"],
+        ),
+      ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(cards[0]?.fields.respiratoryRate).toMatchObject({
+      state: "Confirmed",
+      value: 22,
+      evidence: { excerpt: "FR 22 irpm" },
+    });
+    expect(cards[0]?.fields.urea?.state).toBe("Missing");
+    expect(cards[0]?.fields.confusion?.state).toBe("Missing");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("an unavailable PHQ-9 interim engine result leaves a visible partial card without a score", async () => {
+  const native = createNativeLeanEngineAdapter();
+  const adapter = {
+    ...native,
+    evaluate: async () => {
+      throw new Error("Engine unavailable");
+    },
+  };
+  const model = responses({ fields: [] });
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const cards = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note",
+                text: "Item 9. Pensar que seria melhor estar morto ou em se ferir de alguma forma: Vários dias.",
+              },
+            ],
+          },
+          ["phq-9"],
+        ),
+      ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(cards[0]).toMatchObject({
+      kind: "partial",
+      interimUnavailable: true,
+      fields: { selfHarm: { state: "Confirmed", value: 1 } },
+    });
+    expect(cards[0]).not.toHaveProperty("numericScore");
+    expect(cards[0]).not.toHaveProperty("interimInterpretation");
+  } finally {
+    await native.dispose?.();
+  }
 });

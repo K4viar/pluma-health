@@ -45,6 +45,8 @@ class IdentifierSpanTests(unittest.TestCase):
         ]:
             self.assertEqual(IDENTITY_LABEL_RE.search(text).group("name"), expected)
         self.assertIsNone(IDENTITY_LABEL_RE.search("Paciente refere tosse e dispneia."))
+        self.assertIsNone(IDENTITY_LABEL_RE.search("Paciente: tosse seca e falta de ar."))
+        self.assertIsNone(IDENTITY_LABEL_RE.search("Nome do exame: hemograma completo."))
         self.assertEqual(RECORD_LABEL_RE.search("Prontuário fictício TESTE-PAC-00123; tosse.").group("identifier"), "TESTE-PAC-00123")
         text = "Nome Fictícia"
         self.assertEqual(expand_token_boundaries(text, 9, 12, "name"), (5, len(text), "name"))

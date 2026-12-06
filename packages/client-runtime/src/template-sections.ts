@@ -3,6 +3,7 @@ import {
   clinicalTemplatePolicyBlocks,
   readClinicalTemplateField,
   richTextToPlainText,
+  type ClinicalTemplateField,
 } from "@medsuite/shared/rich-text";
 import type { JsonValue } from "@medsuite/contracts/shared";
 
@@ -74,7 +75,8 @@ export function writeTemplateSections(blocks: readonly TemplateSection[]): JsonV
             ]
           : [];
     const paragraphs =
-      body === originalBody && nodes.length
+      (body === originalBody || clinicalTemplateFields({ content: nodes }).length > 0) &&
+      nodes.length
         ? nodes.filter((node) => !isHeading(node))
         : body
             .split("\n")
@@ -101,6 +103,40 @@ export function writeTemplateDocument(
   return blocks.length || original?.content !== undefined
     ? { ...document, content: writeTemplateSections(blocks) }
     : document;
+}
+
+/** Add a standalone typed atom without flattening any existing rich blocks. */
+export function appendTemplateSectionField(
+  sections: TemplateSection[],
+  key: string,
+  field: ClinicalTemplateField,
+): TemplateSection[] {
+  if (
+    !readClinicalTemplateField({ type: "clinicalTemplateField", attrs: field }) ||
+    sections.some((section) =>
+      clinicalTemplateFields({ content: section.nodes }).some((item) => item.id === field.id),
+    )
+  )
+    return sections;
+  const index = sections.findIndex((section) => section.key === key);
+  const current = sections[index];
+  if (!current) return sections;
+  const nodes: JsonValue[] = [
+    ...writeTemplateSections([current]),
+    { type: "paragraph", content: [{ type: "clinicalTemplateField", attrs: { ...field } }] },
+  ];
+  const body = nodes
+    .filter((node) => !isHeading(node))
+    .map(richTextToPlainText)
+    .join("\n")
+    .trim();
+  return sections.with(index, {
+    ...current,
+    nodes,
+    body,
+    originalBody: body,
+    originalTitle: current.title,
+  });
 }
 
 export function moveTemplateSection(

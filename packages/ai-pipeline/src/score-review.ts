@@ -4,7 +4,7 @@ import { jsonValueSchema, type JsonValue } from "@medsuite/contracts/shared";
 import { fieldSchemas } from "@medsuite/medcalc-core/calculator-fields";
 import { Schema } from "effect";
 import type { LeanCalculatorCatalogEntry } from "@medsuite/medcalc-core/lean/index";
-import { acousticSources, type ScoreSource } from "./acoustic-sources";
+import { acousticSources, scoreEvidenceRef, type ScoreSource } from "./acoustic-sources";
 import { acousticClause, reviewedAcousticClause, validateAcousticReview } from "./acoustic-review";
 import { type scoreEvidenceRules, supportsScoreEvidence } from "./score-evidence";
 
@@ -57,6 +57,12 @@ function observations(
   return matches;
 }
 
+// Date-only observations overlap every precise observation on that day.
+function sameObservationTime(a: string, b: string) {
+  if (a.length === 10 || b.length === 10) return a.slice(0, 10) === b.slice(0, 10);
+  return Date.parse(a) === Date.parse(b);
+}
+
 /** Recover explicit, validated observations from authoritative notes and structured clinical records.
  * Ambiguous same-authority observations must remain missing until reviewed.
  */
@@ -85,6 +91,29 @@ function reconcileExplicitClinicianFields(
     const first = hits[0];
     if (!first) continue;
     if (hits.some((hit) => !sameValue(hit.value, first.value))) {
+      const selected = known.get(field);
+      const selectedSource =
+        selected &&
+        hits.find(
+          (hit) =>
+            hit.source.sourceId === selected.evidence.sourceId &&
+            hit.source.sourceKind === selected.evidence.sourceKind &&
+            sameValue(hit.value, selected.state === "Confirmed" ? selected.value : false),
+        );
+      if (
+        selectedSource &&
+        (selectedSource.source.sourceKind === "lab_result" ||
+          selectedSource.source.sourceKind === "vital_sign") &&
+        selectedSource.source.observedAt &&
+        hits.every(
+          (hit) =>
+            sameValue(hit.value, selectedSource.value) ||
+            (hit.source.sourceKind === selectedSource.source.sourceKind &&
+              hit.source.observedAt &&
+              !sameObservationTime(hit.source.observedAt, selectedSource.source.observedAt!)),
+        )
+      )
+        continue;
       known.delete(field);
       continue;
     }
@@ -97,7 +126,7 @@ function reconcileExplicitClinicianFields(
     )
       continue;
     const { value, excerpt, source } = first;
-    const evidence = { sourceKind: source.sourceKind, sourceId: source.sourceId, excerpt };
+    const evidence = scoreEvidenceRef(source, excerpt);
     known.set(
       field,
       value === false
@@ -198,7 +227,7 @@ export function reviewScoreExtraction(
       authoritative.every(({ value }) => sameValue(value, authoritative[0]!.value))
     ) {
       const { source, value, excerpt } = authoritative[0];
-      const evidence = { sourceKind: source.sourceKind, sourceId: source.sourceId, excerpt };
+      const evidence = scoreEvidenceRef(source, excerpt);
       observed =
         value === false
           ? { state: "ExplicitlyDenied", evidence }

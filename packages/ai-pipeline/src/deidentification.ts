@@ -138,7 +138,8 @@ async function makeRedactor(
   } catch (error) {
     if (error instanceof ZdrPolicyViolationError) throw error;
     throw new ZdrPolicyViolationError({
-      message: "O modelo local de desidentificação não retornou uma resposta válida.",
+      message:
+        "A desidentificação local falhou ou excedeu seu prazo. Nenhum dado foi enviado ao provedor remoto. Verifique OpenMed PII em Recursos locais.",
     });
   }
 

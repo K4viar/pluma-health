@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Schema } from "effect";
-import { requestObject, requestCalculatorTool } from "../src/model-output";
+import { requestObject, requestCalculatorTool, requestCalculatorTools } from "../src/model-output";
 
 const make = (text: string) => ({
   content: [{ type: "text" as const, text }],
@@ -40,7 +40,6 @@ test("native calculator tool returns the canonical tool output instead of model 
         ],
         finishReason: { unified: "tool-calls", raw: "tool_calls" },
       },
-      make("The answer is 999."),
     ],
   });
   const result = await Effect.runPromise(
@@ -53,6 +52,37 @@ test("native calculator tool returns the canonical tool output instead of model 
     ),
   );
   expect(result).toEqual({ result: 84 });
-  expect(model.doGenerateCalls).toHaveLength(2);
-  expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain("84");
+  expect(model.doGenerateCalls).toHaveLength(1);
+});
+
+test("one model turn can execute multiple allowlisted tools without a follow-up completion", async () => {
+  const model = new MockLanguageModelV4({
+    doGenerate: [
+      {
+        ...make(""),
+        content: [
+          { type: "tool-call", toolCallId: "a", toolName: "curb_65", input: '{"value":42}' },
+          { type: "tool-call", toolCallId: "b", toolName: "gcs", input: '{"value":5}' },
+        ],
+        finishReason: { unified: "tool-calls", raw: "tool_calls" },
+      },
+    ],
+  });
+  const result = await Effect.runPromise(
+    requestCalculatorTools(
+      model,
+      Schema.Struct({ value: Schema.Int }),
+      "Use both.",
+      "Synthetic context.",
+      [
+        { name: "curb_65", description: "A", execute: ({ value }) => Effect.succeed(value) },
+        { name: "gcs", description: "B", execute: ({ value }) => Effect.succeed(value * 2) },
+      ],
+    ),
+  );
+  expect([...result.entries()].toSorted(([a], [b]) => a.localeCompare(b))).toEqual([
+    ["curb_65", 42],
+    ["gcs", 10],
+  ]);
+  expect(model.doGenerateCalls).toHaveLength(1);
 });

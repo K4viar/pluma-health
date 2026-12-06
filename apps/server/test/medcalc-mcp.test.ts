@@ -60,14 +60,14 @@ it("negotiates MCP, discovers read-only Lean tools and returns structured clinic
   ).json();
   expect(listed.result.tools).toHaveLength(catalog.count);
   expect(listed.result.tools).toContainEqual({
-    name: "medcalc_pressao_arterial_media_pam",
+    name: "pressao_arterial_media_pam",
     title: expect.any(String),
     description: expect.any(String),
     inputSchema: expect.objectContaining({ type: "object" }),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   });
 
-  const name = "medcalc_pressao_arterial_media_pam";
+  const name = "pressao_arterial_media_pam";
   const valid = await rpc("tools/call", {
     name,
     arguments: { systolicBpMmHg: 120, diastolicBpMmHg: 60 },
@@ -85,6 +85,15 @@ it("negotiates MCP, discovers read-only Lean tools and returns structured clinic
     { type: "text", text: JSON.stringify(result.structuredContent) },
   ]);
 
+  const legacy = await rpc("tools/call", {
+    name: "medcalc_" + name,
+    arguments: { systolicBpMmHg: 120, diastolicBpMmHg: 60 },
+  });
+  expect(await legacy.json()).toMatchObject({ error: { code: -32602 } });
+  expect(
+    listed.result.tools.some((tool: { name: string }) => tool.name.startsWith("medcalc_")),
+  ).toBe(false);
+
   const invalid = await rpc("tools/call", {
     name,
     arguments: { systolicBpMmHg: 80, diastolicBpMmHg: 80 },
@@ -93,9 +102,7 @@ it("negotiates MCP, discovers read-only Lean tools and returns structured clinic
     result: { isError: true, structuredContent: { ok: false, code: "INVALID_INPUT" } },
   });
 
-  expect(
-    await (await rpc("tools/call", { name: "medcalc_missing", arguments: {} })).json(),
-  ).toMatchObject({
+  expect(await (await rpc("tools/call", { name: "missing", arguments: {} })).json()).toMatchObject({
     id: "request",
     error: { code: -32602 },
   });
@@ -108,9 +115,7 @@ it("rejects malformed MCP messages and HTTP bodies", async () => {
     id: "request",
     error: { code: -32601 },
   });
-  expect(
-    await (await rpc("tools/call", { name: "medcalc_cage", arguments: [] })).json(),
-  ).toMatchObject({
+  expect(await (await rpc("tools/call", { name: "cage", arguments: [] })).json()).toMatchObject({
     id: "request",
     error: { code: -32602 },
   });

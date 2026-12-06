@@ -1396,6 +1396,10 @@ test("a local OpenAI-compatible STT ends a turn at a pause and keeps final turns
       for (const job of jobs) completedJobIds.add(job.id);
       expect(jobs).toHaveLength(2);
       expect(jobs.map(({ status: jobStatus }) => jobStatus)).toEqual(["succeeded", "succeeded"]);
+      expect(jobs.find((job) => job.type === "encounter.proposals")?.result).toEqual({
+        type: "proposals",
+        scoreRouting: "unconfigured",
+      });
       const transcript = await api.send("/api/encounters/" + consultation.id + "/transcripts");
       expect(await transcript.json()).toMatchObject([
         {
@@ -1522,8 +1526,12 @@ test("historical encounter proposals respect consultation date and admin/clinici
   const scribe = await api.send(encounterPath + "/scribe/propose", "POST", {});
   expect(scribe.status).toBe(200);
   const draft = await scribe.json();
-  expect(draft.sections["exames laboratoriais"]).toBe("Creatinina: 1.1 mg/dL");
-  expect(draft.sections["sinais vitais"]).toBe("PA: 120/80\nFC: 72 bpm\nFR: 18 irpm");
+  expect(draft.sections["exames laboratoriais"]).toBe(
+    "Creatinina: 1.1 mg/dL (coleta: 2020-11-23T23:59:59.999Z)",
+  );
+  expect(draft.sections["sinais vitais"]).toBe(
+    "PA: 120/80\nFC: 72 bpm\nFR: 18 irpm\nData da aferição: 2020-11-23T23:59:59.998Z",
+  );
   expect(
     (
       await api.send("/api/patient-safety", "POST", {

@@ -526,7 +526,11 @@ for (const [i, [target, positive, negative]] of routes.entries())
       group: "score-routing",
       description: `${target} ${applicable ? "indicated" : "not indicated"}`,
       async run(ctx) {
-        const input = { ...ids, sources: [src(applicable ? positive : negative)] };
+        const input = {
+          ...ids,
+          sources: [src(applicable ? positive : negative)],
+          ...(ctx.routing && { routing: ctx.routing }),
+        };
         const output = await score(ctx, (s) => s.selectCalculators(input));
         return {
           input: { ...input, expected: applicable ? target : [] },
@@ -539,7 +543,8 @@ for (const [i, [target, positive, negative]] of routes.entries())
             ),
             check(
               "Bounded distinct selections",
-              output.length <= 3 && new Set(output).size === output.length,
+              (ctx.routing?.limit === null || output.length <= (ctx.routing?.limit ?? 3)) &&
+                new Set(output).size === output.length,
             ),
             ...(!applicable
               ? [check("Abstain on nonclinical distractor", output.length === 0, "heuristic")]

@@ -11,6 +11,7 @@ import {
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import {
+  AiPipelineError,
   RxSuggestionPipeline,
   ScorePipeline,
   ScribeService,
@@ -299,9 +300,10 @@ function collect(
       : selectedTemplate
         ? templateHeadings(selectedTemplate.contentJson)
         : templateHeadings(draft?.richTextContentJson ?? encounter.richTextContentJson);
-  const laboratorySources = chart.labs.map(({ id: labId, analyte, value, unit }) => ({
+  const laboratorySources = chart.labs.map(({ id: labId, analyte, value, unit, measuredAt }) => ({
     sourceKind: "lab_result" as const,
     sourceId: labId,
+    observedAt: measuredAt,
     text: `${analyte === "creatinine" ? "Creatinina" : analyte}: ${typeof value === "number" ? value : value.text} ${unit ?? ""}`,
   }));
   const measurements = vital ? measuredVitals(vital) : "";
@@ -315,9 +317,12 @@ function collect(
   const structuredChartSections = {
     ...summarySections,
     ...(laboratorySources.length > 0 && {
-      "exames laboratoriais": laboratorySources.map(({ text }) => text).join("\n"),
+      "exames laboratoriais": laboratorySources
+        .map(({ text, observedAt }) => text + " (coleta: " + observedAt + ")")
+        .join("\n"),
     }),
-    ...(measurements && { "sinais vitais": measurements }),
+    ...(measurements &&
+      vital && { "sinais vitais": measurements + "\nData da aferição: " + vital.takenAt }),
   };
   const sources: ScoreSource[] = [
     {
@@ -328,17 +333,29 @@ function collect(
     {
       sourceKind: "structured_chart",
       sourceId: patient.id,
-      text: Object.values(summarySections).join("\n"),
+      text: Object.entries(summarySections)
+        .filter(([, value]) => value.trim())
+        .map(([label, value]) => label + ": " + value)
+        .join("\n"),
     },
     ...laboratorySources,
     ...(vital && measurements
-      ? [{ sourceKind: "vital_sign" as const, sourceId: vital.id, text: measurements }]
+      ? [
+          {
+            sourceKind: "vital_sign" as const,
+            sourceId: vital.id,
+            text: measurements,
+            observedAt: vital.takenAt,
+          },
+        ]
       : []),
-    ...turns.map(({ turnId, text, startedAtMs, uncertainties }) => ({
+    ...turns.map(({ turnId, text, startedAtMs, uncertainties, speaker, recordedAt }) => ({
       sourceKind: "audio_transcript" as const,
       sourceId: turnId,
       text,
       timestampMs: startedAtMs,
+      speaker,
+      observedAt: recordedAt,
       ...(uncertainties && { uncertainties }),
     })),
   ];
@@ -365,6 +382,25 @@ function collect(
         ? { ...manualSections, evolução: collaborativeNote }
         : manualSections,
     structuredChartSections,
+    structuredSources: sources
+      .filter((source) =>
+        ["structured_chart", "lab_result", "vital_sign"].includes(source.sourceKind),
+      )
+      .map((source) => ({
+        title:
+          source.sourceKind === "lab_result"
+            ? "Resultado laboratorial"
+            : source.sourceKind === "vital_sign"
+              ? "Sinais vitais"
+              : "Resumo clínico",
+        text: source.text,
+        ref: {
+          sourceKind: source.sourceKind,
+          sourceId: source.sourceId,
+          excerpt: source.text,
+          ...(source.observedAt && { observedAt: source.observedAt }),
+        },
+      })),
     fieldsOnlyTemplate,
     ...(resolvedTemplateSections.length > 0 && { templateSections: resolvedTemplateSections }),
     ...(semanticFields.length > 0 && {
@@ -632,25 +668,25 @@ const makeEncounterAi = Effect.gen(function* () {
       Effect.gen(function* () {
         const rxOutcome = yield* Effect.result(proposeRx(actor, id));
         const scribeOutcome = yield* Effect.result(proposeScribe(actor, id));
-        const selectionOutcome =
-          scribeOutcome._tag === "Success"
-            ? yield* Effect.result(
-                fromSources(actor, id, (input) =>
-                  scores.selectCalculators({
-                    ...input,
-                    anamnesis: Object.entries(scribeOutcome.success.sections)
-                      .map(([key, value]) => key + ": " + value)
-                      .join("\n"),
-                  }),
+        const selectionOutcome = yield* Effect.result(
+          fromSources(actor, id, (input) =>
+            scores
+              .selectCalculators(input)
+              .pipe(
+                Effect.catch((error) =>
+                  error instanceof AiPipelineError && error.code === "score_router_unconfigured"
+                    ? Effect.succeed(null)
+                    : Effect.fail(error),
                 ),
-              )
-            : scribeOutcome;
+              ),
+          ),
+        );
         const scoreOutcome =
           selectionOutcome._tag === "Success"
             ? yield* Effect.result(
                 Effect.gen(function* () {
                   const selectedIds = selectionOutcome.success.output;
-                  if (!selectedIds.length) return [];
+                  if (!selectedIds?.length) return [];
                   const { input, output } = yield* fromSources(
                     actor,
                     id,
@@ -669,6 +705,9 @@ const makeEncounterAi = Effect.gen(function* () {
         for (const outcome of [scribeOutcome, scoreOutcome, rxOutcome]) {
           if (outcome._tag === "Failure") yield* Effect.fail(outcome.failure);
         }
+        return selectionOutcome._tag === "Success" && selectionOutcome.success.output === null
+          ? { scoreRouting: "unconfigured" as const }
+          : { scoreRouting: "evaluated" as const };
       }),
     recalculateReviewedScore: (actor: NativeActor, id: string, proposalId: ProposalId) =>
       Effect.gen(function* () {
@@ -692,13 +731,17 @@ const makeEncounterAi = Effect.gen(function* () {
           );
           const cached = proposals.get(nextId)?.proposal;
           if (cached && "kind" in cached) return { ready: cached };
-          const sources = current.turns.map(({ turnId, text, startedAtMs, uncertainties }) => ({
-            sourceKind: "audio_transcript" as const,
-            sourceId: turnId,
-            text,
-            timestampMs: startedAtMs,
-            ...(uncertainties && { uncertainties }),
-          }));
+          const sources = current.turns.map(
+            ({ turnId, text, startedAtMs, uncertainties, speaker, recordedAt }) => ({
+              sourceKind: "audio_transcript" as const,
+              sourceId: turnId,
+              text,
+              timestampMs: startedAtMs,
+              speaker,
+              observedAt: recordedAt,
+              ...(uncertainties && { uncertainties }),
+            }),
+          );
           return { saved, card: original, nextId, sources, digest: current.clinicalEvidenceDigest };
         });
         if (candidate.ready) return candidate.ready;

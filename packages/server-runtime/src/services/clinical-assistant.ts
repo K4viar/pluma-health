@@ -100,6 +100,7 @@ function chartContext(
     title: string,
     excerpt: string,
     authority: SemanticSource["ref"]["sourceKind"] = "structured_chart",
+    observedAt?: string,
   ) => {
     if (!excerpt.trim()) return;
     sources.push({ sourceKind, sourceId, title, excerpt: excerpt.slice(0, 5000) });
@@ -107,7 +108,7 @@ function chartContext(
       semanticSources.push({
         title,
         text: excerpt,
-        ref: { sourceKind: authority, sourceId, excerpt },
+        ref: { sourceKind: authority, sourceId, excerpt, ...(observedAt && { observedAt }) },
       });
   };
   if (encounter) {
@@ -134,7 +135,12 @@ function chartContext(
     );
     const turns = listEncounterTranscriptTurns(repo.context.vault, patient.id, encounter.id);
     for (const turn of turns.slice(-12))
-      add("transcript", turn.turnId, "Trecho da transcrição", turn.text);
+      add(
+        "transcript",
+        turn.turnId,
+        `Trecho da transcrição (${turn.speaker}, ${turn.recordedAt})`,
+        turn.text,
+      );
     if (semantic) semanticSources.push(...turns.map(semanticTranscriptSource));
   }
   const summary = repo.structured.summary(patient.id);
@@ -170,6 +176,7 @@ function chartContext(
       "Resultado laboratorial",
       `${lab.analyte}: ${typeof lab.value === "number" ? lab.value : lab.value.text} ${lab.unit ?? ""} (${lab.measuredAt})`,
       "lab_result",
+      lab.measuredAt,
     );
   return {
     sources,

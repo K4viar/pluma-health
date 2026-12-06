@@ -39,6 +39,8 @@ Options:
   --resume                 resume a report only if its dataset, harness and options match
   --compare PATH           compare reports on matched cases; repeat flag for each report
   --label TEXT             runtime/configuration label (e.g. quantization or server settings)
+  --routing-strategy hierarchical|direct  compare dedicated decision-model strategies
+  --routing-limit N        maximum calculator suggestions; 0 means uncapped (default 3)
   --decision-url URL       local SystemOne endpoint for score-routing tests
   --calculator-tools native|structured   invocation transport (default native)
   --pii-python PATH        local OpenMed Python executable (CPU)
@@ -209,6 +211,12 @@ const reportSchema = Schema.Struct({
   piiBackend: Schema.optional(Schema.NullOr(Schema.String)),
   decisionEndpoint: Schema.optional(Schema.NullOr(Schema.String)),
   calculatorTools: Schema.optional(Schema.String),
+  routing: Schema.optional(
+    Schema.Struct({
+      strategy: Schema.Literals(["hierarchical", "direct"]),
+      limit: Schema.NullOr(Schema.Int),
+    }),
+  ),
   suite: Schema.String,
   datasetHash: Schema.String,
   harnessHash: Schema.String,
@@ -295,6 +303,78 @@ function endpoint(value: string, allowRemote: boolean) {
   return url;
 }
 
+function measuredFetch(url: URL, calls: CallMetric[]) {
+  return Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const dest = new URL(input instanceof Request ? input.url : input);
+      if (dest.origin !== url.origin) throw new Error("Unexpected provider destination");
+      const start = performance.now();
+      const metric: CallMetric = {
+        ms: 0,
+        status: null,
+        promptTokens: null,
+        outputTokens: null,
+        reasoningTokens: null,
+        finishReason: null,
+        streaming: false,
+        requestHash:
+          typeof init?.body === "string"
+            ? createHash("sha256").update(init.body).digest("hex")
+            : null,
+        rawAnswer: null,
+      };
+      calls.push(metric);
+      try {
+        const response = await fetch(input, {
+          ...init,
+          redirect: "error",
+          proxy: false,
+          timeout: 120_000,
+        });
+        metric.status = response.status;
+        metric.streaming =
+          response.headers.get("content-type")?.includes("text/event-stream") ?? false;
+        if (!metric.streaming && response.ok) {
+          const json = await response
+            .clone()
+            .json()
+            .catch(() => undefined);
+          metric.promptTokens =
+            typeof json?.usage?.prompt_tokens === "number"
+              ? json.usage.prompt_tokens
+              : typeof json?.usage?.input_tokens === "number"
+                ? json.usage.input_tokens
+                : null;
+          metric.outputTokens =
+            typeof json?.usage?.completion_tokens === "number"
+              ? json.usage.completion_tokens
+              : typeof json?.usage?.output_tokens === "number"
+                ? json.usage.output_tokens
+                : null;
+          metric.reasoningTokens =
+            typeof json?.usage?.completion_tokens_details?.reasoning_tokens === "number"
+              ? json.usage.completion_tokens_details.reasoning_tokens
+              : null;
+          metric.rawAnswer =
+            typeof json?.choices?.[0]?.message?.content === "string"
+              ? json.choices[0].message.content
+              : json?.answers
+                ? JSON.stringify(json.answers)
+                : null;
+          metric.finishReason =
+            typeof json?.choices?.[0]?.finish_reason === "string"
+              ? json.choices[0].finish_reason
+              : null;
+        }
+        return response;
+      } finally {
+        metric.ms = Math.round(performance.now() - start);
+      }
+    },
+    { preconnect() {} },
+  );
+}
+
 function createCandidate(
   url: URL,
   modelId: string,
@@ -308,67 +388,7 @@ function createCandidate(
       baseURL: url.href.replace(/\/$/u, ""),
       ...(apiKey && { apiKey }),
       supportsStructuredOutputs: structured,
-      fetch: Object.assign(
-        async (input: RequestInfo | URL, init?: RequestInit) => {
-          const dest = new URL(input instanceof Request ? input.url : input);
-          if (dest.origin !== url.origin) throw new Error("Unexpected provider destination");
-          const start = performance.now();
-          const metric: CallMetric = {
-            ms: 0,
-            status: null,
-            promptTokens: null,
-            outputTokens: null,
-            reasoningTokens: null,
-            finishReason: null,
-            streaming: false,
-            requestHash:
-              typeof init?.body === "string"
-                ? createHash("sha256").update(init.body).digest("hex")
-                : null,
-            rawAnswer: null,
-          };
-          calls.push(metric);
-          try {
-            const response = await fetch(input, {
-              ...init,
-              redirect: "error",
-              proxy: false,
-              timeout: 120_000,
-            });
-            metric.status = response.status;
-            metric.streaming =
-              response.headers.get("content-type")?.includes("text/event-stream") ?? false;
-            if (!metric.streaming && response.ok) {
-              const json = await response
-                .clone()
-                .json()
-                .catch(() => undefined);
-              metric.promptTokens =
-                typeof json?.usage?.prompt_tokens === "number" ? json.usage.prompt_tokens : null;
-              metric.outputTokens =
-                typeof json?.usage?.completion_tokens === "number"
-                  ? json.usage.completion_tokens
-                  : null;
-              metric.reasoningTokens =
-                typeof json?.usage?.completion_tokens_details?.reasoning_tokens === "number"
-                  ? json.usage.completion_tokens_details.reasoning_tokens
-                  : null;
-              metric.rawAnswer =
-                typeof json?.choices?.[0]?.message?.content === "string"
-                  ? json.choices[0].message.content
-                  : null;
-              metric.finishReason =
-                typeof json?.choices?.[0]?.finish_reason === "string"
-                  ? json.choices[0].finish_reason
-                  : null;
-            }
-            return response;
-          } finally {
-            metric.ms = Math.round(performance.now() - start);
-          }
-        },
-        { preconnect() {} },
-      ),
+      fetch: measuredFetch(url, calls),
     },
     modelId,
   );
@@ -382,6 +402,8 @@ async function main() {
       model: { type: "string", multiple: true },
       profile: { type: "string", default: "full" },
       "decision-url": { type: "string" },
+      "routing-strategy": { type: "string", default: "hierarchical" },
+      "routing-limit": { type: "string", default: "3" },
       "calculator-tools": { type: "string", default: "native" },
       "pii-python": { type: "string" },
       "pii-model": { type: "string" },
@@ -454,6 +476,16 @@ async function main() {
     (!existsSync(piiPython) || !existsSync(join(piiModel, "model.safetensors")))
   )
     throw new Error("OpenMed installation is missing");
+  const strategy = values["routing-strategy"];
+  const limit = Number(values["routing-limit"]);
+  if (
+    (strategy !== "hierarchical" && strategy !== "direct") ||
+    !Number.isInteger(limit) ||
+    limit < 0 ||
+    limit > 151
+  )
+    throw new Error("Invalid routing configuration");
+  const routing = { strategy, limit: limit === 0 ? null : limit } as const;
   const decisionUrl = values["decision-url"] ? endpoint(values["decision-url"], false) : undefined;
   if (
     decisionUrl &&
@@ -462,15 +494,13 @@ async function main() {
   )
     throw new Error("Decision endpoint must be a loopback base URL.");
   const decisionEndpoint = decisionUrl?.origin;
-  const decision = decisionEndpoint
-    ? createLlamaSystemOneDecisionModel(decisionEndpoint)
-    : undefined;
+  const decision = decisionEndpoint !== undefined;
   if (!["native", "structured"].includes(values["calculator-tools"]))
     throw new Error("Invalid calculator tool mode");
   const selected = requested.filter(
     (e) =>
       (e.group !== "deidentification" || Boolean(piiPython)) &&
-      (e.group !== "score-routing" || Boolean(decision)),
+      (e.group !== "score-routing" || decision),
   );
   if (requested.some((e) => e.group === "deidentification") && !piiPython)
     console.log("PII excluded: supply dedicated OpenMed CPU backend.");
@@ -526,6 +556,14 @@ async function main() {
     "apps/local-ai/pii_sidecar.py",
     "packages/server-runtime/src/services/local-ai-backends.ts",
     "packages/medcalc-core/src/calculator-fields.ts",
+    "packages/medcalc-core/src/engine.ts",
+    "packages/medcalc-core/src/registry.ts",
+    "packages/medcalc-core/src/ported-metadata.ts",
+    ...readdirSync(new URL("../packages/medcalc-core/src/mcp/", import.meta.url))
+      .filter((f) => f.endsWith(".ts"))
+      .toSorted()
+      .map((f) => "packages/medcalc-core/src/mcp/" + f),
+    "packages/contracts/src/primitives/provenance.ts",
     "packages/contracts/src/medcalc/extraction.ts",
   ])
     implementation.update(file).update(readFileSync(new URL(`../${file}`, import.meta.url)));
@@ -542,6 +580,7 @@ async function main() {
     piiBackend: piiModel ? resolve(piiModel) : null,
     decisionEndpoint: decisionEndpoint ?? null,
     calculatorTools: values["calculator-tools"],
+    routing,
     selectedCases: selected.map((e) => e.id),
     repeat,
     label: values.label ?? null,
@@ -615,7 +654,13 @@ async function main() {
           makeModelRegistry(
             {},
             {
-              ...(decision && { decisionModels: { score_router: decision } }),
+              ...(decisionEndpoint && {
+                decisionModels: {
+                  score_router: createLlamaSystemOneDecisionModel(decisionEndpoint, {
+                    fetch: measuredFetch(new URL(decisionEndpoint), calls),
+                  }),
+                },
+              }),
               nativeCalculatorTools: values["calculator-tools"] === "native",
               models: {
                 scribe: model,
@@ -637,7 +682,7 @@ async function main() {
         };
         try {
           // eslint-disable-next-line no-await-in-loop -- Serial inference avoids GPU resource contention and preserves per-case checkpoints.
-          row.evaluation = await e.run({ registry, model, ...(detector && { detector }) });
+          row.evaluation = await e.run({ registry, model, routing, ...(detector && { detector }) });
         } catch (error) {
           row.error = String(error)
             .replaceAll(key ?? "\u0000", "[REDACTED]")

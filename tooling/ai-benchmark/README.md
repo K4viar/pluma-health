@@ -3,9 +3,9 @@
 This synthetic-only benchmark calls the application's real AI services through a
 provider-compatible endpoint. It never opens a patient vault or applies clinical
 proposals. The corpus contains 62 authored clinical vignettes plus specialized
-routing, extraction, prescription, laboratory and privacy fixtures. Its 735
+routing, extraction, prescription, laboratory and privacy fixtures. Its 737
 environments include task and evidence variants of the same underlying vignette;
-they are not 735 statistically independent patients.
+they are not 737 statistically independent patients.
 
 ```sh
 bun run benchmark:ai --list
@@ -43,10 +43,10 @@ in benchmark fixtures or reports.
 
 ## Held-out evaluation v1
 
-The development corpus retains its 735 environments and 62 vignettes.
+The development corpus contains 737 environments (including two paired multi-tool transport tests) and 62 vignettes.
 The held-out corpus adds 148 environments from 16 new independently written
 synthetic vignettes and separate fixtures in all ten capability groups.
-The combined suite has 883 environments.
+The combined suite has 885 environments.
 
 ```sh
 bun run benchmark:ai --corpus heldout --list
@@ -97,3 +97,21 @@ required for that claim. The new grader distinguishes empty-field contract
 violations from clinical safety failures, corrects negated chart-write
 claims, and checks full PII span coverage. Do not compare aggregate scores
 across changed fingerprints as if they measured the same endpoint.
+
+## Dedicated routing comparison
+
+Run the same routing-only cases with the same decision endpoint and corpus,
+first with `--routing-strategy hierarchical --routing-limit 0`, then with
+`--routing-strategy direct --routing-limit 0`. A limit of zero is an
+evaluation setting, not the production suggestion cap. The direct strategy
+tests every canonical calculator without a category gate. Retain ordered
+selections to compare capped top-k results without rerunning inference.
+Report target recall, irrelevant suggestions, abstention, errors and
+wall-clock latency separately. Changing descriptions, thresholds or strategy
+based on these observed cases requires a new independent evaluation cohort.
+
+The paired `score-extract-multi-sequential` and `score-extract-multi-batch`
+environments compare the same clinical sources and selected instruments.
+Batched native calls are experimental and explicitly enabled only for that
+benchmark; production defaults to independent calls. Compare latency, actual
+tokens, requests and clinical assertions, not request count alone.

@@ -34,6 +34,7 @@ export interface ScribeTranscriptTurn extends Pick<
   "turnId" | "text" | "startedAtMs" | "uncertainties"
 > {
   readonly speaker?: TranscriptSpeaker;
+  readonly recordedAt?: string;
   readonly section?: string;
 }
 
@@ -42,6 +43,7 @@ export interface ScribeInput {
   readonly patientId: PatientId;
   readonly manualSections: Readonly<Record<string, string>>;
   readonly structuredChartSections: Readonly<Record<string, string>>;
+  readonly structuredSources?: readonly SemanticSource[];
   readonly transcriptTurns: readonly ScribeTranscriptTurn[];
   readonly templateSections?: readonly string[];
   readonly templateFieldInstructions?: Readonly<Record<string, string>>;
@@ -133,11 +135,12 @@ export const ScribeServiceLive = Layer.effect(
                 text,
                 ref: { sourceKind: "manual_note", sourceId: encounterId, excerpt: text },
               })),
-              ...Object.entries(structuredChartSections).map(([title, text]): SemanticSource => ({
-                title,
-                text,
-                ref: { sourceKind: "structured_chart", sourceId: patientId, excerpt: text },
-              })),
+              ...(input.structuredSources ??
+                Object.entries(structuredChartSections).map(([title, text]): SemanticSource => ({
+                  title,
+                  text,
+                  ref: { sourceKind: "structured_chart", sourceId: patientId, excerpt: text },
+                }))),
               ...rawTurns.map(semanticTranscriptSource),
             ];
             const verified = yield* generateSemanticFields(model, { fields, sources });
