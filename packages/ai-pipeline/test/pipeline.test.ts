@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   AudioStreamId,
+  CalculatorId,
   EncounterId,
   PatientId,
   ProposalId,
@@ -16,6 +17,7 @@ import type { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
 import type { RxProtocol } from "@medsuite/contracts/rx/protocol";
 import type { AcousticUncertainty } from "@medsuite/contracts/realtime/audio-stream";
 import { createNativeLeanEngineAdapter } from "@medsuite/medcalc-core/lean/nativeEngine.bun";
+import { calculatorToolName } from "@medsuite/medcalc-core/mcp/catalog";
 import { generateText, jsonSchema, Output, streamText } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Layer, Schema, Stream } from "effect";
@@ -64,6 +66,83 @@ function responses(...values: unknown[]) {
     doGenerate: values.map((value) => textResponse(JSON.stringify(value))),
   });
 }
+
+const call = (toolName: string, input: unknown) => ({
+  content: [
+    {
+      type: "tool-call" as const,
+      toolCallId: crypto.randomUUID(),
+      toolName,
+      input: JSON.stringify(input),
+    },
+  ],
+  finishReason: { unified: "tool-calls" as const, raw: "tool_calls" },
+  usage,
+  warnings: [],
+});
+
+test("experimental shared-context extraction validates each calculator and falls back on duplicate IDs", async () => {
+  const ids = ["curb-65", "nacional-para-alerta-precoce-2-news-2"];
+  const inputs = ids.map((calculatorId) => ({
+    calculatorId,
+    fields: [
+      { field: "ageYears", sourceIndex: 0, excerpt: "Idade 70", state: "Confirmed", value: 70 },
+      { field: "respiratoryRate", sourceIndex: 0, excerpt: "FR 22", state: "Confirmed", value: 22 },
+      { field: "heartRate", sourceIndex: 0, excerpt: "FR 22", state: "Confirmed", value: 22 },
+    ],
+  }));
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    for (const invalid of [false, true]) {
+      const model = new MockLanguageModelV4({
+        doGenerate: invalid
+          ? [
+              call("calculators", { calculators: [inputs[0], inputs[0]] }),
+              ...ids.map((id, i) => call(calculatorToolName(id), { fields: inputs[i]!.fields })),
+            ]
+          : [call("calculators", { calculators: inputs })],
+      });
+      const registry = Layer.succeed(
+        ModelRegistry,
+        makeModelRegistry(
+          {},
+          {
+            models: { score_extractor: model },
+            nativeCalculatorTools: true,
+            experimentalCalculatorBatch: true,
+          },
+        ),
+      );
+      // eslint-disable-next-line no-await-in-loop -- Independent mock profiles share a native engine, not a model session.
+      const cards = await Effect.runPromise(
+        Effect.flatMap(ScorePipeline, (score) =>
+          score.extractCalculators(
+            {
+              encounterId,
+              patientId,
+              sources: [
+                {
+                  sourceKind: "manual_note",
+                  sourceId: "note",
+                  text: "Idade 70; FR 22. FC ainda não aferida.",
+                },
+              ],
+            },
+            ids,
+          ),
+        ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+      );
+      expect(cards.map((card) => card.calculatorId)).toEqual(
+        ids.map((id) => CalculatorId.make(id)),
+      );
+      expect(cards.every((card) => card.fields.respiratoryRate?.state === "Confirmed")).toBe(true);
+      expect(cards[1]?.fields.heartRate?.state).toBe("Missing");
+      expect(model.doGenerateCalls).toHaveLength(invalid ? 3 : 1);
+    }
+  } finally {
+    await adapter.dispose?.();
+  }
+});
 
 const provider = {
   kind: "cloud_zdr",

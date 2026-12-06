@@ -87,6 +87,7 @@
     "vault:checkpoint": "bun tooling/vault-checkpoint.ts",
     "vault:snapshot": "bun tooling/vault-snapshot.ts",
     "vault:clinical-archive": "bun tooling/vault-clinical-archive.ts",
+    "vault:repository-compact": "bun tooling/vault-repository-compact.ts",
     "auth:proof": "bun tooling/native-auth-proof.ts",
     "tools:typecheck": "bun check -p tooling",
     "lean:verify": "bun tooling/lean-build.mjs",

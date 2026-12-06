@@ -139,6 +139,11 @@ export function normalizeBackupDirectories(
 // again immediately before publication; never create a missing mirror mount.
 export function requireBackupPublicationSupport(directory: string): void {
   if (!existsSync(directory)) return;
+  if (existsSync(join(directory, ".pluma-compaction-incomplete")))
+    throw new AppError(
+      "A compactação desta pasta não foi concluída. Escolha uma pasta verificada.",
+      400,
+    );
   let staging: string | undefined;
   try {
     staging = mkdtempSync(join(directory, ".pluma-publication-probe-"));

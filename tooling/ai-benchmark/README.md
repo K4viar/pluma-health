@@ -112,3 +112,7 @@ based on these observed cases requires a new independent evaluation cohort.
 
 The `score-extract-multi-sequential` environment exercises sequential multi-calculator
 extraction over shared pneumonia encounter sources for CURB-65 and NEWS2.
+
+## Experimental inference profiles
+
+`--calculator-tools native-batch` sends a single extraction tool for multiple selected calculators when no open acoustic ambiguity is present. It preserves the instrument-specific deterministic evidence validator and falls back to individual calls on a malformed or incomplete batch. `--semantic-mode single-pass` tests direct semantic generation with the same final output schema, reference checks and documentary recheck, but without the independent initial draft. These profiles are benchmark-only until comparative clinical evaluation demonstrates non-inferiority. Use identical models, cases and repetition counts for the two profiles, and compare paired individual assertions, token counts, request counts and latency rather than pooled aggregate scores.

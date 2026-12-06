@@ -78,6 +78,8 @@ export interface ModelRegistryOptions {
   readonly resolveApiKey?: (ref: string) => string | undefined;
   readonly models?: Partial<Record<AiRole, InjectedModel>>;
   readonly nativeCalculatorTools?: boolean;
+  readonly experimentalCalculatorBatch?: boolean;
+  readonly experimentalSemanticSinglePass?: boolean;
   readonly decisionModels?: Partial<Record<DecisionRole, DecisionModel>>;
   readonly openMedPiiDetector?: DeidentifierDetector;
   readonly d1DecisionModel?: DecisionModel;
@@ -96,6 +98,8 @@ export class ModelRegistry extends Context.Service<
       contextPii?: ContextPii,
     ) => Effect.Effect<InjectedModel, ZdrPolicyViolationError>;
     readonly nativeCalculatorTools: () => Effect.Effect<boolean>;
+    readonly experimentalCalculatorBatch?: boolean;
+    readonly experimentalSemanticSinglePass?: boolean;
     readonly getDecisionModel: (
       role: DecisionRole,
     ) => Effect.Effect<DecisionModel | undefined, ZdrPolicyViolationError>;
@@ -303,6 +307,8 @@ export function makeModelRegistry(
             ? error
             : new ZdrPolicyViolationError({ message: "Configuração de IA inválida." }),
       }),
+    experimentalCalculatorBatch: options.experimentalCalculatorBatch === true,
+    experimentalSemanticSinglePass: options.experimentalSemanticSinglePass === true,
     nativeCalculatorTools: () => {
       const provider = config.score_extractor ?? config.scribe;
       return Effect.succeed(

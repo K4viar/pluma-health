@@ -144,7 +144,11 @@ export const ScribeServiceLive = Layer.effect(
                 }))),
               ...rawTurns.map(semanticTranscriptSource),
             ];
-            const verified = yield* generateSemanticFields(model, { fields, sources });
+            const verified = yield* generateSemanticFields(model, {
+              fields,
+              sources,
+              experimentalSinglePass: registry.experimentalSemanticSinglePass === true,
+            });
             const conflicts: SourceConflict[] = verified
               .filter((result) => result.status === "filled")
               .flatMap((result) =>

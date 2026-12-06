@@ -26,6 +26,7 @@ export {
 } from "./snapshot";
 export { expandSnapshot } from "./backup-format";
 export { isRepositoryManifest, replicateRepositoryImage } from "./backup-repository";
+export { compactRecoveryRepository } from "./repository-compaction";
 export type { SnapshotReceipt, RestoreSnapshotOptions } from "./snapshot";
 export type { SnapshotRestoreReceipt } from "./snapshot";
 export { acquireVaultLease } from "./lease";

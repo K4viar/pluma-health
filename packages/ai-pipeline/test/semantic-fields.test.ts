@@ -61,6 +61,35 @@ const field = (
   conflicts,
   uncertainties,
 });
+test("single-pass experiment retains fail-closed citation checks and empty templates require no inference", async () => {
+  const model = modelFor(
+    {
+      fields: [
+        field(1, "Losartana 50 mg.", [99]),
+        field(2, "Retorno em 14 dias.", [1]),
+        field(3, "", [], "missing"),
+      ],
+    },
+    undefined,
+  );
+  expect(
+    await Effect.runPromise(generateSemanticFields(model, { fields: [], sources: [manual] })),
+  ).toEqual([]);
+  expect(model.doGenerateCalls).toHaveLength(0);
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, {
+      fields,
+      sources: [manual, audio],
+      experimentalSinglePass: true,
+    }),
+  );
+  expect(result.map((item) => [item.status, item.text])).toEqual([
+    ["uncertain", ""],
+    ["filled", "Retorno em 14 dias."],
+    ["missing", ""],
+  ]);
+  expect(model.doGenerateCalls).toHaveLength(1);
+});
 test("semantic verification restores omitted facts and keeps numeric paraphrases instead of deleting clauses", async () => {
   const model = modelFor(
     { fields: [{ id: 1, status: "filled", text: "Losartana 100 mg.", sources: [2] }] },

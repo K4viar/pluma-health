@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -19,6 +20,7 @@ import {
   restoreSnapshot,
   publishClinicalArchive,
   verifyClinicalArchive,
+  compactRecoveryRepository,
 } from "../src/index";
 import { replicateRepositoryImage } from "../src/backup-repository";
 import { command, passphrase, reducer, sentinels } from "./helpers";
@@ -93,11 +95,32 @@ test("repository versions restore independently, share unchanged encrypted objec
           restored.close();
         }
       }
+      // Retention retired the older manifest; its shared objects remain in the original repository.
+      renameSync(first.path, join(staging, basename(first.path)));
+      const compact = join(root, "compact");
+      const compacted = await compactRecoveryRepository(vault, primary, compact);
+      expect(compacted.receipts).toEqual([
+        { fileName: basename(second.path), sha256: second.sha256, repository: true },
+      ]);
+      expect(files(join(compact, ".pluma-repository-v1")).length).toBeLessThan(after.length);
+      expect(files(join(primary, ".pluma-repository-v1"))).toEqual(after);
+      expect(existsSync(join(compact, ".pluma-compaction-incomplete"))).toBe(false);
+      await restoreSnapshot(
+        join(compact, basename(second.path)),
+        passphrase,
+        join(root, "compacted.pepvault"),
+        { sha256: second.sha256 },
+      );
+      await expect(compactRecoveryRepository(vault, primary, compact)).rejects.toThrow();
       const object = files(join(replica, ".pluma-repository-v1"))[0]!;
       const original = readFileSync(object);
       const damaged = Buffer.from(original);
       damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1;
       writeFileSync(object, damaged);
+      const rejectedCompact = join(root, "rejected-compact");
+      await expect(compactRecoveryRepository(vault, replica, rejectedCompact)).rejects.toThrow();
+      expect(existsSync(join(rejectedCompact, ".pluma-compaction-incomplete"))).toBe(true);
+      expect(readFileSync(object)).toEqual(damaged);
       const failed = join(root, "failed.pepvault");
       await expect(
         restoreSnapshot(remote, passphrase, failed, { sha256: second.sha256 }),

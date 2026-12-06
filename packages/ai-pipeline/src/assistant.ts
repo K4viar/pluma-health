@@ -250,6 +250,7 @@ function makeAssistant(registry: Context.Service.Shape<typeof ModelRegistry>) {
             sources,
             title: input.documentTitle,
             effort: input.effort,
+            experimentalSinglePass: registry.experimentalSemanticSinglePass === true,
           });
           if (!result)
             return yield* Effect.fail(

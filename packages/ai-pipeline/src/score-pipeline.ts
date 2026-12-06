@@ -627,6 +627,8 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                   return yield* scoreFromFields(base, spec, adapter, mcp, knownFields.keys());
                 });
               return {
+                id: entry.id,
+                specPrompt: `Calculadora: ${spec.name} (${entry.id})\nEsquema: ${JSON.stringify(spec.inputSchema)}`,
                 name: calculatorToolName(entry.id),
                 description:
                   "Envia valores documentados e evidências para avaliação clínica local.",
@@ -639,6 +641,43 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
             }),
           );
           const native = yield* registry.nativeCalculatorTools();
+          if (
+            native &&
+            registry.experimentalCalculatorBatch &&
+            jobs.length > 1 &&
+            !hasAudioAmbiguities
+          ) {
+            const batchSchema = Schema.Struct({
+              calculators: Schema.Array(
+                Schema.Struct({
+                  calculatorId: Schema.String,
+                  ...plainExtraction.fields,
+                }),
+              ),
+            });
+            const batch = yield* requestCalculatorTool(
+              model,
+              batchSchema,
+              jobs[0]!.instructions +
+                "\nExtraia separadamente para CADA calculadora; retorne exatamente um item para cada ID, inclusive quando nenhum campo estiver disponível.",
+              jobs.map((job) => job.specPrompt).join("\n") + "\n" + notes,
+              (extracted) => Effect.succeed(extracted.calculators),
+              {
+                name: "calculators",
+                description:
+                  "Extrai entradas documentadas e evidências para todas as calculadoras selecionadas.",
+              },
+            ).pipe(Effect.catchTag("AiPipelineError", () => Effect.succeed(undefined)));
+            if (
+              batch &&
+              batch.length === jobs.length &&
+              jobs.every((job) => batch.filter((item) => item.calculatorId === job.id).length === 1)
+            ) {
+              return yield* Effect.forEach(jobs, (job) =>
+                job.execute(batch.find((item) => item.calculatorId === job.id)!),
+              );
+            }
+          }
           return yield* Effect.forEach(jobs, (job) =>
             native
               ? requestCalculatorTool(

@@ -152,9 +152,11 @@ export function generateSemanticFields(
     readonly sources: readonly SemanticSource[];
     readonly effort?: AssistantEffort;
     readonly title?: string;
+    readonly experimentalSinglePass?: boolean;
   },
 ) {
   return Effect.gen(function* () {
+    if (!input.fields.length) return [];
     const sources = input.sources
       .filter((s) => s.text.trim())
       .toSorted((a, b) => priority(a) - priority(b));
@@ -191,24 +193,32 @@ export function generateSemanticFields(
       );
 
     // The verifier sees the original sources, not just the draft's selected citations. It can restore omissions.
-    const draft = yield* requestObject(
-      model,
-      draftSchema,
-      policy +
-        "\nEtapa 1: produza um rascunho para cada campo. Retorne fields com id, status, text, sources (IDs das fontes). Inclua os dados essenciais solicitados; não crie seções extras.",
-      JSON.stringify(context),
-      {
-        maxOutputTokens: Math.min(3000, 1000 + input.fields.length * 320),
-        stripUnknownFields: true,
-      },
-    );
+    const draft = input.experimentalSinglePass
+      ? { fields: [] }
+      : yield* requestObject(
+          model,
+          draftSchema,
+          policy +
+            "\nEtapa 1: produza um rascunho para cada campo. Retorne fields com id, status, text, sources (IDs das fontes). Inclua os dados essenciais solicitados; não crie seções extras.",
+          JSON.stringify(context),
+          {
+            maxOutputTokens: Math.min(3000, 1000 + input.fields.length * 320),
+            stripUnknownFields: true,
+          },
+        );
     const initial = draft.fields.filter((f) => fields.some((x) => x.id === f.id));
     const verified = yield* requestObject(
       model,
       verifiedSchema,
       policy +
-        "\nEtapa 2: audite semanticamente cada rascunho contra TODAS as fontes, inclusive as que o rascunho omitiu. Corrija apenas erros ou omissões relevantes; preserve o texto se estiver correto, mesmo com estilo diferente. Verifique negações, sujeito, tempo, doses, números e propósito. Antes de decidir status e text, classifique fulfillment: complete = responde ao pedido; useful_partial = responde a parte útil do próprio pedido; absent = dado pedido não está documentado; unrelated = fatos verdadeiros mas não respondem ao pedido. Ausência de resultado, procedimento não realizado e resultado de exame anterior não preenchem um pedido de resultado atual. Uma medida de uma função não responde ao pedido de medida de outra função. Para absent ou unrelated, text deve ser vazio e status missing. Retorne a versão final integral por campo, mesmo quando mantida. Não use mera coincidência de palavras. Use reason breve em português, conflicts com IDs preferred/competing quando fontes realmente divergem sobre o mesmo fato; uncertainties com IDs literais de ambiguidades abertas que ainda afetam o campo. Se conflito não resolvido, status conflicting; se ambiguidade não resolvida, uncertain; se falta o dado pedido, missing. Nesses três casos text vazio. Para filled, use fontes que sustentam a versão final e não liste dúvidas já resolvidas. Retorne todos os campos uma vez.",
-      JSON.stringify({ ...context, rascunhos: initial }),
+        (input.experimentalSinglePass
+          ? "\nProduza e verifique semanticamente cada campo diretamente contra todas as fontes. "
+          : "\nEtapa 2: audite semanticamente cada rascunho") +
+        (input.experimentalSinglePass
+          ? ""
+          : " contra TODAS as fontes, inclusive as que o rascunho omitiu. Corrija apenas erros ou omissões relevantes; preserve o texto se estiver correto, mesmo com estilo diferente.") +
+        " Verifique negações, sujeito, tempo, doses, números e propósito. Antes de decidir status e text, classifique fulfillment: complete = responde ao pedido; useful_partial = responde a parte útil do próprio pedido; absent = dado pedido não está documentado; unrelated = fatos verdadeiros mas não respondem ao pedido. Ausência de resultado, procedimento não realizado e resultado de exame anterior não preenchem um pedido de resultado atual. Uma medida de uma função não responde ao pedido de medida de outra função. Para absent ou unrelated, text deve ser vazio e status missing. Retorne a versão final integral por campo, mesmo quando mantida. Não use mera coincidência de palavras. Use reason breve em português, conflicts com IDs preferred/competing quando fontes realmente divergem sobre o mesmo fato; uncertainties com IDs literais de ambiguidades abertas que ainda afetam o campo. Se conflito não resolvido, status conflicting; se ambiguidade não resolvida, uncertain; se falta o dado pedido, missing. Nesses três casos text vazio. Para filled, use fontes que sustentam a versão final e não liste dúvidas já resolvidas. Retorne todos os campos uma vez.",
+      JSON.stringify(input.experimentalSinglePass ? context : { ...context, rascunhos: initial }),
       {
         maxOutputTokens: Math.min(3200, 1200 + input.fields.length * 340),
         stripUnknownFields: true,

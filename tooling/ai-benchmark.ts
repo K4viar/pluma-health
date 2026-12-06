@@ -46,7 +46,8 @@ Options:
   --routing-strategy hierarchical|direct  compare dedicated decision-model strategies
   --routing-limit N        maximum calculator suggestions; 0 means uncapped (default 3)
   --decision-url URL       local SystemOne endpoint for score-routing tests
-  --calculator-tools native|structured   invocation transport (default native)
+  --calculator-tools native|structured|native-batch   invocation transport (default native)
+  --semantic-mode verified-draft|single-pass   experimental semantic comparison
   --pii-python PATH        local OpenMed Python executable (CPU)
   --pii-model DIR          local OpenMed weights directory; omit both to exclude PII
   --list                   list all environments without a model
@@ -215,6 +216,7 @@ const reportSchema = Schema.Struct({
   piiBackend: Schema.optional(Schema.NullOr(Schema.String)),
   decisionEndpoint: Schema.optional(Schema.NullOr(Schema.String)),
   calculatorTools: Schema.optional(Schema.String),
+  semanticMode: Schema.optional(Schema.String),
   routing: Schema.optional(
     Schema.Struct({
       strategy: Schema.Literals(["hierarchical", "direct"]),
@@ -244,6 +246,7 @@ const checkpointRecordSchema = Schema.Union([
     piiBackend: Schema.optional(Schema.NullOr(Schema.String)),
     decisionEndpoint: Schema.optional(Schema.NullOr(Schema.String)),
     calculatorTools: Schema.optional(Schema.String),
+    semanticMode: Schema.optional(Schema.String),
     routing: Schema.optional(
       Schema.Struct({
         strategy: Schema.Literals(["hierarchical", "direct"]),
@@ -443,6 +446,7 @@ async function main() {
       "routing-strategy": { type: "string", default: "hierarchical" },
       "routing-limit": { type: "string", default: "3" },
       "calculator-tools": { type: "string", default: "native" },
+      "semantic-mode": { type: "string", default: "verified-draft" },
       "pii-python": { type: "string" },
       "pii-model": { type: "string" },
       corpus: { type: "string", default: "development" },
@@ -533,8 +537,10 @@ async function main() {
     throw new Error("Decision endpoint must be a loopback base URL.");
   const decisionEndpoint = decisionUrl?.origin;
   const decision = decisionEndpoint !== undefined;
-  if (!["native", "structured"].includes(values["calculator-tools"]))
+  if (!["native", "structured", "native-batch"].includes(values["calculator-tools"]))
     throw new Error("Invalid calculator tool mode");
+  if (!["verified-draft", "single-pass"].includes(values["semantic-mode"]))
+    throw new Error("Invalid semantic mode");
   const selected = requested.filter(
     (e) =>
       (e.group !== "deidentification" || Boolean(piiPython)) &&
@@ -618,6 +624,7 @@ async function main() {
     piiBackend: piiModel ? resolve(piiModel) : null,
     decisionEndpoint: decisionEndpoint ?? null,
     calculatorTools: values["calculator-tools"],
+    semanticMode: values["semantic-mode"],
     routing,
     selectedCases: selected.map((e) => e.id),
     repeat,
@@ -736,7 +743,9 @@ async function main() {
                   }),
                 },
               }),
-              nativeCalculatorTools: values["calculator-tools"] === "native",
+              nativeCalculatorTools: values["calculator-tools"] !== "structured",
+              experimentalCalculatorBatch: values["calculator-tools"] === "native-batch",
+              experimentalSemanticSinglePass: values["semantic-mode"] === "single-pass",
               models: {
                 scribe: model,
                 score_extractor: model,
