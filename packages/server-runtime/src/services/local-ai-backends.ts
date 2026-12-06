@@ -71,6 +71,12 @@ const decodeResponse = Schema.decodeUnknownSync(OpenMedResponse, { onExcessPrope
 
 export interface LocalAiRuntimeOptions {
   readonly localAiDirectory?: string;
+  readonly openMedInstallation?: {
+    readonly python: string;
+    readonly model: string;
+    readonly sidecar: string;
+    readonly cwd: string;
+  };
   readonly nemotronDirectory?: string;
   readonly llamaServerBinary?: string;
   readonly idleUnloadMs?: number;
@@ -175,6 +181,7 @@ export function makeOpenMedPiiBackend(
   return Effect.gen(function* () {
     const localAiDir = options.localAiDirectory ?? defaultLocalAiDirectory();
     const installation = () => {
+      if (options.openMedInstallation) return options.openMedInstallation;
       const managed = options.managedResources?.resolveOpenMed();
       if (managed) return managed;
       const model = join(localAiDir, "models", "openmed-pii-pt");
@@ -221,7 +228,8 @@ export function makeOpenMedPiiBackend(
             HOME: process.env.HOME,
             SYSTEMROOT: process.env.SYSTEMROOT,
             USERPROFILE: process.env.USERPROFILE,
-            CUDA_VISIBLE_DEVICES: process.env.CUDA_VISIBLE_DEVICES,
+            CUDA_VISIBLE_DEVICES: "",
+            PLUMA_PII_DEVICE: "cpu",
             HF_HUB_OFFLINE: "1",
             TRANSFORMERS_OFFLINE: "1",
             MEDSUITE_LOCAL_AI_TOKEN: token,
@@ -256,13 +264,7 @@ export function makeOpenMedPiiBackend(
 
     yield* scheduler.register({
       id: "openmed_pii",
-      vramMib: 1350,
-      resolveVramMib: () => {
-        const files = installation();
-        return files
-          ? probeTorchVram(files.python, 1350)
-          : Effect.fail(new Error("OpenMed PII indisponível."));
-      },
+      vramMib: 0,
       exclusive: false,
       idleUnloadMs: options.idleUnloadMs ?? 60_000,
       load,

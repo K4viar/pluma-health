@@ -163,8 +163,7 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   const api = await setup({
     models: {
       models: {
-        score_router: responses(
-          { ids: ["curb-65"] },
+        score_extractor: responses(
           {
             fields: [
               confirmed("mode", "curb-65", "CURB-65"),
@@ -181,7 +180,6 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
               confirmed("urea", { value: 5, unit: "mmol-l" }, "ureia 5 mmol/L"),
             ],
           },
-          { ids: ["curb-65"] },
           {
             fields: [
               {
@@ -313,7 +311,7 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
     );
   const before = await factCount();
   expect((await api.send(scorePath + "/scribe/propose", "POST", {})).status).toBe(200);
-  const scores = await api.send(scorePath + "/scores/propose", "POST", {});
+  const scores = await api.send(scorePath + "/scores/propose", "POST", { calculatorId: "curb-65" });
   expect(scores.status).toBe(200);
   const [score] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await scores.json());
   expect(score).toMatchObject({ kind: "computable", numericScore: 1 });
@@ -359,7 +357,9 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
       })
     ).status,
   ).toBe(200);
-  const suggested = await api.send(partialPath + "/scores/propose", "POST", {});
+  const suggested = await api.send(partialPath + "/scores/propose", "POST", {
+    calculatorId: "curb-65",
+  });
   expect(suggested.status).toBe(200);
   const [card] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await suggested.json());
   if (card?.kind !== "partial") throw new Error("Expected a partial CRB-65 proposal");
@@ -428,7 +428,7 @@ test("a stalled proposal interrupts the model and returns a timeout without acce
         started.resolve(abortSignal);
       }),
   });
-  const api = await setup({ models: { models: { score_router: model } } });
+  const api = await setup({ models: { models: { score_extractor: model } } });
   const note = await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
     expectedUpdatedAt: api.consultation.updatedAt,
     reasonForEncounter: "Revisar CURB-65.",
@@ -438,7 +438,7 @@ test("a stalled proposal interrupts the model and returns a timeout without acce
     Effect.gen(function* () {
       const ai = yield* EncounterAiService;
       const generation = yield* ai
-        .proposeScores(api.actor, api.consultation.id)
+        .proposeScores(api.actor, api.consultation.id, "curb-65")
         .pipe(Effect.flip, Effect.forkChild);
       const signal = yield* Effect.promise(() => started.promise);
       yield* TestClock.adjust("6 minutes");
@@ -455,20 +455,17 @@ test("a stalled proposal interrupts the model and returns a timeout without acce
 test("reviewing audio measurements recalculates CRB-65 on the server and requires a separate approval", async () => {
   const text =
     "Fico em segura para sair. CRB-65. Nega confusão. FR 32. PAS 120. PAD 70. idade 70. Observação geral.";
-  const model = responses(
-    { ids: ["curb-65"] },
-    {
-      fields: [
-        confirmed("mode", "crb-65", "CRB-65"),
-        { field: "confusion", state: "ExplicitlyDenied", sourceIndex: 0, excerpt: "Nega confusão" },
-        confirmed("respiratoryRate", 32, "FR 32"),
-        confirmed("systolicBloodPressure", 120, "PAS 120"),
-        confirmed("diastolicBloodPressure", 70, "PAD 70"),
-        confirmed("ageYears", 70, "idade 70"),
-      ],
-    },
-  );
-  const api = await setup({ models: { models: { score_router: model } } });
+  const model = responses({
+    fields: [
+      confirmed("mode", "crb-65", "CRB-65"),
+      { field: "confusion", state: "ExplicitlyDenied", sourceIndex: 0, excerpt: "Nega confusão" },
+      confirmed("respiratoryRate", 32, "FR 32"),
+      confirmed("systolicBloodPressure", 120, "PAS 120"),
+      confirmed("diastolicBloodPressure", 70, "PAD 70"),
+      confirmed("ageYears", 70, "idade 70"),
+    ],
+  });
+  const api = await setup({ models: { models: { score_extractor: model } } });
   const { id, name, role } = api.actor;
   const turnId = crypto.randomUUID();
   const choices = [
@@ -518,7 +515,7 @@ test("reviewing audio measurements recalculates CRB-65 on the server and require
   );
   const approve = (proposalId: string) =>
     api.send(api.path + "/scores/approve", "POST", { proposalId });
-  const propose = await api.send(api.path + "/scores/propose", "POST", {});
+  const propose = await api.send(api.path + "/scores/propose", "POST", { calculatorId: "curb-65" });
   expect(propose.status).toBe(200);
   const [old] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await propose.json());
   if (!old) throw new Error("Missing score");
@@ -597,7 +594,7 @@ test("reviewing audio measurements recalculates CRB-65 on the server and require
   });
   expect((await approve(final.proposalId)).status).toBe(201);
   expect((await approve(old.proposalId)).status).toBe(409);
-  expect(model.doGenerateCalls).toHaveLength(2);
+  expect(model.doGenerateCalls).toHaveLength(1);
   expect(
     (
       await api.send(api.path + "/uncertainties/outro", "PATCH", {
@@ -640,20 +637,18 @@ test("a lab correction invalidates a computed proposal and a partial approval in
   const api = await setup({
     models: {
       models: {
-        score_router: responses(
-          { ids: ["curb-65"] },
+        score_extractor: responses(
           {
             fields: [
               ...common,
               {
                 field: "confusion",
                 state: "ExplicitlyDenied",
-                sourceIndex: 0,
+                sourceIndex: 2,
                 excerpt: "Nega confusão",
               },
             ],
           },
-          { ids: ["curb-65"] },
           { fields: common },
         ),
       },
@@ -663,7 +658,7 @@ test("a lab correction invalidates a computed proposal and a partial approval in
     (
       await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
         expectedUpdatedAt: api.consultation.updatedAt,
-        reasonForEncounter: "CURB-65. Nega confusão. FR 22; PAS 120; PAD 70; idade 70.",
+        reasonForEncounter: "CURB-65. FR 22; PAS 120; PAD 70; idade 70.",
       })
     ).status,
   ).toBe(200);
@@ -678,9 +673,38 @@ test("a lab correction invalidates a computed proposal and a partial approval in
       })
     ).json(),
   );
+  const { id, name, role } = api.actor;
+  await api.inVault((vault) =>
+    Effect.sync(() => {
+      vault.append(
+        prepareTranscriptFinal(
+          { id, name, role },
+          {
+            factType: "transcript_final",
+            patientId: api.patient.id,
+            encounterId: api.consultation.id,
+            turnId: crypto.randomUUID(),
+            streamId: crypto.randomUUID(),
+            sequence: 0,
+            text: "Nega confusão.",
+            speaker: "unknown",
+            startedAtMs: 0,
+            endedAtMs: 1200,
+            recordedAt: new Date().toISOString(),
+            diarizationReconciled: false,
+            segment: { id: "1-1", speakerId: "1", revision: 1 },
+          },
+          crypto.randomUUID(),
+        ),
+        nativeVaultReducer,
+      );
+    }),
+  );
   const propose = async () =>
     Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(
-      await (await api.send(api.path + "/scores/propose", "POST", {})).json(),
+      await (
+        await api.send(api.path + "/scores/propose", "POST", { calculatorId: "curb-65" })
+      ).json(),
     );
   const [complete] = await propose();
   const [partial] = await propose();
@@ -1372,6 +1396,10 @@ test("a local OpenAI-compatible STT ends a turn at a pause and keeps final turns
       for (const job of jobs) completedJobIds.add(job.id);
       expect(jobs).toHaveLength(2);
       expect(jobs.map(({ status: jobStatus }) => jobStatus)).toEqual(["succeeded", "succeeded"]);
+      expect(jobs.find((job) => job.type === "encounter.proposals")?.result).toEqual({
+        type: "proposals",
+        scoreRouting: "unconfigured",
+      });
       const transcript = await api.send("/api/encounters/" + consultation.id + "/transcripts");
       expect(await transcript.json()).toMatchObject([
         {
@@ -1498,8 +1526,12 @@ test("historical encounter proposals respect consultation date and admin/clinici
   const scribe = await api.send(encounterPath + "/scribe/propose", "POST", {});
   expect(scribe.status).toBe(200);
   const draft = await scribe.json();
-  expect(draft.sections["exames laboratoriais"]).toBe("Creatinina: 1.1 mg/dL");
-  expect(draft.sections["sinais vitais"]).toBe("PA: 120/80\nFC: 72 bpm\nFR: 18 irpm");
+  expect(draft.sections["exames laboratoriais"]).toBe(
+    "Creatinina: 1.1 mg/dL (coleta: 2020-11-23T23:59:59.999Z)",
+  );
+  expect(draft.sections["sinais vitais"]).toBe(
+    "PA: 120/80\nFC: 72 bpm\nFR: 18 irpm\nData da aferição: 2020-11-23T23:59:59.998Z",
+  );
   expect(
     (
       await api.send("/api/patient-safety", "POST", {
@@ -1850,3 +1882,95 @@ test("Rx uses the current renal result and reviewed pregnancy, and rejects newly
   });
   expect((await api.send("/api/prescriptions", "POST", manual)).status).toBe(409);
 }, 15_000);
+
+test("calculator discovery is private, persistent, independent of provider settings and manual execution", async () => {
+  const questions: string[][] = [];
+  const model = responses({ fields: [] });
+  const api = await setup({
+    models: {
+      models: { score_extractor: model },
+      decisionModels: {
+        score_router: {
+          decide: (_state, q) => {
+            const keys = Object.keys(q);
+            questions.push(keys);
+            return Effect.succeed(
+              Object.fromEntries(
+                keys.map((key) => [
+                  key,
+                  {
+                    type: "noul" as const,
+                    noul: key === "respiratory-oxygenation" || key === "curb-65" ? 0.99 : 0.1,
+                  },
+                ]),
+              ),
+            );
+          },
+        },
+      },
+    },
+  });
+  const url = "/api/settings/ai/calculator-discovery";
+  expect(await (await api.send(url)).json()).toEqual({ enabled: true, excludedIds: [] });
+  expect(
+    (await api.send(url, "PATCH", { calculatorId: "nonexistent", enabled: false })).status,
+  ).toBe(400);
+  const excluded = await api.send(url, "PATCH", { calculatorId: "curb-65", enabled: false });
+  expect(excluded.status).toBe(200);
+  expect(await excluded.json()).toEqual({ enabled: true, excludedIds: ["curb-65"] });
+  expect(await (await api.adminSend(url)).json()).toEqual({ enabled: true, excludedIds: [] });
+  expect(
+    (
+      await api.send("/api/settings/ai", "PUT", {
+        score_extractor: {
+          ...provider,
+          calculatorTools: "structured",
+          apiKey: "SYNTHETIC_DISCOVERY_TEST_KEY",
+        },
+      })
+    ).status,
+  ).toBe(200);
+  expect(await (await api.send(url)).json()).toEqual({ enabled: true, excludedIds: ["curb-65"] });
+  expect(
+    (
+      await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
+        expectedUpdatedAt: api.consultation.updatedAt,
+        reasonForEncounter: "Pneumonia. Avaliar CURB-65.",
+      })
+    ).status,
+  ).toBe(200);
+  const discovered = await api.send(api.path + "/scores/propose", "POST", {});
+  expect(discovered.status).toBe(200);
+  expect(await discovered.json()).toEqual([]);
+  expect(questions.length).toBeGreaterThan(0);
+  expect(questions.flat()).not.toContain("curb-65");
+  questions.length = 0;
+  expect(await (await api.send(url, "PATCH", { enabled: false })).json()).toEqual({
+    enabled: false,
+    excludedIds: ["curb-65"],
+  });
+  expect(await (await api.send(api.path + "/scores/propose", "POST", {})).json()).toEqual([]);
+  expect(questions).toHaveLength(0);
+  expect(model.doGenerateCalls).toHaveLength(0);
+  const explicit = await api.send(api.path + "/scores/propose", "POST", {
+    calculatorId: "curb-65",
+  });
+  expect(explicit.status).toBe(200);
+  expect(
+    String(
+      Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await explicit.json())[0]
+        ?.calculatorId,
+    ),
+  ).toEqual("curb-65");
+  expect(model.doGenerateCalls).toHaveLength(1);
+  expect(
+    await (await api.send(url, "PATCH", { calculatorId: "curb-65", enabled: true })).json(),
+  ).toEqual({ enabled: false, excludedIds: [] });
+  expect(await (await api.send("/api/settings/ai")).json()).toMatchObject({
+    score_extractor: { hasApiKey: true, calculatorTools: "structured" },
+  });
+  expect(await (await api.send(url, "PATCH", { enabled: true })).json()).toEqual({
+    enabled: true,
+    excludedIds: [],
+  });
+});

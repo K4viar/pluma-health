@@ -25,6 +25,7 @@ export type ProviderForm =
       apiKey: string;
       hasApiKey: boolean;
       removeKey: boolean;
+      calculatorTools?: "native" | "structured" | undefined;
     }
   | {
       kind: "cloud_zdr";
@@ -82,6 +83,8 @@ export function validateAiSettings(
     if (!provider || provider.kind === "disabled") continue;
     const invalid = (message: string) => new Error(`${aiRoleLabels[role]}. ${message}`);
     const { kind } = provider;
+    if (role === "score_router" && kind !== "d1_2b")
+      throw invalid("Selecione o modelo de decisão local d1-2B ou desative a seleção automática.");
     if (kind === "nemotron") {
       if (role !== "stt") throw invalid("O NVIDIA Nemotron é um provedor de transcrição.");
       stt = provider;
@@ -117,11 +120,16 @@ export function validateAiSettings(
       const apiKey = provider.removeKey ? "" : provider.apiKey.trim();
       if (provider.hasApiKey && !apiKey && !provider.removeKey)
         throw invalid("Informe novamente a chave local ou confirme sua remoção.");
-      const local = { kind, baseUrl, model, ...(apiKey && { apiKey }) } satisfies LocalProvider;
+      const local = {
+        kind,
+        baseUrl,
+        model,
+        ...(apiKey && { apiKey }),
+        ...(provider.calculatorTools && { calculatorTools: provider.calculatorTools }),
+      } satisfies LocalProvider;
       if (role === "stt") stt = local;
       else if (role === "deidentifier") deidentifier = local;
       else if (role === "scribe") scribe = local;
-      else if (role === "score_router") score_router = local;
       else if (role === "score_extractor") score_extractor = local;
       else rx_selector = local;
       continue;
@@ -145,7 +153,6 @@ export function validateAiSettings(
       requireDeidentification: true,
     } as const;
     if (role === "scribe") scribe = cloud;
-    else if (role === "score_router") score_router = cloud;
     else if (role === "score_extractor") score_extractor = cloud;
     else rx_selector = cloud;
   }

@@ -2,11 +2,11 @@ import {
   evaluateLeanEnvelope,
   getLeanCatalog,
   type ClinicalEvaluateOptions,
-  type NativeClinicalEngineAdapter,
-} from "@medsuite/medcalc-core/lean/index";
+  type ClinicalEngineAdapter,
+} from "../lean/index";
 
 import { isJsonObject, parseExactJson, type RawJson } from "./json";
-import { buildMcpToolsResponse } from "./openapi";
+import { buildMcpToolsResponse } from "./catalog";
 import {
   API_VERSION,
   MCP_BATCH_MAX_ITEMS,
@@ -50,7 +50,7 @@ function rpcError(
   return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
-export function createMedCalcMcpHandler(adapter: NativeClinicalEngineAdapter) {
+export function createMedCalcMcpHandler(adapter?: ClinicalEngineAdapter) {
   const toolsByCatalog = new WeakMap<
     Awaited<ReturnType<typeof getLeanCatalog>>,
     ReturnType<typeof buildMcpToolsResponse>["tools"]
@@ -127,7 +127,8 @@ export function createMedCalcMcpHandler(adapter: NativeClinicalEngineAdapter) {
           const args = params?.["arguments"];
           if (typeof name !== "string" || (args !== undefined && !isJsonObject(args)))
             return rpcError(id, -32602);
-          const tool = (await getTools(options)).find((entry) => entry.name === name);
+          const tools = await getTools(options);
+          const tool = tools.find((entry) => entry.name === name);
           if (!tool) return rpcError(id, -32602, "Unknown tool");
           const envelope = await evaluateLeanEnvelope(
             tool.calculatorId,

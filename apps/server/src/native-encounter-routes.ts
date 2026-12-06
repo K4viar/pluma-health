@@ -4,6 +4,8 @@ import { getBunServer } from "@hono/bun";
 import { Cause, Effect, Exit, Schema } from "effect";
 import {
   AiServicesStatus,
+  CalculatorDiscoveryPreferences,
+  CalculatorDiscoveryChange,
   AiSetupStatus,
   ClinicianAiSettings,
   PublicClinicianAiSettings,
@@ -42,6 +44,7 @@ import {
   EncounterProposalInput,
   PatientLongitudinalContext,
   ScribeProposalInput,
+  ScoreProposalInput,
   SetActiveEncounterInput,
   UpdateTranscriptSpeakerInput,
   ResolveAcousticUncertaintyInput,
@@ -108,6 +111,26 @@ export function registerNativeEncounterRoutes(
       c,
       PublicClinicianAiSettings,
       Effect.flatMap(AiSettingsService, (service) => service.get(actor)),
+    );
+  });
+  app.get("/api/settings/ai/calculator-discovery", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    c.header("Cache-Control", "no-store");
+    return run(
+      c,
+      CalculatorDiscoveryPreferences,
+      Effect.flatMap(AiSettingsService, (service) => service.getCalculatorDiscovery(actor)),
+    );
+  });
+  app.patch("/api/settings/ai/calculator-discovery", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    const change = await body(c, CalculatorDiscoveryChange);
+    return run(
+      c,
+      CalculatorDiscoveryPreferences,
+      Effect.flatMap(AiSettingsService, (service) =>
+        service.changeCalculatorDiscovery(actor, change),
+      ),
     );
   });
   app.get("/api/settings/ai/setup", async (c) => {
@@ -228,11 +251,13 @@ export function registerNativeEncounterRoutes(
     );
   });
   app.post("/api/encounters/:encounterId/scores/propose", async (c) => {
-    const { actor, encounterId } = await proposalInput(c, EncounterProposalInput);
+    const { actor, encounterId, options } = await proposalInput(c, ScoreProposalInput);
     return run(
       c,
       Schema.Array(ScoreProposalCard),
-      Effect.flatMap(EncounterAiService, (service) => service.proposeScores(actor, encounterId)),
+      Effect.flatMap(EncounterAiService, (service) =>
+        service.proposeScores(actor, encounterId, options.calculatorId),
+      ),
     );
   });
   app.post("/api/encounters/:encounterId/scores/review", async (c) => {

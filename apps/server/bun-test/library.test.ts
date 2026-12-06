@@ -9,6 +9,7 @@ import {
   knowledgeSearchHitSchema,
   savedPromptSchema,
 } from "@medsuite/contracts/clinical/library";
+import { hasClinicalTemplatePolicy } from "@medsuite/shared/rich-text";
 import { createNativeHttpFixture } from "./native-http-helpers";
 
 const library = "/api/library";
@@ -222,6 +223,42 @@ test("starting a consultation uses the default only when templateId is omitted",
       const { template } = await decode(templateOutput, await send(`${library}/templates/${id}`));
       expect(template.usageCount).toBe(1);
     }
+
+    const semanticContent = {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "Nega alergias." }] },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "clinicalTemplateField",
+              attrs: {
+                id: "12345678-1234-4123-8123-123456789012",
+                label: "HDA",
+                instruction: "Descreva sintomas relatados.",
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const { template: createdSemantic } = await decode(
+      templateOutput,
+      await send(`${library}/templates`, "POST", {
+        title: "Modelo semântico sem flag no cliente",
+        contentJson: semanticContent,
+      }),
+      201,
+    );
+    expect(hasClinicalTemplatePolicy(createdSemantic.contentJson)).toBe(true);
+    const { template: updatedSemantic } = await decode(
+      templateOutput,
+      await send(`${library}/templates/${explicitTemplate.id}`, "PATCH", {
+        contentJson: semanticContent,
+      }),
+    );
+    expect(hasClinicalTemplatePolicy(updatedSemantic.contentJson)).toBe(true);
   } finally {
     await close();
   }

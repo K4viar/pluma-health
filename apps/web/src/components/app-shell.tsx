@@ -557,7 +557,7 @@ function SidebarContents({
             {collapsed ? (
               <span className="mx-2 mb-1 border-t border-clinical-border" />
             ) : (
-              <p className="px-2 pt-1.5 pb-0.5 font-mono text-[10px] font-medium tracking-[0.12em] text-clinical-muted/85 uppercase">
+              <p className="px-2 pt-1.5 pb-0.5 font-mono text-[10px] font-medium tracking-[0.12em] text-clinical-muted uppercase">
                 {label}
               </p>
             )}

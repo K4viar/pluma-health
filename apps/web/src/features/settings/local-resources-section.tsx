@@ -25,7 +25,7 @@ const functions = {
   },
   deidentification: {
     label: "Desidentificação local",
-    model: "OpenMed PII Português · CPU ou GPU",
+    model: "OpenMed PII Português · CPU",
     icon: Shield,
   },
   scores: {

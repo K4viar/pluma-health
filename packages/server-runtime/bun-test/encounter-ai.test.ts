@@ -178,14 +178,16 @@ test("an active encounter sends new measurements to Cloud ZDR without patient id
     }),
   });
   const model = new MockLanguageModelV4({
-    doGenerate: [[], ["outpatient:cardiologia-e-vascular"], ["fibrilacao-atrial-nao-valvar"]].map(
-      (ids) => ({
-        content: [{ type: "text", text: JSON.stringify({ ids }) }],
-        finishReason: { unified: "stop", raw: "stop" },
-        usage,
-        warnings: [],
-      }),
-    ),
+    doGenerate: [
+      { fields: [] },
+      { ids: ["outpatient:cardiologia-e-vascular"] },
+      { ids: ["fibrilacao-atrial-nao-valvar"] },
+    ].map((output) => ({
+      content: [{ type: "text", text: JSON.stringify(output) }],
+      finishReason: { unified: "stop", raw: "stop" },
+      usage,
+      warnings: [],
+    })),
   });
   const runtime = makeNativeRuntime(join(directory, "clinic.pepvault"), {
     models: {
@@ -198,7 +200,7 @@ test("an active encounter sends new measurements to Cloud ZDR without patient id
         },
       ],
 
-      models: { deidentifier, score_router: model, rx_selector: model },
+      models: { deidentifier, score_extractor: model, rx_selector: model },
     },
   });
   const actor: NativeActor = {
@@ -293,10 +295,10 @@ test("an active encounter sends new measurements to Cloud ZDR without patient id
         );
         yield* settings.put(actor, {
           deidentifier: local,
-          score_router: provider,
+          score_extractor: provider,
           rx_selector: provider,
         });
-        yield* ai.proposeScores(actor, encounter.id);
+        yield* ai.proposeScores(actor, encounter.id, "curb-65");
         const [proposalLocal] = yield* ai.proposeRx(actor, encounter.id);
         return {
           encounterId: encounter.id,

@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { SemanticFieldReview } from "./semantic-fields";
 import { acousticProposalReviewFields } from "../realtime/acoustic-review";
 import { EncounterId, PatientId, ProposalId } from "../primitives/ids";
 import { EvidenceRef } from "../primitives/provenance";
@@ -22,6 +23,7 @@ export const ScribeDraftProposal = Schema.Struct({
   patientId: PatientId,
   generation: Schema.Literals(["sources", "model"]),
   sections: Schema.Record(Schema.String, Schema.String),
+  fieldReviews: Schema.optional(Schema.Record(Schema.String, SemanticFieldReview)),
   conflicts: Schema.Array(SourceConflict),
   evidence: Schema.Array(EvidenceRef),
   createdAt: isoDateTimeSchema,

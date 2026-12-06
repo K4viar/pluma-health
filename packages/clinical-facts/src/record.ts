@@ -1,5 +1,5 @@
 import { UuidString } from "@medsuite/contracts/schema";
-import { ClinicianAiSettings } from "@medsuite/contracts/ai/provider-config";
+import { StoredClinicianAiSettings } from "@medsuite/contracts/ai/provider-config";
 import { Effect, Record as EffectRecord, Schema } from "effect";
 import { appointmentSchema } from "@medsuite/contracts/appointment";
 import {
@@ -309,7 +309,7 @@ export const clinicalRecordDefinitions = {
   settings: recordDefinition(appSettingsSchema, ["SettingsUpdated.v1"], {
     permission: "settings:manage",
   }),
-  aiSettings: recordDefinition(ClinicianAiSettings, ["ClinicianAiSettingsUpdated.v1"], {
+  aiSettings: recordDefinition(StoredClinicianAiSettings, ["ClinicianAiSettingsUpdated.v1"], {
     strict: true,
   }),
   backupPolicy: recordDefinition(NativeBackupPolicySchema, ["BackupPolicyChanged.v1"], {

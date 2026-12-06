@@ -15,6 +15,11 @@ export const encounterProposalGenerationSeconds = 15 * 60;
 export const encounterProposalTimeoutSeconds = encounterProposalGenerationSeconds + 15;
 
 export const EncounterProposalInput = Schema.Struct({});
+export const ScoreProposalInput = Schema.Struct({
+  calculatorId: Schema.optional(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(150)),
+  ),
+});
 export const ScribeProposalInput = Schema.Struct({
   templateId: Schema.optional(UuidString),
   templateSections: Schema.optional(

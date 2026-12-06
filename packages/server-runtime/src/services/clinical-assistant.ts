@@ -1,11 +1,13 @@
 import { clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
 import { patientPii } from "./patient-pii";
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import { clinicalNoteEvidence, richTextToPlainText } from "@medsuite/shared/rich-text";
 import {
   ModelRegistry,
   localTextRedactor,
   ClinicalAssistantPipeline,
   type AssistantContext,
+  type SemanticSource,
+  semanticTranscriptSource,
 } from "@medsuite/ai-pipeline";
 import type {
   AssistantCitation,
@@ -26,6 +28,7 @@ import { AppError } from "@medsuite/shared/errors";
 import { newId } from "@medsuite/shared/ids";
 import { Context, Effect, Layer } from "effect";
 import { aiSettings, AiSettingsService } from "./ai-settings";
+import { measuredVitals } from "./encounter-ai";
 import { vaultAccessId } from "./encounter-identity";
 import { NativeClinicalService, type NativeClinicalRepository } from "./native-clinical";
 
@@ -85,19 +88,29 @@ function chartContext(
   repo: NativeClinicalRepository,
   patientId: string | null,
   consultationId: string | null,
+  semantic = false,
 ) {
   const { patient, encounter } = linkedPatient(repo, patientId, consultationId);
   const contextPii: AssistantContext["contextPii"] = { clinicianNames: [repo.context.actor.name] };
   const sources: AssistantCitation[] = [];
-  if (!patient) return { sources, contextPii };
+  const semanticSources: SemanticSource[] = [];
+  if (!patient) return { sources, contextPii, ...(semantic && { semanticSources }) };
   const add = (
     sourceKind: AssistantCitation["sourceKind"],
     sourceId: string,
     title: string,
     excerpt: string,
+    authority: SemanticSource["ref"]["sourceKind"] = "structured_chart",
+    observedAt?: string,
   ) => {
-    if (excerpt.trim())
-      sources.push({ sourceKind, sourceId, title, excerpt: excerpt.slice(0, 5000) });
+    if (!excerpt.trim()) return;
+    sources.push({ sourceKind, sourceId, title, excerpt: excerpt.slice(0, 5000) });
+    if (semantic && sourceKind === "chart")
+      semanticSources.push({
+        title,
+        text: excerpt,
+        ref: { sourceKind: authority, sourceId, excerpt, ...(observedAt && { observedAt }) },
+      });
   };
   if (encounter) {
     const draft = repo.encounters.getDraft(encounter.id);
@@ -109,15 +122,27 @@ function chartContext(
         ["Motivo", draft?.reasonForEncounter ?? encounter.reasonForEncounter],
         ["Avaliação", draft?.assessment ?? encounter.assessment],
         ["Conduta registrada", draft?.plan ?? encounter.plan],
-        ["Nota", richTextToPlainText((draft ?? encounter).richTextContentJson).trim()],
+        [
+          "Nota",
+          (semantic ? clinicalNoteEvidence : richTextToPlainText)(
+            (draft ?? encounter).richTextContentJson,
+          ).trim(),
+        ],
       ]
         .filter(([, value]) => value)
         .map(([label, value]) => label + ": " + value)
         .join("\n"),
+      "manual_note",
     );
     const turns = listEncounterTranscriptTurns(repo.context.vault, patient.id, encounter.id);
     for (const turn of turns.slice(-12))
-      add("transcript", turn.turnId, "Trecho da transcrição", turn.text);
+      add(
+        "transcript",
+        turn.turnId,
+        `Trecho da transcrição (${turn.speaker}, ${turn.recordedAt})`,
+        turn.text,
+      );
+    if (semantic) semanticSources.push(...turns.map(semanticTranscriptSource));
   }
   const summary = repo.structured.summary(patient.id);
   if (summary)
@@ -151,10 +176,38 @@ function chartContext(
       lab.id,
       "Resultado laboratorial",
       `${lab.analyte}: ${typeof lab.value === "number" ? lab.value : lab.value.text} ${lab.unit ?? ""} (${lab.measuredAt})`,
+      "lab_result",
+      lab.measuredAt,
     );
+  const vitals = repo.structured
+    .vitals(patient.id)
+    .filter(({ takenAt }) => Date.parse(takenAt) <= cutoff);
+  const dayStart = encounter ? clinicDayBoundary(encounter.consultationDate, "start") : null;
+  const relevantVitals = encounter
+    ? vitals
+        .filter(
+          (entry) =>
+            entry.consultationId === encounter.id ||
+            (dayStart !== null && Date.parse(entry.takenAt) >= dayStart),
+        )
+        .slice(0, 4)
+    : vitals.slice(0, 4);
+  for (const vital of relevantVitals) {
+    const readings = measuredVitals(vital);
+    if (!readings) continue;
+    add(
+      "chart",
+      vital.id,
+      "Sinais vitais",
+      `${readings}\nData da aferição: ${vital.takenAt}`,
+      "vital_sign",
+      vital.takenAt,
+    );
+  }
   return {
     sources,
     contextPii: patientPii(repo, patient),
+    ...(semantic && { semanticSources }),
   };
 }
 
@@ -163,8 +216,10 @@ function assistantContext(
   patientId: string | null,
   consultationId: string | null,
   query: string,
+  semantic = false,
 ): AssistantContext {
-  const chart = chartContext(repo, patientId, consultationId);
+  const chart = chartContext(repo, patientId, consultationId, semantic);
+  if (semantic) return { ...chart, memories: [] };
   const words = tokens(query);
   const score = (value: string) => {
     const terms = new Set(normalize(value).match(/[\p{L}\d]+/gu));
@@ -515,6 +570,7 @@ const makeClinicalAssistant = Effect.gen(function* () {
                 null,
                 input.consultationId,
                 input.documentTitle + " " + input.instruction,
+                Boolean(input.templateField),
               ),
             };
           },

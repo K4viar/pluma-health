@@ -48,7 +48,7 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
       data: {
         stt: localModel("whisper"),
         scribe: localModel("scribe"),
-        score_router: localModel("score"),
+        score_extractor: { ...localModel("score"), calculatorTools: "structured" },
         rx_selector: localModel("rx"),
       },
     });

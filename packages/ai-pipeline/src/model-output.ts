@@ -1,10 +1,19 @@
 import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
 import { toJsonSchema } from "@medsuite/contracts/schema-export";
-import { generateText, jsonSchema, Output } from "ai";
-import { Effect, Schema } from "effect";
+import {
+  generateText,
+  jsonSchema,
+  NoObjectGeneratedError,
+  Output,
+  dynamicTool,
+  stepCountIs,
+  type JSONSchema7,
+} from "ai";
+import { Cause, Effect, Exit, Schema } from "effect";
 
 export class AiPipelineError extends Schema.TaggedError<AiPipelineError>()("AiPipelineError", {
   message: Schema.String,
+  code: Schema.optional(Schema.Literal("score_router_unconfigured")),
 }) {}
 
 export function requestObject<A, I>(
@@ -12,7 +21,11 @@ export function requestObject<A, I>(
   schema: Schema.Codec<A, I>,
   system: string,
   prompt: string,
-  options?: { readonly maxOutputTokens?: number; readonly stripUnknownFields?: boolean },
+  options?: {
+    readonly maxOutputTokens?: number;
+    readonly stripUnknownFields?: boolean;
+    readonly signal?: AbortSignal;
+  },
 ) {
   const decode = Schema.decodeUnknownResult(schema, {
     onExcessProperty: options?.stripUnknownFields ? "ignore" : "error",
@@ -28,21 +41,35 @@ export function requestObject<A, I>(
     }),
   });
   return Effect.tryPromise({
-    try: async (abortSignal) =>
-      (
-        await generateText({
+    try: async (effectSignal) => {
+      const abortSignal = options?.signal
+        ? AbortSignal.any([effectSignal, options.signal])
+        : effectSignal;
+      abortSignal.throwIfAborted();
+      const run = (repair: boolean) =>
+        generateText({
           model,
-          system,
+          system: repair
+            ? system +
+              "\nA resposta anterior não respeitou o formato. Retorne apenas o objeto JSON conforme o esquema. Omita dados não confirmados; não invente identificadores."
+            : system,
           prompt,
           output,
           abortSignal,
           ...(options?.maxOutputTokens !== undefined
             ? { maxOutputTokens: options.maxOutputTokens }
             : {}),
-          maxRetries: 0,
+          maxRetries: 1,
           telemetry: { isEnabled: false },
-        })
-      ).output,
+        });
+      try {
+        return (await run(false)).output;
+      } catch (error) {
+        abortSignal.throwIfAborted();
+        if (!NoObjectGeneratedError.isInstance(error)) throw error;
+        return (await run(true)).output;
+      }
+    },
     catch: (error) =>
       error instanceof ZdrPolicyViolationError
         ? error
@@ -51,3 +78,90 @@ export function requestObject<A, I>(
 }
 
 export const selectedIds = Schema.Struct({ ids: Schema.Array(Schema.String) });
+
+type CalculatorToolDescriptor = {
+  name: string;
+  description: string;
+  inputSchema?: JSONSchema7;
+};
+
+// One model turn, one allowlisted read-only calculator tool, and at most one invocation.
+// Results are never inferred from model prose, and typed tool failures propagate intact.
+export function requestCalculatorTool<A, I, R, E>(
+  model: Exclude<Parameters<typeof generateText>[0]["model"], string>,
+  schema: Schema.Codec<A, I>,
+  system: string,
+  prompt: string,
+  execute: (input: A) => Effect.Effect<R, E>,
+  descriptor: CalculatorToolDescriptor = {
+    name: "calcular",
+    description:
+      "Avalia as entradas documentadas na calculadora selecionada. Retorna resultado formal ou campos pendentes; não grava prontuário.",
+  },
+): Effect.Effect<R, AiPipelineError | ZdrPolicyViolationError | E> {
+  return Effect.suspend(() => {
+    let toolFailure: { readonly error: E } | undefined;
+    return Effect.tryPromise({
+      try: async (abortSignal) => {
+        let output: R | undefined;
+        let invoked = false;
+        const decode = Schema.decodeUnknownResult(schema, { onExcessProperty: "ignore" });
+        await generateText({
+          model,
+          system:
+            system +
+            `\nChame ${descriptor.name} uma vez, mesmo com dados ausentes. Não calcule o resultado.`,
+          prompt,
+          abortSignal,
+          maxOutputTokens: 3500,
+          maxRetries: 0,
+          telemetry: { isEnabled: false },
+          tools: {
+            [descriptor.name]: dynamicTool({
+              description: descriptor.description,
+              inputSchema: jsonSchema(descriptor.inputSchema ?? toJsonSchema(schema), {
+                validate(value) {
+                  const parsed = decode(value);
+                  return parsed._tag === "Success"
+                    ? { success: true, value: parsed.success }
+                    : { success: false, error: new Error("Entrada inválida.") };
+                },
+              }),
+              execute: async (input, options) => {
+                if (invoked) throw new Error("Somente uma execução por proposta.");
+                invoked = true;
+                const exit = await Effect.runPromiseExit(
+                  execute(Schema.decodeUnknownSync(schema, { onExcessProperty: "ignore" })(input)),
+                  { signal: options.abortSignal ?? abortSignal },
+                );
+                if (Exit.isFailure(exit)) {
+                  const failed = Cause.findError(exit.cause);
+                  if (failed._tag === "Success") {
+                    toolFailure = { error: failed.success };
+                    throw failed.success;
+                  }
+                  throw Cause.squash(exit.cause);
+                }
+                output = exit.value;
+                return output;
+              },
+            }),
+          },
+          toolChoice: { type: "tool", toolName: descriptor.name },
+          stopWhen: stepCountIs(1),
+        });
+        if (toolFailure) throw toolFailure.error;
+        if (output === undefined) throw new Error("A ferramenta não retornou resultado.");
+        return output;
+      },
+      catch: (error): AiPipelineError | ZdrPolicyViolationError | E => {
+        if (toolFailure) return toolFailure.error;
+        if (error instanceof ZdrPolicyViolationError) return error;
+        return new AiPipelineError({
+          message:
+            "Não foi possível executar a calculadora por chamada de ferramenta. Verifique o suporte do provedor.",
+        });
+      },
+    });
+  });
+}

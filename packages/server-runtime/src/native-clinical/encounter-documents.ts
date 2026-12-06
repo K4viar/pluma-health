@@ -1,3 +1,4 @@
+import { countClinicalTemplateFields } from "@medsuite/shared/rich-text";
 import { Schema } from "effect";
 import {
   createEncounterDocumentInputSchema,
@@ -203,6 +204,11 @@ export class NativeEncounterDocuments {
       );
     const now = this.context.now(current.updatedAt);
     const contentJson = data.contentJson ?? current.contentJson;
+    if (approval && countClinicalTemplateFields(contentJson))
+      throw new AppError(
+        "Preencha ou remova os campos IA pendentes antes de aprovar o documento.",
+        400,
+      );
     return this.context.save(
       "encounterDocument",
       id,

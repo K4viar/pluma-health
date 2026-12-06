@@ -5,6 +5,7 @@ import {
   type ClinicalEngineAdapter,
   type ClinicalEngineRuntime,
 } from "./lean/index";
+import type { LocalMedCalcMcpClient } from "./mcp/client";
 import { isEngineCalculatorId } from "./registry";
 import { getCalculatorInputSchema } from "./input-schema";
 
@@ -25,6 +26,7 @@ export function calculateEffect(
   calculatorId: string,
   input: unknown,
   adapter?: ClinicalEngineAdapter,
+  transport?: LocalMedCalcMcpClient,
 ): Effect.Effect<CalculatorEvaluation, CalculatorError> {
   if (!isEngineCalculatorId(calculatorId)) {
     return Effect.fail(
@@ -44,7 +46,10 @@ export function calculateEffect(
       ),
     );
     const envelope = yield* Effect.tryPromise({
-      try: (signal) => evaluateLeanEnvelope(calculatorId, validated, { signal }, adapter),
+      try: (signal) =>
+        transport
+          ? transport.callCalculator(calculatorId, validated, { signal })
+          : evaluateLeanEnvelope(calculatorId, validated, { signal }, adapter),
       catch: () =>
         new CalculatorError({
           code: "engine_unavailable",

@@ -64,6 +64,34 @@ REGEX_RULES = (
     ("record_id", re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")),
 )
 
+# A documented identity label followed by a multi-token proper name is itself
+# identifying evidence. Use it as an offline backstop for missed NER spans.
+IDENTITY_LABEL_RE = re.compile(
+    r"(?i:\b(?:paciente|acompanhante|responsável|responsavel|mãe|mae|pai|cônjuge|conjuge|nome|contato|chamado|chamada|apelido)\b|\b(?:Dr|Dra)\.)"
+    r"(?:[ \t]*(?i:chamad[oa]|de nome|de|é|e))?[ \t]*:?[ \t]*"
+    r"(?P<name>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+(?:[ \t]+(?:(?:da|de|do|das|dos|e)[ \t]+)?[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+){1,5})"
+    r"(?![\w-])",
+    re.UNICODE,
+)
+RECORD_LABEL_RE = re.compile(
+    r"(?i:\b(?:prontuário|prontuario|identificador|matrícula|matricula|registro)\b)"
+    r"(?:[ \t]+(?i:fictício|ficticio|do paciente|médico|medico))?[ \t]*:?[ \t]*"
+    r"(?P<identifier>(?=[A-Z0-9-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)+)(?![\w-])"
+)
+
+
+def expand_token_boundaries(text, start, end, category):
+    """NER predictions are subword spans, not complete identifiers."""
+    if category in ("name", "record_id"):
+        def constituent(char):
+            return char.isalnum() or char in "-'’" or unicodedata.category(char).startswith("M")
+        while start > 0 and constituent(text[start - 1]):
+            start -= 1
+        while end < len(text) and constituent(text[end]):
+            end += 1
+    return start, end, category
+
+
 NAME_BRIDGE_RE = re.compile(r"^(?:[\s.]+|\s+(?:da|de|do|dos|das|e)\s+)$", re.IGNORECASE)
 ADDRESS_BRIDGE_RE = re.compile(r"^(?:[\s,/-]+|\s+(?:n[º°]?|apto?\.?|bloco|casa)\s+)$", re.IGNORECASE)
 CONTEXT_IDENTIFIER_CATEGORIES = {
@@ -114,7 +142,7 @@ def find_context_spans(text, context_pii):
         if not needle:
             return
         if word_bounded:
-            pattern = re.compile(r"(?<![^\W_])" + re.escape(needle) + r"(?![^\W_])", re.UNICODE)
+            pattern = re.compile(r"(?<![^\W_])" + r"(?:\s|\\[nrt])+".join(re.escape(part) for part in needle.split()) + r"(?![^\W_])", re.UNICODE)
             for match in pattern.finditer(folded):
                 start = index_map[match.start()]
                 end = index_map[match.end() - 1] + 1
@@ -175,7 +203,8 @@ def merge_spans(text, raw_spans):
 
 
 def inference_device_and_dtype(torch):
-    if not torch.cuda.is_available():
+    # Token classification is small enough for CPU; reserve VRAM for generative inference.
+    if os.environ.get("PLUMA_PII_DEVICE", "cpu") == "cpu" or not torch.cuda.is_available():
         return "cpu", torch.float32
     return "cuda", torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
 
@@ -245,18 +274,20 @@ class OpenMedPiiEngine:
             if current is not None:
                 raw_spans.append(current)
 
-        merged_ner = merge_spans(text, [(s, e, c) for s, e, c in raw_spans])
+        merged_ner = merge_spans(text, [expand_token_boundaries(text, s, e, c) for s, e, c in raw_spans])
         regex_spans = []
         for category, pattern in REGEX_RULES:
             for match in pattern.finditer(text):
                 regex_spans.append((match.start(), match.end(), category))
         context_spans = find_context_spans(text, context_pii)
+        labeled_names = [(m.start("name"), m.end("name"), "name") for m in IDENTITY_LABEL_RE.finditer(text)]
+        labeled_records = [(m.start("identifier"), m.end("identifier"), "record_id") for m in RECORD_LABEL_RE.finditer(text)]
 
         seen = set()
         entities = []
-        for start, end, category in context_spans + regex_spans + merged_ner:
+        for start, end, category in context_spans + regex_spans + labeled_names + labeled_records + merged_ner:
             snippet = text[start:end].strip()
-            if not snippet:
+            if not snippet or not any(char.isalnum() for char in snippet):
                 continue
             key = (snippet, category)
             if key in seen:

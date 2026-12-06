@@ -14,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";
 import { Action, Field, Message, Section, SelectField } from "../../ui";
+import { CalculatorDiscoverySettings } from "./calculator-discovery";
 import { Load, Save } from "../controls";
 
 function Provider({
@@ -35,11 +36,15 @@ function Provider({
     kinds.push(["cloud_zdr", "Cloud ZDR"]);
     if (role === "rx_selector" || role === "score_router") kinds.push(["d1_2b", "Liquid d1-2B"]);
   }
+  const providers =
+    role === "score_router"
+      ? kinds.filter(([kind]) => kind === "disabled" || kind === "d1_2b")
+      : kinds;
   return (
     <Section title={aiRoleLabels[role]}>
       <SelectField
         label="Provedor"
-        options={kinds}
+        options={providers}
         value={value.kind}
         onChange={(k) => change(emptyProvider(k))}
       />
@@ -57,6 +62,17 @@ function Provider({
             onChangeText={(v) => change({ ...value, model: v })}
           />
         </>
+      )}
+      {value.kind === "local" && (role === "scribe" || role === "score_extractor") && (
+        <SelectField
+          label="Chamada de calculadora"
+          options={[
+            ["native", "Ferramenta nativa"],
+            ["structured", "Entrada estruturada"],
+          ]}
+          value={value.calculatorTools ?? "native"}
+          onChange={(calculatorTools) => change({ ...value, calculatorTools })}
+        />
       )}
       {value.kind === "local" && (
         <>
@@ -128,7 +144,12 @@ function AiForm({ hub, settings }: { hub: Hub; settings: typeof PublicClinicianA
     </>
   );
 }
-export function AI({ hub }: ScreenProps) {
+export function AI({ hub, user }: ScreenProps) {
   const q = useQuery({ queryKey: ["ai-settings"], queryFn: hub.settings.getAiSettings });
-  return <Load query={q}>{(s) => <AiForm hub={hub} settings={s} />}</Load>;
+  return (
+    <>
+      <Load query={q}>{(s) => <AiForm hub={hub} settings={s} />}</Load>
+      <CalculatorDiscoverySettings hub={hub} userId={user.id} />
+    </>
+  );
 }

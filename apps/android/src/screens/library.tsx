@@ -13,9 +13,10 @@ import {
   type LibraryScope,
 } from "@medsuite/contracts/clinical/library";
 import { letterheadSchema } from "@medsuite/contracts/clinical/encounter-documents";
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import { clinicalTemplateFields, richTextToPlainText } from "@medsuite/shared/rich-text";
 import {
   createTemplateSections,
+  protectClinicalTemplate,
   readTemplateSections,
   writeTemplateDocument,
 } from "@medsuite/client-runtime/template-sections";
@@ -269,7 +270,9 @@ function Editor({
           specialty,
           isDefault,
           isFavorite: favorite,
-          contentJson: writeTemplateDocument(templateSections, entry?.template?.contentJson),
+          contentJson: protectClinicalTemplate(
+            writeTemplateDocument(templateSections, entry?.template?.contentJson),
+          ),
         });
       case "prompts":
         return update({ name: title, body, description, scope });
@@ -426,7 +429,12 @@ function Editor({
             (kind === "templates"
               ? !category.trim() ||
                 (!entry &&
-                  !templateSections.some((section) => section.title.trim() || section.body.trim()))
+                  !templateSections.some(
+                    (section) =>
+                      section.title.trim() ||
+                      section.body.trim() ||
+                      clinicalTemplateFields({ content: section.nodes }).length > 0,
+                  ))
               : !body.trim())
           }
           run={save}

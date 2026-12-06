@@ -11,7 +11,7 @@ import { Button, Field, Input } from "../../components/ui/primitives";
 import { clinicalApi } from "../../lib/api/client";
 import { queryKeys } from "../../lib/api";
 import { readOcrUpload } from "../../lib/ocr-upload";
-import { useAbortableFileRead } from "../../lib/use-abortable-file-read";
+import { useAbortableRequest } from "../../lib/use-abortable-request";
 import { LibraryDialog } from "../library/library-controls";
 import { Link } from "@tanstack/react-router";
 
@@ -59,7 +59,7 @@ function LabImportDialog({
   const [error, setError] = useState("");
   const [proposal, setProposal] = useState<typeof LabExtractionProposal.Type>();
   const [rows, setRows] = useState<LabReviewRow[]>([]);
-  const request = useAbortableFileRead();
+  const request = useAbortableRequest();
   const setup = useQuery({
     queryKey: queryKeys.aiServicesStatus,
     queryFn: clinicalApi.getAiServicesStatus,

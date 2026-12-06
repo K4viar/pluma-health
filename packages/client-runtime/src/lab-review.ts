@@ -4,29 +4,9 @@ import {
   type LabValue,
   type OcrExtractionResult,
   OcrLabAnalyte,
+  ocrLabAnalyteLabels,
 } from "@medsuite/contracts/ai/ocr";
 import { Schema } from "effect";
-
-const analyteLabels: Record<typeof OcrLabAnalyte.Type, string> = {
-  egfr: "TFGe",
-  creatinine: "Creatinina sérica",
-  urea: "Ureia",
-  hemoglobin: "Hemoglobina",
-  platelets: "Plaquetas",
-  leukocytes: "Leucócitos",
-  sodium: "Sódio",
-  potassium: "Potássio",
-  hba1c: "HbA1c",
-  glucose: "Glicemia",
-  tsh: "TSH",
-  ast: "AST (TGO)",
-  alt: "ALT (TGP)",
-  bilirubin_total: "Bilirrubina total",
-  bilirubin_direct: "Bilirrubina direta",
-  bilirubin_indirect: "Bilirrubina indireta",
-  crp: "Proteína C reativa",
-  inr: "INR",
-};
 
 export const absoluteRenalAnalytes = [
   ["creatinine_clearance", "Depuração de creatinina (ClCr)"],
@@ -37,7 +17,7 @@ const knownAnalyte = Schema.is(OcrLabAnalyte);
 
 export function labAnalyteLabel(analyte: string) {
   return knownAnalyte(analyte)
-    ? analyteLabels[analyte]
+    ? ocrLabAnalyteLabels[analyte]
     : (absoluteRenalAnalytes.find(([key]) => key === analyte)?.[1] ?? analyte);
 }
 

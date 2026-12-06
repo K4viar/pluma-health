@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-export function useAbortableFileRead() {
+export function useAbortableRequest() {
   const current = useRef<AbortController | null>(null);
   useEffect(() => () => current.current?.abort(), []);
   return {

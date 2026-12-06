@@ -41,6 +41,27 @@ export const OcrLabAnalyte = Schema.Literals([
   "inr",
 ]);
 
+export const ocrLabAnalyteLabels: Record<typeof OcrLabAnalyte.Type, string> = {
+  egfr: "TFGe",
+  creatinine: "Creatinina sérica",
+  urea: "Ureia",
+  hemoglobin: "Hemoglobina",
+  platelets: "Plaquetas",
+  leukocytes: "Leucócitos",
+  sodium: "Sódio",
+  potassium: "Potássio",
+  hba1c: "HbA1c",
+  glucose: "Glicemia",
+  tsh: "TSH",
+  ast: "Aspartato aminotransferase (AST/TGO)",
+  alt: "Alanina aminotransferase (ALT/TGP)",
+  bilirubin_total: "Bilirrubina total",
+  bilirubin_direct: "Bilirrubina direta",
+  bilirubin_indirect: "Bilirrubina indireta",
+  crp: "Proteína C reativa",
+  inr: "INR",
+};
+
 const labText = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 export const LabValue = Schema.Union([
   Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),

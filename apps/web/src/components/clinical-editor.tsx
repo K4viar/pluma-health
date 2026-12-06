@@ -1,10 +1,19 @@
 import type { RichTextContent } from "@medsuite/contracts/consultation";
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import {
+  clinicalFontSizes,
+  clinicalFontFamilies,
+  clinicalTextColors,
+  clinicalHighlights,
+  clinicalTypographyStyle,
+  clinicalTemplatePolicyBlocks,
+  readClinicalTemplateField,
+  richTextToPlainText,
+} from "@medsuite/shared/rich-text";
 import { Collaboration, isChangeOrigin } from "@tiptap/extension-collaboration";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
-import { EditorContent, Extension, useEditor, useEditorState } from "@tiptap/react";
+import { EditorContent, Extension, Mark, Node, useEditor, useEditorState } from "@tiptap/react";
 import type { Editor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import {
@@ -86,6 +95,135 @@ const ClinicalAlignment = Extension.create({
   },
 });
 
+const ClinicalTypography = Mark.create({
+  name: "clinicalTypography",
+  addAttributes() {
+    return {
+      fontSize: { default: null },
+      fontFamily: { default: null },
+      color: { default: null },
+      highlight: { default: null },
+    };
+  },
+  parseHTML() {
+    return [
+      {
+        tag: "span[data-clinical-typography]",
+        getAttrs: (element) => {
+          if (typeof element === "string") return false;
+          const values = {
+            fontSize: Number(element.getAttribute("data-font-size")),
+            fontFamily: element.getAttribute("data-font-family"),
+            color: element.getAttribute("data-color"),
+            highlight: element.getAttribute("data-highlight"),
+          };
+          return clinicalTypographyStyle(values) ? values : false;
+        },
+      },
+    ];
+  },
+  renderHTML({ mark }) {
+    const attrs = mark.attrs;
+    const style = clinicalTypographyStyle(attrs);
+    return [
+      "span",
+      {
+        "data-clinical-typography": "",
+        ...(style && { style }),
+        ...(clinicalFontSizes.some((value) => value === attrs.fontSize) && {
+          "data-font-size": String(attrs.fontSize),
+        }),
+        ...(clinicalFontFamilies.some((value) => value === attrs.fontFamily) && {
+          "data-font-family": attrs.fontFamily,
+        }),
+        ...(clinicalTextColors.some((value) => value === attrs.color) && {
+          "data-color": attrs.color,
+        }),
+        ...(clinicalHighlights.some((value) => value === attrs.highlight) && {
+          "data-highlight": attrs.highlight,
+        }),
+      },
+      0,
+    ];
+  },
+});
+
+const ClinicalTemplatePolicy = Extension.create({
+  name: "clinicalTemplatePolicy",
+  addGlobalAttributes() {
+    return [
+      {
+        types: [...clinicalTemplatePolicyBlocks],
+        attributes: {
+          clinicalTemplatePolicy: {
+            default: null,
+            keepOnSplit: false,
+            parseHTML: (element) =>
+              element.getAttribute("data-template-policy") === "fields-only" ? "fields-only" : null,
+            renderHTML: (attributes) =>
+              attributes.clinicalTemplatePolicy === "fields-only"
+                ? { "data-template-policy": "fields-only" }
+                : {},
+          },
+        },
+      },
+    ];
+  },
+});
+
+const ClinicalTemplateFieldNode = Node.create({
+  name: "clinicalTemplateField",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return {
+      id: { default: null },
+      label: { default: "" },
+      instruction: { default: "" },
+      kind: { default: null },
+    };
+  },
+  parseHTML() {
+    return [
+      {
+        tag: "span[data-clinical-template-field]",
+        getAttrs: (element) => {
+          if (typeof element === "string") return false;
+          return (
+            readClinicalTemplateField({
+              type: "clinicalTemplateField",
+              attrs: {
+                id: element.getAttribute("data-field-id"),
+                label: element.getAttribute("data-field-label"),
+                instruction: element.getAttribute("data-field-instruction"),
+                kind: element.getAttribute("data-field-kind"),
+              },
+            }) ?? false
+          );
+        },
+      },
+    ];
+  },
+  renderHTML({ node }) {
+    const field = readClinicalTemplateField({ type: "clinicalTemplateField", attrs: node.attrs });
+    if (!field) return ["span", { "data-clinical-template-field": "" }, "Campo IA inválido"];
+    return [
+      "span",
+      {
+        "data-clinical-template-field": "",
+        "data-field-id": field.id,
+        "data-field-label": field.label,
+        "data-field-instruction": field.instruction,
+        ...(field.kind && { "data-field-kind": field.kind }),
+        title: field.instruction,
+      },
+      `IA: ${field.label}`,
+    ];
+  },
+});
+
 const emptyDoc: RichTextContent = { type: "doc", content: [{ type: "paragraph" }] };
 const clinicalYjsField = "default";
 
@@ -106,6 +244,9 @@ export function createClinicalEditorExtensions(
       ...(yjsDoc && { undoRedo: false }),
     }),
     ClinicalAlignment,
+    ClinicalTypography,
+    ClinicalTemplateFieldNode,
+    ClinicalTemplatePolicy,
     TableKit.configure({
       table: { resizable: false, HTMLAttributes: { class: "w-full border-collapse" } },
     }),
@@ -354,6 +495,7 @@ export function ClinicalEditor({
       const listItem = current.isActive("taskItem") ? "taskItem" : "listItem";
       const can = current.can();
       return {
+        typography: current.getAttributes("clinicalTypography"),
         level: levels.find((level) => current.isActive("heading", { level })) ?? 0,
         align:
           alignments.find(({ value: alignment }) => current.isActive({ textAlign: alignment }))
@@ -645,6 +787,86 @@ export function ClinicalEditor({
                 </option>
               ))}
             </Select>
+            <div className="flex flex-wrap items-center gap-1">
+              <Select
+                aria-label="Fonte"
+                className="w-auto text-xs!"
+                value={formatting.typography.fontFamily ?? ""}
+                onChange={(event) =>
+                  run((chain) =>
+                    chain.setMark("clinicalTypography", { fontFamily: event.target.value || null }),
+                  )
+                }
+              >
+                <option value="">Fonte padrão</option>
+                {clinicalFontFamilies.map((font) => (
+                  <option key={font} value={font}>
+                    {font}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                aria-label="Tamanho da fonte"
+                className="w-auto text-xs!"
+                value={formatting.typography.fontSize ?? ""}
+                onChange={(event) =>
+                  run((chain) =>
+                    chain.setMark("clinicalTypography", {
+                      fontSize: Number(event.target.value) || null,
+                    }),
+                  )
+                }
+              >
+                <option value="">Tamanho</option>
+                {clinicalFontSizes.map((size) => (
+                  <option key={size} value={size}>
+                    {size} px
+                  </option>
+                ))}
+              </Select>
+              <Select
+                aria-label="Cor do texto"
+                className="w-auto text-xs!"
+                value={formatting.typography.color ?? ""}
+                onChange={(event) =>
+                  run((chain) =>
+                    chain.setMark("clinicalTypography", { color: event.target.value || null }),
+                  )
+                }
+              >
+                <option value="">Cor padrão</option>
+                {clinicalTextColors.map((color, index) => (
+                  <option key={color} value={color}>
+                    {["Vermelho", "Azul", "Verde", "Marrom", "Roxo"][index]}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                aria-label="Realce do texto"
+                className="w-auto text-xs!"
+                value={formatting.typography.highlight ?? ""}
+                onChange={(event) =>
+                  run((chain) =>
+                    chain.setMark("clinicalTypography", { highlight: event.target.value || null }),
+                  )
+                }
+              >
+                <option value="">Sem realce</option>
+                {clinicalHighlights.map((color, index) => (
+                  <option key={color} value={color}>
+                    {["Amarelo", "Verde", "Azul", "Rosa"][index]}
+                  </option>
+                ))}
+              </Select>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => run((chain) => chain.unsetMark("clinicalTypography"))}
+              >
+                Limpar estilo
+              </Button>
+            </div>
             {[inlineTools, blockTools].map((group, index) => (
               <div key={index === 0 ? "inline" : "block"} className="flex items-center gap-0.5">
                 <ToolbarDivider />

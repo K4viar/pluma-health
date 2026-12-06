@@ -4,7 +4,7 @@ import { ocrReportText } from "@medsuite/client-runtime/lab-review";
 import { clinicalApi } from "../../lib/api/client";
 import { readKnowledgeFile, ScannedKnowledgePdf } from "../../lib/knowledge-import";
 import { readOcrUpload } from "../../lib/ocr-upload";
-import { useAbortableFileRead } from "../../lib/use-abortable-file-read";
+import { useAbortableRequest } from "../../lib/use-abortable-request";
 import type { KnowledgeDocument, LibraryScope } from "@medsuite/contracts/clinical/library";
 import {
   Button,
@@ -147,7 +147,7 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
 
 function KnowledgeEditor({ onClose }: { onClose: () => void }) {
   const write = useLibraryWrite();
-  const request = useAbortableFileRead();
+  const request = useAbortableRequest();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Protocolo");
   const [sourceReference, setSourceReference] = useState("");

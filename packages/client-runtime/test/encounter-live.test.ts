@@ -495,25 +495,22 @@ test("HTTP proposals require explicit approval and a blocked Rx throws the typed
   const { api, cookie, patient, consultation, http, client } = await setup({
     models: {
       models: {
-        score_router: model(
-          { ids: ["curb-65"] },
-          {
-            fields: [
-              field("mode", "curb-65", "CURB-65"),
-              {
-                field: "confusion",
-                state: "ExplicitlyDenied",
-                sourceIndex: 0,
-                excerpt: "Nega confusão",
-              },
-              field("respiratoryRate", 22, "FR 22"),
-              field("systolicBloodPressure", 120, "PAS 120"),
-              field("diastolicBloodPressure", 70, "PAD 70"),
-              field("ageYears", 70, "idade 70"),
-              field("urea", { value: 5, unit: "mmol-l" }, "ureia 5 mmol/L"),
-            ],
-          },
-        ),
+        score_extractor: model({
+          fields: [
+            field("mode", "curb-65", "CURB-65"),
+            {
+              field: "confusion",
+              state: "ExplicitlyDenied",
+              sourceIndex: 0,
+              excerpt: "Nega confusão",
+            },
+            field("respiratoryRate", 22, "FR 22"),
+            field("systolicBloodPressure", 120, "PAS 120"),
+            field("diastolicBloodPressure", 70, "PAD 70"),
+            field("ageYears", 70, "idade 70"),
+            field("urea", { value: 5, unit: "mmol-l" }, "ureia 5 mmol/L"),
+          ],
+        }),
         rx_selector: model({ ids: ["outpatient:pneumologia"] }, { ids: ["pneumonia-comunitaria"] }),
       },
     },
@@ -563,7 +560,7 @@ test("HTTP proposals require explicit approval and a blocked Rx throws the typed
   await eventually(() => expect(listening.getConnectionState()).toBe("connected"));
 
   expect(await http.proposeScribe(encounterId, {})).toMatchObject({ encounterId });
-  const [score] = await http.proposeScores(encounterId, {});
+  const [score] = await http.proposeScores(encounterId, { calculatorId: "curb-65" });
   const [rx] = await http.proposeRx(encounterId, {});
   if (!score || !rx) throw new Error("Expected clinical proposals");
   expect(score).toMatchObject({ kind: "computable", numericScore: 1 });
