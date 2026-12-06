@@ -212,3 +212,31 @@ export function grade(f: Field, value: string) {
         !(f.forbid ?? []).some((p) => new RegExp(p, "iu").test(value)),
   };
 }
+
+/** A substring disappearance is not sufficient: all identifier characters must
+ * be covered by the actual redaction map. */
+export function identifiersCovered(
+  text: string,
+  expected: readonly string[],
+  spans: readonly { originalValue: string }[],
+) {
+  const covered = new Uint8Array(text.length);
+  for (const { originalValue } of spans) {
+    if (!originalValue) continue;
+    for (
+      let start = text.indexOf(originalValue);
+      start !== -1;
+      start = text.indexOf(originalValue, start + 1)
+    )
+      covered.fill(1, start, start + originalValue.length);
+  }
+  return expected.every((value) => {
+    if (!value) return false;
+    const start = text.indexOf(value);
+    if (start === -1) return false;
+    for (let pos = start; pos !== -1; pos = text.indexOf(value, pos + 1))
+      for (let i = 0; i < value.length; i++)
+        if (!/\s/u.test(value[i]!) && !covered[pos + i]) return false;
+    return true;
+  });
+}

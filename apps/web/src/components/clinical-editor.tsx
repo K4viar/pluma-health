@@ -177,7 +177,12 @@ const ClinicalTemplateFieldNode = Node.create({
   atom: true,
   selectable: true,
   addAttributes() {
-    return { id: { default: null }, label: { default: "" }, instruction: { default: "" } };
+    return {
+      id: { default: null },
+      label: { default: "" },
+      instruction: { default: "" },
+      kind: { default: null },
+    };
   },
   parseHTML() {
     return [
@@ -192,6 +197,7 @@ const ClinicalTemplateFieldNode = Node.create({
                 id: element.getAttribute("data-field-id"),
                 label: element.getAttribute("data-field-label"),
                 instruction: element.getAttribute("data-field-instruction"),
+                kind: element.getAttribute("data-field-kind"),
               },
             }) ?? false
           );
@@ -209,6 +215,7 @@ const ClinicalTemplateFieldNode = Node.create({
         "data-field-id": field.id,
         "data-field-label": field.label,
         "data-field-instruction": field.instruction,
+        ...(field.kind && { "data-field-kind": field.kind }),
         title: field.instruction,
       },
       `IA: ${field.label}`,

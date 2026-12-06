@@ -1,7 +1,7 @@
 import { Schema, Struct } from "effect";
 import { withFieldDefault } from "../schema";
 import { idSchema, isoDateTimeSchema } from "../shared";
-import { SemanticFieldStatus } from "./semantic-fields";
+import { SemanticFieldKind, SemanticFieldStatus, SemanticFieldValue } from "./semantic-fields";
 
 export const assistantEffortSchema = Schema.Literals(["low", "medium", "high"]);
 
@@ -81,6 +81,7 @@ export const assistantDocumentAssistInputSchema = Schema.Struct({
   documentTitle: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
   templateField: Schema.optional(
     Schema.Struct({
+      kind: Schema.optional(SemanticFieldKind),
       label: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
       instruction: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
     }),
@@ -92,6 +93,7 @@ export const assistantDocumentAssistInputSchema = Schema.Struct({
 
 export const assistantDocumentAssistOutputSchema = Schema.Struct({
   fieldStatus: Schema.optional(SemanticFieldStatus),
+  fieldValue: Schema.optional(SemanticFieldValue),
   proposedText: Schema.String,
   summary: Schema.String,
   citations: Schema.Array(assistantCitationSchema).pipe(Schema.mutable),

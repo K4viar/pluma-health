@@ -6,6 +6,8 @@ import type { RichTextContent } from "@medsuite/contracts/consultation";
 import { newId } from "@medsuite/shared/ids";
 import {
   clinicalTemplateFields,
+  clinicalTemplateFieldKinds,
+  type ClinicalTemplateFieldKind,
   countClinicalTemplateFields,
   richTextToPlainText,
 } from "@medsuite/shared/rich-text";
@@ -341,6 +343,7 @@ function TemplateEditor({
     document: item?.contentJson ?? writeTemplateDocument(createTemplateSections(newId)),
   }));
   const [fieldLabel, setFieldLabel] = useState("");
+  const [fieldKind, setFieldKind] = useState<ClinicalTemplateFieldKind>("narrative");
   const [fieldInstruction, setFieldInstruction] = useState("");
   const formId = useId();
   const editorRef = useRef<Editor | null>(null);
@@ -513,6 +516,23 @@ function TemplateEditor({
                 placeholder="Ex.: História da doença atual"
               />
             </Field>
+            <Field label="Tipo de conteúdo">
+              <Select
+                value={fieldKind}
+                onChange={(event) => {
+                  const value = clinicalTemplateFieldKinds.find(
+                    (kind) => kind === event.target.value,
+                  );
+                  if (value) setFieldKind(value);
+                }}
+              >
+                <option value="narrative">Narrativa clínica</option>
+                <option value="observation">Achado clínico</option>
+                <option value="measurement">Medida ou valor</option>
+                <option value="result">Resultado de exame</option>
+                <option value="status">Estado ou presença/ausência</option>
+              </Select>
+            </Field>
             <Field label="Como a IA deve preencher">
               <Textarea
                 value={fieldInstruction}
@@ -536,6 +556,7 @@ function TemplateEditor({
                         id: newId(),
                         label: fieldLabel.trim(),
                         instruction: fieldInstruction.trim(),
+                        kind: fieldKind,
                       },
                     })
                     .run()

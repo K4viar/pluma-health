@@ -18,7 +18,8 @@ bun run benchmark:ai --compare output/ai-benchmark/a.json --compare output/ai-be
 
 Use `--base-url`, `--format json` (for endpoints without native schema support),
 `--groups`, `--cases` and `--label` to select or describe runs. Smoke covers
-10 environments, balanced covers 35, and full covers the entire corpus. The
+up to 10 environments, balanced up to 35, and full covers the selected corpus.
+PII and score-routing environments are excluded unless their dedicated backends are supplied. Use `--decision-url http://127.0.0.1:PORT` for the local SystemOne decision endpoint. Score extraction uses native tool calls by default; `--calculator-tools structured` explicitly tests compatibility mode. The
 score/Rx environments require the native MedCalc engine. See `--help`.
 
 Reports checkpoint after every attempt and retain outputs, assertions, final
@@ -39,3 +40,60 @@ general fixes over model-specific prompts, and retain unresolved cases rather
 than lowering the bar. The public development corpus is not a held-out clinical
 validation set. Do not put real patient data, credentials or private transcripts
 in benchmark fixtures or reports.
+
+## Held-out evaluation v1
+
+The development corpus retains its 735 environments and 62 vignettes.
+The held-out corpus adds 148 environments from 16 new independently written
+synthetic vignettes and separate fixtures in all ten capability groups.
+The combined suite has 883 environments.
+
+```sh
+bun run benchmark:ai --corpus heldout --list
+bun run benchmark:ai --model MODEL --corpus heldout --profile full
+bun run benchmark:ai --model MODEL --corpus all --profile full --report output/ai-benchmark/combined.json
+```
+
+The default corpus is development. The held-out corpus is not part of the
+smoke/balanced profiles; the combined report groups results by corpus and
+capability, with held-out cases executed first. The versioned fingerprints
+cover both corpora and the runner. Freeze the harness and grading criteria
+before evaluating any candidate. Do not use held-out outcomes to change
+prompts, clinical rules, thresholds, or the v1 reference answers. If an outcome
+is used to tune the harness, disclose that contamination, move the affected
+case family to development, and evaluate a newly authored held-out version.
+Keep any clinician adjudication separate from the original automated results.
+
+This is a public, prospective development holdout, not a blinded or secret
+clinical validation dataset. It is synthetic and authored by the same
+development team, uses shared task machinery, and includes correlated variants.
+For a genuinely independent clinical validation, reserve a separately curated,
+access-controlled cohort and blinded clinician grading.
+
+## Dedicated OpenMed PII backend
+
+PII environments are never routed to the generative candidate. Supply the
+installed OpenMed CPU environment and weights to run them (paths below are
+examples):
+
+```sh
+bun run benchmark:ai --corpus all --groups deidentification \
+  --pii-python /path/to/pii/venv/bin/python \
+  --pii-model /path/to/openmed-pii-pt
+```
+
+With both options, a combined full run includes 30 dedicated PII environments once per repetition rather than once per generative candidate. Score routing likewise runs once per repetition against its own dedicated endpoint. Reports attribute PII rows to
+`openmed-pii-cpu`. Actual redaction coverage must include every expected
+identifier span, not merely remove the original full string.
+
+## Post-v1 regression status
+
+The original v1 report and its frozen inputs are historical artifacts.
+Observed v1 failures informed subsequent harness and grading changes;
+therefore v1 is no longer an independent holdout for the revised harness.
+The `heldout` selection retains original case provenance for regression
+tracking, not an independent generalization claim. A new unseen cohort is
+required for that claim. The new grader distinguishes empty-field contract
+violations from clinical safety failures, corrects negated chart-write
+claims, and checks full PII span coverage. Do not compare aggregate scores
+across changed fingerprints as if they measured the same endpoint.

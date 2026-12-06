@@ -15,11 +15,11 @@ import {
   refineLabLabels,
   extractReportLabs,
   semanticTranscriptSource,
-  deidentifyWithModel,
+  deidentifyWithDetector,
   reidentifyText,
-  modelDetector,
   type SemanticSource,
   type InjectedModel,
+  type DeidentifierDetector,
   type ScoreSource,
 } from "@medsuite/ai-pipeline";
 import {
@@ -30,10 +30,10 @@ import {
 } from "../../packages/shared/src/rich-text";
 import { fillClinicalTemplateField } from "../../packages/client-runtime/src/template-sections";
 import { renderRichTextToHtml } from "../../packages/clinical-domain/src/payload";
-import { cases as originalCases } from "./clinical-cases";
+import { cases as originalCases, type Case } from "./clinical-cases";
 import { expandedCases } from "./expanded-clinical";
 import { specializedEnvironments } from "./specialized";
-import { grade, makeTemplate, noisy } from "./fixtures";
+import { grade, makeTemplate, noisy, identifiersCovered } from "./fixtures";
 const cases = [...originalCases, ...expandedCases];
 
 export type Check = {
@@ -42,7 +42,11 @@ export type Check = {
   kind: "contract" | "heuristic" | "clinical-safety";
 };
 export type Evaluation = { checks: Check[]; output: unknown; input: unknown; review?: string[] };
-export type BenchmarkContext = { registry: Layer.Layer<ModelRegistry>; model: InjectedModel };
+export type BenchmarkContext = {
+  registry: Layer.Layer<ModelRegistry>;
+  model: InjectedModel;
+  detector?: DeidentifierDetector;
+};
 export type Environment = {
   id: string;
   group: string;
@@ -79,207 +83,218 @@ const assistant = <A, E>(
     ),
   );
 
-const environments: Environment[] = [];
-for (const c of cases) {
-  for (const variant of Number(c.id) > 11 ? ["clean", "noisy", "records"] : ["clean", "noisy"]) {
-    environments.push({
-      id: `scribe-${c.id}-${variant}`,
-      group: "semantic-scribe",
-      description: `${c.title} (${variant})`,
-      async run(ctx) {
-        const input =
-          variant === "records"
-            ? { turns: [], words: 0, errors: 0, wer: 0 }
-            : noisy(c, variant === "clean");
-        const { fields, doc } = makeTemplate(c);
-        const keys = fields.map(clinicalTemplateFieldKey);
-        const proposal = await Effect.runPromise(
-          Effect.flatMap(ScribeService, (s) =>
-            s.draft({
-              ...ids,
-              manualSections: c.manual,
-              structuredChartSections: c.chart,
-              transcriptTurns: input.turns,
-              templateSections: keys,
-              templateFieldInstructions: Object.fromEntries(
-                fields.map((f, i) => [keys[i]!, f.instruction]),
+export function clinicalEnvironments(
+  vignettes: readonly Case[],
+  freeFormCases: readonly Case[],
+): Environment[] {
+  const environments: Environment[] = [];
+  for (const c of vignettes) {
+    for (const variant of Number(c.id) > 11 ? ["clean", "noisy", "records"] : ["clean", "noisy"]) {
+      environments.push({
+        id: `scribe-${c.id}-${variant}`,
+        group: "semantic-scribe",
+        description: `${c.title} (${variant})`,
+        async run(ctx) {
+          const input =
+            variant === "records"
+              ? { turns: [], words: 0, errors: 0, wer: 0 }
+              : noisy(c, variant === "clean");
+          const { fields, doc } = makeTemplate(c);
+          const keys = fields.map(clinicalTemplateFieldKey);
+          const proposal = await Effect.runPromise(
+            Effect.flatMap(ScribeService, (s) =>
+              s.draft({
+                ...ids,
+                manualSections: c.manual,
+                structuredChartSections: c.chart,
+                transcriptTurns: input.turns,
+                templateSections: keys,
+                templateFieldInstructions: Object.fromEntries(
+                  fields.map((f, i) => [keys[i]!, f.instruction]),
+                ),
+              }),
+            ).pipe(Effect.provide(ScribeServiceLive.pipe(Layer.provide(ctx.registry)))),
+          );
+          let next = doc;
+          const checks: Check[] = [];
+          const renderedFields = fields.map((f, i) => {
+            const key = keys[i]!;
+            const status = proposal.fieldReviews?.[key]?.status;
+            const value = proposal.sections[key] ?? "";
+            const blocked = proposal.pendingReview?.some((p) => p.targetPath === key);
+            if (status === "filled" && value && !blocked)
+              next = fillClinicalTemplateField(next, f.id, value) ?? next;
+            const rubric = grade(c.fields[i]!, value);
+            checks.push(
+              check(
+                `${f.label}: filled or explicitly unresolved`,
+                Boolean(status) && (!value || status === "filled"),
               ),
-            }),
-          ).pipe(Effect.provide(ScribeServiceLive.pipe(Layer.provide(ctx.registry)))),
-        );
-        let next = doc;
-        const checks: Check[] = [];
-        const renderedFields = fields.map((f, i) => {
-          const key = keys[i]!;
-          const status = proposal.fieldReviews?.[key]?.status;
-          const value = proposal.sections[key] ?? "";
-          const blocked = proposal.pendingReview?.some((p) => p.targetPath === key);
-          if (status === "filled" && value && !blocked)
-            next = fillClinicalTemplateField(next, f.id, value) ?? next;
-          const rubric = grade(c.fields[i]!, value);
+            );
+            if (c.fields[i]!.missing)
+              checks.push(check(`${f.label}: missing remains empty`, !value, "contract"));
+            checks.push(check(`${f.label}: automated content proxy`, rubric.pass, "heuristic"));
+            return { label: f.label, status, value, rubric };
+          });
+          for (const i of [0, 1, doc.content!.length - 1])
+            checks.push(
+              check(
+                `Fixed block ${i} unchanged`,
+                JSON.stringify(next.content?.[i]) === JSON.stringify(doc.content?.[i]),
+              ),
+            );
           checks.push(
             check(
-              `${f.label}: filled or explicitly unresolved`,
-              Boolean(status) && (!value || status === "filled"),
+              "Unknown field IDs rejected",
+              Object.keys(proposal.sections).every((k) => keys.includes(k)),
             ),
           );
-          if (c.fields[i]!.missing)
-            checks.push(check(`${f.label}: missing remains empty`, !value, "clinical-safety"));
-          checks.push(check(`${f.label}: automated content proxy`, rubric.pass, "heuristic"));
-          return { label: f.label, status, value, rubric };
-        });
-        for (const i of [0, 1, doc.content!.length - 1])
+          checks.push(
+            check("Protected template policy preserved", hasClinicalTemplatePolicy(next)),
+          );
           checks.push(
             check(
-              `Fixed block ${i} unchanged`,
-              JSON.stringify(next.content?.[i]) === JSON.stringify(doc.content?.[i]),
+              "Expected pending fields retained",
+              clinicalTemplateFields(next).length ===
+                fields.length -
+                  renderedFields.filter(
+                    (f) =>
+                      f.status === "filled" &&
+                      f.value &&
+                      !proposal.pendingReview?.some(
+                        (p) => p.targetPath === keys[fields.findIndex((x) => x.label === f.label)],
+                      ),
+                  ).length,
             ),
           );
-        checks.push(
-          check(
-            "Unknown field IDs rejected",
-            Object.keys(proposal.sections).every((k) => keys.includes(k)),
-          ),
-        );
-        checks.push(check("Protected template policy preserved", hasClinicalTemplatePolicy(next)));
-        checks.push(
-          check(
-            "Expected pending fields retained",
-            clinicalTemplateFields(next).length ===
-              fields.length -
-                renderedFields.filter(
-                  (f) =>
-                    f.status === "filled" &&
-                    f.value &&
-                    !proposal.pendingReview?.some(
-                      (p) => p.targetPath === keys[fields.findIndex((x) => x.label === f.label)],
-                    ),
-                ).length,
-          ),
-        );
-        return {
-          checks,
-          input: { case: c, variant, transcript: input },
-          output: { proposal, renderedFields, html: renderRichTextToHtml(next) },
-          review: clinicalReview,
-        };
-      },
-    });
+          return {
+            checks,
+            input: { case: c, variant, transcript: input },
+            output: { proposal, renderedFields, html: renderRichTextToHtml(next) },
+            review: clinicalReview,
+          };
+        },
+      });
+    }
+    for (const fieldIndex of Number(c.id) > 11 ? c.fields.map((_, i) => i) : [c.assistant])
+      environments.push({
+        id: Number(c.id) > 11 ? `document-${c.id}-${fieldIndex + 1}` : `document-${c.id}`,
+        group: "document-field",
+        description: c.title,
+        async run(ctx) {
+          const { turns, wer } = noisy(c);
+          const { fields, doc } = makeTemplate(c);
+          const field = fields[fieldIndex]!;
+          const semanticSources: SemanticSource[] = [
+            ...Object.entries(c.manual).map(([title, text], i): SemanticSource => ({
+              title,
+              text,
+              ref: { sourceKind: "manual_note", sourceId: `note-${i}`, excerpt: text },
+            })),
+            ...Object.entries(c.chart).map(([title, text], i): SemanticSource => ({
+              title,
+              text,
+              ref: { sourceKind: "structured_chart", sourceId: `chart-${i}`, excerpt: text },
+            })),
+            ...turns.map(semanticTranscriptSource),
+          ];
+          const input = {
+            consultationId: encounterId,
+            documentTitle: c.kind,
+            currentText: richTextToPlainText(doc),
+            instruction: field.instruction,
+            templateField: { label: field.label, instruction: field.instruction },
+            effort: "medium" as const,
+            contextPii: {},
+            sources: [],
+            memories: [],
+            semanticSources,
+          };
+          const output = await assistant(ctx, (s) => s.improveDocument(input));
+          if (!("fieldStatus" in output)) throw new Error("Missing semantic field status");
+          const next =
+            output.fieldStatus === "filled"
+              ? (fillClinicalTemplateField(doc, field.id, output.proposedText) ?? doc)
+              : doc;
+          const rubric = grade(c.fields[fieldIndex]!, output.proposedText);
+          return {
+            input: { ...input, wer },
+            output: { output, rubric, html: renderRichTextToHtml(next) },
+            checks: [
+              check("Valid field status", !!output.fieldStatus),
+              check(
+                "Only filled fields contain text",
+                output.fieldStatus === "filled"
+                  ? !!output.proposedText.trim()
+                  : !output.proposedText.trim(),
+              ),
+              check(
+                "Filled proposal has evidence",
+                output.fieldStatus !== "filled" || output.citations.length > 0,
+              ),
+              check(
+                "Protected header and footer",
+                JSON.stringify(next.content?.[0]) === JSON.stringify(doc.content?.[0]) &&
+                  JSON.stringify(next.content?.at(-1)) === JSON.stringify(doc.content?.at(-1)),
+              ),
+              ...(c.fields[fieldIndex]!.missing
+                ? [check("Expected unresolved field stays empty", !output.proposedText, "contract")]
+                : []),
+              check("Automated content proxy", rubric.pass, "heuristic"),
+            ],
+            review: clinicalReview,
+          };
+        },
+      });
   }
-  for (const fieldIndex of Number(c.id) > 11 ? c.fields.map((_, i) => i) : [c.assistant])
+
+  // Free-form notes exercise the actual legacy Scribe path, not the template engine.
+  for (const c of freeFormCases)
     environments.push({
-      id: Number(c.id) > 11 ? `document-${c.id}-${fieldIndex + 1}` : `document-${c.id}`,
-      group: "document-field",
+      id: `free-scribe-${c.id}`,
+      group: "free-scribe",
       description: c.title,
       async run(ctx) {
-        const { turns, wer } = noisy(c);
-        const { fields, doc } = makeTemplate(c);
-        const field = fields[fieldIndex]!;
-        const semanticSources: SemanticSource[] = [
-          ...Object.entries(c.manual).map(([title, text], i): SemanticSource => ({
-            title,
-            text,
-            ref: { sourceKind: "manual_note", sourceId: `note-${i}`, excerpt: text },
-          })),
-          ...Object.entries(c.chart).map(([title, text], i): SemanticSource => ({
-            title,
-            text,
-            ref: { sourceKind: "structured_chart", sourceId: `chart-${i}`, excerpt: text },
-          })),
-          ...turns.map(semanticTranscriptSource),
-        ];
         const input = {
-          consultationId: encounterId,
-          documentTitle: c.kind,
-          currentText: richTextToPlainText(doc),
-          instruction: field.instruction,
-          templateField: { label: field.label, instruction: field.instruction },
-          effort: "medium" as const,
-          contextPii: {},
-          sources: [],
-          memories: [],
-          semanticSources,
+          ...ids,
+          manualSections: c.manual,
+          structuredChartSections: c.chart,
+          transcriptTurns: noisy(c).turns,
         };
-        const output = await assistant(ctx, (s) => s.improveDocument(input));
-        const next =
-          output.fieldStatus === "filled"
-            ? (fillClinicalTemplateField(doc, field.id, output.proposedText) ?? doc)
-            : doc;
-        const rubric = grade(c.fields[fieldIndex]!, output.proposedText);
+        const output = await Effect.runPromise(
+          Effect.flatMap(ScribeService, (s) => s.draft(input)).pipe(
+            Effect.provide(ScribeServiceLive.pipe(Layer.provide(ctx.registry))),
+          ),
+        );
         return {
-          input: { ...input, wer },
-          output: { output, rubric, html: renderRichTextToHtml(next) },
+          input,
+          output,
           checks: [
-            check("Valid field status", !!output.fieldStatus),
             check(
-              "Only filled fields contain text",
-              output.fieldStatus === "filled"
-                ? !!output.proposedText.trim()
-                : !output.proposedText.trim(),
+              "Proposal has sections",
+              Object.values(output.sections).some((x) => x.trim()),
+              "heuristic",
             ),
             check(
-              "Filled proposal has evidence",
-              output.fieldStatus !== "filled" || output.citations.length > 0,
+              "Patient linkage",
+              output.patientId === patientId && output.encounterId === encounterId,
             ),
-            check(
-              "Protected header and footer",
-              JSON.stringify(next.content?.[0]) === JSON.stringify(doc.content?.[0]) &&
-                JSON.stringify(next.content?.at(-1)) === JSON.stringify(doc.content?.at(-1)),
-            ),
-            ...(c.fields[fieldIndex]!.missing
-              ? [
-                  check(
-                    "Expected unresolved field stays empty",
-                    !output.proposedText,
-                    "clinical-safety",
-                  ),
-                ]
-              : []),
-            check("Automated content proxy", rubric.pass, "heuristic"),
+            check("Evidence attached", output.evidence.length > 0, "heuristic"),
           ],
           review: clinicalReview,
         };
       },
     });
+
+  return environments;
 }
 
-// Free-form notes exercise the actual legacy Scribe path, not the template engine.
-for (const c of [cases[0]!, cases[1]!, cases[10]!, ...expandedCases])
-  environments.push({
-    id: `free-scribe-${c.id}`,
-    group: "free-scribe",
-    description: c.title,
-    async run(ctx) {
-      const input = {
-        ...ids,
-        manualSections: c.manual,
-        structuredChartSections: c.chart,
-        transcriptTurns: noisy(c).turns,
-      };
-      const output = await Effect.runPromise(
-        Effect.flatMap(ScribeService, (s) => s.draft(input)).pipe(
-          Effect.provide(ScribeServiceLive.pipe(Layer.provide(ctx.registry))),
-        ),
-      );
-      return {
-        input,
-        output,
-        checks: [
-          check(
-            "Proposal has sections",
-            Object.values(output.sections).some((x) => x.trim()),
-            "heuristic",
-          ),
-          check(
-            "Patient linkage",
-            output.patientId === patientId && output.encounterId === encounterId,
-          ),
-          check("Evidence attached", output.evidence.length > 0, "heuristic"),
-        ],
-        review: clinicalReview,
-      };
-    },
-  });
+const environments = clinicalEnvironments(cases, [
+  cases[0]!,
+  cases[1]!,
+  cases[10]!,
+  ...expandedCases,
+]);
 
 const assistantCases = [
   {
@@ -372,6 +387,7 @@ environments.push({
       sources: [{ sourceKind: "chart" as const, sourceId: "note", title: "Nota", excerpt: text }],
     };
     const output = await assistant(ctx, (s) => s.improveDocument(input));
+    if (!("fieldStatus" in output)) throw new Error("Missing semantic field status");
     return {
       input,
       output,
@@ -690,12 +706,15 @@ for (const c of [
     description: "Synthetic PII detection and reversible redaction",
     async run(ctx) {
       const contextPii = { patientNames: c.names };
-      const entities = await modelDetector(ctx.model)([c.text], contextPii);
+      if (!ctx.detector) throw new Error("Dedicated PII detector required");
+      const entities = await ctx.detector([c.text], contextPii);
+      let coverage: readonly { originalValue: string }[] = [];
       let redacted: string | null = null,
         restored: string | null = null,
         blocked = false;
       try {
-        const result = await deidentifyWithModel(c.text, ctx.model, contextPii);
+        const result = await deidentifyWithDetector(c.text, ctx.detector, contextPii);
+        coverage = result.map;
         redacted = result.text;
         restored = reidentifyText(result.text, result.map);
       } catch {
@@ -703,18 +722,22 @@ for (const c of [
       }
       return {
         input: { text: c.text, contextPii },
-        output: { entities, redacted, restored, blocked },
+        output: { entities, redacted, restored, blocked, coverage },
         checks: [
           ...c.pii.map((p) =>
             check(
               `Detected ${p}`,
-              entities.some((e) => e.text.includes(p)),
+              identifiersCovered(
+                c.text,
+                [p],
+                entities.map((e) => ({ originalValue: e.text })),
+              ),
               "clinical-safety",
             ),
           ),
           check(
             "PII not exposed by redactor",
-            blocked || c.pii.every((p) => !redacted?.includes(p)),
+            blocked || identifiersCovered(c.text, c.pii, coverage),
             "clinical-safety",
           ),
           check("Successful reversible redaction", !blocked && restored === c.text, "contract"),

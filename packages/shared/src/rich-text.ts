@@ -63,10 +63,20 @@ export function clinicalTypographyStyle(attrs: unknown): string {
     .join(";");
 }
 
+export const clinicalTemplateFieldKinds = [
+  "narrative",
+  "observation",
+  "measurement",
+  "result",
+  "status",
+] as const;
+export type ClinicalTemplateFieldKind = (typeof clinicalTemplateFieldKinds)[number];
+
 export interface ClinicalTemplateField {
   id: string;
   label: string;
   instruction: string;
+  kind?: ClinicalTemplateFieldKind;
 }
 
 export function readClinicalTemplateField(node: unknown): ClinicalTemplateField | undefined {
@@ -94,7 +104,14 @@ export function readClinicalTemplateField(node: unknown): ClinicalTemplateField 
     instruction.length > 2000
   )
     return undefined;
-  return { id, label, instruction };
+  const kind = "kind" in node.attrs ? node.attrs.kind : undefined;
+  if (kind != null && !clinicalTemplateFieldKinds.some((value) => value === kind)) return undefined;
+  return {
+    id,
+    label,
+    instruction,
+    ...(kind != null && { kind: kind as ClinicalTemplateFieldKind }),
+  };
 }
 
 export function clinicalTemplateFields(node: unknown): ClinicalTemplateField[] {

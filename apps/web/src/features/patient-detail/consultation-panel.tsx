@@ -161,6 +161,7 @@ async function persistEncounterDraft(input: EncounterDraftPersistence): Promise<
 export interface EncounterNoteActions {
   applyScribe: (proposal: ScribeDraftProposal) => boolean;
   append: (lines: string[]) => boolean;
+  insertScore: (summary: string) => boolean;
   canEdit: () => boolean;
   prepareProposals: () => Promise<void>;
 }
@@ -517,6 +518,34 @@ function EncounterNoteEditor({
         throw new Error("O acesso à evolução mudou. Tente novamente.");
     },
     append,
+    insertScore: (summary) => {
+      if (!editor || !canEdit() || !summary.trim()) return false;
+      // The result is explicitly approved, so this is a clinician edit, not Scribe
+      // mutating the fixed content of a semantic template.
+      let headingPosition: number | undefined;
+      let nextHeading: number | undefined;
+      editor.state.doc.forEach((node, offset) => {
+        if (node.type.name === "heading") {
+          if (headingPosition !== undefined && nextHeading === undefined) nextHeading = offset;
+          if (headingPosition === undefined && node.textContent === "Escores e calculadoras")
+            headingPosition = offset;
+        }
+      });
+      const paragraph = { type: "paragraph", content: [{ type: "text", text: summary }] };
+      return editor.commands.insertContentAt(
+        nextHeading ?? editor.state.doc.content.size,
+        headingPosition === undefined
+          ? [
+              {
+                type: "heading",
+                attrs: { level: 2 },
+                content: [{ type: "text", text: "Escores e calculadoras" }],
+              },
+              paragraph,
+            ]
+          : [paragraph],
+      );
+    },
     applyScribe: (proposal) => {
       if (!editor || !canEdit() || (!proposal.fieldReviews && proposal.pendingReview?.length))
         return false;

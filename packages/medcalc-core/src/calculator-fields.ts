@@ -105,6 +105,18 @@ function inputRequirements(schema: InputShape, input: InputShape) {
   return { required, missing };
 }
 
+// PHQ-9 accepts incomplete input to expose item-nine safety warnings, but
+// the total must not be presented until all nine symptom answers are known.
+export function scoreProposalInputSchema(calculatorId: string, schema: InputShape): InputShape {
+  if (calculatorId !== "phq-9") return schema;
+  return {
+    ...schema,
+    required: fieldSchemas(schema)
+      .map(([id]) => id)
+      .filter((id) => id !== "functionalImpact"),
+  };
+}
+
 export function missingInputs(schema: InputShape, input: InputShape) {
   return [...inputRequirements(schema, input).missing];
 }
@@ -143,14 +155,15 @@ export function reviewScoreFields(
     ([id, field]) => card.fields[id]?.state === "Missing" && field.state !== "Missing",
   );
   const input = { ...knownInputs(card.fields), ...knownInputs(Object.fromEntries(answers)) };
-  const { required, missing } = inputRequirements(schema, input);
+  const proposalSchema = scoreProposalInputSchema(card.calculatorId, schema);
+  const { required, missing } = inputRequirements(proposalSchema, input);
   const fields = { ...card.fields };
   for (const [id, field] of answers) if (required.has(id)) fields[id] = field;
   const values = knownInputs(fields);
   return {
     fields,
     values,
-    missing: missingInputs(schema, values),
+    missing: missingInputs(proposalSchema, values),
     editable: Object.keys(card.fields).filter(
       (id) => card.fields[id]?.state === "Missing" && (required.has(id) || missing.has(id)),
     ),

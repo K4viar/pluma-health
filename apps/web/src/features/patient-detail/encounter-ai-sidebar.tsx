@@ -76,7 +76,7 @@ export function EncounterAiSidebar({
   onApplyRxDraft?: (application: RxDraftApplication) => void;
 }) {
   const providers = useQuery({ queryKey: queryKeys.aiSettings, queryFn: getAiSettings });
-  const missingScore = providers.isSuccess && !providers.data.score_router;
+  const missingScore = providers.isSuccess && providers.data.score_router?.kind !== "d1_2b";
   const missingRx = providers.isSuccess && !providers.data.rx_selector;
   const propose = useMutation({
     mutationFn: async (kind: ProposalKind): Promise<EncounterProposalEvent[]> => {

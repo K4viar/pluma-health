@@ -163,8 +163,7 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   const api = await setup({
     models: {
       models: {
-        score_router: responses(
-          { ids: ["curb-65"] },
+        score_extractor: responses(
           {
             fields: [
               confirmed("mode", "curb-65", "CURB-65"),
@@ -181,7 +180,6 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
               confirmed("urea", { value: 5, unit: "mmol-l" }, "ureia 5 mmol/L"),
             ],
           },
-          { ids: ["curb-65"] },
           {
             fields: [
               {
@@ -313,7 +311,7 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
     );
   const before = await factCount();
   expect((await api.send(scorePath + "/scribe/propose", "POST", {})).status).toBe(200);
-  const scores = await api.send(scorePath + "/scores/propose", "POST", {});
+  const scores = await api.send(scorePath + "/scores/propose", "POST", { calculatorId: "curb-65" });
   expect(scores.status).toBe(200);
   const [score] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await scores.json());
   expect(score).toMatchObject({ kind: "computable", numericScore: 1 });
@@ -359,7 +357,9 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
       })
     ).status,
   ).toBe(200);
-  const suggested = await api.send(partialPath + "/scores/propose", "POST", {});
+  const suggested = await api.send(partialPath + "/scores/propose", "POST", {
+    calculatorId: "curb-65",
+  });
   expect(suggested.status).toBe(200);
   const [card] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await suggested.json());
   if (card?.kind !== "partial") throw new Error("Expected a partial CRB-65 proposal");
@@ -428,7 +428,7 @@ test("a stalled proposal interrupts the model and returns a timeout without acce
         started.resolve(abortSignal);
       }),
   });
-  const api = await setup({ models: { models: { score_router: model } } });
+  const api = await setup({ models: { models: { score_extractor: model } } });
   const note = await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
     expectedUpdatedAt: api.consultation.updatedAt,
     reasonForEncounter: "Revisar CURB-65.",
@@ -438,7 +438,7 @@ test("a stalled proposal interrupts the model and returns a timeout without acce
     Effect.gen(function* () {
       const ai = yield* EncounterAiService;
       const generation = yield* ai
-        .proposeScores(api.actor, api.consultation.id)
+        .proposeScores(api.actor, api.consultation.id, "curb-65")
         .pipe(Effect.flip, Effect.forkChild);
       const signal = yield* Effect.promise(() => started.promise);
       yield* TestClock.adjust("6 minutes");
@@ -455,20 +455,17 @@ test("a stalled proposal interrupts the model and returns a timeout without acce
 test("reviewing audio measurements recalculates CRB-65 on the server and requires a separate approval", async () => {
   const text =
     "Fico em segura para sair. CRB-65. Nega confusão. FR 32. PAS 120. PAD 70. idade 70. Observação geral.";
-  const model = responses(
-    { ids: ["curb-65"] },
-    {
-      fields: [
-        confirmed("mode", "crb-65", "CRB-65"),
-        { field: "confusion", state: "ExplicitlyDenied", sourceIndex: 0, excerpt: "Nega confusão" },
-        confirmed("respiratoryRate", 32, "FR 32"),
-        confirmed("systolicBloodPressure", 120, "PAS 120"),
-        confirmed("diastolicBloodPressure", 70, "PAD 70"),
-        confirmed("ageYears", 70, "idade 70"),
-      ],
-    },
-  );
-  const api = await setup({ models: { models: { score_router: model } } });
+  const model = responses({
+    fields: [
+      confirmed("mode", "crb-65", "CRB-65"),
+      { field: "confusion", state: "ExplicitlyDenied", sourceIndex: 0, excerpt: "Nega confusão" },
+      confirmed("respiratoryRate", 32, "FR 32"),
+      confirmed("systolicBloodPressure", 120, "PAS 120"),
+      confirmed("diastolicBloodPressure", 70, "PAD 70"),
+      confirmed("ageYears", 70, "idade 70"),
+    ],
+  });
+  const api = await setup({ models: { models: { score_extractor: model } } });
   const { id, name, role } = api.actor;
   const turnId = crypto.randomUUID();
   const choices = [
@@ -518,7 +515,7 @@ test("reviewing audio measurements recalculates CRB-65 on the server and require
   );
   const approve = (proposalId: string) =>
     api.send(api.path + "/scores/approve", "POST", { proposalId });
-  const propose = await api.send(api.path + "/scores/propose", "POST", {});
+  const propose = await api.send(api.path + "/scores/propose", "POST", { calculatorId: "curb-65" });
   expect(propose.status).toBe(200);
   const [old] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await propose.json());
   if (!old) throw new Error("Missing score");
@@ -597,7 +594,7 @@ test("reviewing audio measurements recalculates CRB-65 on the server and require
   });
   expect((await approve(final.proposalId)).status).toBe(201);
   expect((await approve(old.proposalId)).status).toBe(409);
-  expect(model.doGenerateCalls).toHaveLength(2);
+  expect(model.doGenerateCalls).toHaveLength(1);
   expect(
     (
       await api.send(api.path + "/uncertainties/outro", "PATCH", {
@@ -640,20 +637,18 @@ test("a lab correction invalidates a computed proposal and a partial approval in
   const api = await setup({
     models: {
       models: {
-        score_router: responses(
-          { ids: ["curb-65"] },
+        score_extractor: responses(
           {
             fields: [
               ...common,
               {
                 field: "confusion",
                 state: "ExplicitlyDenied",
-                sourceIndex: 0,
+                sourceIndex: 2,
                 excerpt: "Nega confusão",
               },
             ],
           },
-          { ids: ["curb-65"] },
           { fields: common },
         ),
       },
@@ -663,7 +658,7 @@ test("a lab correction invalidates a computed proposal and a partial approval in
     (
       await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
         expectedUpdatedAt: api.consultation.updatedAt,
-        reasonForEncounter: "CURB-65. Nega confusão. FR 22; PAS 120; PAD 70; idade 70.",
+        reasonForEncounter: "CURB-65. FR 22; PAS 120; PAD 70; idade 70.",
       })
     ).status,
   ).toBe(200);
@@ -678,9 +673,38 @@ test("a lab correction invalidates a computed proposal and a partial approval in
       })
     ).json(),
   );
+  const { id, name, role } = api.actor;
+  await api.inVault((vault) =>
+    Effect.sync(() => {
+      vault.append(
+        prepareTranscriptFinal(
+          { id, name, role },
+          {
+            factType: "transcript_final",
+            patientId: api.patient.id,
+            encounterId: api.consultation.id,
+            turnId: crypto.randomUUID(),
+            streamId: crypto.randomUUID(),
+            sequence: 0,
+            text: "Nega confusão.",
+            speaker: "unknown",
+            startedAtMs: 0,
+            endedAtMs: 1200,
+            recordedAt: new Date().toISOString(),
+            diarizationReconciled: false,
+            segment: { id: "1-1", speakerId: "1", revision: 1 },
+          },
+          crypto.randomUUID(),
+        ),
+        nativeVaultReducer,
+      );
+    }),
+  );
   const propose = async () =>
     Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(
-      await (await api.send(api.path + "/scores/propose", "POST", {})).json(),
+      await (
+        await api.send(api.path + "/scores/propose", "POST", { calculatorId: "curb-65" })
+      ).json(),
     );
   const [complete] = await propose();
   const [partial] = await propose();

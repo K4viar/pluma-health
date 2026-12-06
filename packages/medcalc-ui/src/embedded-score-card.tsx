@@ -186,6 +186,14 @@ function PartialScoreFields({
       className="space-y-2"
     >
       <h4 className="font-semibold">Dados pendentes</h4>
+      {card.interimInterpretation ? (
+        <div role="alert">
+          <p>{card.interimInterpretation.summary}</p>
+          {card.interimInterpretation.warnings?.map((w) => (
+            <p key={w.message}>{w.message}</p>
+          ))}
+        </div>
+      ) : null}
       {metadata ? (
         <ScoreFieldInputs
           metadata={metadata.fields}

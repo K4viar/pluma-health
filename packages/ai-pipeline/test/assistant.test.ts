@@ -235,7 +235,13 @@ test("semantic field proposals preserve missing slots and require patient-specif
             fields: [
               calls === 1
                 ? draft
-                : { ...draft, reason: "Verificação clínica.", conflicts: [], uncertainties: [] },
+                : {
+                    ...draft,
+                    fulfillment: status === "filled" ? "complete" : "absent",
+                    reason: "Verificação clínica.",
+                    conflicts: [],
+                    uncertainties: [],
+                  },
             ],
           }),
         );
@@ -261,4 +267,34 @@ test("semantic field proposals preserve missing slots and require patient-specif
       citations: expectedStatus === "filled" ? [chart] : [],
     });
   }
+});
+
+test("document quick action emits only the reviewed document and its allowed references", async () => {
+  let calls = 0;
+  const restricted = { ...source, sourceId: "restricted", excerpt: "Informação excluída." };
+  const model = new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      calls += 1;
+      expect(JSON.stringify(prompt)).toContain("Não mencione fatos excluídos");
+      return generated(
+        JSON.stringify(
+          calls === 1
+            ? { text: "Rascunho com informação excluída.", sourceNumbers: [1, 2] }
+            : { text: "Acesso à água autorizado.", sourceNumbers: [1, 99] },
+        ),
+      );
+    },
+  });
+  const deltas: string[] = [];
+  const result = await Effect.runPromise(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.streamRespond(
+        { ...input, quickAction: "documents", sources: [source, restricted] },
+        (delta) => deltas.push(delta),
+      ),
+    ).pipe(Effect.provide(layer(model))),
+  );
+  expect(result).toEqual({ content: "Acesso à água autorizado.", citations: [source] });
+  expect(deltas).toEqual(["Acesso à água autorizado."]);
+  expect(calls).toBe(2);
 });

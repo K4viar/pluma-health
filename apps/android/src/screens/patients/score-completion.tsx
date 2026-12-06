@@ -89,6 +89,14 @@ export function ScoreCompletion({
   const reviewed = evaluation.data?.draft === draft ? evaluation.data : undefined;
   return (
     <>
+      {card.interimInterpretation && (
+        <>
+          <Message>{card.interimInterpretation.summary}</Message>
+          {card.interimInterpretation.warnings?.map((w) => (
+            <Message key={w.message}>{w.message}</Message>
+          ))}
+        </>
+      )}
       <Control
         node={{
           ...form,

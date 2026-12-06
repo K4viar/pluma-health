@@ -77,6 +77,7 @@ export interface ModelRegistryOptions {
   readonly allowlist?: readonly ZdrAllowlistEntry[];
   readonly resolveApiKey?: (ref: string) => string | undefined;
   readonly models?: Partial<Record<AiRole, InjectedModel>>;
+  readonly nativeCalculatorTools?: boolean;
   readonly decisionModels?: Partial<Record<DecisionRole, DecisionModel>>;
   readonly openMedPiiDetector?: DeidentifierDetector;
   readonly d1DecisionModel?: DecisionModel;
@@ -94,6 +95,7 @@ export class ModelRegistry extends Context.Service<
       role: AiRole,
       contextPii?: ContextPii,
     ) => Effect.Effect<InjectedModel, ZdrPolicyViolationError>;
+    readonly nativeCalculatorTools: () => Effect.Effect<boolean>;
     readonly getDecisionModel: (
       role: DecisionRole,
     ) => Effect.Effect<DecisionModel | undefined, ZdrPolicyViolationError>;
@@ -289,9 +291,7 @@ export function makeModelRegistry(
         try: () => {
           const factory =
             factories.get(role) ??
-            (role === "score_extractor"
-              ? (factories.get("score_router") ?? factories.get("scribe"))
-              : undefined);
+            (role === "score_extractor" ? factories.get("scribe") : undefined);
           if (!factory)
             throw new ZdrPolicyViolationError({
               message: `${aiRoleLabels[role]} está sem provedor. Abra as configurações de IA.`,
@@ -303,6 +303,14 @@ export function makeModelRegistry(
             ? error
             : new ZdrPolicyViolationError({ message: "Configuração de IA inválida." }),
       }),
+    nativeCalculatorTools: () => {
+      const provider = config.score_extractor ?? config.scribe;
+      return Effect.succeed(
+        provider?.kind !== "cloud_zdr" &&
+          (options.nativeCalculatorTools ??
+            (provider?.kind === "local" && provider.calculatorTools !== "structured")),
+      );
+    },
     getDecisionModel: (role) => Effect.succeed(decisions.get(role)),
     getDeidentifierDetector: () =>
       Effect.succeed(

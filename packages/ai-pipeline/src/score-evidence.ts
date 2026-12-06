@@ -4,12 +4,13 @@ import type { JsonValue } from "@medsuite/contracts/shared";
 
 const booleanLabels: Readonly<Record<string, readonly string[]>> = {
   confusion: ["confusão", "confusão mental"],
+  guilty: ["culpa relacionada ao consumo de álcool"],
   activeCancer: ["câncer ativo"],
 };
 
 const cageStatements: Readonly<Record<string, RegExp>> = {
   cutDown:
-    /^(?:ja )?(?:pensou em|sentiu (?:que deveria|necessidade de)) (?:reduzir|diminuir) (?:o consumo de (?:alcool|bebida)|a bebida)$/u,
+    /^(?:ja )?(?:pensou em|sentiu (?:que deveria|necessidade de)) (?:reduzir|diminuir) (?:(?:o )?consumo de (?:alcool|bebida)|a bebida)$/u,
   annoyed:
     /^(?:sentiu irritacao|ficou (?:irritad[oa]|aborrecid[oa])) com (?:criticas ao consumo(?: de alcool)?|comentarios sobre (?:o|seu) modo de beber)$/u,
   guilty: /^(?:ja )?(?:sentiu culpa|sentiu-se culpad[oa]) (?:por beber|pelo consumo de alcool)$/u,
@@ -28,6 +29,11 @@ const measurements: Readonly<Record<string, RegExp>> = {
   weightKg: /^peso[:= ]+(\d+(?:[.,]\d+)?)\s*kg$/u,
   heightCm: /^altura[:= ]+(\d+(?:[.,]\d+)?)\s*cm$/u,
   serumCreatinineMgDl: /^creatinina(?: serica)?[:= ]+(\d+(?:[.,]\d+)?)\s*mg\/dl$/u,
+  eye: /^(?:glasgow[: ]+)?(?:abertura ocular|resposta ocular|eye)[:= ]+([1-4])$/u,
+  motor: /^(?:resposta motora|motor)[:= ]+([1-6])$/u,
+  verbal: /^(?:resposta verbal|verbal)[:= ]+([1-5])$/u,
+  qrsDurationMs: /^(?:duracao (?:do )?qrs|qrs)[:= ]+(\d+(?:[.,]\d+)?)\s*ms$/u,
+  hba1cPercent: /^(?:hba1c|hemoglobina glicada)(?: atual)?[:= ]+(\d+(?:[.,]\d+)?)\s*%$/u,
   rassScore: /^rass[:= ]+([-+]?\d+)$/u,
 };
 
@@ -63,7 +69,10 @@ function identifiesBoolean(
   const marked = /^(.+?)\s*[:=]\s*(sim|presente|true|nao|ausente|false)$/u.exec(text);
   if (marked)
     return (
-      names.includes(marked[1] ?? "") &&
+      (names.includes(marked[1] ?? "") ||
+        (calculator === "cage" &&
+          Object.hasOwn(cageStatements, field) &&
+          cageStatements[field]?.test(marked[1] ?? ""))) &&
       positive === ["sim", "presente", "true"].includes(marked[2] ?? "")
     );
   if (!positive) {
@@ -99,11 +108,18 @@ function descriptorEvidence(spec: LeanCalculatorCatalogEntry, field: string, rul
   const observations = [rule.title, display.label, ...aliases]
     .filter((label): label is string => typeof label === "string")
     .map(normalized);
-  const labels = [field, words(field), ...observations].map(normalized);
+  const labels = [
+    field,
+    words(field),
+    ...observations,
+    ...observations.map((label) => label.replace(/^(?:item\s+)?\d+\.\s+/u, "")),
+  ].map(normalized);
   const suffix = Object.entries(unitSuffixes).find(([id]) => field.endsWith(id));
   if (suffix) labels.push(normalized(words(field.slice(0, -suffix[0].length))));
-  if (spec.id === "cage" && typeof rule.description === "string")
-    labels.push(normalized(rule.description.replace(/^[CAGE] — /u, "")));
+  if (typeof rule.description === "string") {
+    const description = normalized(rule.description.replace(/^[CAGE] — /u, ""));
+    if (spec.id === "cage") labels.push(description);
+  }
   const documented = spec.evidence?.publicDocs
     ?.flatMap(({ inputs }) => inputs)
     .filter(({ label }) => labels.includes(normalized(label)));
@@ -150,6 +166,20 @@ export function scoreEvidenceRules(
   return rules;
 }
 
+function acceptsNumericOption(options: readonly InputShape[], value: number) {
+  return options.some(
+    (option) =>
+      (option.type === "number" || (option.type === "integer" && Number.isInteger(value))) &&
+      !option.oneOf &&
+      !option.anyOf &&
+      !option.enum &&
+      (typeof option.minimum !== "number" || value >= option.minimum) &&
+      (typeof option.maximum !== "number" || value <= option.maximum) &&
+      (typeof option.exclusiveMinimum !== "number" || value > option.exclusiveMinimum) &&
+      (typeof option.exclusiveMaximum !== "number" || value < option.exclusiveMaximum),
+  );
+}
+
 function identifies(
   spec: LeanCalculatorCatalogEntry,
   field: string,
@@ -165,6 +195,10 @@ function identifies(
     return (
       rule.type === "boolean" &&
       identifiesBoolean(calculator, field, value, label, labels, observations)
+    );
+  if (calculator === "gcs" && field === "verbal" && value === "intubated")
+    return /^(?:resposta verbal|verbal)[:= ]+(?:nao testavel por intubacao|intubad[oa]|intubated)$/u.test(
+      label,
     );
   const name = labels.find(
     (term) => label.startsWith(term) && /^[ :=]/u.test(label.slice(term.length)),
@@ -221,7 +255,7 @@ function identifies(
     if (match[1] === "bun") return match[3] === "mg/dl" && value.unit === "bun-mg-dl";
     return value.unit === (match[3] === "mg/dl" ? "mg-dl" : "mmol-l");
   }
-  if (typeof value === "number" && (rule.type === "number" || rule.type === "integer")) {
+  if (typeof value === "number" && acceptsNumericOption(options, value)) {
     const pressure = /^(?:pa|pressao arterial)[:= ]+(\d+)\s*(?:[/x]|por)\s*(\d+)(?: mmhg)?$/u.exec(
       label,
     );
@@ -246,13 +280,14 @@ export function supportsScoreEvidence(
   if (!source.includes(excerpt)) return false;
   const statements = source.split(/[;\n]+|(?<=\.)\s+/u);
   const quote = excerpt.trim().replace(/[.]$/u, "");
-  return rules.some(({ rule, terms }) => {
-    return (
-      identifies(spec, field, value, excerpt, rule, terms) &&
-      statements.some(
-        (statement) =>
-          statement.includes(quote) && identifies(spec, field, value, statement, rule, terms),
-      )
-    );
-  });
+  return rules.some(({ rule, terms }) =>
+    statements.some((statement) => {
+      const clause = statement.trim().replace(/[.]$/u, "");
+      return (
+        (clause.includes(quote) || quote.includes(clause)) &&
+        identifies(spec, field, value, statement, rule, terms) &&
+        (quote.includes(clause) || identifies(spec, field, value, excerpt, rule, terms))
+      );
+    }),
+  );
 }

@@ -28,9 +28,16 @@ function observations(
       if (key === "unit" && Array.isArray(part.enum))
         for (const unit of part.enum) if (typeof unit === "string") units.add(unit);
     }
-    for (const option of terms.options)
+    for (const option of terms.options) {
       if (typeof option.const === "number" || typeof option.const === "string")
         choices.push(option.const);
+      if (Array.isArray(option.enum))
+        choices.push(
+          ...option.enum.filter(
+            (item): item is string | number => typeof item === "string" || typeof item === "number",
+          ),
+        );
+    }
     if (Array.isArray(rule.enum))
       choices.push(...rule.enum.filter((item): item is string => typeof item === "string"));
   }
@@ -50,7 +57,7 @@ function observations(
   return matches;
 }
 
-/** Recover explicit, validated observations only from authoritative clinician notes.
+/** Recover explicit, validated observations from authoritative notes and structured clinical records.
  * Ambiguous same-authority observations must remain missing until reviewed.
  */
 function reconcileExplicitClinicianFields(
@@ -62,10 +69,19 @@ function reconcileExplicitClinicianFields(
   const manual = sources.filter(
     ({ sourceKind }) => sourceKind === "manual_note" || sourceKind === "clinician_input",
   );
+  const structured = sources.filter(
+    ({ sourceKind }) =>
+      sourceKind === "lab_result" ||
+      sourceKind === "vital_sign" ||
+      sourceKind === "structured_chart",
+  );
   for (const [field, fieldRules] of rules) {
-    const hits = manual.flatMap((source) =>
+    const manualHits = manual.flatMap((source) =>
       observations(spec, field, fieldRules, source, source.text),
     );
+    const hits = manualHits.length
+      ? manualHits
+      : structured.flatMap((source) => observations(spec, field, fieldRules, source, source.text));
     const first = hits[0];
     if (!first) continue;
     if (hits.some((hit) => !sameValue(hit.value, first.value))) {

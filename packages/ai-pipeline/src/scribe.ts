@@ -45,6 +45,9 @@ export interface ScribeInput {
   readonly transcriptTurns: readonly ScribeTranscriptTurn[];
   readonly templateSections?: readonly string[];
   readonly templateFieldInstructions?: Readonly<Record<string, string>>;
+  readonly templateFieldKinds?: Readonly<
+    Record<string, import("@medsuite/contracts/ai/semantic-fields").SemanticFieldKind>
+  >;
   readonly contextPii?: ContextPii;
 }
 
@@ -121,6 +124,7 @@ export const ScribeServiceLive = Layer.effect(
                 key,
                 label: key.replace(/ \[campo:[0-9a-f-]{36}\]$/iu, ""),
                 instruction,
+                ...(input.templateFieldKinds?.[key] && { kind: input.templateFieldKinds[key] }),
               }),
             );
             const sources: SemanticSource[] = [
@@ -173,7 +177,10 @@ export const ScribeServiceLive = Layer.effect(
                 verified.filter((r) => r.status === "filled").map((r) => [r.field.key, r.text]),
               ),
               fieldReviews: Object.fromEntries(
-                verified.map((r) => [r.field.key, { status: r.status, reason: r.reason }]),
+                verified.map((r) => [
+                  r.field.key,
+                  { status: r.status, reason: r.reason, ...(r.value && { value: r.value }) },
+                ]),
               ),
               pendingReview: verified.flatMap((r) =>
                 r.uncertainties.map((uncertaintyId) => ({

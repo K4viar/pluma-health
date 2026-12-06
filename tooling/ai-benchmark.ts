@@ -7,21 +7,27 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, join } from "node:path";
 import { parseArgs } from "node:util";
-import { Layer, Schema } from "effect";
+import { Effect, Layer, Schema, Scope, Exit } from "effect";
 import {
   createCompatibleTextModel,
+  createLlamaSystemOneDecisionModel,
   makeModelRegistry,
   ModelRegistry,
   type InjectedModel,
+  type DeidentifierDetector,
 } from "@medsuite/ai-pipeline";
 import { ENVIRONMENTS, type Check } from "./ai-benchmark/environments";
+import { HELDOUT_ENVIRONMENTS } from "./ai-benchmark/heldout";
+import { makeGpuScheduler } from "../packages/server-runtime/src/services/gpu-scheduler";
+import { makeOpenMedPiiBackend } from "../packages/server-runtime/src/services/local-ai-backends";
 
 const help = `Pluma Health — model benchmark (synthetic data only)
   bun run benchmark:ai --list
   bun run benchmark:ai --base-url http://127.0.0.1:11234/v1 --model MODEL [--model MODEL2]
 Options:
+  --corpus development|heldout|all  independent corpus selection (default development)
   --profile smoke|balanced|full     representative, stratified, or all cases (default full)
   --groups LIST            comma-separated capability groups
   --cases LIST             comma-separated exact environment IDs (overrides profile)
@@ -33,6 +39,10 @@ Options:
   --resume                 resume a report only if its dataset, harness and options match
   --compare PATH           compare reports on matched cases; repeat flag for each report
   --label TEXT             runtime/configuration label (e.g. quantization or server settings)
+  --decision-url URL       local SystemOne endpoint for score-routing tests
+  --calculator-tools native|structured   invocation transport (default native)
+  --pii-python PATH        local OpenMed Python executable (CPU)
+  --pii-model DIR          local OpenMed weights directory; omit both to exclude PII
   --list                   list all environments without a model
   --help                   show this message
 Runs real Pluma AI services without opening a vault or applying clinical proposals.
@@ -53,6 +63,7 @@ interface CallMetric {
 }
 interface Row {
   model: string;
+  corpus?: string | undefined;
   group: string;
   caseId: string;
   repetition: number;
@@ -113,7 +124,7 @@ const mean = (values: number[]) =>
 function summarize(rows: Row[]) {
   const buckets = new Map<string, Row[]>();
   for (const row of rows) {
-    const key = JSON.stringify([row.model, row.group]);
+    const key = JSON.stringify([row.model, row.corpus ?? "development", row.group]);
     const bucket = buckets.get(key) ?? [];
     bucket.push(row);
     buckets.set(key, bucket);
@@ -136,6 +147,7 @@ function summarize(rows: Row[]) {
     const sorted = group.map((r) => r.elapsedMs).toSorted((a, b) => a - b);
     return {
       model: group[0]!.model,
+      corpus: group[0]!.corpus ?? "development",
       group: group[0]!.group,
       cases: group.length,
       completed: group.filter((r) => r.evaluation).length,
@@ -169,6 +181,7 @@ const callSchema = Schema.Struct({
 });
 const rowSchema = Schema.Struct({
   model: Schema.String,
+  corpus: Schema.optional(Schema.String),
   group: Schema.String,
   caseId: Schema.String,
   repetition: Schema.Int,
@@ -192,6 +205,10 @@ const rowSchema = Schema.Struct({
 });
 const reportSchema = Schema.Struct({
   schemaVersion: Schema.Number,
+  corpus: Schema.optional(Schema.String),
+  piiBackend: Schema.optional(Schema.NullOr(Schema.String)),
+  decisionEndpoint: Schema.optional(Schema.NullOr(Schema.String)),
+  calculatorTools: Schema.optional(Schema.String),
   suite: Schema.String,
   datasetHash: Schema.String,
   harnessHash: Schema.String,
@@ -246,6 +263,7 @@ function compareReports(paths: readonly string[]) {
     candidates.flatMap((c) =>
       summarize(c.rows.filter((r) => matched.includes(caseRepeatKey(r)))).map((s) => ({
         candidate: c.label,
+        corpus: s.corpus,
         group: s.group,
         cases: s.cases,
         errors: s.errors,
@@ -363,6 +381,11 @@ async function main() {
       "base-url": { type: "string", default: "http://127.0.0.1:11234/v1" },
       model: { type: "string", multiple: true },
       profile: { type: "string", default: "full" },
+      "decision-url": { type: "string" },
+      "calculator-tools": { type: "string", default: "native" },
+      "pii-python": { type: "string" },
+      "pii-model": { type: "string" },
+      corpus: { type: "string", default: "development" },
       groups: { type: "string" },
       cases: { type: "string" },
       repeat: { type: "string", default: "1" },
@@ -382,17 +405,26 @@ async function main() {
     console.log(help);
     return;
   }
+  if (!["development", "heldout", "all"].includes(values.corpus)) throw new Error("Invalid corpus");
+  const inventory =
+    values.corpus === "development"
+      ? ENVIRONMENTS
+      : values.corpus === "heldout"
+        ? HELDOUT_ENVIRONMENTS
+        : [...HELDOUT_ENVIRONMENTS, ...ENVIRONMENTS];
+  if (values.corpus !== "development" && values.profile !== "full")
+    throw new Error("Held-out corpus is evaluated with full profile or explicit --cases only.");
   if (values.list) {
-    for (const e of ENVIRONMENTS) console.log(`${e.id}\t${e.group}\t${e.description}`);
-    console.log(`${ENVIRONMENTS.length} environments`);
+    for (const e of inventory) console.log(`${e.id}\t${e.group}\t${e.description}`);
+    console.log(`${inventory.length} environments`);
     return;
   }
   if (values.compare?.length) {
     compareReports(values.compare);
     return;
   }
-  if (!values.model?.length) throw new Error("Specify at least one --model, or use --list.");
-  if (new Set(values.model).size !== values.model.length) throw new Error("Duplicate model IDs");
+  const models = values.model ?? [];
+  if (new Set(models).size !== models.length) throw new Error("Duplicate model IDs");
   if (!["smoke", "balanced", "full"].includes(values.profile)) throw new Error("Invalid profile");
   if (!["schema", "json"].includes(values.format)) throw new Error("Invalid format");
   const repeat = Number(values.repeat);
@@ -401,10 +433,10 @@ async function main() {
   const groups = split(values.groups),
     ids = split(values.cases);
   for (const id of ids ?? [])
-    if (!ENVIRONMENTS.some((e) => e.id === id)) throw new Error(`Unknown case ${id}`);
+    if (!inventory.some((e) => e.id === id)) throw new Error(`Unknown case ${id}`);
   for (const group of groups ?? [])
-    if (!ENVIRONMENTS.some((e) => e.group === group)) throw new Error(`Unknown group ${group}`);
-  const selected = ENVIRONMENTS.filter(
+    if (!inventory.some((e) => e.group === group)) throw new Error(`Unknown group ${group}`);
+  const requested = inventory.filter(
     (e) =>
       (ids
         ? ids.includes(e.id)
@@ -412,7 +444,57 @@ async function main() {
           (values.profile === "balanced" ? balanced : smoke).has(e.id)) &&
       (!groups || groups.includes(e.group)),
   );
-  if (!selected.length) throw new Error("No matching cases");
+  const piiPython = values["pii-python"],
+    piiModel = values["pii-model"];
+  if (Boolean(piiPython) !== Boolean(piiModel))
+    throw new Error("Provide both --pii-python and --pii-model");
+  if (
+    piiPython &&
+    piiModel &&
+    (!existsSync(piiPython) || !existsSync(join(piiModel, "model.safetensors")))
+  )
+    throw new Error("OpenMed installation is missing");
+  const decisionUrl = values["decision-url"] ? endpoint(values["decision-url"], false) : undefined;
+  if (
+    decisionUrl &&
+    decisionUrl.pathname.replace(/\/$/u, "") !== "" &&
+    decisionUrl.pathname.replace(/\/$/u, "") !== "/v1"
+  )
+    throw new Error("Decision endpoint must be a loopback base URL.");
+  const decisionEndpoint = decisionUrl?.origin;
+  const decision = decisionEndpoint
+    ? createLlamaSystemOneDecisionModel(decisionEndpoint)
+    : undefined;
+  if (!["native", "structured"].includes(values["calculator-tools"]))
+    throw new Error("Invalid calculator tool mode");
+  const selected = requested.filter(
+    (e) =>
+      (e.group !== "deidentification" || Boolean(piiPython)) &&
+      (e.group !== "score-routing" || Boolean(decision)),
+  );
+  if (requested.some((e) => e.group === "deidentification") && !piiPython)
+    console.log("PII excluded: supply dedicated OpenMed CPU backend.");
+  if (requested.some((e) => e.group === "score-routing") && !decision)
+    console.log(
+      "Score routing excluded: supply --decision-url for the dedicated decision backend.",
+    );
+  if (!selected.length) throw new Error("No selected environments with a configured backend.");
+  const generative = selected.filter(
+    (e) => e.group !== "deidentification" && e.group !== "score-routing",
+  );
+  if (generative.length && !models.length)
+    throw new Error("Specify --model for generative environments.");
+  const jobs = [
+    ...models.flatMap((model) => generative.map((e) => ({ model, e }))),
+    ...selected
+      .filter((e) => e.group === "deidentification")
+      .map((e) => ({ model: "openmed-pii-cpu", e })),
+    ...selected
+      .filter((e) => e.group === "score-routing")
+      .map((e) => ({ model: "systemone-decision", e })),
+  ];
+  const plannedRuns = jobs.length * repeat;
+
   const url = endpoint(values["base-url"], !!values["allow-remote-synthetic"]);
   const key = values["api-key-env"] ? process.env[values["api-key-env"]] : undefined;
   if (values["api-key-env"] && !key) throw new Error("API key environment variable is unset");
@@ -441,17 +523,25 @@ async function main() {
       .toSorted()
       .map((f) => `packages/ai-pipeline/src/${f}`),
     "bun.lock",
+    "apps/local-ai/pii_sidecar.py",
+    "packages/server-runtime/src/services/local-ai-backends.ts",
+    "packages/medcalc-core/src/calculator-fields.ts",
+    "packages/contracts/src/medcalc/extraction.ts",
   ])
     implementation.update(file).update(readFileSync(new URL(`../${file}`, import.meta.url)));
   const harnessHash = implementation.digest("hex");
   const config = {
     schemaVersion: 2,
     suite: "pluma-ai-capabilities",
+    corpus: values.corpus,
     datasetHash,
     harnessHash,
     endpoint: url.href,
     structuredOutput: values.format,
-    models: values.model,
+    models: [...new Set(jobs.map((j) => j.model))],
+    piiBackend: piiModel ? resolve(piiModel) : null,
+    decisionEndpoint: decisionEndpoint ?? null,
+    calculatorTools: values["calculator-tools"],
     selectedCases: selected.map((e) => e.id),
     repeat,
     label: values.label ?? null,
@@ -480,7 +570,7 @@ async function main() {
           gitRevision: git,
           startedAt,
           updatedAt: new Date().toISOString(),
-          plannedRuns: selected.length * values.model!.length * repeat,
+          plannedRuns,
           completedRuns: rows.length,
           summary: summarize(rows),
           rows,
@@ -493,24 +583,44 @@ async function main() {
     renameSync(partial, report);
   };
   save();
-  for (const modelId of values.model)
+  const scope = await Effect.runPromise(Scope.make());
+  let detector: DeidentifierDetector | undefined;
+  try {
+    if (piiPython && piiModel && jobs.some((j) => j.e.group === "deidentification")) {
+      detector = await Effect.runPromise(
+        Effect.gen(function* () {
+          const scheduler = yield* makeGpuScheduler({ defaultIdleUnloadMs: 300000 });
+          return yield* makeOpenMedPiiBackend(
+            {
+              openMedInstallation: {
+                python: resolve(piiPython),
+                model: resolve(piiModel),
+                sidecar: resolve("apps/local-ai/pii_sidecar.py"),
+                cwd: resolve("."),
+              },
+            },
+            scheduler,
+          );
+        }).pipe(Effect.provideService(Scope.Scope, scope)),
+      );
+      if (!detector) throw new Error("OpenMed CPU detector unavailable");
+    }
     for (let repetition = 1; repetition <= repeat; repetition++)
-      for (const e of selected) {
+      for (const { model: modelId, e } of jobs) {
         if (finished.has(runKey(modelId, e.id, repetition))) continue;
         const calls: CallMetric[] = [];
         const model = createCandidate(url, modelId, key, values.format === "schema", calls);
-        // Synthetic-only dependency injection; the production registry and ZDR settings are not changed.
         const registry = Layer.succeed(
           ModelRegistry,
           makeModelRegistry(
             {},
             {
+              ...(decision && { decisionModels: { score_router: decision } }),
+              nativeCalculatorTools: values["calculator-tools"] === "native",
               models: {
                 scribe: model,
-                score_router: model,
                 score_extractor: model,
                 rx_selector: model,
-                deidentifier: model,
               },
             },
           ),
@@ -518,6 +628,7 @@ async function main() {
         const start = performance.now();
         const row: Row = {
           model: modelId,
+          corpus: e.id.startsWith("ho-") ? "heldout" : "development",
           group: e.group,
           caseId: e.id,
           repetition,
@@ -526,7 +637,7 @@ async function main() {
         };
         try {
           // eslint-disable-next-line no-await-in-loop -- Serial inference avoids GPU resource contention and preserves per-case checkpoints.
-          row.evaluation = await e.run({ registry, model });
+          row.evaluation = await e.run({ registry, model, ...(detector && { detector }) });
         } catch (error) {
           row.error = String(error)
             .replaceAll(key ?? "\u0000", "[REDACTED]")
@@ -540,10 +651,14 @@ async function main() {
           `${modelId} ${e.id} ${row.error ? "ERROR" : `${checks.filter((c) => c.pass).length}/${checks.length}`} ${row.elapsedMs}ms ${calls.length} calls`,
         );
       }
+  } finally {
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+  }
   console.table(
     summarize(rows).map(
       ({
         model,
+        corpus,
         group,
         cases,
         completed,
@@ -555,6 +670,7 @@ async function main() {
         requests,
       }) => ({
         model,
+        corpus,
         group,
         cases,
         completed,

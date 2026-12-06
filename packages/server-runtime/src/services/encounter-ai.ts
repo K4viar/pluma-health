@@ -368,6 +368,11 @@ function collect(
     fieldsOnlyTemplate,
     ...(resolvedTemplateSections.length > 0 && { templateSections: resolvedTemplateSections }),
     ...(semanticFields.length > 0 && {
+      templateFieldKinds: Object.fromEntries(
+        semanticFields.flatMap((field) =>
+          field.kind ? [[clinicalTemplateFieldKey(field), field.kind]] : [],
+        ),
+      ),
       templateFieldInstructions: Object.fromEntries(
         semanticFields.map((field) => [clinicalTemplateFieldKey(field), field.instruction]),
       ),
@@ -605,12 +610,15 @@ const makeEncounterAi = Effect.gen(function* () {
         );
       }),
     proposeScribe,
-    proposeScores: (actor: NativeActor, id: string) =>
+    proposeScores: (actor: NativeActor, id: string, calculatorId?: string) =>
       Effect.gen(function* () {
         const { input, output } = yield* fromSources(
           actor,
           id,
-          (inputLocal2) => scores.propose(inputLocal2),
+          (inputLocal2) =>
+            calculatorId
+              ? scores.extractCalculators(inputLocal2, [calculatorId])
+              : scores.propose(inputLocal2),
           (items) => items,
         );
         for (const proposal of output) {
@@ -623,10 +631,20 @@ const makeEncounterAi = Effect.gen(function* () {
     proposeEncounterBundle: (actor: NativeActor, id: string) =>
       Effect.gen(function* () {
         const rxOutcome = yield* Effect.result(proposeRx(actor, id));
-        const selectionOutcome = yield* Effect.result(
-          fromSources(actor, id, (input) => scores.selectCalculators(input)),
-        );
         const scribeOutcome = yield* Effect.result(proposeScribe(actor, id));
+        const selectionOutcome =
+          scribeOutcome._tag === "Success"
+            ? yield* Effect.result(
+                fromSources(actor, id, (input) =>
+                  scores.selectCalculators({
+                    ...input,
+                    anamnesis: Object.entries(scribeOutcome.success.sections)
+                      .map(([key, value]) => key + ": " + value)
+                      .join("\n"),
+                  }),
+                ),
+              )
+            : scribeOutcome;
         const scoreOutcome =
           selectionOutcome._tag === "Success"
             ? yield* Effect.result(

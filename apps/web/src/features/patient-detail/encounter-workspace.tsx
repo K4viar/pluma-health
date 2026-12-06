@@ -23,7 +23,15 @@ import {
   RotateCcw,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useImperativeHandle,
+  type Ref,
+  type ComponentProps,
+} from "react";
 import {
   Badge,
   Button,
@@ -44,7 +52,13 @@ import type {
   listPrescriptions,
   listVitalSigns,
 } from "../../lib/api";
-import { getEncounterDraft, getSession, queryKeys, reopenConsultation } from "../../lib/api";
+import {
+  clinicalApi,
+  getEncounterDraft,
+  getSession,
+  queryKeys,
+  reopenConsultation,
+} from "../../lib/api";
 import { useBlocker } from "@tanstack/react-router";
 import { ClinicalEditor } from "../../components/clinical-editor";
 import { ConfirmDialog, useConfirmDialog } from "../../components/confirm-dialog";
@@ -97,8 +111,15 @@ interface EncounterRefreshers {
   longitudinal: () => Promise<void>;
 }
 
+export interface EncounterCalculatorActions {
+  calculate: (
+    calculatorId: string,
+  ) => Promise<readonly import("@medsuite/contracts/medcalc/extraction").ScoreProposalCard[]>;
+}
+
 export function EncounterWorkspace({
   encounterId,
+  calculatorActionsRef,
   suggestTranscription,
   reviewOnOpen,
   informationOnOpen,
@@ -121,6 +142,7 @@ export function EncounterWorkspace({
   refreshers,
 }: {
   encounterId: string | null;
+  calculatorActionsRef?: Ref<EncounterCalculatorActions> | undefined;
   suggestTranscription: boolean;
   reviewOnOpen: boolean;
   informationOnOpen: boolean;
@@ -197,6 +219,7 @@ export function EncounterWorkspace({
       key={`${access.epoch}:${active.id}:${informationOnOpen}:${reviewOnOpen}`}
       patient={patient}
       active={active}
+      calculatorActionsRef={calculatorActionsRef}
       suggestTranscription={suggestTranscription}
       reviewOnOpen={reviewOnOpen}
       informationOnOpen={informationOnOpen}
@@ -230,6 +253,7 @@ function ActiveEncounterWorkspace({
   canWrite,
   patient,
   active,
+  calculatorActionsRef,
   suggestTranscription,
   reviewOnOpen,
   informationOnOpen,
@@ -248,6 +272,7 @@ function ActiveEncounterWorkspace({
   ComponentProps<typeof EncounterWorkspace>,
   | "canWrite"
   | "patient"
+  | "calculatorActionsRef"
   | "suggestTranscription"
   | "reviewOnOpen"
   | "informationOnOpen"
@@ -281,6 +306,17 @@ function ActiveEncounterWorkspace({
   });
   const [dock, setDock] = useState<"ai" | "transcript" | "conduct" | null>("transcript");
   const [conduct, setConduct] = useState<Conduct>("Sinais");
+  useImperativeHandle(calculatorActionsRef, () => ({
+    calculate: async (calculatorId) => {
+      if (!canWrite || !noteActions.current)
+        throw new Error("Abra a evolução do atendimento e aguarde a sincronização.");
+      await noteActions.current.prepareProposals();
+      const cards = await clinicalApi.proposeScores(active.id, { calculatorId });
+      for (const proposal of cards) live.receiveProposal({ kind: "score", proposal });
+      setDock("ai");
+      return cards;
+    },
+  }));
   const [liveClinicalContext, setLiveClinicalContext] = useState<RxSuggestionContext>(() => ({
     title: active.title,
     chiefComplaint: active.reasonForEncounter ?? "",
@@ -772,7 +808,7 @@ function ActiveEncounterWorkspace({
                 }
                 return applied;
               }}
-              onInsertScore={(summary) => noteActions.current?.append([summary]) ?? false}
+              onInsertScore={(summary) => noteActions.current?.insertScore(summary) ?? false}
               onScoreApproved={refreshers.longitudinal}
               onPrescriptionApproved={refreshers.prescriptions}
               clinicalContext={rxSuggestionContext}
@@ -1052,7 +1088,13 @@ function AdditionalDocument({
         documentTitle: title.trim() || snapshot.title,
         currentText: richTextToPlainText(source),
         instruction: field ? field.instruction : assistInstruction.trim(),
-        ...(field && { templateField: { label: field.label, instruction: field.instruction } }),
+        ...(field && {
+          templateField: {
+            label: field.label,
+            instruction: field.instruction,
+            ...(field.kind && { kind: field.kind }),
+          },
+        }),
         effort: "medium",
       }),
   });

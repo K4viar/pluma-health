@@ -51,7 +51,16 @@ const field = (
   status = "filled",
   conflicts: unknown[] = [],
   uncertainties: string[] = [],
-) => ({ id, text, sources, status, reason: "Revisado", conflicts, uncertainties });
+) => ({
+  id,
+  text,
+  sources,
+  status,
+  fulfillment: status === "filled" ? "complete" : "absent",
+  reason: "Revisado",
+  conflicts,
+  uncertainties,
+});
 test("semantic verification restores omitted facts and keeps numeric paraphrases instead of deleting clauses", async () => {
   const model = modelFor(
     { fields: [{ id: 1, status: "filled", text: "Losartana 100 mg.", sources: [2] }] },
@@ -182,4 +191,67 @@ test("documentary recheck does not erase same-authority disagreements", async ()
   expect(result[0]?.status).toBe("conflicting");
   expect(result[0]?.text).toBe("");
   expect(model.doGenerateCalls).toHaveLength(2);
+});
+
+test("semantic fulfillment cannot mark absent or unrelated information as filled", async () => {
+  const model = modelFor(
+    { fields: [] },
+    {
+      fields: [
+        { ...field(1, "Medicação não registrada.", [1]), fulfillment: "absent" },
+        { ...field(2, "Losartana 50 mg.", [1]), fulfillment: "unrelated" },
+        field(3, "", [], "missing"),
+      ],
+    },
+  );
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, { fields, sources: [manual, audio] }),
+  );
+  expect(result.map((r) => [r.status, r.text])).toEqual([
+    ["missing", ""],
+    ["missing", ""],
+    ["missing", ""],
+  ]);
+});
+
+test("typed fields render verified measurements and reject status masquerading as results", async () => {
+  const model = modelFor(
+    { fields: [] },
+    {
+      fields: [
+        {
+          ...field(1, "Losartana 999 mg.", [1]),
+          observedKind: "measurement",
+          typedValue: { kind: "measurement", measurements: [{ value: 50, unit: "mg" }] },
+        },
+        {
+          ...field(2, "Não realizado", [1]),
+          observedKind: "status",
+          typedValue: { kind: "status", value: "Não realizado" },
+        },
+        {
+          ...field(3, "Não realizado", [1]),
+          observedKind: "status",
+          typedValue: { kind: "status", value: "Não realizado" },
+        },
+      ],
+    },
+  );
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, {
+      fields: [
+        { ...fields[0]!, kind: "measurement" },
+        { ...fields[1]!, kind: "result" },
+        { ...fields[2]!, kind: "status" },
+      ],
+      sources: [manual, audio],
+    }),
+  );
+  expect(result[0]).toMatchObject({
+    status: "filled",
+    text: "50 mg",
+    value: { kind: "measurement", measurements: [{ value: 50, unit: "mg" }] },
+  });
+  expect(result[1]).toMatchObject({ status: "missing", text: "" });
+  expect(result[2]).toMatchObject({ status: "filled", text: "Não realizado" });
 });

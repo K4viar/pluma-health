@@ -44,6 +44,7 @@ export const LocalProvider = Schema.Struct({
   baseUrl: UrlString,
   model: NonEmptyString,
   apiKey: Schema.optional(NonEmptyString),
+  calculatorTools: Schema.optional(Schema.Literals(["native", "structured"])),
 });
 export type LocalProvider = Schema.Schema.Type<typeof LocalProvider>;
 

@@ -17,7 +17,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useClinicalAlert } from "../../clinical-alert";
 import { keyedContent } from "../../list-content";
-import { Action, Message, Section } from "../../ui";
+import { calculatorRegistry } from "@medsuite/medcalc-core";
+import { Action, Message, Section, SelectField } from "../../ui";
 import { AudioReviewDialog, reviewTargetLabel } from "./audio-review";
 import { appendSharedNote } from "./capture";
 import { noteText } from "./note-edit";
@@ -44,6 +45,7 @@ export function EncounterProposals({
   const alert = useClinicalAlert();
   const queries = useQueryClient();
   const [sourceDraft, setDraft] = useState<ScribeDraftProposal>();
+  const [calculatorId, setCalculatorId] = useState("");
   const [cards, setCards] = useState<readonly ScoreProposalCard[]>([]);
   const [prescriptions, setPrescriptions] = useState<readonly PrescriptionProposal[]>();
   const [selection, setSelection] = useState<string>();
@@ -61,7 +63,8 @@ export function EncounterProposals({
     },
   });
   const scores = useMutation({
-    mutationFn: () => hub.clinical.proposeScores(encounterId),
+    mutationFn: (selectedId?: string) =>
+      hub.clinical.proposeScores(encounterId, selectedId ? { calculatorId: selectedId } : {}),
     onSuccess: (result) => {
       setRefreshError("");
       setCards(result);
@@ -77,7 +80,16 @@ export function EncounterProposals({
   const approveScore = useMutation({
     mutationFn: (input: typeof ApproveScoreInput.Encoded) =>
       hub.clinical.approveScore(encounterId, input),
-    onSuccess: () => queries.invalidateQueries({ queryKey: ["chart", patient.id, "longitudinal"] }),
+    onSuccess: async (score) => {
+      const result = `${score.calculatorName}: ${score.scoreDisplay} · ${score.category}. ${score.interpretation}`;
+      const existing = noteText(client.doc.getXmlFragment("default"));
+      if (!existing.includes(result)) {
+        if (!existing.includes("Escores e calculadoras"))
+          appendSharedNote(client, "Escores e calculadoras", "heading");
+        appendSharedNote(client, result);
+      }
+      await queries.invalidateQueries({ queryKey: ["chart", patient.id, "longitudinal"] });
+    },
   });
   useEffect(
     () =>
@@ -313,7 +325,23 @@ export function EncounterProposals({
         label="Sugerir escores"
         secondary
         disabled={!editable || scores.isPending}
-        onPress={() => scores.mutate()}
+        onPress={() => scores.mutate(undefined)}
+      />
+      <SelectField
+        label="Calcular sob demanda"
+        options={[
+          ["", "Selecione uma calculadora"],
+          ...calculatorRegistry.map(({ id, name }) => [id, name] as const),
+        ]}
+        value={calculatorId}
+        onChange={setCalculatorId}
+        disabled={!editable || scores.isPending}
+      />
+      <Action
+        label="Calcular com IA"
+        secondary
+        disabled={!editable || scores.isPending || !calculatorId}
+        onPress={() => scores.mutate(calculatorId)}
       />
       {scores.error && <Message error>{scores.error.message}</Message>}
       {cards

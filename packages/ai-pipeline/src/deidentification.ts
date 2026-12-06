@@ -131,7 +131,7 @@ async function makeRedactor(
       Effect.tryPromise({
         try: (abortSignal) => detector(texts, contextPii, abortSignal),
         catch: (error) => error,
-      }).pipe(Effect.timeout("30 seconds")),
+      }).pipe(Effect.timeout("180 seconds")),
       { signal },
     );
     entities = decodeDetection({ entities: [...detected] }).entities;
@@ -155,7 +155,13 @@ async function makeRedactor(
     ]
       .flatMap(registeredLiterals)
       .map(
-        (name) => new RegExp("(?<![\\p{L}\\p{N}])" + pattern(name) + "(?![\\p{L}\\p{N}])", "gu"),
+        (name) =>
+          new RegExp(
+            "(?<![\\p{L}\\p{N}])" +
+              name.split(/\s+/u).map(pattern).join("(?:\\s|\\\\[nrt])+") +
+              "(?![\\p{L}\\p{N}])",
+            "gu",
+          ),
       ),
   ];
   const reserved = new Set(texts.flatMap((text) => text.match(tokenPattern) ?? []));

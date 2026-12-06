@@ -59,6 +59,15 @@ export const PartialScoreCard = Schema.Struct({
   ...cardFields,
   kind: Schema.Literal("partial"),
   missingFields: Schema.NonEmptyArray(NonEmptyString),
+  interimInterpretation: Schema.optional(
+    Schema.Struct({
+      summary: NonEmptyString,
+      severity: NonEmptyString,
+      warnings: Schema.optional(
+        Schema.Array(Schema.Struct({ level: NonEmptyString, message: NonEmptyString })),
+      ),
+    }),
+  ),
 });
 export type PartialScoreCard = Schema.Schema.Type<typeof PartialScoreCard>;
 
