@@ -95,7 +95,7 @@ function ToastMessage({
         ) : null}
         <button
           type="button"
-          className="min-h-11 rounded-md px-2 text-sm text-clinical-muted transition-colors duration-[var(--motion-duration-fast)] hover:bg-clinical-surface focus-visible:outline-2 focus-visible:outline-clinical-primary"
+          className="min-h-11 rounded-md px-2 text-sm text-clinical-text transition-colors duration-[var(--motion-duration-fast)] hover:bg-clinical-surface focus-visible:outline-2 focus-visible:outline-clinical-primary"
           onClick={onDismiss}
         >
           Dispensar

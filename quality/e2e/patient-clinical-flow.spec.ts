@@ -322,6 +322,16 @@ test("clinician completes one linked encounter from note through clinical docume
   expect((await chartDownload).suggestedFilename()).toContain(
     "prontuario-paciente-atendimento-e2e",
   );
+  const exportToast = page.locator(".app-toast").filter({ hasText: "Prontuário exportado." });
+  await expect(exportToast).toBeVisible();
+  // Check contrast at the start of the entrance animation, not just after it settles.
+  await exportToast.evaluate((element) => {
+    for (const animation of element.getAnimations()) {
+      animation.pause();
+      animation.currentTime = 0;
+    }
+  });
+  await expect(exportToast).toHaveCSS("opacity", "1");
   await expectNoSeriousAccessibilityViolations(page);
 });
 
