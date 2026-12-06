@@ -66,8 +66,8 @@ for Windows (NSIS), Linux (`AppImage`), and macOS (`.dmg`). Run `bun run package
 from the repository root to build the host platform's installer. Build each macOS DMG on its target architecture.
 Packaging checks that both embedded executables support the architecture of the Electron app.
 
-For alpha releases, the native smoke workflow packages and uploads the four desktop installers
-from a version-matched `v*-alpha*` tag. Workflow tokens remain read-only. After every target passes,
+For alpha releases, the native smoke workflow packages and uploads the three validated desktop installers (Windows x64, Linux x64, and macOS arm64)
+from a version-matched `v*-alpha*` tag. Intel macOS is currently a separate manual verification target due to a repeated Keychain auto-unlock failure; no Intel DMG is distributed in this alpha. Workflow tokens remain read-only. After every release target passes,
 download the tag run’s `desktop-*` artifacts, verify the complete asset set, generate `SHA256SUMS.txt`,
 and publish the GitHub prerelease using an authenticated release maintainer.
 
