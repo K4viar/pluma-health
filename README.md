@@ -71,6 +71,13 @@ from a version-matched `v*-alpha*` tag. Workflow tokens remain read-only. After 
 download the tag run’s `desktop-*` artifacts, verify the complete asset set, generate `SHA256SUMS.txt`,
 and publish the GitHub prerelease using an authenticated release maintainer.
 
+Include the Android release APK built from the same tagged source. With the Android SDK and JDK
+installed, set `PEP_ANDROID_KEYSTORE` to the protected distribution keystore and
+`PEP_ANDROID_STORE_PASSWORD` via a secure environment, then run `bun run --filter @medsuite/android build:apk`.
+Verify the APK using Android SDK `apksigner verify --print-certs` and `aapt dump badging`.
+Keep the signing key backed up outside the repository and reuse it for all subsequent updates.
+Never distribute a debug-signed or unsigned APK.
+
 For cross-platform standalone server builds, compile `medcalc_native` on the target platform from
 the same revision and pass it with `--lean-bin`:
 `bun run build:standalone --target=bun-windows-x64 --lean-bin=/path/to/medcalc_native.exe`.
