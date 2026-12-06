@@ -106,10 +106,8 @@ describe("MedCalc Lean Native HTTP API", () => {
         tools: Schema.Array(Schema.Struct({ name: Schema.String, inputSchema: Schema.Unknown })),
       }),
     )(await toolsRes.json());
-    expect(toolsPayload.tools.some((t) => t.name === "medcalc_cage")).toBe(true);
-    expect(toolsPayload.tools.some((t) => t.name === "medcalc_pressao_arterial_media_pam")).toBe(
-      true,
-    );
+    expect(toolsPayload.tools.some((t) => t.name === "cage")).toBe(true);
+    expect(toolsPayload.tools.some((t) => t.name === "pressao_arterial_media_pam")).toBe(true);
 
     const clinicOrigin = "https://clinic.example.invalid";
     const mcpRequest = (origin: string) =>
@@ -243,7 +241,7 @@ describe("MedCalc Lean Native HTTP API", () => {
     const mcp = (body: string) =>
       post(
         "/mcp",
-        `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"medcalc_${calculatorId.replaceAll("-", "_")}","arguments":${body}}}`,
+        `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"${calculatorId.replaceAll("-", "_")}","arguments":${body}}}`,
       );
     const below65 = { ok: true, value: { isBelowContextual65MmHg: true } };
     expect(await adapter.evaluateJson(calculatorId, duplicate)).toMatchObject({

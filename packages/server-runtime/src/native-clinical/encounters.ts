@@ -1,3 +1,4 @@
+import { countClinicalTemplateFields } from "@medsuite/shared/rich-text";
 import { clinicDate } from "@medsuite/clinical-domain/clinic-calendar";
 import { Schema } from "effect";
 import {
@@ -171,6 +172,11 @@ export class NativeEncounters {
     this.context.writePermission();
     if (current.status === "completed") return current;
     this.context.expected(current.updatedAt, expectedUpdatedAt);
+    if (countClinicalTemplateFields(current.richTextContentJson))
+      throw new AppError(
+        "Preencha ou remova os campos IA pendentes antes de concluir o atendimento.",
+        400,
+      );
     const missing = [
       [current.reasonForEncounter, "motivo"],
       [current.assessment, "avaliação"],

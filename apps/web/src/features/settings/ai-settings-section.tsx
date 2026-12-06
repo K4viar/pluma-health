@@ -25,7 +25,7 @@ import {
 } from "@medsuite/client-runtime/ai-settings-form";
 import { AiSetupGuide } from "./ai-setup-guide";
 
-const textRoles = ["scribe", "score_router", "score_extractor", "rx_selector"] as const;
+const textRoles = ["scribe", "score_extractor", "rx_selector"] as const;
 
 export function AiSettingsSection() {
   const settings = useQuery({
@@ -186,15 +186,20 @@ function ProviderFields({
           }}
         >
           <option value="disabled">Sem provedor</option>
-          <option value="local">Provedor Local</option>
+          <option value="local" disabled={role === "score_router"}>
+            Provedor Local
+          </option>
           {role === "stt" ? <option value="nemotron">NVIDIA Nemotron</option> : null}
           {role === "deidentifier" ? (
-            <option value="openmed_pii">OpenMed PII Português (568M · CPU/GPU)</option>
+            <option value="openmed_pii">OpenMed PII Português (568M · CPU)</option>
           ) : null}
           {role === "score_router" || role === "rx_selector" ? (
             <option value="d1_2b">Liquid d1-2B Q8_0 (Decision Model CPU)</option>
           ) : null}
-          <option value="cloud_zdr" disabled={role === "stt" || role === "deidentifier"}>
+          <option
+            value="cloud_zdr"
+            disabled={role === "stt" || role === "deidentifier" || role === "score_router"}
+          >
             Cloud ZDR
           </option>
         </Select>
@@ -209,7 +214,7 @@ function ProviderFields({
       {role === "deidentifier" ? (
         <p className="text-xs text-clinical-muted">
           {value.kind === "openmed_pii"
-            ? "OpenMed PII roda localmente, em GPU compatível ou CPU FP32 (mais lento). Instale, teste e ative em Recursos locais antes de salvar."
+            ? "OpenMed PII roda localmente na CPU (FP32), sem disputar VRAM com o modelo de geração. Instale, teste e ative em Recursos locais antes de salvar."
             : "Um modelo pequeno roda no servidor da clínica e remove identificadores pessoais antes de cada requisição ao Cloud ZDR."}
         </p>
       ) : null}
@@ -221,10 +226,32 @@ function ProviderFields({
       ) : null}
       {role === "score_extractor" ? (
         <p className="text-xs text-clinical-muted">
-          Opcional. Quando não configurado, reutiliza o modelo de seleção de escores (se for LLM) ou
-          o modelo de rascunho clínico para extrair campos estruturados.
+          Opcional. Reutiliza o modelo de rascunho clínico quando desativado. Executa apenas a
+          calculadora escolhida pelo médico ou modelo de decisão.
         </p>
       ) : null}
+      {role === "score_router" && value.kind !== "d1_2b" && (
+        <p className="text-xs text-clinical-muted">
+          A seleção automática exige o modelo de decisão d1-2B. O cálculo sob demanda continua
+          disponível.
+        </p>
+      )}
+      {value.kind === "local" && (role === "scribe" || role === "score_extractor") && (
+        <Field label="Chamada de calculadora">
+          <Select
+            value={value.calculatorTools ?? "native"}
+            onChange={(event) =>
+              onChange({
+                ...value,
+                calculatorTools: event.target.value === "structured" ? "structured" : "native",
+              })
+            }
+          >
+            <option value="native">Ferramenta nativa (tool calling)</option>
+            <option value="structured">Entrada estruturada (compatibilidade)</option>
+          </Select>
+        </Field>
+      )}
       {value.kind === "local" || value.kind === "cloud_zdr" ? (
         <>
           <Field label="URL do provedor">

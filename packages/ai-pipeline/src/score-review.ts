@@ -4,7 +4,7 @@ import { jsonValueSchema, type JsonValue } from "@medsuite/contracts/shared";
 import { fieldSchemas } from "@medsuite/medcalc-core/calculator-fields";
 import { Schema } from "effect";
 import type { LeanCalculatorCatalogEntry } from "@medsuite/medcalc-core/lean/index";
-import { acousticSources, type ScoreSource } from "./acoustic-sources";
+import { acousticSources, scoreEvidenceRef, type ScoreSource } from "./acoustic-sources";
 import { acousticClause, reviewedAcousticClause, validateAcousticReview } from "./acoustic-review";
 import { type scoreEvidenceRules, supportsScoreEvidence } from "./score-evidence";
 
@@ -28,9 +28,16 @@ function observations(
       if (key === "unit" && Array.isArray(part.enum))
         for (const unit of part.enum) if (typeof unit === "string") units.add(unit);
     }
-    for (const option of terms.options)
+    for (const option of terms.options) {
       if (typeof option.const === "number" || typeof option.const === "string")
         choices.push(option.const);
+      if (Array.isArray(option.enum))
+        choices.push(
+          ...option.enum.filter(
+            (item): item is string | number => typeof item === "string" || typeof item === "number",
+          ),
+        );
+    }
     if (Array.isArray(rule.enum))
       choices.push(...rule.enum.filter((item): item is string => typeof item === "string"));
   }
@@ -50,6 +57,106 @@ function observations(
   return matches;
 }
 
+// Date-only observations overlap every precise observation on that day.
+function sameObservationTime(a: string, b: string) {
+  if (a.length === 10 || b.length === 10) return a.slice(0, 10) === b.slice(0, 10);
+  return Date.parse(a) === Date.parse(b);
+}
+
+const contextualAttributionOrRecency =
+  /\b(?:terceir[oa]s?|outra pessoa|nao (?:e |pertence a[o]? )?d[eo] paciente|pertence a[o]?|historia familiar|antecedente familiar|exame propri[oa]|(?:exame|resultado|valor|dado|relato)s? d[aeo] (?:mae|pai|irma|irmao|filh[oa]|espos[oa]|marido|conjuge|acompanhante|vizinh[oa]|familiar)|(?:mae|pai|irma|irmao|filh[oa]|espos[oa]|marido|conjuge|acompanhante|vizinh[oa]|familiar)(?:\s*[:=]|\b[^.;\n]{0,40}\b(?:teve|tinha|tem|apresenta|apresentou|trouxe|com|fez|relata|relatou))|desatualizad[oa]s?|antig[oa]s?|anterior(?:es|mente)?|ano passado|mes passado|ha \d+ (?:anos|meses)|nao (?:e |esta )?atual|desconsiderar|nao usar|aguard(?:ando|ar) nova coleta|pendente nova coleta|repetir exame|erro laboratorial|amostra hemolisada|hemolise|coleta incorreta|hipotese|hipotetic[oa]|exemplo|meta de|alvo de|valor de referencia|limite de referencia|suponha)(?![a-z0-9])/u;
+
+function hasContextualQualifier(text: string) {
+  return contextualAttributionOrRecency.test(
+    text
+      .normalize("NFKD")
+      .replace(/\p{Diacritic}/gu, "")
+      .toLowerCase()
+      .replace(/\s+/gu, " "),
+  );
+}
+
+/** Recover explicit, validated observations from authoritative notes and structured clinical records.
+ * Ambiguous same-authority observations must remain missing until reviewed.
+ * Skip heuristic recovery when source or manual context signals third-party, outdated, or hypothetical data.
+ */
+function reconcileExplicitClinicianFields(
+  spec: LeanCalculatorCatalogEntry,
+  rules: Rules,
+  sources: readonly ScoreSource[],
+  known: Map<string, Observed>,
+) {
+  const manual = sources.filter(
+    ({ sourceKind }) => sourceKind === "manual_note" || sourceKind === "clinician_input",
+  );
+  const manualSignalsQualifier = manual.some((source) => hasContextualQualifier(source.text));
+  const cleanManual = manual.filter((source) => !hasContextualQualifier(source.text));
+  const cleanStructured = manualSignalsQualifier
+    ? []
+    : sources.filter(
+        ({ sourceKind, text }) =>
+          (sourceKind === "lab_result" ||
+            sourceKind === "vital_sign" ||
+            sourceKind === "structured_chart") &&
+          !hasContextualQualifier(text),
+      );
+  for (const [field, fieldRules] of rules) {
+    const manualHits = cleanManual.flatMap((source) =>
+      observations(spec, field, fieldRules, source, source.text),
+    );
+    const hits = manualHits.length
+      ? manualHits
+      : cleanStructured.flatMap((source) =>
+          observations(spec, field, fieldRules, source, source.text),
+        );
+    const first = hits[0];
+    if (!first) continue;
+    if (hits.some((hit) => !sameValue(hit.value, first.value))) {
+      const selected = known.get(field);
+      const selectedSource =
+        selected &&
+        hits.find(
+          (hit) =>
+            hit.source.sourceId === selected.evidence.sourceId &&
+            hit.source.sourceKind === selected.evidence.sourceKind &&
+            sameValue(hit.value, selected.state === "Confirmed" ? selected.value : false),
+        );
+      if (
+        selectedSource &&
+        (selectedSource.source.sourceKind === "lab_result" ||
+          selectedSource.source.sourceKind === "vital_sign") &&
+        selectedSource.source.observedAt &&
+        hits.every(
+          (hit) =>
+            sameValue(hit.value, selectedSource.value) ||
+            (hit.source.sourceKind === selectedSource.source.sourceKind &&
+              hit.source.observedAt &&
+              !sameObservationTime(hit.source.observedAt, selectedSource.source.observedAt!)),
+        )
+      )
+        continue;
+      known.delete(field);
+      continue;
+    }
+    const previous = known.get(field);
+    if (
+      previous &&
+      (previous.evidence.sourceKind === "manual_note" ||
+        previous.evidence.sourceKind === "clinician_input") &&
+      sameValue(previous.state === "Confirmed" ? previous.value : false, first.value)
+    )
+      continue;
+    const { value, excerpt, source } = first;
+    const evidence = scoreEvidenceRef(source, excerpt);
+    known.set(
+      field,
+      value === false
+        ? { state: "ExplicitlyDenied", evidence }
+        : { state: "Confirmed", value, evidence },
+    );
+  }
+}
+
 export function reviewScoreExtraction(
   spec: LeanCalculatorCatalogEntry,
   rules: Rules,
@@ -64,6 +171,7 @@ export function reviewScoreExtraction(
     readonly resolvedByDoctorNoteIds?: readonly string[];
   },
 ) {
+  reconcileExplicitClinicianFields(spec, rules, sources, known);
   const context = acousticSources(sources);
   if (!context.turns.length) return { pendingReview: [], resolvedByDoctorNoteIds: [] };
   const passages = context.turns.flatMap(
@@ -140,7 +248,7 @@ export function reviewScoreExtraction(
       authoritative.every(({ value }) => sameValue(value, authoritative[0]!.value))
     ) {
       const { source, value, excerpt } = authoritative[0];
-      const evidence = { sourceKind: source.sourceKind, sourceId: source.sourceId, excerpt };
+      const evidence = scoreEvidenceRef(source, excerpt);
       observed =
         value === false
           ? { state: "ExplicitlyDenied", evidence }

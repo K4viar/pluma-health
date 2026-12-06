@@ -1,5 +1,13 @@
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import {
+  clinicalTemplateFields,
+  protectClinicalTemplate,
+  readClinicalTemplateField,
+  richTextToPlainText,
+  type ClinicalTemplateField,
+} from "@medsuite/shared/rich-text";
 import type { JsonValue } from "@medsuite/contracts/shared";
+
+export { protectClinicalTemplate };
 
 export type TemplateSection = {
   key: string;
@@ -69,7 +77,8 @@ export function writeTemplateSections(blocks: readonly TemplateSection[]): JsonV
             ]
           : [];
     const paragraphs =
-      body === originalBody && nodes.length
+      (body === originalBody || clinicalTemplateFields({ content: nodes }).length > 0) &&
+      nodes.length
         ? nodes.filter((node) => !isHeading(node))
         : body
             .split("\n")
@@ -98,6 +107,76 @@ export function writeTemplateDocument(
     : document;
 }
 
+/** Add a standalone typed atom without flattening any existing rich blocks. */
+export function appendTemplateSectionField(
+  sections: TemplateSection[],
+  key: string,
+  field: ClinicalTemplateField,
+): TemplateSection[] {
+  if (
+    !readClinicalTemplateField({ type: "clinicalTemplateField", attrs: field }) ||
+    sections.some((section) =>
+      clinicalTemplateFields({ content: section.nodes }).some((item) => item.id === field.id),
+    )
+  )
+    return sections;
+  const index = sections.findIndex((section) => section.key === key);
+  const current = sections[index];
+  if (!current) return sections;
+  const nodes: JsonValue[] = [
+    ...writeTemplateSections([current]),
+    { type: "paragraph", content: [{ type: "clinicalTemplateField", attrs: { ...field } }] },
+  ];
+  const body = nodes
+    .filter((node) => !isHeading(node))
+    .map(richTextToPlainText)
+    .join("\n")
+    .trim();
+  return sections.with(index, {
+    ...current,
+    nodes,
+    body,
+    originalBody: body,
+    originalTitle: current.title,
+  });
+}
+
+/** Remove one typed AI field atom from a section while preserving surrounding rich nodes. */
+export function removeTemplateSectionField(
+  sections: TemplateSection[],
+  key: string,
+  fieldId: string,
+): TemplateSection[] {
+  const index = sections.findIndex((section) => section.key === key);
+  const current = sections[index];
+  if (
+    !current ||
+    !clinicalTemplateFields({ content: current.nodes }).some((item) => item.id === fieldId)
+  )
+    return sections;
+  const strip = (node: JsonValue): JsonValue[] => {
+    if (!node || typeof node !== "object" || Array.isArray(node)) return [node];
+    if (readClinicalTemplateField(node)?.id === fieldId) return [];
+    if (!Array.isArray(node.content)) return [node];
+    const nextContent = node.content.flatMap(strip);
+    if (node.type === "paragraph" && nextContent.length === 0 && node.content.length > 0) return [];
+    return [{ ...node, content: nextContent }];
+  };
+  const nodes = current.nodes.flatMap(strip);
+  const body = nodes
+    .filter((node) => !isHeading(node))
+    .map(richTextToPlainText)
+    .join("\n")
+    .trim();
+  return sections.with(index, {
+    ...current,
+    nodes,
+    body,
+    originalBody: body,
+    originalTitle: current.title,
+  });
+}
+
 export function moveTemplateSection(
   sections: TemplateSection[],
   key: string,
@@ -119,4 +198,34 @@ export function updateTemplateSection(
   const index = sections.findIndex((section) => section.key === key);
   const current = sections[index];
   return current ? sections.with(index, { ...current, ...patch }) : sections;
+}
+
+/** Replace exactly one unresolved field. Preserve every other node, including its marks and attributes. */
+export function fillClinicalTemplateField<T extends TemplateDocument>(
+  source: T,
+  fieldId: string,
+  value: string,
+): T | undefined {
+  if (
+    !value.trim() ||
+    clinicalTemplateFields(source).filter((field) => field.id === fieldId).length !== 1
+  )
+    return undefined;
+  const fill = (node: JsonValue): JsonValue[] => {
+    if (!node || typeof node !== "object" || Array.isArray(node)) return [node];
+    if (readClinicalTemplateField(node)?.id === fieldId) {
+      const marks = Array.isArray(node.marks) ? { marks: node.marks } : {};
+      return value
+        .trim()
+        .split(/\r?\n/u)
+        .flatMap((line, index): JsonValue[] => [
+          ...(index ? [{ type: "hardBreak" }] : []),
+          ...(line ? [{ type: "text", text: line, ...marks }] : []),
+        ]);
+    }
+    return Array.isArray(node.content)
+      ? [{ ...node, content: node.content.flatMap(fill) }]
+      : [node];
+  };
+  return { ...source, content: source.content?.flatMap(fill) };
 }

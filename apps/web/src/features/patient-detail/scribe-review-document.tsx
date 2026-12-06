@@ -1,3 +1,4 @@
+import { clinicalTemplateFieldLabel } from "@medsuite/shared/rich-text";
 import { scribeReviewRange } from "@medsuite/client-runtime/acoustic-review";
 import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
 import { EditorContent, Mark, useEditor, type JSONContent } from "@tiptap/react";
@@ -64,7 +65,7 @@ function draftDocument(draft: ScribeDraftProposal, review: EncounterAudioReview)
       {
         type: "heading",
         attrs: { level: 4 },
-        content: [{ type: "text", text: section }, ...fieldButtons],
+        content: [{ type: "text", text: clinicalTemplateFieldLabel(section) }, ...fieldButtons],
       },
       { type: "paragraph", content: fragments },
     );

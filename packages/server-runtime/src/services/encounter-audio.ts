@@ -285,8 +285,8 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
               .enqueue(actor, "encounter.proposals", stableId("proposals", id), { id }, () =>
                 Effect.gen(function* () {
                   yield* authorize(recording.access, () => undefined);
-                  yield* ai.proposeEncounterBundle(actor, scope.encounterId);
-                  return { type: "proposals" as const };
+                  const proposals = yield* ai.proposeEncounterBundle(actor, scope.encounterId);
+                  return { type: "proposals" as const, ...proposals };
                 }),
               )
               .pipe(Effect.catch(onQueueFull("Tente gerar as propostas pelo atendimento.")));

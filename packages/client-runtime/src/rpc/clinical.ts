@@ -42,6 +42,7 @@ import {
   PatientLongitudinalContext,
   ResolveAcousticUncertaintyInput,
   ScribeProposalInput,
+  ScoreProposalInput,
   SetActiveEncounterInput,
   UpdateTranscriptSpeakerInput,
 } from "@medsuite/contracts/realtime/encounter-api";
@@ -103,7 +104,7 @@ export function createClinicalHttpClient(baseUrl: RpcBaseUrl, options: ClientHtt
     encounterId: string,
     kind: "scribe" | "scores" | "rx",
     schema: Schema.Codec<A, I>,
-    json: typeof ScribeProposalInput.Encoded,
+    json: typeof ScribeProposalInput.Encoded | typeof ScoreProposalInput.Encoded,
     signal?: AbortSignal,
   ) {
     return request(encounter(kind + "/propose"), schema, "$post", {
@@ -232,7 +233,7 @@ export function createClinicalHttpClient(baseUrl: RpcBaseUrl, options: ClientHtt
     ) => propose(encounterId, "scribe", ScribeDraftProposal, json, signal),
     proposeScores: (
       encounterId: string,
-      json: typeof EncounterProposalInput.Encoded = {},
+      json: typeof ScoreProposalInput.Encoded = {},
       signal?: AbortSignal,
     ) => propose(encounterId, "scores", scores, json, signal),
     recalculateReviewedScore: (encounterId: string, proposalId: string) =>

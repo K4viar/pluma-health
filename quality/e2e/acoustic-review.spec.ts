@@ -32,7 +32,11 @@ test("reviewing the recorded word updates the draft, native score and encrypted 
     await signIn(page, credentials, native.webUrl);
     const settings = await page.request.put(native.apiUrl + "/api/settings/ai", {
       headers: { Origin: native.webUrl },
-      data: { scribe: local("scribe"), score_router: local("score"), rx_selector: local("rx") },
+      data: {
+        scribe: local("scribe"),
+        score_extractor: { ...local("score"), calculatorTools: "structured" },
+        rx_selector: local("rx"),
+      },
     });
     expect(settings.status(), await settings.text()).toBe(200);
     const connected = Promise.withResolvers<WebSocketRoute>();
@@ -126,7 +130,9 @@ test("reviewing the recorded word updates the draft, native score and encrypted 
     await ask.click();
     const draft = page.getByTestId("scribe-review-document");
     await expect(draft).toContainText("Fico em segura para sair sozinha.");
-    const trigger = page.getByRole("button", { name: "Sugerir escores" });
+    await page.keyboard.press("Control+k");
+    await page.getByLabel("Comando", { exact: true }).fill("calcular CURB-65");
+    const trigger = page.getByRole("button", { name: "CURB-65 / CRB-65", exact: true });
     const [originalResponse] = await Promise.all([
       page.waitForResponse(base + "/scores/propose"),
       trigger.click(),
@@ -136,6 +142,10 @@ test("reviewing the recorded word updates the draft, native score and encrypted 
       await originalResponse.json(),
     );
     expect(original).toMatchObject({ kind: "computable", numericScore: 2 });
+    await expect(
+      page.getByText("Revise a proposta no painel de IA.", { exact: false }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Voltar à consulta" }).click();
     const count = page.getByRole("button", { name: /pontos? de áudio para confirmar/iu });
     await expect(count).toContainText("2 pontos");
     presence(true);

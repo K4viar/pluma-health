@@ -77,3 +77,4 @@ export {
   type CalculatorPreferences,
 } from "./shared/lib/calculatorPreferences";
 export { EmbeddedScoreCard, type EmbeddedScoreCardProps } from "./embedded-score-card";
+export { scoreFieldLabel } from "./score-card-fields";

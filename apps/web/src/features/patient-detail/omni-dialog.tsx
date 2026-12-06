@@ -1,3 +1,6 @@
+import { calculatorRegistry } from "@medsuite/medcalc-core";
+import { scoreFieldLabel } from "@medsuite/medcalc-ui";
+import type { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -9,21 +12,39 @@ import type { OmniCommand } from "../../lib/omni-input";
 import type { Patient } from "./types";
 import { formatCpf, formatDate } from "./helpers";
 
+const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 export function OmniDialog({
   patient,
   consultationId = null,
   onClose,
   onCommitted,
+  onCalculate,
 }: {
   patient: Patient;
   consultationId?: string | null;
   onClose: () => void;
   onCommitted: () => Promise<void>;
+  onCalculate?: ((calculatorId: string) => Promise<readonly ScoreProposalCard[]>) | undefined;
 }) {
   const [text, setText] = useState("");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const parsed = useMemo(() => parseOmniInput(text), [text]);
+  const calculatorTerm = /^calcular(?:\s+(.*))?$/iu.exec(text.trim());
+  const matches = calculatorTerm
+    ? calculatorRegistry
+        .filter(({ id, name }) =>
+          normalize(id + " " + name).includes(normalize(calculatorTerm[1] ?? "")),
+        )
+        .slice(0, 10)
+    : [];
+  const calculation = useMutation({
+    mutationFn: async (calculatorId: string) => {
+      if (!onCalculate) throw new Error("Abra a consulta ativa para calcular.");
+      return onCalculate(calculatorId);
+    },
+  });
   const lastSubmission = useRef<{ intent: string; requestId: string } | null>(null);
   const commitMutation = useMutation({
     mutationFn: async ({ command, requestId }: { command: OmniCommand; requestId: string }) => {
@@ -56,7 +77,7 @@ export function OmniDialog({
       onClose();
     },
   });
-  useDialogFocus(dialogRef, onClose, !commitMutation.isPending);
+  useDialogFocus(dialogRef, onClose, !commitMutation.isPending && !calculation.isPending);
 
   return (
     <dialog
@@ -82,7 +103,7 @@ export function OmniDialog({
         </div>
         <Button
           variant="ghost"
-          disabled={commitMutation.isPending}
+          disabled={commitMutation.isPending || calculation.isPending}
           onClick={onClose}
           aria-label="Fechar Omni"
         >
@@ -93,10 +114,13 @@ export function OmniDialog({
         <Textarea
           data-dialog-initial-focus
           className="min-h-20"
-          disabled={commitMutation.isPending}
+          disabled={commitMutation.isPending || calculation.isPending}
           value={text}
-          placeholder="pa 120/80 fc 78 fr 16 sat 98 peso 82 altura 176"
-          onChange={(event) => setText(event.target.value)}
+          placeholder="calcular CURB-65 · pa 120/80 fc 78"
+          onChange={(event) => {
+            setText(event.target.value);
+            calculation.reset();
+          }}
         />
       </Field>
       <div className="mt-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
@@ -106,7 +130,66 @@ export function OmniDialog({
         </p>
       </div>
       <div className="mt-4 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3">
-        {parsed.ok ? (
+        {calculatorTerm ? (
+          <div className="grid gap-2">
+            <strong>Calcular com IA a partir da consulta</strong>
+            {!onCalculate ? (
+              <p>Abra a consulta ativa para usar este comando.</p>
+            ) : matches.length ? (
+              matches.map(({ id, name }) => (
+                <Button
+                  key={id}
+                  variant="secondary"
+                  disabled={calculation.isPending}
+                  onClick={() => calculation.mutate(id)}
+                >
+                  {name}
+                </Button>
+              ))
+            ) : (
+              <p>Nenhuma calculadora correspondente.</p>
+            )}
+            {calculation.isPending && <output>Calculando com as fontes do atendimento…</output>}
+            {calculation.error && <p role="alert">{calculation.error.message}</p>}
+            {calculation.data?.map((card) => (
+              <div key={card.proposalId} className="grid gap-1">
+                <strong>{card.calculatorName}</strong>
+                {card.kind === "computable" ? (
+                  <p>
+                    {card.scoreDisplay} · {card.interpretation}
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      Dados pendentes:{" "}
+                      {card.missingFields.map((field) => scoreFieldLabel(field)).join(", ")}
+                    </p>
+                    {card.interimUnavailable ? (
+                      <p role="alert">
+                        Avaliação parcial indisponível. Nenhum total calculado. Revise a segurança
+                        clínica diretamente.
+                      </p>
+                    ) : null}
+                    {card.interimInterpretation ? (
+                      <div role="alert" className="grid gap-1">
+                        <p className="font-medium">Avaliação parcial — sem escore total</p>
+                        <p>{card.interimInterpretation.summary}</p>
+                        {card.interimInterpretation.warnings?.map((warning) => (
+                          <p key={warning.message}>{warning.message}</p>
+                        ))}
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            ))}
+            {calculation.isSuccess && (
+              <p className="text-clinical-muted">
+                Revise a proposta no painel de IA. Nada foi gravado no prontuário.
+              </p>
+            )}
+          </div>
+        ) : parsed.ok ? (
           <div>
             <div className="text-sm font-semibold text-clinical-text">{parsed.command.label}</div>
             <OmniPreview command={parsed.command} />
@@ -121,28 +204,38 @@ export function OmniDialog({
         </p>
       ) : null}
       <div className="mt-4 flex justify-end gap-2">
-        <Button variant="secondary" disabled={commitMutation.isPending} onClick={onClose}>
+        <Button
+          variant="secondary"
+          disabled={commitMutation.isPending || calculation.isPending}
+          onClick={onClose}
+        >
           Cancelar
         </Button>
-        <Button
-          disabled={!parsed.ok || commitMutation.isPending}
-          onClick={() => {
-            if (parsed.ok) {
-              const command = parsed.command;
-              const intent = JSON.stringify([
-                patient.id,
-                consultationId,
-                command,
-                command.type === "returnVisit" && patient.fullName,
-              ]);
-              if (lastSubmission.current?.intent !== intent)
-                lastSubmission.current = { intent, requestId: crypto.randomUUID() };
-              commitMutation.mutate({ command, requestId: lastSubmission.current.requestId });
-            }
-          }}
-        >
-          {commitMutation.isPending ? "Criando..." : "Confirmar criação"}
-        </Button>
+        {calculatorTerm ? (
+          <Button disabled={calculation.isPending} onClick={onClose}>
+            Voltar à consulta
+          </Button>
+        ) : (
+          <Button
+            disabled={!parsed.ok || commitMutation.isPending}
+            onClick={() => {
+              if (parsed.ok) {
+                const command = parsed.command;
+                const intent = JSON.stringify([
+                  patient.id,
+                  consultationId,
+                  command,
+                  command.type === "returnVisit" && patient.fullName,
+                ]);
+                if (lastSubmission.current?.intent !== intent)
+                  lastSubmission.current = { intent, requestId: crypto.randomUUID() };
+                commitMutation.mutate({ command, requestId: lastSubmission.current.requestId });
+              }
+            }}
+          >
+            {commitMutation.isPending ? "Criando..." : "Confirmar criação"}
+          </Button>
+        )}
       </div>
     </dialog>
   );

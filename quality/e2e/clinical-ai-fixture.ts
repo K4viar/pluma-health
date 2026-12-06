@@ -78,7 +78,7 @@ function completeChat(body: unknown, acoustic: boolean) {
             ? {
                 ...confirmed("respiratoryRate", 32, "FR 32"),
                 sourceIndex: Number(
-                  /Fonte (\d+) \(audio_transcript\): FR /u.exec(
+                  /Fonte (\d+) \(audio_transcript(?:, [^)]*)?\): FR /u.exec(
                     messages.map(({ content }) => content).join("\n"),
                   )?.[1] ?? -1,
                 ),

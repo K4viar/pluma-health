@@ -247,6 +247,10 @@ export function makeAiSettingsLayer(
       return Context.make(ModelRegistry, {
         get: (role, pii) =>
           Effect.flatMap(ActiveModelRegistry, (registry) => (registry ?? fallback).get(role, pii)),
+        nativeCalculatorTools: () =>
+          Effect.flatMap(ActiveModelRegistry, (registry) =>
+            (registry ?? fallback).nativeCalculatorTools(),
+          ),
         getDecisionModel: (role) =>
           Effect.flatMap(ActiveModelRegistry, (registry) =>
             (registry ?? fallback).getDecisionModel(role),
@@ -291,6 +295,10 @@ export function makeAiSettingsLayer(
             }),
           put: (actor, input) =>
             clinical.perform(actor, ({ context }) => {
+              if (input.score_router && input.score_router.kind !== "d1_2b")
+                throw new ZdrPolicyViolationError({
+                  message: "A seleção automática de escores exige o modelo de decisão local d1-2B.",
+                });
               const managed = localAiOptions?.managedResources;
               if (
                 input.deidentifier?.kind === "openmed_pii" &&

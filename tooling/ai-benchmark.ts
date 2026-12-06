@@ -1,0 +1,823 @@
+import { createHash } from "node:crypto";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, resolve, join } from "node:path";
+import { parseArgs } from "node:util";
+import { Effect, Layer, Schema, Scope, Exit } from "effect";
+import {
+  createCompatibleTextModel,
+  createLlamaSystemOneDecisionModel,
+  makeModelRegistry,
+  ModelRegistry,
+  type InjectedModel,
+  type DeidentifierDetector,
+} from "@medsuite/ai-pipeline";
+import { ENVIRONMENTS } from "./ai-benchmark/environments";
+import type { Check } from "./ai-benchmark/fixtures";
+import { HELDOUT_ENVIRONMENTS } from "./ai-benchmark/heldout";
+import { makeGpuScheduler } from "../packages/server-runtime/src/services/gpu-scheduler";
+import { makeOpenMedPiiBackend } from "../packages/server-runtime/src/services/local-ai-backends";
+
+const help = `Pluma Health — model benchmark (synthetic data only)
+  bun run benchmark:ai --list
+  bun run benchmark:ai --base-url http://127.0.0.1:11234/v1 --model MODEL [--model MODEL2]
+Options:
+  --corpus development|heldout|all  independent corpus selection (default development)
+  --profile smoke|balanced|full     representative, stratified, or all cases (default full)
+  --groups LIST            comma-separated capability groups
+  --cases LIST             comma-separated exact environment IDs (overrides profile)
+  --repeat N               independent runs per case/model (default 1)
+  --format schema|json     endpoint response-format support (default schema)
+  --api-key-env NAME       read API key from environment variable; never save it
+  --allow-remote-synthetic explicitly permit HTTPS remote endpoints for bundled fictional data only
+  --report PATH            JSON report (default output/ai-benchmark/<timestamp>.json)
+  --resume                 resume a report only if its dataset, harness and options match
+  --compare PATH           compare reports on matched cases; repeat flag for each report
+  --label TEXT             runtime/configuration label (e.g. quantization or server settings)
+  --routing-strategy hierarchical|direct  compare dedicated decision-model strategies
+  --routing-limit N        maximum calculator suggestions; 0 means uncapped (default 3)
+  --decision-url URL       local SystemOne endpoint for score-routing tests
+  --calculator-tools native|structured   invocation transport (default native)
+  --pii-python PATH        local OpenMed Python executable (CPU)
+  --pii-model DIR          local OpenMed weights directory; omit both to exclude PII
+  --list                   list all environments without a model
+  --help                   show this message
+Runs real Pluma AI services without opening a vault or applying clinical proposals.
+For actual audio, diarization and specialized backends use verify:ai-e2e and verify:asr-refinement.
+For native score/Rx tests build medcalc_native or set MEDCALC_LEAN_BIN.
+`;
+
+interface CallMetric {
+  ms: number;
+  status: number | null;
+  promptTokens: number | null;
+  outputTokens: number | null;
+  reasoningTokens: number | null;
+  finishReason: string | null;
+  streaming: boolean;
+  requestHash: string | null;
+  rawAnswer: string | null;
+}
+interface Row {
+  model: string;
+  corpus?: string | undefined;
+  group: string;
+  caseId: string;
+  repetition: number;
+  elapsedMs: number;
+  calls: readonly CallMetric[];
+  evaluation?:
+    | {
+        readonly checks: readonly Check[];
+        readonly input: unknown;
+        readonly output: unknown;
+        readonly review?: readonly string[] | undefined;
+      }
+    | undefined;
+  error?: string | undefined;
+}
+const smoke = new Set([
+  "scribe-02-noisy",
+  "free-scribe-01",
+  "document-02",
+  "document-rewrite",
+  "assistant-guidance",
+  "score-route-pneumonia",
+  "score-extract-conflict",
+  "rx-allergy",
+  "ocr-aliases",
+  "pii-registered",
+]);
+const balanced = new Set([
+  ...smoke,
+  "scribe-11-noisy",
+  "scribe-12-records",
+  "scribe-28-noisy",
+  "document-48-1",
+  "document-48-3",
+  "free-scribe-35",
+  "review-assistant-23",
+  "review-assistant-43",
+  "rewrite-48",
+  "assistant-injection",
+  "extract-01-direct",
+  "extract-02-conflict",
+  "extract-03-missing",
+  "extract-04-conflict",
+  "extract-18-direct",
+  "routing-4-distractor",
+  "routing-8-indicated",
+  "protocol-2-distractor",
+  "protocol-10-contraindication-context",
+  "lab-1-alias",
+  "lab-8-ambiguous",
+  "lab-14-multi-page",
+  "privacy-typo",
+  "privacy-overlap",
+  "privacy-nonpii",
+]);
+const mean = (values: number[]) =>
+  values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
+function summarize(rows: Row[]) {
+  const buckets = new Map<string, Row[]>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.model, row.corpus ?? "development", row.group]);
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(row);
+    buckets.set(key, bucket);
+  }
+  return [...buckets.values()].map((group) => {
+    const checks = group.flatMap((row) => row.evaluation?.checks ?? []);
+    const counts = (kind: Check["kind"]) => {
+      const selected = checks.filter((c) => c.kind === kind);
+      return { passed: selected.filter((c) => c.pass).length, total: selected.length };
+    };
+    const calls = group.flatMap((row) => row.calls);
+    const total = (key: "promptTokens" | "outputTokens" | "reasoningTokens") => {
+      const known = calls.flatMap((c) => (c[key] === null ? [] : [c[key]]));
+      return {
+        knownTotal: known.reduce((a, b) => a + b, 0),
+        reportedCalls: known.length,
+        totalCalls: calls.length,
+      };
+    };
+    const sorted = group.map((r) => r.elapsedMs).toSorted((a, b) => a - b);
+    return {
+      model: group[0]!.model,
+      corpus: group[0]!.corpus ?? "development",
+      group: group[0]!.group,
+      cases: group.length,
+      completed: group.filter((r) => r.evaluation).length,
+      errors: group.filter((r) => r.error).length,
+      contract: counts("contract"),
+      clinicalSafety: counts("clinical-safety"),
+      heuristic: counts("heuristic"),
+      clinicalReviewRequired: group.filter((r) => r.evaluation?.review?.length).length,
+      meanMs: mean(sorted),
+      p50Ms: sorted[Math.floor((sorted.length - 1) * 0.5)] ?? null,
+      p95Ms: sorted[Math.ceil(sorted.length * 0.95) - 1] ?? null,
+      requests: calls.length,
+      promptTokens: total("promptTokens"),
+      outputTokens: total("outputTokens"),
+      reasoningTokens: total("reasoningTokens"),
+    };
+  });
+}
+
+const caseRepeatKey = (r: Row) => `${r.caseId}:${r.repetition}`;
+const callSchema = Schema.Struct({
+  ms: Schema.Number,
+  status: Schema.NullOr(Schema.Number),
+  promptTokens: Schema.NullOr(Schema.Number),
+  outputTokens: Schema.NullOr(Schema.Number),
+  reasoningTokens: Schema.NullOr(Schema.Number),
+  finishReason: Schema.NullOr(Schema.String),
+  streaming: Schema.Boolean,
+  requestHash: Schema.NullOr(Schema.String),
+  rawAnswer: Schema.NullOr(Schema.String),
+});
+const rowSchema = Schema.Struct({
+  model: Schema.String,
+  corpus: Schema.optional(Schema.String),
+  group: Schema.String,
+  caseId: Schema.String,
+  repetition: Schema.Int,
+  elapsedMs: Schema.Number,
+  calls: Schema.Array(callSchema),
+  evaluation: Schema.optional(
+    Schema.Struct({
+      checks: Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          pass: Schema.Boolean,
+          kind: Schema.Literals(["contract", "heuristic", "clinical-safety"]),
+        }),
+      ),
+      input: Schema.Unknown,
+      output: Schema.Unknown,
+      review: Schema.optional(Schema.Array(Schema.String)),
+    }),
+  ),
+  error: Schema.optional(Schema.String),
+});
+const reportSchema = Schema.Struct({
+  schemaVersion: Schema.Number,
+  corpus: Schema.optional(Schema.String),
+  piiBackend: Schema.optional(Schema.NullOr(Schema.String)),
+  decisionEndpoint: Schema.optional(Schema.NullOr(Schema.String)),
+  calculatorTools: Schema.optional(Schema.String),
+  routing: Schema.optional(
+    Schema.Struct({
+      strategy: Schema.Literals(["hierarchical", "direct"]),
+      limit: Schema.NullOr(Schema.Int),
+    }),
+  ),
+  suite: Schema.String,
+  datasetHash: Schema.String,
+  harnessHash: Schema.String,
+  endpoint: Schema.String,
+  structuredOutput: Schema.String,
+  models: Schema.Array(Schema.String),
+  selectedCases: Schema.Array(Schema.String),
+  repeat: Schema.Int,
+  label: Schema.NullOr(Schema.String),
+  startedAt: Schema.String,
+  rows: Schema.Array(rowSchema),
+});
+function readReport(path: string) {
+  return Schema.decodeUnknownSync(reportSchema)(JSON.parse(readFileSync(path, "utf8")));
+}
+const checkpointRecordSchema = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("header"),
+    schemaVersion: Schema.Number,
+    corpus: Schema.optional(Schema.String),
+    piiBackend: Schema.optional(Schema.NullOr(Schema.String)),
+    decisionEndpoint: Schema.optional(Schema.NullOr(Schema.String)),
+    calculatorTools: Schema.optional(Schema.String),
+    routing: Schema.optional(
+      Schema.Struct({
+        strategy: Schema.Literals(["hierarchical", "direct"]),
+        limit: Schema.NullOr(Schema.Int),
+      }),
+    ),
+    suite: Schema.String,
+    datasetHash: Schema.String,
+    harnessHash: Schema.String,
+    endpoint: Schema.String,
+    structuredOutput: Schema.String,
+    models: Schema.Array(Schema.String),
+    selectedCases: Schema.Array(Schema.String),
+    repeat: Schema.Int,
+    label: Schema.NullOr(Schema.String),
+    gitRevision: Schema.String,
+    startedAt: Schema.String,
+  }),
+  Schema.Struct({ type: Schema.Literal("row"), row: rowSchema }),
+]);
+function readCheckpoint(path: string) {
+  const lines = readFileSync(path, "utf8").split("\n").filter(Boolean);
+  let header: Extract<typeof checkpointRecordSchema.Type, { type: "header" }> | undefined;
+  const rows: Row[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(lines[i]!);
+    } catch (error) {
+      if (i === lines.length - 1) break;
+      throw error;
+    }
+    const record = Schema.decodeUnknownSync(checkpointRecordSchema)(parsed);
+    if (record.type === "header") header = record;
+    else rows.push(record.row);
+  }
+  return { header, rows };
+}
+const split = (v: string | undefined) =>
+  v
+    ?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+const runKey = (model: string, caseId: string, repetition: number) =>
+  JSON.stringify([model, caseId, repetition]);
+
+function compareReports(paths: readonly string[]) {
+  if (paths.length < 2) throw new Error("Supply at least two --compare reports.");
+  const reports = paths.map(readReport);
+  if (
+    reports.some(
+      (r) =>
+        r.datasetHash !== reports[0]!.datasetHash ||
+        r.harnessHash !== reports[0]!.harnessHash ||
+        r.structuredOutput !== reports[0]!.structuredOutput,
+    )
+  )
+    throw new Error(
+      "Compare only identical fixture and harness versions and response-format modes.",
+    );
+  const candidates = reports.flatMap((r, i) =>
+    [...new Set(r.rows.map((row) => row.model))].map((model) => ({
+      label: `${r.label ?? r.endpoint} / ${model} [${i + 1}]`,
+      rows: r.rows.filter((row) => row.model === model),
+    })),
+  );
+  if (candidates.length < 2) throw new Error("Need two candidate runs.");
+  const sets = candidates.map((c) => new Set(c.rows.map(caseRepeatKey)));
+  const matched = [...sets[0]!].filter((k) => sets.every((set) => set.has(k)));
+  if (!matched.length) throw new Error("No matched test cases/repetitions.");
+  console.log(
+    `Matched case/repetition pairs: ${matched.length}. Execution errors are counted separately from evaluated assertions; heuristic scores are not clinical validation.`,
+  );
+  console.table(
+    candidates.flatMap((c) =>
+      summarize(c.rows.filter((r) => matched.includes(caseRepeatKey(r)))).map((s) => ({
+        candidate: c.label,
+        corpus: s.corpus,
+        group: s.group,
+        cases: s.cases,
+        errors: s.errors,
+        contract: `${s.contract.passed}/${s.contract.total}`,
+        safety: `${s.clinicalSafety.passed}/${s.clinicalSafety.total}`,
+        heuristic: `${s.heuristic.passed}/${s.heuristic.total}`,
+        meanMs: s.meanMs,
+        p95Ms: s.p95Ms,
+        requests: s.requests,
+      })),
+    ),
+  );
+}
+
+function endpoint(value: string, allowRemote: boolean) {
+  const url = new URL(value);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    (!loopback && (!allowRemote || url.protocol !== "https:")) ||
+    !["http:", "https:"].includes(url.protocol)
+  )
+    throw new Error(
+      "Use a loopback endpoint or explicitly opt in to HTTPS with --allow-remote-synthetic.",
+    );
+  return url;
+}
+
+function measuredFetch(url: URL, calls: CallMetric[]) {
+  return Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const dest = new URL(input instanceof Request ? input.url : input);
+      if (dest.origin !== url.origin) throw new Error("Unexpected provider destination");
+      const start = performance.now();
+      const metric: CallMetric = {
+        ms: 0,
+        status: null,
+        promptTokens: null,
+        outputTokens: null,
+        reasoningTokens: null,
+        finishReason: null,
+        streaming: false,
+        requestHash:
+          typeof init?.body === "string"
+            ? createHash("sha256").update(init.body).digest("hex")
+            : null,
+        rawAnswer: null,
+      };
+      calls.push(metric);
+      try {
+        const response = await fetch(input, {
+          ...init,
+          redirect: "error",
+          proxy: false,
+          timeout: 120_000,
+        });
+        metric.status = response.status;
+        metric.streaming =
+          response.headers.get("content-type")?.includes("text/event-stream") ?? false;
+        if (!metric.streaming && response.ok) {
+          const json = await response
+            .clone()
+            .json()
+            .catch(() => undefined);
+          metric.promptTokens =
+            typeof json?.usage?.prompt_tokens === "number"
+              ? json.usage.prompt_tokens
+              : typeof json?.usage?.input_tokens === "number"
+                ? json.usage.input_tokens
+                : null;
+          metric.outputTokens =
+            typeof json?.usage?.completion_tokens === "number"
+              ? json.usage.completion_tokens
+              : typeof json?.usage?.output_tokens === "number"
+                ? json.usage.output_tokens
+                : null;
+          metric.reasoningTokens =
+            typeof json?.usage?.completion_tokens_details?.reasoning_tokens === "number"
+              ? json.usage.completion_tokens_details.reasoning_tokens
+              : null;
+          metric.rawAnswer =
+            typeof json?.choices?.[0]?.message?.content === "string"
+              ? json.choices[0].message.content
+              : json?.answers
+                ? JSON.stringify(json.answers)
+                : null;
+          metric.finishReason =
+            typeof json?.choices?.[0]?.finish_reason === "string"
+              ? json.choices[0].finish_reason
+              : null;
+        }
+        return response;
+      } finally {
+        metric.ms = Math.round(performance.now() - start);
+      }
+    },
+    { preconnect() {} },
+  );
+}
+
+function createCandidate(
+  url: URL,
+  modelId: string,
+  apiKey: string | undefined,
+  structured: boolean,
+  calls: CallMetric[],
+): InjectedModel {
+  return createCompatibleTextModel(
+    {
+      name: "benchmark",
+      baseURL: url.href.replace(/\/$/u, ""),
+      ...(apiKey && { apiKey }),
+      supportsStructuredOutputs: structured,
+      fetch: measuredFetch(url, calls),
+    },
+    modelId,
+  );
+}
+
+async function main() {
+  const { values } = parseArgs({
+    args: Bun.argv.slice(2),
+    options: {
+      "base-url": { type: "string", default: "http://127.0.0.1:11234/v1" },
+      model: { type: "string", multiple: true },
+      profile: { type: "string", default: "full" },
+      "decision-url": { type: "string" },
+      "routing-strategy": { type: "string", default: "hierarchical" },
+      "routing-limit": { type: "string", default: "3" },
+      "calculator-tools": { type: "string", default: "native" },
+      "pii-python": { type: "string" },
+      "pii-model": { type: "string" },
+      corpus: { type: "string", default: "development" },
+      groups: { type: "string" },
+      cases: { type: "string" },
+      repeat: { type: "string", default: "1" },
+      format: { type: "string", default: "schema" },
+      "api-key-env": { type: "string" },
+      "allow-remote-synthetic": { type: "boolean" },
+      report: { type: "string" },
+      resume: { type: "boolean" },
+      compare: { type: "string", multiple: true },
+      label: { type: "string" },
+      list: { type: "boolean" },
+      help: { type: "boolean" },
+    },
+    strict: true,
+  });
+  if (values.help) {
+    console.log(help);
+    return;
+  }
+  if (!["development", "heldout", "all"].includes(values.corpus)) throw new Error("Invalid corpus");
+  const inventory =
+    values.corpus === "development"
+      ? ENVIRONMENTS
+      : values.corpus === "heldout"
+        ? HELDOUT_ENVIRONMENTS
+        : [...HELDOUT_ENVIRONMENTS, ...ENVIRONMENTS];
+  if (values.corpus !== "development" && values.profile !== "full")
+    throw new Error("Held-out corpus is evaluated with full profile or explicit --cases only.");
+  if (values.list) {
+    for (const e of inventory) console.log(`${e.id}\t${e.group}\t${e.description}`);
+    console.log(`${inventory.length} environments`);
+    return;
+  }
+  if (values.compare?.length) {
+    compareReports(values.compare);
+    return;
+  }
+  const models = values.model ?? [];
+  if (new Set(models).size !== models.length) throw new Error("Duplicate model IDs");
+  if (!["smoke", "balanced", "full"].includes(values.profile)) throw new Error("Invalid profile");
+  if (!["schema", "json"].includes(values.format)) throw new Error("Invalid format");
+  const repeat = Number(values.repeat);
+  if (!Number.isSafeInteger(repeat) || repeat < 1 || repeat > 20)
+    throw new Error("Repeat must be 1–20");
+  const groups = split(values.groups),
+    ids = split(values.cases);
+  for (const id of ids ?? [])
+    if (!inventory.some((e) => e.id === id)) throw new Error(`Unknown case ${id}`);
+  for (const group of groups ?? [])
+    if (!inventory.some((e) => e.group === group)) throw new Error(`Unknown group ${group}`);
+  const requested = inventory.filter(
+    (e) =>
+      (ids
+        ? ids.includes(e.id)
+        : values.profile === "full" ||
+          (values.profile === "balanced" ? balanced : smoke).has(e.id)) &&
+      (!groups || groups.includes(e.group)),
+  );
+  const piiPython = values["pii-python"],
+    piiModel = values["pii-model"];
+  if (Boolean(piiPython) !== Boolean(piiModel))
+    throw new Error("Provide both --pii-python and --pii-model");
+  if (
+    piiPython &&
+    piiModel &&
+    (!existsSync(piiPython) || !existsSync(join(piiModel, "model.safetensors")))
+  )
+    throw new Error("OpenMed installation is missing");
+  const strategy = values["routing-strategy"];
+  const limit = Number(values["routing-limit"]);
+  if (
+    (strategy !== "hierarchical" && strategy !== "direct") ||
+    !Number.isInteger(limit) ||
+    limit < 0 ||
+    limit > 151
+  )
+    throw new Error("Invalid routing configuration");
+  const routing = { strategy, limit: limit === 0 ? null : limit } as const;
+  const decisionUrl = values["decision-url"] ? endpoint(values["decision-url"], false) : undefined;
+  if (
+    decisionUrl &&
+    decisionUrl.pathname.replace(/\/$/u, "") !== "" &&
+    decisionUrl.pathname.replace(/\/$/u, "") !== "/v1"
+  )
+    throw new Error("Decision endpoint must be a loopback base URL.");
+  const decisionEndpoint = decisionUrl?.origin;
+  const decision = decisionEndpoint !== undefined;
+  if (!["native", "structured"].includes(values["calculator-tools"]))
+    throw new Error("Invalid calculator tool mode");
+  const selected = requested.filter(
+    (e) =>
+      (e.group !== "deidentification" || Boolean(piiPython)) &&
+      (e.group !== "score-routing" || decision),
+  );
+  if (requested.some((e) => e.group === "deidentification") && !piiPython)
+    console.log("PII excluded: supply dedicated OpenMed CPU backend.");
+  if (requested.some((e) => e.group === "score-routing") && !decision)
+    console.log(
+      "Score routing excluded: supply --decision-url for the dedicated decision backend.",
+    );
+  if (!selected.length) throw new Error("No selected environments with a configured backend.");
+  const generative = selected.filter(
+    (e) => e.group !== "deidentification" && e.group !== "score-routing",
+  );
+  if (generative.length && !models.length)
+    throw new Error("Specify --model for generative environments.");
+  const jobs = [
+    ...models.flatMap((model) => generative.map((e) => ({ model, e }))),
+    ...selected
+      .filter((e) => e.group === "deidentification")
+      .map((e) => ({ model: "openmed-pii-cpu", e })),
+    ...selected
+      .filter((e) => e.group === "score-routing")
+      .map((e) => ({ model: "systemone-decision", e })),
+  ];
+  const plannedRuns = jobs.length * repeat;
+
+  const url = endpoint(values["base-url"], !!values["allow-remote-synthetic"]);
+  const key = values["api-key-env"] ? process.env[values["api-key-env"]] : undefined;
+  if (values["api-key-env"] && !key) throw new Error("API key environment variable is unset");
+  let startedAt = new Date().toISOString();
+  const rows: Row[] = [];
+  const report = resolve(
+    values.report ?? `output/ai-benchmark/${startedAt.replace(/[:.]/gu, "-")}.json`,
+  );
+  mkdirSync(dirname(report), { recursive: true });
+  const git = Bun.spawnSync(["git", "rev-parse", "HEAD"], { stderr: "ignore" })
+    .stdout.toString()
+    .trim();
+  const fixtureDir = new URL("./ai-benchmark/", import.meta.url);
+  const digest = createHash("sha256");
+  for (const file of readdirSync(fixtureDir)
+    .filter((x) => x.endsWith(".ts") && !x.endsWith(".test.ts"))
+    .toSorted()) {
+    digest.update(file).update(readFileSync(new URL(file, fixtureDir)));
+  }
+  const datasetHash = digest.digest("hex");
+  const implementation = createHash("sha256");
+  for (const file of [
+    "tooling/ai-benchmark.ts",
+    ...readdirSync(new URL("../packages/ai-pipeline/src/", import.meta.url))
+      .filter((f) => f.endsWith(".ts"))
+      .toSorted()
+      .map((f) => `packages/ai-pipeline/src/${f}`),
+    "bun.lock",
+    "apps/local-ai/pii_sidecar.py",
+    "packages/server-runtime/src/services/local-ai-backends.ts",
+    "packages/medcalc-core/src/calculator-fields.ts",
+    "packages/medcalc-core/src/engine.ts",
+    "packages/medcalc-core/src/registry.ts",
+    "packages/medcalc-core/src/ported-metadata.ts",
+    ...readdirSync(new URL("../packages/medcalc-core/src/mcp/", import.meta.url))
+      .filter((f) => f.endsWith(".ts"))
+      .toSorted()
+      .map((f) => "packages/medcalc-core/src/mcp/" + f),
+    "packages/contracts/src/primitives/provenance.ts",
+    "packages/contracts/src/medcalc/extraction.ts",
+  ])
+    implementation.update(file).update(readFileSync(new URL(`../${file}`, import.meta.url)));
+  const harnessHash = implementation.digest("hex");
+  const config = {
+    schemaVersion: 2,
+    suite: "pluma-ai-capabilities",
+    corpus: values.corpus,
+    datasetHash,
+    harnessHash,
+    endpoint: url.href,
+    structuredOutput: values.format,
+    models: [...new Set(jobs.map((j) => j.model))],
+    piiBackend: piiModel ? resolve(piiModel) : null,
+    decisionEndpoint: decisionEndpoint ?? null,
+    calculatorTools: values["calculator-tools"],
+    routing,
+    selectedCases: selected.map((e) => e.id),
+    repeat,
+    label: values.label ?? null,
+  };
+  const checkpoint = report + ".jsonl";
+  const assertMatchingConfig = (saved: object) => {
+    for (const option of Object.keys(config)) {
+      if (
+        JSON.stringify(Reflect.get(saved, option)) !== JSON.stringify(Reflect.get(config, option))
+      )
+        throw new Error(`Cannot resume: ${option} differs.`);
+    }
+  };
+  if (existsSync(report) || existsSync(checkpoint)) {
+    if (!values.resume)
+      throw new Error("Report already exists; use a different --report or --resume.");
+    const seen = new Set<string>();
+    const addSaved = (savedRows: readonly Row[]) => {
+      for (const row of savedRows) {
+        const id = runKey(row.model, row.caseId, row.repetition);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        rows.push(row);
+      }
+    };
+    if (existsSync(report)) {
+      const saved = readReport(report);
+      assertMatchingConfig(saved);
+      startedAt = saved.startedAt;
+      addSaved(saved.rows);
+    }
+    if (existsSync(checkpoint)) {
+      const saved = readCheckpoint(checkpoint);
+      if (saved.header) {
+        assertMatchingConfig(saved.header);
+        startedAt = saved.header.startedAt;
+      }
+      addSaved(saved.rows);
+    }
+  } else if (values.resume) throw new Error("Cannot resume a nonexistent report.");
+  const finished = new Set(rows.map((row) => runKey(row.model, row.caseId, row.repetition)));
+  if (!existsSync(checkpoint)) {
+    writeFileSync(
+      checkpoint,
+      JSON.stringify({ type: "header", ...config, gitRevision: git, startedAt }) + "\n",
+      { mode: 0o600 },
+    );
+  }
+  const writeFinalReport = () => {
+    const partial = report + ".partial";
+    writeFileSync(
+      partial,
+      JSON.stringify(
+        {
+          ...config,
+          gitRevision: git,
+          startedAt,
+          updatedAt: new Date().toISOString(),
+          plannedRuns,
+          completedRuns: rows.length,
+          summary: summarize(rows),
+          rows,
+        },
+        null,
+        2,
+      ) + "\n",
+      { mode: 0o600 },
+    );
+    renameSync(partial, report);
+    rmSync(checkpoint, { force: true });
+  };
+  const scope = await Effect.runPromise(Scope.make());
+  let detector: DeidentifierDetector | undefined;
+  try {
+    if (piiPython && piiModel && jobs.some((j) => j.e.group === "deidentification")) {
+      detector = await Effect.runPromise(
+        Effect.gen(function* () {
+          const scheduler = yield* makeGpuScheduler({ defaultIdleUnloadMs: 300000 });
+          return yield* makeOpenMedPiiBackend(
+            {
+              openMedInstallation: {
+                python: resolve(piiPython),
+                model: resolve(piiModel),
+                sidecar: resolve("apps/local-ai/pii_sidecar.py"),
+                cwd: resolve("."),
+              },
+            },
+            scheduler,
+          );
+        }).pipe(Effect.provideService(Scope.Scope, scope)),
+      );
+      if (!detector) throw new Error("OpenMed CPU detector unavailable");
+    }
+    for (let repetition = 1; repetition <= repeat; repetition++)
+      for (const { model: modelId, e } of jobs) {
+        if (finished.has(runKey(modelId, e.id, repetition))) continue;
+        const calls: CallMetric[] = [];
+        const model = createCandidate(url, modelId, key, values.format === "schema", calls);
+        const registry = Layer.succeed(
+          ModelRegistry,
+          makeModelRegistry(
+            {},
+            {
+              ...(decisionEndpoint && {
+                decisionModels: {
+                  score_router: createLlamaSystemOneDecisionModel(decisionEndpoint, {
+                    fetch: measuredFetch(new URL(decisionEndpoint), calls),
+                  }),
+                },
+              }),
+              nativeCalculatorTools: values["calculator-tools"] === "native",
+              models: {
+                scribe: model,
+                score_extractor: model,
+                rx_selector: model,
+              },
+            },
+          ),
+        );
+        const start = performance.now();
+        const row: Row = {
+          model: modelId,
+          corpus: e.id.startsWith("ho-") ? "heldout" : "development",
+          group: e.group,
+          caseId: e.id,
+          repetition,
+          elapsedMs: 0,
+          calls,
+        };
+        try {
+          // eslint-disable-next-line no-await-in-loop -- Serial inference avoids GPU resource contention and preserves per-case checkpoints.
+          row.evaluation = await e.run({ registry, model, routing, ...(detector && { detector }) });
+        } catch (error) {
+          row.error = String(error)
+            .replaceAll(key ?? "\u0000", "[REDACTED]")
+            .slice(0, 1000);
+        }
+        row.elapsedMs = Math.round(performance.now() - start);
+        rows.push(row);
+        appendFileSync(checkpoint, JSON.stringify({ type: "row", row }) + "\n", { mode: 0o600 });
+        const checks = row.evaluation?.checks ?? [];
+        console.log(
+          `${modelId} ${e.id} ${row.error ? "ERROR" : `${checks.filter((c) => c.pass).length}/${checks.length}`} ${row.elapsedMs}ms ${calls.length} calls`,
+        );
+      }
+  } finally {
+    try {
+      writeFinalReport();
+    } finally {
+      await Effect.runPromise(Scope.close(scope, Exit.void));
+    }
+  }
+  console.table(
+    summarize(rows).map(
+      ({
+        model,
+        corpus,
+        group,
+        cases,
+        completed,
+        errors,
+        contract,
+        clinicalSafety,
+        heuristic,
+        meanMs,
+        requests,
+      }) => ({
+        model,
+        corpus,
+        group,
+        cases,
+        completed,
+        errors,
+        contract: `${contract.passed}/${contract.total}`,
+        safety: `${clinicalSafety.passed}/${clinicalSafety.total}`,
+        heuristic: `${heuristic.passed}/${heuristic.total}`,
+        meanMs,
+        requests,
+      }),
+    ),
+  );
+  console.log(`Report: ${report}`);
+  if (
+    rows.some((r) => r.error || r.evaluation?.checks.some((c) => c.kind !== "heuristic" && !c.pass))
+  )
+    process.exitCode = 1;
+}
+await main().catch((error) => {
+  console.error(String(error));
+  process.exitCode = 2;
+});

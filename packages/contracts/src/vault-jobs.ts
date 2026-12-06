@@ -100,7 +100,11 @@ export const QueuedJobResultSchema = Schema.Union([
   NativeJobResultSchema,
   DeltaPreflightResultSchema,
   DeltaApplyResultSchema,
-  Schema.Struct({ type: Schema.Literals(["diarization", "proposals", "google_calendar"]) }),
+  Schema.Struct({ type: Schema.Literals(["diarization", "google_calendar"]) }),
+  Schema.Struct({
+    type: Schema.Literal("proposals"),
+    scoreRouting: Schema.optional(Schema.Literals(["unconfigured", "evaluated"])),
+  }),
 ]);
 const QueuedJobTypeSchema = Schema.Union([
   NativeJobTypeSchema,

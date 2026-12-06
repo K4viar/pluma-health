@@ -401,7 +401,7 @@ async function main(): Promise<void> {
             ? {
                 deidentifier: localLlm,
                 scribe: localLlm,
-                score_router: localLlm,
+                score_extractor: localLlm,
                 rx_selector: localLlm,
               }
             : {}),

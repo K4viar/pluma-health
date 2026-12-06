@@ -89,6 +89,21 @@ export function ScoreCompletion({
   const reviewed = evaluation.data?.draft === draft ? evaluation.data : undefined;
   return (
     <>
+      {card.interimUnavailable && (
+        <Message error>
+          Avaliação parcial indisponível. Nenhum total calculado. Revise a segurança clínica
+          diretamente.
+        </Message>
+      )}
+      {card.interimInterpretation && (
+        <>
+          <Message strong>Avaliação parcial — sem escore total</Message>
+          <Message>{card.interimInterpretation.summary}</Message>
+          {card.interimInterpretation.warnings?.map((w) => (
+            <Message key={w.message}>{w.message}</Message>
+          ))}
+        </>
+      )}
       <Control
         node={{
           ...form,

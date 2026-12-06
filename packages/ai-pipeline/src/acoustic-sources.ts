@@ -12,6 +12,8 @@ export interface ScoreSource extends AcousticTurn {
   readonly sourceKind: EvidenceRef["sourceKind"];
   readonly sourceId: string;
   readonly timestampMs?: number;
+  readonly observedAt?: string;
+  readonly speaker?: EvidenceRef["speaker"];
 }
 
 export function acousticSources(sources: readonly ScoreSource[]) {
@@ -35,14 +37,37 @@ export function sourcesWithDoctorNotes(sources: readonly ScoreSource[]) {
 export const routingSourceText = (source: ScoreSource) =>
   source.sourceKind === "audio_transcript" ? reviewedTurnText(source) : source.text;
 
+export function sourceHeader(source: ScoreSource, index: number) {
+  const metadata = [
+    source.sourceKind,
+    source.observedAt && "data=" + source.observedAt,
+    source.speaker && "falante=" + source.speaker,
+    source.timestampMs !== undefined && "offset_ms=" + source.timestampMs,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return `Fonte ${index} (${metadata})`;
+}
+export function scoreEvidenceRef(source: ScoreSource, excerpt: string) {
+  return {
+    sourceKind: source.sourceKind,
+    sourceId: source.sourceId,
+    excerpt,
+    ...(source.observedAt && { observedAt: source.observedAt }),
+    ...(source.speaker && { speaker: source.speaker }),
+    ...(source.timestampMs !== undefined && { timestampMs: source.timestampMs }),
+  };
+}
 export function formatModelSources(sources: readonly ScoreSource[]) {
   const notes = sources
     .map(
       (source, index) =>
-        `Fonte ${index} (${source.sourceKind}): ${source.sourceKind === "audio_transcript" ? serializeAcousticTurn(source) : source.text}`,
+        `${sourceHeader(source, index)}: ${source.sourceKind === "audio_transcript" ? serializeAcousticTurn(source) : source.text}`,
     )
     .join("\n");
-  return sources.some((source) => source.uncertainties?.length)
+  return sources.some((source) =>
+    source.uncertainties?.some((span) => !span.status || span.status === "open"),
+  )
     ? `${acousticReviewInstructions}\n${notes}`
     : notes;
 }

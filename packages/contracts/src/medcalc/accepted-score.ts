@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { CalculatorId, ClinicianId, EncounterId, PatientId, ProposalId } from "../primitives/ids";
 import { EngineStamp } from "../primitives/provenance";
 import { NonEmptyString } from "../schema";
-import { isoDateTimeSchema } from "../shared";
+import { isoDateTimeSchema, jsonValueSchema } from "../shared";
 import { CalculatorReference } from "./catalog";
 import { TriStateField } from "./extraction";
 
@@ -21,6 +21,7 @@ export const AcceptedScoreFact = Schema.Struct({
   severity: NonEmptyString,
   interpretation: NonEmptyString,
   engineStamp: EngineStamp,
+  engineResult: Schema.optional(jsonValueSchema),
   references: Schema.Array(CalculatorReference),
   acceptedByClinicianId: ClinicianId,
   acceptedAt: isoDateTimeSchema,

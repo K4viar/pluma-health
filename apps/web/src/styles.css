@@ -616,3 +616,13 @@ body:has([data-clinical-focus]) {
     border: 0 !important;
   }
 }
+
+.clinical-content [data-clinical-template-field] {
+  display: inline-block;
+  border: 1px dashed currentColor;
+  border-radius: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.9em;
+  color: var(--clinical-text);
+  background: var(--clinical-surface-subtle);
+}

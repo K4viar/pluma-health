@@ -68,8 +68,8 @@ export function createLlamaSystemOneDecisionModel(
   let end = baseUrl.length;
   while (end > 0 && baseUrl.charCodeAt(end - 1) === 47) end -= 1;
   const endpoint = `${baseUrl.slice(0, end)}/v1/systemone`;
-  const batchSize = Math.max(1, Math.min(32, options.batchSize ?? 16));
-  const timeoutMs = options.timeoutMs ?? 30_000;
+  const batchSize = Math.max(1, Math.min(32, options.batchSize ?? 8));
+  const timeoutMs = options.timeoutMs ?? 60_000;
   const httpFetch = options.fetch ?? fetch;
 
   return {

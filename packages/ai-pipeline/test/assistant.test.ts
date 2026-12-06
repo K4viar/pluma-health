@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import type { CloudZdrProvider } from "@medsuite/contracts/ai/provider-config";
 import { MockLanguageModelV4 } from "ai/test";
-import { Effect, Layer } from "effect";
+import { Cause, Effect, Exit, Layer } from "effect";
+import { AiPipelineError } from "../src/model-output";
 import {
   ClinicalAssistantPipeline,
   ClinicalAssistantPipelineLive,
@@ -189,4 +190,159 @@ test("document improvement returns a proposal and only resolves supplied source 
     summary: "Pontuação ajustada.",
     citations: [source],
   });
+});
+
+test("semantic field proposals preserve missing slots and require patient-specific citations", async () => {
+  const chart = {
+    sourceKind: "chart" as const,
+    sourceId: "synthetic-chart",
+    title: "Anotação manual",
+    excerpt: "Retorno em quatorze dias.",
+  };
+  const cases = [
+    {
+      status: "missing",
+      text: "Alergias: pendente",
+      sources: [],
+      expectedStatus: "missing",
+      expectedText: "",
+    },
+    {
+      status: "filled",
+      text: "Retorno em 14 dias.",
+      sources: [1, 1],
+      expectedStatus: "filled",
+      expectedText: "Retorno em 14 dias.",
+    },
+    {
+      status: "filled",
+      text: "Retorno em 7 dias.",
+      sources: [2],
+      expectedStatus: "uncertain",
+      expectedText: "",
+    },
+  ];
+  for (const { status, text, sources, expectedStatus, expectedText } of cases) {
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async ({ prompt }) => {
+        const serialized = JSON.stringify(prompt);
+        expect(serialized).not.toContain(source.excerpt);
+        expect(serialized).not.toContain("Texto fixo.");
+        const draft = { id: 1, status, text, sources };
+        calls += 1;
+        return generated(
+          JSON.stringify({
+            fields: [
+              calls === 1
+                ? draft
+                : {
+                    ...draft,
+                    fulfillment: status === "filled" ? "complete" : "absent",
+                    reason: "Verificação clínica.",
+                    conflicts: [],
+                    uncertainties: [],
+                  },
+            ],
+          }),
+        );
+      },
+    });
+    const result = await Effect.runPromise(
+      Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+        service.improveDocument({
+          ...input,
+          sources: [source, chart],
+          consultationId: crypto.randomUUID(),
+          documentTitle: "Relatório",
+          currentText: "Texto fixo.",
+          instruction: "Descreva apenas a conduta registrada.",
+          templateField: { label: "Conduta", instruction: "Descreva apenas a conduta registrada." },
+        }),
+      ).pipe(Effect.provide(layer(model))),
+    );
+    expect(calls).toBe(2);
+    expect(result).toMatchObject({
+      fieldStatus: expectedStatus,
+      proposedText: expectedText,
+      citations: expectedStatus === "filled" ? [chart] : [],
+    });
+  }
+});
+
+test("document quick action emits only the reviewed document and its allowed references", async () => {
+  let calls = 0;
+  const restricted = { ...source, sourceId: "restricted", excerpt: "Informação excluída." };
+  const model = new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      calls += 1;
+      expect(JSON.stringify(prompt)).toContain("Não mencione fatos excluídos");
+      return generated(
+        JSON.stringify(
+          calls === 1
+            ? { text: "Rascunho com informação excluída.", sourceNumbers: [1, 2] }
+            : { text: "Acesso à água autorizado.", sourceNumbers: [1, 99] },
+        ),
+      );
+    },
+  });
+  const deltas: string[] = [];
+  const result = await Effect.runPromise(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.streamRespond(
+        { ...input, quickAction: "documents", sources: [source, restricted] },
+        (delta) => deltas.push(delta),
+      ),
+    ).pipe(Effect.provide(layer(model))),
+  );
+  expect(result).toEqual({ content: "Acesso à água autorizado.", citations: [source] });
+  expect(deltas).toEqual(["Acesso à água autorizado."]);
+  expect(calls).toBe(2);
+});
+
+test("empty revised documents and aborted document actions fail as typed AiPipelineError instead of defects", async () => {
+  const emptyModel = new MockLanguageModelV4({
+    doGenerate: [
+      generated(JSON.stringify({ text: "Rascunho inicial.", sourceNumbers: [1] })),
+      generated(JSON.stringify({ text: "   ", sourceNumbers: [] })),
+    ],
+  });
+  const emptyExit = await Effect.runPromiseExit(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.respond({ ...input, quickAction: "documents" }),
+    ).pipe(Effect.provide(layer(emptyModel))),
+  );
+  expect(Exit.isFailure(emptyExit)).toBe(true);
+  if (Exit.isFailure(emptyExit)) {
+    const found = Cause.findError(emptyExit.cause);
+    expect(found._tag).toBe("Success");
+    if (found._tag === "Success") {
+      expect(found.success).toBeInstanceOf(AiPipelineError);
+      expect(found.success.message).toBe("O documento revisado está vazio.");
+    }
+  }
+
+  const abort = new AbortController();
+  let step = 0;
+  const abortingModel = new MockLanguageModelV4({
+    doGenerate: async () => {
+      step += 1;
+      if (step === 2) abort.abort();
+      return generated(JSON.stringify({ text: "Documento pronto.", sourceNumbers: [1] }));
+    },
+  });
+  const abortedExit = await Effect.runPromiseExit(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.streamRespond({ ...input, quickAction: "documents" }, () => {}, abort.signal),
+    ).pipe(Effect.provide(layer(abortingModel))),
+  );
+  expect(Exit.isFailure(abortedExit)).toBe(true);
+  if (Exit.isFailure(abortedExit)) {
+    const found = Cause.findError(abortedExit.cause);
+    expect(found._tag).toBe("Success");
+    if (found._tag === "Success") {
+      expect(found.success).toBeInstanceOf(AiPipelineError);
+      expect(found.success.message).toBe("Geração interrompida.");
+    }
+  }
 });

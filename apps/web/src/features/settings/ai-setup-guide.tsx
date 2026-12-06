@@ -137,8 +137,8 @@ function LocalResources({ status }: { status: AiSetupStatus | undefined }) {
         ))}
       </ul>
       <p className="mt-3">
-        Nemotron e OpenMed PII usam GPU NVIDIA compatível quando disponível ou CPU, com desempenho
-        reduzido.
+        Nemotron usa GPU NVIDIA compatível quando disponível ou CPU; OpenMed PII usa CPU, com
+        desempenho reduzido.
       </p>
       <Link
         className="mt-3 inline-block underline"

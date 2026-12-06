@@ -263,7 +263,7 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "medcalc_pressao_arterial_media_pam", arguments: input },
+        params: { name: "pressao_arterial_media_pam", arguments: input },
       }),
     });
     expect(toolCall.status).toBe(200);

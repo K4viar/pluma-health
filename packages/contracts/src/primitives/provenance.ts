@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { NonEmptyString } from "../schema";
-import { isoDateTimeSchema } from "../shared";
+import { calendarDateSchema, isoDateTimeSchema } from "../shared";
 
 export const EvidenceSourceKind = Schema.Literals([
   "manual_note",
@@ -17,6 +17,10 @@ export const EvidenceRef = Schema.Struct({
   sourceId: Schema.NullOr(NonEmptyString),
   excerpt: Schema.optional(NonEmptyString),
   page: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  observedAt: Schema.optional(Schema.Union([isoDateTimeSchema, calendarDateSchema])),
+  speaker: Schema.optional(
+    Schema.Literals(["clinician", "patient", "companion", "other", "unknown"]),
+  ),
   timestampMs: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   checkedSources: Schema.optional(Schema.NonEmptyArray(NonEmptyString)),
   note: Schema.optional(NonEmptyString),

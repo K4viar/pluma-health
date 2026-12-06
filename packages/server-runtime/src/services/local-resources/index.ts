@@ -35,7 +35,7 @@ export class ManagedResources {
     return {
       ...config,
       ...(assistant && { scribe: assistant, score_extractor: assistant }),
-      ...(assistant && !hasScores && { score_router: assistant, rx_selector: assistant }),
+      ...(assistant && !hasScores && { rx_selector: assistant }),
       ...(hasScores && { score_router: { kind: "d1_2b" }, rx_selector: { kind: "d1_2b" } }),
       ...(this.manager.installation("transcription") && { stt: { kind: "nemotron" } }),
     };

@@ -34,14 +34,14 @@ test("sends independent providers and always enables reversible de-identificatio
       removeKey: false,
     },
     scribe: { ...cloud, apiKeyRef: " SCRIBE " },
-    score_router: { ...cloud, model: "score-model", apiKeyRef: "SCORES" },
+    score_extractor: { ...cloud, model: "score-model", apiKeyRef: "SCORES" },
     rx_selector: { kind: "disabled" },
   });
   expect(Schema.decodeUnknownSync(ClinicianAiSettings)(settings)).toEqual({
     stt: { kind: "local", baseUrl: "http://127.0.0.1:8080", model: "whisper" },
     deidentifier: { kind: "local", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen2.5:1.5b" },
     scribe: { ...cloud, apiKeyRef: "SCRIBE" },
-    score_router: { ...cloud, model: "score-model", apiKeyRef: "SCORES" },
+    score_extractor: { ...cloud, model: "score-model", apiKeyRef: "SCORES" },
   });
 });
 
@@ -53,11 +53,11 @@ test("requires review of credentials omitted by the settings endpoint", () => {
     hasApiKey: true,
   });
   const zdr = providerForm(cloud);
-  expect(() => validateAiSettings({ score_router: local })).toThrow("confirme sua remoção");
+  expect(() => validateAiSettings({ score_extractor: local })).toThrow("confirme sua remoção");
   expect(() => validateAiSettings({ scribe: zdr })).toThrow("referência da chave");
   if (local.kind !== "local") throw new Error("Esperado provedor local.");
-  expect(validateAiSettings({ score_router: { ...local, removeKey: true } })).toEqual({
-    score_router: { kind: "local", baseUrl: "http://localhost:11434", model: "local" },
+  expect(validateAiSettings({ score_extractor: { ...local, removeKey: true } })).toEqual({
+    score_extractor: { kind: "local", baseUrl: "http://localhost:11434", model: "local" },
   });
 });
 

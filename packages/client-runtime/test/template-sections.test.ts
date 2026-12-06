@@ -1,7 +1,12 @@
+import { hasClinicalTemplatePolicy } from "@medsuite/shared/rich-text";
 import { expect, test } from "bun:test";
 import type { JsonValue } from "@medsuite/contracts/shared";
 import {
   createTemplateSection,
+  appendTemplateSectionField,
+  fillClinicalTemplateField,
+  protectClinicalTemplate,
+  removeTemplateSectionField,
   createTemplateSections,
   moveTemplateSection,
   readTemplateSections,
@@ -97,4 +102,112 @@ test("adding and removing sections retains the content and identity of remaining
     { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Seguimento" }] },
     { type: "paragraph" },
   ]);
+});
+
+test("semantic fields replace only a single matching node, preserving fixed text, marks, and table layout", () => {
+  const id = "12345678-1234-4123-8123-123456789012";
+  const field: JsonValue = {
+    type: "clinicalTemplateField",
+    attrs: { id, label: "História", instruction: "Descreva os sintomas relatados." },
+    marks: [{ type: "bold" }],
+  };
+  const fixed: JsonValue = { type: "text", text: "Declaro: ", marks: [{ type: "italic" }] };
+  const doc = {
+    type: "doc",
+    content: [
+      { type: "paragraph", attrs: { textAlign: "center" }, content: [fixed, field] },
+      ...content,
+    ],
+  };
+  const expected = {
+    ...doc,
+    content: [
+      {
+        type: "paragraph",
+        attrs: { textAlign: "center" },
+        content: [
+          fixed,
+          { type: "text", text: "Linha 1", marks: [{ type: "bold" }] },
+          { type: "hardBreak" },
+          { type: "text", text: "<script>não é HTML</script>", marks: [{ type: "bold" }] },
+        ],
+      },
+      ...content,
+    ],
+  };
+  expect(fillClinicalTemplateField(doc, id, "Linha 1\n<script>não é HTML</script>")).toEqual(
+    expected,
+  );
+  expect(fillClinicalTemplateField(doc, id, " ")).toBeUndefined();
+  expect(fillClinicalTemplateField(doc, "unknown", "x")).toBeUndefined();
+  expect(
+    fillClinicalTemplateField(
+      { ...doc, content: [...doc.content, { type: "paragraph", content: [field] }] },
+      id,
+      "x",
+    ),
+  ).toBeUndefined();
+  expect(doc.content[0]).toEqual({
+    type: "paragraph",
+    attrs: { textAlign: "center" },
+    content: [fixed, field],
+  });
+});
+
+test("fields-only policy survives filling the final slot and leaves original template untouched", () => {
+  const id = "12345678-1234-4123-8123-123456789012";
+  const doc = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "clinicalTemplateField", attrs: { id, label: "HDA", instruction: "Sintomas." } },
+        ],
+      },
+    ],
+  };
+  const protectedDoc = protectClinicalTemplate(doc);
+  expect(hasClinicalTemplatePolicy(doc)).toBe(false);
+  expect(hasClinicalTemplatePolicy(protectedDoc)).toBe(true);
+  expect(hasClinicalTemplatePolicy(fillClinicalTemplateField(protectedDoc, id, "Tosse"))).toBe(
+    true,
+  );
+});
+
+test("mobile typed field authoring preserves existing rich content and prevents flattening", () => {
+  const field = {
+    id: "12345678-1234-4123-8123-123456789012",
+    label: "Potássio",
+    instruction: "Resultado atual.",
+    kind: "result" as const,
+  };
+  const initial = sections();
+  const changed = appendTemplateSectionField(initial, "section-0", field);
+  expect(writeTemplateSections(changed)).toEqual([
+    ...content.slice(0, 2),
+    { type: "paragraph", content: [{ type: "clinicalTemplateField", attrs: field }] },
+    ...content.slice(2),
+  ]);
+  expect(
+    writeTemplateSections(updateTemplateSection(changed, "section-0", { body: "plain text" })),
+  ).toEqual(writeTemplateSections(changed));
+  expect(appendTemplateSectionField(changed, "section-1", field)).toBe(changed);
+
+  const secondField = {
+    id: "22345678-1234-4123-8123-123456789012",
+    label: "Creatinina",
+    instruction: "Ultimo exame renal.",
+    kind: "result" as const,
+  };
+  const withTwo = appendTemplateSectionField(changed, "section-0", secondField);
+  const removedOne = removeTemplateSectionField(withTwo, "section-0", field.id);
+  expect(writeTemplateSections(removedOne)).toEqual([
+    ...content.slice(0, 2),
+    { type: "paragraph", content: [{ type: "clinicalTemplateField", attrs: secondField }] },
+    ...content.slice(2),
+  ]);
+  const removedAll = removeTemplateSectionField(removedOne, "section-0", secondField.id);
+  expect(writeTemplateSections(removedAll)).toEqual(content);
+  expect(removeTemplateSectionField(changed, "section-0", "missing")).toBe(changed);
 });

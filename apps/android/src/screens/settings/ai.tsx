@@ -35,11 +35,15 @@ function Provider({
     kinds.push(["cloud_zdr", "Cloud ZDR"]);
     if (role === "rx_selector" || role === "score_router") kinds.push(["d1_2b", "Liquid d1-2B"]);
   }
+  const providers =
+    role === "score_router"
+      ? kinds.filter(([kind]) => kind === "disabled" || kind === "d1_2b")
+      : kinds;
   return (
     <Section title={aiRoleLabels[role]}>
       <SelectField
         label="Provedor"
-        options={kinds}
+        options={providers}
         value={value.kind}
         onChange={(k) => change(emptyProvider(k))}
       />
@@ -57,6 +61,17 @@ function Provider({
             onChangeText={(v) => change({ ...value, model: v })}
           />
         </>
+      )}
+      {value.kind === "local" && (role === "scribe" || role === "score_extractor") && (
+        <SelectField
+          label="Chamada de calculadora"
+          options={[
+            ["native", "Ferramenta nativa"],
+            ["structured", "Entrada estruturada"],
+          ]}
+          value={value.calculatorTools ?? "native"}
+          onChange={(calculatorTools) => change({ ...value, calculatorTools })}
+        />
       )}
       {value.kind === "local" && (
         <>

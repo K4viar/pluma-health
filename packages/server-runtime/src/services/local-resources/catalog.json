@@ -233,7 +233,7 @@
         "runtime": "python-current",
         "model": "openmed",
         "ramGib": 8,
-        "vramMib": 1350,
+        "vramMib": 0,
         "workingBytes": 12000000000
       }
     }

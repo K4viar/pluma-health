@@ -42,6 +42,7 @@ import {
   EncounterProposalInput,
   PatientLongitudinalContext,
   ScribeProposalInput,
+  ScoreProposalInput,
   SetActiveEncounterInput,
   UpdateTranscriptSpeakerInput,
   ResolveAcousticUncertaintyInput,
@@ -228,11 +229,13 @@ export function registerNativeEncounterRoutes(
     );
   });
   app.post("/api/encounters/:encounterId/scores/propose", async (c) => {
-    const { actor, encounterId } = await proposalInput(c, EncounterProposalInput);
+    const { actor, encounterId, options } = await proposalInput(c, ScoreProposalInput);
     return run(
       c,
       Schema.Array(ScoreProposalCard),
-      Effect.flatMap(EncounterAiService, (service) => service.proposeScores(actor, encounterId)),
+      Effect.flatMap(EncounterAiService, (service) =>
+        service.proposeScores(actor, encounterId, options.calculatorId),
+      ),
     );
   });
   app.post("/api/encounters/:encounterId/scores/review", async (c) => {
