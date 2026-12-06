@@ -71,8 +71,8 @@ function buildColors(scheme: "light" | "dark") {
     sageInk: dark ? palette.sage[200] : palette.sage[800],
     periwinkleSurface: dark ? palette.periwinkle[950] : palette.periwinkle[50],
     periwinkleInk: dark ? palette.periwinkle[200] : palette.periwinkle[800],
-    backdrop: dark ? "rgba(2, 6, 23, 0.76)" : "rgba(15, 23, 42, 0.48)",
-    shadowColor: dark ? "#000000" : "#0f172a",
+    backdrop: dark ? "rgba(11, 12, 12, 0.78)" : "rgba(28, 30, 29, 0.44)",
+    shadowColor: dark ? "#000000" : "#1c1e1d",
     print: printColors,
   };
 }

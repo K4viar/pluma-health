@@ -127,10 +127,13 @@ export function CalculatorQuickSearch({
         type="button"
         onClick={open}
         aria-keyshortcuts="Control+k Meta+k"
-        className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm font-semibold"
+        className="btn-tactile btn-surface-press inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
       >
-        <Search className="h-4 w-4" aria-hidden="true" /> Buscar
-        <kbd aria-hidden="true" className="ml-1 hidden text-xs text-clinical-muted md:inline">
+        <Search className="size-3.5 text-clinical-muted" aria-hidden="true" /> Buscar
+        <kbd
+          aria-hidden="true"
+          className="ml-1 hidden rounded-sm border border-clinical-border bg-clinical-surface-subtle px-1.5 py-0.5 font-mono text-[10px] leading-none font-medium text-clinical-muted md:inline-flex"
+        >
           {typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
             ? "⌘K"
             : "Ctrl+K"}

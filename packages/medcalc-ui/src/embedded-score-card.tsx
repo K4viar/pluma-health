@@ -78,12 +78,12 @@ function FieldEvidence({ name, field }: { name: string; field: TriStateField }) 
   return (
     <details className="min-w-0">
       <summary
-        className={`w-fit max-w-full cursor-pointer rounded-lg border border-slate-400 px-2 py-1.5 text-sm ${calculatorInteractiveFocusClassName}`}
+        className={`w-fit max-w-full cursor-pointer rounded-md border border-clinical-border-strong bg-clinical-surface-subtle px-2.5 py-1 text-xs text-clinical-text ${calculatorInteractiveFocusClassName}`}
       >
         <span className="font-medium">{scoreFieldLabel(name)}</span> · {stateLabels[field.state]}
         {field.state === "Confirmed" ? ` · ${displayFieldValue(field.value)}` : ""}
       </summary>
-      <dl className="mt-1 space-y-1 rounded-lg bg-slate-100 p-3 text-sm dark:bg-slate-800">
+      <dl className="mt-1 space-y-1 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3 text-sm text-clinical-text">
         <div>
           <dt className="font-semibold">Fonte</dt>
           <dd>{sourceLabels[evidence.sourceKind]}</dd>
@@ -233,16 +233,20 @@ function ScoreSummary({ card }: { card: ComputableScoreCard }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <strong className="text-xl">{card.scoreDisplay}</strong>
+        <strong className="font-mono text-xl font-semibold tabular-nums text-clinical-text">
+          {card.scoreDisplay}
+        </strong>
         <span
-          className={`rounded-full px-2 py-1 text-xs font-semibold ${calculatorToneStyles[severity.tone].badge}`}
+          className={`rounded-full px-2 py-0.5 text-xs font-medium ${calculatorToneStyles[severity.tone].badge}`}
         >
           {severity.text}
         </span>
       </div>
-      <p className="font-medium">{card.category}</p>
-      {card.interpretation !== card.category ? <p>{card.interpretation}</p> : null}
-      <p className="inline-block rounded-md bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">
+      <p className="font-medium text-clinical-text">{card.category}</p>
+      {card.interpretation !== card.category ? (
+        <p className="text-sm text-clinical-muted">{card.interpretation}</p>
+      ) : null}
+      <p className="inline-block rounded-sm border border-clinical-border bg-clinical-surface-subtle px-2 py-0.5 font-mono text-[11px] tabular-nums text-clinical-muted">
         Motor {engineStamp.engine} · v{engineStamp.engineVersion} · Calculadora v
         {card.calculatorVersion}
         {engineStamp.leanProofArtifact ? ` · ${engineStamp.leanProofArtifact}` : ""}
@@ -295,12 +299,14 @@ function ScoreCard({
 
   return (
     <article
-      className={`space-y-3 break-words rounded-xl border border-slate-300 bg-white p-4 text-slate-950 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 ${className ?? ""}`}
+      className={`soft-shadow space-y-2.5 break-words rounded-lg border border-clinical-border bg-clinical-surface p-3 text-clinical-text ${className ?? ""}`}
       data-testid="embedded-score-card"
       data-calculator-id={current.calculatorId}
       data-card-kind={current.kind}
     >
-      <h3 className="font-semibold">{current.calculatorName}</h3>
+      <h3 className="text-[15px] font-medium tracking-[-0.02em] text-clinical-text">
+        {current.calculatorName}
+      </h3>
       {current.kind === "computable" ? <ScoreSummary card={current} /> : null}
       <section aria-label="Evidências dos campos" className="flex flex-wrap items-start gap-2">
         {Object.entries(current.fields).map(([name, field]) => (
@@ -350,7 +356,7 @@ function ScoreCard({
         ref={dialog}
         aria-labelledby={titleId}
         onClose={() => setDrawerOpen(false)}
-        className="app-dialog-persistent m-auto max-h-[90dvh] w-[min(96vw,72rem)] max-w-none overflow-auto rounded-xl border border-slate-300 bg-white p-4 text-slate-950 backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+        className="app-dialog-persistent m-auto max-h-[90dvh] w-[min(96vw,72rem)] max-w-none overflow-auto rounded-xl border border-clinical-border bg-clinical-surface-elevated p-5 text-clinical-text shadow-xl backdrop:bg-clinical-bg/70"
       >
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h4 id={titleId} className="text-lg font-semibold">

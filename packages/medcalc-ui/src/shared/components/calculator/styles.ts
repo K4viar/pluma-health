@@ -8,34 +8,32 @@ export function cx(...parts: (string | false | null | undefined)[]) {
 }
 
 export const calculatorCanvasClassName =
-  "text-clinical-text [--calculator-gap:0.25rem] [--calculator-stack-gap:0.25rem]";
+  "text-clinical-text [--calculator-gap:0.625rem] [--calculator-stack-gap:0.5rem]";
 
 export const calculatorInputClassName = cx(
-  "min-h-11 w-full rounded-xl border border-slate-500 bg-clinical-bg px-3 py-2.5 text-sm font-semibold text-clinical-text transition-colors placeholder:text-clinical-muted focus:border-sage-700 focus:bg-white focus:ring-2 focus:ring-sage-700 dark:border-slate-500 dark:bg-slate-900/50 dark:focus:bg-slate-800 dark:focus:ring-sage-300 aria-invalid:border-rose-700 dark:aria-invalid:border-rose-300",
+  "min-h-9 w-full rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 py-1.5 text-sm font-medium tabular-nums text-clinical-text transition-[border-color,box-shadow] duration-[var(--motion-duration-fast)] placeholder:text-clinical-muted/80 focus:border-clinical-primary focus:ring-2 focus:ring-clinical-primary/20 aria-invalid:border-clinical-danger",
   "disabled:cursor-not-allowed disabled:opacity-60",
 );
 
 export const calculatorSelectClassName = cx(
-  "min-h-11 w-full rounded-xl border border-slate-500 bg-clinical-bg px-3 py-2.5 text-sm font-semibold text-clinical-text transition-colors placeholder:text-clinical-muted focus:border-sage-700 focus:bg-white focus:ring-2 focus:ring-sage-700 dark:border-slate-500 dark:bg-slate-900/50 dark:focus:bg-slate-800 dark:focus:ring-sage-300 aria-invalid:border-rose-700 dark:aria-invalid:border-rose-300",
+  "min-h-9 w-full rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 py-1.5 text-sm font-medium text-clinical-text transition-[border-color,box-shadow] duration-[var(--motion-duration-fast)] placeholder:text-clinical-muted/80 focus:border-clinical-primary focus:ring-2 focus:ring-clinical-primary/20 aria-invalid:border-clinical-danger",
   "disabled:cursor-not-allowed disabled:opacity-60",
 );
 
-export const calculatorLabelClassName = "mb-1 block text-xs font-bold text-clinical-muted";
+export const calculatorLabelClassName = "mb-1 block text-xs font-medium text-clinical-muted";
 
-export const calculatorLegendClassName = "mb-1 block text-xs font-bold text-clinical-muted";
+export const calculatorLegendClassName = "mb-1 block text-xs font-medium text-clinical-muted";
 
 export const calculatorHelperClassName = "mt-1 text-xs leading-relaxed text-clinical-muted";
 
-export const calculatorErrorClassName =
-  "mt-1 text-xs font-semibold text-rose-700 dark:text-rose-300";
+export const calculatorErrorClassName = "mt-1 text-xs font-medium text-clinical-danger-ink";
 
 export const calculatorInsetClassName = cx(
-  "rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-900/50",
+  "rounded-lg border border-clinical-border bg-clinical-surface-subtle px-2.5 py-2",
 );
 
 export const calculatorInteractiveFocusClassName = cx(
-  "focus-visible:ring-2 focus-visible:ring-sage-700 focus-visible:ring-offset-2 focus-visible:ring-offset-clinical-bg",
-  "dark:focus-visible:ring-sage-300 dark:focus-visible:ring-offset-slate-950",
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-primary focus-visible:ring-offset-2 focus-visible:ring-offset-clinical-bg",
 );
 
 export const calculatorToneFocusClassName: Record<CalculatorTone, string> = {
@@ -53,7 +51,7 @@ export const calculatorToneFocusClassName: Record<CalculatorTone, string> = {
 export const calculatorListClassName = "space-y-1.5 text-sm text-clinical-text";
 
 export const calculatorSurfaceClassName = cx(
-  "rounded-[1.5rem] border border-slate-50 bg-white text-clinical-text soft-shadow dark:border-slate-700 dark:bg-slate-800 dark:shadow-none",
+  "rounded-lg border border-clinical-border bg-clinical-surface text-clinical-text soft-shadow",
 );
 
 export const calculatorToneStyles: Record<
@@ -75,21 +73,17 @@ export const calculatorToneStyles: Record<
 > = {
   neutral: {
     panel: "",
-    panelHover: "hover:border-slate-200 dark:hover:border-slate-600",
-    accent: "bg-slate-300 dark:bg-slate-500",
+    panelHover: "hover:border-clinical-border-strong",
+    accent: "bg-clinical-border-strong",
     eyebrow: "text-clinical-muted",
     title: "text-clinical-text",
-    badge:
-      "border border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-200",
-    note: "border-slate-200 bg-slate-50/90 text-slate-700 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-200",
-    metric:
-      "border-slate-100 bg-slate-50/80 text-clinical-text dark:border-slate-700 dark:bg-slate-900/50",
-    selected:
-      "border-slate-300 bg-slate-100 text-slate-900 shadow-sm dark:border-slate-500 dark:bg-slate-700 dark:text-slate-50",
+    badge: "border border-clinical-border bg-clinical-surface-subtle text-clinical-muted",
+    note: "border-clinical-border bg-clinical-surface-subtle text-clinical-text",
+    metric: "border-clinical-border bg-clinical-surface-subtle text-clinical-text",
+    selected: "border-clinical-primary bg-clinical-primary text-clinical-primary-foreground",
     option:
-      "border-slate-100 bg-slate-50/80 text-clinical-text hover:border-slate-200 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-slate-600 dark:hover:bg-slate-800",
-    result:
-      "border-slate-100 bg-gradient-to-br from-white to-slate-50 dark:border-slate-700 dark:from-slate-800 dark:to-slate-900",
+      "border-clinical-border bg-clinical-surface text-clinical-text hover:border-clinical-border-strong hover:bg-clinical-surface-subtle",
+    result: "border-clinical-border bg-clinical-surface",
     resultValue: "text-clinical-text",
   },
   sage: {
@@ -108,7 +102,7 @@ export const calculatorToneStyles: Record<
     option:
       "border-sage-100 bg-white/80 text-sage-950 hover:border-sage-200 hover:bg-sage-50 dark:border-sage-900/60 dark:bg-sage-950/20 dark:text-sage-100 dark:hover:border-sage-800 dark:hover:bg-sage-950/30",
     result:
-      "border-sage-100 bg-gradient-to-br from-sage-50 to-white dark:border-sage-900/70 dark:from-sage-950/30 dark:to-slate-900",
+      "border-sage-100 bg-gradient-to-br from-sage-50 to-white dark:border-sage-900/70 dark:from-sage-950/30 dark:to-clinical-surface",
     resultValue: "text-sage-900 dark:text-sage-100",
   },
   periwinkle: {
@@ -128,7 +122,7 @@ export const calculatorToneStyles: Record<
     option:
       "border-periwinkle-100 bg-white/80 text-periwinkle-950 hover:border-periwinkle-200 hover:bg-periwinkle-50 dark:border-periwinkle-900/60 dark:bg-periwinkle-950/20 dark:text-periwinkle-100 dark:hover:border-periwinkle-800 dark:hover:bg-periwinkle-950/30",
     result:
-      "border-periwinkle-100 bg-gradient-to-br from-periwinkle-50 to-white dark:border-periwinkle-900/70 dark:from-periwinkle-950/30 dark:to-slate-900",
+      "border-periwinkle-100 bg-gradient-to-br from-periwinkle-50 to-white dark:border-periwinkle-900/70 dark:from-periwinkle-950/30 dark:to-clinical-surface",
     resultValue: "text-periwinkle-900 dark:text-periwinkle-100",
   },
   rose: {
@@ -147,7 +141,7 @@ export const calculatorToneStyles: Record<
     option:
       "border-rose-100 bg-white/80 text-rose-950 hover:border-rose-200 hover:bg-rose-50 dark:border-rose-900/60 dark:bg-rose-950/20 dark:text-rose-100 dark:hover:border-rose-800 dark:hover:bg-rose-950/30",
     result:
-      "border-rose-100 bg-gradient-to-br from-rose-50 to-white dark:border-rose-900/70 dark:from-rose-950/30 dark:to-slate-900",
+      "border-rose-100 bg-gradient-to-br from-rose-50 to-white dark:border-rose-900/70 dark:from-rose-950/30 dark:to-clinical-surface",
     resultValue: "text-rose-900 dark:text-rose-100",
   },
   warning: {
@@ -166,7 +160,7 @@ export const calculatorToneStyles: Record<
     option:
       "border-amber-200 bg-white/80 text-amber-950 hover:border-amber-300 hover:bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-100 dark:hover:border-amber-800 dark:hover:bg-amber-950/30",
     result:
-      "border-amber-200 bg-gradient-to-br from-amber-50 to-white dark:border-amber-900/70 dark:from-amber-950/30 dark:to-slate-900",
+      "border-amber-200 bg-gradient-to-br from-amber-50 to-white dark:border-amber-900/70 dark:from-amber-950/30 dark:to-clinical-surface",
     resultValue: "text-amber-950 dark:text-amber-100",
   },
   danger: {
@@ -185,7 +179,7 @@ export const calculatorToneStyles: Record<
     option:
       "border-rose-200 bg-white/80 text-rose-950 hover:border-rose-300 hover:bg-rose-50 dark:border-rose-900/60 dark:bg-rose-950/20 dark:text-rose-100 dark:hover:border-rose-800 dark:hover:bg-rose-950/30",
     result:
-      "border-rose-200 bg-gradient-to-br from-rose-50 to-white dark:border-rose-900/70 dark:from-rose-950/30 dark:to-slate-900",
+      "border-rose-200 bg-gradient-to-br from-rose-50 to-white dark:border-rose-900/70 dark:from-rose-950/30 dark:to-clinical-surface",
     resultValue: "text-rose-950 dark:text-rose-100",
   },
   info: {
@@ -204,7 +198,7 @@ export const calculatorToneStyles: Record<
     option:
       "border-cyan-200 bg-white/80 text-cyan-950 hover:border-cyan-300 hover:bg-cyan-50 dark:border-cyan-900/60 dark:bg-cyan-950/20 dark:text-cyan-100 dark:hover:border-cyan-800 dark:hover:bg-cyan-950/30",
     result:
-      "border-cyan-200 bg-gradient-to-br from-cyan-50 to-white dark:border-cyan-900/70 dark:from-cyan-950/30 dark:to-slate-900",
+      "border-cyan-200 bg-gradient-to-br from-cyan-50 to-white dark:border-cyan-900/70 dark:from-cyan-950/30 dark:to-clinical-surface",
     resultValue: "text-cyan-950 dark:text-cyan-100",
   },
   success: {
@@ -223,7 +217,7 @@ export const calculatorToneStyles: Record<
     option:
       "border-emerald-200 bg-white/80 text-emerald-950 hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-emerald-100 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/30",
     result:
-      "border-emerald-200 bg-gradient-to-br from-emerald-50 to-white dark:border-emerald-900/70 dark:from-emerald-950/30 dark:to-slate-900",
+      "border-emerald-200 bg-gradient-to-br from-emerald-50 to-white dark:border-emerald-900/70 dark:from-emerald-950/30 dark:to-clinical-surface",
     resultValue: "text-emerald-950 dark:text-emerald-100",
   },
 };

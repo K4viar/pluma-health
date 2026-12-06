@@ -49,8 +49,8 @@ export function EncounterCompletionReview({
             key={label}
             className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm ${
               complete
-                ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
-                : "border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+                ? "border-clinical-success/30 bg-clinical-success-surface text-clinical-success-ink"
+                : "border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink"
             }`}
           >
             {complete ? (
@@ -92,7 +92,7 @@ export function EncounterCompletionReview({
         <output className="block text-sm">Encerre a gravação antes de concluir.</output>
       )}
       {error && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+        <p role="alert" className="text-sm text-clinical-danger-ink">
           {error.message}
         </p>
       )}

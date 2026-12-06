@@ -122,7 +122,9 @@ export function AuditPage() {
   if (!sessionQuery.isPending && !canReadAudit) {
     return (
       <Panel>
-        <h1 className="text-xl font-semibold text-clinical-text">Acesso restrito</h1>
+        <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text">
+          Acesso restrito
+        </h1>
         <p className="mt-2 text-sm text-clinical-muted">
           Seu perfil não possui permissão para consultar a auditoria. Solicite acesso a um
           administrador se isso fizer parte da sua função.
@@ -140,7 +142,9 @@ export function AuditPage() {
   return (
     <div className="grid gap-5">
       <div>
-        <h1 className="text-2xl font-semibold text-clinical-text">Auditoria</h1>
+        <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
+          Auditoria
+        </h1>
         <p className="mt-1 text-sm text-clinical-muted">
           Registro operacional das ações principais no prontuário local.
         </p>

@@ -63,7 +63,9 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
             <UsersRound size={21} />
           </span>
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-clinical-text">Pacientes</h1>
+            <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
+              Pacientes
+            </h1>
             <p className="text-sm text-clinical-muted">
               {total} {total === 1 ? "paciente" : "pacientes"}
             </p>

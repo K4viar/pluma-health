@@ -414,7 +414,7 @@ function NotFoundPage() {
           </Link>
           <Link
             to="/patients"
-            className="inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+            className="inline-flex min-h-10 items-center rounded-md border border-clinical-border-strong bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle"
           >
             Ir para pacientes
           </Link>
@@ -441,7 +441,7 @@ function NativeNotFoundPage() {
           </Link>
           <Link
             to="/"
-            className="inline-flex min-h-11 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+            className="inline-flex min-h-10 items-center rounded-md border border-clinical-border-strong bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle"
           >
             Ir para o painel clínico
           </Link>

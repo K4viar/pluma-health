@@ -14,8 +14,8 @@ export function CalculatorFormStatus({
   const missing = uniqueItems.filter((item) => item.kind === "missing").length;
   const invalid = uniqueItems.filter((item) => item.kind === "invalid").length;
   return (
-    <div className="text-sm text-clinical-muted">
-      <p>
+    <div className="space-y-1.5 text-[13px] text-clinical-muted">
+      <p className="font-medium text-clinical-text">
         {message ??
           (state === "awaiting-confirmation"
             ? "Revise e confirme as respostas para ver o resultado."
@@ -24,7 +24,7 @@ export function CalculatorFormStatus({
               : "Preencha as entradas necessárias.")}
       </p>
       {missing || invalid ? (
-        <p>
+        <p className="font-mono text-xs tabular-nums text-clinical-muted">
           {[
             missing ? `${missing} ${missing === 1 ? "pendente" : "pendentes"}` : "",
             invalid ? `${invalid} para revisar` : "",
@@ -34,12 +34,12 @@ export function CalculatorFormStatus({
         </p>
       ) : null}
       {uniqueItems.length ? (
-        <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+        <ul className="flex flex-wrap gap-x-3 gap-y-1.5">
           {uniqueItems.map((item) => (
-            <li key={item.controlId}>
+            <li key={item.controlId} className="max-w-full">
               <button
                 type="button"
-                className="underline focus-visible:outline focus-visible:outline-2"
+                className="cursor-pointer rounded-sm text-left text-xs text-clinical-primary underline decoration-clinical-primary/40 underline-offset-2 transition-[color,opacity,transform] duration-[var(--motion-duration-fast)] hover:decoration-clinical-primary active:translate-y-[0.5px] active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
                 onClick={() => {
                   if (item.onReview) {
                     item.onReview();

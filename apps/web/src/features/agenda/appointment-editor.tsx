@@ -101,7 +101,7 @@ export function AppointmentEditor({
 
   return (
     <form
-      className="mt-3 grid gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/60 md:col-span-3"
+      className="mt-3 grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-3 md:col-span-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (canSubmit && !saveMutation.isPending) {
@@ -125,12 +125,12 @@ export function AppointmentEditor({
             />
           </Field>
           {shouldSearchPatients && patientsQuery.data?.patients.length ? (
-            <div className="grid gap-1 rounded-md border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+            <div className="soft-shadow grid gap-1 rounded-md border border-clinical-border bg-clinical-surface-elevated p-1">
               {patientsQuery.data.patients.slice(0, 6).map((patient) => (
                 <button
                   key={patient.id}
                   type="button"
-                  className="rounded px-2 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-700"
+                  className="rounded-sm px-2 py-2 text-left text-sm text-clinical-text hover:bg-clinical-surface-subtle"
                   onClick={() => {
                     setSelectedPatient({ id: patient.id, fullName: patient.fullName });
                     setPatientSearch(patient.fullName);
@@ -157,11 +157,11 @@ export function AppointmentEditor({
             </output>
           ) : null}
           {selectedPatient ? (
-            <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+            <p className="text-xs font-medium text-clinical-success-ink">
               Paciente selecionado: {selectedPatient.fullName}
             </p>
           ) : (
-            <p className="text-xs text-amber-800 dark:text-amber-300">
+            <p className="text-xs text-clinical-warning-ink">
               Selecione um paciente cadastrado na lista para vincular ao prontuário.
             </p>
           )}
@@ -211,7 +211,7 @@ export function AppointmentEditor({
         </p>
       )}
       {saveMutation.error ? (
-        <p className="text-sm text-red-700 dark:text-red-300" role="alert">
+        <p className="text-sm text-clinical-danger-ink" role="alert">
           {saveMutation.error.message}
         </p>
       ) : null}

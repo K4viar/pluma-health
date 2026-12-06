@@ -99,10 +99,10 @@ export function DashboardPage() {
   }
 
   return (
-    <div className="grid min-w-0 gap-3 md:gap-4">
+    <div className="grid min-w-0 gap-2.5 md:gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight text-clinical-text md:text-xl">
+          <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
             Painel do dia
           </h1>
           <p className="hidden text-xs text-clinical-muted sm:block">
@@ -111,7 +111,7 @@ export function DashboardPage() {
         </div>
         <Link
           to="/patients"
-          className="btn-primary inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium md:min-h-8 md:px-3 md:text-[13px]"
+          className="btn-primary btn-tactile inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium md:min-h-8 md:text-[13px]"
         >
           <Search size={14} />
           Buscar paciente
@@ -119,7 +119,7 @@ export function DashboardPage() {
       </div>
 
       {dashboard.isLoading ? (
-        <output className="grid gap-3 md:gap-4">
+        <output className="grid gap-2.5 md:gap-3">
           <span className="sr-only">Carregando painel...</span>
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-40 w-full" />
@@ -130,8 +130,8 @@ export function DashboardPage() {
           <div
             className={
               canWrite
-                ? "grid min-w-0 gap-3 md:gap-4 xl:grid-cols-[1.25fr_0.75fr]"
-                : "grid min-w-0 gap-3 md:gap-4"
+                ? "grid min-w-0 gap-2.5 md:gap-3 xl:grid-cols-[1.25fr_0.75fr]"
+                : "grid min-w-0 gap-2.5 md:gap-3"
             }
           >
             <TodayQueue
@@ -147,7 +147,7 @@ export function DashboardPage() {
               <AppointmentForm canRegisterPatient={roleHasPermission(role, "patients:write")} />
             ) : null}
           </div>
-          <div className="grid gap-3 md:gap-4 xl:grid-cols-[1fr_0.8fr]">
+          <div className="grid gap-2.5 md:gap-3 xl:grid-cols-[1fr_0.8fr]">
             <PatientSearch
               searchRef={searchRef}
               search={search}

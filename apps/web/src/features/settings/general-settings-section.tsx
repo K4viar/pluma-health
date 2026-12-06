@@ -264,7 +264,7 @@ export function GeneralSettingsSection({
         <h2 className="text-lg font-semibold">Documentação</h2>
         <div className="mt-3 flex flex-wrap gap-4 text-sm">
           <a
-            className="text-teal-800 underline dark:text-sage-300"
+            className="text-clinical-primary underline underline-offset-2"
             href="/docs/security-compliance.md"
             target="_blank"
             rel="noreferrer"
@@ -272,7 +272,7 @@ export function GeneralSettingsSection({
             Segurança e lacunas de conformidade
           </a>
           <a
-            className="text-teal-800 underline dark:text-sage-300"
+            className="text-clinical-primary underline underline-offset-2"
             href="/docs/access-local.md"
             target="_blank"
             rel="noreferrer"

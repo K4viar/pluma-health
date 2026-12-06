@@ -45,7 +45,7 @@ function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; va
         <span className="truncate">{label}</span>
         <span className="shrink-0 text-clinical-primary">{icon}</span>
       </div>
-      <div className="mt-0.5 text-lg leading-tight font-semibold tracking-tight text-clinical-text tabular-nums md:text-xl">
+      <div className="mt-1 font-mono text-lg leading-tight font-medium tracking-tight text-clinical-text tabular-nums md:text-xl">
         {value}
       </div>
     </Panel>

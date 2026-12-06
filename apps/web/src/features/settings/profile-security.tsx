@@ -69,14 +69,12 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
           </Field>
         </div>
         {mutation.error ? (
-          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="text-sm text-clinical-danger-ink">
             {mutation.error.message}
           </p>
         ) : null}
         {mutation.isSuccess ? (
-          <output className="block text-sm text-teal-800 dark:text-sage-300">
-            Perfil atualizado.
-          </output>
+          <output className="block text-sm text-clinical-primary">Perfil atualizado.</output>
         ) : null}
         <div>
           <Button type="submit" disabled={mutation.isPending || name.trim().length < 2}>
@@ -202,19 +200,15 @@ export function MyPinPanel({ user }: { user: UserSession }) {
         </form>
       ) : null}
       {setMutation.error || removeMutation.error ? (
-        <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
           {(setMutation.error ?? removeMutation.error)?.message}
         </p>
       ) : null}
       {setMutation.isSuccess ? (
-        <output className="block mt-3 text-sm text-teal-800 dark:text-sage-300">
-          PIN rápido atualizado.
-        </output>
+        <output className="block mt-3 text-sm text-clinical-primary">PIN rápido atualizado.</output>
       ) : null}
       {removeMutation.isSuccess ? (
-        <output className="block mt-3 text-sm text-teal-800 dark:text-sage-300">
-          PIN rápido removido.
-        </output>
+        <output className="block mt-3 text-sm text-clinical-primary">PIN rápido removido.</output>
       ) : null}
     </Panel>
   );
@@ -286,12 +280,12 @@ export function MyPasswordPanel() {
         </div>
       </form>
       {mutation.error ? (
-        <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
           {mutation.error.message}
         </p>
       ) : null}
       {mutation.isSuccess ? (
-        <output className="block mt-3 text-sm text-teal-800 dark:text-sage-300">
+        <output className="block mt-3 text-sm text-clinical-primary">
           Senha do perfil alterada.
         </output>
       ) : null}

@@ -182,12 +182,12 @@ export function VaultSecurityPanel() {
             )}
           </div>
           {osUnlockMutation.error ? (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
               {osUnlockMutation.error.message}
             </p>
           ) : null}
           {osUnlockMutation.isSuccess ? (
-            <output className="block text-sm text-teal-800 dark:text-sage-300">
+            <output className="block text-sm text-clinical-primary">
               Configuração de auto-desbloqueio atualizada.
             </output>
           ) : null}
@@ -214,7 +214,7 @@ export function VaultSecurityPanel() {
             </select>
           </Field>
           {inactivityMutation.isSuccess ? (
-            <output className="block text-sm text-teal-800 dark:text-sage-300">
+            <output className="block text-sm text-clinical-primary">
               Tempo de inatividade atualizado.
             </output>
           ) : null}
@@ -240,12 +240,12 @@ export function VaultSecurityPanel() {
             </span>
           </label>
           {lanSelectorMutation.error ? (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
               {lanSelectorMutation.error.message}
             </p>
           ) : null}
           {lanSelectorMutation.isSuccess ? (
-            <output className="block text-sm text-teal-800 dark:text-sage-300">
+            <output className="block text-sm text-clinical-primary">
               Política de seletor de perfis na LAN atualizada.
             </output>
           ) : null}
@@ -280,16 +280,16 @@ export function VaultSecurityPanel() {
             </Button>
           </div>
           {regenRecoveryMutation.error ? (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
               {regenRecoveryMutation.error.message}
             </p>
           ) : null}
           {freshRecoveryKey ? (
-            <div className="grid gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/40">
-              <p className="text-xs font-semibold uppercase text-amber-900 dark:text-amber-200">
+            <div className="grid gap-2 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3">
+              <p className="font-mono text-[11px] font-medium tracking-[0.08em] text-clinical-warning-ink uppercase">
                 Nova Chave de Recuperação (exibida uma única vez)
               </p>
-              <code className="break-all rounded bg-white p-2 font-mono text-xs text-slate-950 dark:bg-slate-950 dark:text-slate-100">
+              <code className="break-all rounded-sm border border-clinical-border bg-clinical-surface p-2 font-mono text-xs text-clinical-text">
                 {freshRecoveryKey}
               </code>
               <div className="flex flex-wrap gap-2">
@@ -369,12 +369,12 @@ export function VaultSecurityPanel() {
             Trocar senha mestra
           </Button>
           {rotateMasterMutation.error ? (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
               {rotateMasterMutation.error.message}
             </p>
           ) : null}
           {rotateMasterMutation.isSuccess ? (
-            <output className="block text-sm text-teal-800 dark:text-sage-300">
+            <output className="block text-sm text-clinical-primary">
               Senha mestra atualizada com a mesma VMK.
             </output>
           ) : null}

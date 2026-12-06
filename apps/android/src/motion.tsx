@@ -88,7 +88,7 @@ export function ScalePressable({
     if (!disabled && !reduced) {
       Animated.timing(scale, {
         toValue: scaleTo,
-        duration: 80,
+        duration: 55,
         easing: motionEasings.standard,
         useNativeDriver: true,
       }).start();
@@ -98,10 +98,10 @@ export function ScalePressable({
 
   const handlePressOut = (event: GestureResponderEvent) => {
     if (!disabled && !reduced) {
-      Animated.spring(scale, {
+      Animated.timing(scale, {
         toValue: 1,
-        speed: 28,
-        bounciness: 3,
+        duration: 120,
+        easing: motionEasings.enter,
         useNativeDriver: true,
       }).start();
     } else {

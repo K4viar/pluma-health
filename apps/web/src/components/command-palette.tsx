@@ -24,6 +24,7 @@ import {
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { listPatients, queryKeys } from "../lib/api";
 import { useDebouncedValue } from "../lib/use-debounced-value";
+import { Kbd } from "./ui/primitives";
 
 type NavigationTarget = {
   label: string;
@@ -323,7 +324,7 @@ export function CommandPalette({
             >
               <p
                 aria-hidden="true"
-                className="px-3 pt-2 pb-1 text-xs font-semibold text-clinical-muted"
+                className="px-3 pt-2.5 pb-1 font-mono text-[10px] font-medium tracking-[0.12em] text-clinical-muted uppercase"
               >
                 {group.label}
               </p>
@@ -338,7 +339,7 @@ export function CommandPalette({
                     id={`${listId}-${index}`}
                     role="option"
                     aria-selected={selected}
-                    className={`flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm transition-[background-color,color] duration-[var(--motion-duration-fast)] md:min-h-9 ${selected ? "bg-clinical-primary/10 text-clinical-primary" : "text-clinical-text hover:bg-clinical-surface-subtle"}`}
+                    className={`flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-md px-3 py-1.5 text-left text-sm transition-[background-color,color] duration-[var(--motion-duration-fast)] md:min-h-9 ${selected ? "bg-clinical-primary/10 text-clinical-primary" : "text-clinical-text hover:bg-clinical-surface-subtle"}`}
                     onClick={() => execute(command)}
                   >
                     <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center">
@@ -361,15 +362,15 @@ export function CommandPalette({
               : "Nenhum resultado encontrado."}
         </output>
       ) : null}
-      <div className="hidden gap-4 border-t border-clinical-border px-5 py-2 text-xs text-clinical-muted md:flex">
-        <span>
-          <kbd>↑ ↓</kbd> para navegar
+      <div className="hidden items-center gap-4 border-t border-clinical-border px-5 py-2 text-xs text-clinical-muted md:flex">
+        <span className="inline-flex items-center gap-1.5">
+          <Kbd>↑ ↓</Kbd> navegar
         </span>
-        <span>
-          <kbd>Enter</kbd> para abrir
+        <span className="inline-flex items-center gap-1.5">
+          <Kbd>Enter</Kbd> abrir
         </span>
-        <span>
-          <kbd>Esc</kbd> para fechar
+        <span className="inline-flex items-center gap-1.5">
+          <Kbd>Esc</Kbd> fechar
         </span>
       </div>
     </Dialog>

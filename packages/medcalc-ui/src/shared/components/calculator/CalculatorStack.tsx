@@ -12,9 +12,9 @@ interface CalculatorStackProps extends React.HTMLAttributes<HTMLDivElement> {
 const spaceClassName: Record<CalculatorStackSpace, string> = {
   none: "gap-0",
   tight: "gap-1",
-  compact: "gap-[var(--calculator-stack-gap)]",
+  compact: "gap-[var(--calculator-stack-gap,0.5rem)]",
   comfortable: "gap-3",
-  loose: "gap-[var(--calculator-gap)]",
+  loose: "gap-[var(--calculator-gap,0.625rem)]",
 };
 
 export function CalculatorStack({

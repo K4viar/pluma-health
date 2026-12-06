@@ -102,12 +102,10 @@ function EndpointRow({ label, provider, url }: { label: string; provider: string
       </div>
       {copy.isSuccess ? <output className="block">Link copiado.</output> : null}
       {probe.isSuccess ? (
-        <output className="block mt-2 text-teal-800 dark:text-sage-300">
-          Servidor disponível.
-        </output>
+        <output className="block mt-2 text-clinical-primary">Servidor disponível.</output>
       ) : null}
       {copy.error || probe.error ? (
-        <p role="alert" className="mt-2 text-red-700 dark:text-red-400">
+        <p role="alert" className="mt-2 text-clinical-danger-ink">
           {copy.error?.message ?? probe.error?.message}
         </p>
       ) : null}

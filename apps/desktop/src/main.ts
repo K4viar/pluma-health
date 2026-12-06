@@ -283,7 +283,7 @@ function createMainWindow(targetUrl: string, userData: string): BrowserWindow {
     minWidth: Math.min(minimumWindowSize.width, bounds.width),
     minHeight: Math.min(minimumWindowSize.height, bounds.height),
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f172a" : "#f8fafc",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0b0c0c" : "#f5f3ee",
     title: "Pluma Health",
     webPreferences: {
       ...sandboxedRenderer,

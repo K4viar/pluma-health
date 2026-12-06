@@ -44,7 +44,7 @@ export function VoiceLevelMeter({
                   !active
                     ? "bg-clinical-border"
                     : silentAlert
-                      ? "bg-amber-500"
+                      ? "bg-clinical-warning"
                       : speaking
                         ? "bg-clinical-primary"
                         : "bg-clinical-muted/50"
@@ -77,7 +77,7 @@ export function VoiceLevelMeter({
       {silentAlert && !compact ? (
         <output
           data-testid="voice-silence-warning"
-          className="flex items-center justify-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+          className="flex items-center justify-center gap-1.5 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface px-2.5 py-1.5 text-xs text-clinical-warning-ink"
         >
           <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
           <span>

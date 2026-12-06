@@ -31,6 +31,7 @@ import monitor from "./assets/icons/monitor.png";
 import moon from "./assets/icons/moon.png";
 import pill from "./assets/icons/pill.png";
 import plug from "./assets/icons/plug.png";
+import pluma from "./assets/icons/pluma.png";
 import plus from "./assets/icons/plus.png";
 import printer from "./assets/icons/printer.png";
 import rotateCcw from "./assets/icons/rotate-ccw.png";
@@ -84,6 +85,7 @@ const iconSources = {
   moon,
   pill,
   plug,
+  pluma,
   plus,
   printer,
   "rotate-ccw": rotateCcw,

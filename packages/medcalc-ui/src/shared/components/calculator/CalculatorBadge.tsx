@@ -14,8 +14,8 @@ interface CalculatorBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 }
 
 const sizeClassName: Record<CalculatorBadgeSize, string> = {
-  sm: "px-2 py-1 text-[10px]",
-  md: "px-2.5 py-1.5 text-[11px]",
+  sm: "px-2 py-0.5 text-[10px]",
+  md: "px-2.5 py-1 text-[11px]",
 };
 
 export function CalculatorBadge({
@@ -32,7 +32,7 @@ export function CalculatorBadge({
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-1 rounded-full font-black uppercase tracking-[0.18em]",
+        "inline-flex items-center gap-1 rounded-full font-mono font-medium uppercase tracking-[0.08em] tabular-nums",
         sizeClassName[size],
         emphasis === "soft" ? toneStyles.badge : "",
         emphasis === "solid" ? toneStyles.selected : "",

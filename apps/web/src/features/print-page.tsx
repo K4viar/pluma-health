@@ -2,6 +2,7 @@ import { VidaasSigningPanel } from "./vidaas-signing-panel";
 import type { Letterhead } from "@medsuite/contracts/clinical/encounter-documents";
 import { useLocation } from "@tanstack/react-router";
 import { getLetterhead } from "../lib/api/encounter-documents";
+import { PlumaMark } from "@medsuite/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Printer, Share2 } from "lucide-react";
 import { useState } from "react";
@@ -94,7 +95,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
 
   if (loading) {
     return (
-      <output className="block text-sm text-slate-500" aria-live="polite">
+      <output className="block text-sm text-clinical-muted" aria-live="polite">
         Preparando impressão...
       </output>
     );
@@ -140,7 +141,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
           Imprimir/PDF
         </Button>
       </div>
-      <p className="no-print mb-4 text-xs text-slate-600">
+      <p className="no-print mb-4 text-xs text-clinical-muted">
         O PDF gerado ainda não tem assinatura ICP-Brasil. Para assinatura externa, salve o PDF,
         utilize o{" "}
         <a
@@ -231,32 +232,43 @@ export function PrintLetterhead({
   if (!header) return null;
   return (
     <header
-      className="flex items-start gap-4 border-b border-slate-300 pb-4"
+      className="flex items-start gap-4 border-b border-clinical-border-strong pb-4"
       style={{ borderColor: letterhead?.accentColor }}
     >
-      {letterhead?.logoDataUrl && (
+      {letterhead?.logoDataUrl ? (
         <img
           src={letterhead.logoDataUrl}
           alt="Logomarca"
           className="max-h-20 max-w-32 object-contain"
         />
+      ) : (
+        <span
+          className={
+            letterhead?.accentColor
+              ? "grid size-10 shrink-0 place-items-center rounded-md text-white"
+              : "grid size-10 shrink-0 place-items-center rounded-md border border-clinical-border bg-clinical-surface"
+          }
+          style={letterhead?.accentColor ? { backgroundColor: letterhead.accentColor } : undefined}
+        >
+          <PlumaMark size={30} variant={letterhead?.accentColor ? "monochrome" : "brand"} />
+        </span>
       )}
       <div>
         <div
-          className="text-xl font-semibold text-slate-950"
+          className="font-serif text-2xl leading-tight font-medium tracking-[-0.02em] text-clinical-text"
           style={{ color: letterhead?.accentColor }}
         >
           {header.clinicName || "Pluma Health"}
         </div>
         {letterhead?.headerSubtitle && (
-          <p className="text-sm text-slate-600">{letterhead.headerSubtitle}</p>
+          <p className="text-sm text-clinical-muted">{letterhead.headerSubtitle}</p>
         )}
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="mt-1 text-sm text-clinical-muted">
           {[header.physicianName || "Profissional responsável", header.crmUf]
             .filter(Boolean)
             .join(" · ")}
         </p>
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-clinical-muted">
           {[header.clinicAddress, header.clinicPhone].filter(Boolean).join(" · ")}
         </p>
       </div>
@@ -273,9 +285,9 @@ export function PrintPatientHeader({
   >;
 }) {
   return (
-    <section className="border-b border-slate-200 py-4 text-sm">
-      <div className="font-semibold text-slate-950">{patient.fullName}</div>
-      <p className="text-slate-600">
+    <section className="border-b border-clinical-border py-4 text-sm">
+      <div className="font-semibold text-clinical-text">{patient.fullName}</div>
+      <p className="text-clinical-muted">
         Nascimento: {formatDate(patient.dateOfBirth)} · CPF: {formatCpf(patient.documentId)}
       </p>
     </section>
@@ -284,7 +296,7 @@ export function PrintPatientHeader({
 
 export function PrintSignature({ footer }: { footer: string | undefined }) {
   return (
-    <footer className="mt-8 break-inside-avoid border-t border-slate-200 pt-3 text-xs text-slate-600">
+    <footer className="mt-8 break-inside-avoid border-t border-clinical-border pt-3 text-xs text-clinical-muted">
       {footer && <p className="whitespace-pre-wrap">{footer}</p>}
       <p>
         Assinatura simbólica do MVP, sem certificação ICP-Brasil. Confira o documento antes de usar.
@@ -300,25 +312,27 @@ export function PrescriptionPrint({
 }) {
   return (
     <section className="py-5">
-      <h1 className="text-lg font-semibold text-slate-950">Receita</h1>
+      <h1 className="font-serif text-xl font-medium tracking-[-0.02em] text-clinical-text">
+        Receita
+      </h1>
       <div className="mt-4 grid gap-3">
         {prescription.medications.map((medication) => (
           <div key={`${medication.medicationName}-${medication.dosage}`}>
-            <div className="font-medium text-slate-950">
+            <div className="font-medium text-clinical-text">
               {medication.medicationName} {medication.dosage}
             </div>
-            <div className="text-sm text-slate-700">
+            <div className="text-sm text-clinical-text/80">
               {medication.route} · {medication.frequency} · {medication.duration}
             </div>
-            <div className="text-sm text-slate-700">Quantidade: {medication.quantity}</div>
+            <div className="text-sm text-clinical-text/80">Quantidade: {medication.quantity}</div>
             {medication.instructions ? (
-              <p className="text-sm text-slate-700">{medication.instructions}</p>
+              <p className="text-sm text-clinical-text/80">{medication.instructions}</p>
             ) : null}
           </div>
         ))}
       </div>
       {prescription.notes ? <p className="mt-4 text-sm">{prescription.notes}</p> : null}
-      <p className="mt-6 text-xs text-slate-500">{prescription.signatureDigital}</p>
+      <p className="mt-6 text-xs text-clinical-muted">{prescription.signatureDigital}</p>
     </section>
   );
 }
@@ -330,8 +344,10 @@ export function ExamRequestPrint({
 }) {
   return (
     <section className="py-5">
-      <h1 className="text-lg font-semibold text-slate-950">Solicitação de exames</h1>
-      <ul className="mt-4 list-disc pl-5 text-sm text-slate-800">
+      <h1 className="font-serif text-xl font-medium tracking-[-0.02em] text-clinical-text">
+        Solicitação de exames
+      </h1>
+      <ul className="mt-4 list-disc pl-5 text-sm text-clinical-text/85">
         {examRequest.requestedExams.map((exam) => (
           <li key={exam}>{exam}</li>
         ))}
@@ -340,7 +356,7 @@ export function ExamRequestPrint({
         <strong>Indicação:</strong> {examRequest.clinicalIndication}
       </p>
       {examRequest.notes ? <p className="mt-2 text-sm">{examRequest.notes}</p> : null}
-      <p className="mt-6 text-xs text-slate-500">{examRequest.signatureDigital}</p>
+      <p className="mt-6 text-xs text-clinical-muted">{examRequest.signatureDigital}</p>
     </section>
   );
 }
@@ -352,18 +368,20 @@ export function CertificatePrint({
 }) {
   return (
     <section className="py-5">
-      <h1 className="text-lg font-semibold text-slate-950">Atestado</h1>
+      <h1 className="font-serif text-xl font-medium tracking-[-0.02em] text-clinical-text">
+        Atestado
+      </h1>
       <p className="mt-3 text-sm">
         <strong>Tipo:</strong> {certificateTypeLabel(certificate.certificateType)}
       </p>
-      <p className="mt-4 whitespace-pre-wrap text-sm text-slate-800">{certificate.body}</p>
+      <p className="mt-4 whitespace-pre-wrap text-sm text-clinical-text/85">{certificate.body}</p>
       {certificate.startDate ? (
         <p className="mt-4 text-sm">Data inicial: {formatDate(certificate.startDate)}</p>
       ) : null}
       {certificate.durationDays ? (
         <p className="mt-4 text-sm">Período: {certificate.durationDays} dia(s)</p>
       ) : null}
-      <p className="mt-6 text-xs text-slate-500">{certificate.signatureDigital}</p>
+      <p className="mt-6 text-xs text-clinical-muted">{certificate.signatureDigital}</p>
     </section>
   );
 }
@@ -388,7 +406,9 @@ function ChartSummaryPrint({
 }) {
   return (
     <section className="grid gap-4 py-5 text-sm">
-      <h1 className="text-lg font-semibold text-slate-950">Resumo do prontuário</h1>
+      <h1 className="font-serif text-xl font-medium tracking-[-0.02em] text-clinical-text">
+        Resumo do prontuário
+      </h1>
       <PrintBlock title="Alergias estruturadas" value={labels(safetyEntries, "allergy")} />
       <PrintBlock title="Alertas estruturados" value={labels(safetyEntries, "alert")} />
       <PrintBlock title="Problemas estruturados" value={labels(safetyEntries, "problem")} />
@@ -404,8 +424,8 @@ function ChartSummaryPrint({
 function PrintBlock({ title, value }: { title: string; value: string }) {
   return (
     <section>
-      <h2 className="font-semibold text-slate-950">{title}</h2>
-      <p className="mt-1 whitespace-pre-wrap text-slate-700">{value || "Sem registro."}</p>
+      <h2 className="font-semibold text-clinical-text">{title}</h2>
+      <p className="mt-1 whitespace-pre-wrap text-clinical-text/80">{value || "Sem registro."}</p>
     </section>
   );
 }

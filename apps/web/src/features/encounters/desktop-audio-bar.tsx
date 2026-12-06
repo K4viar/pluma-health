@@ -532,7 +532,7 @@ export function DesktopAudioBar({
       {phase === "recording" && silenceSeconds >= 8 ? (
         <output
           data-testid="desktop-voice-silence-warning"
-          className="block rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+          className="block rounded-md border border-clinical-warning/35 bg-clinical-warning-surface px-3 py-1.5 text-xs text-clinical-warning-ink"
         >
           Sem captação de voz há {silenceSeconds}s. Confira o microfone selecionado.
         </output>
@@ -549,7 +549,7 @@ export function DesktopAudioBar({
       </div>
       {warning && <output className="text-sm">{warning}</output>}
       {(error || deviceError) && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+        <p role="alert" className="text-sm text-clinical-danger-ink">
           {error || deviceError}
         </p>
       )}

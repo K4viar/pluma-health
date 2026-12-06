@@ -30,7 +30,7 @@ import { getAiServicesStatus, queryKeys } from "../lib/api";
 import { Badge, Button } from "./ui/primitives";
 
 const pillBase =
-  "relative inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 md:min-h-7 md:px-2";
+  "btn-tactile btn-surface-press relative inline-flex min-h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 md:min-h-7 md:px-2";
 
 function webSocketStatusLabel(status: string): string {
   return (
@@ -115,7 +115,7 @@ function ConnectionStatusControl({
       title={`Conexão em tempo real: ${statusLabel}. Clique para ver detalhes do servidor.`}
       testId="header-connection-status"
       align="end"
-      className="w-[min(20rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-12 max-sm:w-auto"
+      className="w-[min(20rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-11 max-sm:w-auto"
       triggerClassName={`${pillBase} ${pillToneClass}`}
       trigger={
         <span className="inline-flex items-center gap-1.5" data-connection-state={tone}>
@@ -321,7 +321,7 @@ function MicrophoneStatusControl({
       title={pillConfig.title}
       testId="header-microphone-status"
       align="end"
-      className="w-[min(21rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-12 max-sm:w-auto"
+      className="w-[min(21rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-11 max-sm:w-auto"
       triggerClassName={`${pillBase} ${pillConfig.pillClass}`}
       trigger={
         <span className="inline-flex items-center gap-1.5" data-mic-state={visualState}>
@@ -601,7 +601,7 @@ function AiServicesHeaderControl() {
       </button>
 
       {open ? (
-        <div className="absolute top-full right-0 z-30 pt-1.5 max-sm:fixed max-sm:inset-x-3 max-sm:top-12 max-sm:right-3 max-sm:pt-0">
+        <div className="absolute top-full right-0 z-30 pt-1.5 max-sm:fixed max-sm:inset-x-3 max-sm:top-11 max-sm:right-3 max-sm:pt-0">
           <section
             id={panelId}
             aria-label="Serviços de IA"

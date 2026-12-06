@@ -28,6 +28,10 @@ function scale(length: (px: number) => string) {
   ];
 }
 
+const fontSans = [typography.sans, ...typography.webFallback].join(", ");
+const fontSerif = [typography.serif, ...typography.serifFallback].join(", ");
+const fontMono = [typography.mono, ...typography.monoFallback].join(", ");
+
 const colors = Object.entries(palette).flatMap(([name, values]) =>
   variables(`color-${name}-`, values),
 );
@@ -39,16 +43,27 @@ const webAppearances = Object.entries(themes).flatMap(([appearance, theme]) =>
     `color-scheme: ${appearance};`,
     ...variables("clinical-", theme.colors),
     `--clinical-shadow-soft: ${theme.softShadow};`,
+    `--clinical-grain-opacity: ${theme.grainOpacity};`,
   ]).concat(""),
 );
 const web = [
   ...block("@theme inline", variables("color-clinical-", webAliases)),
   "",
-  ...block("@theme", [...colors, ...scale((value) => `${value / 16}rem`)]),
+  ...block("@theme", [
+    ...colors,
+    ...scale((value) => `${value / 16}rem`),
+    "--font-sans:",
+    `  ${fontSans};`,
+    `--font-serif: ${fontSerif};`,
+    `--font-mono: ${fontMono};`,
+  ]),
   "",
   ...block(":root", [
     "--clinical-font-sans:",
-    "  " + [typography.sans, ...typography.webFallback].join(", ") + ";",
+    `  ${fontSans};`,
+    `--clinical-font-serif: ${fontSerif};`,
+    "--clinical-font-mono:",
+    `  ${fontMono};`,
     `--clinical-print-bg: ${printColors.bg};`,
     `--clinical-print-text: ${printColors.text};`,
   ]),
@@ -72,6 +87,8 @@ const native = [
     ...colors,
     ...scale((value) => `${value}px`),
     `--font-sans: "${typography.sans}";`,
+    `--font-serif: "${typography.serif}";`,
+    `--font-mono: ${typography.mono};`,
   ]),
   "",
   ...block("@layer theme", block(":root", nativeAppearances)),
