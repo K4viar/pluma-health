@@ -243,10 +243,14 @@ export function PrintLetterhead({
         />
       ) : (
         <span
-          className="grid size-10 shrink-0 place-items-center rounded-md bg-clinical-primary text-clinical-primary-foreground"
+          className={
+            letterhead?.accentColor
+              ? "grid size-10 shrink-0 place-items-center rounded-md text-white"
+              : "grid size-10 shrink-0 place-items-center rounded-md border border-clinical-border bg-clinical-surface"
+          }
           style={letterhead?.accentColor ? { backgroundColor: letterhead.accentColor } : undefined}
         >
-          <PlumaMark size={24} />
+          <PlumaMark size={30} variant={letterhead?.accentColor ? "monochrome" : "brand"} />
         </span>
       )}
       <div>

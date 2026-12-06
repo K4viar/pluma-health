@@ -80,9 +80,9 @@ export function Gate({
     <main className="grid min-h-screen place-items-center bg-clinical-bg px-4 py-6 text-clinical-text">
       <div className="w-full max-w-lg">
         <div className="mb-4 flex items-center justify-between px-0.5">
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-7 place-items-center rounded-md bg-clinical-primary text-clinical-primary-foreground">
-              <PlumaMark size={18} />
+          <div className="flex items-center gap-2">
+            <span className="grid size-7 place-items-center rounded-md border border-clinical-border bg-clinical-surface">
+              <PlumaMark size={21} />
             </span>
             <span className="font-serif text-[18px] leading-none font-medium tracking-[-0.025em] text-clinical-text">
               Pluma Health

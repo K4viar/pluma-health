@@ -442,9 +442,9 @@ const nativeLinks = [
 
 function Brand() {
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      <span className="grid size-7 shrink-0 place-items-center rounded-md bg-clinical-primary text-clinical-primary-foreground">
-        <PlumaMark size={18} />
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="grid size-7 shrink-0 place-items-center rounded-md border border-clinical-border bg-clinical-surface">
+        <PlumaMark size={20} />
       </span>
       <span className="translate-y-[0.5px] truncate font-serif text-[17px] leading-none font-medium tracking-[-0.025em] text-clinical-text">
         Pluma Health
@@ -819,8 +819,8 @@ function MedCalcLayout({ role }: { role: Role }) {
             to="/"
             className="btn-tactile inline-flex min-h-9 items-center gap-2 rounded-md text-sm font-medium text-clinical-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
           >
-            <span className="grid size-6 shrink-0 place-items-center rounded-sm bg-clinical-primary text-clinical-primary-foreground">
-              <PlumaMark size={15} />
+            <span className="grid size-6 shrink-0 place-items-center rounded-sm border border-clinical-border bg-clinical-surface">
+              <PlumaMark size={17} />
             </span>
             Voltar ao prontuário
           </Link>
