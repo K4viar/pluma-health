@@ -50,6 +50,47 @@ function observations(
   return matches;
 }
 
+/** Recover explicit, validated observations only from authoritative clinician notes.
+ * Ambiguous same-authority observations must remain missing until reviewed.
+ */
+function reconcileExplicitClinicianFields(
+  spec: LeanCalculatorCatalogEntry,
+  rules: Rules,
+  sources: readonly ScoreSource[],
+  known: Map<string, Observed>,
+) {
+  const manual = sources.filter(
+    ({ sourceKind }) => sourceKind === "manual_note" || sourceKind === "clinician_input",
+  );
+  for (const [field, fieldRules] of rules) {
+    const hits = manual.flatMap((source) =>
+      observations(spec, field, fieldRules, source, source.text),
+    );
+    const first = hits[0];
+    if (!first) continue;
+    if (hits.some((hit) => !sameValue(hit.value, first.value))) {
+      known.delete(field);
+      continue;
+    }
+    const previous = known.get(field);
+    if (
+      previous &&
+      (previous.evidence.sourceKind === "manual_note" ||
+        previous.evidence.sourceKind === "clinician_input") &&
+      sameValue(previous.state === "Confirmed" ? previous.value : false, first.value)
+    )
+      continue;
+    const { value, excerpt, source } = first;
+    const evidence = { sourceKind: source.sourceKind, sourceId: source.sourceId, excerpt };
+    known.set(
+      field,
+      value === false
+        ? { state: "ExplicitlyDenied", evidence }
+        : { state: "Confirmed", value, evidence },
+    );
+  }
+}
+
 export function reviewScoreExtraction(
   spec: LeanCalculatorCatalogEntry,
   rules: Rules,
@@ -64,6 +105,7 @@ export function reviewScoreExtraction(
     readonly resolvedByDoctorNoteIds?: readonly string[];
   },
 ) {
+  reconcileExplicitClinicianFields(spec, rules, sources, known);
   const context = acousticSources(sources);
   if (!context.turns.length) return { pendingReview: [], resolvedByDoctorNoteIds: [] };
   const passages = context.turns.flatMap(

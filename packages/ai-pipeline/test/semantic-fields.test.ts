@@ -138,3 +138,48 @@ test("documentary recheck cannot use excluded audio or fill a field without manu
   expect(result[0]?.status).toBe("uncertain");
   expect(result[0]?.text).toBe("");
 });
+
+test("documentary recheck accepts a valid authority conflict even when verifier labels the field conflicting", async () => {
+  const model = modelFor(
+    { fields: [field(1, "Losartana 50 mg.", [1])] },
+    {
+      fields: [
+        field(1, "", [1, 2], "conflicting", [{ preferred: 1, competing: 2 }], ["a"]),
+        field(2, "Retorno em 14 dias.", [1]),
+        field(3, "", [], "missing"),
+      ],
+    },
+    { fields: [field(1, "Losartana 50 mg.", [1])] },
+  );
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, { fields, sources: [manual, audio] }),
+  );
+  expect(result[0]?.status).toBe("filled");
+  expect(result[0]?.text).toBe("Losartana 50 mg.");
+  expect(result[0]?.uncertainties).toEqual([]);
+  expect(model.doGenerateCalls).toHaveLength(3);
+});
+
+test("documentary recheck does not erase same-authority disagreements", async () => {
+  const other: SemanticSource = {
+    title: "Outra nota",
+    text: "Losartana 100 mg.",
+    ref: { sourceKind: "manual_note", sourceId: "other-note", excerpt: "Losartana 100 mg." },
+  };
+  const model = modelFor(
+    { fields: [] },
+    {
+      fields: [
+        field(1, "", [1, 2, 3], "conflicting", [{ preferred: 1, competing: 2 }], ["a"]),
+        field(2, "", [], "missing"),
+        field(3, "", [], "missing"),
+      ],
+    },
+  );
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, { fields, sources: [manual, other, audio] }),
+  );
+  expect(result[0]?.status).toBe("conflicting");
+  expect(result[0]?.text).toBe("");
+  expect(model.doGenerateCalls).toHaveLength(2);
+});

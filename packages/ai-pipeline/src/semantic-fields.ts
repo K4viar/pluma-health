@@ -45,8 +45,13 @@ export function semanticTranscriptSource(
 }
 
 const numbers = Schema.Array(Schema.Int);
-const status = Schema.Literals(["filled", "missing", "uncertain", "conflicting"]);
-const fieldDraft = Schema.Struct({ id: Schema.Int, status, text: Schema.String, sources: numbers });
+const fieldStatusSchema = Schema.Literals(["filled", "missing", "uncertain", "conflicting"]);
+const fieldDraft = Schema.Struct({
+  id: Schema.Int,
+  status: fieldStatusSchema,
+  text: Schema.String,
+  sources: numbers,
+});
 const draftSchema = Schema.Struct({ fields: Schema.Array(fieldDraft) });
 const verifiedSchema = Schema.Struct({
   fields: Schema.Array(
@@ -86,6 +91,20 @@ const priority = (source: SemanticSource) =>
       ? 2
       : 1;
 
+const unresolved = (
+  field: SemanticField,
+  reason: string,
+  status: SemanticFieldStatus = "uncertain",
+): SemanticResult => ({
+  field,
+  status,
+  text: "",
+  reason,
+  sources: [],
+  conflicts: [],
+  uncertainties: [],
+});
+
 export function generateSemanticFields(
   model: InjectedModel,
   input: {
@@ -122,19 +141,6 @@ export function generateSemanticFields(
       campos: fields,
       fontes: sourceData,
     };
-    const unresolved = (
-      field: SemanticField,
-      reason: string,
-      status: SemanticFieldStatus = "uncertain",
-    ): SemanticResult => ({
-      field,
-      status,
-      text: "",
-      reason,
-      sources: [],
-      conflicts: [],
-      uncertainties: [],
-    });
     if (!sources.length)
       return input.fields.map((field) =>
         unresolved(field, "Não há fontes clínicas registradas.", "missing"),
@@ -219,9 +225,16 @@ export function generateSemanticFields(
     const candidates = results.filter((result, i) => {
       const original = verified.fields.find((field) => field.id === i + 1);
       return (
-        result.status === "uncertain" &&
-        result.uncertainties.length > 0 &&
-        original?.uncertainties.every((id) => knownUncertainties.has(id)) &&
+        (result.status === "uncertain" || result.status === "conflicting") &&
+        (result.uncertainties.length > 0 ||
+          result.conflicts.some(({ competing }) => priority(competing) === 2)) &&
+        original !== undefined &&
+        original.conflicts.length === result.conflicts.length &&
+        result.conflicts.every(
+          ({ preferred, competing }) =>
+            priority(preferred) < priority(competing) && result.sources.includes(preferred),
+        ) &&
+        original.uncertainties.every((id) => knownUncertainties.has(id)) &&
         result.sources.some((source) => priority(source) === 0)
       );
     });
@@ -282,7 +295,14 @@ export function generateSemanticFields(
           "Verificação documental independente do áudio: " +
           (f.reason || "A anotação clínica sustenta o campo."),
         sources: cited,
-        conflicts,
+        conflicts: [
+          ...new Map(
+            [
+              ...conflicts,
+              ...result.conflicts.filter(({ preferred }) => cited.includes(preferred)),
+            ].map((c) => [JSON.stringify([c.preferred.ref, c.competing.ref]), c]),
+          ).values(),
+        ],
         uncertainties: [],
       };
     });

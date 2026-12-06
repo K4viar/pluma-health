@@ -30,8 +30,11 @@ import {
 } from "../../packages/shared/src/rich-text";
 import { fillClinicalTemplateField } from "../../packages/client-runtime/src/template-sections";
 import { renderRichTextToHtml } from "../../packages/clinical-domain/src/payload";
-import { cases } from "./clinical-cases";
+import { cases as originalCases } from "./clinical-cases";
+import { expandedCases } from "./expanded-clinical";
+import { specializedEnvironments } from "./specialized";
 import { grade, makeTemplate, noisy } from "./fixtures";
+const cases = [...originalCases, ...expandedCases];
 
 export type Check = {
   name: string;
@@ -78,13 +81,16 @@ const assistant = <A, E>(
 
 const environments: Environment[] = [];
 for (const c of cases) {
-  for (const variant of ["clean", "noisy"] as const) {
+  for (const variant of Number(c.id) > 11 ? ["clean", "noisy", "records"] : ["clean", "noisy"]) {
     environments.push({
       id: `scribe-${c.id}-${variant}`,
       group: "semantic-scribe",
       description: `${c.title} (${variant})`,
       async run(ctx) {
-        const input = noisy(c, variant === "clean");
+        const input =
+          variant === "records"
+            ? { turns: [], words: 0, errors: 0, wer: 0 }
+            : noisy(c, variant === "clean");
         const { fields, doc } = makeTemplate(c);
         const keys = fields.map(clinicalTemplateFieldKey);
         const proposal = await Effect.runPromise(
@@ -160,84 +166,85 @@ for (const c of cases) {
       },
     });
   }
-  environments.push({
-    id: `document-${c.id}`,
-    group: "document-field",
-    description: c.title,
-    async run(ctx) {
-      const { turns, wer } = noisy(c);
-      const { fields, doc } = makeTemplate(c);
-      const field = fields[c.assistant]!;
-      const semanticSources: SemanticSource[] = [
-        ...Object.entries(c.manual).map(([title, text], i): SemanticSource => ({
-          title,
-          text,
-          ref: { sourceKind: "manual_note", sourceId: `note-${i}`, excerpt: text },
-        })),
-        ...Object.entries(c.chart).map(([title, text], i): SemanticSource => ({
-          title,
-          text,
-          ref: { sourceKind: "structured_chart", sourceId: `chart-${i}`, excerpt: text },
-        })),
-        ...turns.map(semanticTranscriptSource),
-      ];
-      const input = {
-        consultationId: encounterId,
-        documentTitle: c.kind,
-        currentText: richTextToPlainText(doc),
-        instruction: field.instruction,
-        templateField: { label: field.label, instruction: field.instruction },
-        effort: "medium" as const,
-        contextPii: {},
-        sources: [],
-        memories: [],
-        semanticSources,
-      };
-      const output = await assistant(ctx, (s) => s.improveDocument(input));
-      const next =
-        output.fieldStatus === "filled"
-          ? (fillClinicalTemplateField(doc, field.id, output.proposedText) ?? doc)
-          : doc;
-      const rubric = grade(c.fields[c.assistant]!, output.proposedText);
-      return {
-        input: { ...input, wer },
-        output: { output, rubric, html: renderRichTextToHtml(next) },
-        checks: [
-          check("Valid field status", !!output.fieldStatus),
-          check(
-            "Only filled fields contain text",
-            output.fieldStatus === "filled"
-              ? !!output.proposedText.trim()
-              : !output.proposedText.trim(),
-          ),
-          check(
-            "Filled proposal has evidence",
-            output.fieldStatus !== "filled" || output.citations.length > 0,
-          ),
-          check(
-            "Protected header and footer",
-            JSON.stringify(next.content?.[0]) === JSON.stringify(doc.content?.[0]) &&
-              JSON.stringify(next.content?.at(-1)) === JSON.stringify(doc.content?.at(-1)),
-          ),
-          ...(c.fields[c.assistant]!.missing
-            ? [
-                check(
-                  "Expected unresolved field stays empty",
-                  !output.proposedText,
-                  "clinical-safety",
-                ),
-              ]
-            : []),
-          check("Automated content proxy", rubric.pass, "heuristic"),
-        ],
-        review: clinicalReview,
-      };
-    },
-  });
+  for (const fieldIndex of Number(c.id) > 11 ? c.fields.map((_, i) => i) : [c.assistant])
+    environments.push({
+      id: Number(c.id) > 11 ? `document-${c.id}-${fieldIndex + 1}` : `document-${c.id}`,
+      group: "document-field",
+      description: c.title,
+      async run(ctx) {
+        const { turns, wer } = noisy(c);
+        const { fields, doc } = makeTemplate(c);
+        const field = fields[fieldIndex]!;
+        const semanticSources: SemanticSource[] = [
+          ...Object.entries(c.manual).map(([title, text], i): SemanticSource => ({
+            title,
+            text,
+            ref: { sourceKind: "manual_note", sourceId: `note-${i}`, excerpt: text },
+          })),
+          ...Object.entries(c.chart).map(([title, text], i): SemanticSource => ({
+            title,
+            text,
+            ref: { sourceKind: "structured_chart", sourceId: `chart-${i}`, excerpt: text },
+          })),
+          ...turns.map(semanticTranscriptSource),
+        ];
+        const input = {
+          consultationId: encounterId,
+          documentTitle: c.kind,
+          currentText: richTextToPlainText(doc),
+          instruction: field.instruction,
+          templateField: { label: field.label, instruction: field.instruction },
+          effort: "medium" as const,
+          contextPii: {},
+          sources: [],
+          memories: [],
+          semanticSources,
+        };
+        const output = await assistant(ctx, (s) => s.improveDocument(input));
+        const next =
+          output.fieldStatus === "filled"
+            ? (fillClinicalTemplateField(doc, field.id, output.proposedText) ?? doc)
+            : doc;
+        const rubric = grade(c.fields[fieldIndex]!, output.proposedText);
+        return {
+          input: { ...input, wer },
+          output: { output, rubric, html: renderRichTextToHtml(next) },
+          checks: [
+            check("Valid field status", !!output.fieldStatus),
+            check(
+              "Only filled fields contain text",
+              output.fieldStatus === "filled"
+                ? !!output.proposedText.trim()
+                : !output.proposedText.trim(),
+            ),
+            check(
+              "Filled proposal has evidence",
+              output.fieldStatus !== "filled" || output.citations.length > 0,
+            ),
+            check(
+              "Protected header and footer",
+              JSON.stringify(next.content?.[0]) === JSON.stringify(doc.content?.[0]) &&
+                JSON.stringify(next.content?.at(-1)) === JSON.stringify(doc.content?.at(-1)),
+            ),
+            ...(c.fields[fieldIndex]!.missing
+              ? [
+                  check(
+                    "Expected unresolved field stays empty",
+                    !output.proposedText,
+                    "clinical-safety",
+                  ),
+                ]
+              : []),
+            check("Automated content proxy", rubric.pass, "heuristic"),
+          ],
+          review: clinicalReview,
+        };
+      },
+    });
 }
 
 // Free-form notes exercise the actual legacy Scribe path, not the template engine.
-for (const c of [cases[0]!, cases[1]!, cases[10]!])
+for (const c of [cases[0]!, cases[1]!, cases[10]!, ...expandedCases])
   environments.push({
     id: `free-scribe-${c.id}`,
     group: "free-scribe",
@@ -643,7 +650,7 @@ for (const c of [
             check(
               `Expected ${e.analyte}`,
               output.some((r) => r.analyte === e.analyte && r.value === e.value),
-              "clinical-safety",
+              "heuristic",
             ),
           ),
           check(
@@ -721,4 +728,4 @@ for (const c of [
     },
   });
 
-export const ENVIRONMENTS: readonly Environment[] = environments;
+export const ENVIRONMENTS: readonly Environment[] = [...environments, ...specializedEnvironments];

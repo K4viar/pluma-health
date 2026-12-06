@@ -1,21 +1,28 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Layer } from "effect";
+import { Layer, Schema } from "effect";
 import {
   createCompatibleTextModel,
   makeModelRegistry,
   ModelRegistry,
   type InjectedModel,
 } from "@medsuite/ai-pipeline";
-import { ENVIRONMENTS, type Evaluation, type Check } from "./ai-benchmark/environments";
+import { ENVIRONMENTS, type Check } from "./ai-benchmark/environments";
 
 const help = `Pluma Health — model benchmark (synthetic data only)
   bun run benchmark:ai --list
   bun run benchmark:ai --base-url http://127.0.0.1:11234/v1 --model MODEL [--model MODEL2]
 Options:
-  --profile smoke|full     representative cases or every environment (default full)
+  --profile smoke|balanced|full     representative, stratified, or all cases (default full)
   --groups LIST            comma-separated capability groups
   --cases LIST             comma-separated exact environment IDs (overrides profile)
   --repeat N               independent runs per case/model (default 1)
@@ -23,6 +30,9 @@ Options:
   --api-key-env NAME       read API key from environment variable; never save it
   --allow-remote-synthetic explicitly permit HTTPS remote endpoints for bundled fictional data only
   --report PATH            JSON report (default output/ai-benchmark/<timestamp>.json)
+  --resume                 resume a report only if its dataset, harness and options match
+  --compare PATH           compare reports on matched cases; repeat flag for each report
+  --label TEXT             runtime/configuration label (e.g. quantization or server settings)
   --list                   list all environments without a model
   --help                   show this message
 Runs real Pluma AI services without opening a vault or applying clinical proposals.
@@ -38,6 +48,8 @@ interface CallMetric {
   reasoningTokens: number | null;
   finishReason: string | null;
   streaming: boolean;
+  requestHash: string | null;
+  rawAnswer: string | null;
 }
 interface Row {
   model: string;
@@ -45,9 +57,16 @@ interface Row {
   caseId: string;
   repetition: number;
   elapsedMs: number;
-  calls: CallMetric[];
-  evaluation?: Evaluation;
-  error?: string;
+  calls: readonly CallMetric[];
+  evaluation?:
+    | {
+        readonly checks: readonly Check[];
+        readonly input: unknown;
+        readonly output: unknown;
+        readonly review?: readonly string[] | undefined;
+      }
+    | undefined;
+  error?: string | undefined;
 }
 const smoke = new Set([
   "scribe-02-noisy",
@@ -60,6 +79,34 @@ const smoke = new Set([
   "rx-allergy",
   "ocr-aliases",
   "pii-registered",
+]);
+const balanced = new Set([
+  ...smoke,
+  "scribe-11-noisy",
+  "scribe-12-records",
+  "scribe-28-noisy",
+  "document-48-1",
+  "document-48-3",
+  "free-scribe-35",
+  "review-assistant-23",
+  "review-assistant-43",
+  "rewrite-48",
+  "assistant-injection",
+  "extract-01-direct",
+  "extract-02-conflict",
+  "extract-03-missing",
+  "extract-04-conflict",
+  "extract-18-direct",
+  "routing-4-distractor",
+  "routing-8-indicated",
+  "protocol-2-distractor",
+  "protocol-10-contraindication-context",
+  "lab-1-alias",
+  "lab-8-ambiguous",
+  "lab-14-multi-page",
+  "privacy-typo",
+  "privacy-overlap",
+  "privacy-nonpii",
 ]);
 const mean = (values: number[]) =>
   values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
@@ -79,7 +126,7 @@ function summarize(rows: Row[]) {
     };
     const calls = group.flatMap((row) => row.calls);
     const total = (key: "promptTokens" | "outputTokens" | "reasoningTokens") => {
-      const known = calls.flatMap((c) => (c[key] === null ? [] : [c[key]!]));
+      const known = calls.flatMap((c) => (c[key] === null ? [] : [c[key]]));
       return {
         knownTotal: known.reduce((a, b) => a + b, 0),
         reportedCalls: known.length,
@@ -106,6 +153,111 @@ function summarize(rows: Row[]) {
       reasoningTokens: total("reasoningTokens"),
     };
   });
+}
+
+const caseRepeatKey = (r: Row) => `${r.caseId}:${r.repetition}`;
+const callSchema = Schema.Struct({
+  ms: Schema.Number,
+  status: Schema.NullOr(Schema.Number),
+  promptTokens: Schema.NullOr(Schema.Number),
+  outputTokens: Schema.NullOr(Schema.Number),
+  reasoningTokens: Schema.NullOr(Schema.Number),
+  finishReason: Schema.NullOr(Schema.String),
+  streaming: Schema.Boolean,
+  requestHash: Schema.NullOr(Schema.String),
+  rawAnswer: Schema.NullOr(Schema.String),
+});
+const rowSchema = Schema.Struct({
+  model: Schema.String,
+  group: Schema.String,
+  caseId: Schema.String,
+  repetition: Schema.Int,
+  elapsedMs: Schema.Number,
+  calls: Schema.Array(callSchema),
+  evaluation: Schema.optional(
+    Schema.Struct({
+      checks: Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          pass: Schema.Boolean,
+          kind: Schema.Literals(["contract", "heuristic", "clinical-safety"]),
+        }),
+      ),
+      input: Schema.Unknown,
+      output: Schema.Unknown,
+      review: Schema.optional(Schema.Array(Schema.String)),
+    }),
+  ),
+  error: Schema.optional(Schema.String),
+});
+const reportSchema = Schema.Struct({
+  schemaVersion: Schema.Number,
+  suite: Schema.String,
+  datasetHash: Schema.String,
+  harnessHash: Schema.String,
+  endpoint: Schema.String,
+  structuredOutput: Schema.String,
+  models: Schema.Array(Schema.String),
+  selectedCases: Schema.Array(Schema.String),
+  repeat: Schema.Int,
+  label: Schema.NullOr(Schema.String),
+  startedAt: Schema.String,
+  rows: Schema.Array(rowSchema),
+});
+function readReport(path: string) {
+  return Schema.decodeUnknownSync(reportSchema)(JSON.parse(readFileSync(path, "utf8")));
+}
+const split = (v: string | undefined) =>
+  v
+    ?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+const runKey = (model: string, caseId: string, repetition: number) =>
+  JSON.stringify([model, caseId, repetition]);
+
+function compareReports(paths: readonly string[]) {
+  if (paths.length < 2) throw new Error("Supply at least two --compare reports.");
+  const reports = paths.map(readReport);
+  if (
+    reports.some(
+      (r) =>
+        r.datasetHash !== reports[0]!.datasetHash ||
+        r.harnessHash !== reports[0]!.harnessHash ||
+        r.structuredOutput !== reports[0]!.structuredOutput,
+    )
+  )
+    throw new Error(
+      "Compare only identical fixture and harness versions and response-format modes.",
+    );
+  const candidates = reports.flatMap((r, i) =>
+    [...new Set(r.rows.map((row) => row.model))].map((model) => ({
+      label: `${r.label ?? r.endpoint} / ${model} [${i + 1}]`,
+      rows: r.rows.filter((row) => row.model === model),
+    })),
+  );
+  if (candidates.length < 2) throw new Error("Need two candidate runs.");
+  const sets = candidates.map((c) => new Set(c.rows.map(caseRepeatKey)));
+  const matched = [...sets[0]!].filter((k) => sets.every((set) => set.has(k)));
+  if (!matched.length) throw new Error("No matched test cases/repetitions.");
+  console.log(
+    `Matched case/repetition pairs: ${matched.length}. Execution errors are counted separately from evaluated assertions; heuristic scores are not clinical validation.`,
+  );
+  console.table(
+    candidates.flatMap((c) =>
+      summarize(c.rows.filter((r) => matched.includes(caseRepeatKey(r)))).map((s) => ({
+        candidate: c.label,
+        group: s.group,
+        cases: s.cases,
+        errors: s.errors,
+        contract: `${s.contract.passed}/${s.contract.total}`,
+        safety: `${s.clinicalSafety.passed}/${s.clinicalSafety.total}`,
+        heuristic: `${s.heuristic.passed}/${s.heuristic.total}`,
+        meanMs: s.meanMs,
+        p95Ms: s.p95Ms,
+        requests: s.requests,
+      })),
+    ),
+  );
 }
 
 function endpoint(value: string, allowRemote: boolean) {
@@ -151,6 +303,11 @@ function createCandidate(
             reasoningTokens: null,
             finishReason: null,
             streaming: false,
+            requestHash:
+              typeof init?.body === "string"
+                ? createHash("sha256").update(init.body).digest("hex")
+                : null,
+            rawAnswer: null,
           };
           calls.push(metric);
           try {
@@ -177,6 +334,10 @@ function createCandidate(
               metric.reasoningTokens =
                 typeof json?.usage?.completion_tokens_details?.reasoning_tokens === "number"
                   ? json.usage.completion_tokens_details.reasoning_tokens
+                  : null;
+              metric.rawAnswer =
+                typeof json?.choices?.[0]?.message?.content === "string"
+                  ? json.choices[0].message.content
                   : null;
               metric.finishReason =
                 typeof json?.choices?.[0]?.finish_reason === "string"
@@ -209,6 +370,9 @@ async function main() {
       "api-key-env": { type: "string" },
       "allow-remote-synthetic": { type: "boolean" },
       report: { type: "string" },
+      resume: { type: "boolean" },
+      compare: { type: "string", multiple: true },
+      label: { type: "string" },
       list: { type: "boolean" },
       help: { type: "boolean" },
     },
@@ -223,17 +387,17 @@ async function main() {
     console.log(`${ENVIRONMENTS.length} environments`);
     return;
   }
+  if (values.compare?.length) {
+    compareReports(values.compare);
+    return;
+  }
   if (!values.model?.length) throw new Error("Specify at least one --model, or use --list.");
-  if (!["smoke", "full"].includes(values.profile!)) throw new Error("Invalid profile");
-  if (!["schema", "json"].includes(values.format!)) throw new Error("Invalid format");
+  if (new Set(values.model).size !== values.model.length) throw new Error("Duplicate model IDs");
+  if (!["smoke", "balanced", "full"].includes(values.profile)) throw new Error("Invalid profile");
+  if (!["schema", "json"].includes(values.format)) throw new Error("Invalid format");
   const repeat = Number(values.repeat);
   if (!Number.isSafeInteger(repeat) || repeat < 1 || repeat > 20)
     throw new Error("Repeat must be 1–20");
-  const split = (v: string | undefined) =>
-    v
-      ?.split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
   const groups = split(values.groups),
     ids = split(values.cases);
   for (const id of ids ?? [])
@@ -242,14 +406,17 @@ async function main() {
     if (!ENVIRONMENTS.some((e) => e.group === group)) throw new Error(`Unknown group ${group}`);
   const selected = ENVIRONMENTS.filter(
     (e) =>
-      (ids ? ids.includes(e.id) : values.profile === "full" || smoke.has(e.id)) &&
+      (ids
+        ? ids.includes(e.id)
+        : values.profile === "full" ||
+          (values.profile === "balanced" ? balanced : smoke).has(e.id)) &&
       (!groups || groups.includes(e.group)),
   );
   if (!selected.length) throw new Error("No matching cases");
-  const url = endpoint(values["base-url"]!, !!values["allow-remote-synthetic"]);
+  const url = endpoint(values["base-url"], !!values["allow-remote-synthetic"]);
   const key = values["api-key-env"] ? process.env[values["api-key-env"]] : undefined;
   if (values["api-key-env"] && !key) throw new Error("API key environment variable is unset");
-  const startedAt = new Date().toISOString();
+  let startedAt = new Date().toISOString();
   const rows: Row[] = [];
   const report = resolve(
     values.report ?? `output/ai-benchmark/${startedAt.replace(/[:.]/gu, "-")}.json`,
@@ -258,27 +425,61 @@ async function main() {
   const git = Bun.spawnSync(["git", "rev-parse", "HEAD"], { stderr: "ignore" })
     .stdout.toString()
     .trim();
+  const fixtureDir = new URL("./ai-benchmark/", import.meta.url);
   const digest = createHash("sha256");
-  for (const file of ["clinical-cases.ts", "fixtures.ts", "environments.ts"]) {
-    digest.update(await Bun.file(new URL(`./ai-benchmark/${file}`, import.meta.url)).text());
+  for (const file of readdirSync(fixtureDir)
+    .filter((x) => x.endsWith(".ts") && !x.endsWith(".test.ts"))
+    .toSorted()) {
+    digest.update(file).update(readFileSync(new URL(file, fixtureDir)));
   }
   const datasetHash = digest.digest("hex");
-  const save = () =>
+  const implementation = createHash("sha256");
+  for (const file of [
+    "tooling/ai-benchmark.ts",
+    ...readdirSync(new URL("../packages/ai-pipeline/src/", import.meta.url))
+      .filter((f) => f.endsWith(".ts"))
+      .toSorted()
+      .map((f) => `packages/ai-pipeline/src/${f}`),
+    "bun.lock",
+  ])
+    implementation.update(file).update(readFileSync(new URL(`../${file}`, import.meta.url)));
+  const harnessHash = implementation.digest("hex");
+  const config = {
+    schemaVersion: 2,
+    suite: "pluma-ai-capabilities",
+    datasetHash,
+    harnessHash,
+    endpoint: url.href,
+    structuredOutput: values.format,
+    models: values.model,
+    selectedCases: selected.map((e) => e.id),
+    repeat,
+    label: values.label ?? null,
+  };
+  if (existsSync(report)) {
+    if (!values.resume)
+      throw new Error("Report already exists; use a different --report or --resume.");
+    const saved = readReport(report);
+    for (const option of Object.keys(config)) {
+      if (
+        JSON.stringify(Reflect.get(saved, option)) !== JSON.stringify(Reflect.get(config, option))
+      )
+        throw new Error(`Cannot resume: ${option} differs.`);
+    }
+    startedAt = saved.startedAt;
+    rows.push(...saved.rows);
+  } else if (values.resume) throw new Error("Cannot resume a nonexistent report.");
+  const finished = new Set(rows.map((row) => runKey(row.model, row.caseId, row.repetition)));
+  const save = () => {
+    const partial = report + ".partial";
     writeFileSync(
-      report,
+      partial,
       JSON.stringify(
         {
-          schemaVersion: 1,
-          suite: "pluma-ai-capabilities",
-          datasetHash,
+          ...config,
           gitRevision: git,
           startedAt,
           updatedAt: new Date().toISOString(),
-          endpoint: url.origin,
-          structuredOutput: values.format,
-          models: values.model,
-          selectedCases: selected.map((e) => e.id),
-          repeat,
           plannedRuns: selected.length * values.model!.length * repeat,
           completedRuns: rows.length,
           summary: summarize(rows),
@@ -289,9 +490,13 @@ async function main() {
       ) + "\n",
       { mode: 0o600 },
     );
+    renameSync(partial, report);
+  };
+  save();
   for (const modelId of values.model)
     for (let repetition = 1; repetition <= repeat; repetition++)
       for (const e of selected) {
+        if (finished.has(runKey(modelId, e.id, repetition))) continue;
         const calls: CallMetric[] = [];
         const model = createCandidate(url, modelId, key, values.format === "schema", calls);
         // Synthetic-only dependency injection; the production registry and ZDR settings are not changed.
@@ -320,6 +525,7 @@ async function main() {
           calls,
         };
         try {
+          // eslint-disable-next-line no-await-in-loop -- Serial inference avoids GPU resource contention and preserves per-case checkpoints.
           row.evaluation = await e.run({ registry, model });
         } catch (error) {
           row.error = String(error)

@@ -928,8 +928,8 @@ test("scores cap selection, preserve missing/denied states, require mode inputs 
         checkedSources: ["manual_note:note", "audio_transcript:turn"],
       },
     });
-    expect(heart.knownFields).toEqual({});
-    expect(padua.knownFields).toEqual({});
+    expect(heart.fields.troponin?.state).toBe("Missing");
+    expect(padua.fields.activeCancer?.state).toBe("Missing");
 
     const partialCards = await Effect.runPromise(
       Effect.gen(function* () {
@@ -1018,10 +1018,15 @@ test("score evidence identifies the specific field, measurement and unit before 
           ["cage", "curb-65", "cam-icu-delirium"],
         );
         expect(cage?.kind === "partial" && cage.knownFields).toEqual({});
-        expect(curb?.kind === "partial" && Object.keys(curb.knownFields)).toEqual([
-          "ageYears",
-          "diastolicBloodPressure",
-        ]);
+        expect(curb?.kind).toBe("partial");
+        expect(curb?.fields).toMatchObject({
+          ageYears: { state: "Confirmed", value: 78 },
+          diastolicBloodPressure: { state: "Confirmed", value: 70 },
+          systolicBloodPressure: { state: "Confirmed", value: 110 },
+          respiratoryRate: { state: "Missing" },
+          confusion: { state: "ExplicitlyDenied" },
+          urea: { state: "Confirmed", value: { value: 9, unit: "mg-dl" } },
+        });
         if (cam?.kind !== "partial") throw new Error("Expected a partial CAM-ICU");
         const evidence = { sourceKind: "clinician_input", sourceId: cam.proposalId } as const;
         const complete = (rassScore: number) =>
@@ -1465,4 +1470,92 @@ test("OCR refinement sends de-identified labels and reads values only from the o
     collectionDate: null,
     evidence: { page: 1, excerpt: "CREA Ana Pessoa: 1,79 mg/dL" },
   });
+});
+
+test("unambiguous electrolyte aliases retain original units and avoid unnecessary AI classification", async () => {
+  const report = {
+    pages: [
+      {
+        page: 1,
+        text: "Data da coleta: 15/01/2026\nK sérico: 4,2 mmol/L\nNa sérico: 138 mmol/L\nReferência: 3,5 mmol/L",
+        blocks: [],
+      },
+    ],
+  } as const;
+  const model = responses({ choices: [] });
+  const registry = makeModelRegistry({}, { models: { scribe: model } });
+  const aliases = await Effect.runPromise(
+    refineLabLabels(report, {}).pipe(Effect.provideService(ModelRegistry, registry)),
+  );
+  expect(model.doGenerateCalls).toHaveLength(0);
+  expect(
+    extractReportLabs(report, "synthetic-lab", aliases).map(({ analyte, value, unit }) => ({
+      analyte,
+      value,
+      unit,
+    })),
+  ).toEqual([
+    { analyte: "potassium", value: 4.2, unit: "mmol/L" },
+    { analyte: "sodium", value: 138, unit: "mmol/L" },
+  ]);
+});
+
+test("exact clinician observations recover omitted score inputs but same-authority disagreements remain missing", async () => {
+  const model = responses({ fields: [] }, { fields: [confirmed("respiratoryRate", 22, "FR 22")] });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const cards = await Effect.runPromise(
+      Effect.gen(function* () {
+        const score = yield* ScorePipeline;
+        const base = { encounterId, patientId };
+        const first = yield* score.extractCalculators(
+          {
+            ...base,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note",
+                text: "CURB-65. Idade 70; FR 22; PAS 120; PAD 70; nega confusão; ureia 5 mmol/L.",
+              },
+              {
+                sourceKind: "audio_transcript",
+                sourceId: "audio",
+                text: "FR 32; ureia 15 mmol/L.",
+              },
+            ],
+          },
+          ["curb-65"],
+        );
+        const second = yield* score.extractCalculators(
+          {
+            ...base,
+            sources: [
+              { sourceKind: "manual_note", sourceId: "note", text: "FR 22." },
+              { sourceKind: "manual_note", sourceId: "another", text: "FR 32." },
+            ],
+          },
+          ["curb-65"],
+        );
+        return [first[0], second[0]];
+      }).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(cards[0]).toMatchObject({
+      kind: "computable",
+      numericScore: 1,
+      fields: {
+        respiratoryRate: { state: "Confirmed", value: 22 },
+        urea: { state: "Confirmed", value: { value: 5, unit: "mmol-l" } },
+      },
+    });
+    expect(cards[1]).toMatchObject({
+      kind: "partial",
+      fields: { respiratoryRate: { state: "Missing" } },
+    });
+  } finally {
+    await adapter.dispose?.();
+  }
 });

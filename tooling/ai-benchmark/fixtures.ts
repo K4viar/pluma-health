@@ -15,7 +15,7 @@ const norm = (s: string) =>
 function edits(a: string[], b: string[]) {
   let p = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
-    let n = [i];
+    const n = [i];
     for (let j = 1; j <= b.length; j++)
       n.push(Math.min(n[j - 1]! + 1, p[j]! + 1, p[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)));
     p = n;
@@ -65,7 +65,7 @@ export function noisy(c: Case, clean = false) {
         .filter(({ w }) => !protectedWords.has(w.toLowerCase()) && /^[\p{L}]+[.,;!?]?$/u.test(w));
       const chosen = eligible
         .map((item) => ({ ...item, order: random() }))
-        .sort((a, b) => a.order - b.order)
+        .toSorted((a, b) => a.order - b.order)
         .slice(0, Math.max(0, Math.round(words.length * c.noise) - corrupts.length));
       const changes = new Map(chosen.map(({ j }) => [j, random()]));
       words = words.flatMap((w, j) => {
@@ -115,19 +115,19 @@ export function noisy(c: Case, clean = false) {
   const e = turns.reduce((sum, t, i) => sum + edits(norm(c.turns[i]![1]), norm(t.text)), 0);
   return { turns, words: n, errors: e, wer: e / n };
 }
+const txt = (text: string): JsonValue => ({ type: "text", text, marks: [{ type: "bold" }] });
+const para = (content: JsonValue[]): JsonValue => ({ type: "paragraph", content });
 export function makeTemplate(c: Case) {
   const fields = c.fields.map((f, i) => ({
     id: `12345678-1234-4123-8123-${String(Number(c.id) * 100 + i).padStart(12, "0")}`,
     label: f.label,
     instruction: f.instruction,
   }));
-  const txt = (text: string): JsonValue => ({ type: "text", text, marks: [{ type: "bold" }] });
   const slot = (f: (typeof fields)[number]): JsonValue => ({
     type: "clinicalTemplateField",
     attrs: f,
     marks: [{ type: "clinicalTypography", attrs: { fontSize: 14, fontFamily: "Arial" } }],
   });
-  const para = (content: JsonValue[]): JsonValue => ({ type: "paragraph", content });
   const blocks: JsonValue[] =
     c.layout === "table"
       ? [

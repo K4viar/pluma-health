@@ -227,7 +227,7 @@ export const cases: Case[] = [
         instruction:
           "Inclua exatamente os três sinais orientados e retorno em 48 horas; sem dose de medicamento.",
         require: ["respir", "sonol", "urina|diurese", "quarenta e oito|48"],
-        forbid: ["\d+\s*mg|\d+\s*ml"],
+        forbid: [String.raw`\d+\s*mg|\d+\s*ml`],
       },
       {
         label: "Alergias",

@@ -320,7 +320,11 @@ function collect(
     ...(measurements && { "sinais vitais": measurements }),
   };
   const sources: ScoreSource[] = [
-    { sourceKind: "manual_note", sourceId: id, text: Object.values(manualSections).join("\n") },
+    {
+      sourceKind: "manual_note",
+      sourceId: id,
+      text: Object.values(protectedTemplate ? semanticManualSections : manualSections).join("\n"),
+    },
     {
       sourceKind: "structured_chart",
       sourceId: patient.id,
@@ -348,9 +352,13 @@ function collect(
     contextPii: patientPii(repo, patient),
     encounterId,
     patientId: PatientId.make(patient.id),
-    sources: collaborativeNote?.trim()
-      ? [...sources, { sourceKind: "manual_note" as const, sourceId: id, text: collaborativeNote }]
-      : sources,
+    sources:
+      !protectedTemplate && collaborativeNote?.trim()
+        ? [
+            ...sources,
+            { sourceKind: "manual_note" as const, sourceId: id, text: collaborativeNote },
+          ]
+        : sources,
     manualSections: protectedTemplate
       ? semanticManualSections
       : collaborativeNote?.trim()
