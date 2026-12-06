@@ -162,6 +162,23 @@ export function registerNativeVaultRoutes(
     await execute(
       Effect.gen(function* () {
         const lifecycle = yield* VaultLifecycleService;
+        yield* lifecycle.withVault((vault) =>
+          Effect.try({
+            try: () => {
+              authorize(vault, c.req.raw.headers, "settings:manage");
+              allowVaultVerification(c);
+            },
+            catch: (error) => error,
+          }),
+        );
+        yield* (yield* NativeBackupService).beforeLock.pipe(
+          Effect.timeout("30 seconds"),
+          Effect.catchCause(() =>
+            Effect.logWarning(
+              "Cópia antes do bloqueio não concluída; o bloqueio do cofre será preservado.",
+            ),
+          ),
+        );
         yield* lifecycle.lock((vault) =>
           Effect.try({
             try: () => {

@@ -278,6 +278,14 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
       201,
     );
   });
+  app.patch("/api/patient-documents/:id", async (c) => {
+    const body: unknown = await c.req.json();
+    return c.json({
+      patientDocument: await run(c, "clinical:write", (r) =>
+        r.documents.updateArchiveGovernance(id(c), body),
+      ),
+    });
+  });
   app.get("/api/patient-documents/:id", async (c) =>
     c.json({ patientDocument: await run(c, "records:read", (r) => r.documents.archive(id(c))) }),
   );

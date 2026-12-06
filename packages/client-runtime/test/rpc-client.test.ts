@@ -134,3 +134,28 @@ it("refuses late private results after the access epoch changes", async () => {
   finish?.();
   await expect(result).rejects.toMatchObject({ status: 409 });
 });
+
+it("distinguishes intentional request cancellation from secure connection loss", async () => {
+  const controller = new AbortController();
+  const started = Promise.withResolvers<void>();
+  const client = createRpcClient("http://127.0.0.1:8787", {
+    fetch: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) throw new Error("Missing signal");
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        started.resolve();
+      }),
+  });
+  const pending = client.api.session.$get({ signal: controller.signal });
+  const result = pending.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  await started.promise;
+  controller.abort();
+  expect(await result).toMatchObject({
+    name: "AbortError",
+    message: "Operação cancelada.",
+  });
+});

@@ -64,7 +64,8 @@ export async function requestJson(
       run,
     );
   } catch (error) {
-    if (Cause.isTimeoutError(error) || input.signal?.aborted) throw normalizeTransportError(error);
+    if (input.signal?.aborted) throw new DOMException("Operação cancelada.", "AbortError");
+    if (Cause.isTimeoutError(error)) throw normalizeTransportError(error);
     throw error;
   }
 }

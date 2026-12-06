@@ -19,8 +19,8 @@ import { getSession } from "../../lib/api/session";
 import { createCaptureSession } from "./capture-session";
 
 const panel =
-  "min-w-0 space-y-3 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900";
-const muted = "text-sm text-slate-600 dark:text-slate-300";
+  "soft-shadow min-w-0 space-y-3 rounded-lg border border-clinical-border bg-clinical-surface p-4";
+const muted = "text-sm text-clinical-muted";
 
 function connectionLabel(connection: EncounterConnectionState) {
   if (connection === "connected") return "Conectado";
@@ -90,9 +90,11 @@ function EncounterCapture({
   }
 
   return (
-    <div className="mx-auto grid w-full max-w-4xl gap-4 rounded-lg text-slate-950 dark:bg-slate-950 dark:p-2 dark:text-slate-50">
+    <div className="mx-auto grid w-full max-w-4xl gap-4 text-clinical-text">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold">Captura móvel</h1>
+        <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text">
+          Captura móvel
+        </h1>
       </header>
       <AudioControls
         capture={voice}
@@ -150,7 +152,7 @@ function AudioControls({
       <div data-testid="mobile-audio-status" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">Gravação de áudio</h2>
-          <output className="rounded-full bg-slate-100 px-3 py-1 text-sm font-medium dark:bg-slate-800">
+          <output className="rounded-full border border-clinical-border bg-clinical-surface-subtle px-3 py-1 text-sm font-medium text-clinical-text">
             {connectionLabel(connection)}
           </output>
         </div>
@@ -200,7 +202,7 @@ function AudioControls({
       </output>
       {warning && <output className="block text-sm">{warning}</output>}
       {error || connectionError ? (
-        <p className="text-sm text-red-700 dark:text-red-300" role="alert">
+        <p className="text-sm text-clinical-danger-ink" role="alert">
           {error ?? connectionError}
         </p>
       ) : null}

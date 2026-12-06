@@ -24,7 +24,7 @@ export interface RecoveryEnvelope {
   vaultId: string;
   vmkVersion: number;
   kdf: RecoveryKdf;
-  envelope: EncryptedEnvelope;
+  envelope: EncryptedEnvelope<1>;
 }
 
 export interface PatientKeyHeader {
@@ -36,7 +36,7 @@ export interface PatientKeyHeader {
 
 export interface WrappedPatientKey extends PatientKeyHeader {
   wrappingVersion: number;
-  envelope: EncryptedEnvelope;
+  envelope: EncryptedEnvelope<1>;
 }
 
 export async function createRecovery(passphrase: string, vaultId: string) {
@@ -98,6 +98,7 @@ export async function unlockRecovery(value: unknown, passphrase: string): Promis
   };
   const envelope = parseEnvelope(input.envelope);
   if (
+    envelope.version !== 1 ||
     envelope.keyVersion !== header.vmkVersion ||
     decodeBytes(envelope.ciphertext, 32).length !== 32
   )
@@ -153,7 +154,11 @@ export function unwrapPatientKey(vmk: Uint8Array, value: unknown): Buffer {
   });
   const wrappingVersion = positiveVersion(input.wrappingVersion);
   const envelope = parseEnvelope(input.envelope);
-  if (envelope.keyVersion !== wrappingVersion || decodeBytes(envelope.ciphertext, 32).length !== 32)
+  if (
+    envelope.version !== 1 ||
+    envelope.keyVersion !== wrappingVersion ||
+    decodeBytes(envelope.ciphertext, 32).length !== 32
+  )
     throw new VaultCryptoError("format");
   const wrappingKey = deriveSubkey(vmk, header.vaultId, "patient-key-wrap/v1");
   try {

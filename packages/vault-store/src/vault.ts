@@ -177,6 +177,12 @@ class UnlockedVault {
   private checkpointTree = new FactMerkleTree();
   private readonly verifiedHeads = new Map<string, ProjectionHead>();
   private blobs: BlobStore | undefined;
+  private compressionLevel = 6;
+
+  setCompressionLevel(level: 3 | 6 | 12 | 22): void {
+    if (![3, 6, 12, 22].includes(level)) throw new VaultError("input");
+    this.compressionLevel = level;
+  }
   private certifiedGraph?: { policy: string; through: number; dataVersion: number };
   private validateGraph?: (since: number | null, source: Vault) => void;
   private sealedLogical?: string;
@@ -865,7 +871,13 @@ class UnlockedVault {
         const key = deriveSubkey(patientKey, this.vaultId, "fact/v1");
         const bytes = canonicalBytes(content, 1048576);
         try {
-          const envelope = seal(key, bytes, factContext(header), header.keyVersion);
+          const envelope = seal(
+            key,
+            bytes,
+            factContext(header),
+            header.keyVersion,
+            this.compressionLevel,
+          );
           const hash = hashEnvelope(factContext(header), envelope);
           record = {
             header,
@@ -1085,11 +1097,12 @@ class UnlockedVault {
     });
   }
 
-  readStream(streamId: string): DecodedFact[] {
+  readStream(streamId: string, beforeGlobalSeq?: number): DecodedFact[] {
     return this.read(() => {
       decode(UuidString, streamId);
       this.verifyInternal(true);
       return this.streamRows(streamId)
+        .filter((row) => beforeGlobalSeq === undefined || row.globalSeq < beforeGlobalSeq)
         .map((row) => this.readFact(row))
         .toSorted(
           (a, b) =>
@@ -1303,6 +1316,7 @@ class UnlockedVault {
         bytes,
         { purpose: "projection/v1", ...metadata },
         header.keyVersion,
+        this.compressionLevel,
       );
       this.registerNonce(header.keyId, "projection/v1", envelope);
       const row = {
@@ -2039,6 +2053,7 @@ class UnlockedVault {
       },
       (keyId, purpose, envelope) => this.registerNonce(keyId, purpose, envelope),
       (keyId, purpose, envelope) => this.requireNonce(keyId, purpose, envelope),
+      () => this.compressionLevel,
     ));
   }
 
@@ -2115,21 +2130,44 @@ class UnlockedVault {
     }
   }
 
+  withClinicalArchiveKey<A>(work: (key: Buffer) => A): A {
+    this.ensureOpen();
+    return this.withKey("clinical-archive/v1", work);
+  }
+
+  clinicalArchiveIdentity() {
+    return {
+      vaultId: this.vaultId,
+      checkpoint: this.verifyInternal(true).checkpoint,
+      publicKey: this.publicKey,
+      recovery: this.descriptor.recovery,
+    };
+  }
+
+  signClinicalArchiveDigest(digest: Uint8Array): string {
+    this.ensureOpen();
+    if (digest.byteLength !== 32) throw new VaultError("input");
+    return this.sign(Buffer.concat([Buffer.from("pluma/clinical-archive/v1\0"), digest]));
+  }
+
   visitFacts(
     visitor: (
       fact: DecodedFact,
-      evidence: { signature: string; publicKey: string },
+      evidence: { signature: string; publicKey: string; globalSeq: number },
     ) => boolean | void,
     order: "oldest" | "newest" = "oldest",
+    afterGlobalSeq = 0,
   ): void {
     this.read(() => {
       this.verifyInternal(true);
+      if (!Number.isSafeInteger(afterGlobalSeq) || afterGlobalSeq < 0)
+        throw new VaultError("input");
       for (const raw of this.sqlite
-        .query<Omit<FactRow, "record"> & { record: Uint8Array }, []>(
-          "SELECT global_seq AS globalSeq, fact_id AS factId, stream_id AS streamId, stream_seq AS streamSeq, scope_id AS scopeId, key_id AS keyId, device_id AS deviceId, device_seq AS deviceSeq, content_hash AS contentHash, record FROM clinical_facts ORDER BY global_seq " +
+        .query<Omit<FactRow, "record"> & { record: Uint8Array }, [number]>(
+          "SELECT global_seq AS globalSeq, fact_id AS factId, stream_id AS streamId, stream_seq AS streamSeq, scope_id AS scopeId, key_id AS keyId, device_id AS deviceId, device_seq AS deviceSeq, content_hash AS contentHash, record FROM clinical_facts WHERE global_seq > ? ORDER BY global_seq " +
             (order === "newest" ? "DESC" : "ASC"),
         )
-        .iterate()) {
+        .iterate(afterGlobalSeq)) {
         const row: FactRow = { ...raw, record: Buffer.from(raw.record) };
         const fact = this.readFact(row);
         const stored = decodeFact(row.record);
@@ -2137,6 +2175,7 @@ class UnlockedVault {
           visitor(fact, {
             signature: stored.signature,
             publicKey: this.devicePublicKey(fact.header.deviceId),
+            globalSeq: row.globalSeq,
           }) === false
         )
           break;
@@ -2807,6 +2846,14 @@ class UnlockedVault {
   }
 
   lastFactType(types: readonly string[]): string | null {
+    return this.latestFactOfTypes(types)?.type ?? null;
+  }
+
+  lastFactSequence(types: readonly string[]): number {
+    return this.latestFactOfTypes(types)?.sequence ?? 0;
+  }
+
+  private latestFactOfTypes(types: readonly string[]): { type: string; sequence: number } | null {
     return this.read(() => {
       this.verifyInternal(true);
       if (!types.length) return null;
@@ -2824,7 +2871,7 @@ class UnlockedVault {
       if (!row) return null;
       const type = this.readFact(row).content.type;
       if (!types.includes(type)) throw new VaultError("integrity");
-      return type;
+      return { type, sequence: row.globalSeq };
     });
   }
 

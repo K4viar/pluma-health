@@ -13,6 +13,7 @@ import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
 import { Context, Effect, Schema } from "effect";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
+import { defaultStoragePath, localDataHome } from "@medsuite/shared/local-storage";
 import { dirname, join } from "node:path";
 import type { GpuScheduler } from "./gpu-scheduler";
 import { unloadStrata } from "./strata-gpu-handoff";
@@ -70,6 +71,12 @@ const decodeResponse = Schema.decodeUnknownSync(OpenMedResponse, { onExcessPrope
 
 export interface LocalAiRuntimeOptions {
   readonly localAiDirectory?: string;
+  readonly openMedInstallation?: {
+    readonly python: string;
+    readonly model: string;
+    readonly sidecar: string;
+    readonly cwd: string;
+  };
   readonly nemotronDirectory?: string;
   readonly llamaServerBinary?: string;
   readonly idleUnloadMs?: number;
@@ -81,13 +88,12 @@ export interface LocalAiRuntimeOptions {
 export function defaultLocalAiDirectory(): string {
   const fromEnv = process.env.PEP_LOCAL_LOCAL_AI_DIR?.trim();
   if (fromEnv) return fromEnv;
-  const root =
-    process.platform === "win32"
-      ? (process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"))
-      : process.platform === "darwin"
-        ? join(homedir(), "Library", "Application Support")
-        : (process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"));
-  return join(root, "pep-local", "local-ai");
+  return defaultStoragePath(
+    localDataHome(process.platform, process.env, homedir(), join),
+    "local-ai",
+    join,
+    process.platform,
+  );
 }
 
 export function findPythonBinary(localAiDir: string): string | undefined {
@@ -175,6 +181,7 @@ export function makeOpenMedPiiBackend(
   return Effect.gen(function* () {
     const localAiDir = options.localAiDirectory ?? defaultLocalAiDirectory();
     const installation = () => {
+      if (options.openMedInstallation) return options.openMedInstallation;
       const managed = options.managedResources?.resolveOpenMed();
       if (managed) return managed;
       const model = join(localAiDir, "models", "openmed-pii-pt");
@@ -221,7 +228,8 @@ export function makeOpenMedPiiBackend(
             HOME: process.env.HOME,
             SYSTEMROOT: process.env.SYSTEMROOT,
             USERPROFILE: process.env.USERPROFILE,
-            CUDA_VISIBLE_DEVICES: process.env.CUDA_VISIBLE_DEVICES,
+            CUDA_VISIBLE_DEVICES: "",
+            PLUMA_PII_DEVICE: "cpu",
             HF_HUB_OFFLINE: "1",
             TRANSFORMERS_OFFLINE: "1",
             MEDSUITE_LOCAL_AI_TOKEN: token,
@@ -256,13 +264,7 @@ export function makeOpenMedPiiBackend(
 
     yield* scheduler.register({
       id: "openmed_pii",
-      vramMib: 1350,
-      resolveVramMib: () => {
-        const files = installation();
-        return files
-          ? probeTorchVram(files.python, 1350)
-          : Effect.fail(new Error("OpenMed PII indisponível."));
-      },
+      vramMib: 0,
       exclusive: false,
       idleUnloadMs: options.idleUnloadMs ?? 60_000,
       load,

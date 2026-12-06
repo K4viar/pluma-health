@@ -26,9 +26,9 @@ interface CalculatorPanelProps extends Omit<
 }
 
 const paddingClassName = {
-  compact: "p-3",
-  default: "p-4",
-  spacious: "p-5",
+  compact: "p-2.5",
+  default: "p-3",
+  spacious: "p-4",
 } as const;
 
 export function CalculatorPanel({
@@ -49,6 +49,7 @@ export function CalculatorPanel({
   const Component = as ?? "section";
   const toneStyles = calculatorToneStyles[tone];
   const hasHeader = eyebrow || title || subtitle || icon || actions || badge;
+  const hasTrailing = Boolean(badge || actions);
 
   return (
     <Component
@@ -62,49 +63,56 @@ export function CalculatorPanel({
       {...props}
     >
       {hasHeader ? (
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            {eyebrow ? (
-              <p
-                className={cx(
-                  "mb-1 text-[10px] font-black uppercase tracking-[0.18em]",
-                  toneStyles.eyebrow,
-                )}
-              >
-                {eyebrow}
-              </p>
-            ) : null}
-            <div className="flex items-start gap-2">
-              {icon ? (
-                <span
-                  className={cx(
-                    "mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-clinical-border bg-clinical-surface text-clinical-text",
-                    toneStyles.panel,
-                  )}
-                >
-                  {icon}
-                </span>
-              ) : null}
-              <div className="min-w-0 flex-1">
+        <div className="mb-2.5 space-y-1">
+          {eyebrow ? (
+            <p
+              className={cx(
+                "font-mono text-[10px] font-medium uppercase tracking-[0.12em]",
+                toneStyles.eyebrow,
+              )}
+            >
+              {eyebrow}
+            </p>
+          ) : null}
+          {icon || title || hasTrailing ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+              <div className="flex min-w-0 items-center gap-2">
+                {icon ? (
+                  <span
+                    className={cx(
+                      "inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-clinical-border bg-clinical-surface text-clinical-text",
+                      toneStyles.panel,
+                    )}
+                  >
+                    {icon}
+                  </span>
+                ) : null}
                 {title ? (
-                  <h2 className={cx("text-sm font-black tracking-tight", toneStyles.title)}>
+                  <h2
+                    className={cx(
+                      "text-[15px] leading-snug font-semibold tracking-[-0.015em]",
+                      toneStyles.title,
+                    )}
+                  >
                     {title}
                   </h2>
                 ) : null}
-                {subtitle ? (
-                  <p className="mt-1 text-sm leading-relaxed text-clinical-muted">{subtitle}</p>
-                ) : null}
               </div>
+              {hasTrailing ? (
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {typeof badge === "string" ? (
+                    <CalculatorBadge tone={tone}>{badge}</CalculatorBadge>
+                  ) : (
+                    badge
+                  )}
+                  {actions}
+                </div>
+              ) : null}
             </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {typeof badge === "string" ? (
-              <CalculatorBadge tone={tone}>{badge}</CalculatorBadge>
-            ) : (
-              badge
-            )}
-            {actions}
-          </div>
+          ) : null}
+          {subtitle ? (
+            <p className="w-full text-[13px] leading-relaxed text-clinical-muted">{subtitle}</p>
+          ) : null}
         </div>
       ) : null}
 

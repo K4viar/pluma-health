@@ -17,14 +17,14 @@ export interface PasswordKeyEnvelope {
   version: 1;
   vaultId: string;
   kdf: Argon2KdfParams;
-  envelope: EncryptedEnvelope;
+  envelope: EncryptedEnvelope<1>;
 }
 
 export interface RawKeyEnvelope {
   version: 1;
   vaultId: string;
   keyId: string;
-  envelope: EncryptedEnvelope;
+  envelope: EncryptedEnvelope<1>;
 }
 
 export interface StoredSecretHash {
@@ -162,7 +162,11 @@ export async function unwrapKeyWithPassword(
     throw new VaultCryptoError("format");
   const kdf = parseArgon2Kdf(input.kdf);
   const envelope = parseEnvelope(input.envelope);
-  if (envelope.keyVersion !== 1 || decodeBytes(envelope.ciphertext, 32).length !== 32)
+  if (
+    envelope.version !== 1 ||
+    envelope.keyVersion !== 1 ||
+    decodeBytes(envelope.ciphertext, 32).length !== 32
+  )
     throw new VaultCryptoError("format");
   const kek = await deriveArgon2Key(secret, kdf);
   try {
@@ -203,7 +207,11 @@ export function unwrapKeyWithSecretKey(
     throw new VaultCryptoError("format");
   const keyId = identifier(input.keyId);
   const envelope = parseEnvelope(input.envelope);
-  if (envelope.keyVersion !== 1 || decodeBytes(envelope.ciphertext, 32).length !== 32)
+  if (
+    envelope.version !== 1 ||
+    envelope.keyVersion !== 1 ||
+    decodeBytes(envelope.ciphertext, 32).length !== 32
+  )
     throw new VaultCryptoError("format");
   return open(wrappingKey, envelope, { purpose, version: 1, vaultId, keyId });
 }

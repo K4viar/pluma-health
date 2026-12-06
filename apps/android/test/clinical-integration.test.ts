@@ -281,7 +281,7 @@ test("Android cannot issue a prescription that the real hub blocks for an allerg
 
 test("Android reviews and approves only the applicable CAM-ICU inputs against the native hub", async () => {
   const score = new MockLanguageModelV4({
-    doGenerate: [{ ids: ["cam-icu-delirium"] }, { fields: [] }].map((output) => ({
+    doGenerate: [{ fields: [] }].map((output) => ({
       content: [{ type: "text" as const, text: JSON.stringify(output) }],
       finishReason: { unified: "stop" as const, raw: "stop" },
       usage: {
@@ -291,7 +291,7 @@ test("Android reviews and approves only the applicable CAM-ICU inputs against th
       warnings: [],
     })),
   });
-  const fixture = await createAndroidFixture({ models: { models: { score_router: score } } });
+  const fixture = await createAndroidFixture({ models: { models: { score_extractor: score } } });
   const { api, hub } = fixture;
   try {
     await fixture.login();
@@ -304,7 +304,9 @@ test("Android reviews and approves only the applicable CAM-ICU inputs against th
       expectedUpdatedAt: consultation.updatedAt,
       reasonForEncounter: "Revisar CAM-ICU.",
     });
-    const [card] = await hub.clinical.proposeScores(consultation.id);
+    const [card] = await hub.clinical.proposeScores(consultation.id, {
+      calculatorId: "cam-icu-delirium",
+    });
     if (card?.kind !== "partial") throw new Error("Expected an unanswered CAM-ICU proposal");
     const { calculator } = await hub.request(
       "/api/medcalc/calculators/cam-icu-delirium",

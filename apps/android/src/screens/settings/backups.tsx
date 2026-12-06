@@ -11,7 +11,20 @@ function BackupPolicy({ hub, initial }: { hub: Hub; initial: NativeBackupPolicy 
   const [minutes, setMinutes] = useState(String(initial.intervalMinutes));
   const [enabled, setEnabled] = useState(initial.enabled);
   return (
-    <Section title="Backup automático">
+    <Section
+      title={
+        initial.clinicalArchive ? "Rotina do histórico clínico" : "Rotina de recuperação do cofre"
+      }
+    >
+      <Message>
+        Histórico clínico incremental e recuperação completa são independentes. Configure destinos e
+        rotinas completas no computador servidor.
+      </Message>
+      {initial.recoveryRoutine && (
+        <Message>
+          Recuperação automática: {initial.recoveryRoutine.enabled ? "habilitada" : "desabilitada"}
+        </Message>
+      )}
       <SwitchRow label="Backup automático habilitado" value={enabled} onValueChange={setEnabled} />
       <Field
         label="Intervalo em minutos"
@@ -75,7 +88,16 @@ export function Backups(props: ScreenProps) {
     <>
       <Load query={policy}>{(r) => <BackupPolicy initial={r.policy} hub={hub} />}</Load>
       <Section title="Cópias criptografadas">
-        <Save label="Criar backup" run={() => hub.backup.create(hub.newRequestId())} />
+        {policy.data?.policy.clinicalArchive && (
+          <Save
+            label="Registrar versão clínica"
+            run={() => hub.backup.create(hub.newRequestId(), "clinical")}
+          />
+        )}
+        <Save
+          label="Criar cópia completa"
+          run={() => hub.backup.create(hub.newRequestId(), "recovery")}
+        />
         <Load query={jobs}>
           {(r) => (
             <>
@@ -83,7 +105,14 @@ export function Backups(props: ScreenProps) {
               {r.jobs.map((job) => {
                 const result = job.result;
                 return (
-                  <Section key={job.id} title={names[job.type]}>
+                  <Section
+                    key={job.id}
+                    title={
+                      result?.type === "snapshot" && result.clinicalArchive
+                        ? "Histórico clínico"
+                        : names[job.type]
+                    }
+                  >
                     <Message>
                       {states[job.status]} · {dateTime(job.createdAt)}
                     </Message>
@@ -91,11 +120,20 @@ export function Backups(props: ScreenProps) {
                     {job.status === "succeeded" && result?.type === "snapshot" && (
                       <>
                         <Message>{result.fileName}</Message>
-                        <Save
-                          label="Salvar arquivo .pepvault no aparelho"
-                          run={() => hub.snapshotFiles.save(result.artifactId)}
-                        />
-                        {!draft && (
+                        {result.clinicalArchive ? (
+                          <Message>
+                            {result.unchanged
+                              ? "Sem alterações clínicas"
+                              : "Versão incremental publicada"}
+                            . Não é uma cópia para restauração integral.
+                          </Message>
+                        ) : (
+                          <Save
+                            label="Salvar arquivo .pepvault no aparelho"
+                            run={() => hub.snapshotFiles.save(result.artifactId)}
+                          />
+                        )}
+                        {!draft && !result.clinicalArchive && (
                           <Action
                             secondary
                             label="Revisar este backup para restauração"

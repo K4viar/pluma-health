@@ -8,6 +8,7 @@ export const {
   updateExamRequest,
   listPatientDocuments,
   createPatientDocument,
+  updateArchiveGovernance,
   listCertificates,
   createCertificate,
   getCertificate,

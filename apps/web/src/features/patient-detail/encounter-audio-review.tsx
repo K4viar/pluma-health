@@ -115,7 +115,7 @@ export function ReviewLink({
       type="button"
       data-review-point={item.uncertaintyId}
       aria-label={`Revisar áudio · ${entry.point.surfaceText || "possível omissão"}`}
-      className="inline-flex min-h-8 items-center gap-1 rounded border border-amber-400 bg-amber-50 px-2 py-1 text-left text-sm text-amber-950 hover:bg-amber-100 focus-visible:outline-2 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+      className="inline-flex min-h-8 items-center gap-1 rounded-sm border border-clinical-warning/40 bg-clinical-warning-surface px-2 py-1 text-left text-sm text-clinical-warning-ink hover:border-clinical-warning/70 focus-visible:outline-2 focus-visible:outline-clinical-primary"
       onClick={() => review.open(item.uncertaintyId)}
     >
       <Headphones size={14} aria-hidden="true" />

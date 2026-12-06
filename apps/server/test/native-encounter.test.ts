@@ -30,6 +30,7 @@ import { TranscriptTurnId } from "@medsuite/contracts/primitives/ids";
 import type { Vault } from "@medsuite/vault-store";
 import { NativeUserSessionSchema } from "@medsuite/contracts/native-auth";
 import { createNativeHttpFixture, issueWebSocketProtocol } from "../bun-test/native-http-helpers";
+import { nativeSyntheticPassphrase } from "../bun-test/native-http-helpers";
 
 async function reaches<A extends boolean | number | string | undefined>(
   read: () => A | Promise<A>,
@@ -162,8 +163,7 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   const api = await setup({
     models: {
       models: {
-        score_router: responses(
-          { ids: ["curb-65"] },
+        score_extractor: responses(
           {
             fields: [
               confirmed("mode", "curb-65", "CURB-65"),
@@ -180,7 +180,6 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
               confirmed("urea", { value: 5, unit: "mmol-l" }, "ureia 5 mmol/L"),
             ],
           },
-          { ids: ["curb-65"] },
           {
             fields: [
               {
@@ -312,7 +311,7 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
     );
   const before = await factCount();
   expect((await api.send(scorePath + "/scribe/propose", "POST", {})).status).toBe(200);
-  const scores = await api.send(scorePath + "/scores/propose", "POST", {});
+  const scores = await api.send(scorePath + "/scores/propose", "POST", { calculatorId: "curb-65" });
   expect(scores.status).toBe(200);
   const [score] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await scores.json());
   expect(score).toMatchObject({ kind: "computable", numericScore: 1 });
@@ -358,7 +357,9 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
       })
     ).status,
   ).toBe(200);
-  const suggested = await api.send(partialPath + "/scores/propose", "POST", {});
+  const suggested = await api.send(partialPath + "/scores/propose", "POST", {
+    calculatorId: "curb-65",
+  });
   expect(suggested.status).toBe(200);
   const [card] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await suggested.json());
   if (card?.kind !== "partial") throw new Error("Expected a partial CRB-65 proposal");
@@ -427,7 +428,7 @@ test("a stalled proposal interrupts the model and returns a timeout without acce
         started.resolve(abortSignal);
       }),
   });
-  const api = await setup({ models: { models: { score_router: model } } });
+  const api = await setup({ models: { models: { score_extractor: model } } });
   const note = await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
     expectedUpdatedAt: api.consultation.updatedAt,
     reasonForEncounter: "Revisar CURB-65.",
@@ -437,7 +438,7 @@ test("a stalled proposal interrupts the model and returns a timeout without acce
     Effect.gen(function* () {
       const ai = yield* EncounterAiService;
       const generation = yield* ai
-        .proposeScores(api.actor, api.consultation.id)
+        .proposeScores(api.actor, api.consultation.id, "curb-65")
         .pipe(Effect.flip, Effect.forkChild);
       const signal = yield* Effect.promise(() => started.promise);
       yield* TestClock.adjust("6 minutes");
@@ -454,20 +455,17 @@ test("a stalled proposal interrupts the model and returns a timeout without acce
 test("reviewing audio measurements recalculates CRB-65 on the server and requires a separate approval", async () => {
   const text =
     "Fico em segura para sair. CRB-65. Nega confusão. FR 32. PAS 120. PAD 70. idade 70. Observação geral.";
-  const model = responses(
-    { ids: ["curb-65"] },
-    {
-      fields: [
-        confirmed("mode", "crb-65", "CRB-65"),
-        { field: "confusion", state: "ExplicitlyDenied", sourceIndex: 0, excerpt: "Nega confusão" },
-        confirmed("respiratoryRate", 32, "FR 32"),
-        confirmed("systolicBloodPressure", 120, "PAS 120"),
-        confirmed("diastolicBloodPressure", 70, "PAD 70"),
-        confirmed("ageYears", 70, "idade 70"),
-      ],
-    },
-  );
-  const api = await setup({ models: { models: { score_router: model } } });
+  const model = responses({
+    fields: [
+      confirmed("mode", "crb-65", "CRB-65"),
+      { field: "confusion", state: "ExplicitlyDenied", sourceIndex: 0, excerpt: "Nega confusão" },
+      confirmed("respiratoryRate", 32, "FR 32"),
+      confirmed("systolicBloodPressure", 120, "PAS 120"),
+      confirmed("diastolicBloodPressure", 70, "PAD 70"),
+      confirmed("ageYears", 70, "idade 70"),
+    ],
+  });
+  const api = await setup({ models: { models: { score_extractor: model } } });
   const { id, name, role } = api.actor;
   const turnId = crypto.randomUUID();
   const choices = [
@@ -517,7 +515,7 @@ test("reviewing audio measurements recalculates CRB-65 on the server and require
   );
   const approve = (proposalId: string) =>
     api.send(api.path + "/scores/approve", "POST", { proposalId });
-  const propose = await api.send(api.path + "/scores/propose", "POST", {});
+  const propose = await api.send(api.path + "/scores/propose", "POST", { calculatorId: "curb-65" });
   expect(propose.status).toBe(200);
   const [old] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await propose.json());
   if (!old) throw new Error("Missing score");
@@ -596,7 +594,7 @@ test("reviewing audio measurements recalculates CRB-65 on the server and require
   });
   expect((await approve(final.proposalId)).status).toBe(201);
   expect((await approve(old.proposalId)).status).toBe(409);
-  expect(model.doGenerateCalls).toHaveLength(2);
+  expect(model.doGenerateCalls).toHaveLength(1);
   expect(
     (
       await api.send(api.path + "/uncertainties/outro", "PATCH", {
@@ -639,20 +637,18 @@ test("a lab correction invalidates a computed proposal and a partial approval in
   const api = await setup({
     models: {
       models: {
-        score_router: responses(
-          { ids: ["curb-65"] },
+        score_extractor: responses(
           {
             fields: [
               ...common,
               {
                 field: "confusion",
                 state: "ExplicitlyDenied",
-                sourceIndex: 0,
+                sourceIndex: 2,
                 excerpt: "Nega confusão",
               },
             ],
           },
-          { ids: ["curb-65"] },
           { fields: common },
         ),
       },
@@ -662,7 +658,7 @@ test("a lab correction invalidates a computed proposal and a partial approval in
     (
       await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
         expectedUpdatedAt: api.consultation.updatedAt,
-        reasonForEncounter: "CURB-65. Nega confusão. FR 22; PAS 120; PAD 70; idade 70.",
+        reasonForEncounter: "CURB-65. FR 22; PAS 120; PAD 70; idade 70.",
       })
     ).status,
   ).toBe(200);
@@ -677,9 +673,38 @@ test("a lab correction invalidates a computed proposal and a partial approval in
       })
     ).json(),
   );
+  const { id, name, role } = api.actor;
+  await api.inVault((vault) =>
+    Effect.sync(() => {
+      vault.append(
+        prepareTranscriptFinal(
+          { id, name, role },
+          {
+            factType: "transcript_final",
+            patientId: api.patient.id,
+            encounterId: api.consultation.id,
+            turnId: crypto.randomUUID(),
+            streamId: crypto.randomUUID(),
+            sequence: 0,
+            text: "Nega confusão.",
+            speaker: "unknown",
+            startedAtMs: 0,
+            endedAtMs: 1200,
+            recordedAt: new Date().toISOString(),
+            diarizationReconciled: false,
+            segment: { id: "1-1", speakerId: "1", revision: 1 },
+          },
+          crypto.randomUUID(),
+        ),
+        nativeVaultReducer,
+      );
+    }),
+  );
   const propose = async () =>
     Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(
-      await (await api.send(api.path + "/scores/propose", "POST", {})).json(),
+      await (
+        await api.send(api.path + "/scores/propose", "POST", { calculatorId: "curb-65" })
+      ).json(),
     );
   const [complete] = await propose();
   const [partial] = await propose();
@@ -736,6 +761,194 @@ test("a lab correction invalidates a computed proposal and a partial approval in
     paused.mockRestore();
   }
 }, 15_000);
+
+test("consented audio becomes a durable document, survives snapshot restore and preserves the encoded bytes", async () => {
+  const api = await setup({
+    audio: { transcription: () => ({ recognize: ({ frames }) => Stream.drain(frames) }) },
+  });
+  expect((await api.send("/api/settings/ai", "PUT", { stt: provider })).status).toBe(200);
+  const consentBytes = Buffer.from("%PDF-1.7\nSynthetic test document\n%%EOF");
+  const response = await api.send("/api/patient-documents", "POST", {
+    patientId: api.patient.id,
+    consultationId: api.consultation.id,
+    documentType: "recording_consent",
+    title: "Synthetic consent fixture",
+    fileName: "consent.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: consentBytes.length,
+    contentBase64: consentBytes.toString("base64"),
+  });
+  expect(response.status).toBe(201);
+  const consentId = (await response.json()).patientDocument.id;
+  const client = await api.open();
+  client.send("join", { clientId: 1234, deviceKind: "desktop" });
+  await reaches(() => client.binary.length, 2);
+  const config = {
+    sampleRateHz: 16000,
+    channels: 1,
+    encoding: "pcm_s16le",
+    frameDurationMs: 250,
+    ttlSeconds: 300,
+  };
+  client.send("audio.start", {
+    streamId: crypto.randomUUID(),
+    config: {
+      ...config,
+      archive: {
+        consentDocumentId: crypto.randomUUID(),
+        format: "opus-16",
+        attested: true,
+        retention: { mode: "indefinite", justification: "Preservação clínica sintética" },
+      },
+    },
+  });
+  await reaches(() => client.events.some(({ type }) => type === "error"), true);
+  const streamId = crypto.randomUUID();
+  client.send("audio.start", {
+    streamId,
+    config: {
+      ...config,
+      archive: {
+        consentDocumentId: consentId,
+        format: "opus-16",
+        attested: true,
+        retention: { mode: "indefinite", justification: "Preservação clínica sintética" },
+      },
+    },
+  });
+  await reaches(
+    () =>
+      client.events.some(
+        ({ type, payload }) => type === "audio.ack" && payload?.["lastAckedSequence"] === -1,
+      ),
+    true,
+  );
+  const frame = Buffer.alloc(8041, 55);
+  frame[0] = 4;
+  frame.write(streamId, 1, "ascii");
+  frame.writeUInt32BE(0, 37);
+  client.socket.send(frame);
+  await reaches(
+    () =>
+      client.events.some(
+        ({ type, payload }) => type === "audio.ack" && payload?.["lastAckedSequence"] === 0,
+      ),
+    true,
+  );
+  client.send("audio.stop", { streamId });
+  await reaches(() => client.events.some(({ type }) => type === "audio.stopped"), true);
+  const documents = await (
+    await api.send("/api/patient-documents?patientId=" + api.patient.id)
+  ).json();
+  const archived = documents.patientDocuments.find(
+    (item: { documentType: string }) => item.documentType === "consultation_audio",
+  );
+  expect(archived.audioArchive).toMatchObject({
+    consentDocumentId: consentId,
+    format: "opus-16",
+    retention: { mode: "indefinite", justification: "Preservação clínica sintética" },
+    pcmBytes: 8000,
+  });
+  const archivePath = "/api/patient-documents/" + archived.id;
+  const patch = (body: object) => api.send(archivePath, "PATCH", body);
+  const reason = "Preservação de evidência sintética";
+  const review = {
+    action: "retention",
+    expectedUpdatedAt: archived.updatedAt,
+    requestId: crypto.randomUUID(),
+    reason,
+    retention: { mode: "review", reviewDate: "2099-01-01", justification: reason },
+  };
+  const revised = await patch(review);
+  expect(revised.status).toBe(200);
+  const revisedDocument = (await revised.json()).patientDocument;
+  expect(revisedDocument.archiveGovernance).toEqual({
+    retention: review.retention,
+    legalHold: null,
+  });
+  expect(revisedDocument.audioArchive).toEqual(archived.audioArchive);
+  expect((await patch(review)).status).toBe(200);
+  expect((await patch({ ...review, requestId: crypto.randomUUID() })).status).toBe(409);
+  const snapshotBeforeHold = await api.adminSend("/api/vault/snapshots", "POST", {
+    requestId: crypto.randomUUID(),
+  });
+  expect(snapshotBeforeHold.status).toBe(202);
+  const snapshotJobId = (await snapshotBeforeHold.json()).jobId;
+  await reaches(
+    async () => (await (await api.adminSend("/api/jobs/" + snapshotJobId)).json()).job.status,
+    "succeeded",
+  );
+  const oldArtifact = (await (await api.adminSend("/api/jobs/" + snapshotJobId)).json()).job.result
+    .artifactId;
+  const held = await patch({
+    action: "place-hold",
+    expectedUpdatedAt: revisedDocument.updatedAt,
+    requestId: crypto.randomUUID(),
+    reason,
+  });
+  expect(held.status).toBe(200);
+  const heldDocument = (await held.json()).patientDocument;
+  expect(heldDocument.archiveGovernance.legalHold.reason).toBe(reason);
+  const blocked = await api.adminSend("/api/vault/restore/preflight", "POST", {
+    requestId: crypto.randomUUID(),
+    artifactId: oldArtifact,
+    passphrase: nativeSyntheticPassphrase,
+  });
+  expect(blocked.status).toBe(202);
+  const blockedId = (await blocked.json()).jobId;
+  await reaches(
+    async () => (await (await api.adminSend("/api/jobs/" + blockedId)).json()).job.status,
+    "failed",
+  );
+  expect((await (await api.adminSend("/api/jobs/" + blockedId)).json()).job.error).toContain(
+    "preservação legal",
+  );
+  const changedWhileHeld = await patch({
+    ...review,
+    expectedUpdatedAt: heldDocument.updatedAt,
+    requestId: crypto.randomUUID(),
+    retention: { mode: "indefinite", justification: reason },
+  });
+  expect(changedWhileHeld.status).toBe(200);
+  const changedDocument = (await changedWhileHeld.json()).patientDocument;
+  expect(changedDocument.archiveGovernance.legalHold).toEqual(
+    heldDocument.archiveGovernance.legalHold,
+  );
+  const released = await patch({
+    action: "release-hold",
+    expectedUpdatedAt: changedDocument.updatedAt,
+    requestId: crypto.randomUUID(),
+    reason,
+  });
+  expect(released.status).toBe(200);
+  expect((await released.json()).patientDocument.archiveGovernance.legalHold).toBeNull();
+  const file = await api.send(archivePath + "/file");
+  expect(file.status).toBe(200);
+  const bytes = Buffer.from(await file.arrayBuffer());
+  expect(bytes.subarray(0, 4).toString()).toBe("OggS");
+  expect(bytes.length).toBeLessThan(8000);
+  await api.inVault((vault) =>
+    Effect.promise(async () => {
+      expect(vault.blobInfo(archived.id).retentionPolicy).toBe("durable");
+      const directory = join(api.directory, "archive-test");
+      mkdirSync(directory);
+      const { publishSnapshot, restoreSnapshot, openVault } = await import("@medsuite/vault-store");
+      const { validateNativeGraph } = await import("@medsuite/projections/integrity");
+      validateNativeGraph(vault);
+      const snapshot = await publishSnapshot(vault, directory, directory, { repository: true });
+      const restoredPath = join(directory, "restored.pepvault");
+      await restoreSnapshot(snapshot.path, nativeSyntheticPassphrase, restoredPath);
+      const restored = await openVault(restoredPath, nativeSyntheticPassphrase);
+      try {
+        validateNativeGraph(restored);
+        expect(restored.readBlob(archived.id)).toEqual(bytes);
+        expect(() => restored.blobInfo(streamId)).toThrow();
+      } finally {
+        restored.close();
+      }
+    }),
+  );
+}, 30000);
 
 test("native scoped capture stages PCM, streams an interim without a row, persists one final, then queues reconciliation", async () => {
   const finishRecognition = Promise.withResolvers<void>();
@@ -1183,6 +1396,10 @@ test("a local OpenAI-compatible STT ends a turn at a pause and keeps final turns
       for (const job of jobs) completedJobIds.add(job.id);
       expect(jobs).toHaveLength(2);
       expect(jobs.map(({ status: jobStatus }) => jobStatus)).toEqual(["succeeded", "succeeded"]);
+      expect(jobs.find((job) => job.type === "encounter.proposals")?.result).toEqual({
+        type: "proposals",
+        scoreRouting: "unconfigured",
+      });
       const transcript = await api.send("/api/encounters/" + consultation.id + "/transcripts");
       expect(await transcript.json()).toMatchObject([
         {
@@ -1309,8 +1526,12 @@ test("historical encounter proposals respect consultation date and admin/clinici
   const scribe = await api.send(encounterPath + "/scribe/propose", "POST", {});
   expect(scribe.status).toBe(200);
   const draft = await scribe.json();
-  expect(draft.sections["exames laboratoriais"]).toBe("Creatinina: 1.1 mg/dL");
-  expect(draft.sections["sinais vitais"]).toBe("PA: 120/80\nFC: 72 bpm\nFR: 18 irpm");
+  expect(draft.sections["exames laboratoriais"]).toBe(
+    "Creatinina: 1.1 mg/dL (coleta: 2020-11-23T23:59:59.999Z)",
+  );
+  expect(draft.sections["sinais vitais"]).toBe(
+    "PA: 120/80\nFC: 72 bpm\nFR: 18 irpm\nData da aferição: 2020-11-23T23:59:59.998Z",
+  );
   expect(
     (
       await api.send("/api/patient-safety", "POST", {
@@ -1661,3 +1882,95 @@ test("Rx uses the current renal result and reviewed pregnancy, and rejects newly
   });
   expect((await api.send("/api/prescriptions", "POST", manual)).status).toBe(409);
 }, 15_000);
+
+test("calculator discovery is private, persistent, independent of provider settings and manual execution", async () => {
+  const questions: string[][] = [];
+  const model = responses({ fields: [] });
+  const api = await setup({
+    models: {
+      models: { score_extractor: model },
+      decisionModels: {
+        score_router: {
+          decide: (_state, q) => {
+            const keys = Object.keys(q);
+            questions.push(keys);
+            return Effect.succeed(
+              Object.fromEntries(
+                keys.map((key) => [
+                  key,
+                  {
+                    type: "noul" as const,
+                    noul: key === "respiratory-oxygenation" || key === "curb-65" ? 0.99 : 0.1,
+                  },
+                ]),
+              ),
+            );
+          },
+        },
+      },
+    },
+  });
+  const url = "/api/settings/ai/calculator-discovery";
+  expect(await (await api.send(url)).json()).toEqual({ enabled: true, excludedIds: [] });
+  expect(
+    (await api.send(url, "PATCH", { calculatorId: "nonexistent", enabled: false })).status,
+  ).toBe(400);
+  const excluded = await api.send(url, "PATCH", { calculatorId: "curb-65", enabled: false });
+  expect(excluded.status).toBe(200);
+  expect(await excluded.json()).toEqual({ enabled: true, excludedIds: ["curb-65"] });
+  expect(await (await api.adminSend(url)).json()).toEqual({ enabled: true, excludedIds: [] });
+  expect(
+    (
+      await api.send("/api/settings/ai", "PUT", {
+        score_extractor: {
+          ...provider,
+          calculatorTools: "structured",
+          apiKey: "SYNTHETIC_DISCOVERY_TEST_KEY",
+        },
+      })
+    ).status,
+  ).toBe(200);
+  expect(await (await api.send(url)).json()).toEqual({ enabled: true, excludedIds: ["curb-65"] });
+  expect(
+    (
+      await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
+        expectedUpdatedAt: api.consultation.updatedAt,
+        reasonForEncounter: "Pneumonia. Avaliar CURB-65.",
+      })
+    ).status,
+  ).toBe(200);
+  const discovered = await api.send(api.path + "/scores/propose", "POST", {});
+  expect(discovered.status).toBe(200);
+  expect(await discovered.json()).toEqual([]);
+  expect(questions.length).toBeGreaterThan(0);
+  expect(questions.flat()).not.toContain("curb-65");
+  questions.length = 0;
+  expect(await (await api.send(url, "PATCH", { enabled: false })).json()).toEqual({
+    enabled: false,
+    excludedIds: ["curb-65"],
+  });
+  expect(await (await api.send(api.path + "/scores/propose", "POST", {})).json()).toEqual([]);
+  expect(questions).toHaveLength(0);
+  expect(model.doGenerateCalls).toHaveLength(0);
+  const explicit = await api.send(api.path + "/scores/propose", "POST", {
+    calculatorId: "curb-65",
+  });
+  expect(explicit.status).toBe(200);
+  expect(
+    String(
+      Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await explicit.json())[0]
+        ?.calculatorId,
+    ),
+  ).toEqual("curb-65");
+  expect(model.doGenerateCalls).toHaveLength(1);
+  expect(
+    await (await api.send(url, "PATCH", { calculatorId: "curb-65", enabled: true })).json(),
+  ).toEqual({ enabled: false, excludedIds: [] });
+  expect(await (await api.send("/api/settings/ai")).json()).toMatchObject({
+    score_extractor: { hasApiKey: true, calculatorTools: "structured" },
+  });
+  expect(await (await api.send(url, "PATCH", { enabled: true })).json()).toEqual({
+    enabled: true,
+    excludedIds: [],
+  });
+});

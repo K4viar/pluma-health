@@ -30,48 +30,53 @@ const CalculatorLayout: React.FC<CalculatorLayoutProps> = ({
 }) => {
   const hubFocusId = useRouterState({ select: (state) => state.location.state.hubFocusId });
   return (
-    <div className="mx-auto max-w-[1400px] pb-3 font-sans text-clinical-text">
-      <header className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto] print:block print:border-b print:border-clinical-border print:pb-2">
-        <Link
-          to="/calculators"
-          search={hubReturn?.search ?? {}}
-          state={{ hubReturn, hubFocusId }}
-          className="inline-flex min-h-11 items-center gap-1 justify-self-start rounded-xl px-1 text-sm font-semibold text-clinical-muted hover:text-clinical-text print:hidden"
-        >
-          <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
-          Catálogo
-        </Link>
-        <div className="col-span-2 row-start-2 flex min-w-0 items-center gap-2 sm:col-span-1 sm:row-start-1">
-          <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-clinical-border bg-clinical-surface p-1 text-sage-800 dark:text-sage-200 print:hidden">
+    <div className="mx-auto max-w-6xl pb-3 font-sans text-clinical-text">
+      <header className="mb-3 space-y-1.5 print:block print:border-b print:border-clinical-border print:pb-2">
+        <div className="flex items-center justify-between gap-2 print:hidden">
+          <Link
+            to="/calculators"
+            search={hubReturn?.search ?? {}}
+            state={{ hubReturn, hubFocusId }}
+            className="inline-flex min-h-8 items-center gap-1 rounded-md px-1 -ml-1 text-xs font-medium text-clinical-muted transition-[color,transform] duration-[var(--motion-duration-fast)] hover:text-clinical-text active:translate-y-[0.5px] active:scale-[0.98]"
+          >
+            <ChevronLeft className="size-4 shrink-0" aria-hidden="true" />
+            Catálogo
+          </Link>
+          <div className="flex items-center gap-1.5">
+            {actions}
+            <CalculatorQuickSearch
+              hubReturn={hubReturn}
+              onSelectDestination={onQuickSearchSelect}
+            />
+          </div>
+        </div>
+        <div className="flex min-w-0 items-start gap-3">
+          <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-clinical-border bg-clinical-surface p-1 text-clinical-primary print:hidden">
             {logoUrl ? (
               <img src={logoUrl} alt="" className="h-full w-full object-contain" />
             ) : (
-              <Calculator className="size-5" aria-hidden="true" />
+              <Calculator className="size-[18px]" aria-hidden="true" />
             )}
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h1
               id="calculator-title"
               tabIndex={-1}
-              className="break-words text-base font-black leading-tight tracking-tight text-clinical-text sm:text-lg"
+              className="break-words font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text sm:text-[26px]"
             >
               {title}
             </h1>
-            <p className="mt-0.5 text-xs text-clinical-muted">{subtitle}</p>
+            <p className="mt-0.5 text-sm leading-relaxed text-clinical-muted">{subtitle}</p>
             <p className="mt-0.5 hidden text-xs text-clinical-muted print:block">
               MedCalc • versão {version}
             </p>
           </div>
         </div>
-        <div className="col-start-2 row-start-1 flex items-center justify-end gap-1 sm:col-start-3 sm:gap-2 print:hidden">
-          {actions}
-          <CalculatorQuickSearch hubReturn={hubReturn} onSelectDestination={onQuickSearchSelect} />
-        </div>
       </header>
 
       <div id="calculator-content">{children}</div>
 
-      <footer className="mt-4 flex flex-wrap items-center justify-center gap-x-4 border-t border-[var(--clinical-border)] py-2 text-clinical-muted">
+      <footer className="mt-3.5 flex flex-wrap items-center justify-center gap-x-4 border-t border-clinical-border py-2 text-clinical-muted">
         <p className="text-xs font-medium">
           MedCalc • versão {version} • Apoio à avaliação clínica
         </p>

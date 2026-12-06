@@ -15,6 +15,7 @@ import { dirname } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { constants, createZstdCompress, createZstdDecompress } from "node:zlib";
+import { isRepositoryManifest, materializeRepositoryImage } from "./backup-repository";
 import { VaultError } from "./format";
 
 const zstdMagic = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
@@ -39,6 +40,8 @@ export async function expandSnapshot(
   target: string,
   options: { maximumBytes?: number; signal?: AbortSignal | undefined } = {},
 ) {
+  if (typeof source === "string" && isRepositoryManifest(source))
+    return materializeRepositoryImage(source, target, options);
   const { bavail, bsize } = statfsSync(dirname(target));
   return transformSnapshot(source, target, {
     compress: false,

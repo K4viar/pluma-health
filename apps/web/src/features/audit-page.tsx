@@ -122,7 +122,9 @@ export function AuditPage() {
   if (!sessionQuery.isPending && !canReadAudit) {
     return (
       <Panel>
-        <h1 className="text-xl font-semibold text-clinical-text">Acesso restrito</h1>
+        <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text">
+          Acesso restrito
+        </h1>
         <p className="mt-2 text-sm text-clinical-muted">
           Seu perfil não possui permissão para consultar a auditoria. Solicite acesso a um
           administrador se isso fizer parte da sua função.
@@ -140,7 +142,9 @@ export function AuditPage() {
   return (
     <div className="grid gap-5">
       <div>
-        <h1 className="text-2xl font-semibold text-clinical-text">Auditoria</h1>
+        <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
+          Auditoria
+        </h1>
         <p className="mt-1 text-sm text-clinical-muted">
           Registro operacional das ações principais no prontuário local.
         </p>
@@ -348,7 +352,10 @@ const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
   "MaintenanceAdministratorRecovered.v1": "Conta administrativa recuperada",
   "PatientChartExported.v1": "Prontuário exportado",
   "SnapshotImportPrepared.v1": "Importação da cópia do cofre preparada",
+  "ArchiveTimestampVerified.v1": "Carimbo de tempo verificado",
   "NativeArtifactPublished.v1": "Arquivo do cofre publicado",
+  "NativeArtifactReplicationRequested.v1": "Replicação da cópia agendada",
+  "NativeArtifactReplicated.v1": "Cópia do cofre replicada e verificada",
   "RestoreStarted.v1": "Restauração iniciada",
   "RestorePrepared.v1": "Restauração preparada",
   "RestoreCompleted.v1": "Restauração concluída",
@@ -424,7 +431,12 @@ const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
   "ExamRequestCreated.v1": "Solicitação de exame emitida",
   "ExamRequestUpdated.v1": "Solicitação de exame atualizada",
   "ExamRequestReviewed.v1": "Solicitação de exame revisada",
+  "EncounterDocumentCertified.v1": "Documento aprovado pelo profissional",
+  "EncounterDocumentAmended.v1": "Adendo aprovado pelo profissional",
   "PatientDocumentArchived.v1": "Documento do paciente arquivado",
+  "PatientDocumentRetentionReviewed.v1": "Política de guarda do áudio revisada",
+  "PatientDocumentLegalHoldPlaced.v1": "Preservação legal do áudio ativada",
+  "PatientDocumentLegalHoldReleased.v1": "Preservação legal do áudio encerrada",
   "MedicalCertificateCreated.v1": "Atestado emitido",
   "MedicalCertificateUpdated.v1": "Atestado atualizado",
   "MedicalCertificateReviewed.v1": "Atestado revisado",

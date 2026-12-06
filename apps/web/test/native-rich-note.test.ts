@@ -1,6 +1,6 @@
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import { clinicalNoteEvidence, richTextToPlainText } from "@medsuite/shared/rich-text";
 import { expect, test } from "bun:test";
-import { getSchema } from "@tiptap/react";
+import { Editor, getSchema } from "@tiptap/react";
 import { prosemirrorJSONToYDoc, yXmlFragmentToProseMirrorRootNode } from "@tiptap/y-tiptap";
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, XmlElement, XmlText } from "yjs";
 import { createClinicalEditorExtensions } from "../src/components/clinical-editor";
@@ -350,4 +350,77 @@ test("task markers cycle across split Yjs text nodes while preserving content an
   expect(noteText(fragment)).toBe("[ ] Conferir dados");
   current(doc);
   doc.destroy();
+});
+
+test("semantic fields and typography survive the collaborative JSON/Yjs roundtrip", () => {
+  const field = {
+    type: "clinicalTemplateField",
+    attrs: {
+      id: "12345678-1234-4123-8123-123456789012",
+      label: "HDA",
+      instruction: "Sintomas relatados.",
+    },
+  };
+  const doc = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Texto fixo",
+            marks: [{ type: "clinicalTypography", attrs: { fontSize: 18, fontFamily: "Georgia" } }],
+          },
+          field,
+        ],
+      },
+    ],
+  };
+  const web = prosemirrorJSONToYDoc(schema, doc, "default");
+  const native = new Doc();
+  applyUpdate(native, encodeStateAsUpdate(web));
+  expect(current(native).eq(schema.nodeFromJSON(doc))).toBe(true);
+  expect(richTextToPlainText(current(native).toJSON())).toBe("Texto fixo");
+  web.destroy();
+  native.destroy();
+});
+
+test("splitting a protected template block clears fields-only policy on newly authored paragraphs", () => {
+  const editor = new Editor({
+    extensions: createClinicalEditorExtensions(),
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 2, clinicalTemplatePolicy: "fields-only" },
+          content: [{ type: "text", text: "Queixa" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { clinicalTemplatePolicy: "fields-only" },
+          content: [{ type: "text", text: "Nega alergias." }],
+        },
+      ],
+    },
+  });
+  try {
+    editor.commands.setTextSelection(7);
+    editor.commands.splitBlock();
+    editor.commands.insertContent({ type: "text", text: "Cefaleia frontal." });
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    editor.commands.splitBlock();
+    editor.commands.insertContent({ type: "text", text: "Alergia a dipirona." });
+    const json = editor.getJSON();
+    expect(json.content?.map((node) => node.attrs?.clinicalTemplatePolicy ?? null)).toEqual([
+      "fields-only",
+      null,
+      "fields-only",
+      null,
+    ]);
+    expect(clinicalNoteEvidence(json)).toBe("Cefaleia frontal.\nAlergia a dipirona.");
+  } finally {
+    editor.destroy();
+  }
 });

@@ -105,6 +105,7 @@ export class BlobStore {
       envelope: EncryptedEnvelope,
     ) => void,
     private readonly requireNonce: RequireNonce,
+    private readonly compressionLevel: () => number,
   ) {}
 
   private cacheAudioIndex(blobId: string, index: AudioSeekIndex) {
@@ -140,7 +141,13 @@ export class BlobStore {
       this.withKey(header, "blob/v1", (key) => {
         const index = chunks++;
         const context = { purpose: "blob/v1", ...header, index };
-        const envelope = seal(key, buffer.subarray(0, used), context, header.keyVersion);
+        const envelope = seal(
+          key,
+          buffer.subarray(0, used),
+          context,
+          header.keyVersion,
+          this.compressionLevel(),
+        );
         this.registerNonce(header.keyId, "blob/v1", envelope);
         const contentHash = hashEnvelope(context, envelope).toString("base64url");
         if (fd !== undefined) {

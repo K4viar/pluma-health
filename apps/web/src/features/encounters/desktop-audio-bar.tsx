@@ -5,6 +5,8 @@ import {
   type VoiceCapturePlatform,
 } from "@medsuite/client-runtime";
 import type { EncounterRealtimeClient, RoomPresence } from "@medsuite/client-runtime/realtime";
+import { ArchiveAudioFormat, type PatientDocument } from "@medsuite/contracts/patient-document";
+import { Schema } from "effect";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { Mic, Smartphone, Square } from "lucide-react";
@@ -146,6 +148,7 @@ export function DesktopAudioBar({
   suggestTranscription,
   remoteMicrophones = emptyPeers,
   remoteRecorder,
+  patientDocuments,
 }: {
   client: EncounterRealtimeClient | undefined;
   connected: boolean;
@@ -153,11 +156,26 @@ export function DesktopAudioBar({
   suggestTranscription: boolean;
   remoteMicrophones?: readonly RoomPresence[];
   remoteRecorder?: RoomPresence | undefined;
+  patientDocuments: readonly PatientDocument[];
 }) {
   const [capture, setCapture] = useState<VoiceCapture>();
   const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
   const [device, setDevice] = useState("");
   const [share, setShare] = useState(false);
+  const [archiveFormat, setArchiveFormat] = useState<ArchiveAudioFormat | "temporary">("temporary");
+  const [consentId, setConsentId] = useState("");
+  const [attested, setAttested] = useState(false);
+  const [retentionMode, setRetentionMode] = useState<"indefinite" | "review">("indefinite");
+  const [reviewDate, setReviewDate] = useState("");
+  const [retentionReason, setRetentionReason] = useState("");
+  const retentionValid =
+    retentionReason.trim().length >= 10 &&
+    (retentionMode === "indefinite" || reviewDate > new Date().toISOString().slice(0, 10));
+  const consentDocuments = patientDocuments.filter(
+    (document) =>
+      document.documentType === "recording_consent" && document.consultationId === encounterId,
+  );
+  const hasConsent = consentDocuments.some((document) => document.id === consentId);
   const [deviceError, setDeviceError] = useState("");
   const [hasMicrophone, setHasMicrophone] = useState<boolean | null>(null);
   const sources = useRef<CaptureSources>({ microphone: "", display: false });
@@ -255,6 +273,102 @@ export function DesktopAudioBar({
       aria-label="Gravação de áudio no computador"
       className="grid gap-2 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-clinical-text shadow-sm"
     >
+      {phase === "idle" && !remoteRecordingActive && (
+        <div className="grid gap-2">
+          <Field label="Armazenamento do áudio">
+            <Select
+              value={archiveFormat}
+              onChange={(event) => {
+                setArchiveFormat(
+                  event.target.value === "temporary"
+                    ? "temporary"
+                    : Schema.decodeUnknownSync(ArchiveAudioFormat)(event.target.value),
+                );
+                setAttested(false);
+              }}
+            >
+              <option value="temporary">Temporário — somente transcrição</option>
+              <option value="opus-12">Opus 12 kbps</option>
+              <option value="opus-16">Opus 16 kbps</option>
+              <option value="opus-24">Opus 24 kbps</option>
+              <option value="opus-32">Opus 32 kbps</option>
+              <option value="opus-64">Opus 64 kbps</option>
+              <option value="flac">FLAC — sem perdas</option>
+              <option value="pcm">PCM — WAV</option>
+            </Select>
+          </Field>
+          {archiveFormat !== "temporary" && (
+            <>
+              <Field label="PDF de autorização assinada deste atendimento">
+                <Select
+                  value={consentId}
+                  onChange={(event) => {
+                    setConsentId(event.target.value);
+                    setAttested(false);
+                  }}
+                >
+                  <option value="">Selecione um documento autorizado</option>
+                  {consentDocuments.map((document) => (
+                    <option key={document.id} value={document.id}>
+                      {document.title}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Política de guarda do áudio">
+                <Select
+                  value={retentionMode}
+                  onChange={(event) => {
+                    setRetentionMode(event.target.value === "review" ? "review" : "indefinite");
+                    setAttested(false);
+                  }}
+                >
+                  <option value="indefinite">Indefinida — sem expiração programada</option>
+                  <option value="review">Revisar necessidade de guarda em uma data</option>
+                </Select>
+              </Field>
+              {retentionMode === "review" && (
+                <Field label="Data de revisão da guarda">
+                  <input
+                    type="date"
+                    value={reviewDate}
+                    onChange={(event) => {
+                      setReviewDate(event.target.value);
+                      setAttested(false);
+                    }}
+                  />
+                </Field>
+              )}
+              <Field label="Justificativa da guarda">
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={retentionReason}
+                  onChange={(event) => {
+                    setRetentionReason(event.target.value);
+                    setAttested(false);
+                  }}
+                  className="rounded-md border border-clinical-border bg-clinical-surface p-2"
+                />
+              </Field>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={attested}
+                  onChange={(event) => setAttested(event.target.checked)}
+                />
+                Confirmo que conferi a autorização assinada, informei a finalidade clínica e de
+                defesa de direitos, a política de guarda selecionada e que a recusa não prejudica o
+                atendimento.
+              </label>
+              <p className="text-xs text-clinical-muted">
+                O áudio será documento complementar ao prontuário e será incluído nas cópias. O
+                sistema não valida a assinatura do PDF. Esta opção não permite exclusão automática.
+              </p>
+            </>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
@@ -263,14 +377,37 @@ export function DesktopAudioBar({
             !capture ||
             phase === "stopping" ||
             remoteRecordingActive ||
-            (phase === "idle" && (!connected || hasMicrophone === false))
+            (phase === "idle" &&
+              (!connected ||
+                hasMicrophone === false ||
+                (archiveFormat !== "temporary" && (!hasConsent || !attested || !retentionValid))))
           }
           onClick={() => {
             if (phase !== "idle") void capture?.stop();
             else {
               setDeviceError("");
               sources.current = { microphone: device, display: share };
-              void capture?.start();
+              if (archiveFormat === "temporary") void capture?.start();
+              else if (hasConsent && attested && retentionValid) {
+                const format = archiveFormat;
+                setAttested(false);
+                void capture?.start({
+                  sampleRateHz: 16000,
+                  channels: 1,
+                  encoding: "pcm_s16le",
+                  frameDurationMs: 250,
+                  ttlSeconds: 300,
+                  archive: {
+                    consentDocumentId: consentId,
+                    format,
+                    attested: true,
+                    retention:
+                      retentionMode === "indefinite"
+                        ? { mode: "indefinite", justification: retentionReason.trim() }
+                        : { mode: "review", reviewDate, justification: retentionReason.trim() },
+                  },
+                });
+              }
             }
           }}
         >
@@ -395,7 +532,7 @@ export function DesktopAudioBar({
       {phase === "recording" && silenceSeconds >= 8 ? (
         <output
           data-testid="desktop-voice-silence-warning"
-          className="block rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+          className="block rounded-md border border-clinical-warning/35 bg-clinical-warning-surface px-3 py-1.5 text-xs text-clinical-warning-ink"
         >
           Sem captação de voz há {silenceSeconds}s. Confira o microfone selecionado.
         </output>
@@ -412,7 +549,7 @@ export function DesktopAudioBar({
       </div>
       {warning && <output className="text-sm">{warning}</output>}
       {(error || deviceError) && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+        <p role="alert" className="text-sm text-clinical-danger-ink">
           {error || deviceError}
         </p>
       )}

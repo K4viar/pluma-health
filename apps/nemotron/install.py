@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from shutil import which
 import subprocess
+import sys
 import tarfile
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -97,9 +98,14 @@ def acquire_install_lock(file):
 def main():
     if not which("git"):
         raise RuntimeError("Instale o Git e reabra o terminal para instalar o Nemotron.")
-    data_home = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_DATA_HOME")
-    base = Path(data_home) if data_home else Path.home() / ".local" / "share"
-    target = Path(os.environ.get("PEP_LOCAL_NEMOTRON_DIR") or base / "pep-local" / "nemotron").resolve()
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    folder = "pluma-health" if sys.platform.startswith("linux") else "Pluma Health"
+    target = Path(os.environ.get("PEP_LOCAL_NEMOTRON_DIR") or base / folder / "nemotron").resolve()
     models = target / "models"
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
     models.mkdir(mode=0o700, exist_ok=True)

@@ -87,14 +87,16 @@ export function CalculatorResult({
                   <p
                     data-calculator-result-value
                     className={cx(
-                      "text-4xl font-black tracking-tight sm:text-5xl",
+                      "font-mono text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl",
                       toneStyles.resultValue,
                     )}
                   >
                     {value}
                   </p>
                   {unit ? (
-                    <span className="pb-1 text-sm font-bold text-clinical-muted">{unit}</span>
+                    <span className="pb-1 font-mono text-sm font-medium text-clinical-muted">
+                      {unit}
+                    </span>
                   ) : null}
                 </div>
               ) : null}

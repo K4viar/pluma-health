@@ -36,6 +36,7 @@ win:
         - x64
 nsis:
   oneClick: false
+  include: packaging/uninstall.nsh
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true

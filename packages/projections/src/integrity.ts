@@ -11,7 +11,7 @@ import type { Vault } from "@medsuite/vault-store";
 import { AppError } from "@medsuite/shared/errors";
 import { validateDocumentPayload } from "@medsuite/clinical-domain/payload";
 
-export const nativeGraphPolicy = "medsuite/native-graph/v1";
+export const nativeGraphPolicy = "medsuite/native-graph/v2";
 
 export function validateNativeVaultOnOpen(vault: Vault, forceFull = false) {
   return vault.validateOnOpen(
@@ -116,6 +116,67 @@ function referenceValidator(vault: Vault) {
         info.bytes !== document.sizeBytes
       )
         throw new AppError("Documento inválido no arquivo.", 400);
+      if (document.documentType === "consultation_audio") {
+        const evidence = document.audioArchive;
+        if (
+          !evidence ||
+          !document.archiveGovernance ||
+          !document.consultationId ||
+          evidence.archiveSha256 !== info.digest ||
+          evidence.pcmBytes % 2 !== 0 ||
+          document.contentBase64 !== ""
+        )
+          throw new AppError("Metadados de áudio arquivado inválidos.", 400);
+        const consent = getClinicalRecord(vault, "patientDocument", evidence.consentDocumentId);
+        if (
+          !consent ||
+          consent.deleted ||
+          consent.entity.documentType !== "recording_consent" ||
+          consent.entity.patientId !== document.patientId ||
+          consent.entity.consultationId !== document.consultationId ||
+          consent.entity.mimeType !== "application/pdf"
+        )
+          throw new AppError("Autorização do áudio arquivado inválida.", 400);
+        return;
+      }
+      if (document.signedPdf) {
+        const signature = document.signedPdf;
+        const evidence = getClinicalRecord(vault, "patientDocument", signature.evidenceDocumentId);
+        const source = getClinicalRecord(vault, signature.sourceKind, signature.sourceId);
+        const detached = signature.detachedSignatureDocumentId
+          ? getClinicalRecord(vault, "patientDocument", signature.detachedSignatureDocumentId)
+          : null;
+        if (
+          signature.provider === "serpro"
+            ? !detached ||
+              detached.deleted ||
+              detached.entity.patientId !== document.patientId ||
+              detached.entity.consultationId !== document.consultationId ||
+              detached.entity.mimeType !== "application/pkcs7-signature" ||
+              signature.policyOid === "2.16.76.1.7.1.11.1.3"
+            : signature.detachedSignatureDocumentId ||
+              signature.policyOid !== "2.16.76.1.7.1.11.1.3"
+        )
+          throw new AppError("Formato de assinatura inválido no arquivo.", 400);
+        if (
+          document.documentType !== "pdf" ||
+          document.mimeType !== "application/pdf" ||
+          info.digest !== Buffer.from(signature.sha256, "hex").toString("base64url") ||
+          !evidence ||
+          evidence.deleted ||
+          evidence.entity.patientId !== document.patientId ||
+          evidence.entity.consultationId !== document.consultationId ||
+          evidence.entity.mimeType !== "text/plain" ||
+          !source ||
+          source.entity.patientId !== document.patientId ||
+          !vault
+            .readStream(source.streamId)
+            .some((fact) => fact.contentHash === signature.sourceHead)
+        )
+          throw new AppError("Evidência de assinatura inválida no arquivo.", 400);
+      }
+      if (document.audioArchive || document.archiveGovernance)
+        throw new AppError("Metadados de áudio inesperados.", 400);
       const bytes = vault.readBlob(document.id);
       try {
         validateDocumentPayload({

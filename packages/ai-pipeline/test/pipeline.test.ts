@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   AudioStreamId,
+  CalculatorId,
   EncounterId,
   PatientId,
   ProposalId,
@@ -16,6 +17,7 @@ import type { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
 import type { RxProtocol } from "@medsuite/contracts/rx/protocol";
 import type { AcousticUncertainty } from "@medsuite/contracts/realtime/audio-stream";
 import { createNativeLeanEngineAdapter } from "@medsuite/medcalc-core/lean/nativeEngine.bun";
+import { calculatorToolName } from "@medsuite/medcalc-core/mcp/catalog";
 import { generateText, jsonSchema, Output, streamText } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Layer, Schema, Stream } from "effect";
@@ -34,6 +36,7 @@ import {
   RxSuggestionPipelineLive,
   ScorePipeline,
   scorePipelineLayer,
+  selectWithDecisionModel,
   ScribeService,
   ScribeServiceLive,
   TranscriptionEngine,
@@ -63,6 +66,83 @@ function responses(...values: unknown[]) {
     doGenerate: values.map((value) => textResponse(JSON.stringify(value))),
   });
 }
+
+const call = (toolName: string, input: unknown) => ({
+  content: [
+    {
+      type: "tool-call" as const,
+      toolCallId: crypto.randomUUID(),
+      toolName,
+      input: JSON.stringify(input),
+    },
+  ],
+  finishReason: { unified: "tool-calls" as const, raw: "tool_calls" },
+  usage,
+  warnings: [],
+});
+
+test("experimental shared-context extraction validates each calculator and falls back on duplicate IDs", async () => {
+  const ids = ["curb-65", "nacional-para-alerta-precoce-2-news-2"];
+  const inputs = ids.map((calculatorId) => ({
+    calculatorId,
+    fields: [
+      { field: "ageYears", sourceIndex: 0, excerpt: "Idade 70", state: "Confirmed", value: 70 },
+      { field: "respiratoryRate", sourceIndex: 0, excerpt: "FR 22", state: "Confirmed", value: 22 },
+      { field: "heartRate", sourceIndex: 0, excerpt: "FR 22", state: "Confirmed", value: 22 },
+    ],
+  }));
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    for (const invalid of [false, true]) {
+      const model = new MockLanguageModelV4({
+        doGenerate: invalid
+          ? [
+              call("calculators", { calculators: [inputs[0], inputs[0]] }),
+              ...ids.map((id, i) => call(calculatorToolName(id), { fields: inputs[i]!.fields })),
+            ]
+          : [call("calculators", { calculators: inputs })],
+      });
+      const registry = Layer.succeed(
+        ModelRegistry,
+        makeModelRegistry(
+          {},
+          {
+            models: { score_extractor: model },
+            nativeCalculatorTools: true,
+            experimentalCalculatorBatch: true,
+          },
+        ),
+      );
+      // eslint-disable-next-line no-await-in-loop -- Independent mock profiles share a native engine, not a model session.
+      const cards = await Effect.runPromise(
+        Effect.flatMap(ScorePipeline, (score) =>
+          score.extractCalculators(
+            {
+              encounterId,
+              patientId,
+              sources: [
+                {
+                  sourceKind: "manual_note",
+                  sourceId: "note",
+                  text: "Idade 70; FR 22. FC ainda não aferida.",
+                },
+              ],
+            },
+            ids,
+          ),
+        ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+      );
+      expect(cards.map((card) => card.calculatorId)).toEqual(
+        ids.map((id) => CalculatorId.make(id)),
+      );
+      expect(cards.every((card) => card.fields.respiratoryRate?.state === "Confirmed")).toBe(true);
+      expect(cards[1]?.fields.heartRate?.state).toBe("Missing");
+      expect(model.doGenerateCalls).toHaveLength(invalid ? 3 : 1);
+    }
+  } finally {
+    await adapter.dispose?.();
+  }
+});
 
 const provider = {
   kind: "cloud_zdr",
@@ -741,7 +821,7 @@ test("ambiguous MedCalc measurements retain their source, missing gaps stay miss
     expect(first?.fields.respiratoryRate).toMatchObject({
       state: "Confirmed",
       value: 32,
-      evidence: { excerpt: "FR 32" },
+      evidence: { excerpt: "FR 32." },
       pendingReview: [{ uncertaintyId: "u-resp", targetPath: "fields.respiratoryRate" }],
     });
     expect(first?.pendingReview).toEqual(first?.fields.respiratoryRate?.pendingReview);
@@ -838,11 +918,10 @@ test("reviewed calculator fields retain their units and categorical choices and 
   }
 });
 
-test("scores cap selection, preserve missing/denied states, require mode inputs and evaluate through native Lean", async () => {
+test("explicit calculator execution preserves missing/denied states, requires mode inputs and evaluates through MCP", async () => {
   const clinicalText =
     "CURB-65. Sem dispneia. Nega confusão. FR 22; PAS 120; PAD 70; idade 70; ureia 5 mmol/L. Sem dados sobre câncer ativo.";
   const model = responses(
-    { ids: ["unknown", "curb-65", "curb-65", "heart-score", "padua", "qtc"] },
     {
       fields: [
         confirmed("mode", "curb-65", "CURB-65"),
@@ -867,33 +946,37 @@ test("scores cap selection, preserve missing/denied states, require mode inputs 
         },
       ],
     },
-    { ids: ["curb-65"] },
+    { fields: [] },
     { fields: [confirmed("mode", "curb-65", "CURB-65")] },
   );
   const adapter = createNativeLeanEngineAdapter();
   try {
     const registry = Layer.succeed(
       ModelRegistry,
-      makeModelRegistry({}, { models: { score_router: model } }),
+      makeModelRegistry({}, { models: { score_extractor: model } }),
     );
     const layer = scorePipelineLayer(adapter).pipe(Layer.provide(registry));
     const cards = await Effect.runPromise(
       Effect.gen(function* () {
         const score = yield* ScorePipeline;
-        return yield* score.propose({
-          encounterId,
-          patientId,
-          sources: [
-            { sourceKind: "audio_transcript", sourceId: "turn", text: "FR 32." },
-            { sourceKind: "manual_note", sourceId: "note", text: clinicalText },
-          ],
-        });
+        return yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              { sourceKind: "audio_transcript", sourceId: "turn", text: "FR 32." },
+              { sourceKind: "manual_note", sourceId: "note", text: clinicalText },
+            ],
+          },
+          ["curb-65", "heart-score", "padua", "qtc"],
+        );
       }).pipe(Effect.provide(layer)),
     );
     expect(cards.map(({ calculatorId }) => String(calculatorId))).toEqual([
       "curb-65",
       "heart-score",
       "padua",
+      "qtc",
     ]);
     expect(model.doGenerateCalls).toHaveLength(4);
     const [curb, heart, padua] = cards;
@@ -911,7 +994,7 @@ test("scores cap selection, preserve missing/denied states, require mode inputs 
     expect(curb.references.some(({ citation }) => citation.includes("Lim WS"))).toBe(true);
     expect(curb.fields["confusion"]).toMatchObject({
       state: "ExplicitlyDenied",
-      evidence: { excerpt: "Nega confusão" },
+      evidence: { excerpt: "Nega confusão." },
     });
     expect(curb.fields["respiratoryRate"]).toMatchObject({
       state: "Confirmed",
@@ -928,17 +1011,20 @@ test("scores cap selection, preserve missing/denied states, require mode inputs 
         checkedSources: ["manual_note:note", "audio_transcript:turn"],
       },
     });
-    expect(heart.knownFields).toEqual({});
-    expect(padua.knownFields).toEqual({});
+    expect(heart.fields.troponin?.state).toBe("Missing");
+    expect(padua.fields.activeCancer?.state).toBe("Missing");
 
     const partialCards = await Effect.runPromise(
       Effect.gen(function* () {
         const score = yield* ScorePipeline;
-        return yield* score.propose({
-          encounterId,
-          patientId,
-          sources: [{ sourceKind: "manual_note", sourceId: "note", text: "Solicitado CURB-65." }],
-        });
+        return yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [{ sourceKind: "manual_note", sourceId: "note", text: "Solicitado CURB-65." }],
+          },
+          ["curb-65"],
+        );
       }).pipe(Effect.provide(layer)),
     );
     expect(partialCards[0]).toMatchObject({
@@ -1004,7 +1090,7 @@ test("score evidence identifies the specific field, measurement and unit before 
   try {
     const registry = Layer.succeed(
       ModelRegistry,
-      makeModelRegistry({}, { models: { score_router: model } }),
+      makeModelRegistry({}, { models: { score_extractor: model } }),
     );
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -1018,10 +1104,15 @@ test("score evidence identifies the specific field, measurement and unit before 
           ["cage", "curb-65", "cam-icu-delirium"],
         );
         expect(cage?.kind === "partial" && cage.knownFields).toEqual({});
-        expect(curb?.kind === "partial" && Object.keys(curb.knownFields)).toEqual([
-          "ageYears",
-          "diastolicBloodPressure",
-        ]);
+        expect(curb?.kind).toBe("partial");
+        expect(curb?.fields).toMatchObject({
+          ageYears: { state: "Confirmed", value: 78 },
+          diastolicBloodPressure: { state: "Confirmed", value: 70 },
+          systolicBloodPressure: { state: "Confirmed", value: 110 },
+          respiratoryRate: { state: "Missing" },
+          confusion: { state: "ExplicitlyDenied" },
+          urea: { state: "Confirmed", value: { value: 9, unit: "mg-dl" } },
+        });
         if (cam?.kind !== "partial") throw new Error("Expected a partial CAM-ICU");
         const evidence = { sourceKind: "clinician_input", sourceId: cam.proposalId } as const;
         const complete = (rassScore: number) =>
@@ -1465,4 +1556,802 @@ test("OCR refinement sends de-identified labels and reads values only from the o
     collectionDate: null,
     evidence: { page: 1, excerpt: "CREA Ana Pessoa: 1,79 mg/dL" },
   });
+});
+
+test("unambiguous electrolyte aliases retain original units and avoid unnecessary AI classification", async () => {
+  const report = {
+    pages: [
+      {
+        page: 1,
+        text: "Data da coleta: 15/01/2026\nK sérico: 4,2 mmol/L\nNa sérico: 138 mmol/L\nReferência: 3,5 mmol/L",
+        blocks: [],
+      },
+    ],
+  } as const;
+  const model = responses({ choices: [] });
+  const registry = makeModelRegistry({}, { models: { scribe: model } });
+  const aliases = await Effect.runPromise(
+    refineLabLabels(report, {}).pipe(Effect.provideService(ModelRegistry, registry)),
+  );
+  expect(model.doGenerateCalls).toHaveLength(0);
+  expect(
+    extractReportLabs(report, "synthetic-lab", aliases).map(({ analyte, value, unit }) => ({
+      analyte,
+      value,
+      unit,
+    })),
+  ).toEqual([
+    { analyte: "potassium", value: 4.2, unit: "mmol/L" },
+    { analyte: "sodium", value: 138, unit: "mmol/L" },
+  ]);
+});
+
+test("exact clinician observations recover omitted score inputs but same-authority disagreements remain missing", async () => {
+  const model = responses({ fields: [] }, { fields: [confirmed("respiratoryRate", 22, "FR 22")] });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const cards = await Effect.runPromise(
+      Effect.gen(function* () {
+        const score = yield* ScorePipeline;
+        const base = { encounterId, patientId };
+        const first = yield* score.extractCalculators(
+          {
+            ...base,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note",
+                text: "CURB-65. Idade 70; FR 22; PAS 120; PAD 70; nega confusão; ureia 5 mmol/L.",
+              },
+              {
+                sourceKind: "audio_transcript",
+                sourceId: "audio",
+                text: "FR 32; ureia 15 mmol/L.",
+              },
+            ],
+          },
+          ["curb-65"],
+        );
+        const second = yield* score.extractCalculators(
+          {
+            ...base,
+            sources: [
+              { sourceKind: "manual_note", sourceId: "note", text: "FR 22." },
+              { sourceKind: "manual_note", sourceId: "another", text: "FR 32." },
+            ],
+          },
+          ["curb-65"],
+        );
+        return [first[0], second[0]];
+      }).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(cards[0]).toMatchObject({
+      kind: "computable",
+      numericScore: 1,
+      fields: {
+        respiratoryRate: { state: "Confirmed", value: 22 },
+        urea: { state: "Confirmed", value: { value: 5, unit: "mmol-l" } },
+      },
+    });
+    expect(cards[1]).toMatchObject({
+      kind: "partial",
+      fields: { respiratoryRate: { state: "Missing" } },
+    });
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("registered identifiers split across whitespace fail closed even if the detector misses them", async () => {
+  for (const text of ["Pessoa\nInventada", String.raw`Pessoa\nInventada`, "PESSOA   INVENTADA"]) {
+    const context = { patientNames: ["Pessoa Inventada"] };
+    await expect(deidentifyWithDetector(text, async () => [], context)).rejects.toBeInstanceOf(
+      ZdrPolicyViolationError,
+    );
+    const result = await deidentifyWithDetector(
+      text,
+      async () => [{ text, category: "name" }],
+      context,
+    );
+    expect(result.text).toBe("[PII_NAME_1]");
+    expect(reidentifyText(result.text, result.map)).toBe(text);
+  }
+});
+
+test("calculator evidence preserves complete cited clauses, known structured results and partial PHQ item-nine warnings", async () => {
+  const model = responses({ fields: [] }, { fields: [] }, { fields: [] }, { fields: [] });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const cards = await Effect.runPromise(
+      Effect.gen(function* () {
+        const score = yield* ScorePipeline;
+        const base = { encounterId, patientId };
+        const gcs = yield* score.extractCalculators(
+          {
+            ...base,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "gcs",
+                text: "Glasgow: abertura ocular 3; resposta motora 6; resposta verbal não testável por intubação.",
+              },
+            ],
+          },
+          ["gcs"],
+        );
+        const a1c = yield* score.extractCalculators(
+          {
+            ...base,
+            sources: [
+              { sourceKind: "lab_result", sourceId: "lab", text: "HbA1c atual: 6,4%." },
+              { sourceKind: "audio_transcript", sourceId: "old", text: "No ano passado foi 9,4%." },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        );
+        const qtc = yield* score.extractCalculators(
+          {
+            ...base,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note",
+                text: "QT: 442 ms; duração do QRS 92 ms. FC e RR não aferidos.",
+              },
+            ],
+          },
+          ["qtc"],
+        );
+        const phq = yield* score.extractCalculators(
+          {
+            ...base,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "form",
+                text: "Pouco interesse ou prazer em fazer as coisas: Vários dias; Item 9. Pensar que seria melhor estar morto ou em se ferir de alguma forma: Vários dias.",
+              },
+            ],
+          },
+          ["phq-9"],
+        );
+        return [gcs[0], a1c[0], qtc[0], phq[0]];
+      }).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(cards[0]?.fields).toMatchObject({
+      eye: { state: "Confirmed", value: 3 },
+      motor: { state: "Confirmed", value: 6 },
+      verbal: { state: "Confirmed", value: "intubated" },
+    });
+    expect(cards[1]?.fields.hba1cPercent).toMatchObject({
+      state: "Confirmed",
+      value: 6.4,
+      evidence: { sourceKind: "lab_result" },
+    });
+    expect(cards[2]?.fields.qrsDurationMs).toMatchObject({ state: "Confirmed", value: 92 });
+    expect(cards[2]?.kind).toBe("partial");
+    expect(cards[3]?.kind).toBe("partial");
+    expect(cards[3]).not.toHaveProperty("numericScore");
+    expect(cards[3]).not.toHaveProperty("scoreDisplay");
+    expect(cards[3]?.fields.interest).toMatchObject({ state: "Confirmed", value: 1 });
+    expect(cards[3]?.fields.selfHarm).toMatchObject({ state: "Confirmed", value: 1 });
+    expect(
+      cards[3]?.kind === "partial" &&
+        cards[3].interimInterpretation?.warnings?.some((w) => w.level === "danger"),
+    ).toBe(true);
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("automatic calculator selection never invokes a generative model without a decision model", async () => {
+  const model = responses({ ids: ["curb-65"] });
+  const layer = scorePipelineLayer().pipe(
+    Layer.provide(
+      Layer.succeed(
+        ModelRegistry,
+        makeModelRegistry({}, { models: { score_router: model, scribe: model } }),
+      ),
+    ),
+  );
+  const result = Effect.runPromise(
+    Effect.gen(function* () {
+      const score = yield* ScorePipeline;
+      return yield* score.propose({
+        encounterId,
+        patientId,
+        sources: [{ sourceKind: "manual_note", sourceId: "note", text: "Pneumonia. CURB-65." }],
+      });
+    }).pipe(Effect.provide(layer)),
+  );
+  await expect(result).rejects.toThrow("modelo de decisão");
+  expect(model.doGenerateCalls).toHaveLength(0);
+});
+
+test("dated distinct observations retain the cited measurement and its source provenance", async () => {
+  const model = responses({ fields: [confirmed("hba1cPercent", 6.4, "HbA1c: 6,4%")] });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const layer = scorePipelineLayer(adapter).pipe(
+      Layer.provide(
+        Layer.succeed(ModelRegistry, makeModelRegistry({}, { models: { score_extractor: model } })),
+      ),
+    );
+    const cards = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "lab_result",
+                sourceId: "current",
+                text: "HbA1c: 6,4%",
+                observedAt: "2026-06-13",
+              },
+              {
+                sourceKind: "lab_result",
+                sourceId: "older",
+                text: "HbA1c: 9,4%",
+                observedAt: "2025-06-13",
+              },
+              {
+                sourceKind: "audio_transcript",
+                sourceId: "speaker",
+                text: "Meu irmão tinha HbA1c 10%.",
+                speaker: "companion",
+                observedAt: date,
+                timestampMs: 300,
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        ),
+      ).pipe(Effect.provide(layer)),
+    );
+    expect(cards[0]?.fields.hba1cPercent).toMatchObject({
+      state: "Confirmed",
+      value: 6.4,
+      evidence: { sourceId: "current", observedAt: "2026-06-13" },
+    });
+    expect(cards[0]).toHaveProperty("engineResult");
+    expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain("falante=companion");
+    expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain("data=2025-06-13");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("a broad quote is reduced to the actual supporting clause and cannot change measurement units", async () => {
+  const text = "Consulta de rotina; FR 22 irpm; Ureia: 9 mg/dL; FC 78 bpm.";
+  const model = responses({
+    fields: [
+      confirmed("respiratoryRate", 22, text),
+      confirmed("urea", { value: 9, unit: "mmol-l" }, text),
+      confirmed("confusion", true, text),
+    ],
+  });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const cards = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [{ sourceKind: "audio_transcript", sourceId: "turn", text }],
+          },
+          ["curb-65"],
+        ),
+      ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(cards[0]?.fields.respiratoryRate).toMatchObject({
+      state: "Confirmed",
+      value: 22,
+      evidence: { excerpt: "FR 22 irpm" },
+    });
+    expect(cards[0]?.fields.urea?.state).toBe("Missing");
+    expect(cards[0]?.fields.confusion?.state).toBe("Missing");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("an unavailable PHQ-9 interim engine result leaves a visible partial card without a score", async () => {
+  const native = createNativeLeanEngineAdapter();
+  const adapter = {
+    ...native,
+    evaluate: async () => {
+      throw new Error("Engine unavailable");
+    },
+  };
+  const model = responses({ fields: [] });
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const cards = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note",
+                text: "Item 9. Pensar que seria melhor estar morto ou em se ferir de alguma forma: Vários dias.",
+              },
+            ],
+          },
+          ["phq-9"],
+        ),
+      ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(cards[0]).toMatchObject({
+      kind: "partial",
+      interimUnavailable: true,
+      fields: { selfHarm: { state: "Confirmed", value: 1 } },
+    });
+    expect(cards[0]).not.toHaveProperty("numericScore");
+    expect(cards[0]).not.toHaveProperty("interimInterpretation");
+  } finally {
+    await native.dispose?.();
+  }
+});
+
+test("semantic Scribe maps lab and vital conflicts to structured_chart and keys conflicts by field key", async () => {
+  const fieldKey = "Pressão arterial [campo:12345678-1234-4123-8123-123456789012]";
+  const labFieldKey = "Creatinina [campo:22345678-1234-4123-8123-123456789012]";
+  const model = responses(
+    {
+      fields: [
+        { id: 1, status: "filled", text: "120/80 mmHg", sources: [1] },
+        { id: 2, status: "filled", text: "1,1 mg/dL", sources: [1] },
+      ],
+    },
+    {
+      fields: [
+        {
+          id: 1,
+          status: "filled",
+          fulfillment: "complete",
+          text: "120/80 mmHg",
+          sources: [1],
+          reason: "Anotação manual prevalece sobre sinal vital.",
+          conflicts: [{ preferred: 1, competing: 2 }],
+          uncertainties: [],
+        },
+        {
+          id: 2,
+          status: "filled",
+          fulfillment: "complete",
+          text: "1,1 mg/dL",
+          sources: [1],
+          reason: "Anotação manual prevalece sobre exame laboratorial.",
+          conflicts: [{ preferred: 1, competing: 3 }],
+          uncertainties: [],
+        },
+      ],
+    },
+  );
+  const registry = Layer.succeed(
+    ModelRegistry,
+    makeModelRegistry({}, { models: { scribe: model } }),
+  );
+  const proposal = await Effect.runPromise(
+    Effect.flatMap(ScribeService, (s) =>
+      s.draft({
+        encounterId,
+        patientId,
+        manualSections: { nota: "PA 120/80 mmHg; creatinina 1,1 mg/dL." },
+        structuredChartSections: {},
+        structuredSources: [
+          {
+            title: "Sinais vitais",
+            text: "PA 160/100 mmHg",
+            ref: { sourceKind: "vital_sign", sourceId: "vital-1", excerpt: "PA 160/100 mmHg" },
+          },
+          {
+            title: "Exame laboratorial",
+            text: "Creatinina 1,9 mg/dL",
+            ref: { sourceKind: "lab_result", sourceId: "lab-1", excerpt: "Creatinina 1,9 mg/dL" },
+          },
+        ],
+        transcriptTurns: [],
+        templateSections: [],
+        templateFieldInstructions: {
+          [fieldKey]: "Registre a pressão arterial atual.",
+          [labFieldKey]: "Registre a creatinina atual.",
+        },
+      }),
+    ).pipe(Effect.provide(ScribeServiceLive.pipe(Layer.provide(registry)))),
+  );
+  expect(proposal.conflicts).toEqual([
+    {
+      field: fieldKey,
+      manualValue: "PA 120/80 mmHg; creatinina 1,1 mg/dL.",
+      competingValue: "PA 160/100 mmHg",
+      competingSource: "structured_chart",
+      resolution: "kept_manual",
+      evidence: { sourceKind: "vital_sign", sourceId: "vital-1", excerpt: "PA 160/100 mmHg" },
+    },
+    {
+      field: labFieldKey,
+      manualValue: "PA 120/80 mmHg; creatinina 1,1 mg/dL.",
+      competingValue: "Creatinina 1,9 mg/dL",
+      competingSource: "structured_chart",
+      resolution: "kept_manual",
+      evidence: { sourceKind: "lab_result", sourceId: "lab-1", excerpt: "Creatinina 1,9 mg/dL" },
+    },
+  ]);
+});
+
+test("score reconciliation does not inject omitted third-party or invalidated outdated observations", async () => {
+  const model = responses({ fields: [] }, { fields: [] });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const layer = scorePipelineLayer(adapter).pipe(Layer.provide(registry));
+    const [thirdParty, outdated] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const score = yield* ScorePipeline;
+        const a = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note-third-party",
+                text: "Mãe: HbA1c 9,2%. Exame do acompanhante, não do paciente.",
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        );
+        const b = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note-outdated",
+                text: "HbA1c antiga está desatualizada; aguardando nova coleta.",
+              },
+              {
+                sourceKind: "lab_result",
+                sourceId: "lab-old",
+                text: "HbA1c: 9,4%",
+                observedAt: "2024-06-13",
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        );
+        return [a[0], b[0]];
+      }).pipe(Effect.provide(layer)),
+    );
+    expect(thirdParty?.kind).toBe("partial");
+    expect(thirdParty?.fields.hba1cPercent?.state).toBe("Missing");
+    expect(outdated?.kind).toBe("partial");
+    expect(outdated?.fields.hba1cPercent?.state).toBe("Missing");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("score reconciliation rejects explicitly selected third-party or invalidated outdated observations", async () => {
+  const model = responses(
+    { fields: [confirmed("hba1cPercent", 9.2, "HbA1c 9,2%")] },
+    { fields: [{ ...confirmed("hba1cPercent", 9.4, "HbA1c: 9,4%"), sourceIndex: 1 }] },
+  );
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const layer = scorePipelineLayer(adapter).pipe(Layer.provide(registry));
+    const [thirdParty, outdated] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const score = yield* ScorePipeline;
+        const a = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note-third-party",
+                text: "Mãe: HbA1c 9,2%. Exame do acompanhante, não do paciente.",
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        );
+        const b = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note-outdated",
+                text: "HbA1c antiga está desatualizada; aguardando nova coleta.",
+              },
+              {
+                sourceKind: "lab_result",
+                sourceId: "lab-old",
+                text: "HbA1c: 9,4%",
+                observedAt: "2024-06-13",
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        );
+        return [a[0], b[0]];
+      }).pipe(Effect.provide(layer)),
+    );
+    expect(thirdParty?.kind).toBe("partial");
+    expect(thirdParty?.fields.hba1cPercent?.state).toBe("Missing");
+    expect(outdated?.kind).toBe("partial");
+    expect(outdated?.fields.hba1cPercent?.state).toBe("Missing");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("selectWithDecisionModel enforces hierarchical thresholds, direct mode, limit, and catalog filtering", async () => {
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const calls: string[][] = [];
+    const decisionModel: DecisionModel = {
+      decide: (_context, questions) => {
+        const keys = Object.keys(questions);
+        calls.push(keys);
+        return Effect.succeed(
+          Object.fromEntries(
+            keys.map((key) => {
+              const p =
+                key === "respiratory-oxygenation"
+                  ? 0.9
+                  : key === "neurology-stroke-coma"
+                    ? 0.8
+                    : key === "thrombosis-bleeding"
+                      ? 0.7
+                      : key === "renal-electrolytes-acid-base"
+                        ? 0.6
+                        : key === "gold-abe"
+                          ? 0.92
+                          : key === "gcs"
+                            ? 0.85
+                            : key === "aims65"
+                              ? 0.75
+                              : key === "abcd2-ait"
+                                ? 0.54
+                                : 0.1;
+              return [key, { type: "noul" as const, noul: p }];
+            }),
+          ),
+        );
+      },
+    };
+    const hierarchical = await Effect.runPromise(
+      selectWithDecisionModel(decisionModel, "Paciente com dispneia e confusão.", adapter, {
+        strategy: "hierarchical",
+        limit: 2,
+      }),
+    );
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).not.toContain("acid-base-electrolytes");
+    expect(hierarchical.map((entry) => entry.id)).toEqual(["gold-abe", "gcs"]);
+
+    calls.length = 0;
+    const filteredAdapter = {
+      ...adapter,
+      getCatalog: async () => {
+        const full = await adapter.getCatalog();
+        if (
+          !full ||
+          typeof full !== "object" ||
+          !("calculators" in full) ||
+          !Array.isArray(full.calculators)
+        )
+          return full;
+        return {
+          ...full,
+          calculators: full.calculators.filter(
+            (item: unknown) =>
+              !(item && typeof item === "object" && "id" in item && item.id === "gold-abe"),
+          ),
+        };
+      },
+    };
+    const direct = await Effect.runPromise(
+      selectWithDecisionModel(decisionModel, "Paciente com dispneia e confusão.", filteredAdapter, {
+        strategy: "direct",
+        limit: null,
+      }),
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).not.toContain("gold-abe");
+    expect(direct.map((entry) => entry.id)).toEqual(["gcs", "aims65"]);
+    expect(direct.map((entry) => entry.id)).not.toContain("abcd2-ait");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("discovery policy prevents requests for excluded instruments and permits explicit manual calculation", async () => {
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const calls: string[][] = [];
+    const decisionModel: DecisionModel = {
+      decide: (_context, questions) => {
+        const keys = Object.keys(questions);
+        calls.push(keys);
+        return Effect.succeed(
+          Object.fromEntries(
+            keys.map((key) => [
+              key,
+              {
+                type: "noul" as const,
+                noul: key === "respiratory-oxygenation" || key === "curb-65" ? 0.99 : 0.1,
+              },
+            ]),
+          ),
+        );
+      },
+    };
+    const model = responses({ fields: [] });
+    const layer = scorePipelineLayer(adapter).pipe(
+      Layer.provide(
+        Layer.succeed(
+          ModelRegistry,
+          makeModelRegistry(
+            {},
+            { models: { score_extractor: model }, decisionModels: { score_router: decisionModel } },
+          ),
+        ),
+      ),
+    );
+    const input = {
+      encounterId,
+      patientId,
+      sources: [
+        {
+          sourceKind: "manual_note" as const,
+          sourceId: "note",
+          text: "Pneumonia. Avaliar CURB-65.",
+        },
+      ],
+    };
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const scores = yield* ScorePipeline;
+        expect(
+          yield* scores.propose({ ...input, discovery: { enabled: false, excludedIds: [] } }),
+        ).toEqual([]);
+        expect(calls).toHaveLength(0);
+        expect(model.doGenerateCalls).toHaveLength(0);
+        expect(
+          yield* scores.selectCalculators({
+            ...input,
+            discovery: { enabled: true, excludedIds: ["curb-65"] },
+          }),
+        ).toEqual([]);
+        expect(calls.length).toBeGreaterThan(0);
+        expect(calls.flat()).not.toContain("curb-65");
+        expect(model.doGenerateCalls).toHaveLength(0);
+        const explicit = yield* scores.extractCalculators(
+          { ...input, discovery: { enabled: false, excludedIds: ["curb-65"] } },
+          ["curb-65"],
+        );
+        expect(String(explicit[0]?.calculatorId)).toBe("curb-65");
+        expect(model.doGenerateCalls).toHaveLength(1);
+      }).pipe(Effect.provide(layer)),
+    );
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("cancelling local PII detection aborts the detector and never sends the request to Cloud ZDR", async () => {
+  const entered = Promise.withResolvers<void>();
+  const stopped = Promise.withResolvers<void>();
+  const controller = new AbortController();
+  const cloud = responses({});
+  const model = withMandatoryDeidentification(cloud, provider, {
+    allowlist,
+    deidentifierDetector: (_texts, _context, signal) =>
+      new Promise((_resolve, reject) => {
+        const abort = () => {
+          stopped.resolve();
+          reject(signal?.reason ?? new Error("cancelled"));
+        };
+        if (signal?.aborted) abort();
+        else signal?.addEventListener("abort", abort, { once: true });
+        entered.resolve();
+      }),
+  });
+  const pending = generateText({
+    model,
+    prompt: "Dados clínicos sintéticos.",
+    abortSignal: controller.signal,
+    maxRetries: 0,
+  });
+  const rejected = pending.then(
+    () => false,
+    () => true,
+  );
+  await entered.promise;
+  controller.abort();
+  expect(await rejected).toBe(true);
+  await stopped.promise;
+  expect(cloud.doGenerateCalls).toHaveLength(0);
+  expect(cloud.doStreamCalls).toHaveLength(0);
+});
+
+test("incomplete PHQ-9 exposes only the formal item-nine safety assessment, never a screening result", async () => {
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const model = responses({ fields: [] }, { fields: [] }, { fields: [] });
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const inputs = [
+      "Item 9. Pensar que seria melhor estar morto ou em se ferir de alguma forma: Vários dias.",
+      "Item 9. Pensar que seria melhor estar morto ou em se ferir de alguma forma: Nenhum dia.",
+      "PHQ-9 ainda não respondido.",
+    ];
+    const cards = await Effect.runPromise(
+      Effect.gen(function* () {
+        const scores = yield* ScorePipeline;
+        return yield* Effect.forEach(inputs, (text) =>
+          scores.extractCalculators(
+            {
+              encounterId,
+              patientId,
+              sources: [{ sourceKind: "manual_note", sourceId: "form", text }],
+            },
+            ["phq-9"],
+          ),
+        );
+      }).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    const levels = cards.map(([card]) => {
+      expect(card?.kind).toBe("partial");
+      expect(card).not.toHaveProperty("numericScore");
+      expect(card).not.toHaveProperty("scoreDisplay");
+      expect(card).not.toHaveProperty("engineResult");
+      if (card?.kind !== "partial") throw new Error("Expected partial");
+      expect(card.interimInterpretation?.summary).toBe(
+        "Responda aos nove itens para obter o escore e o resultado de rastreio.",
+      );
+      return card.interimInterpretation?.warnings?.[0]?.level;
+    });
+    expect(levels).toEqual(["danger", "info", "caution"]);
+  } finally {
+    await adapter.dispose?.();
+  }
 });

@@ -359,7 +359,7 @@ export function ShareSignedDocumentsDialog({
         ))}
       </fieldset>
 
-      <label className="mt-4 flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+      <label className="mt-4 flex items-start gap-2.5 rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-xs text-clinical-warning-ink">
         <input
           type="checkbox"
           className="mt-0.5 size-4"
@@ -383,7 +383,7 @@ export function ShareSignedDocumentsDialog({
       ) : null}
 
       {error ? (
-        <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-300">
+        <p role="alert" className="mt-3 text-xs text-clinical-danger-ink">
           {error}
         </p>
       ) : null}

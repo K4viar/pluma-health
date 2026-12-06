@@ -96,7 +96,7 @@ const labCommand = (proposal: typeof LabExtractionProposal.Type) => ({
   })),
 });
 
-export const approvalScoreReplies = [{ ids: ["cage"] }, { fields: scoreFields }];
+export const approvalScoreReplies = [{ fields: scoreFields }];
 
 export async function verifyLiveApproval(
   check: InvariantCheck,
@@ -193,7 +193,7 @@ export async function verifyLiveApproval(
     const score = async (label: string) => {
       const [card] = await read(
         Schema.Array(ScoreProposalCard),
-        await step(label, () => post("/scores/propose", {}), 200),
+        await step(label, () => post("/scores/propose", { calculatorId: "cage" }), 200),
       );
       if (card?.kind !== "computable") throw new Error("Expected a computable CAGE proposal");
       return card;

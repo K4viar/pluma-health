@@ -76,3 +76,43 @@ test("rejects invalid table spans and unsafe links while escaping text", () => {
     '<th></th><td></td>&lt;dados&gt;<a href="https://example.org/?a=1&amp;b=2" rel="noreferrer">Fonte</a>',
   );
 });
+
+test("clinical typography uses allowlisted styles and pending fields escape their label", () => {
+  expect(
+    renderRichTextToHtml({
+      type: "doc",
+      content: [
+        {
+          type: "text",
+          text: "Olá",
+          marks: [
+            {
+              type: "clinicalTypography",
+              attrs: { fontSize: 18, fontFamily: "Georgia", color: "#1d4ed8" },
+            },
+          ],
+        },
+        {
+          type: "text",
+          text: "Seguro",
+          marks: [
+            {
+              type: "clinicalTypography",
+              attrs: { fontFamily: "x;display:none", color: "url(https://invalid)", fontSize: 0 },
+            },
+          ],
+        },
+        {
+          type: "clinicalTemplateField",
+          attrs: {
+            id: "12345678-1234-4123-8123-123456789012",
+            label: "<dados>",
+            instruction: "Instrução privada",
+          },
+        },
+      ],
+    }),
+  ).toBe(
+    '<span style="font-size:18px;font-family:Georgia;color:#1d4ed8">Olá</span>Seguro<span>[Campo pendente: &lt;dados&gt;]</span>',
+  );
+});

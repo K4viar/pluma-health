@@ -3,6 +3,7 @@ import {
   maxPatientDocumentBytes,
   patientDocumentFileFormats,
 } from "@medsuite/contracts/patient-document";
+import { clinicalTypographyStyle, readClinicalTemplateField } from "@medsuite/shared/rich-text";
 import { AppError } from "@medsuite/shared/errors";
 
 export function expectEncounterContext(
@@ -110,6 +111,12 @@ function renderNode(node: unknown): string {
       return "<br>";
     case "horizontalRule":
       return "<hr>";
+    case "clinicalTemplateField": {
+      const field = readClinicalTemplateField(node);
+      return field
+        ? `<span>[Campo pendente: ${escapeHtml(field.label)}]</span>`
+        : "[Campo inválido]";
+    }
     case "text":
       return applyMarks(escapeHtml(getString(node, "text") ?? ""), getArray(node, "marks"));
     default:
@@ -124,6 +131,10 @@ function applyMarks(text: string, marks: readonly unknown[]): string {
     }
 
     switch (getString(mark, "type")) {
+      case "clinicalTypography": {
+        const style = clinicalTypographyStyle(getObject(mark, "attrs"));
+        return style ? `<span style="${style}">${html}</span>` : html;
+      }
       case "link": {
         const href = getString(getObject(mark, "attrs") ?? {}, "href");
         return href && /^(?:https?:|mailto:)/iu.test(href) && URL.canParse(href)

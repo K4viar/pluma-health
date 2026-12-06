@@ -17,6 +17,7 @@ const accepted = Schema.Struct({ jobId: UuidString });
 const policyOutput = Schema.Struct({
   policy: NativeBackupPolicySchema,
   canUseLocalPaths: Schema.Boolean,
+  pendingReplicas: Schema.optional(Schema.Number),
 });
 const jobsOutput = Schema.Struct({ jobs: Schema.Array(NativeJobSummarySchema) });
 const jobOutput = Schema.Struct({ job: NativeJobSummarySchema });
@@ -63,8 +64,8 @@ export function createVaultBackupOperations(baseUrl: RpcBaseUrl, options: Client
   return {
     jobs: () => request(["jobs"], jobsOutput),
     job: (id: string) => request(["jobs", encodeURIComponent(id)], jobOutput),
-    create: (requestId: string) =>
-      request(["vault", "snapshots"], accepted, { requestId }, "$post"),
+    create: (requestId: string, kind?: "clinical" | "recovery") =>
+      request(["vault", "snapshots"], accepted, { requestId, ...(kind && { kind }) }, "$post"),
     preflight: (input: typeof NativeRestorePreflightInputSchema.Encoded) =>
       request(["vault", "restore", "preflight"], accepted, input, "$post"),
     apply: (input: typeof NativeRestoreApplyInputSchema.Encoded) =>

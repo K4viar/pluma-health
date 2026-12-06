@@ -1,3 +1,8 @@
+import {
+  clinicalTemplateFields,
+  countClinicalTemplateFields,
+  protectClinicalTemplate,
+} from "@medsuite/shared/rich-text";
 import { createHash } from "node:crypto";
 import { Schema } from "effect";
 import {
@@ -187,13 +192,19 @@ export class NativeLibrary {
 
   createTemplate(input: unknown): DocumentTemplate {
     const data = Schema.decodeUnknownSync(createDocumentTemplateInputSchema)(input);
-    this.validateTemplateContent(data.contentJson);
-    const item = { ...data, ...this.identity(), isBuiltin: false, usageCount: 0 };
+    const contentJson = this.normalizeTemplateContent(data.contentJson);
+    const item = { ...data, contentJson, ...this.identity(), isBuiltin: false, usageCount: 0 };
     return this.context.vault.transaction(() => {
       if (item.isDefault) this.clearDefault(item.id);
-      this.context.save("documentTemplate", item.id, sharedCatalogEntry(item), data, {
-        reason: "Modelo criado",
-      });
+      this.context.save(
+        "documentTemplate",
+        item.id,
+        sharedCatalogEntry(item),
+        { ...data, contentJson },
+        {
+          reason: "Modelo criado",
+        },
+      );
       if (item.scope === "organization" && (item.isDefault || item.isFavorite))
         this.saveTemplateOverride(item, { reason: "Preferências do modelo" });
       return item;
@@ -205,7 +216,9 @@ export class NativeLibrary {
       updateDocumentTemplateInputSchema,
     )(input);
     const item = this.template(id);
-    if (content.contentJson) this.validateTemplateContent(content.contentJson);
+    const contentJson = content.contentJson
+      ? this.normalizeTemplateContent(content.contentJson)
+      : undefined;
     const editsContent = Object.values(content).some((value) => value !== undefined);
     if (item.isBuiltin && content.scope !== undefined && content.scope !== item.scope)
       throw new AppError("Crie um modelo personalizado para alterar o compartilhamento.", 400);
@@ -219,7 +232,7 @@ export class NativeLibrary {
       specialty: content.specialty ?? item.specialty,
       description: content.description ?? item.description,
       scope: content.scope ?? item.scope,
-      contentJson: content.contentJson ?? item.contentJson,
+      contentJson: contentJson ?? item.contentJson,
       isDefault: isDefault ?? item.isDefault,
       isFavorite: isFavorite ?? item.isFavorite,
       usageCount: usageCount ?? item.usageCount,
@@ -251,9 +264,19 @@ export class NativeLibrary {
     });
   }
 
-  private validateTemplateContent(content: DocumentTemplate["contentJson"]) {
+  private normalizeTemplateContent(content: DocumentTemplate["contentJson"]) {
     if (content.type !== "doc" || !content.content?.length)
       throw new AppError("Informe o conteúdo do modelo.", 400);
+    const fields = clinicalTemplateFields(content);
+    if (
+      fields.length !== countClinicalTemplateFields(content) ||
+      new Set(fields.map(({ id }) => id)).size !== fields.length
+    )
+      throw new AppError(
+        "Modelo contém campos IA inválidos ou duplicados. Remova e reinsira os campos duplicados.",
+        400,
+      );
+    return fields.length > 0 ? protectClinicalTemplate(content) : content;
   }
 
   trashTemplate(id: string, reason = "Modelo enviado para a lixeira"): void {

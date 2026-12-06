@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { defaultStoragePath, localDataHome } from "../../packages/shared/src/local-storage";
 import {
   deidentifyWithDetector,
   deidentifyWithModel,
@@ -206,11 +207,12 @@ const mockFinishReason = { unified: "stop", raw: "stop" } as const;
 function defaultNemotronDirectory(): string {
   const fromEnv = process.env.PEP_LOCAL_NEMOTRON_DIR?.trim();
   if (fromEnv) return fromEnv;
-  const dataHome =
-    process.platform === "win32"
-      ? (process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"))
-      : (process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"));
-  return join(dataHome, "pep-local", "nemotron");
+  return defaultStoragePath(
+    localDataHome(process.platform, process.env, homedir(), join),
+    "nemotron",
+    join,
+    process.platform,
+  );
 }
 
 function errorMessage(error: unknown): string {

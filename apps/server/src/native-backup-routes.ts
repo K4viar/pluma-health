@@ -1,3 +1,4 @@
+import { isClinicalArchive, isRepositoryManifest } from "@medsuite/vault-store";
 import { UuidString } from "@medsuite/contracts/schema";
 import { NativeJobSummarySchema } from "@medsuite/contracts/vault-jobs";
 import type { Context, Hono } from "hono";
@@ -92,6 +93,11 @@ export function registerNativeBackupRoutes(
         return yield* (yield* NativeBackupService).artifact(actor, id);
       }),
     );
+    if (isClinicalArchive(artifact.path) || isRepositoryManifest(artifact.path))
+      throw new AppError(
+        "Esta versão usa um repositório compartilhado. Restaure pelo repositório ou crie uma cópia portátil.",
+        409,
+      );
     return new Response(Bun.file(artifact.path), {
       headers: {
         "Content-Type": "application/octet-stream",
@@ -237,6 +243,9 @@ export function registerNativeBackupRoutes(
         }),
       ),
       canUseLocalPaths: localHostRequest(c, input.baseUrl),
+      pendingReplicas: await run(
+        Effect.flatMap(NativeBackupService, (service) => service.replicationStatus(actor)),
+      ),
     });
   });
   app.patch("/api/vault/backup-policy", async (c) => {
@@ -244,13 +253,29 @@ export function registerNativeBackupRoutes(
       body = Schema.decodeUnknownSync(NativeBackupPolicyInputSchema, { onExcessProperty: "error" })(
         await c.req.json(),
       );
-    if (body.directory && !localHostRequest(c, input.baseUrl)) {
+    if (
+      (body.directory ||
+        body.mirrorDirectories !== undefined ||
+        body.timestamp !== undefined ||
+        body.recoveryRoutine !== undefined) &&
+      !localHostRequest(c, input.baseUrl)
+    ) {
       const current = await run(
         Effect.gen(function* () {
           return yield* (yield* NativeBackupService).policy(actor);
         }),
       );
-      if (resolve(body.directory) !== resolve(current.directory))
+      if (
+        (body.timestamp !== undefined &&
+          JSON.stringify(body.timestamp) !== JSON.stringify(current.timestamp ?? null)) ||
+        (body.recoveryRoutine !== undefined &&
+          JSON.stringify(body.recoveryRoutine) !==
+            JSON.stringify(current.recoveryRoutine ?? null)) ||
+        (body.directory && resolve(body.directory) !== resolve(current.directory)) ||
+        (body.mirrorDirectories !== undefined &&
+          JSON.stringify(body.mirrorDirectories) !==
+            JSON.stringify(current.mirrorDirectories ?? []))
+      )
         throw new AppError("A pasta deve ser configurada no computador servidor.", 403);
     }
     const policy = await run(
@@ -258,6 +283,12 @@ export function registerNativeBackupRoutes(
         return yield* (yield* NativeBackupService).setPolicy(actor, body);
       }),
     );
-    return c.json({ policy, canUseLocalPaths: localHostRequest(c, input.baseUrl) });
+    return c.json({
+      policy,
+      canUseLocalPaths: localHostRequest(c, input.baseUrl),
+      pendingReplicas: await run(
+        Effect.flatMap(NativeBackupService, (service) => service.replicationStatus(actor)),
+      ),
+    });
   });
 }

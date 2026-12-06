@@ -15,7 +15,10 @@ import {
   type MessageBoxOptions,
 } from "electron";
 import { basename, join, resolve } from "node:path";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { localDataHome } from "@medsuite/shared/local-storage";
+import { cleanLocalData, cleanupTargets, selectProfile } from "./data-cleanup";
 import {
   isAllowedSameOriginNavigation,
   isAllowedSameOriginPopup,
@@ -95,6 +98,15 @@ function buildApplicationMenu(origin: string): Menu {
         { type: "separator" },
         { label: "Recarregar", role: "reload" },
         { label: "Forçar recarregamento", role: "forceReload" },
+        { type: "separator" },
+        {
+          label: "Remover dados locais antes de desinstalar…",
+          enabled: app.isPackaged && !app.commandLine.hasSwitch("user-data-dir"),
+          click: () => {
+            app.relaunch({ args: ["--pluma-uninstall-cleanup"] });
+            app.quit();
+          },
+        },
         { type: "separator" },
         {
           label: "Sair",
@@ -271,7 +283,7 @@ function createMainWindow(targetUrl: string, userData: string): BrowserWindow {
     minWidth: Math.min(minimumWindowSize.width, bounds.width),
     minHeight: Math.min(minimumWindowSize.height, bounds.height),
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f172a" : "#f8fafc",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0b0c0c" : "#f5f3ee",
     title: "Pluma Health",
     webPreferences: {
       ...sandboxedRenderer,
@@ -403,15 +415,85 @@ async function bootstrap(): Promise<void> {
   mainWindow = createMainWindow(devWebUrl ?? serverOrigin, userData);
 }
 
-if (process.platform === "win32" && !app.commandLine.hasSwitch("user-data-dir")) {
-  const profile = join(app.getPath("appData"), "MedSuite");
+const layout = {
+  appData: app.getPath("appData"),
+  dataHome: localDataHome(process.platform, process.env, homedir(), join),
+  platform: process.platform,
+};
+const cleanupMode = app.isPackaged && app.commandLine.hasSwitch("pluma-uninstall-cleanup");
+const customProfile = app.commandLine.hasSwitch("user-data-dir");
+if (!customProfile) {
+  const profile = selectProfile(layout);
   mkdirSync(profile, { recursive: true });
   app.setPath("userData", profile);
 }
 
+async function showCleanup(): Promise<number> {
+  const choice = await dialog.showMessageBox({
+    type: "warning",
+    title: "Pluma Health — remover dados locais",
+    message: "O que deseja fazer com seus dados?",
+    detail:
+      "A opção padrão preserva prontuários, configurações e IA. A remoção de IA libera espaço sem excluir prontuários. A exclusão completa das pastas padrão remove também os dados clínicos. Arquivos em locais personalizados, backups externos e dados de outros usuários não são removidos.",
+    buttons: ["Preservar dados", "Remover IA local", "Excluir dados locais", "Cancelar"],
+    defaultId: 0,
+    cancelId: 3,
+    noLink: true,
+  });
+  if (choice.response === 3) return 2;
+  if (choice.response === 0) return 0;
+  const scope = choice.response === 2 ? "all" : "ai";
+  const confirmation = await dialog.showMessageBox({
+    type: "warning",
+    title: "Confirmação de exclusão",
+    message:
+      scope === "all"
+        ? "ATENÇÃO: TODOS OS PRONTUÁRIOS E BACKUPS LOCAIS NESTAS PASTAS SERÃO EXCLUÍDOS."
+        : "Remover modelos, runtimes e caches de IA locais?",
+    detail:
+      (scope === "all"
+        ? "Esta ação é irreversível. Exporte e verifique um backup independente antes de continuar. Feche outros servidores que possam estar utilizando os dados. Não é uma eliminação segura certificada de dados.\n\n"
+        : "Será necessário baixar novamente os recursos removidos. Feche outros servidores que possam utilizá-los.\n\n") +
+      cleanupTargets(layout, scope).join("\n"),
+    buttons: ["Cancelar", scope === "all" ? "Excluir definitivamente" : "Remover IA"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  if (confirmation.response !== 1) return 2;
+  const result = cleanLocalData(layout, scope);
+  await dialog.showMessageBox({
+    type: result.failed.length ? "error" : "info",
+    title: "Pluma Health",
+    message: result.failed.length ? "A limpeza não foi concluída." : "Limpeza concluída.",
+    detail: result.failed.length
+      ? result.failed.join("\n")
+      : "As pastas padrão selecionadas foram removidas. Locais personalizados e backups externos foram preservados.",
+  });
+  return result.failed.length ? 1 : 0;
+}
+
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
-  app.quit();
+  app.exit(cleanupMode ? 1 : 0);
+} else if (cleanupMode) {
+  // Keep the normal profile's single-instance lock but isolate the cleanup
+  // process's Chromium writes from the directories it may delete.
+  if (customProfile) {
+    app.exit(1);
+  } else {
+    const temporary = mkdtempSync(join(tmpdir(), "pluma-cleanup-"));
+    app.setPath("userData", temporary);
+    app.setPath("sessionData", temporary);
+    void app
+      .whenReady()
+      .then(showCleanup)
+      .then((code) => app.exit(code))
+      .catch((error: unknown) => {
+        dialog.showErrorBox("Falha na limpeza", String(error));
+        app.exit(1);
+      });
+  }
 } else {
   app.on("second-instance", () => {
     if (isQuitting) {

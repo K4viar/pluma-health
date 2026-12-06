@@ -161,7 +161,9 @@ function EncountersList() {
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-5 text-clinical-text">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Atendimentos</h1>
+        <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
+          Atendimentos
+        </h1>
         {canWrite && (
           <Button onClick={() => setCreating(true)}>
             <Plus size={17} /> Novo Atendimento

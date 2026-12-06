@@ -1,16 +1,18 @@
 import { useMutation } from "@tanstack/react-query";
 import {
   type CreatePatientDocumentInput,
+  type PatientDocument,
+  type AudioArchiveGovernanceInput,
   maxPatientDocumentBytes,
   patientDocumentFileFormats,
-  patientDocumentSchema,
+  createPatientDocumentInputSchema,
 } from "@medsuite/contracts/patient-document";
 import { Schema } from "effect";
 import type { listPatientDocuments } from "../../lib/api";
 import { useState } from "react";
 import { FilePlus2 } from "lucide-react";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
-import { createPatientDocument } from "../../lib/api";
+import { createPatientDocument, updateArchiveGovernance } from "../../lib/api";
 import { fileToBase64, formatFileSize } from "./helpers";
 import { RecordList } from "./record-list";
 import { getActiveApiBaseUrl } from "../../lib/api/client";
@@ -18,7 +20,141 @@ import { getActiveApiBaseUrl } from "../../lib/api/client";
 const acceptedFileTypes = Object.entries(patientDocumentFileFormats)
   .flatMap(([mimeType, extensions]) => [mimeType].concat(extensions))
   .join(",");
-const readDocumentType = Schema.decodeUnknownSync(patientDocumentSchema.fields.documentType);
+const readDocumentType = Schema.decodeUnknownSync(
+  createPatientDocumentInputSchema.fields.documentType,
+);
+
+function ArchiveGovernancePanel({
+  document,
+  canWrite,
+  onSaved,
+}: {
+  document: PatientDocument;
+  canWrite: boolean;
+  onSaved: () => Promise<void>;
+}) {
+  const governance = document.archiveGovernance;
+  const [mode, setMode] = useState<"indefinite" | "review">(
+    governance?.retention.mode ?? "indefinite",
+  );
+  const [reviewDate, setReviewDate] = useState(
+    governance?.retention.mode === "review" ? governance.retention.reviewDate : "",
+  );
+  const [reason, setReason] = useState("");
+  const [editing, setEditing] = useState(false);
+  const mutation = useMutation({
+    mutationFn: (input: AudioArchiveGovernanceInput) => updateArchiveGovernance(document.id, input),
+    onSuccess: async () => {
+      setEditing(false);
+      setReason("");
+      await onSaved();
+    },
+  });
+  if (!governance) return null;
+  const due =
+    governance.retention.mode === "review" &&
+    governance.retention.reviewDate <= new Date().toISOString().slice(0, 10);
+  const base = () => ({
+    requestId: crypto.randomUUID(),
+    expectedUpdatedAt: document.updatedAt,
+    reason: reason.trim(),
+  });
+  const validReason = reason.trim().length >= 10;
+  return (
+    <div className="grid gap-2 rounded-md border border-clinical-border p-2 text-sm">
+      <p>
+        {governance.retention.mode === "indefinite"
+          ? "Guarda indefinida"
+          : `Revisar guarda em ${governance.retention.reviewDate}`}
+      </p>
+      <p className="text-xs text-clinical-muted">{governance.retention.justification}</p>
+      {due && (
+        <p className="text-clinical-danger-ink">
+          Revisão da necessidade de guarda pendente. Nenhum áudio é apagado automaticamente.
+        </p>
+      )}
+      {governance.legalHold && (
+        <p className="font-medium">Preservação legal ativa — {governance.legalHold.reason}</p>
+      )}
+      {canWrite && (
+        <>
+          <Button variant="secondary" onClick={() => setEditing(!editing)}>
+            {editing ? "Cancelar" : "Gerenciar guarda e preservação legal"}
+          </Button>
+          {editing && (
+            <>
+              <Field label="Política de guarda">
+                <Select
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value === "review" ? "review" : "indefinite")}
+                >
+                  <option value="indefinite">Indefinida</option>
+                  <option value="review">Revisão em data específica</option>
+                </Select>
+              </Field>
+              {mode === "review" && (
+                <Field label="Data de revisão">
+                  <Input
+                    type="date"
+                    value={reviewDate}
+                    onChange={(e) => setReviewDate(e.target.value)}
+                  />
+                </Field>
+              )}
+              <Field label="Justificativa da alteração ou da preservação legal">
+                <Textarea
+                  value={reason}
+                  maxLength={500}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              </Field>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={
+                    mutation.isPending ||
+                    !validReason ||
+                    (mode === "review" && reviewDate <= new Date().toISOString().slice(0, 10))
+                  }
+                  onClick={() =>
+                    mutation.mutate({
+                      ...base(),
+                      action: "retention",
+                      retention:
+                        mode === "indefinite"
+                          ? { mode: "indefinite", justification: reason.trim() }
+                          : { mode: "review", reviewDate, justification: reason.trim() },
+                    })
+                  }
+                >
+                  Salvar guarda
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={mutation.isPending || !validReason}
+                  onClick={() =>
+                    mutation.mutate({
+                      ...base(),
+                      action: governance.legalHold ? "release-hold" : "place-hold",
+                    })
+                  }
+                >
+                  {governance.legalHold ? "Encerrar preservação legal" : "Ativar preservação legal"}
+                </Button>
+              </div>
+              <p className="text-xs text-clinical-muted">
+                Alterações são registradas no histórico assinado. A revisão não autoriza eliminação
+                automática de prontuário ou cópias históricas.
+              </p>
+              {mutation.error && (
+                <p className="text-clinical-danger-ink">{mutation.error.message}</p>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 export function PatientDocumentsPanel({
   canWrite,
@@ -125,6 +261,11 @@ export function PatientDocumentsPanel({
                   <option value="report">Laudo</option>
                   <option value="image">Imagem</option>
                   <option value="pdf">PDF</option>
+                  {consultationId && (
+                    <option value="recording_consent">
+                      Autorização assinada de gravação (PDF)
+                    </option>
+                  )}
                   <option value="other">Outro</option>
                 </Select>
               </Field>
@@ -172,6 +313,36 @@ export function PatientDocumentsPanel({
             <div className="grid gap-2">
               {document.resultText ? <p>{document.resultText}</p> : null}
               {document.notes ? <p>{document.notes}</p> : null}
+              {document.signedPdf && (
+                <p className="text-xs text-clinical-muted break-all">
+                  ICP-Brasil ·{" "}
+                  {document.signedPdf.provider === "serpro"
+                    ? "SERPRO · assinatura destacada"
+                    : document.signedPdf.provider === "windows"
+                      ? "Certificado do Windows"
+                      : "VIDaaS"}{" "}
+                  · Validado em {new Date(document.signedPdf.verifiedAt).toLocaleString("pt-BR")}
+                  <br />
+                  SHA-256: {document.signedPdf.sha256}
+                  <br />
+                  Evidência: {document.signedPdf.evidenceDocumentId}
+                </p>
+              )}
+              {document.audioArchive && (
+                <p className="text-xs text-clinical-muted">
+                  {document.audioArchive.format} ·{" "}
+                  {Math.round(document.audioArchive.pcmBytes / 32000)} s · autorização{" "}
+                  {document.audioArchive.consentDocumentId}
+                </p>
+              )}
+              {document.archiveGovernance && (
+                <ArchiveGovernancePanel
+                  key={document.updatedAt}
+                  document={document}
+                  canWrite={canWrite}
+                  onSaved={onSaved}
+                />
+              )}
               <a
                 className="text-sm font-medium text-clinical-primary hover:underline"
                 href={

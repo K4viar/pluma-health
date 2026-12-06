@@ -4,14 +4,21 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./vidaas": "./src/vidaas.ts",
+    "./clinical-pdf": "./src/clinical-pdf.ts",
+    "./pades-cms": "./src/pades-cms.ts",
+    "./icp-trust": "./src/icp-trust.ts"
   },
   "scripts": {
     "typecheck": "bun check",
     "test": "bun test bun-test"
   },
   "dependencies": {
-    "canonicalize": "5.1.0"
+    "asn1js": "4.1.0",
+    "canonicalize": "5.1.0",
+    "pdf-lib": "1.17.1",
+    "pkijs": "4.0.1"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

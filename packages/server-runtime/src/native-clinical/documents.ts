@@ -12,7 +12,10 @@ import {
   createMedicalCertificateInputSchema,
   updateMedicalCertificateInputSchema,
 } from "@medsuite/contracts/certificate";
-import { createPatientDocumentInputSchema } from "@medsuite/contracts/patient-document";
+import {
+  AudioArchiveGovernanceInput,
+  createPatientDocumentInputSchema,
+} from "@medsuite/contracts/patient-document";
 import type { PatientDocument } from "@medsuite/contracts/patient-document";
 import {
   renalMeasurements,
@@ -422,19 +425,70 @@ export class NativeDocuments {
     const info = this.context.vault.blobInfo(document.id);
     if (info.scopeId !== document.patientId || info.bytes !== document.sizeBytes)
       throw new AppError("Integridade do documento inválida.", 500);
-    const bytes = this.context.vault.readBlob(document.id);
+    const bytes = this.context.vault.readBlob(
+      document.id,
+      document.documentType === "consultation_audio" ? 240 * 1024 * 1024 : undefined,
+    );
     try {
       return { ...document, contentBase64: bytes.toString("base64") };
     } finally {
       bytes.fill(0);
     }
   }
-  createArchive(input: unknown) {
+  updateArchiveGovernance(id: string, input: unknown) {
+    const data = Schema.decodeUnknownSync(AudioArchiveGovernanceInput, {
+      onExcessProperty: "error",
+    })(input);
+    const replay = this.context.replay("patientDocument", data.requestId, { id, ...data });
+    if (replay) return replay.entity;
+    const current = this.context.require("patientDocument", id).entity;
+    const governance = current.archiveGovernance;
+    if (current.documentType !== "consultation_audio" || !governance)
+      throw new AppError("Somente gravações arquivadas permitem gestão de guarda.", 400);
+    this.context.expected(current.updatedAt, data.expectedUpdatedAt);
+    const now = this.context.now(current.updatedAt);
+    let next: typeof governance;
+    let type: string;
+    if (data.action === "retention") {
+      if (data.retention.mode === "review" && data.retention.reviewDate <= now.slice(0, 10))
+        throw new AppError("A data de revisão da guarda deve ser futura.", 400);
+      next = { ...governance, retention: data.retention };
+      type = "PatientDocumentRetentionReviewed.v1";
+    } else if (data.action === "place-hold") {
+      if (governance.legalHold)
+        throw new AppError("A gravação já está sob preservação legal.", 409);
+      next = {
+        ...governance,
+        legalHold: { placedAt: now, placedByUserId: this.context.actor.id, reason: data.reason },
+      };
+      type = "PatientDocumentLegalHoldPlaced.v1";
+    } else {
+      if (!governance.legalHold)
+        throw new AppError("A gravação não está sob preservação legal.", 409);
+      next = { ...governance, legalHold: null };
+      type = "PatientDocumentLegalHoldReleased.v1";
+    }
+    return this.context.save(
+      "patientDocument",
+      id,
+      { ...current, archiveGovernance: next, updatedAt: now },
+      { id, ...data },
+      { reason: data.reason, requestId: data.requestId, type },
+    );
+  }
+  createArchive(input: unknown, signedPdf?: PatientDocument["signedPdf"]) {
     const data = Schema.decodeUnknownSync(createPatientDocumentInputSchema)(input);
     const replay = this.context.replay("patientDocument", data.requestId, data);
     if (replay) return this.hydrate(replay.entity);
     this.context.link(data.patientId, data.consultationId);
     validateDocumentPayload(data);
+    if (
+      data.documentType === "recording_consent" &&
+      (!data.consultationId ||
+        data.mimeType !== "application/pdf" ||
+        !Buffer.from(data.contentBase64, "base64").subarray(0, 5).equals(Buffer.from("%PDF-")))
+    )
+      throw new AppError("Vincule o PDF de autorização assinada ao atendimento.", 400);
     const id = newId(),
       now = this.context.now(),
       bytes = Buffer.from(data.contentBase64, "base64");
@@ -451,6 +505,7 @@ export class NativeDocuments {
         patientId: data.patientId,
         consultationId: data.consultationId ?? null,
         documentType: data.documentType,
+        ...(signedPdf ? { signedPdf } : {}),
         title: data.title,
         fileName: data.fileName,
         mimeType: data.mimeType,
@@ -464,7 +519,7 @@ export class NativeDocuments {
       },
       data,
       {
-        reason: "Documento clínico arquivado",
+        reason: signedPdf ? "PDF assinado e verificado ICP-Brasil" : "Documento clínico arquivado",
         ...(data.requestId ? { requestId: data.requestId } : {}),
       },
     );

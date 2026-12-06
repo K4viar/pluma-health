@@ -22,7 +22,7 @@ import {
 } from "../../lib/api";
 import { CertificatePanel } from "./certificate-panel";
 import { ClinicalSummaryPanel } from "./clinical-summary-panel";
-import { EncounterWorkspace } from "./encounter-workspace";
+import { EncounterWorkspace, type EncounterCalculatorActions } from "./encounter-workspace";
 import { ExamRequestPanel } from "./exam-request-panel";
 import { LabsPanel } from "./labs-panel";
 import { RecordList } from "./record-list";
@@ -56,6 +56,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
   const encounterSearch = new URLSearchParams(search);
   const tabPanelRef = useRef<HTMLDivElement>(null);
   const [omniOpen, setOmniOpen] = useState(false);
+  const calculatorActions = useRef<EncounterCalculatorActions>(null);
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const role = session.data?.user?.role ?? "viewer";
   const canWrite = roleHasPermission(role, "clinical:write");
@@ -485,6 +486,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
             <DataState kind="loading" message="Carregando atendimento..." />
           ) : (
             <EncounterWorkspace
+              calculatorActionsRef={calculatorActions}
               encounterId={encounterSearch.get("encounterId")}
               suggestTranscription={encounterSearch.get("capture") === "1"}
               reviewOnOpen={encounterSearch.get("review") === "1"}
@@ -604,6 +606,13 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
           key={activeEncounter?.id ?? "outside-encounter"}
           patient={patient}
           consultationId={activeEncounter?.id ?? null}
+          {...(tab === "consulta" &&
+            activeEncounter && {
+              onCalculate: async (calculatorId: string, signal: AbortSignal) => {
+                if (!calculatorActions.current) throw new Error("Abra a evolução do atendimento.");
+                return calculatorActions.current.calculate(calculatorId, signal);
+              },
+            })}
           onClose={() => setOmniOpen(false)}
           onCommitted={refreshOmniResources}
         />

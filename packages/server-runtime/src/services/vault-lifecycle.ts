@@ -4,6 +4,7 @@ import type { NativeSystemEvent } from "@medsuite/contracts/native-audit";
 import type { NativeActor } from "@medsuite/contracts/native-patient";
 import { VaultLifecycleError } from "@medsuite/contracts/vault";
 import type { VaultSecuritySettingsInput, VaultStatus } from "@medsuite/contracts/vault";
+import { getClinicalRecord } from "@medsuite/projections/record";
 import { validateNativeVaultOnOpen } from "@medsuite/projections/integrity";
 import { nativeSystemAuditReducer } from "@medsuite/projections/system-audit";
 import { newId } from "@medsuite/shared/ids";
@@ -157,6 +158,9 @@ export function makeVaultLifecycleLayer(path: string, options: VaultLifecycleOpt
         const sealed = opened.snapshotSealed();
         const awaitingImport = sealed ? null : opened.pendingImport();
         validateNativeVaultOnOpen(opened, recovery !== null || sealed || awaitingImport !== null);
+        opened.setCompressionLevel(
+          getClinicalRecord(opened, "backupPolicy", opened.vaultId)?.entity.compressionLevel ?? 6,
+        );
         if (recovery) {
           await manager.retireOsUnlock(recovery.previousMeta).catch(() => undefined);
           recordEvent(opened, {
@@ -450,6 +454,10 @@ export function makeVaultLifecycleLayer(path: string, options: VaultLifecycleOpt
                     if (restored.currentGlobalSeq !== restored.throughGlobalSeq)
                       throw failure("unavailable");
                     validateNativeVaultOnOpen(published);
+                    published.setCompressionLevel(
+                      getClinicalRecord(published, "backupPolicy", published.vaultId)?.entity
+                        .compressionLevel ?? 6,
+                    );
                     try {
                       swap.complete();
                     } catch {
@@ -467,6 +475,10 @@ export function makeVaultLifecycleLayer(path: string, options: VaultLifecycleOpt
                       const previous = reopen(path);
                       try {
                         validateNativeVaultOnOpen(previous);
+                        previous.setCompressionLevel(
+                          getClinicalRecord(previous, "backupPolicy", previous.vaultId)?.entity
+                            .compressionLevel ?? 6,
+                        );
                         manager.attachVault(previous);
                       } catch (validationError) {
                         previous.close();

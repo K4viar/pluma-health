@@ -54,6 +54,13 @@ const LocalUserRecordSchema = Schema.Struct({
   name: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(120)),
   email: Schema.String.check(Schema.isMaxLength(254)),
   crm: Schema.NullOr(Schema.String.check(Schema.isMaxLength(120))),
+  signingIdentity: Schema.optionalKey(
+    Schema.Struct({
+      cpf: Schema.String.check(Schema.isPattern(/^\d{11}$/u)),
+      crm: Schema.String,
+      boundAt: Schema.String,
+    }),
+  ),
   specialty: Schema.NullOr(Schema.String.check(Schema.isMaxLength(120))),
   role: roleSchema,
   passwordHash: StoredSecretHashSchema,
@@ -143,12 +150,17 @@ function isEmptyObject(value: unknown): boolean {
 function validateAuthState(state: LocalAuthState): void {
   const userIds = new Set<string>();
   const emails = new Set<string>();
+  const signingCpfs = new Set<string>();
   const sessionIds = new Set<string>();
   const tokenHashes = new Set<string>();
 
   for (const user of state.users) {
     if (userIds.has(user.id)) throw new VaultError("conflict");
     userIds.add(user.id);
+    if (user.signingIdentity) {
+      if (signingCpfs.has(user.signingIdentity.cpf)) throw new VaultError("conflict");
+      signingCpfs.add(user.signingIdentity.cpf);
+    }
     if (user.email.length > 0) {
       const normalized = user.email.trim().toLowerCase();
       if (normalized !== user.email) throw new VaultError("integrity");
@@ -599,6 +611,38 @@ export function updateLocalUserRole(
     events,
   );
   return toPublicUser(updated);
+}
+
+/** Called only after a certificate signature and its CPF have been independently verified. */
+export function bindVerifiedSigningIdentity(
+  vault: Vault,
+  actor: NativeActor,
+  cpf: string,
+  crm: string,
+): void {
+  const { revision, state } = readLocalAuthState(vault);
+  const user = state.users.find((item) => item.id === actor.id);
+  if (
+    !user ||
+    !user.crm ||
+    user.crm !== crm ||
+    !/^\d{11}$/u.test(cpf) ||
+    state.users.some((item) => item.id !== actor.id && item.signingIdentity?.cpf === cpf)
+  )
+    throw new AppError("Identidade profissional incompatível com o cadastro.", 409);
+  if (user.signingIdentity) {
+    if (user.signingIdentity.cpf !== cpf || user.signingIdentity.crm !== crm)
+      throw new AppError("Identidade de assinatura já vinculada a outro cadastro.", 409);
+    return;
+  }
+  const users = state.users.map((item) =>
+    item.id === actor.id
+      ? { ...item, signingIdentity: { cpf, crm, boundAt: new Date().toISOString() } }
+      : item,
+  );
+  persistAuthState(vault, revision, state, { ...state, users }, actor, [
+    { type: "UserProfileChanged.v1", actor, data: { userId: actor.id } },
+  ]);
 }
 
 export function updateOwnLocalProfile(

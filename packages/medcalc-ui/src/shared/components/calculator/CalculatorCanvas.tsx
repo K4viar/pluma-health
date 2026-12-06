@@ -12,8 +12,8 @@ interface CalculatorCanvasProps extends React.HTMLAttributes<HTMLElement> {
 }
 
 const densityClassName: Record<CalculatorDensity, string> = {
-  compact: "[--calculator-gap:0.25rem] [--calculator-stack-gap:0.25rem]",
-  comfortable: "[--calculator-gap:0.75rem] [--calculator-stack-gap:0.75rem]",
+  compact: "[--calculator-gap:0.625rem] [--calculator-stack-gap:0.5rem]",
+  comfortable: "[--calculator-gap:0.75rem] [--calculator-stack-gap:0.625rem]",
 };
 
 export function CalculatorCanvas({

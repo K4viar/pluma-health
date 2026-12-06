@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { NativeActorSchema, NativeRevisionSchema } from "./native-patient";
 import { UuidString, ActorIdString, DateTimeString } from "./schema";
-import { NativeCheckpointSchema } from "./vault-jobs";
+import { ClinicalArchiveProfileSchema, NativeCheckpointSchema } from "./vault-jobs";
 import { DeltaSummarySchema } from "./vault-delta";
 
 import { ExternalPrescriptionConsent } from "./rx/provider";
@@ -13,6 +13,22 @@ const credential = Schema.Struct({ userId: ActorIdString, accountId: ActorIdStri
 const verification = Schema.Struct({ verificationId: ActorIdString });
 
 export const NativeSystemEventSchema = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("ArchiveTimestampVerified.v1"),
+    actor,
+    data: Schema.Struct({
+      checkpoint: NativeCheckpointSchema,
+      clinicalSequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      requestedAt: DateTimeString,
+      generatedAt: DateTimeString,
+      policy: Schema.String,
+      signerSha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+      request: Schema.String.check(Schema.isMaxLength(8192)),
+      response: Schema.String.check(Schema.isMaxLength(180000)),
+      trustAnchorSha256: Schema.Array(Schema.String).pipe(Schema.mutable),
+      revocationEvidenceRequired: Schema.Boolean,
+    }),
+  }),
   Schema.Struct({
     type: Schema.Literal("DeltaImported.v1"),
     actor,
@@ -57,11 +73,21 @@ export const NativeSystemEventSchema = Schema.Union([
     data: Schema.Struct({
       artifactId: UuidString,
       fileName: Schema.String.check(
-        Schema.isPattern(/^[a-f0-9-]+-g[0-9]+-[a-f0-9]{64}\.pepvault$/u),
+        Schema.isPattern(/^[a-f0-9-]+-g[0-9]+-[a-f0-9]{64}\.(?:pepvault|pepclinical)$/u),
       ),
       directory: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
       sha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
       checkpoint: NativeCheckpointSchema,
+      clinicalProfile: Schema.optionalKey(ClinicalArchiveProfileSchema),
+    }),
+  }),
+  Schema.Struct({
+    type: Schema.Literals(["NativeArtifactReplicationRequested.v1", "NativeArtifactReplicated.v1"]),
+    actor,
+    data: Schema.Struct({
+      artifactId: UuidString,
+      directory: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+      sha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
     }),
   }),
   Schema.Struct({

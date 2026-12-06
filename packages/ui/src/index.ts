@@ -6,6 +6,7 @@ export { Drawer } from "./primitives/drawer";
 export { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "./primitives/dropdown-menu";
 export { EmptyState } from "./primitives/empty-state";
 export { PerformanceModeProvider, usePerformanceMode } from "./primitives/performance-mode";
+export { PlumaMark } from "./primitives/pluma-mark";
 export { Popover } from "./primitives/popover";
 export { Skeleton } from "./primitives/skeleton";
 export { Switch } from "./primitives/switch";

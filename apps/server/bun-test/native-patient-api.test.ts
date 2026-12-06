@@ -432,7 +432,12 @@ test("patient CRUD, POST search, CPF races, post-commit notifications, viewer RB
       )
     ).status,
   ).toBe(403);
-  expect((await api.post("/api/vault/lock", {}, viewerCookie)).status).toBe(403);
+  expect((await api.post("/api/vault/lock", {}, "")).status).toBe(401);
+  const deniedLock = await api.post("/api/vault/lock", {}, viewerCookie);
+  expect(deniedLock.status).toBe(403);
+  expect(await deniedLock.json()).toMatchObject({ ok: false, error: "Permissão insuficiente." });
+  expect((await api.get("/api/patients", viewerCookie)).status).toBe(200);
+  expect((await api.get("/api/patients", api.cookie)).status).toBe(200);
   expect(
     (
       await api.post(

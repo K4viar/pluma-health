@@ -1,6 +1,6 @@
 import { withFieldDefault } from "../schema";
 import { Struct, Schema } from "effect";
-import { idSchema, isoDateTimeSchema } from "../shared";
+import { calendarDateSchema, idSchema, isoDateTimeSchema } from "../shared";
 
 export const patientDocumentFileFormats = {
   "application/pdf": [],
@@ -14,19 +14,169 @@ export const patientDocumentFileFormats = {
 
 export const maxPatientDocumentBytes = 10 * 1024 * 1024;
 
-const patientDocumentTypeSchema = Schema.Literals([
+const uploadDocumentTypeSchema = Schema.Literals([
   "exam_result",
   "report",
   "image",
   "pdf",
   "other",
+  "recording_consent",
 ]);
+
+const patientDocumentTypeSchema = Schema.Union([
+  uploadDocumentTypeSchema,
+  Schema.Literal("consultation_audio"),
+]);
+export const ArchiveAudioFormat = Schema.Literals([
+  "opus-12",
+  "opus-16",
+  "opus-24",
+  "opus-32",
+  "opus-64",
+  "flac",
+  "pcm",
+]);
+export type ArchiveAudioFormat = typeof ArchiveAudioFormat.Type;
+const RetentionJustification = Schema.String.check(
+  Schema.isMinLength(10),
+  Schema.isMaxLength(500),
+  Schema.makeFilter((value) => value.trim().length >= 10),
+);
+export const ArchiveRetention = Schema.Union([
+  Schema.Struct({ mode: Schema.Literal("indefinite"), justification: RetentionJustification }),
+  Schema.Struct({
+    mode: Schema.Literal("review"),
+    reviewDate: calendarDateSchema,
+    justification: RetentionJustification,
+  }),
+]);
+export type ArchiveRetention = typeof ArchiveRetention.Type;
+export const AudioArchiveGovernance = Schema.Struct({
+  retention: ArchiveRetention,
+  legalHold: Schema.NullOr(
+    Schema.Struct({
+      placedAt: isoDateTimeSchema,
+      placedByUserId: Schema.String,
+      reason: RetentionJustification,
+    }),
+  ),
+});
+export const AudioArchiveGovernanceInput = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literal("retention"),
+    retention: ArchiveRetention,
+    expectedUpdatedAt: isoDateTimeSchema,
+    requestId: idSchema,
+    reason: RetentionJustification,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("place-hold"),
+    expectedUpdatedAt: isoDateTimeSchema,
+    requestId: idSchema,
+    reason: RetentionJustification,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("release-hold"),
+    expectedUpdatedAt: isoDateTimeSchema,
+    requestId: idSchema,
+    reason: RetentionJustification,
+  }),
+]);
+export type AudioArchiveGovernanceInput = typeof AudioArchiveGovernanceInput.Type;
+export const AudioArchiveRequest = Schema.Struct({
+  consentDocumentId: idSchema,
+  format: ArchiveAudioFormat,
+  attested: Schema.Literal(true),
+  retention: ArchiveRetention,
+});
+export type AudioArchiveRequest = typeof AudioArchiveRequest.Type;
+const AudioArchiveMetadata = Schema.Struct({
+  ...AudioArchiveRequest.fields,
+  policyVersion: Schema.Literal(1),
+  attestedAt: isoDateTimeSchema,
+  streamId: idSchema,
+  pcmBytes: Schema.Int.check(Schema.isGreaterThan(0)),
+  pcmSha256: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  archiveSha256: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+});
+
+export const signingSourceKind = Schema.Literals([
+  "encounterDocument",
+  "prescription",
+  "examRequest",
+  "medicalCertificate",
+]);
+export type SigningSourceKind = typeof signingSourceKind.Type;
+const hexDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
+const revisionDigest = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
+export const SignedClinicalPdf = Schema.Struct({
+  provider: Schema.Literals(["vidaas", "windows", "serpro"]),
+  policyOid: Schema.Literals([
+    "2.16.76.1.7.1.11.1.3",
+    "2.16.76.1.7.1.1.2.2",
+    "2.16.76.1.7.1.1.2.3",
+  ]),
+  detachedSignatureDocumentId: Schema.optionalKey(idSchema),
+  sourceOrigin: Schema.optionalKey(Schema.Literals(["clinical_record", "external_reviewed"])),
+  sourceKind: signingSourceKind,
+  sourceId: idSchema,
+  sourceHead: revisionDigest,
+  patientHead: revisionDigest,
+  sha256: hexDigest,
+  contentSha256: hexDigest,
+  certificateSha256: hexDigest,
+  evidenceDocumentId: idSchema,
+  signerUserId: Schema.String,
+  verifiedAt: isoDateTimeSchema,
+});
+export const clinicalSigningProvider = Schema.Literals(["vidaas", "windows", "serpro"]);
+export type ClinicalSigningProvider = typeof clinicalSigningProvider.Type;
+export const prepareClinicalSigningInput = Schema.Struct({
+  provider: Schema.optionalKey(clinicalSigningProvider),
+  cpf: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d{11}$/u))),
+
+  kind: signingSourceKind,
+  sourceId: idSchema,
+  expectedUpdatedAt: isoDateTimeSchema,
+  pdfBase64: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(14 * 1024 * 1024)),
+  ),
+});
+export const clinicalSigningStatus = Schema.Struct({
+  available: Schema.Boolean,
+  windows: Schema.optionalKey(Schema.Boolean),
+  serpro: Schema.optionalKey(Schema.Boolean),
+  bound: Schema.optionalKey(Schema.Boolean),
+});
+export const clinicalSigningCertificates = Schema.Struct({
+  certificates: Schema.Array(
+    Schema.Struct({
+      fingerprint: hexDigest,
+      subject: Schema.String,
+      expiresAt: isoDateTimeSchema,
+    }),
+  ),
+});
+export const clinicalSigningHash = Schema.Struct({ digest: Schema.String });
+export const clinicalSigningPrepared = Schema.Struct({
+  attemptId: idSchema,
+  expiresAt: isoDateTimeSchema,
+});
+export const clinicalSigningAuthorization = Schema.Struct({ authorizationUrl: Schema.String });
+export const clinicalSigningCompleted = Schema.Struct({
+  documentId: idSchema,
+  sha256: hexDigest,
+  detachedSignatureDocumentId: Schema.optionalKey(idSchema),
+});
 
 export const patientDocumentSchema = Schema.Struct({
   id: idSchema,
   patientId: idSchema,
   consultationId: Schema.NullOr(idSchema),
   documentType: patientDocumentTypeSchema,
+  audioArchive: Schema.optionalKey(AudioArchiveMetadata),
+  signedPdf: Schema.optionalKey(SignedClinicalPdf),
+  archiveGovernance: Schema.optionalKey(AudioArchiveGovernance),
   title: Schema.String,
   fileName: Schema.String,
   mimeType: Schema.String,
@@ -43,7 +193,7 @@ export const createPatientDocumentInputSchema = Schema.Struct({
   requestId: Schema.optional(idSchema),
   patientId: idSchema,
   consultationId: Schema.optional(Schema.NullOr(idSchema)),
-  documentType: withFieldDefault(patientDocumentTypeSchema, () => "other" as const),
+  documentType: withFieldDefault(uploadDocumentTypeSchema, () => "other" as const),
   title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
   fileName: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(240)),
   mimeType: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),

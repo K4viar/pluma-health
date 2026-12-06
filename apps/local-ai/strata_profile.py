@@ -36,7 +36,7 @@ def detect_terminal_dir():
 
 def detect_engine():
     candidates = [
-        Path.home() / ".local" / "share" / "pep-local" / "test-inkling-sq10" / "strata-inkling-engine-0.1.67",
+        Path.home() / ".local" / "share" / "pluma-health" / "test-inkling-sq10" / "strata-inkling-engine-0.1.67",
     ]
     components = Path.home() / ".local" / "share" / "strata" / "components" / "shapes" / "inkling2" / "engine"
     if components.is_dir():
@@ -64,7 +64,7 @@ def main():
     terminal_dir = detect_terminal_dir()
     engine_exe, engine_libs = detect_engine()
     data_home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    local_ai_dir = Path(os.environ.get("PEP_LOCAL_LOCAL_AI_DIR") or Path(data_home) / "pep-local" / "local-ai").resolve()
+    local_ai_dir = Path(os.environ.get("PEP_LOCAL_LOCAL_AI_DIR") or Path(data_home) / "pluma-health" / "local-ai").resolve()
     local_ai_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     output_path = args.output.expanduser().resolve() if args.output else local_ai_dir / "strata-inkling-gpu.json"
     model_name = model_path.stem.lower()

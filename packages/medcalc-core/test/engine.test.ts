@@ -11,6 +11,8 @@ import {
   getLeanCatalog,
   priorityCalculators,
 } from "../src";
+import { createLocalMedCalcMcpClient } from "../src/mcp/client";
+import { calculatorRoutingPurpose } from "../src/mcp/catalog";
 import { parseFiniteNumber } from "../src/shared/lib/numbers";
 
 const pressureId = "pressao-arterial-media-pam";
@@ -74,6 +76,52 @@ describe("MedCalc core", () => {
       expect(calculator.clinicalTriggers[0]?.keywords.length).toBeGreaterThan(0);
       expect(calculator.clinicalTriggers[0]?.contexts.length).toBeGreaterThan(0);
     }
+  });
+
+  it("discovers the complete evidence-backed MCP catalog and evaluates directly", async () => {
+    const mcp = createLocalMedCalcMcpClient();
+    const [tools, catalog] = await Promise.all([mcp.listTools(), getLeanCatalog()]);
+    expect(tools).toHaveLength(calculatorRegistry.length);
+    expect(new Set(tools.map((tool) => tool.name)).size).toBe(tools.length);
+    for (const calc of catalog.calculators) {
+      expect(calc.evidence?.publicDocs?.length).toBeGreaterThan(0);
+      expect(calculatorRoutingPurpose(calc)).toContain(calc.description);
+      expect(
+        tools.find((tool) => tool.name === calc.id.replaceAll("-", "_"))?.description,
+      ).toContain(calc.description);
+    }
+    const envelope = await mcp.callCalculator(pressureId, {
+      systolicBpMmHg: 120,
+      diastolicBpMmHg: 60,
+    });
+    expect(envelope).toMatchObject({ ok: true, calculatorId: pressureId, value: { mapMmHg: 80 } });
+    expect(
+      await mcp.callCalculator(pressureId, { systolicBpMmHg: 80, diastolicBpMmHg: 80 }),
+    ).toMatchObject({ ok: false, code: "INVALID_INPUT" });
+    await expect(mcp.callCalculator("invalid", {})).rejects.toThrow();
+
+    let releaseCatalog: (() => void) | undefined;
+    const delayed = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    const slowAdapter = {
+      runtime: "lean-native" as const,
+      preload: async () => {},
+      evaluate: async () => ({}),
+      getCalculatorSpec: async () => ({}),
+      getCatalog: async () => {
+        await delayed;
+        return catalog;
+      },
+    };
+    const concurrentMcp = createLocalMedCalcMcpClient(slowAdapter);
+    const abortA = new AbortController();
+    const callA = concurrentMcp.listTools({ signal: abortA.signal });
+    const callB = concurrentMcp.listTools();
+    abortA.abort(new DOMException("Cancelled", "AbortError"));
+    await expect(callA).rejects.toThrow("Cancelled");
+    releaseCatalog?.();
+    expect(await callB).toHaveLength(calculatorRegistry.length);
   });
 
   it("advertises object input JSON Schemas and keeps clinical refinements in Effect validation", () => {

@@ -59,6 +59,7 @@
     "./ai/provider-config": "./src/ai/provider-config.ts",
     "./ai/local-resources": "./src/ai/local-resources.ts",
     "./ai/scribe": "./src/ai/scribe.ts",
+    "./ai/semantic-fields": "./src/ai/semantic-fields.ts",
     "./ai/deidentification": "./src/ai/deidentification.ts",
     "./ai/ocr": "./src/ai/ocr.ts",
     "./ai/assistant": "./src/ai/assistant.ts",

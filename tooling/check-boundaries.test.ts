@@ -423,3 +423,13 @@ describe("source analysis", () => {
     });
   });
 });
+
+test("only the official SERPRO local endpoint is permitted in its dedicated adapter", () => {
+  const adapter = "apps/web/src/features/serpro-local-signer.ts";
+  expect(analyzeSource(adapter, 'const endpoint="wss://127.0.0.1:65156/signer/";')).toEqual([]);
+  expect(analyzeSource(adapter, 'const endpoint="ws://127.0.0.1:65156/signer/";')).toHaveLength(1);
+  expect(analyzeSource(adapter, 'const endpoint="wss://127.0.0.1:65157/signer/";')).toHaveLength(1);
+  expect(
+    analyzeSource("apps/web/src/other.ts", 'const endpoint="wss://127.0.0.1:65156/signer/";'),
+  ).toHaveLength(1);
+});

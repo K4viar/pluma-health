@@ -1,3 +1,4 @@
+import { clinicalTemplateFieldLabel } from "@medsuite/shared/rich-text";
 import { scribeReviewRange } from "@medsuite/client-runtime/acoustic-review";
 import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
 import { EditorContent, Mark, useEditor, type JSONContent } from "@tiptap/react";
@@ -16,7 +17,7 @@ const AudioPointMark = Mark.create({
         "data-review-point": mark.attrs["id"],
         title: "Revisar trecho de áudio",
         class:
-          "rounded bg-amber-100 px-0.5 underline decoration-dotted underline-offset-2 hover:bg-amber-200 focus-visible:outline-2 dark:bg-amber-900 dark:text-amber-100",
+          "rounded-sm bg-clinical-warning-surface px-0.5 text-clinical-warning-ink underline decoration-dotted underline-offset-2 hover:bg-clinical-warning/20 focus-visible:outline-2 focus-visible:outline-clinical-primary",
       },
       0,
     ];
@@ -64,7 +65,7 @@ function draftDocument(draft: ScribeDraftProposal, review: EncounterAudioReview)
       {
         type: "heading",
         attrs: { level: 4 },
-        content: [{ type: "text", text: section }, ...fieldButtons],
+        content: [{ type: "text", text: clinicalTemplateFieldLabel(section) }, ...fieldButtons],
       },
       { type: "paragraph", content: fragments },
     );

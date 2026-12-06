@@ -12,7 +12,8 @@
   },
   "dependencies": {
     "@medsuite/contracts": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "@medsuite/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

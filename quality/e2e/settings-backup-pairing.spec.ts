@@ -55,7 +55,7 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   const connectUrl = await connectLink.inputValue();
 
   await page.getByRole("button", { name: "Backup e dados", exact: true }).click();
-  await page.getByRole("button", { name: "Criar cópia criptografada" }).click();
+  await page.getByRole("button", { name: "Criar cópia completa agora" }).click();
   const backupLink = page.getByRole("link", { name: "Baixar .pepvault", exact: true }).first();
   await expect(backupLink).toBeVisible();
   const downloadPromise = page.waitForEvent("download");

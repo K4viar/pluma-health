@@ -4,13 +4,20 @@ import { useCallback, useDeferredValue, useId, useRef, useState } from "react";
 import type { DocumentTemplate } from "@medsuite/contracts/clinical/library";
 import type { RichTextContent } from "@medsuite/contracts/consultation";
 import { newId } from "@medsuite/shared/ids";
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import {
+  clinicalTemplateFields,
+  clinicalTemplateFieldKinds,
+  type ClinicalTemplateFieldKind,
+  countClinicalTemplateFields,
+  richTextToPlainText,
+} from "@medsuite/shared/rich-text";
 import type { Editor } from "@tiptap/react";
 import {
   createTemplateSection,
   createTemplateSections,
   readTemplateSections,
   writeTemplateDocument,
+  protectClinicalTemplate,
   moveTemplateSection,
   updateTemplateSection,
   type TemplateSection as Block,
@@ -335,6 +342,9 @@ function TemplateEditor({
     mode: "rich",
     document: item?.contentJson ?? writeTemplateDocument(createTemplateSections(newId)),
   }));
+  const [fieldLabel, setFieldLabel] = useState("");
+  const [fieldKind, setFieldKind] = useState<ClinicalTemplateFieldKind>("narrative");
+  const [fieldInstruction, setFieldInstruction] = useState("");
   const formId = useId();
   const editorRef = useRef<Editor | null>(null);
   const captureEditor = useCallback((editor: Editor | null) => {
@@ -344,15 +354,22 @@ function TemplateEditor({
     draft.mode === "sections"
       ? writeTemplateDocument(draft.blocks, draft.document)
       : draft.document;
+  const fields = clinicalTemplateFields(contentJson);
   const hasContent =
+    fields.length > 0 ||
     richTextToPlainText(contentJson).trim() ||
     contentJson.content?.some(
       (node) => node && typeof node === "object" && !Array.isArray(node) && node.type === "table",
     );
-  const canSave = Boolean(!write.isPending && title.trim() && category.trim() && hasContent);
+  const validFields =
+    fields.length === countClinicalTemplateFields(contentJson) &&
+    new Set(fields.map(({ id }) => id)).size === fields.length;
+  const canSave = Boolean(
+    !write.isPending && title.trim() && category.trim() && hasContent && validFields,
+  );
 
   function switchMode(mode: TemplateDraft["mode"]) {
-    if (mode === draft.mode) return;
+    if (mode === draft.mode || (mode === "sections" && fields.length)) return;
     if (mode === "rich") {
       setDraft({ mode, document: contentJson });
     } else {
@@ -391,7 +408,7 @@ function TemplateEditor({
               category: category.trim(),
               specialty: specialty.trim(),
               description: description.trim(),
-              contentJson,
+              contentJson: protectClinicalTemplate(contentJson),
             };
             write.mutate({
               run: () =>
@@ -454,6 +471,7 @@ function TemplateEditor({
             type="button"
             size="sm"
             variant={draft.mode === "sections" ? "primary" : "secondary"}
+            disabled={fields.length > 0}
             aria-pressed={draft.mode === "sections"}
             onClick={() => switchMode("sections")}
           >
@@ -482,6 +500,87 @@ function TemplateEditor({
             </Button>
           ))}
         </fieldset>
+        {draft.mode === "rich" && (
+          <fieldset className="grid gap-2 rounded-lg border border-clinical-border p-3">
+            <legend className="px-1 text-sm font-medium">Campos preenchidos pela IA</legend>
+            <p className="text-sm text-clinical-muted">
+              O texto normal é fixo para a geração. Variáveis são preenchidas pelos dados do
+              prontuário; somente campos IA recebem texto gerado. Posicione o cursor onde deseja
+              inserir um campo.
+            </p>
+            <Field label="Nome do campo">
+              <Input
+                value={fieldLabel}
+                maxLength={120}
+                onChange={(event) => setFieldLabel(event.target.value)}
+                placeholder="Ex.: História da doença atual"
+              />
+            </Field>
+            <Field label="Tipo de conteúdo">
+              <Select
+                value={fieldKind}
+                onChange={(event) => {
+                  const value = clinicalTemplateFieldKinds.find(
+                    (kind) => kind === event.target.value,
+                  );
+                  if (value) setFieldKind(value);
+                }}
+              >
+                <option value="narrative">Narrativa clínica</option>
+                <option value="observation">Achado clínico</option>
+                <option value="measurement">Medida ou valor</option>
+                <option value="result">Resultado de exame</option>
+                <option value="status">Estado ou presença/ausência</option>
+              </Select>
+            </Field>
+            <Field label="Como a IA deve preencher">
+              <Textarea
+                value={fieldInstruction}
+                maxLength={2000}
+                onChange={(event) => setFieldInstruction(event.target.value)}
+                placeholder="Ex.: Descreva início, duração e evolução dos sintomas relatados, sem presumir dados ausentes."
+              />
+            </Field>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!fieldLabel.trim() || !fieldInstruction.trim()}
+              onClick={() => {
+                if (
+                  editorRef.current
+                    ?.chain()
+                    .focus()
+                    .insertContent({
+                      type: "clinicalTemplateField",
+                      attrs: {
+                        id: newId(),
+                        label: fieldLabel.trim(),
+                        instruction: fieldInstruction.trim(),
+                        kind: fieldKind,
+                      },
+                    })
+                    .run()
+                ) {
+                  setFieldLabel("");
+                  setFieldInstruction("");
+                }
+              }}
+            >
+              Inserir campo IA
+            </Button>
+            {!validFields && (
+              <p role="alert" className="text-sm text-clinical-danger-ink">
+                Remova e reinsira campos IA duplicados ou inválidos.
+              </p>
+            )}
+            {fields.length > 0 && (
+              <p className="text-xs text-clinical-muted">
+                {fields.length} campo(s) IA. Para alterar as instruções de um campo, remova-o e
+                insira novamente.
+              </p>
+            )}
+          </fieldset>
+        )}
         {draft.mode === "rich" ? (
           <ClinicalEditor
             value={draft.document}

@@ -5,6 +5,7 @@ import { roleHasPermission } from "@medsuite/contracts/permissions";
 import type { Permission } from "@medsuite/contracts/permissions";
 import type { EventBusService } from "@medsuite/server-runtime/events";
 import { readVaultSession, type SessionMetadata } from "@medsuite/server-runtime/native-auth";
+import type { NativeBackupService } from "@medsuite/server-runtime/native-backup";
 import type { NativeClinicalService } from "@medsuite/server-runtime/native-clinical";
 import type { NativePatientService } from "@medsuite/server-runtime/native-patient";
 import type { NativeRuntime } from "@medsuite/server-runtime/native-runtime";
@@ -26,7 +27,11 @@ export function createNativeRouteAccess(runtime: NativeRuntime) {
     program: Effect.Effect<
       A,
       E,
-      VaultLifecycleService | NativePatientService | NativeClinicalService | EventBusService
+      | VaultLifecycleService
+      | NativePatientService
+      | NativeClinicalService
+      | EventBusService
+      | NativeBackupService
     >,
   ) => run(runtime, program);
 
@@ -67,7 +72,11 @@ async function run<A, E>(
   program: Effect.Effect<
     A,
     E,
-    VaultLifecycleService | NativePatientService | NativeClinicalService | EventBusService
+    | VaultLifecycleService
+    | NativePatientService
+    | NativeClinicalService
+    | EventBusService
+    | NativeBackupService
   >,
 ): Promise<A> {
   const exit = await runtime.runPromiseExit(program);

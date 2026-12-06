@@ -23,6 +23,7 @@ const richTextNodeSchema = Schema.StructWithRest(
   [Schema.Record(Schema.String, Schema.Unknown)],
 );
 
+const documentRevisionReason = Schema.Trim.check(Schema.isMinLength(5), Schema.isMaxLength(500));
 export const encounterDocumentSchema = Schema.Struct({
   id: idSchema,
   patientId: idSchema,
@@ -35,6 +36,15 @@ export const encounterDocumentSchema = Schema.Struct({
   createdByUserId: Schema.String,
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,
+  certification: Schema.optionalKey(
+    Schema.Struct({
+      kind: Schema.Literal("clinician_approved"),
+      version: Schema.Int.check(Schema.isGreaterThan(0)),
+      approvedAt: isoDateTimeSchema,
+      approvedByUserId: Schema.String,
+      reason: documentRevisionReason,
+    }),
+  ),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const createEncounterDocumentInputSchema = Schema.Struct({
@@ -50,6 +60,12 @@ export const updateEncounterDocumentInputSchema = Schema.Struct({
   kind: Schema.optional(encounterDocumentKindSchema),
   contentJson: Schema.optional(richTextNodeSchema),
   expectedUpdatedAt: isoDateTimeSchema,
+  approval: Schema.optionalKey(
+    Schema.Struct({
+      action: Schema.Literals(["certify", "amend"]),
+      reason: documentRevisionReason,
+    }),
+  ),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const letterheadSchema = Schema.Struct({

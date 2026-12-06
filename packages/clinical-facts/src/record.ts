@@ -1,5 +1,5 @@
 import { UuidString } from "@medsuite/contracts/schema";
-import { ClinicianAiSettings } from "@medsuite/contracts/ai/provider-config";
+import { StoredClinicianAiSettings } from "@medsuite/contracts/ai/provider-config";
 import { Effect, Record as EffectRecord, Schema } from "effect";
 import { appointmentSchema } from "@medsuite/contracts/appointment";
 import {
@@ -11,7 +11,10 @@ import { clinicalSummarySchema, vitalSignsSchema } from "@medsuite/contracts/cli
 import { patientSafetyEntrySchema } from "@medsuite/contracts/patient-safety";
 import { prescriptionSchema } from "@medsuite/contracts/prescription";
 import { examRequestSchema } from "@medsuite/contracts/exam-request";
-import { patientDocumentSchema } from "@medsuite/contracts/patient-document";
+import {
+  AudioArchiveGovernance,
+  patientDocumentSchema,
+} from "@medsuite/contracts/patient-document";
 import { medicalCertificateSchema } from "@medsuite/contracts/certificate";
 import { appSettingsSchema } from "@medsuite/contracts/settings";
 import {
@@ -130,6 +133,8 @@ export const clinicalRecordDefinitions = {
     [
       "EncounterDocumentCreated.v1",
       "EncounterDocumentUpdated.v1",
+      "EncounterDocumentCertified.v1",
+      "EncounterDocumentAmended.v1",
       "EncounterDocumentTrashed.v1",
       "EncounterDocumentRestored.v1",
     ],
@@ -290,7 +295,12 @@ export const clinicalRecordDefinitions = {
     "ExamRequestUpdated.v1",
     "ExamRequestReviewed.v1",
   ]),
-  patientDocument: recordDefinition(patientDocumentSchema, ["PatientDocumentArchived.v1"]),
+  patientDocument: recordDefinition(patientDocumentSchema, [
+    "PatientDocumentArchived.v1",
+    "PatientDocumentRetentionReviewed.v1",
+    "PatientDocumentLegalHoldPlaced.v1",
+    "PatientDocumentLegalHoldReleased.v1",
+  ]),
   medicalCertificate: recordDefinition(medicalCertificateSchema, [
     "MedicalCertificateCreated.v1",
     "MedicalCertificateUpdated.v1",
@@ -299,7 +309,7 @@ export const clinicalRecordDefinitions = {
   settings: recordDefinition(appSettingsSchema, ["SettingsUpdated.v1"], {
     permission: "settings:manage",
   }),
-  aiSettings: recordDefinition(ClinicianAiSettings, ["ClinicianAiSettingsUpdated.v1"], {
+  aiSettings: recordDefinition(StoredClinicianAiSettings, ["ClinicianAiSettingsUpdated.v1"], {
     strict: true,
   }),
   backupPolicy: recordDefinition(NativeBackupPolicySchema, ["BackupPolicyChanged.v1"], {
@@ -402,6 +412,15 @@ export function prepareClinicalRecord<K extends ClinicalRecordKind>(
   const entity = parseClinicalEntity(input.kind, input.entity);
   validateLongitudinalRecord(entity, input.entityId, actor, input.previous ?? null, input.type);
   const type = input.type ?? (input.previous ? (events[1] ?? events[0]) : events[0]);
+  validateArchiveGovernance(entity, actor, input.previous, type);
+  validateDocumentApproval(
+    entity,
+    actor,
+    input.previous,
+    type,
+    input.reason,
+    input.tombstone ?? false,
+  );
   if (!events.includes(type) || (input.tombstone && !allowsTombstone))
     throw new ClinicalFactError("invalid-fact");
   const payload = Schema.decodeUnknownSync(Payload, { onExcessProperty: "error" })({
@@ -449,6 +468,15 @@ export function reduceClinicalRecord(
       payload.actor,
       previous,
       fact.content.type,
+    );
+    validateArchiveGovernance(entity, payload.actor, previous, fact.content.type);
+    validateDocumentApproval(
+      entity,
+      payload.actor,
+      previous,
+      fact.content.type,
+      payload.reason,
+      payload.tombstone,
     );
     if ("id" in entity && entity.id !== payload.entityId)
       throw new ClinicalFactError("invalid-fact");
@@ -510,6 +538,124 @@ export function clinicalRecordJson(record: ClinicalRecord): JsonValue {
 export function readClinicalRecordPayload(value: unknown) {
   const payload = Schema.decodeUnknownSync(Payload, { onExcessProperty: "error" })(value);
   return { ...payload, entity: parseClinicalEntity(payload.kind, payload.entity) };
+}
+
+const equivalentEncounterDocument = Schema.toEquivalence(encounterDocumentSchema);
+function validateDocumentApproval(
+  entity: ClinicalEntity,
+  actor: NativeActor,
+  previous: ClinicalRecord | null,
+  type: string,
+  reason: string,
+  tombstone: boolean,
+): void {
+  if (!type.startsWith("EncounterDocument")) return;
+  const next = Schema.decodeUnknownSync(encounterDocumentSchema)(entity);
+  const original = previous
+    ? Schema.decodeUnknownSync(encounterDocumentSchema)(previous.entity)
+    : null;
+  const approval = next.certification;
+  const prior = original?.certification;
+  if (type === "EncounterDocumentCertified.v1" || type === "EncounterDocumentAmended.v1") {
+    if (
+      !original ||
+      previous?.deleted ||
+      tombstone ||
+      !approval ||
+      approval.approvedByUserId !== actor.id ||
+      approval.approvedAt !== next.updatedAt ||
+      approval.reason !== reason ||
+      Date.parse(next.updatedAt) <= Date.parse(original.updatedAt) ||
+      (type === "EncounterDocumentCertified.v1" ? prior !== undefined : !prior) ||
+      approval.version !== (prior?.version ?? 0) + 1 ||
+      !equivalentEncounterDocument(
+        {
+          ...original,
+          title: next.title,
+          kind: next.kind,
+          contentJson: next.contentJson,
+          renderedHtml: next.renderedHtml,
+          updatedAt: next.updatedAt,
+          certification: approval,
+        },
+        next,
+      )
+    )
+      throw new ClinicalFactError("invalid-fact");
+  } else if (approval || prior) throw new ClinicalFactError("invalid-fact");
+}
+
+const equivalentDocument = Schema.toEquivalence(patientDocumentSchema);
+const equivalentGovernance = Schema.toEquivalence(AudioArchiveGovernance);
+
+function validateArchiveGovernance(
+  entity: ClinicalEntity,
+  actor: NativeActor,
+  previous: ClinicalRecord | null,
+  eventType: string,
+): void {
+  if (!("documentType" in entity) || !("contentBase64" in entity)) return;
+  // Preserve the original recording and signed consent. Only governance and
+  // the revision timestamp may change; ordinary documents remain immutable.
+  const governance = entity.archiveGovernance;
+  if (!previous) {
+    if (
+      entity.signedPdf &&
+      (entity.documentType !== "pdf" ||
+        entity.mimeType !== "application/pdf" ||
+        entity.signedPdf.signerUserId !== actor.id ||
+        entity.createdByUserId !== actor.id)
+    )
+      throw new ClinicalFactError("invalid-fact");
+    if (
+      eventType !== "PatientDocumentArchived.v1" ||
+      (entity.documentType === "consultation_audio"
+        ? !entity.audioArchive ||
+          !governance ||
+          !equivalentGovernance(governance, {
+            retention: entity.audioArchive.retention,
+            legalHold: null,
+          })
+        : Boolean(entity.audioArchive || governance))
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  const original = previous.entity;
+  if (
+    !("contentBase64" in original) ||
+    !("documentType" in original) ||
+    original.documentType !== "consultation_audio" ||
+    !original.archiveGovernance ||
+    !governance ||
+    !equivalentDocument(
+      { ...original, archiveGovernance: governance, updatedAt: entity.updatedAt },
+      entity,
+    ) ||
+    Date.parse(entity.updatedAt) <= Date.parse(original.updatedAt)
+  )
+    throw new ClinicalFactError("invalid-fact");
+  const old = original.archiveGovernance;
+  if (eventType === "PatientDocumentRetentionReviewed.v1") {
+    if (!equivalentGovernance({ ...old, retention: governance.retention }, governance))
+      throw new ClinicalFactError("invalid-fact");
+  } else if (eventType === "PatientDocumentLegalHoldPlaced.v1") {
+    if (
+      old.legalHold ||
+      !governance.legalHold ||
+      governance.legalHold.placedByUserId !== actor.id ||
+      governance.legalHold.placedAt !== entity.updatedAt ||
+      !equivalentGovernance({ ...old, legalHold: governance.legalHold }, governance)
+    )
+      throw new ClinicalFactError("invalid-fact");
+  } else if (eventType === "PatientDocumentLegalHoldReleased.v1") {
+    if (
+      !old.legalHold ||
+      governance.legalHold ||
+      !equivalentGovernance({ ...old, legalHold: null }, governance)
+    )
+      throw new ClinicalFactError("invalid-fact");
+  } else throw new ClinicalFactError("invalid-fact");
 }
 
 function validateLongitudinalRecord(

@@ -6,6 +6,7 @@ import {
   hkdfSync,
   randomBytes,
 } from "node:crypto";
+import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import {
   VaultCryptoError,
   canonicalBytes,
@@ -16,8 +17,8 @@ import {
   requireKey,
 } from "./encoding";
 
-export interface EncryptedEnvelope {
-  version: 1;
+export interface EncryptedEnvelope<V extends 1 | 2 = 1 | 2> {
+  version: V;
   keyVersion: number;
   nonce: string;
   ciphertext: string;
@@ -25,6 +26,7 @@ export interface EncryptedEnvelope {
 }
 
 export type KeyPurpose =
+  | "clinical-archive/v1"
   | "verified-image/v1"
   | "patient-key-wrap/v1"
   | "system-data/v1"
@@ -53,23 +55,58 @@ export function seal(
   key: Uint8Array,
   plaintext: Uint8Array,
   context: unknown,
+  keyVersion?: number,
+): EncryptedEnvelope<1>;
+export function seal(
+  key: Uint8Array,
+  plaintext: Uint8Array,
+  context: unknown,
+  keyVersion: number,
+  compressionLevel: number,
+): EncryptedEnvelope;
+export function seal(
+  key: Uint8Array,
+  plaintext: Uint8Array,
+  context: unknown,
   keyVersion = 1,
+  compressionLevel?: number,
 ): EncryptedEnvelope {
   requireKey(key);
   positiveVersion(keyVersion);
   if (!(plaintext instanceof Uint8Array) || plaintext.length > maximumPlaintextBytes)
     throw new VaultCryptoError("format");
-  const nonce = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, nonce, { authTagLength: 16 });
-  cipher.setAAD(canonicalBytes({ version: 1, keyVersion, context }, 16384));
-  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-  return {
-    version: 1,
-    keyVersion,
-    nonce: nonce.toString("base64url"),
-    ciphertext: ciphertext.toString("base64url"),
-    tag: cipher.getAuthTag().toString("base64url"),
-  };
+  if (
+    compressionLevel !== undefined &&
+    (!Number.isInteger(compressionLevel) || compressionLevel < 1 || compressionLevel > 22)
+  )
+    throw new VaultCryptoError("parameters");
+  let compressed: Buffer | undefined;
+  try {
+    if (compressionLevel !== undefined && plaintext.length >= 128) {
+      compressed = zstdCompressSync(plaintext, {
+        params: { [constants.ZSTD_c_compressionLevel]: compressionLevel },
+      });
+    }
+    // Keep incompressible or already encoded objects in the original raw format.
+    const useCompression = compressed !== undefined && compressed.length + 16 < plaintext.length;
+    const version = useCompression ? 2 : 1;
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key, nonce, { authTagLength: 16 });
+    cipher.setAAD(canonicalBytes({ version, keyVersion, context }, 16384));
+    const ciphertext = Buffer.concat([
+      cipher.update(useCompression ? compressed! : plaintext),
+      cipher.final(),
+    ]);
+    return {
+      version,
+      keyVersion,
+      nonce: nonce.toString("base64url"),
+      ciphertext: ciphertext.toString("base64url"),
+      tag: cipher.getAuthTag().toString("base64url"),
+    };
+  } finally {
+    compressed?.fill(0);
+  }
 }
 
 export function open(key: Uint8Array, value: unknown, context: unknown): Buffer {
@@ -78,12 +115,25 @@ export function open(key: Uint8Array, value: unknown, context: unknown): Buffer 
   const decipher = createDecipheriv("aes-256-gcm", key, decodeBytes(envelope.nonce, 12, 12), {
     authTagLength: 16,
   });
-  decipher.setAAD(canonicalBytes({ version: 1, keyVersion: envelope.keyVersion, context }, 16384));
+  decipher.setAAD(
+    canonicalBytes({ version: envelope.version, keyVersion: envelope.keyVersion, context }, 16384),
+  );
   decipher.setAuthTag(decodeBytes(envelope.tag, 16, 16));
   let pending: Buffer | undefined;
   try {
     pending = decipher.update(decodeBytes(envelope.ciphertext, maximumPlaintextBytes));
-    return Buffer.concat([pending, decipher.final()]);
+    const authenticated = Buffer.concat([pending, decipher.final()]);
+    if (envelope.version === 1) return authenticated;
+    try {
+      // Never decompress unauthenticated bytes or permit an unbounded expansion.
+      return zstdDecompressSync(authenticated, {
+        maxOutputLength: maximumPlaintextBytes,
+        params: { [constants.ZSTD_d_windowLogMax]: 20 },
+        rejectGarbageAfterEnd: true,
+      });
+    } finally {
+      authenticated.fill(0);
+    }
   } catch {
     throw new VaultCryptoError("authentication");
   } finally {
@@ -93,12 +143,12 @@ export function open(key: Uint8Array, value: unknown, context: unknown): Buffer 
 
 export function parseEnvelope(value: unknown): EncryptedEnvelope {
   const envelope = exactObject(value, ["version", "keyVersion", "nonce", "ciphertext", "tag"]);
-  if (envelope.version !== 1) throw new VaultCryptoError("format");
+  if (envelope.version !== 1 && envelope.version !== 2) throw new VaultCryptoError("format");
   const keyVersion = positiveVersion(envelope.keyVersion);
   const nonce = decodeBytes(envelope.nonce, 12, 12).toString("base64url");
   const ciphertext = decodeBytes(envelope.ciphertext, maximumPlaintextBytes).toString("base64url");
   const tag = decodeBytes(envelope.tag, 16, 16).toString("base64url");
-  return { version: 1, keyVersion, nonce, ciphertext, tag };
+  return { version: envelope.version, keyVersion, nonce, ciphertext, tag };
 }
 
 export function deriveSubkey(key: Uint8Array, vaultId: string, purpose: KeyPurpose): Buffer {

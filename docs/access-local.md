@@ -105,13 +105,35 @@ as dependências e os arquivos temporários. O painel separa o espaço livre da 
 necessária e acompanha uma instalação por vez. No Linux e macOS, a pasta padrão dos recursos fica
 no perfil do aplicativo, em `resources`.
 
-No Windows, o perfil do app, o cofre padrão e os logs ficam em `%APPDATA%\MedSuite`. A pasta padrão dos
-artefatos é `%LOCALAPPDATA%\MedSuite\data`. É possível escolher uma pasta curta e local antes
+No Windows, o perfil do app e o cofre padrão ficam em `%APPDATA%\Pluma Health`, e os recursos em
+`%LOCALAPPDATA%\Pluma Health\data`. No macOS, os dados e o perfil ficam em
+`~/Library/Application Support/Pluma Health`. No Linux, o perfil fica em
+`$XDG_CONFIG_HOME/pluma-health` (padrão `~/.config/pluma-health`) e os dados do servidor ficam em
+`$XDG_DATA_HOME/pluma-health` (padrão `~/.local/share/pluma-health`).
+É possível escolher uma pasta curta e local antes
 de instalar. A seleção rejeita OneDrive e outras pastas sincronizadas. As versões do motor e
 dos pesos são fixadas pelo catálogo do app. Atualizar, reinstalar, voltar à versão anterior e
 remover são ações manuais. Desative a função antes de trocar ou remover a versão.
 
 Para usar um servidor de modelos administrado fora do Pluma Health, configure-o em **Preparar IA**.
+
+### Desinstalação e dados locais
+
+A desinstalação interativa individual no Windows oferece três opções: preservar dados (padrão),
+remover IA local ou excluir os dados das pastas padrão. No macOS e Linux, use o menu do aplicativo
+**Pluma Health → Remover dados locais antes de desinstalar…**, depois remova o aplicativo ou AppImage
+normalmente. O aplicativo encerra o servidor antes de reabrir a interface de limpeza.
+Atualizações, desinstalações silenciosas e desinstalações para todos os usuários preservam os dados.
+Para instalações de todos os usuários, cada usuário pode executar a limpeza no próprio perfil antes
+da desinstalação.
+
+A exclusão completa exige confirmação adicional, mostra os diretórios envolvidos e inclui os
+prontuários e backups existentes nesses diretórios. Exporte e verifique um backup independente antes
+de excluir. A limpeza recusa pastas redirecionadas e cofres em uso. A opção de IA não exclui
+prontuários. Pastas personalizadas fora dos diretórios indicados, backups externos e modelos de
+terceiros não são removidos automaticamente; remova recursos gerenciados em pastas personalizadas
+pelo painel de IA antes da desinstalação. A exclusão de arquivos não equivale a sanitização
+criptográfica ou certificada da mídia.
 
 ### Modelo de texto no Windows
 
@@ -226,7 +248,20 @@ nova identidade do dispositivo, conecte o Google Agenda novamente.
 
 Configurações permite gerar, baixar e verificar um snapshot `.pepvault`. Cópias automáticas
 guardam somente o arquivo já criptografado; não precisam de uma senha adicional em variável de
-ambiente. Uma restauração exige prévia autenticada, confirmação `RESTAURAR` e cópia de segurança do
+ambiente. Em **Configurações → Backup e dados**, combine rotinas por intervalo, após concluir
+atendimentos, diariamente em horário e fuso definidos ou no encerramento normal do aplicativo.
+Rotinas em atraso são verificadas quando o cofre estiver desbloqueado; disparos simultâneos
+podem compartilhar uma cópia. A cópia de encerramento tem limite de 40 segundos e não é garantida
+em desligamentos forçados. Cada recuperação usa um snapshot completo e independente.
+
+Configure a pasta principal local e, opcionalmente, até oito pastas adicionais existentes,
+inclusive pastas sincronizadas ou unidades externas. As réplicas são verificadas por SHA-256,
+e solicitações pendentes ficam registradas no cofre, sendo retomadas sem recriar o snapshot.
+A confirmação é da cópia no sistema de arquivos, não da transferência ao serviço de nuvem.
+A retenção opcional mantém todas as cópias automáticas das últimas 24 horas, versões diárias,
+semanais e mensais configuráveis, além de cópias manuais e de segurança. Só remove artefatos
+automáticos autenticados da pasta principal; não limpa réplicas externas, nem cópias com
+replicação pendente. A lista de operações históricas pode incluir cópias locais já removidas. Uma restauração exige prévia autenticada, confirmação `RESTAURAR` e cópia de segurança do
 estado atual. Qualquer alteração clínica após a prévia exige nova conferência. Após restaurar,
 entre novamente. A política de cópias automáticas fica suspensa até revisão pelo administrador.
 Envios pelo navegador aceitam até 64 MiB. Para uma cópia maior já publicada no servidor, use "Usar

@@ -192,10 +192,10 @@ function UserManagement({ ownId }: { ownId: string }) {
         </div>
       </form>
       {notice ? (
-        <output className="block mt-3 text-sm text-teal-800 dark:text-sage-300">{notice}</output>
+        <output className="block mt-3 text-sm text-clinical-primary">{notice}</output>
       ) : null}
       {failure ? (
-        <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
           {failure.message}
         </p>
       ) : null}
@@ -255,7 +255,7 @@ function UserManagement({ ownId }: { ownId: string }) {
                   sessions.data.sessions.map((session) => (
                     <div
                       key={session.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 p-2 text-sm dark:bg-slate-900"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-clinical-border bg-clinical-surface-subtle p-2 text-sm"
                     >
                       <span>
                         {new Date(session.createdAt).toLocaleString("pt-BR")} ·{" "}
@@ -323,7 +323,7 @@ function PasswordResetForm({
   return (
     <form
       autoComplete="off"
-      className="mt-4 grid gap-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-900"
+      className="mt-4 grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (password === confirmation) mutation.mutate();
@@ -363,7 +363,7 @@ function PasswordResetForm({
         />
       </Field>
       {mutation.error ? (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="text-sm text-clinical-danger-ink">
           {mutation.error.message}
         </p>
       ) : null}

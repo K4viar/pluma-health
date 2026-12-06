@@ -9,6 +9,11 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Schema } from "effect";
+import {
+  defaultStoragePath,
+  localDataHome,
+  storageFolderName,
+} from "../../packages/shared/src/local-storage";
 
 export const DATASET_REPO = "ana-barbosa/fiap-module-04-fake-consultation";
 export const DATASET_CASE_IDS = [
@@ -71,16 +76,27 @@ export function defaultDatasetDirectory(): string {
     process.platform === "win32"
       ? (process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"))
       : (process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"));
-  return resolve(cacheHome, "pep-local", "datasets", "fiap-module-04-fake-consultation");
+  return resolve(
+    cacheHome,
+    storageFolderName(process.platform),
+    "datasets",
+    "fiap-module-04-fake-consultation",
+  );
 }
 
 function candidateSeedDirectories(): string[] {
   const directories: string[] = [];
-  const dataHome =
-    process.platform === "win32"
-      ? (process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"))
-      : (process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"));
-  directories.push(join(dataHome, "pep-local", "nemotron", "consultations"));
+  directories.push(
+    join(
+      defaultStoragePath(
+        localDataHome(process.platform, process.env, homedir(), join),
+        "nemotron",
+        join,
+        process.platform,
+      ),
+      "consultations",
+    ),
+  );
   try {
     for (const entry of readdirSync(tmpdir(), { withFileTypes: true })) {
       if (entry.isDirectory() && entry.name.startsWith("pep-nemotron-verification.")) {

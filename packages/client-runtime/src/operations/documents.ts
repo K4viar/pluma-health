@@ -15,7 +15,10 @@ import {
   examRequestListOutputSchema,
   examRequestOutputSchema,
 } from "@medsuite/contracts/exam-request";
-import type { CreatePatientDocumentInput } from "@medsuite/contracts/patient-document";
+import type {
+  AudioArchiveGovernanceInput,
+  CreatePatientDocumentInput,
+} from "@medsuite/contracts/patient-document";
 import {
   patientDocumentListOutputSchema,
   patientDocumentOutputSchema,
@@ -53,6 +56,14 @@ export function createDocumentOperations(api: RpcClientNode) {
     return Schema.decodeUnknownSync(patientDocumentOutputSchema)(response);
   }
 
+  async function updateArchiveGovernance(id: string, input: AudioArchiveGovernanceInput) {
+    const response = await api.api["patient-documents"][":id"].$patch({
+      param: { id },
+      json: input,
+    });
+    return Schema.decodeUnknownSync(patientDocumentOutputSchema)(response);
+  }
+
   async function getPatientDocument(id: string) {
     const response = await api.api["patient-documents"][":id"].$get({ param: { id } });
     return Schema.decodeUnknownSync(patientDocumentOutputSchema)(response);
@@ -86,6 +97,7 @@ export function createDocumentOperations(api: RpcClientNode) {
     listPatientDocuments,
     createPatientDocument,
     getPatientDocument,
+    updateArchiveGovernance,
     listCertificates,
     createCertificate,
     getCertificate,

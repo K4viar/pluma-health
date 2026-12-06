@@ -347,7 +347,7 @@ function Access({
     case "checking":
       content = (
         <AuthFrame
-          icon="clipboard-list"
+          icon="pluma"
           title="Pluma Health"
           subtitle="Prontuário local criptografado"
           origin={hub.origin}
@@ -659,7 +659,7 @@ function HubEntry() {
     );
   return (
     <AuthFrame
-      icon={captureEntry ? "mic" : "clipboard-list"}
+      icon={captureEntry ? "mic" : "pluma"}
       title={captureEntry ? "Captura de consulta" : "Conectar à clínica"}
       subtitle={
         captureEntry

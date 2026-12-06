@@ -50,7 +50,7 @@ export function CalculatorSegmentedControl<TValue extends string>({
   return (
     <Component
       className={cx(
-        "grid gap-2 rounded-2xl border border-clinical-border bg-clinical-bg p-2",
+        "grid gap-1.5 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-1.5",
         items.length === 2
           ? "grid-cols-2"
           : items.length === 3
@@ -80,7 +80,7 @@ export function CalculatorSegmentedControl<TValue extends string>({
               else onChange(item.value);
             }}
             className={cx(
-              "min-h-11 rounded-xl border px-3 py-2 transition-[background-color,border-color,color,box-shadow,transform] duration-[var(--motion-duration-fast)] active:scale-[0.985] disabled:active:scale-100",
+              "btn-tactile btn-surface-press min-h-9 cursor-pointer rounded-md border px-2.5 py-1.5 active:translate-y-[0.5px] active:scale-[0.98] disabled:active:translate-y-0 disabled:active:scale-100",
               optionAlignment === "center" ? "text-center" : "text-left",
               calculatorInteractiveFocusClassName,
               isSelected ? toneStyles.selected : toneStyles.option,

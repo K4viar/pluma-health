@@ -1,3 +1,4 @@
+import type { AudioStreamConfig } from "@medsuite/contracts/realtime/audio-stream";
 import { DateTimeString } from "@medsuite/contracts/schema";
 import { Clock, Effect, Exit, Fiber, Schedule, Scope, type ManagedRuntime } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -249,7 +250,7 @@ export function makeVoiceCapture(
 
   return {
     state,
-    async start() {
+    async start(config?: AudioStreamConfig) {
       if (disposed || operation) return;
       const nowMs = Date.now();
       const current: CaptureOperation = {
@@ -327,7 +328,7 @@ export function makeVoiceCapture(
           await closeRecorder(current);
           return;
         }
-        await client.audio.start();
+        await client.audio.start(config);
         if (signal.aborted || current.stop) return;
         current.startedAt = Effect.runSync(Clock.monotonicTimeNanos);
         current.lastVoiceAtMs = Date.now();

@@ -2,6 +2,7 @@ import { Schema, Struct } from "effect";
 import { Fraction, NonNegativeNumber } from "../primitives/clinical-units";
 import { AudioStreamId, BlobId, EncounterId, PatientId, TranscriptTurnId } from "../primitives/ids";
 import { isoDateTimeSchema } from "../shared";
+import { AudioArchiveRequest } from "../clinical/patient-document";
 import { AcousticUncertainty } from "./acoustic-review";
 
 export * from "./acoustic-review";
@@ -12,6 +13,7 @@ export const AudioStreamConfig = Schema.Struct({
   encoding: Schema.Literal("pcm_s16le"),
   frameDurationMs: Schema.Int.check(Schema.isBetween({ minimum: 250, maximum: 500 })),
   ttlSeconds: Schema.Int.check(Schema.isGreaterThan(0)),
+  archive: Schema.optionalKey(AudioArchiveRequest),
 });
 export type AudioStreamConfig = Schema.Schema.Type<typeof AudioStreamConfig>;
 export const audioStartTimeoutMs = 240_000;

@@ -55,7 +55,7 @@ export function SuiteCalculatorApp({
     }
   };
   const content = (
-    <CalculatorStack className="mx-auto max-w-6xl">
+    <CalculatorStack space="loose" className="mx-auto max-w-6xl">
       <CalculatorInstrumentSelect
         value={selectedTool.id}
         options={instruments.map((instrument) => ({
@@ -66,7 +66,12 @@ export function SuiteCalculatorApp({
         {...(notice ? { notice } : {})}
         onChange={selectTool}
       />
-      <output aria-live="polite">{navigationError}</output>
+      <output
+        aria-live="polite"
+        className={navigationError ? "block text-sm text-clinical-danger-ink" : "sr-only"}
+      >
+        {navigationError}
+      </output>
       <SelectedComponent
         key={selectedTool.id}
         meta={selectedMode.metadata}

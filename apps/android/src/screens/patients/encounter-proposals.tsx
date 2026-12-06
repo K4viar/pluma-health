@@ -4,6 +4,7 @@ import {
   scribeSectionBlocks,
 } from "@medsuite/client-runtime/acoustic-review";
 import type { EncounterRealtimeClient } from "@medsuite/client-runtime/realtime";
+import { clinicalTemplateFieldLabel } from "@medsuite/shared/rich-text";
 import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
 import type { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
 import type { PendingReviewItem } from "@medsuite/contracts/realtime/audio-stream";
@@ -16,7 +17,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useClinicalAlert } from "../../clinical-alert";
 import { keyedContent } from "../../list-content";
-import { Action, Message, Section } from "../../ui";
+import { calculatorRegistry } from "@medsuite/medcalc-core";
+import { Action, Message, Section, SelectField } from "../../ui";
+import { useCalculatorDiscovery } from "../settings/calculator-discovery";
 import { AudioReviewDialog, reviewTargetLabel } from "./audio-review";
 import { appendSharedNote } from "./capture";
 import { noteText } from "./note-edit";
@@ -39,10 +42,12 @@ export function EncounterProposals({
   editable: boolean;
   recording: boolean;
 }) {
-  const { hub, patient, open } = props;
+  const { hub, patient, open, user } = props;
+  const discovery = useCalculatorDiscovery(hub, user.id, editable);
   const alert = useClinicalAlert();
   const queries = useQueryClient();
   const [sourceDraft, setDraft] = useState<ScribeDraftProposal>();
+  const [calculatorId, setCalculatorId] = useState("");
   const [cards, setCards] = useState<readonly ScoreProposalCard[]>([]);
   const [prescriptions, setPrescriptions] = useState<readonly PrescriptionProposal[]>();
   const [selection, setSelection] = useState<string>();
@@ -52,31 +57,65 @@ export function EncounterProposals({
     queryKey: ["chart", patient.id, "transcripts", encounterId],
     queryFn: () => hub.clinical.listEncounterTranscripts(encounterId),
   });
+  const request = useRef<AbortController | null>(null);
+  const [cancelled, setCancelled] = useState(false);
+  const providers = useQuery({
+    queryKey: ["ai-settings"],
+    queryFn: hub.settings.getAiSettings,
+    enabled: editable,
+  });
+  const missingRouter = providers.isSuccess && providers.data.score_router?.kind !== "d1_2b";
+  useEffect(() => () => request.current?.abort(), []);
+  function startProposal() {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setCancelled(false);
+    return controller.signal;
+  }
   const scribe = useMutation({
-    mutationFn: () => hub.clinical.proposeScribe(encounterId),
-    onSuccess: (result) => {
+    mutationFn: (signal: AbortSignal) => hub.clinical.proposeScribe(encounterId, {}, signal),
+    onSuccess: (result, signal) => {
+      if (signal.aborted) return;
       setRefreshError("");
       setDraft(result);
     },
   });
   const scores = useMutation({
-    mutationFn: () => hub.clinical.proposeScores(encounterId),
-    onSuccess: (result) => {
+    mutationFn: ({ selectedId, signal }: { selectedId?: string; signal: AbortSignal }) =>
+      hub.clinical.proposeScores(
+        encounterId,
+        selectedId ? { calculatorId: selectedId } : {},
+        signal,
+      ),
+    onSuccess: (result, { signal }) => {
+      if (signal.aborted) return;
       setRefreshError("");
       setCards(result);
     },
   });
   const rx = useMutation({
-    mutationFn: () => hub.clinical.proposeRx(encounterId),
-    onSuccess: (result) => {
+    mutationFn: (signal: AbortSignal) => hub.clinical.proposeRx(encounterId, {}, signal),
+    onSuccess: (result, signal) => {
+      if (signal.aborted) return;
       setRefreshError("");
       setPrescriptions(result);
     },
   });
+  const generating = scribe.isPending || scores.isPending || rx.isPending;
   const approveScore = useMutation({
     mutationFn: (input: typeof ApproveScoreInput.Encoded) =>
       hub.clinical.approveScore(encounterId, input),
-    onSuccess: () => queries.invalidateQueries({ queryKey: ["chart", patient.id, "longitudinal"] }),
+    onSuccess: async (score) => {
+      const result = `${score.calculatorName}: ${score.scoreDisplay} · ${score.category}. ${score.interpretation}`;
+      const existing = noteText(client.doc.getXmlFragment("default"));
+      if (!existing.includes(result)) {
+        if (!existing.includes("Escores e calculadoras"))
+          appendSharedNote(client, "Escores e calculadoras", "heading");
+        appendSharedNote(client, result);
+      }
+      await queries.invalidateQueries({ queryKey: ["chart", patient.id, "longitudinal"] });
+    },
   });
   useEffect(
     () =>
@@ -212,6 +251,32 @@ export function EncounterProposals({
   if (recording) return null;
   return (
     <Section title="Propostas clínicas">
+      {generating && !cancelled && (
+        <>
+          <Message>
+            Gerando proposta… Se usar Cloud ZDR, a desidentificação local ocorre antes do envio.
+          </Message>
+          <Action
+            secondary
+            label="Cancelar geração"
+            onPress={() => {
+              request.current?.abort();
+              setCancelled(true);
+            }}
+          />
+        </>
+      )}
+      {cancelled && <Message>Geração cancelada.</Message>}
+      {editable && missingRouter && discovery.preferences.data?.enabled !== false && (
+        <>
+          <Message>Ative o modelo de decisão ou selecione uma calculadora sob demanda.</Message>
+          <Action
+            secondary
+            label="Preparar IA"
+            onPress={() => open({ name: "settings", section: "ai" })}
+          />
+        </>
+      )}
       {read.error && <Message error>{read.error.message}</Message>}
       {points.length > 0 && (
         <Action
@@ -248,28 +313,36 @@ export function EncounterProposals({
       <Action
         label="Gerar rascunho Scribe"
         secondary
-        disabled={!editable || scribe.isPending}
-        onPress={() => scribe.mutate()}
+        disabled={!editable || generating}
+        onPress={() => scribe.mutate(startProposal())}
       />
-      {scribe.error && <Message error>{scribe.error.message}</Message>}
+      {scribe.error && !cancelled && <Message error>{scribe.error.message}</Message>}
       {draft?.encounterId === encounterId && draft.patientId === patient.id && (
         <>
           {keyedContent(draft.conflicts).map(({ key, value: conflict }) => (
             <Message
               key={key}
               error
-            >{`Conflito em ${conflict.field}. Valor manual preservado.`}</Message>
+            >{`Conflito em ${clinicalTemplateFieldLabel(conflict.field)}. Valor manual preservado.`}</Message>
           ))}
           {draft.generation === "sources" && (
             <Message>
               Organizado a partir das fontes registradas, sem geração por um modelo.
             </Message>
           )}
+          {Object.entries(draft.fieldReviews ?? {})
+            .filter(([, field]) => field.status !== "filled")
+            .map(([key, field]) => (
+              <Section key={key} title={clinicalTemplateFieldLabel(key) + " — campo pendente"}>
+                <Message>{field.reason}</Message>
+                {mark(draft.pendingReview, key)}
+              </Section>
+            ))}
           {Object.entries(draft.sections).map(([heading, text]) => (
-            <Section key={heading} title={heading}>
+            <Section key={heading} title={clinicalTemplateFieldLabel(heading)}>
               <Message>{text}</Message>
               {mark(draft.pendingReview, heading)}
-              {!!text.trim() && draft.conflicts.length === 0 && (
+              {!draft.fieldReviews && !!text.trim() && draft.conflicts.length === 0 && (
                 <Action
                   label="Inserir seção após revisão"
                   secondary
@@ -303,10 +376,38 @@ export function EncounterProposals({
       <Action
         label="Sugerir escores"
         secondary
-        disabled={!editable || scores.isPending}
-        onPress={() => scores.mutate()}
+        disabled={
+          !editable ||
+          generating ||
+          missingRouter ||
+          discovery.preferences.isPending ||
+          discovery.preferences.data?.enabled === false
+        }
+        onPress={() => scores.mutate({ signal: startProposal() })}
       />
-      {scores.error && <Message error>{scores.error.message}</Message>}
+      {discovery.preferences.data?.enabled === false && (
+        <Message>
+          Descoberta automática desativada. Calcular sob demanda continua disponível.
+        </Message>
+      )}
+      {discovery.change.error && <Message error>{discovery.change.error.message}</Message>}
+      <SelectField
+        label="Calcular sob demanda"
+        options={[
+          ["", "Selecione uma calculadora"],
+          ...calculatorRegistry.map(({ id, name }) => [id, name] as const),
+        ]}
+        value={calculatorId}
+        onChange={setCalculatorId}
+        disabled={!editable || scores.isPending}
+      />
+      <Action
+        label="Calcular com IA"
+        secondary
+        disabled={!editable || generating || !calculatorId}
+        onPress={() => scores.mutate({ selectedId: calculatorId, signal: startProposal() })}
+      />
+      {scores.error && !cancelled && <Message error>{scores.error.message}</Message>}
       {cards
         .filter((card) => card.patientId === patient.id && card.encounterId === encounterId)
         .map((score) => {
@@ -317,6 +418,23 @@ export function EncounterProposals({
             approveScore.data?.proposalId === score.proposalId;
           return (
             <Section key={score.proposalId} title={score.calculatorName}>
+              {editable && discovery.preferences.data && (
+                <Action
+                  secondary
+                  label={
+                    discovery.preferences.data.excludedIds.includes(score.calculatorId)
+                      ? "Voltar a sugerir automaticamente"
+                      : "Não sugerir esta calculadora automaticamente"
+                  }
+                  disabled={discovery.change.isPending}
+                  onPress={() =>
+                    discovery.change.mutate({
+                      calculatorId: score.calculatorId,
+                      enabled: discovery.preferences.data!.excludedIds.includes(score.calculatorId),
+                    })
+                  }
+                />
+              )}
               {refreshNeeded(score.pendingReview) ? (
                 <Message>
                   {refreshError
@@ -378,10 +496,10 @@ export function EncounterProposals({
       <Action
         label="Sugerir prescrições"
         secondary
-        disabled={!editable || rx.isPending}
-        onPress={() => rx.mutate()}
+        disabled={!editable || generating}
+        onPress={() => rx.mutate(startProposal())}
       />
-      {rx.error && <Message error>{rx.error.message}</Message>}
+      {rx.error && !cancelled && <Message error>{rx.error.message}</Message>}
       {prescriptions?.length === 0 && <Message>Nenhuma proposta disponível.</Message>}
       {prescriptions
         ?.filter((p) => p.patientId === patient.id && p.encounterId === encounterId)

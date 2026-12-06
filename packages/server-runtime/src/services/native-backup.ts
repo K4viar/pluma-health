@@ -1,3 +1,9 @@
+import {
+  acquireArchiveEvidence,
+  saveArchiveEvidence,
+  selectArchiveEvidence,
+  validateTimestampPolicy,
+} from "./archive-evidence";
 import { EncounterAudioService } from "./encounter-audio";
 import { EncounterAiService } from "./encounter-ai";
 import { EncounterCollaboration } from "./encounter-collaboration";
@@ -11,6 +17,7 @@ import { DateTimeString } from "@medsuite/contracts/schema";
 import type { NativeBackupPolicy, QueuedJobSummary } from "@medsuite/contracts/vault-jobs";
 import {
   NativeBackupPolicyInputSchema,
+  NativeJobEventTypeSchema,
   NativeBackupPolicySchema,
   NativeJobResultSchema,
   NativeRestoreApplyInputSchema,
@@ -20,26 +27,29 @@ import {
 } from "@medsuite/contracts/vault-jobs";
 import { validateNativeGraph } from "@medsuite/projections/integrity";
 import { readNativeJob } from "@medsuite/projections/jobs";
-import { getClinicalRecord } from "@medsuite/projections/record";
+import { getClinicalRecord, listClinicalRecords } from "@medsuite/projections/record";
 import {
   nativeSystemAuditReducer,
   nativeVaultReducer,
   readNativeSystemAudit,
 } from "@medsuite/projections/system-audit";
 import { AppError } from "@medsuite/shared/errors";
+import { ArchiveHoldConflict } from "./archive-hold";
+import { prepareClinicalArchive } from "./clinical-archive-work";
 import { newId } from "@medsuite/shared/ids";
 import type { SnapshotReceipt, Vault } from "@medsuite/vault-store";
 import {
   expandSnapshot,
   openVault,
   prepareSnapshot,
+  isClinicalArchive,
   publishSnapshot,
   restoreVerifiedSnapshot,
 } from "@medsuite/vault-store";
-import { Context, Effect, Exit, Layer, Schedule, Schema } from "effect";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { Context, Effect, Exit, Layer, Schedule, Schema, Semaphore, Stream } from "effect";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, relative, isAbsolute, sep } from "node:path";
 import { prepareImportedIdentity, validateStoredIdentity } from "../auth/import-policy";
 import { ClinicalContext } from "../native-clinical/context";
 import { currentVaultActor } from "./native-authority";
@@ -47,6 +57,15 @@ import { makeDeltaOperations } from "./native-delta";
 import { EventBusService } from "../events/event-bus";
 export type { DeltaAuthority } from "./native-delta";
 import { NativeJobsService } from "./native-jobs";
+import {
+  backupDue,
+  archiveProfilesMatch,
+  normalizeBackupDirectories,
+  replicateBackup,
+  requireBackupPublicationSupport,
+  retainedSnapshotIds,
+  successfulSnapshots,
+} from "./backup-routines";
 import { EncryptedRestoreUploads } from "./native-uploads";
 import { fileSha256 } from "./native-vault-files";
 import { VaultLifecycleService } from "./vault-lifecycle";
@@ -56,24 +75,40 @@ const recordArtifact = (
   actor: NativeActor | null,
   artifactId: string,
   snapshot: SnapshotReceipt,
+  replicaDirectories: readonly string[] = [],
 ) =>
-  vault.appendSystem(
-    prepareSystemAudit(
-      {
-        type: "NativeArtifactPublished.v1",
-        actor,
-        data: {
-          artifactId,
-          fileName: basename(snapshot.path),
-          directory: dirname(snapshot.path),
-          sha256: snapshot.sha256,
-          checkpoint: snapshot.checkpoint,
+  vault.transaction(() => {
+    vault.appendSystem(
+      prepareSystemAudit(
+        {
+          type: "NativeArtifactPublished.v1",
+          actor,
+          data: {
+            artifactId,
+            fileName: basename(snapshot.path),
+            directory: dirname(snapshot.path),
+            sha256: snapshot.sha256,
+            checkpoint: snapshot.checkpoint,
+            ...(snapshot.clinicalProfile && { clinicalProfile: snapshot.clinicalProfile }),
+          },
         },
-      },
-      newId(),
-    ),
-    nativeSystemAuditReducer,
-  );
+        newId(),
+      ),
+      nativeSystemAuditReducer,
+    );
+    for (const directory of replicaDirectories)
+      vault.appendSystem(
+        prepareSystemAudit(
+          {
+            type: "NativeArtifactReplicationRequested.v1",
+            actor,
+            data: { artifactId, directory, sha256: snapshot.sha256 },
+          },
+          newId(),
+        ),
+        nativeSystemAuditReducer,
+      );
+  });
 
 const authorize = (vault: Vault, actor: NativeActor): NativeActor => {
   const current = currentVaultActor(vault, actor);
@@ -116,6 +151,9 @@ export interface NativeBackupServiceShape {
     input: unknown,
   ) => Effect.Effect<NativeBackupPolicy, unknown>;
   readonly scheduled: Effect.Effect<QueuedJobSummary | null, unknown>;
+  readonly beforeShutdown: Effect.Effect<void, unknown>;
+  readonly beforeLock: Effect.Effect<void, unknown>;
+  readonly replicationStatus: (actor: NativeActor) => Effect.Effect<number, unknown>;
   readonly discard: (actor: NativeActor) => Effect.Effect<void, unknown>;
   readonly clearTransient: Effect.Effect<void>;
   readonly delta: ReturnType<typeof makeDeltaOperations>;
@@ -130,8 +168,132 @@ const criticalTypes = [
   ...clinicalRecordEventTypes,
 ];
 
+const canonicalPath = (value: string): string => {
+  const absolute = resolve(value);
+  if (existsSync(absolute)) return realpathSync(absolute);
+  const parent = dirname(absolute);
+  return parent === absolute ? absolute : join(canonicalPath(parent), basename(absolute));
+};
+const inside = (a: string, b: string) => {
+  const rel = relative(a, b);
+  return rel === "" || (!rel.startsWith(".." + sep) && rel !== ".." && !isAbsolute(rel));
+};
+
 function stampTime(value = Date.now()) {
   return Schema.decodeUnknownSync(DateTimeString)(new Date(value).toISOString());
+}
+
+function activeArchiveHolds(vault: Vault): Set<string> {
+  const holds = new Set<string>();
+  for (const { entity } of listClinicalRecords(vault, "patientDocument")) {
+    const hold = entity.archiveGovernance?.legalHold;
+    if (!hold || !entity.audioArchive) continue;
+    holds.add(
+      JSON.stringify([
+        vault.vaultId,
+        entity.id,
+        entity.audioArchive.archiveSha256,
+        entity.audioArchive.consentDocumentId,
+        vault.blobInfo(entity.audioArchive.consentDocumentId).digest,
+        hold.placedAt,
+        hold.placedByUserId,
+        hold.reason,
+      ]),
+    );
+  }
+  return holds;
+}
+
+function requirePreservedArchiveHolds(current: Vault, source: ReadonlySet<string>) {
+  for (const hold of activeArchiveHolds(current))
+    if (!source.has(hold)) throw new ArchiveHoldConflict();
+}
+
+function recoveryPolicy(policy: NativeBackupPolicy): NativeBackupPolicy | null {
+  if (!policy.clinicalArchive) return policy;
+  if (!policy.recoveryRoutine) return null;
+  return {
+    ...policy,
+    ...policy.recoveryRoutine,
+    clinicalArchive: null,
+    recoveryRoutine: null,
+    afterConsultation: false,
+    timestamp: null,
+  };
+}
+const backupAuditTypes = [
+  "NativeArtifactPublished.v1",
+  "NativeArtifactReplicationRequested.v1",
+  "NativeArtifactReplicated.v1",
+] as const;
+type ReplicaRequest = {
+  artifactId: string;
+  destination: string;
+  sha256: string;
+  source: string;
+  vaultId: string;
+  deviceId: string;
+  clinicalProfile: NativeBackupPolicy["clinicalArchive"];
+  clinicalArchive: boolean;
+};
+const replicaCache = new WeakMap<Vault, { sequence: number; requests: ReplicaRequest[] }>();
+
+function pendingReplicas(vault: Vault, policy: NativeBackupPolicy) {
+  const sequence = vault.lastFactSequence(backupAuditTypes);
+  let cached = replicaCache.get(vault);
+  if (!cached || cached.sequence !== sequence) {
+    const audits = readNativeSystemAudit(vault)
+      .filter((entry) => vault.factDeviceId(entry.revision.factId) === vault.deviceId)
+      .map((entry) => entry.event);
+    const completed = new Set(
+      audits.flatMap((event) =>
+        event.type === "NativeArtifactReplicated.v1"
+          ? [JSON.stringify([event.data.artifactId, event.data.directory, event.data.sha256])]
+          : [],
+      ),
+    );
+    const artifacts = new Map(
+      audits.flatMap((event) =>
+        event.type === "NativeArtifactPublished.v1"
+          ? [[event.data.artifactId, event.data] as const]
+          : [],
+      ),
+    );
+    const requests = audits.flatMap((event): ReplicaRequest[] => {
+      if (event.type !== "NativeArtifactReplicationRequested.v1") return [];
+      const { artifactId, directory: destination, sha256 } = event.data;
+      const artifact = artifacts.get(artifactId);
+      if (
+        !artifact ||
+        artifact.sha256 !== sha256 ||
+        completed.has(JSON.stringify([artifactId, destination, sha256]))
+      )
+        return [];
+      return [
+        {
+          artifactId,
+          destination,
+          sha256,
+          source: join(artifact.directory, artifact.fileName),
+          vaultId: vault.vaultId,
+          deviceId: vault.deviceId,
+          clinicalProfile: artifact.clinicalProfile ?? null,
+          clinicalArchive: isClinicalArchive(artifact.fileName),
+        },
+      ];
+    });
+    cached = { sequence, requests };
+    replicaCache.set(vault, cached);
+  }
+  return cached.requests.filter((item) => {
+    const selected = item.clinicalArchive ? policy : recoveryPolicy(policy);
+    return (
+      selected &&
+      archiveProfilesMatch(item.clinicalProfile, selected.clinicalArchive) &&
+      item.clinicalArchive === Boolean(selected.clinicalArchive) &&
+      (selected.mirrorDirectories ?? []).includes(item.destination)
+    );
+  });
 }
 
 export function makeNativeBackupLayer(path: string, options: { snapshotDirectory?: string } = {}) {
@@ -147,6 +309,36 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
       const encounterCollaboration = yield* EncounterCollaboration;
       const encounterFocus = yield* EncounterFocusService;
       const directory = resolve(options.snapshotDirectory ?? join(dirname(path), "snapshots"));
+      const privateRecovery = resolve(dirname(path), "full-recovery");
+      const requireSelectiveDestinations = (policy: NativeBackupPolicy) => {
+        if (!policy.clinicalArchive) return;
+        const clinicalRoots = [policy.directory, ...(policy.mirrorDirectories ?? [])];
+        const fullRoots = [
+          privateRecovery,
+          ...(policy.recoveryRoutine
+            ? [policy.recoveryRoutine.directory, ...policy.recoveryRoutine.mirrorDirectories]
+            : []),
+        ];
+        for (const value of fullRoots) {
+          if (inside(canonicalPath(value), canonicalPath(path)))
+            throw new AppError(
+              "A recuperação operacional precisa ficar fora da pasta ativa do cofre.",
+              400,
+            );
+        }
+        for (const value of clinicalRoots) {
+          const target = canonicalPath(value);
+          const overlaps = fullRoots.some((root) => {
+            const recovery = canonicalPath(root);
+            return inside(target, recovery) || inside(recovery, target);
+          });
+          if (overlaps || inside(target, canonicalPath(path)))
+            throw new AppError(
+              "Separe o arquivo seletivo da pasta do cofre e das cópias completas locais.",
+              400,
+            );
+        }
+      };
       const workDirectory = mkdtempSync(join(tmpdir(), "pep-native-backup-")),
         uploads = new EncryptedRestoreUploads(),
         previews = new Map<string, Preflight>();
@@ -154,8 +346,8 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
         lifecycle,
         jobs,
         events,
-        join(directory, "deltas"),
-        join(directory, "delta-safety"),
+        join(privateRecovery, "deltas"),
+        join(privateRecovery, "delta-safety"),
         encounterCollaboration.syncImportedRooms,
       );
       const ownerEpochs = new Map<string, number>();
@@ -197,6 +389,41 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
         return Schema.decodeUnknownSync(NativeBackupPolicySchema)({
           enabled: suspended ? false : (saved?.enabled ?? false),
           intervalMinutes: saved?.intervalMinutes ?? 1440,
+          intervalEnabled: saved?.intervalEnabled ?? true,
+          deduplicate: saved?.deduplicate ?? false,
+          clinicalArchive: saved?.clinicalArchive ?? null,
+          recoveryRoutine: saved?.recoveryRoutine
+            ? {
+                ...saved.recoveryRoutine,
+                ...(suspended && {
+                  enabled: false,
+                  directory: privateRecovery,
+                  mirrorDirectories: [],
+                }),
+              }
+            : saved?.clinicalArchive
+              ? {
+                  enabled: false,
+                  intervalMinutes: 1440,
+                  intervalEnabled: true,
+                  dailyAt: null,
+                  onClose: false,
+                  onLock: false,
+                  directory: privateRecovery,
+                  mirrorDirectories: [],
+                  deduplicate: false,
+                  retention: null,
+                }
+              : null,
+          compressionLevel: saved?.compressionLevel ?? 6,
+          timestamp: suspended ? null : (saved?.timestamp ?? null),
+          onLock: saved?.onLock ?? false,
+          afterConsultation: saved?.afterConsultation ?? false,
+          onClose: saved?.onClose ?? false,
+          dailyAt: saved?.dailyAt ?? null,
+          timezone: saved?.timezone ?? "America/Sao_Paulo",
+          mirrorDirectories: suspended ? [] : (saved?.mirrorDirectories ?? []),
+          retention: saved?.retention ?? null,
           directory: suspended ? directory : (saved?.directory ?? directory),
           ownerUserId: saved?.ownerUserId ?? actor.id,
           ownerName: saved?.ownerName ?? actor.name,
@@ -204,6 +431,82 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
         });
       };
 
+      const replicating = new Set<string>();
+      let replicaCursor = 0;
+      const replicatePending = (actor: NativeActor, artifactId?: string) =>
+        Effect.gen(function* () {
+          const pending = yield* access(actor, (vault, current) =>
+            pendingReplicas(vault, getPolicy(vault, current)).filter(
+              (item) => !artifactId || item.artifactId === artifactId,
+            ),
+          );
+          const ordered =
+            artifactId || pending.length < 2
+              ? pending
+              : [
+                  ...pending.slice(replicaCursor % pending.length),
+                  ...pending.slice(0, replicaCursor % pending.length),
+                ];
+          if (!artifactId) replicaCursor = (replicaCursor + 4) % Math.max(1, pending.length);
+          for (const item of ordered.slice(0, artifactId ? 8 : 4)) {
+            const key = JSON.stringify([item.artifactId, item.destination, item.sha256]);
+            if (replicating.has(key)) continue;
+            replicating.add(key);
+            yield* Effect.gen(function* () {
+              yield* access(actor, (vault, current) => {
+                const policy = getPolicy(vault, current);
+                requireSelectiveDestinations(policy);
+                if (
+                  !pendingReplicas(vault, policy).some(
+                    (entry) =>
+                      entry.artifactId === item.artifactId &&
+                      entry.destination === item.destination &&
+                      entry.sha256 === item.sha256,
+                  )
+                )
+                  throw new AppError("Política de replicação alterada.", 409);
+              });
+              yield* Effect.tryPromise({
+                try: (signal) =>
+                  replicateBackup(item.source, item.destination, item.sha256, signal),
+                catch: (error) => error,
+              });
+              yield* access(actor, (vault, current) => {
+                if (vault.vaultId !== item.vaultId || vault.deviceId !== item.deviceId)
+                  throw new AppError("O cofre mudou durante a replicação.", 409);
+                vault.appendSystem(
+                  prepareSystemAudit(
+                    {
+                      type: "NativeArtifactReplicated.v1",
+                      actor: current,
+                      data: {
+                        artifactId: item.artifactId,
+                        directory: item.destination,
+                        sha256: item.sha256,
+                      },
+                    },
+                    newId(),
+                  ),
+                  nativeSystemAuditReducer,
+                );
+              });
+            }).pipe(
+              Effect.catchCause(() => Effect.void),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  replicating.delete(key);
+                }),
+              ),
+            );
+          }
+          return yield* access(
+            actor,
+            (vault, current) =>
+              pendingReplicas(vault, getPolicy(vault, current)).filter(
+                (item) => !artifactId || item.artifactId === artifactId,
+              ).length,
+          );
+        });
       const artifact = (actor: NativeActor, id: string) =>
         access(actor, (vault, current) => {
           const policy = getPolicy(vault, current);
@@ -216,7 +519,12 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
           if (
             !artifactLocal ||
             artifactLocal.type !== "NativeArtifactPublished.v1" ||
-            ![directory, resolve(policy.directory)].includes(resolve(artifactLocal.data.directory))
+            ![
+              directory,
+              privateRecovery,
+              resolve(policy.directory),
+              ...(policy.recoveryRoutine ? [resolve(policy.recoveryRoutine.directory)] : []),
+            ].includes(resolve(artifactLocal.data.directory))
           )
             throw new AppError("Cópia indisponível neste computador.", 404);
           const target = join(artifactLocal.data.directory, artifactLocal.data.fileName);
@@ -229,7 +537,7 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
           };
         });
 
-      const create = (actor: NativeActor, input: unknown) =>
+      const create = (actor: NativeActor, input: unknown, automatic = false) =>
         Effect.gen(function* () {
           const data = yield* Effect.try({
             try: () =>
@@ -238,47 +546,219 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
               })(input),
             catch: (error) => error,
           });
-          return yield* jobs.enqueue(actor, "vault.snapshot.create", data.requestId, {}, (report) =>
-            Effect.gen(function* () {
-              yield* report({
-                current: 1,
-                total: 2,
-                message: "Verificando e copiando o cofre criptografado.",
-              });
-              const { snapshot, deviceId: snapshotDeviceId } = yield* Effect.acquireUseRelease(
-                access(actor, (vault, current) => {
-                  const policy = getPolicy(vault, current);
-                  mkdirSync(policy.directory, { recursive: true, mode: 0o700 });
-                  return {
-                    prepared: prepareSnapshot(vault, workDirectory, policy.directory),
-                    deviceId: vault.deviceId,
-                  };
-                }),
-                ({ prepared, deviceId }) =>
-                  Effect.tryPromise({
-                    try: async (signal) => ({ snapshot: await prepared.publish(signal), deviceId }),
-                    catch: (error) => error,
-                  }),
-                ({ prepared }) => Effect.promise(() => prepared.close()),
-              );
-              const result = yield* access(actor, (vault, current) => {
-                if (
-                  vault.vaultId !== snapshot.checkpoint.vaultId ||
-                  vault.deviceId !== snapshotDeviceId
-                )
-                  throw new AppError("O cofre mudou durante a criação do backup.", 409);
-                recordArtifact(vault, current, data.requestId, snapshot);
-                return Schema.decodeUnknownSync(NativeJobResultSchema)({
-                  type: "snapshot",
-                  artifactId: data.requestId,
-                  fileName: basename(snapshot.path),
-                  sha256: snapshot.sha256,
-                  checkpoint: snapshot.checkpoint,
+          return yield* jobs.enqueue(
+            actor,
+            "vault.snapshot.create",
+            data.requestId,
+            { automatic, kind: data.kind ?? null },
+            (report) =>
+              Effect.gen(function* () {
+                yield* report({
+                  current: 1,
+                  total: 2,
+                  message: "Verificando e copiando o cofre criptografado.",
                 });
-              });
-              yield* report({ current: 2, total: 2, message: "Cópia autenticada e publicada." });
-              return result;
-            }),
+                const {
+                  snapshot,
+                  deviceId: snapshotDeviceId,
+                  policy: snapshotPolicy,
+                } = yield* Effect.acquireUseRelease(
+                  access(actor, (vault, current) => {
+                    const configured = getPolicy(vault, current);
+                    requireSelectiveDestinations(configured);
+                    const kind =
+                      data.kind ??
+                      (automatic && configured.clinicalArchive ? "clinical" : "recovery");
+                    if (kind === "clinical" && !configured.clinicalArchive)
+                      throw new AppError(
+                        "Configure o arquivo de prontuários antes de criar uma versão.",
+                        409,
+                      );
+                    const policy =
+                      kind === "clinical"
+                        ? configured
+                        : (recoveryPolicy(configured) ?? {
+                            ...configured,
+                            directory: privateRecovery,
+                            mirrorDirectories: [],
+                            clinicalArchive: null,
+                            recoveryRoutine: null,
+                          });
+                    if (automatic && !policy.enabled)
+                      throw new AppError("Rotina de backup desativada.", 409);
+                    mkdirSync(policy.directory, { recursive: true, mode: 0o700 });
+                    requireBackupPublicationSupport(policy.directory);
+                    return {
+                      prepared: policy.clinicalArchive
+                        ? (() => {
+                            const previous = readNativeSystemAudit(vault).find(
+                              ({ event }) =>
+                                event.type === "NativeArtifactPublished.v1" &&
+                                event.data.checkpoint.vaultId === vault.vaultId &&
+                                event.data.checkpoint.signerDeviceId === vault.deviceId &&
+                                event.data.directory === policy.directory &&
+                                archiveProfilesMatch(
+                                  event.data.clinicalProfile,
+                                  policy.clinicalArchive,
+                                ) &&
+                                isClinicalArchive(event.data.fileName),
+                            );
+                            const prior =
+                              previous?.event.type === "NativeArtifactPublished.v1"
+                                ? {
+                                    path: join(
+                                      previous.event.data.directory,
+                                      previous.event.data.fileName,
+                                    ),
+                                    sha256: previous.event.data.sha256,
+                                  }
+                                : undefined;
+                            if (prior && !existsSync(prior.path))
+                              throw new AppError(
+                                "A versão anterior do arquivo clínico está ausente. Restaure-a antes de continuar.",
+                                409,
+                              );
+                            return prepareClinicalArchive(
+                              vault,
+                              policy.directory,
+                              policy.clinicalArchive,
+                              policy.compressionLevel ?? 6,
+                              prior,
+                              lifecycle.generationSignal(vault),
+                            );
+                          })()
+                        : prepareSnapshot(vault, workDirectory, policy.directory, {
+                            repository: automatic && policy.deduplicate === true,
+                          }),
+                      deviceId: vault.deviceId,
+                      policy,
+                    };
+                  }),
+                  ({ prepared, deviceId, policy }) =>
+                    Effect.tryPromise({
+                      try: async (signal) => ({
+                        snapshot: await prepared.publish(signal),
+                        deviceId,
+                        policy,
+                      }),
+                      catch: (error) => error,
+                    }),
+                  ({ prepared }) => Effect.promise(() => prepared.close()),
+                );
+                yield* access(actor, (vault, current) => {
+                  if (
+                    vault.vaultId !== snapshot.checkpoint.vaultId ||
+                    vault.deviceId !== snapshotDeviceId
+                  )
+                    throw new AppError("O cofre mudou durante a criação do backup.", 409);
+                  recordArtifact(
+                    vault,
+                    current,
+                    data.requestId,
+                    snapshot,
+                    snapshotPolicy.mirrorDirectories,
+                  );
+                });
+                const remaining = yield* replicatePending(actor, data.requestId);
+                const result = yield* access(actor, (vault, current) => {
+                  if (
+                    vault.vaultId !== snapshot.checkpoint.vaultId ||
+                    vault.deviceId !== snapshotDeviceId
+                  )
+                    throw new AppError("O cofre mudou durante a criação do backup.", 409);
+                  let pruned = 0,
+                    retentionWarnings = 0;
+                  if (
+                    automatic &&
+                    remaining === 0 &&
+                    !snapshot.clinicalArchive &&
+                    snapshotPolicy.retention &&
+                    getPolicy(vault, current).updatedAt === snapshotPolicy.updatedAt
+                  ) {
+                    const older = successfulSnapshots(
+                      jobs
+                        .recoverInterrupted(vault)
+                        .filter(
+                          (state) => vault.factDeviceId(state.revision.factId) === vault.deviceId,
+                        )
+                        .map((state) => state.job),
+                    );
+                    const pending = new Set(
+                      pendingReplicas(vault, snapshotPolicy).map((item) => item.artifactId),
+                    );
+                    const now = Date.now();
+                    const sameProfile = older.filter(
+                      (job) =>
+                        Boolean(job.result.clinicalArchive) === Boolean(snapshot.clinicalArchive) &&
+                        archiveProfilesMatch(job.result.clinicalProfile, snapshot.clinicalProfile),
+                    );
+                    const keep = retainedSnapshotIds(sameProfile, snapshotPolicy.retention, now);
+                    const artifacts = readNativeSystemAudit(vault)
+                      .map((entry) => entry.event)
+                      .filter((event) => event.type === "NativeArtifactPublished.v1");
+                    for (const previous of sameProfile) {
+                      if (
+                        !previous.result.automatic ||
+                        keep.has(previous.id) ||
+                        pending.has(previous.result.artifactId)
+                      )
+                        continue;
+                      const olderArtifact = artifacts.find(
+                        (entry) => entry.data.artifactId === previous.result.artifactId,
+                      );
+                      if (
+                        !olderArtifact ||
+                        olderArtifact.data.directory !== snapshotPolicy.directory ||
+                        olderArtifact.data.fileName === basename(snapshot.path)
+                      )
+                        continue;
+                      // Retain externally mirrored versions. Local deletion is opt-in and only
+                      // touches previously authenticated automatic artifacts in this directory.
+                      const oldPath = join(snapshotPolicy.directory, olderArtifact.data.fileName);
+                      try {
+                        if (!existsSync(oldPath)) continue;
+                        if (fileSha256(oldPath) !== olderArtifact.data.sha256) {
+                          retentionWarnings++;
+                          continue;
+                        }
+                        rmSync(oldPath);
+                        pruned++;
+                      } catch {
+                        retentionWarnings++;
+                      }
+                    }
+                  }
+                  return Schema.decodeUnknownSync(NativeJobResultSchema)({
+                    type: "snapshot",
+                    artifactId: data.requestId,
+                    fileName: basename(snapshot.path),
+                    sha256: snapshot.sha256,
+                    checkpoint: snapshot.checkpoint,
+                    automatic,
+                    repository: snapshot.repository ?? false,
+                    clinicalArchive: snapshot.clinicalArchive ?? false,
+                    ...(snapshot.clinicalProfile && { clinicalProfile: snapshot.clinicalProfile }),
+                    ...(snapshot.observedThroughGlobalSeq !== undefined && {
+                      observedThroughGlobalSeq: snapshot.observedThroughGlobalSeq,
+                    }),
+                    ...(snapshot.unchanged !== undefined && { unchanged: snapshot.unchanged }),
+                    replicaDirectories: snapshotPolicy.mirrorDirectories ?? [],
+                    pendingReplicas: remaining,
+                    pruned,
+                    retentionWarnings,
+                  });
+                });
+                yield* report({
+                  current: 2,
+                  total: 2,
+                  message: remaining
+                    ? "Cópia local publicada; replicação pendente."
+                    : snapshot.unchanged
+                      ? "Sem alterações clínicas; versão existente verificada."
+                      : "Cópia autenticada e publicada.",
+                });
+                return result;
+              }),
           );
         });
       const preflight = (actor: NativeActor, input: unknown) =>
@@ -339,57 +819,68 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                       }
                     }),
                 );
-                const { normalized, verified, sourceSha256 } = yield* Effect.tryPromise({
-                  try: async (signal) => {
-                    let source: Vault | undefined, bytes: Buffer | undefined, digest: string;
-                    const expanded = join(staging, "source.pepvault");
-                    try {
-                      if (!isCurrent()) throw new AppError("Prévia cancelada.", 409);
-                      if (data.uploadId) {
-                        const uploaded = uploads.read(actor.id, data.uploadId);
-                        bytes = uploaded.bytes;
-                        digest = (
-                          await expandSnapshot(bytes, expanded, {
-                            maximumBytes: nativeRestoreUploadMaxBytes,
-                            signal,
-                          })
-                        ).sourceSha256;
-                        if (digest !== uploaded.sha256)
-                          throw new AppError("A cópia enviada foi alterada.", 409);
-                      } else {
-                        if (!sourcePath)
-                          throw new AppError("Arquivo de recuperação indisponível.", 400);
-                        digest = (await expandSnapshot(sourcePath, expanded, { signal }))
-                          .sourceSha256;
-                        if (published && published.sha256 !== digest)
-                          throw new AppError("A cópia publicada foi alterada.", 409);
-                      }
-                      source = await openVault(expanded, data.passphrase, { readonly: true });
-                      source.verifySnapshot();
-                      await validateStoredIdentity(source, true);
-                      if (signal.aborted || !isCurrent())
-                        throw new AppError("Prévia cancelada.", 409);
-                      validateNativeGraph(source);
-                      const state = source.verify(),
-                        manifest = source.verifySnapshot();
-                      const copy = source.createVerifiedCopy(staging, {
-                        snapshot: true,
-                        expectedSnapshotHash: manifest.contentHash,
-                      });
-                      if (sourcePath && fileSha256(sourcePath) !== digest)
-                        throw new AppError("O arquivo mudou durante a verificação.", 409);
-                      return { normalized: copy, verified: state, sourceSha256: digest };
-                    } finally {
+                const { normalized, verified, sourceSha256, sourceHolds } =
+                  yield* Effect.tryPromise({
+                    try: async (signal) => {
+                      let source: Vault | undefined, bytes: Buffer | undefined, digest: string;
+                      const expanded = join(staging, "source.pepvault");
                       try {
-                        source?.close();
+                        if (!isCurrent()) throw new AppError("Prévia cancelada.", 409);
+                        if (data.uploadId) {
+                          const uploaded = uploads.read(actor.id, data.uploadId);
+                          bytes = uploaded.bytes;
+                          digest = (
+                            await expandSnapshot(bytes, expanded, {
+                              maximumBytes: nativeRestoreUploadMaxBytes,
+                              signal,
+                            })
+                          ).sourceSha256;
+                          if (digest !== uploaded.sha256)
+                            throw new AppError("A cópia enviada foi alterada.", 409);
+                        } else {
+                          if (sourcePath && isClinicalArchive(sourcePath))
+                            throw new AppError(
+                              "Arquivo clínico seletivo não é uma cópia de restauração do cofre.",
+                              400,
+                            );
+                          if (!sourcePath)
+                            throw new AppError("Arquivo de recuperação indisponível.", 400);
+                          digest = (await expandSnapshot(sourcePath, expanded, { signal }))
+                            .sourceSha256;
+                          if (published && published.sha256 !== digest)
+                            throw new AppError("A cópia publicada foi alterada.", 409);
+                        }
+                        source = await openVault(expanded, data.passphrase, { readonly: true });
+                        source.verifySnapshot();
+                        await validateStoredIdentity(source, true);
+                        if (signal.aborted || !isCurrent())
+                          throw new AppError("Prévia cancelada.", 409);
+                        validateNativeGraph(source);
+                        const state = source.verify(),
+                          manifest = source.verifySnapshot();
+                        const copy = source.createVerifiedCopy(staging, {
+                          snapshot: true,
+                          expectedSnapshotHash: manifest.contentHash,
+                        });
+                        if (sourcePath && fileSha256(sourcePath) !== digest)
+                          throw new AppError("O arquivo mudou durante a verificação.", 409);
+                        return {
+                          normalized: copy,
+                          verified: state,
+                          sourceSha256: digest,
+                          sourceHolds: activeArchiveHolds(source),
+                        };
                       } finally {
-                        bytes?.fill(0);
-                        rmSync(expanded, { force: true });
+                        try {
+                          source?.close();
+                        } finally {
+                          bytes?.fill(0);
+                          rmSync(expanded, { force: true });
+                        }
                       }
-                    }
-                  },
-                  catch: (error) => error,
-                });
+                    },
+                    catch: (error) => error,
+                  });
                 yield* report({
                   current: 2,
                   total: 3,
@@ -397,6 +888,7 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                 });
                 const result = yield* access(actor, (vault) => {
                   if (!isCurrent()) throw new AppError("Prévia cancelada.", 409);
+                  requirePreservedArchiveHolds(vault, sourceHolds);
                   const expiresAt = Date.now() + 20 * 60000;
                   const preview: Preflight = {
                     id,
@@ -526,8 +1018,8 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                         ),
                         nativeSystemAuditReducer,
                       );
-                      mkdirSync(directory, { recursive: true, mode: 0o700 });
-                      const safety = await publishSnapshot(held, workDirectory, directory, {
+                      mkdirSync(privateRecovery, { recursive: true, mode: 0o700 });
+                      const safety = await publishSnapshot(held, workDirectory, privateRecovery, {
                           signal,
                         }),
                         safetyArtifactId = newId();
@@ -549,6 +1041,7 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                         jobId: data.requestId,
                         beforePublish: async (candidate: Vault) => {
                           validateNativeGraph(candidate);
+                          requirePreservedArchiveHolds(held, activeArchiveHolds(candidate));
                           if (
                             candidate.readRequest(data.requestId) ||
                             readNativeJob(candidate, data.requestId)
@@ -643,50 +1136,246 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
               }),
           );
         });
+      const snapshotCache = new WeakMap<
+        Vault,
+        { sequence: number; snapshots: QueuedJobSummary[] }
+      >();
+      function snapshotJobs(vault: Vault) {
+        const sequence = vault.lastFactSequence(NativeJobEventTypeSchema.literals);
+        const cached = snapshotCache.get(vault);
+        if (cached?.sequence === sequence) return cached.snapshots;
+        // Reconcile interrupted jobs on the first read of each unlocked vault
+        // and after job events. Unrelated clinical writes cannot invalidate this cache.
+        const snapshots = jobs
+          .recoverInterrupted(vault)
+          .filter(
+            (state) =>
+              state.job.type === "vault.snapshot.create" &&
+              vault.factDeviceId(state.revision.factId) === vault.deviceId,
+          )
+          .map((state) => state.job);
+        snapshotCache.set(vault, {
+          sequence: vault.lastFactSequence(NativeJobEventTypeSchema.literals),
+          snapshots,
+        });
+        return snapshots;
+      }
+      const scheduleGate = yield* Semaphore.make(1);
+      const schedule = (trigger: "tick" | "close" | "lock") =>
+        scheduleGate.withPermits(1)(
+          Effect.gen(function* () {
+            const selected = yield* lifecycle.withVault((vault) =>
+              Effect.try({
+                try: () => {
+                  const record = getClinicalRecord(vault, "backupPolicy", vault.vaultId);
+                  if (!record) return null;
+                  const actor = authorize(vault, {
+                    id: record.entity.ownerUserId,
+                    name: record.entity.ownerName,
+                    role: "admin",
+                  });
+                  const configured = getPolicy(vault, actor);
+                  const policies = [
+                    configured,
+                    ...(configured.clinicalArchive && recoveryPolicy(configured)
+                      ? [recoveryPolicy(configured)!]
+                      : []),
+                  ];
+                  const snapshots = snapshotJobs(vault);
+                  if (
+                    !policies.some(
+                      (policy) =>
+                        policy.enabled &&
+                        (trigger === "tick" ||
+                          (trigger === "close" ? policy.onClose : policy.onLock)),
+                    )
+                  )
+                    return null;
+                  const pending = snapshots.find(
+                    (job) => job.status === "queued" || job.status === "running",
+                  );
+                  if (pending)
+                    return trigger === "tick"
+                      ? null
+                      : { actor, pending, kind: "recovery" as const };
+                  const consultationSequence = vault.lastFactSequence([
+                    "ConsultationCompleted.v1",
+                    "EncounterDocumentCertified.v1",
+                    "EncounterDocumentAmended.v1",
+                    "PatientDocumentArchived.v1",
+                    "PatientDocumentRetentionReviewed.v1",
+                    "PatientDocumentLegalHoldPlaced.v1",
+                    "PatientDocumentLegalHoldReleased.v1",
+                    "ArchiveTimestampVerified.v1",
+                  ]);
+                  const changeSequence = vault.lastFactSequence([
+                    ...criticalTypes,
+                    "ArchiveTimestampVerified.v1",
+                    "UserCreated.v1",
+                    "UserRoleChanged.v1",
+                    "UserProfileChanged.v1",
+                    "UserRemoved.v1",
+                    "CredentialCreated.v1",
+                    "CredentialChanged.v1",
+                    "CredentialRemoved.v1",
+                    "PasswordCredentialChanged.v1",
+                    "VaultRecoveryChanged.v1",
+                    "VaultRecoveryKeyRegenerated.v1",
+                  ]);
+                  const now = Date.now();
+                  const policy = policies.find((candidate) =>
+                    backupDue({
+                      policy: candidate,
+                      jobs: snapshots,
+                      consultationSequence,
+                      changeSequence,
+                      now,
+                      trigger,
+                    }),
+                  );
+                  if (!policy) return null;
+                  return {
+                    actor,
+                    pending: null,
+                    kind: policy.clinicalArchive ? ("clinical" as const) : ("recovery" as const),
+                  };
+                },
+                catch: (error) => error,
+              }),
+            );
+            if (!selected) return null;
+            return {
+              actor: selected.actor,
+              job:
+                selected.pending ??
+                (yield* create(selected.actor, { requestId: newId(), kind: selected.kind }, true)),
+            };
+          }),
+        );
+      const timestampGate = yield* Semaphore.make(1);
+      let timestampRetryAt = 0;
+      const timestamp = timestampGate
+        .withPermits(1)(
+          Effect.gen(function* () {
+            if (Date.now() < timestampRetryAt) return;
+            const work = yield* lifecycle.withVault((vault) =>
+              Effect.try(() => {
+                const record = getClinicalRecord(vault, "backupPolicy", vault.vaultId);
+                if (!record?.entity.timestamp) return null;
+                const actor = authorize(vault, {
+                  id: record.entity.ownerUserId,
+                  name: record.entity.ownerName,
+                  role: "admin",
+                });
+                const policy = getPolicy(vault, actor);
+                if (!policy.timestamp) return null;
+                const selection = selectArchiveEvidence(
+                  vault,
+                  policy.timestamp,
+                  policy.timezone ?? "America/Sao_Paulo",
+                  Date.now(),
+                );
+                return (
+                  selection && {
+                    selection,
+                    policy: policy.timestamp,
+                    actor,
+                    deviceId: vault.deviceId,
+                  }
+                );
+              }),
+            );
+            if (!work) return;
+            timestampRetryAt = Date.now() + 5 * 60_000;
+            const evidence = yield* Effect.tryPromise({
+              try: (signal) => acquireArchiveEvidence(work.selection, work.policy, signal),
+              catch: () =>
+                new AppError("Não foi possível verificar o carimbo de tempo configurado.", 503),
+            });
+            yield* access(work.actor, (vault, actor) => {
+              if (
+                vault.deviceId !== work.deviceId ||
+                JSON.stringify(getPolicy(vault, actor).timestamp) !== JSON.stringify(work.policy)
+              )
+                return;
+              saveArchiveEvidence(vault, actor, evidence);
+            });
+            timestampRetryAt = 0;
+          }),
+        )
+        .pipe(
+          Effect.catchCause(() =>
+            Effect.logWarning("Carimbo de tempo pendente; será reavaliado em nova rotina."),
+          ),
+        );
       const scheduled = Effect.gen(function* () {
-        const selected = yield* lifecycle.withVault((vault) =>
+        const actor = yield* lifecycle.withVault((vault) =>
           Effect.try({
             try: () => {
               const record = getClinicalRecord(vault, "backupPolicy", vault.vaultId);
-              if (!record?.entity.enabled) return null;
-              const actor = authorize(vault, {
+              if (!record) return null;
+              return authorize(vault, {
                 id: record.entity.ownerUserId,
                 name: record.entity.ownerName,
                 role: "admin",
               });
-              const policy = getPolicy(vault, actor);
-              if (!policy.enabled) return null;
-              const latest = jobs
-                .recoverInterrupted(vault)
-                .find(
-                  (state) =>
-                    state.job.type === "vault.snapshot.create" &&
-                    vault.factDeviceId(state.revision.factId) === vault.deviceId,
-                );
-              if (
-                latest &&
-                (["queued", "running"].includes(latest.job.status) ||
-                  Date.now() - Date.parse(latest.job.createdAt) < policy.intervalMinutes * 60000)
-              )
-                return null;
-              return actor;
             },
             catch: (error) => error,
           }),
         );
-        return selected ? yield* create(selected, { requestId: newId() }) : null;
+        if (actor) yield* replicatePending(actor);
+        const selected = yield* schedule("tick");
+        return selected?.job ?? null;
       });
+      const beforeBoundary = (trigger: "close" | "lock") =>
+        Effect.gen(function* () {
+          if ((yield* lifecycle.status).state !== "unlocked") return;
+          // Await an already queued copy, then check whether newer clinical changes
+          // still require a final recovery point.
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const selected = yield* schedule(trigger);
+            if (!selected) return;
+            const job = yield* jobs.await(selected.actor, selected.job.id);
+            if (job.status !== "succeeded")
+              throw new AppError("Cópia de encerramento não concluída.", 503);
+          }
+        });
+      const changes = yield* events.subscribe();
+      yield* Effect.forkScoped(
+        Stream.runForEach(changes, ({ event }) =>
+          event.type === "record.changed" &&
+          (event.entityType === "consultation" ||
+            event.entityType === "patientDocument" ||
+            event.entityType === "encounterDocument")
+            ? schedule("tick").pipe(
+                Effect.catchCause(() => Effect.succeed(null)),
+                Effect.asVoid,
+              )
+            : Effect.void,
+        ),
+      );
       yield* Effect.forkScoped(
         scheduled.pipe(
           Effect.catchCause(() => Effect.succeed(null)),
           Effect.repeat(Schedule.spaced("1 minute")),
+          Effect.delay("1 minute"),
         ),
+      );
+      yield* Effect.forkScoped(
+        timestamp.pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.delay("1 minute")),
       );
       return {
         create,
         preflight,
         apply,
         scheduled,
+        beforeShutdown: beforeBoundary("close"),
+        beforeLock: beforeBoundary("lock"),
+        replicationStatus: (actor) =>
+          access(
+            actor,
+            (vault, current) => pendingReplicas(vault, getPolicy(vault, current)).length,
+          ),
         upload: (actor, body) =>
           Effect.gen(function* () {
             const current = yield* access(actor, (_vault, authorized) => authorized);
@@ -705,21 +1394,125 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
               const data = Schema.decodeUnknownSync(NativeBackupPolicyInputSchema, {
                 onExcessProperty: "error",
               })(input);
+              const prior = getPolicy(vault, current);
+              const timezone = data.timezone ?? prior.timezone ?? "America/Sao_Paulo";
+              try {
+                new Intl.DateTimeFormat("en-US", { timeZone: timezone }).resolvedOptions();
+              } catch {
+                throw new AppError("Fuso horário inválido.", 400);
+              }
+              const destinations = normalizeBackupDirectories(
+                data.directory ?? prior.directory,
+                data.mirrorDirectories ?? prior.mirrorDirectories ?? [],
+                path,
+              );
               const value = Schema.decodeUnknownSync(NativeBackupPolicySchema)({
                 enabled: data.enabled,
+                deduplicate: data.deduplicate ?? prior.deduplicate ?? false,
+                recoveryRoutine:
+                  data.recoveryRoutine === undefined
+                    ? (prior.recoveryRoutine ?? null)
+                    : data.recoveryRoutine,
+                clinicalArchive:
+                  data.clinicalArchive === undefined
+                    ? (prior.clinicalArchive ?? null)
+                    : data.clinicalArchive,
+                compressionLevel: data.compressionLevel ?? prior.compressionLevel ?? 6,
+                timestamp:
+                  data.timestamp === undefined ? (prior.timestamp ?? null) : data.timestamp,
+                onLock: data.onLock ?? prior.onLock ?? false,
+                intervalEnabled: data.intervalEnabled ?? prior.intervalEnabled ?? true,
+                afterConsultation: data.afterConsultation ?? prior.afterConsultation ?? false,
+                onClose: data.onClose ?? prior.onClose ?? false,
+                dailyAt: data.dailyAt === undefined ? (prior.dailyAt ?? null) : data.dailyAt,
+                timezone,
+                retention:
+                  data.retention === undefined ? (prior.retention ?? null) : data.retention,
+                ...destinations,
                 intervalMinutes: data.intervalMinutes,
-                directory: resolve(data.directory ?? getPolicy(vault, current).directory),
                 ownerUserId: current.id,
                 ownerName: current.name,
                 updatedAt: stampTime(),
               });
-              return new ClinicalContext(vault, current).save(
+              if (value.recoveryRoutine && !value.clinicalArchive)
+                throw new AppError(
+                  "A rotina operacional separada exige um perfil de prontuários.",
+                  400,
+                );
+              if (value.recoveryRoutine) {
+                normalizeBackupDirectories(
+                  value.recoveryRoutine.directory,
+                  value.recoveryRoutine.mirrorDirectories,
+                  path,
+                );
+                if (
+                  value.recoveryRoutine.enabled &&
+                  !value.recoveryRoutine.intervalEnabled &&
+                  !value.recoveryRoutine.dailyAt &&
+                  !value.recoveryRoutine.onClose &&
+                  !value.recoveryRoutine.onLock
+                )
+                  throw new AppError("Selecione uma rotina de recuperação operacional.", 400);
+              }
+              requireSelectiveDestinations(value);
+              const changedDestinations =
+                JSON.stringify([
+                  prior.directory,
+                  prior.mirrorDirectories,
+                  prior.clinicalArchive,
+                  prior.recoveryRoutine?.directory,
+                  prior.recoveryRoutine?.mirrorDirectories,
+                ]) !==
+                JSON.stringify([
+                  value.directory,
+                  value.mirrorDirectories,
+                  value.clinicalArchive,
+                  value.recoveryRoutine?.directory,
+                  value.recoveryRoutine?.mirrorDirectories,
+                ]);
+              if (
+                changedDestinations &&
+                (replicating.size ||
+                  jobs
+                    .recoverInterrupted(vault)
+                    .some(
+                      ({ job }) =>
+                        job.type === "vault.snapshot.create" &&
+                        (job.status === "queued" || job.status === "running"),
+                    ))
+              )
+                throw new AppError(
+                  "Aguarde a cópia em andamento antes de alterar os destinos ou conteúdo.",
+                  409,
+                );
+              if (value.enabled)
+                for (const destination of [value.directory, ...(value.mirrorDirectories ?? [])])
+                  requireBackupPublicationSupport(destination);
+              if (value.recoveryRoutine?.enabled)
+                for (const destination of [
+                  value.recoveryRoutine.directory,
+                  ...value.recoveryRoutine.mirrorDirectories,
+                ])
+                  requireBackupPublicationSupport(destination);
+              if (value.timestamp) validateTimestampPolicy(value.timestamp);
+              if (
+                value.enabled &&
+                value.intervalEnabled === false &&
+                !value.afterConsultation &&
+                !value.onClose &&
+                !value.onLock &&
+                !value.dailyAt
+              )
+                throw new AppError("Selecione pelo menos uma rotina de backup.", 400);
+              const saved = new ClinicalContext(vault, current).save(
                 "backupPolicy",
                 vault.vaultId,
                 value,
                 data,
                 { reason: "Política de cópias de segurança atualizada" },
               );
+              vault.setCompressionLevel(value.compressionLevel ?? 6);
+              return saved;
             }),
           ),
         discard: (actor) =>

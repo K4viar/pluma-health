@@ -143,7 +143,9 @@ export function AgendaPage({
     <div className="grid min-w-0 gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-clinical-text">Agenda</h1>
+          <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
+            Agenda
+          </h1>
           <Link to="/" className="text-sm text-clinical-muted underline underline-offset-2">
             Voltar ao painel do dia
           </Link>

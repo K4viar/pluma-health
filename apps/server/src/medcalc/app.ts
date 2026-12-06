@@ -19,12 +19,16 @@ import {
 import { LeanNativeRpcError } from "@medsuite/medcalc-core/lean/native";
 import { withAbort } from "@medsuite/medcalc-core/lean/withAbort";
 
-import { isJsonObject, parseExactJson } from "./json";
-import { createMedCalcMcpHandler } from "./mcp";
+import { isJsonObject, parseExactJson } from "@medsuite/medcalc-core/mcp/json";
+import { createMedCalcMcpHandler } from "@medsuite/medcalc-core/mcp/handler";
+import {
+  API_VERSION,
+  MCP_LEGACY_BATCH_VERSION,
+  supportsMcpHttpVersion,
+} from "@medsuite/medcalc-core/mcp/version";
 import { BATCH_MAX_ITEMS, buildMcpToolsResponse, buildOpenApiSpec } from "./openapi";
-import { API_VERSION, MCP_LEGACY_BATCH_VERSION, supportsMcpHttpVersion } from "./version";
 
-export { API_VERSION } from "./version";
+export { API_VERSION } from "@medsuite/medcalc-core/mcp/version";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const decodeBatch = Schema.decodeUnknownResult(

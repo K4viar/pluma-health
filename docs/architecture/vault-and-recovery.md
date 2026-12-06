@@ -107,6 +107,15 @@ encrypted storage.
 ## Restore
 
 In Settings, automatic backup uses the same command and job path as an operator backup.
+Consultation events and a periodic scheduler compare signed clinical fact sequences against
+the latest successful snapshot. Daily schedules use the configured IANA time zone. The
+shutdown routine waits for an already queued backup and captures newer clinical changes
+before disposing the runtime, subject to a bounded shutdown window. Local replicas use
+staged, hash-verified copies and signed replication request/completion audit facts for
+retries after unlock. Optional retention removes only authenticated, automatically created
+primary artifacts after successful publication and preserves pending replicas, manual and
+safety snapshots. Remote cloud-provider confirmation and incremental recovery chains are
+not part of this format; every snapshot remains independently restorable.
 Restore preflight authenticates the snapshot and binds the review to its digest and the
 current vault state. Apply requires explicit `RESTAURAR` confirmation and a fresh preflight.
 It creates an encrypted safety copy and revokes sessions. The staged working vault receives its
@@ -127,3 +136,51 @@ Provide `recoveryPassphrase`, `email`, `newPassword` and `reason` as JSON on pro
 standard input. Recovery authenticates the vault, requires an existing administrator,
 makes an encrypted safety copy, revokes sessions and records the reason. After restarting,
 unlock the vault and sign in with the new password.
+
+### Experimental archival repository
+
+Automatic backups can opt into a logical encrypted-row repository. Keep the entire destination, including the hidden `.pluma-repository-v1` directory: recovery manifests reference shared encrypted blocks and are not portable alone. Manual and safety snapshots remain self-contained. Restore by local manifest path with its repository present. Each manifest can be recovered independently, without replaying previous versions; verification reconstructs the authenticated logical snapshot. Rotation removes manifests, not shared blocks. Offline copy-compaction can reclaim unreachable recovery blocks without destructive in-place collection: stop every writer to the repository and run `bun run vault:repository-compact -- --vault PATH --source DIRECTORY --destination NEW_DIRECTORY`, supplying the recovery passphrase on protected stdin as JSON. The destination must not exist. Every retained recovery point (including portable snapshots) is authenticated against the source vault and reverified after copying. The origin is untouched; do not use a destination marked `.pluma-compaction-incomplete`. After independent verification, configure the new directory and retire the old copy only under the applicable retention policy. This command operates on one vault’s recovery repository; clinical archive versions and mirrors are not automatically pruned. Remote mirrors need filesystem support for the publication protocol; a copied manifest alone does not confirm remote recoverability.
+
+New fact payloads, projections and blob chunks can use adaptive Zstandard compression before authenticated encryption (levels 3, 6, 12, 22). Existing encrypted facts are not rewritten. The compression level is saved in the vault policy. Deduplication is scoped to ciphertext within one vault; identical plaintext encrypted separately is not promised to deduplicate.
+
+Desktop consultation capture supports optional archival in Opus (12–64 kbps), FLAC or PCM. The physician selects a consent PDF belonging to that consultation and explicitly attests authorization. The application checks linkage and PDF format, not authenticity of the patient's signature. The archive is a durable clinical document with encoded-byte and captured-PCM commitments; lossy Opus is not a bit-exact copy of PCM. Temporary transcription buffers are not included in backups. Successful recording finalization is required; interrupted capture recovery is not yet implemented. Audio archival requires a justified indefinite retention policy or a specific review date. Review dates are not deletion deadlines. Clinicians can revise the policy and place or release a documented legal hold through append-only authenticated document revisions without modifying the original recording or consent metadata. In-place restore preflight and publication refuse candidates that would remove an active audio legal hold or its recording/consent commitment. Restoring to a separate vault remains possible; a separate restore does not replace the protected live archive.
+
+Optional RFC 3161 timestamping uses a configured HTTPS timestamp authority and explicit trusted certificates. Only a digest of a domain-separated signed vault checkpoint is transmitted, not medical content. The encrypted audit history preserves the verified response, request, checkpoint and trust-anchor fingerprints. Consultation mode batches pending changes on the periodic tick; daily/weekly/monthly mode evaluates after 20:00 local time. A successful timestamp binds the included data to a time no later than issuance, not the truth of the consultation or the exact recording time. Actual ICP-Brasil accreditation, provider credentials, long-term renewal and independent evidence export still require validation. No default authority is contacted.
+
+No automatic destruction of signed clinical history is introduced. Indefinite retention is not a declaration of lawful indefinite retention of every audio recording; purpose, legal basis, withdrawal, lawful disposal of historical copies, and patient rights require separate governance and implementation before production deployment.
+
+### Selective clinical archives
+
+Independent schedules and destinations support both a full operational snapshot and an encrypted selective
+clinical archive (`.pepclinical`). The selective profile independently includes or excludes
+raw transcript facts, drafts and scheduling data. The default selective profile excludes all
+three. Patient identity and clinical records, approved encounter documents and subsequent
+amendments, archived documents/audio and their consent/retention events are preserved.
+A transcript excerpt explicitly incorporated into a retained clinical fact remains part of that
+fact. Previously published archives are not retroactively scrubbed.
+
+Encounter document approval creates an attributed, internally signed vault fact. Subsequent
+changes require an explicit amendment with a reason and the expected current revision.
+Earlier approved versions remain in the history. This approval is not an ICP-Brasil qualified
+medical signature. Existing symbolic signatures on issued documents are not upgraded by backup.
+
+Selective archives store compressed authenticated encrypted objects with vault-scoped
+deduplication and immutable signed manifests. Changed roots link to the preceding manifest SHA-256; unchanged roots, profile and recovery envelope reuse the existing manifest. Clinical versions are not automatically rotated. Keep the manifest and the entire
+`.pluma-clinical-v1` repository directory together. A selective archive cannot restore the live
+vault, credentials or settings. Complete backups use their own configured primary and mirrors, defaulting to local
+`full-recovery` when no separate routine is configured. Overlapping destinations are refused. Keep
+separate complete recovery copies, and do not externally sync the live vault or its parent.
+
+Offline verification is available with `bun run vault:clinical-archive verify --archive PATH`
+and the recovery passphrase supplied as JSON on stdin (the same input format as vault snapshot
+tooling). Use `--public-key KEY` to pin a separately trusted archive signing key. Without it,
+verification establishes internal consistency, not independently trusted signer identity.
+The explicit `extract --archive PATH --destination NEW_DIRECTORY` operation additionally
+exports decrypted NDJSON facts and original binary blobs to a newly created private directory.
+Treat these as sensitive plaintext. This is an evidence/data extraction tool, not an operational
+vault import or independent qualified-signature validator.
+
+Changing the inclusion policy prevents queued artifacts of another profile from replicating
+to the newly selected destinations. It does not erase prior archives or shared blocks.
+Clinical-archive shared-object reclamation, disposal across historical/remote copies, and external
+timestamp-provider validation remain separate work. Archive publication runs on a separate worker using a consistent read-only WAL transaction; an authenticated prior checkpoint allows reuse of complete index subtrees and extraction of only newly appended facts. Historical encrypted objects still undergo an integrity pass, and the source vault is verified before reading.

@@ -2,6 +2,7 @@ export {
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
   USER_PIN_MAX_ATTEMPTS,
+  bindVerifiedSigningIdentity,
   buildClearSessionCookie,
   buildSessionCookie,
   changeOwnPassword,

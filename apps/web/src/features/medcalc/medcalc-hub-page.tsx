@@ -104,12 +104,15 @@ export function MedCalcHubPage() {
 
   return (
     <section
-      className="mx-auto max-w-7xl space-y-5 text-clinical-text"
+      className="mx-auto max-w-6xl space-y-3 text-clinical-text"
       aria-labelledby="medcalc-title"
     >
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 id="medcalc-title" className="text-2xl font-bold tracking-tight sm:text-3xl">
+          <h1
+            id="medcalc-title"
+            className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] sm:text-3xl"
+          >
             MedCalc Hub
           </h1>
           <p className="mt-1 text-sm text-clinical-muted">
@@ -119,18 +122,18 @@ export function MedCalcHubPage() {
         <Link
           to="/calculators/about"
           state={aboutState}
-          className="inline-flex min-h-11 items-center rounded-md text-sm font-medium text-sage-800 underline underline-offset-4 dark:text-sage-200"
+          className="inline-flex min-h-10 items-center rounded-md text-sm font-medium text-clinical-primary underline underline-offset-4"
         >
           Sobre e privacidade
         </Link>
       </header>
 
-      <div className="soft-shadow grid gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4 sm:grid-cols-3">
+      <div className="soft-shadow grid gap-2.5 rounded-lg border border-clinical-border bg-clinical-surface p-3 sm:grid-cols-3">
         <div className="sm:col-span-3">
           <Field label="Buscar calculadoras">
             <span className="relative block">
               <Search
-                className="pointer-events-none absolute top-3.5 left-3 size-4 text-clinical-muted"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-clinical-muted"
                 aria-hidden="true"
               />
               <Input
@@ -227,7 +230,7 @@ export function MedCalcHubPage() {
               : "Nenhuma calculadora corresponde à busca e aos filtros selecionados."}
         </EmptyState>
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {results.map(({ entry, approximate }) => {
             const destination: HubReturn = { search, entryKey: entry.key };
             const id = hubReturnFocusId(destination, entry.key);
@@ -235,7 +238,7 @@ export function MedCalcHubPage() {
             return (
               <li
                 key={entry.key}
-                className="soft-shadow relative flex flex-col gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4 transition-[border-color,transform,box-shadow] duration-[var(--motion-duration-fast)] hover:-translate-y-0.5 hover:border-clinical-border-strong"
+                className="soft-shadow relative flex flex-col gap-2 rounded-lg border border-clinical-border bg-clinical-surface p-3 transition-[border-color,transform,box-shadow] duration-[var(--motion-duration-fast)] hover:-translate-y-0.5 hover:border-clinical-border-strong active:translate-y-0 active:scale-[0.99]"
               >
                 <Link
                   id={id}
@@ -248,14 +251,14 @@ export function MedCalcHubPage() {
                   onClick={(event) => {
                     if (isUnmodifiedPrimaryClick(event)) rememberHubResult(search, entry.key);
                   }}
-                  className="mr-10 block rounded-sm after:absolute after:inset-0 after:rounded-xl text-base font-semibold text-sage-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 dark:text-sage-200"
+                  className="mr-9 block rounded-sm after:absolute after:inset-0 after:rounded-lg text-[15px] leading-snug font-semibold tracking-[-0.015em] text-clinical-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-4"
                 >
                   {entry.name}
                   {approximate ? (
                     <span className="ml-2 text-xs font-normal text-clinical-muted"> Sugestão</span>
                   ) : null}
                 </Link>
-                <div className="absolute top-1 right-1 z-10">
+                <div className="absolute top-2 right-2 z-10">
                   <CalculatorFavoriteButton
                     entryKey={entry.key}
                     name={entry.name}

@@ -122,6 +122,11 @@ export async function readEncounterSocketStateSize(
 export async function createNativeHttpFixture(
   options?: Parameters<typeof makeNativeRuntime>[1],
   seed?: { snapshot: string; passphrase: string },
+  signing?: {
+    configuration: NonNullable<Parameters<typeof createNativeApp>[0]["vidaasConfiguration"]>;
+    crm: string;
+    localSigningAdapter?: NonNullable<Parameters<typeof createNativeApp>[0]["localSigningAdapter"]>;
+  },
 ) {
   const directory = mkdtempSync(join(tmpdir(), "pep-native-full-http-"));
   const vaultPath = join(directory, "clinic.pepvault");
@@ -144,7 +149,19 @@ export async function createNativeHttpFixture(
     },
   });
   const origin = server.url.origin;
-  const app = createNativeApp({ runtime, baseUrl: origin, webOrigin: origin });
+  const app = createNativeApp({
+    runtime,
+    baseUrl: origin,
+    webOrigin: origin,
+    ...(signing
+      ? {
+          vidaasConfiguration: signing.configuration,
+          ...(signing.localSigningAdapter
+            ? { localSigningAdapter: signing.localSigningAdapter }
+            : {}),
+        }
+      : {}),
+  });
   let cookie = "";
   const send = (path: string, method = "GET", body?: unknown, overrideCookie?: string) =>
     fetch(origin + path, {
@@ -170,6 +187,7 @@ export async function createNativeHttpFixture(
   try {
     const admin = {
       name: "Administradora Sintética",
+      ...(signing ? { crm: signing.crm } : {}),
       email: "synthetic-full@example.invalid",
       password: "SYNTHETIC_FULL_HTTP_PASSWORD_1a09",
     };

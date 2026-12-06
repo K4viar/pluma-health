@@ -1,3 +1,4 @@
+import { defaultStoragePath, localDataHome } from "../../packages/shared/src/local-storage";
 import { parseArgs } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -224,7 +225,12 @@ const dataset = resolve(values["dataset-dir"] ?? defaultDatasetDirectory());
 const install = resolve(
   values["nemotron-dir"] ??
     process.env.PEP_LOCAL_NEMOTRON_DIR ??
-    join(homedir(), ".local/share/pep-local/nemotron"),
+    defaultStoragePath(
+      localDataHome(process.platform, process.env, homedir(), join),
+      "nemotron",
+      join,
+      process.platform,
+    ),
 );
 const cases = values.cases?.split(",") ?? [...DATASET_CASE_IDS];
 if (!cases.every(isDatasetCaseId) || new Set(cases).size !== cases.length)

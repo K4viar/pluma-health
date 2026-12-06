@@ -182,7 +182,7 @@ async function runCase(api: Fixture, scenario: Scenario, index: number) {
         "scores",
         base + "/scores/propose",
         Schema.Array(ScoreProposalCard),
-        {},
+        { calculatorId: "curb-65" },
       );
       const curb = scores.find(({ calculatorId }) => calculatorId === "curb-65");
       check(curb?.kind === "partial", "CURB-65 deve permanecer parcial até revisão.");
@@ -460,7 +460,6 @@ if (values.help) {
     try {
       const settings = await api.send("/api/settings/ai", "PUT", {
         scribe: provider,
-        score_router: provider,
         score_extractor: provider,
         rx_selector: provider,
       });

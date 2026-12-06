@@ -272,6 +272,13 @@ export function analyzeSource(file, source) {
     }
   };
   const checkOrigin = (node, value) => {
+    // SERPRO is a local certificate middleware, not a Pluma server endpoint.
+    // Restrict the exception to its exact documented TLS address and adapter.
+    if (
+      file === "apps/web/src/features/serpro-local-signer.ts" &&
+      value === "wss://127.0.0.1:65156/signer/"
+    )
+      return;
     if (checkClientOrigins && typeof value === "string" && loopbackLiteral.test(value)) {
       report(
         node.start,

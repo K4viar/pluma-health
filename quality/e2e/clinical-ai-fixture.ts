@@ -78,7 +78,7 @@ function completeChat(body: unknown, acoustic: boolean) {
             ? {
                 ...confirmed("respiratoryRate", 32, "FR 32"),
                 sourceIndex: Number(
-                  /Fonte (\d+) \(audio_transcript\): FR /u.exec(
+                  /Fonte (\d+) \(audio_transcript(?:, [^)]*)?\): FR /u.exec(
                     messages.map(({ content }) => content).join("\n"),
                   )?.[1] ?? -1,
                 ),
@@ -95,6 +95,8 @@ function completeChat(body: unknown, acoustic: boolean) {
 }
 
 export async function startClinicalAiFixture(acoustic = false) {
+  let nextScore:
+    { started: PromiseWithResolvers<void>; stopped: PromiseWithResolvers<void> } | undefined;
   const server = createServer(async (request, response) => {
     try {
       const chunks: Buffer[] = [];
@@ -121,7 +123,15 @@ export async function startClinicalAiFixture(acoustic = false) {
         response.setHeader("Content-Type", "application/json");
         response.end(JSON.stringify({ text: transcript }));
       } else if (request.method === "POST" && request.url === "/v1/chat/completions") {
-        const output = completeChat(JSON.parse(body.toString("utf8")), acoustic);
+        const parsed: unknown = JSON.parse(body.toString("utf8"));
+        if (nextScore && chatRequest(parsed).model === "score") {
+          const held = nextScore;
+          nextScore = undefined;
+          response.once("close", () => held.stopped.resolve());
+          held.started.resolve();
+          return;
+        }
+        const output = completeChat(parsed, acoustic);
         response.setHeader("Content-Type", "application/json");
         response.end(
           JSON.stringify({
@@ -152,9 +162,16 @@ export async function startClinicalAiFixture(acoustic = false) {
   }
   return {
     baseUrl: `http://127.0.0.1:${address.port}/v1`,
+    holdNextScore() {
+      const started = Promise.withResolvers<void>();
+      const stopped = Promise.withResolvers<void>();
+      nextScore = { started, stopped };
+      return { started: started.promise, stopped: stopped.promise };
+    },
     close: () =>
-      new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      ),
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+        server.closeAllConnections();
+      }),
   };
 }

@@ -71,14 +71,12 @@ export function DocumentSettingsForm({
         )}
       </form>
       {mutation.error ? (
-        <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
           {mutation.error.message}
         </p>
       ) : null}
       {mutation.isSuccess ? (
-        <output className="block mt-3 text-sm text-teal-800 dark:text-sage-300">
-          Configurações salvas.
-        </output>
+        <output className="block mt-3 text-sm text-clinical-primary">Configurações salvas.</output>
       ) : null}
     </Panel>
   );

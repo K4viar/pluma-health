@@ -22,10 +22,47 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
   const foreignFinding = "ACHADO_DE_OUTRO_PACIENTE_ea2c";
   const privateMessage = "MENSAGEM_CLINICA_SINTETICA_3720";
   const privateReply = "RESPOSTA_CLINICA_SINTETICA_6846";
+  let semanticStep = 0;
   const model = new MockLanguageModelV4({
     doGenerate: async ({ prompt, responseFormat }) => {
       if (responseFormat?.type === "json") {
-        expect(JSON.stringify(prompt)).toContain("Rascunho original");
+        const promptText = JSON.stringify(prompt);
+        if (promptText.includes("Informe PA e FC")) {
+          expect(promptText).toContain("PA: 128/82");
+          expect(promptText).toContain("FC: 76 bpm");
+          expect(promptText).toContain("vital_sign");
+          semanticStep += 1;
+          const draft = {
+            id: 1,
+            status: "filled",
+            text: "PA 128/82 mmHg, FC 76 bpm.",
+            sources: [1],
+          };
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  fields: [
+                    semanticStep === 1
+                      ? draft
+                      : {
+                          ...draft,
+                          fulfillment: "complete",
+                          reason: "Sinais vitais registrados no atendimento.",
+                          conflicts: [],
+                          uncertainties: [],
+                        },
+                  ],
+                }),
+              },
+            ],
+            finishReason,
+            usage,
+            warnings: [],
+          };
+        }
+        expect(promptText).toContain("Rascunho original");
         return {
           content: [
             {
@@ -196,6 +233,16 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
     expect(decodeThread(await restored.json()).messages[0]?.content).toBe(privateMessage);
 
     const beforeDocument = await (await api.send("/api/consultations/" + consultation.id)).text();
+    expect(
+      (
+        await api.send("/api/vital-signs", "POST", {
+          patientId: first.id,
+          consultationId: consultation.id,
+          bloodPressure: "128/82",
+          heartRateBpm: 76,
+        })
+      ).status,
+    ).toBe(201);
     const proposal = await api.send("/api/assistant/improve-document", "POST", {
       consultationId: consultation.id,
       documentTitle: "Evolução",
@@ -208,6 +255,19 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
       summary: "Pontuação.",
       citations: [],
     });
+    const semanticProposal = await api.send("/api/assistant/improve-document", "POST", {
+      consultationId: consultation.id,
+      documentTitle: "Relatório",
+      currentText: "Texto fixo",
+      instruction: "Informe PA e FC.",
+      templateField: { label: "Sinais vitais", instruction: "Informe PA e FC." },
+    });
+    expect(semanticProposal.status).toBe(200);
+    expect(await semanticProposal.json()).toMatchObject({
+      fieldStatus: "filled",
+      proposedText: "PA 128/82 mmHg, FC 76 bpm.",
+    });
+    expect(semanticStep).toBe(2);
     expect(await (await api.send("/api/consultations/" + consultation.id)).text()).toBe(
       beforeDocument,
     );

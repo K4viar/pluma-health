@@ -1,21 +1,39 @@
 import { NativeActorSchema } from "@medsuite/contracts/native-patient";
 import { pepEnvironmentResponseSchema } from "@medsuite/contracts/environment";
 import { VaultLifecycleError } from "@medsuite/contracts/vault";
+import { makeNativeRuntime } from "@medsuite/server-runtime/native-runtime";
+import { consultationOutputSchema } from "@medsuite/contracts/consultation";
 import { NativeBackupService } from "@medsuite/server-runtime/native-backup";
 import { readNativeJob } from "@medsuite/projections/jobs";
 import { nativeGraphPolicy } from "@medsuite/projections/integrity";
-import { openVault } from "@medsuite/vault-store";
+import { openVault, verifyClinicalArchive } from "@medsuite/vault-store";
+import { prepareTranscriptFinal } from "@medsuite/clinical-facts/record";
+import { nativeVaultReducer } from "@medsuite/projections/system-audit";
+import { TranscriptTurnId } from "@medsuite/contracts/primitives/ids";
 import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
 import { NativeJobsService } from "@medsuite/server-runtime/native-jobs";
 import { afterEach, expect, test } from "bun:test";
 import { Effect, Schedule, Schema } from "effect";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readNativePatient } from "@medsuite/projections/patient";
 import { VaultManager, vaultMetaPath } from "@medsuite/server-runtime/vault-manager";
 import { restoreNativeCopy } from "../src/native-maintenance";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
+
+const body = (text: string) => ({
+  type: "doc",
+  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+});
 
 const fixtures: Awaited<ReturnType<typeof createNativeHttpFixture>>[] = [];
 afterEach(async () => {
@@ -377,3 +395,392 @@ test("exported backup after master password rotation and recovery key regenerati
     rmSync(cleanDir, { recursive: true, force: true });
   }
 }, 40000);
+
+test("offline replica is retried from its original encrypted artifact after reopening", async () => {
+  const api = await fixture();
+  const destination = join(api.directory, "external");
+  const policy = await api.send("/api/vault/backup-policy", "PATCH", {
+    enabled: true,
+    intervalMinutes: 60,
+    intervalEnabled: false,
+    onClose: true,
+    mirrorDirectories: [destination],
+  });
+  expect(policy.status).toBe(200);
+  await api.patient();
+  const saved = await snapshot(api);
+  expect(saved.result.pendingReplicas).toBe(1);
+  expect(existsSync(destination)).toBe(false);
+  const primary = join(api.directory, "snapshots", saved.result.fileName);
+  expect(existsSync(primary)).toBe(true);
+  await api.runtime.dispose();
+  mkdirSync(destination);
+  const reopened = makeNativeRuntime(join(api.directory, "clinic.pepvault"));
+  try {
+    await reopened.runPromise(
+      Effect.gen(function* () {
+        yield* (yield* VaultLifecycleService).unlock(nativeSyntheticPassphrase);
+        const backup = yield* NativeBackupService;
+        expect(yield* backup.replicationStatus(api.actor)).toBe(1);
+        expect(yield* backup.scheduled).toBe(null);
+        expect(yield* backup.replicationStatus(api.actor)).toBe(0);
+        const list = yield* (yield* NativeJobsService).list(api.actor, "vault");
+        expect(list.filter((job) => job.type === "vault.snapshot.create")).toHaveLength(1);
+      }),
+    );
+    expect(readFileSync(join(destination, saved.result.fileName))).toEqual(readFileSync(primary));
+  } finally {
+    await reopened.dispose();
+  }
+}, 30000);
+
+test("consultation completion creates a recovery point and shutdown avoids duplicates", async () => {
+  const api = await fixture();
+  const patient = await api.patient();
+  expect(
+    (
+      await api.send("/api/vault/backup-policy", "PATCH", {
+        enabled: true,
+        intervalMinutes: 60,
+        intervalEnabled: false,
+        afterConsultation: true,
+        onClose: true,
+      })
+    ).status,
+  ).toBe(200);
+  const runSchedule = () =>
+    api.runtime.runPromise(Effect.flatMap(NativeBackupService, (service) => service.scheduled));
+  expect(await runSchedule()).toBe(null);
+  const started = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+  expect(started.status).toBe(201);
+  const encounter = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await started.json(),
+  ).consultation;
+  const updated = await api.send("/api/consultations/" + encounter.id, "PATCH", {
+    expectedUpdatedAt: encounter.updatedAt,
+    reasonForEncounter: "Sintético",
+    assessment: "Sintético",
+    plan: "Sintético",
+  });
+  expect(updated.status).toBe(200);
+  const saved = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await updated.json(),
+  ).consultation;
+  expect(
+    (
+      await api.send("/api/consultations/" + encounter.id + "/complete", "POST", {
+        expectedUpdatedAt: saved.updatedAt,
+      })
+    ).status,
+  ).toBe(200);
+  const snapshots = () =>
+    api.runtime.runPromise(
+      Effect.flatMap(NativeJobsService, (jobs) => jobs.list(api.actor, "vault")),
+    );
+  let job = (await snapshots()).find((item) => item.type === "vault.snapshot.create");
+  for (let attempt = 0; !job && attempt < 50; attempt++) {
+    await Bun.sleep(100);
+    job = (await snapshots()).find((item) => item.type === "vault.snapshot.create");
+  }
+  if (!job) throw new Error("No backup queued on consultation completion");
+  const done = await completed(api, job.id);
+  expect(done.status).toBe("succeeded");
+  expect(done.result).toMatchObject({ type: "snapshot", automatic: true });
+  expect(await runSchedule()).toBe(null);
+  const closeBackup = () =>
+    api.runtime.runPromise(
+      Effect.flatMap(NativeBackupService, (service) => service.beforeShutdown),
+    );
+  await closeBackup();
+  expect((await snapshots()).filter((item) => item.type === "vault.snapshot.create")).toHaveLength(
+    1,
+  );
+  const reopen = await api.send("/api/consultations/" + encounter.id + "/reopen", "POST", {
+    expectedUpdatedAt: Schema.decodeUnknownSync(consultationOutputSchema)(
+      await (await api.send("/api/consultations/" + encounter.id)).json(),
+    ).consultation.updatedAt,
+    reason: "Revisão sintética para teste",
+  });
+  expect(reopen.status).toBe(200);
+  await closeBackup();
+  expect(
+    (await snapshots()).filter(
+      (item) => item.type === "vault.snapshot.create" && item.status === "succeeded",
+    ),
+  ).toHaveLength(2);
+  await closeBackup();
+  expect((await snapshots()).filter((item) => item.type === "vault.snapshot.create")).toHaveLength(
+    2,
+  );
+}, 30000);
+
+test("selective automatic archive preserves approved versions and amendments, excludes raw transcripts and drafts, and mirrors verifiable objects", async () => {
+  const api = await fixture();
+  const patient = await api.patient();
+  const started = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+  expect(started.status).toBe(201);
+  const consultation = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await started.json(),
+  ).consultation;
+  const endpoint = "/api/encounters/" + consultation.id + "/documents";
+
+  const create = await api.send(endpoint, "POST", {
+    title: "Relatório",
+    contentJson: body("DRAFT_PRIVATE_SENTINEL"),
+  });
+  expect(create.status).toBe(201);
+  const draft = (await create.json()).document;
+  const patch = (input: unknown) => api.send(endpoint + "/" + draft.id, "PATCH", input);
+  const approved = await patch({
+    expectedUpdatedAt: draft.updatedAt,
+    contentJson: body("APPROVED_ORIGINAL_SENTINEL"),
+    approval: { action: "certify", reason: "Revisão clínica final" },
+  });
+  expect(approved.status).toBe(200);
+  const original = (await approved.json()).document;
+  expect(original.certification.version).toBe(1);
+  expect(
+    (await patch({ expectedUpdatedAt: original.updatedAt, contentJson: body("NOT_APPROVED") }))
+      .status,
+  ).toBe(409);
+  expect((await api.send(endpoint + "/" + draft.id, "DELETE", { reason: "Teste" })).status).toBe(
+    409,
+  );
+  const amended = await patch({
+    expectedUpdatedAt: original.updatedAt,
+    contentJson: body("APPROVED_AMENDMENT_SENTINEL"),
+    approval: { action: "amend", reason: "Correção clínica registrada" },
+  });
+  expect(amended.status).toBe(200);
+  const corrected = (await amended.json()).document;
+  expect(corrected.certification.version).toBe(2);
+  expect(
+    (
+      await patch({
+        expectedUpdatedAt: original.updatedAt,
+        contentJson: body("STALE"),
+        approval: { action: "amend", reason: "Revisão desatualizada" },
+      })
+    ).status,
+  ).toBe(409);
+  expect(
+    (
+      await api.send(endpoint, "POST", {
+        title: "Rascunho não aprovado",
+        contentJson: body("UNAPPROVED_SENTINEL"),
+      })
+    ).status,
+  ).toBe(201);
+  await api.runtime.runPromise(
+    Effect.flatMap(VaultLifecycleService, (lifecycle) =>
+      lifecycle.withVault((vault) =>
+        Effect.sync(() => {
+          vault.append(
+            prepareTranscriptFinal(
+              api.actor,
+              {
+                factType: "transcript_final",
+                patientId: patient.id,
+                encounterId: consultation.id,
+                turnId: Schema.decodeUnknownSync(TranscriptTurnId)(crypto.randomUUID()),
+                streamId: crypto.randomUUID(),
+                sequence: 0,
+                text: "RAW_TRANSCRIPT_SENTINEL",
+                speaker: "unknown",
+                startedAtMs: 0,
+                endedAtMs: 1000,
+                recordedAt: new Date().toISOString(),
+                diarizationReconciled: false,
+              },
+              crypto.randomUUID(),
+            ),
+            nativeVaultReducer,
+          );
+        }),
+      ),
+    ),
+  );
+  const attachment = Buffer.from("SYNTHETIC_CLINICAL_ATTACHMENT_çã".repeat(1000));
+  const attached = await api.send("/api/patient-documents", "POST", {
+    requestId: crypto.randomUUID(),
+    patientId: patient.id,
+    documentType: "report",
+    title: "Relatório sintético",
+    fileName: "synthetic.txt",
+    mimeType: "text/plain",
+    sizeBytes: attachment.length,
+    contentBase64: attachment.toString("base64"),
+  });
+  expect(attached.status).toBe(201);
+  const primary = join(api.directory, "clinical-selective");
+  const mirror = join(api.directory, "clinical-mirror");
+  mkdirSync(mirror);
+  expect(
+    (
+      await api.send("/api/vault/backup-policy", "PATCH", {
+        enabled: true,
+        intervalMinutes: 60,
+        intervalEnabled: false,
+        afterConsultation: true,
+        directory: primary,
+        mirrorDirectories: [mirror],
+        clinicalArchive: { transcripts: false, drafts: false, scheduling: false },
+      })
+    ).status,
+  ).toBe(200);
+  const queued = await api.runtime.runPromise(
+    Effect.flatMap(NativeBackupService, (service) => service.scheduled),
+  );
+  if (!queued) throw new Error("Selective archive not queued");
+  const done = await completed(api, queued.id);
+  expect(done.status).toBe("succeeded");
+  if (done.result?.type !== "snapshot") throw new Error("Missing archive");
+  expect(done.result.clinicalArchive).toBe(true);
+  expect(done.result.pendingReplicas).toBe(0);
+  const source = join(primary, done.result.fileName);
+  const replica = join(mirror, done.result.fileName);
+  expect(readFileSync(replica)).toEqual(readFileSync(source));
+  const extracted: string[] = [];
+  const chunks: Buffer[] = [];
+  const info = await verifyClinicalArchive(replica, nativeSyntheticPassphrase, {
+    fact: (data) => extracted.push(data.toString("utf8")),
+    blob: (_id, chunk) => chunks.push(Buffer.from(chunk)),
+  });
+  expect(info.blobs).toBe(1);
+  expect(Buffer.concat(chunks).equals(attachment)).toBe(true);
+  expect(info.facts).toBeGreaterThan(1);
+  const combined = extracted.join("\n");
+  expect(combined).toContain("APPROVED_ORIGINAL_SENTINEL");
+  expect(combined).toContain("APPROVED_AMENDMENT_SENTINEL");
+  expect(combined).not.toContain("DRAFT_PRIVATE_SENTINEL");
+  expect(combined).not.toContain("UNAPPROVED_SENTINEL");
+  expect(combined).not.toContain("RAW_TRANSCRIPT_SENTINEL");
+  expect(combined).not.toContain("NOT_APPROVED");
+  const repeatResponse = await api.send("/api/vault/snapshots", "POST", {
+    requestId: crypto.randomUUID(),
+    kind: "clinical",
+  });
+  expect(repeatResponse.status).toBe(202);
+  const repeat = await completed(api, (await repeatResponse.json()).jobId);
+  expect(repeat).toMatchObject({
+    status: "succeeded",
+    result: {
+      type: "snapshot",
+      unchanged: true,
+      sha256: info.sha256,
+      fileName: done.result.fileName,
+    },
+  });
+  expect(readdirSync(primary).filter((name) => name.endsWith(".pepclinical"))).toHaveLength(1);
+  expect(readdirSync(mirror).filter((name) => name.endsWith(".pepclinical"))).toHaveLength(1);
+  await expect(verifyClinicalArchive(replica, "WRONG_SYNTHETIC_PASSPHRASE")).rejects.toThrow();
+  const repository = join(mirror, ".pluma-clinical-v1", info.vaultId);
+  const object = readdirSync(repository, { recursive: true, withFileTypes: true }).find((entry) =>
+    entry.isFile(),
+  );
+  if (!object) throw new Error("Missing clinical archive object");
+  const objectFile = join(object.parentPath, object.name);
+  const damaged = readFileSync(objectFile);
+  damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1;
+  writeFileSync(objectFile, damaged);
+  await expect(verifyClinicalArchive(replica, nativeSyntheticPassphrase)).rejects.toThrow();
+  expect((await verifyClinicalArchive(source, nativeSyntheticPassphrase)).sha256).toBe(info.sha256);
+  expect((await api.send("/api/vault/snapshots/" + done.result.artifactId + "/file")).status).toBe(
+    409,
+  );
+  const full = await snapshot(api);
+  expect(full.result.fileName.endsWith(".pepvault")).toBe(true);
+  expect(full.result.pendingReplicas).toBe(0);
+  expect(existsSync(join(api.directory, "full-recovery", full.result.fileName))).toBe(true);
+  expect(existsSync(join(primary, full.result.fileName))).toBe(false);
+  expect(existsSync(join(mirror, full.result.fileName))).toBe(false);
+  const preflight = await api.send("/api/vault/restore/preflight", "POST", {
+    requestId: crypto.randomUUID(),
+    artifactId: done.result.artifactId,
+    passphrase: nativeSyntheticPassphrase,
+  });
+  expect(preflight.status).toBe(202);
+  expect((await completed(api, (await preflight.json()).jobId)).status).toBe("failed");
+}, 30000);
+
+test("clinical history and full recovery run independently at disjoint destinations", async () => {
+  const api = await fixture();
+  await api.patient();
+  const clinical = join(api.directory, "history");
+  const recovery = join(api.directory, "recovery");
+  const clinicalMirror = join(api.directory, "history-mirror");
+  const recoveryMirror = join(api.directory, "recovery-mirror");
+  mkdirSync(clinicalMirror);
+  mkdirSync(recoveryMirror);
+  const routine = {
+    enabled: true,
+    intervalMinutes: 60,
+    intervalEnabled: true,
+    dailyAt: null,
+    onClose: false,
+    onLock: false,
+    directory: recovery,
+    mirrorDirectories: [recoveryMirror],
+    deduplicate: false,
+    retention: null,
+  };
+  const policy = {
+    enabled: true,
+    intervalMinutes: 5,
+    intervalEnabled: true,
+    directory: clinical,
+    mirrorDirectories: [clinicalMirror],
+    clinicalArchive: { transcripts: false, drafts: false, scheduling: false },
+    recoveryRoutine: routine,
+  };
+  expect(
+    (
+      await api.send("/api/vault/backup-policy", "PATCH", {
+        ...policy,
+        recoveryRoutine: { ...routine, directory: clinicalMirror },
+      })
+    ).status,
+  ).toBe(400);
+  expect((await api.send("/api/vault/backup-policy", "PATCH", policy)).status).toBe(200);
+  const tick = () =>
+    api.runtime.runPromise(Effect.flatMap(NativeBackupService, (service) => service.scheduled));
+  const first = await tick();
+  if (!first) throw new Error("Missing clinical job");
+  const saved = await completed(api, first.id);
+  if (saved.result?.type !== "snapshot") throw new Error("Missing clinical archive");
+  expect(saved.result.clinicalArchive).toBe(true);
+  const second = await tick();
+  if (!second) throw new Error("Missing recovery job");
+  const full = await completed(api, second.id);
+  if (full.result?.type !== "snapshot") throw new Error("Missing recovery snapshot");
+  expect(full.result.clinicalArchive).toBe(false);
+  expect(existsSync(join(recovery, full.result.fileName))).toBe(true);
+  expect(existsSync(join(recoveryMirror, full.result.fileName))).toBe(true);
+  expect(existsSync(join(clinical, full.result.fileName))).toBe(false);
+  expect(existsSync(join(clinicalMirror, saved.result.fileName))).toBe(true);
+  expect(await tick()).toBeNull();
+  await api.patient("52998224725");
+  const response = await api.send("/api/vault/snapshots", "POST", {
+    requestId: crypto.randomUUID(),
+    kind: "clinical",
+  });
+  expect(response.status).toBe(202);
+  const changed = await completed(api, (await response.json()).jobId);
+  if (changed.result?.type !== "snapshot") throw new Error("Missing second clinical archive");
+  expect(changed.result.unchanged).toBe(false);
+  expect(changed.result.sha256).not.toBe(saved.result.sha256);
+  const info = await verifyClinicalArchive(
+    join(clinical, changed.result.fileName),
+    nativeSyntheticPassphrase,
+  );
+  expect(info.parent).toBe(saved.result.sha256);
+  expect(readdirSync(clinical).filter((name) => name.endsWith(".pepclinical"))).toHaveLength(2);
+  rmSync(join(clinical, changed.result.fileName));
+  const missing = await api.send("/api/vault/snapshots", "POST", {
+    requestId: crypto.randomUUID(),
+    kind: "clinical",
+  });
+  expect(missing.status).toBe(202);
+  expect((await completed(api, (await missing.json()).jobId)).status).toBe("failed");
+  expect(readdirSync(clinical).filter((name) => name.endsWith(".pepclinical"))).toHaveLength(1);
+}, 30000);

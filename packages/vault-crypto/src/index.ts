@@ -44,3 +44,9 @@ export type {
   StoredSecretHash,
   SecretValidationBounds,
 } from "./envelopes";
+
+export {
+  createTimestampRequest,
+  verifyTimestampResponse,
+  requestTimestamp,
+} from "./trusted-timestamp";

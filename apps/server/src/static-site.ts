@@ -106,7 +106,7 @@ export async function registerStaticSite(app: Hono): Promise<void> {
         "Content-Security-Policy":
           "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' " +
           socket +
-          "; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+          " wss://127.0.0.1:65156; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
       },
     });
   });

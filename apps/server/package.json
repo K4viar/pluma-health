@@ -17,6 +17,7 @@
     "@medsuite/realtime-sync": "workspace:*",
     "@medsuite/server-runtime": "workspace:*",
     "@medsuite/shared": "workspace:*",
+    "@medsuite/vault-crypto": "workspace:*",
     "@medsuite/vault-store": "workspace:*",
     "effect": "catalog:",
     "hono": "catalog:"

@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { extractReportLabs } from "../src/lab-extraction";
+import { MockLanguageModelV4 } from "ai/test";
+import { Effect, Layer } from "effect";
+import { extractReportLabs, refineLabLabels } from "../src/lab-extraction";
+import { makeModelRegistry, ModelRegistry } from "../src/model-registry";
 
 const page = (text: string, number: number) => ({ page: number, text, blocks: text.split("\n") });
 
@@ -71,4 +74,60 @@ test("missing fields and ambiguous values stay unresolved without inferring repo
     "Coleta: 01/01/2024\nColeta: 31/02/2024\nINR: 0,9",
   ])
     expect(extract(report)[0]).toMatchObject({ collectionDate: null, collectionEvidence: null });
+});
+
+test("scientific-notation leukocyte units and nonstandard thousands-dot hematology aliases extract accurately", async () => {
+  const scientific = extract(
+    "Data de coleta: 13/03/2026\nLeucócitos: 6,2 10³/µL\nRNI: 1,4 sem unidade",
+  );
+  expect(scientific.map(({ analyte, value, unit }) => [analyte, value, unit])).toEqual([
+    ["leukocytes", 6.2, "10³/µL"],
+    ["inr", 1.4, "sem unidade"],
+  ]);
+
+  const report = {
+    pages: [
+      page("Data da coleta: 15/01/2026\nPLT: 182.000 /mm³\nWBC: 8.400 /mm³\nCREA: 1.234 mg/dL", 1),
+    ] as const,
+  };
+  const model = new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      const text = JSON.stringify(prompt);
+      expect(text).toContain("PLT");
+      expect(text).toContain("WBC");
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify({
+              choices: [
+                { index: 0, analyte: "platelets" },
+                { index: 1, analyte: "leukocytes" },
+                { index: 2, analyte: "creatinine" },
+              ],
+            }),
+          },
+        ],
+        finishReason: { unified: "stop" as const, raw: "stop" },
+        usage: {
+          inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 10, text: 10, reasoning: undefined },
+        },
+        warnings: [],
+      };
+    },
+  });
+  const registry = Layer.succeed(
+    ModelRegistry,
+    makeModelRegistry({}, { models: { scribe: model } }),
+  );
+  const aliases = await Effect.runPromise(
+    refineLabLabels(report, {}).pipe(Effect.provide(registry)),
+  );
+  expect(model.doGenerateCalls).toHaveLength(1);
+  const rows = extractReportLabs(report, "synthetic-report", aliases);
+  expect(rows.map(({ analyte, value, unit }) => [analyte, value, unit])).toEqual([
+    ["platelets", 182000, "células/mm³"],
+    ["leukocytes", 8400, "células/mm³"],
+  ]);
 });

@@ -21,6 +21,7 @@ import {
   type NativeJobUpdate,
 } from "@medsuite/clinical-facts/jobs";
 import { OpenEncounterConflict } from "@medsuite/projections/integrity";
+import { ArchiveHoldConflict } from "./archive-hold";
 import { readNativeJob, readNativeJobs } from "@medsuite/projections/jobs";
 import { nativeVaultReducer } from "@medsuite/projections/system-audit";
 import { AppError } from "@medsuite/shared/errors";
@@ -207,7 +208,7 @@ export const NativeJobsLive = Layer.effect(
                 completedAt: jobTime(),
                 error: cancelled
                   ? "Job cancelado no encerramento do servidor."
-                  : error instanceof OpenEncounterConflict
+                  : error instanceof OpenEncounterConflict || error instanceof ArchiveHoldConflict
                     ? error.message
                     : "Não foi possível concluir a operação.",
               });

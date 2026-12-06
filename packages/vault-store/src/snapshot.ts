@@ -13,10 +13,12 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { VaultError } from "./format";
+import { publishRepositoryImage } from "./backup-repository";
 import { compressSnapshot, expandSnapshot } from "./backup-format";
 import type { SignedCheckpoint } from "./format";
 import { openVault } from "./vault";
 import type { Vault } from "./vault";
+import type { ClinicalArchiveProfile } from "./clinical-archive";
 export interface SnapshotRestoreReceipt extends SnapshotReceipt {
   readonly sourceSha256: string;
 }
@@ -25,6 +27,11 @@ export interface SnapshotReceipt {
   readonly path: string;
   readonly sha256: string;
   readonly checkpoint: SignedCheckpoint;
+  readonly repository?: boolean;
+  readonly clinicalArchive?: boolean;
+  readonly clinicalProfile?: ClinicalArchiveProfile;
+  readonly observedThroughGlobalSeq?: number;
+  readonly unchanged?: boolean;
 }
 export interface RestoreSnapshotOptions {
   readonly sha256?: string;
@@ -67,7 +74,7 @@ export function prepareSnapshot(
   vault: Vault,
   localDirectory: string,
   destinationDirectory: string,
-  options: { exclusive?: boolean } = {},
+  options: { exclusive?: boolean; repository?: boolean } = {},
 ) {
   const workspace = mkdtempSync(join(resolve(localDirectory), "snapshot-"));
   try {
@@ -77,7 +84,11 @@ export function prepareSnapshot(
     const verifySnapshot = vault.snapshotVerifier(copy.checkpoint, snapshotHash);
     const snapshotId = options.exclusive
       ? randomBytes(32).toString("hex")
-      : Buffer.from(snapshotHash, "base64url").toString("hex");
+      : options.repository
+        ? createHash("sha256")
+            .update("repository/v1:" + snapshotHash)
+            .digest("hex")
+        : Buffer.from(snapshotHash, "base64url").toString("hex");
     const path = join(
       resolve(destinationDirectory),
       vault.vaultId + "-g" + copy.checkpoint.throughGlobalSeq + "-" + snapshotId + ".pepvault",
@@ -85,14 +96,24 @@ export function prepareSnapshot(
     const verifyExisting = async (signal?: AbortSignal) => {
       const existing = join(workspace, "published.pepvault");
       const expanded = await expandSnapshot(path, existing, { signal });
-      if (expanded.bytes !== lstatSync(copy.path).size) throw new VaultError("integrity");
+      if (!options.repository && expanded.bytes !== lstatSync(copy.path).size)
+        throw new VaultError("integrity");
       verifySnapshot(existing);
       return expanded.sourceSha256;
     };
     const publish = async (signal?: AbortSignal): Promise<SnapshotReceipt> => {
       let sha256: string;
       if (!options.exclusive && existsSync(path)) sha256 = await verifyExisting(signal);
-      else {
+      else if (options.repository) {
+        sha256 = await publishRepositoryImage(
+          copy.path,
+          path,
+          copy.checkpoint.vaultId,
+          copy.sha256,
+          signal,
+          verifySnapshot,
+        );
+      } else {
         const publication = mkdtempSync(join(resolve(destinationDirectory), ".snapshot-"));
         const partial = join(publication, "vault.partial");
         try {
@@ -114,7 +135,12 @@ export function prepareSnapshot(
           rmSync(publication, { recursive: true, force: true });
         }
       }
-      return { path, sha256, checkpoint: copy.checkpoint };
+      return {
+        path,
+        sha256,
+        checkpoint: copy.checkpoint,
+        ...(options.repository ? { repository: true } : {}),
+      };
     };
     let pending: Promise<SnapshotReceipt> | undefined;
     return {
@@ -134,7 +160,7 @@ export async function publishSnapshot(
   vault: Vault,
   localDirectory: string,
   destinationDirectory: string,
-  options: { exclusive?: boolean; signal?: AbortSignal | undefined } = {},
+  options: { exclusive?: boolean; repository?: boolean; signal?: AbortSignal | undefined } = {},
 ): Promise<SnapshotReceipt> {
   const prepared = prepareSnapshot(vault, localDirectory, destinationDirectory, options);
   try {

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fonts.css";
 @import "@medsuite/design-tokens/web.css";
 @source "../../../packages/medcalc-ui/src";
 @source "../../../packages/ui/src";
@@ -21,6 +22,10 @@
   color: color-mix(in srgb, var(--clinical-danger) 60%, var(--clinical-text));
 }
 
+@utility text-clinical-accent-ink {
+  color: color-mix(in srgb, var(--clinical-accent) 72%, var(--clinical-text));
+}
+
 @utility text-clinical-info-ink {
   color: color-mix(in srgb, var(--clinical-info) 60%, var(--clinical-text));
 }
@@ -34,6 +39,10 @@
 .theme-switching *::before,
 .theme-switching *::after {
   transition: none !important;
+}
+
+.performance-mode body::before {
+  display: none !important;
 }
 
 .performance-mode,
@@ -222,14 +231,13 @@
   }
 }
 
+/* Keep notification text and actions fully legible throughout entry. */
 @keyframes app-toast-enter {
   from {
-    opacity: 0.01;
     transform: translateY(10px) scale(0.98);
   }
 
   to {
-    opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
@@ -287,6 +295,8 @@
   font-family: var(--clinical-font-sans);
   background: var(--clinical-bg);
   color: var(--clinical-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 * {
@@ -303,13 +313,72 @@ body {
   color: var(--clinical-text);
 }
 
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: var(--clinical-grain-opacity, 0.032);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+}
+
 .btn-primary {
   background: var(--clinical-primary);
   color: var(--clinical-primary-foreground);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 1px 2px rgba(20, 77, 70, 0.14);
 }
 
-.btn-primary:hover {
+.dark .btn-primary {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(0, 0, 0, 0.32);
+}
+
+.btn-primary:hover:not(:disabled) {
   background: var(--clinical-primary-hover);
+}
+
+.btn-primary:active:not(:disabled) {
+  box-shadow: inset 0 1.5px 2.5px rgba(0, 0, 0, 0.22);
+}
+
+.btn-tactile {
+  transition:
+    background-color var(--motion-duration-fast) var(--ease-standard),
+    border-color var(--motion-duration-fast) var(--ease-standard),
+    color var(--motion-duration-fast) var(--ease-standard),
+    box-shadow var(--motion-duration-fast) var(--ease-standard),
+    transform 120ms var(--ease-enter);
+}
+
+.btn-tactile:active:not(:disabled) {
+  transition-duration: 55ms;
+  transform: translateY(0.5px) scale(0.975);
+}
+
+.btn-tactile-icon:active:not(:disabled) {
+  transition-duration: 55ms;
+  transform: scale(0.92);
+}
+
+.btn-surface-press:active:not(:disabled) {
+  box-shadow: inset 0 1.5px 2px rgba(28, 30, 29, 0.08);
+}
+
+.dark .btn-surface-press:active:not(:disabled) {
+  box-shadow: inset 0 1.5px 2.5px rgba(0, 0, 0, 0.34);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-tactile:active:not(:disabled),
+  .btn-tactile-icon:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .print-surface {
@@ -533,6 +602,10 @@ body:has([data-clinical-focus]) {
     color: var(--clinical-print-text);
   }
 
+  body::before {
+    display: none !important;
+  }
+
   .no-print {
     display: none !important;
   }
@@ -541,4 +614,14 @@ body:has([data-clinical-focus]) {
     box-shadow: none !important;
     border: 0 !important;
   }
+}
+
+.clinical-content [data-clinical-template-field] {
+  display: inline-block;
+  border: 1px dashed currentColor;
+  border-radius: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.9em;
+  color: var(--clinical-text);
+  background: var(--clinical-surface-subtle);
 }

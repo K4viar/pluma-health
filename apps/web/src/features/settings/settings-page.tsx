@@ -117,7 +117,9 @@ export function SettingsPage() {
   return (
     <div className="grid gap-3 md:gap-4">
       <header>
-        <h1 className="text-lg font-semibold tracking-tight md:text-xl">Configurações</h1>
+        <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
+          Configurações
+        </h1>
         <p className="hidden text-xs text-clinical-muted sm:block">
           Segurança, perfil local, cofre criptografado, agenda, notificações, integrações e rotinas
           administrativas.

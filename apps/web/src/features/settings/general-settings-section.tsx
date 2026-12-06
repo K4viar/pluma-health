@@ -211,6 +211,44 @@ export function GeneralSettingsSection({
         <NetworkSettings status={status} />
       </div>
       {user ? <SecuritySection key={user.id} user={user} canManageVault={manage} /> : null}
+      <Panel>
+        <h2 className="text-sm font-semibold md:text-base">Assinatura digital ICP-Brasil</h2>
+        <div className="mt-2 grid gap-2 text-xs">
+          <p>
+            Use o certificado pessoal sem cadastrar a Pluma na certificadora. Na primeira assinatura
+            local, informe seu CPF e vincule o certificado ao cadastro. Configure seu CRM no perfil.
+          </p>
+          <a
+            className="underline"
+            href="https://certificadodigital.cfm.org.br/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Solicitar certificado gratuito do CFM
+          </a>
+          <a
+            className="underline"
+            href="https://validcertificadora.com.br/pages/certificado-em-nuvem"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Instalar VIDaaS Connect (Windows / macOS)
+          </a>
+          <a
+            className="underline"
+            href="https://artefatos-assinador.serpro.gov.br/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Instalar Assinador SERPRO (Windows / macOS / Linux)
+          </a>
+          <p>
+            No Windows, o certificado instalado pode assinar o próprio PDF. No SERPRO, preserve o
+            PDF e a assinatura .p7s. O uso depende da compatibilidade do driver e da validação da
+            cadeia.
+          </p>
+        </div>
+      </Panel>
       <EndpointSettings environment={environment} canMintToken={manage} />
       {settings ? (
         <DocumentSettingsForm initial={settings} editable={manage} />
@@ -226,7 +264,7 @@ export function GeneralSettingsSection({
         <h2 className="text-lg font-semibold">Documentação</h2>
         <div className="mt-3 flex flex-wrap gap-4 text-sm">
           <a
-            className="text-teal-800 underline dark:text-sage-300"
+            className="text-clinical-primary underline underline-offset-2"
             href="/docs/security-compliance.md"
             target="_blank"
             rel="noreferrer"
@@ -234,7 +272,7 @@ export function GeneralSettingsSection({
             Segurança e lacunas de conformidade
           </a>
           <a
-            className="text-teal-800 underline dark:text-sage-300"
+            className="text-clinical-primary underline underline-offset-2"
             href="/docs/access-local.md"
             target="_blank"
             rel="noreferrer"
