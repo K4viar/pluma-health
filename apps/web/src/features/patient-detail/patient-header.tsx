@@ -121,7 +121,7 @@ export function PatientHeader({
   );
   return (
     <>
-      <div className="-mx-3 -mb-2.5 flex min-w-0 flex-col items-start gap-1 bg-clinical-surface px-3 pt-2.5 pb-2 md:-mx-5 md:-mb-3 md:px-5 lg:sticky lg:top-12 lg:z-10">
+      <div className="-mx-3 -mb-2 flex min-w-0 flex-col items-start gap-1 bg-clinical-surface px-3 pt-2 pb-1.5 md:-mx-4 md:-mb-2.5 md:px-4 lg:sticky lg:top-11 lg:z-10">
         <Link
           to="/"
           className="btn-tactile -ml-1 inline-flex min-h-6 shrink-0 items-center gap-1 rounded-sm px-1 text-xs font-medium text-clinical-muted transition-colors hover:text-clinical-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
@@ -142,7 +142,7 @@ export function PatientHeader({
           </p>
         </div>
       </div>
-      <div className="-mx-3 min-w-0 border-b border-clinical-border bg-clinical-surface px-3 pb-2 md:-mx-5 md:px-5">
+      <div className="-mx-3 min-w-0 border-b border-clinical-border bg-clinical-surface px-3 pb-2 md:-mx-4 md:px-4">
         <div className="flex max-w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
           {canWrite ? (
             <>

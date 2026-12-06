@@ -115,7 +115,7 @@ function ConnectionStatusControl({
       title={`Conexão em tempo real: ${statusLabel}. Clique para ver detalhes do servidor.`}
       testId="header-connection-status"
       align="end"
-      className="w-[min(20rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-12 max-sm:w-auto"
+      className="w-[min(20rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-11 max-sm:w-auto"
       triggerClassName={`${pillBase} ${pillToneClass}`}
       trigger={
         <span className="inline-flex items-center gap-1.5" data-connection-state={tone}>
@@ -321,7 +321,7 @@ function MicrophoneStatusControl({
       title={pillConfig.title}
       testId="header-microphone-status"
       align="end"
-      className="w-[min(21rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-12 max-sm:w-auto"
+      className="w-[min(21rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-11 max-sm:w-auto"
       triggerClassName={`${pillBase} ${pillConfig.pillClass}`}
       trigger={
         <span className="inline-flex items-center gap-1.5" data-mic-state={visualState}>
@@ -601,7 +601,7 @@ function AiServicesHeaderControl() {
       </button>
 
       {open ? (
-        <div className="absolute top-full right-0 z-30 pt-1.5 max-sm:fixed max-sm:inset-x-3 max-sm:top-12 max-sm:right-3 max-sm:pt-0">
+        <div className="absolute top-full right-0 z-30 pt-1.5 max-sm:fixed max-sm:inset-x-3 max-sm:top-11 max-sm:right-3 max-sm:pt-0">
           <section
             id={panelId}
             aria-label="Serviços de IA"

@@ -80,7 +80,7 @@ export function CalculatorSegmentedControl<TValue extends string>({
               else onChange(item.value);
             }}
             className={cx(
-              "btn-tactile btn-surface-press min-h-10 cursor-pointer rounded-md border px-3 py-2 active:translate-y-[0.5px] active:scale-[0.98] disabled:active:translate-y-0 disabled:active:scale-100",
+              "btn-tactile btn-surface-press min-h-9 cursor-pointer rounded-md border px-2.5 py-1.5 active:translate-y-[0.5px] active:scale-[0.98] disabled:active:translate-y-0 disabled:active:scale-100",
               optionAlignment === "center" ? "text-center" : "text-left",
               calculatorInteractiveFocusClassName,
               isSelected ? toneStyles.selected : toneStyles.option,

@@ -47,7 +47,7 @@ export function RxProposalCard({
 
   return (
     <article
-      className={`soft-shadow space-y-3 break-words rounded-lg border border-clinical-border bg-clinical-surface p-4 text-clinical-text ${className ?? ""}`}
+      className={`soft-shadow space-y-2.5 break-words rounded-lg border border-clinical-border bg-clinical-surface p-3 text-clinical-text ${className ?? ""}`}
       data-testid="rx-proposal-card"
       data-protocol-id={proposal.protocolId}
       data-rx-blocked={String(isBlocked)}

@@ -104,7 +104,7 @@ export function MedCalcHubPage() {
 
   return (
     <section
-      className="mx-auto max-w-6xl space-y-5 text-clinical-text"
+      className="mx-auto max-w-6xl space-y-3 text-clinical-text"
       aria-labelledby="medcalc-title"
     >
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -128,7 +128,7 @@ export function MedCalcHubPage() {
         </Link>
       </header>
 
-      <div className="soft-shadow grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface p-4 sm:grid-cols-3">
+      <div className="soft-shadow grid gap-2.5 rounded-lg border border-clinical-border bg-clinical-surface p-3 sm:grid-cols-3">
         <div className="sm:col-span-3">
           <Field label="Buscar calculadoras">
             <span className="relative block">
@@ -230,7 +230,7 @@ export function MedCalcHubPage() {
               : "Nenhuma calculadora corresponde à busca e aos filtros selecionados."}
         </EmptyState>
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {results.map(({ entry, approximate }) => {
             const destination: HubReturn = { search, entryKey: entry.key };
             const id = hubReturnFocusId(destination, entry.key);
@@ -238,7 +238,7 @@ export function MedCalcHubPage() {
             return (
               <li
                 key={entry.key}
-                className="soft-shadow relative flex flex-col gap-2.5 rounded-lg border border-clinical-border bg-clinical-surface p-4 transition-[border-color,transform,box-shadow] duration-[var(--motion-duration-fast)] hover:-translate-y-0.5 hover:border-clinical-border-strong active:translate-y-0 active:scale-[0.99]"
+                className="soft-shadow relative flex flex-col gap-2 rounded-lg border border-clinical-border bg-clinical-surface p-3 transition-[border-color,transform,box-shadow] duration-[var(--motion-duration-fast)] hover:-translate-y-0.5 hover:border-clinical-border-strong active:translate-y-0 active:scale-[0.99]"
               >
                 <Link
                   id={id}
@@ -258,7 +258,7 @@ export function MedCalcHubPage() {
                     <span className="ml-2 text-xs font-normal text-clinical-muted"> Sugestão</span>
                   ) : null}
                 </Link>
-                <div className="absolute top-2.5 right-2.5 z-10">
+                <div className="absolute top-2 right-2 z-10">
                   <CalculatorFavoriteButton
                     entryKey={entry.key}
                     name={entry.name}

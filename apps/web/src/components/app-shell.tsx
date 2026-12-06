@@ -351,10 +351,10 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   return (
     <div className="min-h-screen bg-clinical-bg text-clinical-text">
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden border-r border-clinical-border bg-clinical-bg transition-[width] duration-[var(--motion-duration-normal)] ease-standard md:flex ${collapsed ? "w-15" : "w-56"}`}
+        className={`no-print fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden border-r border-clinical-border bg-clinical-bg transition-[width] duration-[var(--motion-duration-normal)] ease-standard md:flex ${collapsed ? "w-14" : "w-56"}`}
       >
         <div
-          className={`flex h-12 shrink-0 items-center border-b border-clinical-border ${collapsed ? "justify-center" : "gap-2 px-3"}`}
+          className={`flex h-11 shrink-0 items-center border-b border-clinical-border ${collapsed ? "justify-center" : "gap-2 px-2.5"}`}
         >
           {collapsed ? null : (
             <>
@@ -376,11 +376,11 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       </aside>
 
       <div
-        className={`md:transition-[padding] md:duration-[var(--motion-duration-normal)] md:ease-standard ${collapsed ? "md:pl-15" : "md:pl-56"}`}
+        className={`md:transition-[padding] md:duration-[var(--motion-duration-normal)] md:ease-standard ${collapsed ? "md:pl-14" : "md:pl-56"}`}
       >
         <header
           id="app-header"
-          className="no-print sticky top-0 z-10 flex h-12 items-center justify-between gap-2 border-b border-clinical-border bg-clinical-bg/92 px-3 backdrop-blur-sm md:gap-3 md:px-5"
+          className="no-print sticky top-0 z-10 flex h-11 items-center justify-between gap-2 border-b border-clinical-border bg-clinical-bg/92 px-3 backdrop-blur-sm md:gap-2.5 md:px-4"
         >
           <div className="flex min-w-0 items-center gap-1.5">
             <Button
@@ -413,7 +413,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
             onLockSession={triggerSessionLock}
           />
         </header>
-        <main className="px-3 py-2.5 md:px-5 md:py-3.5">
+        <main className="px-3 py-2.5 md:px-4 md:py-3">
           <div key={routeStageKey(location.pathname)} className="app-route-enter">
             <Outlet />
           </div>
@@ -495,7 +495,7 @@ function SidebarContents({
   return (
     <>
       {native ? null : (
-        <div className={`grid shrink-0 gap-2 py-2 ${collapsed ? "px-2" : "px-3"}`}>
+        <div className={`grid shrink-0 gap-1.5 py-2 ${collapsed ? "px-1.5" : "px-2.5"}`}>
           {items.length ? (
             <DropdownMenu
               label="Novo"
@@ -549,7 +549,7 @@ function SidebarContents({
       )}
 
       <nav
-        className={`min-h-0 flex-1 space-y-2.5 overflow-y-auto py-1.5 ${collapsed ? "px-2" : "px-2.5"}`}
+        className={`min-h-0 flex-1 space-y-2 overflow-y-auto py-1 ${collapsed ? "px-1.5" : "px-2"}`}
         aria-label="Navegação principal"
       >
         {groups.map(({ label, links }) => (
@@ -584,7 +584,7 @@ function SidebarContents({
       </nav>
 
       <div
-        className={`shrink-0 border-t border-clinical-border py-2 ${collapsed ? "px-2" : "px-3"}`}
+        className={`shrink-0 border-t border-clinical-border py-1.5 ${collapsed ? "px-1.5" : "px-2.5"}`}
       >
         <DropdownMenu
           label={`Opções de ${userName}`}
@@ -813,8 +813,8 @@ function MedCalcLayout({ role }: { role: Role }) {
 
   return (
     <div className="min-h-screen bg-clinical-bg text-clinical-text">
-      <header className="no-print sticky top-0 z-10 border-b border-clinical-border bg-clinical-bg/92 px-4 backdrop-blur-sm md:px-6">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 py-2">
+      <header className="no-print sticky top-0 z-10 border-b border-clinical-border bg-clinical-bg/92 px-3 backdrop-blur-sm md:px-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 py-1.5">
           <Link
             to="/"
             className="btn-tactile inline-flex min-h-9 items-center gap-2 rounded-md text-sm font-medium text-clinical-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
@@ -837,7 +837,7 @@ function MedCalcLayout({ role }: { role: Role }) {
           </div>
         </div>
       </header>
-      <main className="px-4 py-5 md:px-6">
+      <main className="px-3 py-3 md:px-4 md:py-3.5">
         <div key={routeStageKey(pathname)} className="app-route-enter">
           <Outlet />
         </div>

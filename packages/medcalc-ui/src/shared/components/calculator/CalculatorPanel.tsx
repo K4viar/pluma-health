@@ -26,9 +26,9 @@ interface CalculatorPanelProps extends Omit<
 }
 
 const paddingClassName = {
-  compact: "p-3.5",
-  default: "p-4",
-  spacious: "p-5",
+  compact: "p-2.5",
+  default: "p-3",
+  spacious: "p-4",
 } as const;
 
 export function CalculatorPanel({
@@ -63,7 +63,7 @@ export function CalculatorPanel({
       {...props}
     >
       {hasHeader ? (
-        <div className="mb-3.5 space-y-1.5">
+        <div className="mb-2.5 space-y-1">
           {eyebrow ? (
             <p
               className={cx(

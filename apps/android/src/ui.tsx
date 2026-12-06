@@ -1369,10 +1369,10 @@ export function Divider() {
 
 const styles = StyleSheet.create({
   screen: {
-    paddingHorizontal: spacing * 4,
-    paddingTop: spacing * 4,
-    paddingBottom: spacing * 9,
-    gap: spacing * 4,
+    paddingHorizontal: spacing * 3,
+    paddingTop: spacing * 3,
+    paddingBottom: spacing * 7,
+    gap: spacing * 3,
     flexGrow: 1,
     width: "100%",
     maxWidth: 1080,
@@ -1460,8 +1460,8 @@ const styles = StyleSheet.create({
   authCard: {
     borderRadius: radius["2xl"],
     borderWidth: 1,
-    padding: 16,
-    gap: 14,
+    padding: 14,
+    gap: 12,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
     shadowRadius: 4,

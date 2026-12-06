@@ -284,7 +284,7 @@ function ScoreCard({
 
   return (
     <article
-      className={`soft-shadow space-y-3 break-words rounded-lg border border-clinical-border bg-clinical-surface p-4 text-clinical-text ${className ?? ""}`}
+      className={`soft-shadow space-y-2.5 break-words rounded-lg border border-clinical-border bg-clinical-surface p-3 text-clinical-text ${className ?? ""}`}
       data-testid="embedded-score-card"
       data-calculator-id={current.calculatorId}
       data-card-kind={current.kind}

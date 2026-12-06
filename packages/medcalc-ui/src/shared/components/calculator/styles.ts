@@ -8,15 +8,15 @@ export function cx(...parts: (string | false | null | undefined)[]) {
 }
 
 export const calculatorCanvasClassName =
-  "text-clinical-text [--calculator-gap:0.75rem] [--calculator-stack-gap:0.75rem]";
+  "text-clinical-text [--calculator-gap:0.625rem] [--calculator-stack-gap:0.5rem]";
 
 export const calculatorInputClassName = cx(
-  "min-h-10 w-full rounded-md border border-clinical-border-strong bg-clinical-surface px-3 py-2 text-sm font-medium tabular-nums text-clinical-text transition-[border-color,box-shadow] duration-[var(--motion-duration-fast)] placeholder:text-clinical-muted/80 focus:border-clinical-primary focus:ring-2 focus:ring-clinical-primary/20 aria-invalid:border-clinical-danger",
+  "min-h-9 w-full rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 py-1.5 text-sm font-medium tabular-nums text-clinical-text transition-[border-color,box-shadow] duration-[var(--motion-duration-fast)] placeholder:text-clinical-muted/80 focus:border-clinical-primary focus:ring-2 focus:ring-clinical-primary/20 aria-invalid:border-clinical-danger",
   "disabled:cursor-not-allowed disabled:opacity-60",
 );
 
 export const calculatorSelectClassName = cx(
-  "min-h-10 w-full rounded-md border border-clinical-border-strong bg-clinical-surface px-3 py-2 text-sm font-medium text-clinical-text transition-[border-color,box-shadow] duration-[var(--motion-duration-fast)] placeholder:text-clinical-muted/80 focus:border-clinical-primary focus:ring-2 focus:ring-clinical-primary/20 aria-invalid:border-clinical-danger",
+  "min-h-9 w-full rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 py-1.5 text-sm font-medium text-clinical-text transition-[border-color,box-shadow] duration-[var(--motion-duration-fast)] placeholder:text-clinical-muted/80 focus:border-clinical-primary focus:ring-2 focus:ring-clinical-primary/20 aria-invalid:border-clinical-danger",
   "disabled:cursor-not-allowed disabled:opacity-60",
 );
 
@@ -29,7 +29,7 @@ export const calculatorHelperClassName = "mt-1 text-xs leading-relaxed text-clin
 export const calculatorErrorClassName = "mt-1 text-xs font-medium text-clinical-danger-ink";
 
 export const calculatorInsetClassName = cx(
-  "rounded-lg border border-clinical-border bg-clinical-surface-subtle px-3 py-2.5",
+  "rounded-lg border border-clinical-border bg-clinical-surface-subtle px-2.5 py-2",
 );
 
 export const calculatorInteractiveFocusClassName = cx(

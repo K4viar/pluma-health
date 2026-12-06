@@ -102,7 +102,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
     <section
-      className={`soft-shadow min-w-0 rounded-lg border border-clinical-border bg-clinical-surface p-3.5 md:p-4 ${className}`}
+      className={`soft-shadow min-w-0 rounded-lg border border-clinical-border bg-clinical-surface p-3 ${className}`}
     >
       {children}
     </section>
@@ -119,7 +119,7 @@ export function SectionHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0">
         <h2 className="text-[14px] font-medium tracking-[-0.02em] text-clinical-text">{title}</h2>
         {description ? <p className="mt-0.5 text-xs text-clinical-muted">{description}</p> : null}

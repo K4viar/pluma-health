@@ -55,7 +55,7 @@ export function SuiteCalculatorApp({
     }
   };
   const content = (
-    <CalculatorStack className="mx-auto max-w-6xl">
+    <CalculatorStack space="loose" className="mx-auto max-w-6xl">
       <CalculatorInstrumentSelect
         value={selectedTool.id}
         options={instruments.map((instrument) => ({

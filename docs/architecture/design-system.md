@@ -28,6 +28,9 @@ Electron, and Android.
     keyboard shortcut keycaps.
   - Web fonts are bundled locally inside `apps/web/src/assets/fonts/` so Electron, LAN, Tailscale,
     and QR mobile sessions work 100% offline with zero external CDN requests.
-- **Sharp geometry & snappy motion**: Tight corner hierarchy (`4px` keycaps/tags, `6px` controls,
-  `10px` panels, `12px` dialogs, `999px` status pills), `1px` hairline borders, and crisp `120ms`
-  deceleration transitions without bouncy springs on clinical controls.
+- **Sharp geometry, tight rhythm & snappy motion**: Tight corner hierarchy (`4px` keycaps/tags,
+  `6px` controls, `10px` panels, `12px` dialogs, `999px` status pills), `1px` hairline borders,
+  a compact clinical spacing scale capped at `16px` for workspace gutters (`4px` micro, `8px`
+  control/field gaps, `12px` panel padding and inter-card rhythm, `16px` page gutters), and crisp
+  `55ms` press-down / `120ms` release tactile transitions without bouncy springs on clinical
+  controls.

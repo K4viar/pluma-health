@@ -79,7 +79,7 @@ export function Gate({
   return (
     <main className="grid min-h-screen place-items-center bg-clinical-bg px-4 py-6 text-clinical-text">
       <div className="w-full max-w-lg">
-        <div className="mb-4 flex items-center justify-between px-0.5">
+        <div className="mb-3 flex items-center justify-between px-0.5">
           <div className="flex items-center gap-2">
             <span className="grid size-7 place-items-center rounded-md border border-clinical-border bg-clinical-surface">
               <PlumaMark size={21} />
@@ -92,11 +92,11 @@ export function Gate({
             Cofre Local
           </span>
         </div>
-        <Panel className="p-6 sm:p-7">
-          <h1 className="mb-1.5 font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text">
+        <Panel className="p-4 sm:p-5">
+          <h1 className="mb-1 font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text">
             {title}
           </h1>
-          {subtitle ? <p className="mb-5 text-sm text-clinical-muted">{subtitle}</p> : null}
+          {subtitle ? <p className="mb-4 text-sm text-clinical-muted">{subtitle}</p> : null}
           {children}
         </Panel>
       </div>

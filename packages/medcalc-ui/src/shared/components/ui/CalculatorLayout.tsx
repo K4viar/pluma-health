@@ -30,8 +30,8 @@ const CalculatorLayout: React.FC<CalculatorLayoutProps> = ({
 }) => {
   const hubFocusId = useRouterState({ select: (state) => state.location.state.hubFocusId });
   return (
-    <div className="mx-auto max-w-6xl pb-4 font-sans text-clinical-text">
-      <header className="mb-4 space-y-2 print:block print:border-b print:border-clinical-border print:pb-2">
+    <div className="mx-auto max-w-6xl pb-3 font-sans text-clinical-text">
+      <header className="mb-3 space-y-1.5 print:block print:border-b print:border-clinical-border print:pb-2">
         <div className="flex items-center justify-between gap-2 print:hidden">
           <Link
             to="/calculators"
@@ -76,7 +76,7 @@ const CalculatorLayout: React.FC<CalculatorLayoutProps> = ({
 
       <div id="calculator-content">{children}</div>
 
-      <footer className="mt-5 flex flex-wrap items-center justify-center gap-x-4 border-t border-clinical-border py-2.5 text-clinical-muted">
+      <footer className="mt-3.5 flex flex-wrap items-center justify-center gap-x-4 border-t border-clinical-border py-2 text-clinical-muted">
         <p className="text-xs font-medium">
           MedCalc • versão {version} • Apoio à avaliação clínica
         </p>

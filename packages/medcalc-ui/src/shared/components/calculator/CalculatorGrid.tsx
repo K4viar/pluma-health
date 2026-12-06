@@ -41,7 +41,7 @@ export function CalculatorGrid({
   return (
     <div
       className={cx(
-        "grid gap-[var(--calculator-gap)] items-start",
+        "grid gap-[var(--calculator-gap,0.625rem)] items-start",
         variantClassName[variant],
         className,
       )}

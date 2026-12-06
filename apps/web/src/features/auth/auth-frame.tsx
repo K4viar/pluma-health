@@ -13,7 +13,7 @@ export function AuthFrame({
   return (
     <main className="flex min-h-dvh items-center justify-center bg-clinical-bg p-4 text-clinical-text">
       <div className="w-full max-w-md">
-        <div className="mb-4 flex items-center justify-between px-0.5">
+        <div className="mb-3 flex items-center justify-between px-0.5">
           <div className="flex items-center gap-2">
             <span className="grid size-7 place-items-center rounded-md border border-clinical-border bg-clinical-surface">
               <PlumaMark size={21} />
@@ -26,8 +26,8 @@ export function AuthFrame({
             PEP Local
           </span>
         </div>
-        <Panel className="p-6 sm:p-7">
-          <div className="mb-6 flex items-start gap-3.5 border-b border-clinical-border pb-5">
+        <Panel className="p-4 sm:p-5">
+          <div className="mb-4 flex items-start gap-3 border-b border-clinical-border pb-3.5">
             <span className="inline-grid size-10 shrink-0 place-items-center rounded-md border border-clinical-border bg-clinical-surface-subtle text-clinical-primary">
               {icon}
             </span>
