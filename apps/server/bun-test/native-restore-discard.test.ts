@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { Deferred, Effect, Schedule, Schema } from "effect";
-import { appendFileSync, existsSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { NativeActorSchema } from "@medsuite/contracts/native-patient";
 import { VaultLifecycleError } from "@medsuite/contracts/vault";
@@ -300,15 +300,18 @@ test("failed safety publication releases the staged restore database", async () 
   const api = await fixture();
   try {
     const saved = await snapshot(api);
+    const retained = await api.patient();
     const ready = await preflight(
       api,
       await upload(api, saved.bytes, api.ownCookie),
       api.ownCookie,
     );
     if (ready.result?.type !== "preflight") throw new Error("Missing synthetic preflight");
-    const snapshots = join(api.directory, "snapshots");
-    renameSync(snapshots, snapshots + "-saved");
-    writeFileSync(snapshots, "SYNTHETIC_DESTINATION_BUSY");
+    // The restore safety copy uses the private recovery root, independently
+    // of the configured snapshot destination.
+    const recovery = join(api.directory, "full-recovery");
+    expect(existsSync(recovery)).toBe(false);
+    writeFileSync(recovery, "SYNTHETIC_DESTINATION_BUSY", { flag: "wx" });
     const failed = await completed(
       api,
       await queue(api, "/api/vault/restore/apply", {
@@ -318,10 +321,16 @@ test("failed safety publication releases the staged restore database", async () 
       }),
     );
     expect(failed.status).toBe("failed");
+    expect(failed.result).toBeNull();
     expect(readdirSync(api.directory).filter((name) => name.startsWith(".restore-next-"))).toEqual(
       [],
     );
-    expect((await api.send("/api/session")).status).toBe(200);
+    expect(existsSync(join(api.directory, "clinic.pepvault.restore-journal"))).toBe(false);
+    expect((await (await api.send("/api/session")).json()).authenticated).toBe(true);
+    expect((await api.send("/api/patients/" + retained.id)).status).toBe(200);
+    const original = await api.send("/api/vault/snapshots/" + saved.result.artifactId + "/file");
+    expect(original.status).toBe(200);
+    expect(new Uint8Array(await original.arrayBuffer())).toEqual(saved.bytes);
   } finally {
     await api.close();
   }

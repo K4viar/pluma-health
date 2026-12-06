@@ -163,9 +163,12 @@ export function registerNativeVaultRoutes(
       Effect.gen(function* () {
         const lifecycle = yield* VaultLifecycleService;
         yield* lifecycle.withVault((vault) =>
-          Effect.try(() => {
-            authorize(vault, c.req.raw.headers, "settings:manage");
-            allowVaultVerification(c);
+          Effect.try({
+            try: () => {
+              authorize(vault, c.req.raw.headers, "settings:manage");
+              allowVaultVerification(c);
+            },
+            catch: (error) => error,
           }),
         );
         yield* (yield* NativeBackupService).beforeLock.pipe(
