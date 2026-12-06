@@ -2,6 +2,7 @@ import { clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
 import { patientPii } from "./patient-pii";
 import { stableJsonStringify } from "@medsuite/shared/json";
 import {
+  clinicalNoteEvidence,
   clinicalTemplateFields,
   clinicalTemplateFieldKey,
   hasClinicalTemplatePolicy,
@@ -289,6 +290,8 @@ function collect(
   const activeContent = draft?.richTextContentJson ?? encounter.richTextContentJson;
   const semanticFields = clinicalTemplateFields(activeContent);
   const fieldsOnlyTemplate = hasClinicalTemplatePolicy(activeContent);
+  const protectedTemplate = fieldsOnlyTemplate || semanticFields.length > 0;
+  const semanticManualSections = { ...manualSections, nota: clinicalNoteEvidence(activeContent) };
   const resolvedTemplateSections = semanticFields.length
     ? semanticFields.map(clinicalTemplateFieldKey)
     : explicitSections?.length
@@ -348,9 +351,11 @@ function collect(
     sources: collaborativeNote?.trim()
       ? [...sources, { sourceKind: "manual_note" as const, sourceId: id, text: collaborativeNote }]
       : sources,
-    manualSections: collaborativeNote?.trim()
-      ? { ...manualSections, evolução: collaborativeNote }
-      : manualSections,
+    manualSections: protectedTemplate
+      ? semanticManualSections
+      : collaborativeNote?.trim()
+        ? { ...manualSections, evolução: collaborativeNote }
+        : manualSections,
     structuredChartSections,
     fieldsOnlyTemplate,
     ...(resolvedTemplateSections.length > 0 && { templateSections: resolvedTemplateSections }),

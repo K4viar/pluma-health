@@ -6,6 +6,7 @@ import {
   suggestReferenceProtocols,
   type RxSuggestionContext,
 } from "@medsuite/client-runtime/rx-library";
+import { clinicalTemplateFieldLabel } from "@medsuite/shared/rich-text";
 import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
 import type {
   ComputableScoreCard,
@@ -440,6 +441,27 @@ function ScribeReview({
         </p>
       )}
       <ScribeReviewDocument draft={draft} review={review} />
+      {Object.entries(draft.fieldReviews ?? {})
+        .filter(([, field]) => field.status !== "filled")
+        .map(([key, field]) => (
+          <div key={key} className="grid gap-1 rounded border border-clinical-warning p-2 text-sm">
+            <strong>{clinicalTemplateFieldLabel(key)} — campo pendente</strong>
+            <p>{field.reason}</p>
+            {draft.pendingReview
+              ?.filter((item) => item.targetPath === key)
+              .map((item) => (
+                <button
+                  key={item.uncertaintyId}
+                  type="button"
+                  className="text-left underline"
+                  disabled={!review.available}
+                  onClick={() => review.open(item.uncertaintyId)}
+                >
+                  Revisar áudio
+                </button>
+              ))}
+          </div>
+        ))}
       {keyedJsonItems(draft.conflicts).map(({ item: conflict, key }) => (
         <div
           key={key}
@@ -472,7 +494,12 @@ function ScribeReview({
         <Button
           variant="secondary"
           className="justify-self-start"
-          disabled={!canInsert || Boolean(draft.pendingReview?.length)}
+          disabled={
+            !canInsert ||
+            (draft.fieldReviews
+              ? !Object.values(draft.fieldReviews).some((field) => field.status === "filled")
+              : Boolean(draft.pendingReview?.length))
+          }
           onClick={async () => {
             const applied = await onApply();
             if (applied !== null) setResult(applied ? "applied" : "empty");

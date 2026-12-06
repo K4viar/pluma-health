@@ -74,6 +74,7 @@
     "security:audit": "bun audit --audit-level=moderate",
     "smoke": "bun tooling/smoke-check.mjs",
     "verify:os-smoke": "bun tooling/os-native-smoke.ts",
+    "benchmark:ai": "bun tooling/ai-benchmark.ts",
     "verify:ai-e2e": "bun tooling/ai-e2e-suite.ts",
     "verify:audio-review": "bun tooling/ai-e2e/acoustic-review.ts",
     "verify:asr-refinement": "bun tooling/ai-e2e/refinement.ts",

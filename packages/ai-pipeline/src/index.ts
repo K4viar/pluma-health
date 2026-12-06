@@ -7,6 +7,7 @@ export { AiPipelineError } from "./model-output";
 export * from "./rx-pipeline";
 export * from "./score-pipeline";
 export * from "./scribe";
+export { semanticTranscriptSource, type SemanticSource } from "./semantic-fields";
 export * from "./transcription";
 
 export { extractReportLabs, refineLabLabels } from "./lab-extraction";

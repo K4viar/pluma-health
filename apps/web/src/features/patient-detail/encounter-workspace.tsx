@@ -1353,9 +1353,9 @@ function AdditionalDocument({
             <div className="grid gap-2 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-sm">
               <p className="font-semibold">Proposta para revisão clínica</p>
               <p className="text-clinical-muted">{proposal.summary}</p>
-              {proposal.fieldStatus === "missing" ? (
+              {proposal.fieldStatus && proposal.fieldStatus !== "filled" ? (
                 <p className="text-sm text-clinical-muted">
-                  Campo mantido pendente: informação clínica insuficiente.
+                  Campo mantido pendente: revise a informação clínica antes de preencher.
                 </p>
               ) : (
                 <p className="whitespace-pre-wrap">{proposal.proposedText}</p>

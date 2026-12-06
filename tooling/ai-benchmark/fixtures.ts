@@ -1,0 +1,214 @@
+import { TranscriptTurnId } from "@medsuite/contracts/primitives/ids";
+import type { AcousticUncertainty } from "@medsuite/contracts/realtime/audio-stream";
+import type { RichTextContent } from "@medsuite/contracts/clinical/encounter";
+import type { JsonValue } from "@medsuite/contracts/shared";
+import type { ScribeTranscriptTurn } from "@medsuite/ai-pipeline";
+import { protectClinicalTemplate } from "../../packages/client-runtime/src/template-sections";
+import type { Case, Field } from "./clinical-cases";
+const norm = (s: string) =>
+  s
+    .toLocaleLowerCase("pt-BR")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+function edits(a: string[], b: string[]) {
+  let p = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let n = [i];
+    for (let j = 1; j <= b.length; j++)
+      n.push(Math.min(n[j - 1]! + 1, p[j]! + 1, p[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    p = n;
+  }
+  return p[b.length]!;
+}
+function rng(seed: number) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+export function noisy(c: Case, clean = false) {
+  const random = rng(3217 + Number(c.id));
+  const substitutions: Record<string, string> = {
+    doutor: "dotô",
+    senhora: "senora",
+    médico: "medico",
+    consulta: "conçulta",
+    paciente: "paciente",
+    hoje: "hoje",
+    ontem: "onti",
+    estava: "tava",
+    estou: "to",
+    remédio: "remedio",
+    medicamento: "medicamento",
+    exames: "exame",
+    resultado: "resutado",
+    porque: "por que",
+    também: "tambem",
+    informação: "informação",
+    retorno: "retorno",
+    documento: "documentu",
+    normalmente: "normalmenti",
+  };
+  const turns = c.turns.map(([speaker, original], i) => {
+    const corrupts = clean ? [] : (c.corrupt ?? []).filter((x) => x.turn === i);
+    let text = original;
+    for (const x of corrupts) text = text.replace(x.from, x.to);
+    let words = text.split(/\s+/);
+    const protectedWords = new Set<string>();
+    for (const x of corrupts)
+      for (const w of x.to.split(/\s+/)) protectedWords.add(w.toLowerCase());
+    if (!clean) {
+      const eligible = words
+        .map((w, j) => ({ w, j }))
+        .filter(({ w }) => !protectedWords.has(w.toLowerCase()) && /^[\p{L}]+[.,;!?]?$/u.test(w));
+      const chosen = eligible
+        .map((item) => ({ ...item, order: random() }))
+        .sort((a, b) => a.order - b.order)
+        .slice(0, Math.max(0, Math.round(words.length * c.noise) - corrupts.length));
+      const changes = new Map(chosen.map(({ j }) => [j, random()]));
+      words = words.flatMap((w, j) => {
+        const r = changes.get(j);
+        if (r === undefined) return [w];
+        if (r < 0.3) return [];
+        if (r < 0.55) return [w, "é"];
+        const k = w.toLowerCase().replace(/[.,;!?]$/u, "");
+        const replacement = substitutions[k] ?? (k.length > 5 ? k.slice(0, -2) + "a" : "ahn");
+        return [replacement];
+      });
+      text = words.join(" ");
+    }
+    const uncertainties: AcousticUncertainty[] = corrupts
+      .filter((x) => x.flag && x.to !== x.from)
+      .flatMap((x, j) => {
+        const at = text.indexOf(x.to);
+        if (at < 0) return [];
+        return [
+          {
+            id: `u-${c.id}-${i}-${j}`,
+            kind: "substitution",
+            surfaceText: x.to,
+            alternatives: [
+              { text: x.from, supportCount: 2, beamSize: 5, deltaScore: 0.15 },
+              { text: x.to, supportCount: 3, beamSize: 5, deltaScore: 0 },
+            ],
+            wordConfidence: 0.42,
+            triggerReasons: ["tight_beam_tie"],
+            startMs: i * 30000 + 1000,
+            endMs: i * 30000 + 2500,
+            startChar: Array.from(text.slice(0, at)).length,
+            endChar: Array.from(text.slice(0, at + x.to.length)).length,
+            status: "open",
+          },
+        ];
+      });
+    return {
+      turnId: TranscriptTurnId.make(`case-${c.id}-turn-${i}`),
+      speaker,
+      text,
+      startedAtMs: i * 30000,
+      ...(uncertainties.length ? { uncertainties } : {}),
+    } satisfies ScribeTranscriptTurn;
+  });
+  const n = c.turns.reduce((sum, [, s]) => sum + norm(s).length, 0);
+  const e = turns.reduce((sum, t, i) => sum + edits(norm(c.turns[i]![1]), norm(t.text)), 0);
+  return { turns, words: n, errors: e, wer: e / n };
+}
+export function makeTemplate(c: Case) {
+  const fields = c.fields.map((f, i) => ({
+    id: `12345678-1234-4123-8123-${String(Number(c.id) * 100 + i).padStart(12, "0")}`,
+    label: f.label,
+    instruction: f.instruction,
+  }));
+  const txt = (text: string): JsonValue => ({ type: "text", text, marks: [{ type: "bold" }] });
+  const slot = (f: (typeof fields)[number]): JsonValue => ({
+    type: "clinicalTemplateField",
+    attrs: f,
+    marks: [{ type: "clinicalTypography", attrs: { fontSize: 14, fontFamily: "Arial" } }],
+  });
+  const para = (content: JsonValue[]): JsonValue => ({ type: "paragraph", content });
+  const blocks: JsonValue[] =
+    c.layout === "table"
+      ? [
+          {
+            type: "table",
+            content: fields.map((f) => ({
+              type: "tableRow",
+              content: [
+                {
+                  type: "tableHeader",
+                  attrs: { colspan: 1, rowspan: 1 },
+                  content: [para([txt(f.label)])],
+                },
+                {
+                  type: "tableCell",
+                  attrs: { colspan: 1, rowspan: 1 },
+                  content: [para([slot(f)])],
+                },
+              ],
+            })),
+          },
+        ]
+      : c.layout === "list"
+        ? [
+            {
+              type: "bulletList",
+              content: fields.map((f) => ({
+                type: "listItem",
+                content: [para([txt(f.label + ": "), slot(f)])],
+              })),
+            },
+          ]
+        : c.layout === "inline"
+          ? [
+              para(
+                fields.flatMap((f, i) => [
+                  ...(i ? [{ type: "text", text: " | " }] : []),
+                  txt(f.label + ": "),
+                  slot(f),
+                ]),
+              ),
+            ]
+          : fields.map((f) => para([txt(f.label + ": "), slot(f)]));
+  const source = protectClinicalTemplate<RichTextContent>({
+    type: "doc",
+    content: [
+      {
+        type: "heading",
+        attrs: { level: 2, textAlign: "center" },
+        content: [
+          {
+            type: "text",
+            text: c.kind.toUpperCase(),
+            marks: [{ type: "clinicalTypography", attrs: { fontSize: 18, fontFamily: "Georgia" } }],
+          },
+        ],
+      },
+      para([{ type: "text", text: `Paciente: Paciente Sintético ${c.id} — Documento sintético.` }]),
+      ...blocks,
+      para([{ type: "text", text: "Rodapé fixo. CRM TESTE — não alterar." }]),
+    ],
+  });
+  return {
+    fields,
+    doc: source,
+  };
+}
+export function grade(f: Field, value: string) {
+  const missing = !value.trim();
+  return {
+    missingExpected: !!f.missing,
+    missing,
+    required: f.require.map((p) => ({ pattern: p, pass: new RegExp(p, "iu").test(value) })),
+    forbidden: (f.forbid ?? []).map((p) => ({
+      pattern: p,
+      pass: !new RegExp(p, "iu").test(value),
+    })),
+    pass: f.missing
+      ? missing
+      : !missing &&
+        f.require.every((p) => new RegExp(p, "iu").test(value)) &&
+        !(f.forbid ?? []).some((p) => new RegExp(p, "iu").test(value)),
+  };
+}

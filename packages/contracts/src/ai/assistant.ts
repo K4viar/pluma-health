@@ -1,6 +1,7 @@
 import { Schema, Struct } from "effect";
 import { withFieldDefault } from "../schema";
 import { idSchema, isoDateTimeSchema } from "../shared";
+import { SemanticFieldStatus } from "./semantic-fields";
 
 export const assistantEffortSchema = Schema.Literals(["low", "medium", "high"]);
 
@@ -90,7 +91,7 @@ export const assistantDocumentAssistInputSchema = Schema.Struct({
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const assistantDocumentAssistOutputSchema = Schema.Struct({
-  fieldStatus: Schema.optional(Schema.Literals(["filled", "missing"])),
+  fieldStatus: Schema.optional(SemanticFieldStatus),
   proposedText: Schema.String,
   summary: Schema.String,
   citations: Schema.Array(assistantCitationSchema).pipe(Schema.mutable),

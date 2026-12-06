@@ -12,10 +12,12 @@ import { Context, Effect, Layer, Schema } from "effect";
 import type { ContextPii } from "./deidentification";
 import { AiPipelineError, requestObject } from "./model-output";
 import { ModelRegistry } from "./model-registry";
+import { generateSemanticFields, type SemanticSource } from "./semantic-fields";
 
 export interface AssistantContext {
   contextPii: ContextPii;
   sources: readonly AssistantCitation[];
+  semanticSources?: readonly SemanticSource[];
   memories: readonly string[];
 }
 
@@ -84,13 +86,6 @@ function citedResponse(content: string, sources: readonly AssistantCitation[]) {
 
 const documentProposal = Schema.Struct({
   proposedText: Schema.NonEmptyString,
-  summary: Schema.NonEmptyString,
-  sourceNumbers: Schema.Array(Schema.Finite.check(Schema.isInt())),
-});
-
-const semanticFieldProposal = Schema.Struct({
-  fieldStatus: Schema.Literals(["filled", "missing"]),
-  proposedText: Schema.String,
   summary: Schema.NonEmptyString,
   sourceNumbers: Schema.Array(Schema.Finite.check(Schema.isInt())),
 });
@@ -185,46 +180,40 @@ function makeAssistant(registry: Context.Service.Shape<typeof ModelRegistry>) {
         const model = yield* registry.get("scribe", input.contextPii);
         const depth = effort[input.effort];
         if (input.templateField) {
-          const sources = input.sources.filter(
-            ({ sourceKind }) => sourceKind === "chart" || sourceKind === "transcript",
-          );
-          const result = yield* requestObject(
-            model,
-            semanticFieldProposal,
-            [
-              safety,
-              depth.instruction,
-              "Preencha somente o campo semântico solicitado, sem reescrever o documento ou incluir o rótulo do campo. O texto fixo do modelo não é prova de fatos do paciente. Use apenas fatos documentados nas fontes clínicas numeradas, não HTML ou Markdown.",
-              "Se os fatos necessários não constarem nas fontes, retorne fieldStatus=missing, proposedText vazio, sourceNumbers vazio e explique no resumo. Nunca transforme ausência de informação em negação. Não escreva uma frase de pendência no campo.",
-              "Se houver suporte suficiente, retorne fieldStatus=filled, apenas o conteúdo do campo em proposedText e os números das fontes que comprovam o texto. Não invente diagnóstico, conduta, dose, data ou assinatura. Se houver divergência e a anotação manual resolver a informação pedida, preencha com o fato da anotação manual (fieldStatus=filled) e descreva o conflito no resumo. Use missing apenas se não houver informação suficiente após aplicar a hierarquia das fontes. A instrução do campo só define a organização dos fatos.",
-            ].join("\n"),
-            JSON.stringify({
-              titulo: input.documentTitle,
-              textoAtual: input.currentText,
-              campoSemantico: input.templateField,
-              contextoLocal: contextBlock({ ...input, sources }),
-            }),
-            { maxOutputTokens: depth.maxOutputTokens },
-          );
-          const citations = [...new Set(result.sourceNumbers)].flatMap((number) => {
-            const source = sources[number - 1];
-            return source ? [source] : [];
+          const sources: readonly SemanticSource[] =
+            input.semanticSources ??
+            input.sources.flatMap((source): SemanticSource[] => {
+              if (source.sourceKind !== "chart" && source.sourceKind !== "transcript") return [];
+              return [
+                {
+                  title: source.title,
+                  text: source.excerpt,
+                  ref: {
+                    sourceId: source.sourceId,
+                    sourceKind:
+                      source.sourceKind === "chart" ? "structured_chart" : "audio_transcript",
+                    excerpt: source.excerpt,
+                  },
+                },
+              ];
+            });
+          const [result] = yield* generateSemanticFields(model, {
+            fields: [{ key: "document", ...input.templateField }],
+            sources,
+            title: input.documentTitle,
+            effort: input.effort,
           });
-          if (result.fieldStatus === "missing" || !result.proposedText.trim() || !citations.length)
-            return {
-              fieldStatus: "missing" as const,
-              proposedText: "",
-              summary:
-                result.fieldStatus === "missing"
-                  ? result.summary
-                  : "Não há suporte clínico suficiente para preencher este campo.",
-              citations: [],
-            };
+          if (!result) throw new AiPipelineError({ message: "Nenhum campo foi verificado." });
           return {
-            fieldStatus: "filled" as const,
-            proposedText: result.proposedText.trim(),
-            summary: result.summary,
-            citations,
+            fieldStatus: result.status,
+            proposedText: result.text,
+            summary: result.reason,
+            citations: result.sources.map((source): AssistantCitation => ({
+              sourceKind: source.ref.sourceKind === "audio_transcript" ? "transcript" : "chart",
+              sourceId: source.ref.sourceId ?? "",
+              title: source.title,
+              excerpt: source.ref.excerpt ?? source.text,
+            })),
           };
         }
         const result = yield* requestObject(

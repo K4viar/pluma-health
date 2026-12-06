@@ -4,6 +4,7 @@ import {
   scribeSectionBlocks,
 } from "@medsuite/client-runtime/acoustic-review";
 import type { EncounterRealtimeClient } from "@medsuite/client-runtime/realtime";
+import { clinicalTemplateFieldLabel } from "@medsuite/shared/rich-text";
 import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
 import type { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
 import type { PendingReviewItem } from "@medsuite/contracts/realtime/audio-stream";
@@ -265,11 +266,19 @@ export function EncounterProposals({
               Organizado a partir das fontes registradas, sem geração por um modelo.
             </Message>
           )}
+          {Object.entries(draft.fieldReviews ?? {})
+            .filter(([, field]) => field.status !== "filled")
+            .map(([key, field]) => (
+              <Section key={key} title={clinicalTemplateFieldLabel(key) + " — campo pendente"}>
+                <Message>{field.reason}</Message>
+                {mark(draft.pendingReview, key)}
+              </Section>
+            ))}
           {Object.entries(draft.sections).map(([heading, text]) => (
-            <Section key={heading} title={heading}>
+            <Section key={heading} title={clinicalTemplateFieldLabel(heading)}>
               <Message>{text}</Message>
               {mark(draft.pendingReview, heading)}
-              {!!text.trim() && draft.conflicts.length === 0 && (
+              {!draft.fieldReviews && !!text.trim() && draft.conflicts.length === 0 && (
                 <Action
                   label="Inserir seção após revisão"
                   secondary

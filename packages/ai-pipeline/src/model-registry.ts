@@ -104,27 +104,58 @@ export class ModelRegistry extends Context.Service<
   }
 >()("@medsuite/ai-pipeline/ModelRegistry") {}
 
+/** Shared OpenAI-compatible adapter; clinical policy remains in the registry. */
+export function createCompatibleTextModel(
+  config: Parameters<typeof createOpenAICompatible>[0],
+  modelId: string,
+): InjectedModel {
+  const model = createOpenAICompatible(config).languageModel(modelId);
+  if (config?.supportsStructuredOutputs) return model;
+  const middleware: LanguageModelMiddleware = {
+    specificationVersion: "v4",
+    transformParams: async ({ params }) => {
+      const format = params.responseFormat;
+      if (format?.type !== "json" || !format.schema) return params;
+      return {
+        ...params,
+        prompt: [
+          {
+            role: "system",
+            content: `Return only JSON conforming to this schema: ${JSON.stringify(format.schema)}`,
+          },
+          ...params.prompt,
+        ],
+        responseFormat: { type: "json" },
+      };
+    },
+  };
+  return wrapLanguageModel({ model, middleware });
+}
+
 function localModel(
   role: AiRole,
   config: LocalProvider,
   wrapLocalModel?: ModelRegistryOptions["wrapLocalModel"],
 ): InjectedModel {
-  const base = createOpenAICompatible({
-    name: "local",
-    baseURL: config.baseUrl,
-    ...(config.apiKey && { apiKey: config.apiKey }),
-    supportsStructuredOutputs: true,
-    fetch: Object.assign(
-      (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
-        fetch(input, {
-          ...init,
-          proxy: false,
-          redirect: "error",
-          timeout: encounterProposalTimeoutSeconds * 1000,
-        }),
-      { preconnect() {} },
-    ),
-  }).languageModel(config.model);
+  const base = createCompatibleTextModel(
+    {
+      name: "local",
+      baseURL: config.baseUrl,
+      ...(config.apiKey && { apiKey: config.apiKey }),
+      supportsStructuredOutputs: true,
+      fetch: Object.assign(
+        (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
+          fetch(input, {
+            ...init,
+            proxy: false,
+            redirect: "error",
+            timeout: encounterProposalTimeoutSeconds * 1000,
+          }),
+        { preconnect() {} },
+      ),
+    },
+    config.model,
+  );
   return wrapLocalModel ? wrapLocalModel(role, base, config) : base;
 }
 

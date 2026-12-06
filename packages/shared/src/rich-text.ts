@@ -150,3 +150,12 @@ export function hasClinicalTemplatePolicy(node: unknown): boolean {
     "content" in node && Array.isArray(node.content) && node.content.some(hasClinicalTemplatePolicy)
   );
 }
+
+/** Protected template boilerplate is not a clinician attestation. Only independently authored blocks are evidence. */
+export function clinicalNoteEvidence(node: unknown): string {
+  if (!node || typeof node !== "object") return "";
+  if ("type" in node && node.type === "doc" && "content" in node && Array.isArray(node.content))
+    return node.content.map(clinicalNoteEvidence).filter(Boolean).join("\n");
+  if (hasClinicalTemplatePolicy(node) || countClinicalTemplateFields(node)) return "";
+  return richTextToPlainText(node).trim();
+}

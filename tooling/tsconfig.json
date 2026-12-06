@@ -5,5 +5,5 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "types": ["node", "bun"]
   },
-  "include": ["*.ts", "ai-e2e/**/*.ts"]
+  "include": ["*.ts", "ai-e2e/**/*.ts", "ai-benchmark/**/*.ts"]
 }

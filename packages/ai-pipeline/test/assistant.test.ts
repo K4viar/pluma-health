@@ -196,43 +196,49 @@ test("semantic field proposals preserve missing slots and require patient-specif
     sourceKind: "chart" as const,
     sourceId: "synthetic-chart",
     title: "Anotação manual",
-    excerpt: "Retorno em 14 dias.",
+    excerpt: "Retorno em quatorze dias.",
   };
   const cases = [
     {
-      response: {
-        fieldStatus: "missing",
-        proposedText: "Alergias: pendente",
-        summary: "Sem dados.",
-        sourceNumbers: [1],
-      },
-      expected: { fieldStatus: "missing", proposedText: "", citations: [] },
+      status: "missing",
+      text: "Alergias: pendente",
+      sources: [],
+      expectedStatus: "missing",
+      expectedText: "",
     },
     {
-      response: {
-        fieldStatus: "filled",
-        proposedText: "Retorno em 14 dias.",
-        summary: "Fonte clínica.",
-        sourceNumbers: [1, 1],
-      },
-      expected: { fieldStatus: "filled", proposedText: "Retorno em 14 dias.", citations: [chart] },
+      status: "filled",
+      text: "Retorno em 14 dias.",
+      sources: [1, 1],
+      expectedStatus: "filled",
+      expectedText: "Retorno em 14 dias.",
     },
     {
-      response: {
-        fieldStatus: "filled",
-        proposedText: "Retorno em 7 dias.",
-        summary: "Fonte inválida.",
-        sourceNumbers: [2],
-      },
-      expected: { fieldStatus: "missing", proposedText: "", citations: [] },
+      status: "filled",
+      text: "Retorno em 7 dias.",
+      sources: [2],
+      expectedStatus: "uncertain",
+      expectedText: "",
     },
   ];
-  for (const { response, expected } of cases) {
+  for (const { status, text, sources, expectedStatus, expectedText } of cases) {
+    let calls = 0;
     const model = new MockLanguageModelV4({
       doGenerate: async ({ prompt }) => {
-        expect(JSON.stringify(prompt)).toContain("fieldStatus");
-        expect(JSON.stringify(prompt)).not.toContain(source.excerpt);
-        return generated(JSON.stringify(response));
+        const serialized = JSON.stringify(prompt);
+        expect(serialized).not.toContain(source.excerpt);
+        expect(serialized).not.toContain("Texto fixo.");
+        const draft = { id: 1, status, text, sources };
+        calls += 1;
+        return generated(
+          JSON.stringify({
+            fields: [
+              calls === 1
+                ? draft
+                : { ...draft, reason: "Verificação clínica.", conflicts: [], uncertainties: [] },
+            ],
+          }),
+        );
       },
     });
     const result = await Effect.runPromise(
@@ -248,6 +254,11 @@ test("semantic field proposals preserve missing slots and require patient-specif
         }),
       ).pipe(Effect.provide(layer(model))),
     );
-    expect(result).toMatchObject(expected);
+    expect(calls).toBe(2);
+    expect(result).toMatchObject({
+      fieldStatus: expectedStatus,
+      proposedText: expectedText,
+      citations: expectedStatus === "filled" ? [chart] : [],
+    });
   }
 });

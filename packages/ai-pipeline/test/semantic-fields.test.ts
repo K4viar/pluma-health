@@ -1,0 +1,140 @@
+import { expect, test } from "bun:test";
+import { MockLanguageModelV4 } from "ai/test";
+import { Effect } from "effect";
+import { generateSemanticFields, type SemanticSource } from "../src/semantic-fields";
+
+const manual: SemanticSource = {
+  title: "Conduta",
+  text: "Losartana cinquenta miligramas; retorno em quatorze dias.",
+  ref: {
+    sourceKind: "manual_note",
+    sourceId: "note",
+    excerpt: "Losartana cinquenta miligramas; retorno em quatorze dias.",
+  },
+};
+const audio: SemanticSource = {
+  title: "Áudio",
+  text: 'Losartana <amb id="a" alt="50|100">100</amb> mg.',
+  ref: { sourceKind: "audio_transcript", sourceId: "turn", excerpt: "Losartana 100 mg." },
+  uncertaintyIds: ["a"],
+};
+const fields = [
+  { key: "dose", label: "Medicamento", instruction: "Dose registrada" },
+  { key: "return", label: "Retorno", instruction: "Prazo" },
+  { key: "allergy", label: "Alergia", instruction: "Alergia documentada" },
+];
+function modelFor(draft: unknown, verified: unknown, rechecked?: unknown) {
+  let calls = 0;
+  return new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      const serialized = JSON.stringify(prompt);
+      expect(serialized).toContain("Losartana cinquenta miligramas");
+      if (calls < 2) expect(serialized).toContain("audio_transcript");
+      else expect(serialized).not.toContain("Losartana 100 mg.");
+      const value = [draft, verified, rechecked][calls++];
+      return {
+        content: [{ type: "text", text: JSON.stringify(value) }],
+        finishReason: { unified: "stop", raw: "stop" },
+        usage: {
+          inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 10, text: 10, reasoning: undefined },
+        },
+        warnings: [],
+      };
+    },
+  });
+}
+const field = (
+  id: number,
+  text: string,
+  sources: number[],
+  status = "filled",
+  conflicts: unknown[] = [],
+  uncertainties: string[] = [],
+) => ({ id, text, sources, status, reason: "Revisado", conflicts, uncertainties });
+test("semantic verification restores omitted facts and keeps numeric paraphrases instead of deleting clauses", async () => {
+  const model = modelFor(
+    { fields: [{ id: 1, status: "filled", text: "Losartana 100 mg.", sources: [2] }] },
+    {
+      fields: [
+        field(1, "Losartana 50 mg.", [1], "filled", [{ preferred: 1, competing: 2 }]),
+        field(2, "Retorno em 14 dias.", [1]),
+        field(3, "", [], "missing"),
+      ],
+    },
+  );
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, { fields, sources: [audio, manual] }),
+  );
+  expect(result.map((x) => [x.status, x.text])).toEqual([
+    ["filled", "Losartana 50 mg."],
+    ["filled", "Retorno em 14 dias."],
+    ["missing", ""],
+  ]);
+  expect(result[0]?.sources).toEqual([manual]);
+  expect(result[0]?.conflicts).toEqual([{ preferred: manual, competing: audio }]);
+});
+test("invalid citations, competing lower-priority sources and unresolved uncertainty cannot fill fields", async () => {
+  const model = modelFor(
+    { fields: [] },
+    {
+      fields: [
+        field(1, "Losartana 100 mg.", [2], "filled", [{ preferred: 2, competing: 1 }]),
+        field(2, "Retorno em 14 dias.", [99]),
+        field(3, "Alergia não registrada.", [2], "filled", [], ["a"]),
+      ],
+    },
+  );
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, { fields, sources: [manual, audio] }),
+  );
+  expect(result.map((x) => [x.status, x.text])).toEqual([
+    ["conflicting", ""],
+    ["uncertain", ""],
+    ["uncertain", ""],
+  ]);
+  expect(result[2]?.uncertainties).toEqual(["a"]);
+});
+
+test("documentary recheck recovers a confirmed field without relying on ambiguous audio", async () => {
+  const model = modelFor(
+    { fields: [field(1, "Losartana 50 mg.", [1])] },
+    {
+      fields: [
+        field(1, "Losartana 50 mg.", [1, 2], "filled", [], ["a"]),
+        field(2, "Retorno em 14 dias.", [1]),
+        field(3, "", [], "missing"),
+      ],
+    },
+    { fields: [field(1, "Losartana 50 mg.", [1])] },
+  );
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, { fields, sources: [manual, audio] }),
+  );
+  expect(result.map((r) => [r.status, r.text])).toEqual([
+    ["filled", "Losartana 50 mg."],
+    ["filled", "Retorno em 14 dias."],
+    ["missing", ""],
+  ]);
+  expect(result[0]?.sources).toEqual([manual]);
+  expect(result[0]?.uncertainties).toEqual([]);
+  expect(audio.uncertaintyIds).toEqual(["a"]);
+});
+test("documentary recheck cannot use excluded audio or fill a field without manual evidence", async () => {
+  const model = modelFor(
+    { fields: [] },
+    {
+      fields: [
+        field(1, "", [1, 2], "uncertain", [], ["a"]),
+        field(2, "", [1], "missing"),
+        field(3, "", [1], "missing"),
+      ],
+    },
+    { fields: [field(1, "Losartana 100 mg.", [2])] },
+  );
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, { fields, sources: [manual, audio] }),
+  );
+  expect(result[0]?.status).toBe("uncertain");
+  expect(result[0]?.text).toBe("");
+});

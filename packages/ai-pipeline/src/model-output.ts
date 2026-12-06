@@ -12,7 +12,10 @@ export function requestObject<A, I>(
   schema: Schema.Codec<A, I>,
   system: string,
   prompt: string,
-  options?: { readonly maxOutputTokens?: number; readonly stripUnknownFields?: boolean },
+  options?: {
+    readonly maxOutputTokens?: number;
+    readonly stripUnknownFields?: boolean;
+  },
 ) {
   const decode = Schema.decodeUnknownResult(schema, {
     onExcessProperty: options?.stripUnknownFields ? "ignore" : "error",

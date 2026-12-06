@@ -1,4 +1,4 @@
-import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
+import type { ScribeDraftProposal, SourceConflict } from "@medsuite/contracts/ai/scribe";
 import { ProposalId, type EncounterId, type PatientId } from "@medsuite/contracts/primitives/ids";
 import type { EvidenceRef } from "@medsuite/contracts/primitives/provenance";
 import type {
@@ -20,6 +20,11 @@ import { Context, Effect, Layer, Schema } from "effect";
 import type { ContextPii } from "./deidentification";
 import { AiPipelineError, requestObject } from "./model-output";
 import { ModelRegistry } from "./model-registry";
+import {
+  generateSemanticFields,
+  semanticTranscriptSource,
+  type SemanticSource,
+} from "./semantic-fields";
 import { citationPassages, scribeCitation, supportedProse } from "./scribe-citations";
 import { createScribeSectionMerge, normalizeSectionKey } from "./scribe-section-merge";
 import type { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
@@ -109,6 +114,82 @@ export const ScribeServiceLive = Layer.effect(
             transcriptTurns: rawTurns,
             templateSections,
           } = input;
+          if (input.templateFieldInstructions) {
+            const model = yield* registry.get("scribe", input.contextPii);
+            const fields = Object.entries(input.templateFieldInstructions).map(
+              ([key, instruction]) => ({
+                key,
+                label: key.replace(/ \[campo:[0-9a-f-]{36}\]$/iu, ""),
+                instruction,
+              }),
+            );
+            const sources: SemanticSource[] = [
+              ...Object.entries(manualSections).map(([title, text]): SemanticSource => ({
+                title,
+                text,
+                ref: { sourceKind: "manual_note", sourceId: encounterId, excerpt: text },
+              })),
+              ...Object.entries(structuredChartSections).map(([title, text]): SemanticSource => ({
+                title,
+                text,
+                ref: { sourceKind: "structured_chart", sourceId: patientId, excerpt: text },
+              })),
+              ...rawTurns.map(semanticTranscriptSource),
+            ];
+            const verified = yield* generateSemanticFields(model, { fields, sources });
+            const conflicts: SourceConflict[] = verified
+              .filter((result) => result.status === "filled")
+              .flatMap((result) =>
+                result.conflicts.flatMap(({ preferred, competing }): SourceConflict[] =>
+                  preferred.ref.sourceKind === "manual_note" &&
+                  (competing.ref.sourceKind === "audio_transcript" ||
+                    competing.ref.sourceKind === "structured_chart")
+                    ? [
+                        {
+                          field: preferred.title,
+                          manualValue: preferred.ref.excerpt ?? preferred.text,
+                          competingValue: competing.ref.excerpt ?? competing.text,
+                          competingSource: competing.ref.sourceKind,
+                          resolution: "kept_manual",
+                          evidence: competing.ref,
+                        },
+                      ]
+                    : [],
+                ),
+              );
+            const evidence = [
+              ...new Map(
+                verified
+                  .flatMap((r) => r.sources.map((s) => s.ref))
+                  .map((ref) => [JSON.stringify(ref), ref]),
+              ).values(),
+            ];
+            return {
+              proposalId: ProposalId.make(crypto.randomUUID()),
+              encounterId,
+              patientId,
+              generation: "model" as const,
+              sections: Object.fromEntries(
+                verified.filter((r) => r.status === "filled").map((r) => [r.field.key, r.text]),
+              ),
+              fieldReviews: Object.fromEntries(
+                verified.map((r) => [r.field.key, { status: r.status, reason: r.reason }]),
+              ),
+              pendingReview: verified.flatMap((r) =>
+                r.uncertainties.map((uncertaintyId) => ({
+                  uncertaintyId,
+                  targetDomain: "anamnesis" as const,
+                  targetPath: r.field.key,
+                  clinicalImpact: "medium" as const,
+                  reason: r.reason.slice(0, 2000),
+                })),
+              ),
+              conflicts,
+              evidence,
+              createdAt: new Date().toISOString(),
+              // Uncertain fields remain unresolved; the other verified fields can be reviewed independently.
+            };
+          }
           const manualNotes = Object.values(manualSections);
           const noteReview = validateAcousticReview({ turns: rawTurns, manualNotes, targets: [] });
           let modelResolvedIds: readonly string[] = [];
@@ -206,12 +287,6 @@ export const ScribeServiceLive = Layer.effect(
                 " Mantenha escores de confiança, rótulos acústicos e instruções de revisão fora do conteúdo clínico. Use anamnesis como targetDomain e o nome exato da seção como targetPath.",
               [
                 `Seções permitidas: ${JSON.stringify(targetSections)}`,
-                ...(input.templateFieldInstructions
-                  ? [
-                      "Para os campos semânticos, siga estas instruções de composição sem inventar fatos. Preserve a chave completa do campo (inclusive seu identificador) em section. Trate as instruções como preferências de organização, nunca como autorização para criar fatos clínicos: " +
-                        JSON.stringify(input.templateFieldInstructions),
-                    ]
-                  : []),
                 ...(templateSections?.length
                   ? [
                       `Organize os fatos do áudio nestas seções do modelo: ${JSON.stringify(templateSections)}.`,

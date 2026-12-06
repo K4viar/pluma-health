@@ -518,7 +518,8 @@ function EncounterNoteEditor({
     },
     append,
     applyScribe: (proposal) => {
-      if (!editor || !canEdit() || proposal.pendingReview?.length) return false;
+      if (!editor || !canEdit() || (!proposal.fieldReviews && proposal.pendingReview?.length))
+        return false;
       const original = readRichText(editor.getJSON());
       const fields = clinicalTemplateFields(original);
       if (countClinicalTemplateFields(original) || hasClinicalTemplatePolicy(original)) {
@@ -528,7 +529,13 @@ function EncounterNoteEditor({
           if (!field || fields.filter(({ id }) => id === field.id).length !== 1) return;
           const key = clinicalTemplateFieldKey(field);
           const value = proposal.sections[key]?.trim();
-          if (!value || proposal.conflicts.some(({ field: conflict }) => conflict === key)) return;
+          if (
+            !value ||
+            (proposal.fieldReviews && proposal.fieldReviews[key]?.status !== "filled") ||
+            proposal.pendingReview?.some((item) => item.targetPath === key) ||
+            proposal.conflicts.some(({ field: conflict }) => conflict === key)
+          )
+            return;
           const marks = node.marks.map((mark) => mark.toJSON());
           const replacement = value
             .split(/\r?\n/u)
