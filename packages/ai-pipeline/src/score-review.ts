@@ -63,8 +63,22 @@ function sameObservationTime(a: string, b: string) {
   return Date.parse(a) === Date.parse(b);
 }
 
+const contextualAttributionOrRecency =
+  /\b(?:terceir[oa]s?|outra pessoa|nao (?:e |pertence a[o]? )?d[eo] paciente|pertence a[o]?|historia familiar|antecedente familiar|exame propri[oa]|(?:exame|resultado|valor|dado|relato)s? d[aeo] (?:mae|pai|irma|irmao|filh[oa]|espos[oa]|marido|conjuge|acompanhante|vizinh[oa]|familiar)|(?:mae|pai|irma|irmao|filh[oa]|espos[oa]|marido|conjuge|acompanhante|vizinh[oa]|familiar)(?:\s*[:=]|\b[^.;\n]{0,40}\b(?:teve|tinha|tem|apresenta|apresentou|trouxe|com|fez|relata|relatou))|desatualizad[oa]s?|antig[oa]s?|anterior(?:es|mente)?|ano passado|mes passado|ha \d+ (?:anos|meses)|nao (?:e |esta )?atual|desconsiderar|nao usar|aguard(?:ando|ar) nova coleta|pendente nova coleta|repetir exame|erro laboratorial|amostra hemolisada|hemolise|coleta incorreta|hipotese|hipotetic[oa]|exemplo|meta de|alvo de|valor de referencia|limite de referencia|suponha)(?![a-z0-9])/u;
+
+function hasContextualQualifier(text: string) {
+  return contextualAttributionOrRecency.test(
+    text
+      .normalize("NFKD")
+      .replace(/\p{Diacritic}/gu, "")
+      .toLowerCase()
+      .replace(/\s+/gu, " "),
+  );
+}
+
 /** Recover explicit, validated observations from authoritative notes and structured clinical records.
  * Ambiguous same-authority observations must remain missing until reviewed.
+ * Skip heuristic recovery when source or manual context signals third-party, outdated, or hypothetical data.
  */
 function reconcileExplicitClinicianFields(
   spec: LeanCalculatorCatalogEntry,
@@ -75,19 +89,26 @@ function reconcileExplicitClinicianFields(
   const manual = sources.filter(
     ({ sourceKind }) => sourceKind === "manual_note" || sourceKind === "clinician_input",
   );
-  const structured = sources.filter(
-    ({ sourceKind }) =>
-      sourceKind === "lab_result" ||
-      sourceKind === "vital_sign" ||
-      sourceKind === "structured_chart",
-  );
+  const manualSignalsQualifier = manual.some((source) => hasContextualQualifier(source.text));
+  const cleanManual = manual.filter((source) => !hasContextualQualifier(source.text));
+  const cleanStructured = manualSignalsQualifier
+    ? []
+    : sources.filter(
+        ({ sourceKind, text }) =>
+          (sourceKind === "lab_result" ||
+            sourceKind === "vital_sign" ||
+            sourceKind === "structured_chart") &&
+          !hasContextualQualifier(text),
+      );
   for (const [field, fieldRules] of rules) {
-    const manualHits = manual.flatMap((source) =>
+    const manualHits = cleanManual.flatMap((source) =>
       observations(spec, field, fieldRules, source, source.text),
     );
     const hits = manualHits.length
       ? manualHits
-      : structured.flatMap((source) => observations(spec, field, fieldRules, source, source.text));
+      : cleanStructured.flatMap((source) =>
+          observations(spec, field, fieldRules, source, source.text),
+        );
     const first = hits[0];
     if (!first) continue;
     if (hits.some((hit) => !sameValue(hit.value, first.value))) {

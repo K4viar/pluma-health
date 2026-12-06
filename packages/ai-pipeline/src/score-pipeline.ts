@@ -53,12 +53,7 @@ import { modelAudioReviewFields, reviewedTurnText } from "./acoustic-review";
 import { resolvedScoreFields, reviewScoreExtraction } from "./score-review";
 import { noulProbability, type DecisionModel, type SystemOneQuestion } from "./decision-model";
 import type { ContextPii } from "./deidentification";
-import {
-  AiPipelineError,
-  requestObject,
-  requestCalculatorTool,
-  requestCalculatorTools,
-} from "./model-output";
+import { AiPipelineError, requestObject, requestCalculatorTool } from "./model-output";
 import { ModelRegistry } from "./model-registry";
 
 export type { ScoreSource } from "./acoustic-sources";
@@ -68,8 +63,6 @@ export interface ScorePipelineInput {
   readonly patientId: PatientId;
   readonly sources: readonly ScoreSource[];
   readonly contextPii?: ContextPii;
-  /** Explicit experimental transport comparison; production callers omit it. */
-  readonly batchTools?: boolean;
   readonly routing?: {
     readonly strategy: "hierarchical" | "direct";
     readonly limit: number | null;
@@ -617,15 +610,13 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                 inputSchema: hasAudioAmbiguities ? undefined : compactExtractionSchema(fieldIds),
                 execute,
                 candidateSchema,
-                hasAudioAmbiguities,
                 instructions,
                 prompt,
-                instrument: `Calculadora: ${spec.name} (${entry.id})\nEsquema: ${JSON.stringify(spec.inputSchema)}`,
               };
             }),
           );
           const native = yield* registry.nativeCalculatorTools();
-          const individual = (job: (typeof jobs)[number]) =>
+          return yield* Effect.forEach(jobs, (job) =>
             native
               ? requestCalculatorTool(
                   model,
@@ -642,43 +633,7 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
               : requestObject(model, job.candidateSchema, job.instructions, job.prompt, {
                   maxOutputTokens: 3500,
                   stripUnknownFields: true,
-                }).pipe(Effect.flatMap(job.execute));
-          if (
-            !input.batchTools ||
-            !native ||
-            jobs.length < 2 ||
-            jobs.length > 3 ||
-            jobs.some((job) => job.hasAudioAmbiguities)
-          )
-            return yield* Effect.forEach(jobs, individual);
-          // Share the original context across independent selected tools. Providers
-          // may emit only one tool call; invoke omitted tools separately rather than
-          // silently losing a physician- or decision-model-selected calculator.
-          const batch = yield* requestCalculatorTools<
-            typeof plainExtraction.Type,
-            typeof plainExtraction.Encoded,
-            ScorePipelineCard,
-            AiPipelineError | CalculatorError
-          >(
-            model,
-            plainExtraction,
-            jobs[0]!.instructions,
-            jobs.map((job) => job.instrument).join("\n\n") + "\n" + notes,
-            jobs.map((job) => ({
-              name: job.name,
-              description: job.description,
-              ...(job.inputSchema && { inputSchema: job.inputSchema }),
-              execute: job.execute,
-            })),
-          ).pipe(
-            Effect.catch((error) =>
-              error instanceof AiPipelineError
-                ? Effect.succeed(new Map<string, ScorePipelineCard>())
-                : Effect.fail(error),
-            ),
-          );
-          return yield* Effect.forEach(jobs, (job) =>
-            batch.has(job.name) ? Effect.succeed(batch.get(job.name)!) : individual(job),
+                }).pipe(Effect.flatMap(job.execute)),
           );
         });
 

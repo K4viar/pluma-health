@@ -132,8 +132,12 @@ function makeAssistant(registry: Context.Service.Shape<typeof ModelRegistry>) {
           { maxOutputTokens: depth.maxOutputTokens, ...(signal && { signal }) },
         );
         const content = final.text.trim();
-        if (!content) throw new AiPipelineError({ message: "O documento revisado está vazio." });
-        signal?.throwIfAborted();
+        if (!content)
+          return yield* Effect.fail(
+            new AiPipelineError({ message: "O documento revisado está vazio." }),
+          );
+        if (signal?.aborted)
+          return yield* Effect.fail(new AiPipelineError({ message: "Geração interrompida." }));
         if (onDelta) onDelta(content);
         return {
           content,
@@ -247,7 +251,10 @@ function makeAssistant(registry: Context.Service.Shape<typeof ModelRegistry>) {
             title: input.documentTitle,
             effort: input.effort,
           });
-          if (!result) throw new AiPipelineError({ message: "Nenhum campo foi verificado." });
+          if (!result)
+            return yield* Effect.fail(
+              new AiPipelineError({ message: "Nenhum campo foi verificado." }),
+            );
           return {
             fieldStatus: result.status,
             ...(result.value && { fieldValue: result.value }),

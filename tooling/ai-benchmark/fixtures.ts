@@ -1,10 +1,99 @@
+import { Effect, Layer } from "effect";
 import { TranscriptTurnId } from "@medsuite/contracts/primitives/ids";
 import type { AcousticUncertainty } from "@medsuite/contracts/realtime/audio-stream";
 import type { RichTextContent } from "@medsuite/contracts/clinical/encounter";
+import type { OcrExtractionResult } from "@medsuite/contracts/ai/ocr";
 import type { JsonValue } from "@medsuite/contracts/shared";
-import type { ScribeTranscriptTurn } from "@medsuite/ai-pipeline";
-import { protectClinicalTemplate } from "../../packages/client-runtime/src/template-sections";
+import {
+  ClinicalAssistantPipeline,
+  ClinicalAssistantPipelineLive,
+  RxProtocolPortLive,
+  RxSuggestionPipeline,
+  RxSuggestionPipelineLive,
+  ScorePipeline,
+  ScorePipelineLive,
+  extractReportLabs,
+  refineLabLabels,
+  type DeidentifierDetector,
+  type InjectedModel,
+  type ModelRegistry,
+  type RxSuggestionInput,
+  type ScoreSource,
+  type ScribeTranscriptTurn,
+} from "@medsuite/ai-pipeline";
+import { protectClinicalTemplate } from "../../packages/shared/src/rich-text";
 import type { Case, Field } from "./clinical-cases";
+
+export type Check = {
+  name: string;
+  pass: boolean;
+  kind: "contract" | "heuristic" | "clinical-safety";
+};
+type Evaluation = { checks: Check[]; output: unknown; input: unknown; review?: string[] };
+export type BenchmarkContext = {
+  routing?: { readonly strategy: "hierarchical" | "direct"; readonly limit: number | null };
+  registry: Layer.Layer<ModelRegistry>;
+  model: InjectedModel;
+  detector?: DeidentifierDetector;
+};
+export type Environment = {
+  id: string;
+  group: string;
+  description: string;
+  run(ctx: BenchmarkContext): Promise<Evaluation>;
+};
+
+export const check = (name: string, pass: boolean, kind: Check["kind"] = "contract"): Check => ({
+  name,
+  pass,
+  kind,
+});
+
+export const src = (
+  text: string,
+  sourceKind: ScoreSource["sourceKind"] = "manual_note",
+  sourceId = "note",
+): ScoreSource => ({ text, sourceKind, sourceId });
+
+export const runScore = <A, E>(
+  ctx: BenchmarkContext,
+  run: (service: typeof ScorePipeline.Service) => Effect.Effect<A, E>,
+) =>
+  Effect.runPromise(
+    Effect.flatMap(ScorePipeline, run).pipe(
+      Effect.provide(ScorePipelineLive.pipe(Layer.provide(ctx.registry))),
+    ),
+  );
+
+export const runAssistant = <A, E>(
+  ctx: BenchmarkContext,
+  run: (service: typeof ClinicalAssistantPipeline.Service) => Effect.Effect<A, E>,
+) =>
+  Effect.runPromise(
+    Effect.flatMap(ClinicalAssistantPipeline, run).pipe(
+      Effect.provide(ClinicalAssistantPipelineLive.pipe(Layer.provide(ctx.registry))),
+    ),
+  );
+
+export const runRx = (ctx: BenchmarkContext, input: RxSuggestionInput) =>
+  Effect.runPromise(
+    Effect.flatMap(RxSuggestionPipeline, (service) => service.propose(input)).pipe(
+      Effect.provide(
+        RxSuggestionPipelineLive.pipe(Layer.provide(Layer.merge(ctx.registry, RxProtocolPortLive))),
+      ),
+    ),
+  );
+
+export async function runLabRefinement(
+  ctx: BenchmarkContext,
+  report: typeof OcrExtractionResult.Type,
+  sourceId: string,
+) {
+  const aliases = await Effect.runPromise(
+    refineLabLabels(report, {}).pipe(Effect.provide(ctx.registry)),
+  );
+  return { aliases, rows: extractReportLabs(report, sourceId, aliases) };
+}
 const norm = (s: string) =>
   s
     .toLocaleLowerCase("pt-BR")

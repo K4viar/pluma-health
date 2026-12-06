@@ -1,11 +1,10 @@
-export type Speaker = "patient" | "clinician" | "companion";
+type Speaker = "patient" | "clinician" | "companion";
 export type Field = {
   label: string;
   instruction: string;
   require: string[];
   forbid?: string[];
   missing?: boolean;
-  uncertain?: boolean;
 };
 export type Case = {
   id: string;

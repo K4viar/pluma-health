@@ -147,22 +147,28 @@ export const ScribeServiceLive = Layer.effect(
             const conflicts: SourceConflict[] = verified
               .filter((result) => result.status === "filled")
               .flatMap((result) =>
-                result.conflicts.flatMap(({ preferred, competing }): SourceConflict[] =>
-                  preferred.ref.sourceKind === "manual_note" &&
-                  (competing.ref.sourceKind === "audio_transcript" ||
-                    competing.ref.sourceKind === "structured_chart")
-                    ? [
-                        {
-                          field: preferred.title,
-                          manualValue: preferred.ref.excerpt ?? preferred.text,
-                          competingValue: competing.ref.excerpt ?? competing.text,
-                          competingSource: competing.ref.sourceKind,
-                          resolution: "kept_manual",
-                          evidence: competing.ref,
-                        },
-                      ]
-                    : [],
-                ),
+                result.conflicts.flatMap(({ preferred, competing }): SourceConflict[] => {
+                  if (preferred.ref.sourceKind !== "manual_note") return [];
+                  const competingSource =
+                    competing.ref.sourceKind === "audio_transcript"
+                      ? ("audio_transcript" as const)
+                      : competing.ref.sourceKind === "structured_chart" ||
+                          competing.ref.sourceKind === "lab_result" ||
+                          competing.ref.sourceKind === "vital_sign"
+                        ? ("structured_chart" as const)
+                        : undefined;
+                  if (!competingSource) return [];
+                  return [
+                    {
+                      field: result.field.key,
+                      manualValue: preferred.ref.excerpt ?? preferred.text,
+                      competingValue: competing.ref.excerpt ?? competing.text,
+                      competingSource,
+                      resolution: "kept_manual",
+                      evidence: competing.ref,
+                    },
+                  ];
+                }),
               );
             const evidence = [
               ...new Map(

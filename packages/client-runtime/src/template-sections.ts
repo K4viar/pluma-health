@@ -1,11 +1,13 @@
 import {
   clinicalTemplateFields,
-  clinicalTemplatePolicyBlocks,
+  protectClinicalTemplate,
   readClinicalTemplateField,
   richTextToPlainText,
   type ClinicalTemplateField,
 } from "@medsuite/shared/rich-text";
 import type { JsonValue } from "@medsuite/contracts/shared";
+
+export { protectClinicalTemplate };
 
 export type TemplateSection = {
   key: string;
@@ -139,6 +141,42 @@ export function appendTemplateSectionField(
   });
 }
 
+/** Remove one typed AI field atom from a section while preserving surrounding rich nodes. */
+export function removeTemplateSectionField(
+  sections: TemplateSection[],
+  key: string,
+  fieldId: string,
+): TemplateSection[] {
+  const index = sections.findIndex((section) => section.key === key);
+  const current = sections[index];
+  if (
+    !current ||
+    !clinicalTemplateFields({ content: current.nodes }).some((item) => item.id === fieldId)
+  )
+    return sections;
+  const strip = (node: JsonValue): JsonValue[] => {
+    if (!node || typeof node !== "object" || Array.isArray(node)) return [node];
+    if (readClinicalTemplateField(node)?.id === fieldId) return [];
+    if (!Array.isArray(node.content)) return [node];
+    const nextContent = node.content.flatMap(strip);
+    if (node.type === "paragraph" && nextContent.length === 0 && node.content.length > 0) return [];
+    return [{ ...node, content: nextContent }];
+  };
+  const nodes = current.nodes.flatMap(strip);
+  const body = nodes
+    .filter((node) => !isHeading(node))
+    .map(richTextToPlainText)
+    .join("\n")
+    .trim();
+  return sections.with(index, {
+    ...current,
+    nodes,
+    body,
+    originalBody: body,
+    originalTitle: current.title,
+  });
+}
+
 export function moveTemplateSection(
   sections: TemplateSection[],
   key: string,
@@ -190,24 +228,4 @@ export function fillClinicalTemplateField<T extends TemplateDocument>(
       : [node];
   };
   return { ...source, content: source.content?.flatMap(fill) };
-}
-
-export function protectClinicalTemplate<T extends TemplateDocument>(source: T): T {
-  return {
-    ...source,
-    content: source.content?.map((node): JsonValue => {
-      if (
-        !node ||
-        typeof node !== "object" ||
-        Array.isArray(node) ||
-        !clinicalTemplatePolicyBlocks.some((type) => type === node.type)
-      )
-        return node;
-      const attrs =
-        node.attrs && typeof node.attrs === "object" && !Array.isArray(node.attrs)
-          ? node.attrs
-          : {};
-      return { ...node, attrs: { ...attrs, clinicalTemplatePolicy: "fields-only" } };
-    }),
-  };
 }

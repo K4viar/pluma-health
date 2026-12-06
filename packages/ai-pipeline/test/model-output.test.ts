@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
+import { CalculatorError } from "@medsuite/medcalc-core";
 import { MockLanguageModelV4 } from "ai/test";
-import { Effect, Schema } from "effect";
-import { requestObject, requestCalculatorTool, requestCalculatorTools } from "../src/model-output";
+import { Cause, Effect, Exit, Schema } from "effect";
+import { AiPipelineError, requestObject, requestCalculatorTool } from "../src/model-output";
 
 const make = (text: string) => ({
   content: [{ type: "text" as const, text }],
@@ -55,34 +56,55 @@ test("native calculator tool returns the canonical tool output instead of model 
   expect(model.doGenerateCalls).toHaveLength(1);
 });
 
-test("one model turn can execute multiple allowlisted tools without a follow-up completion", async () => {
+test("native calculator tool propagates typed execute failures without masking them", async () => {
   const model = new MockLanguageModelV4({
     doGenerate: [
       {
         ...make(""),
         content: [
-          { type: "tool-call", toolCallId: "a", toolName: "curb_65", input: '{"value":42}' },
-          { type: "tool-call", toolCallId: "b", toolName: "gcs", input: '{"value":5}' },
+          { type: "tool-call", toolCallId: "calc-1", toolName: "calcular", input: '{"value":42}' },
         ],
         finishReason: { unified: "tool-calls", raw: "tool_calls" },
       },
     ],
   });
-  const result = await Effect.runPromise(
-    requestCalculatorTools(
+  const failure = new CalculatorError({
+    code: "engine_unavailable",
+    reason: "Motor nativo recusou a entrada.",
+  });
+  const exit = await Effect.runPromiseExit(
+    requestCalculatorTool(
       model,
       Schema.Struct({ value: Schema.Int }),
-      "Use both.",
-      "Synthetic context.",
-      [
-        { name: "curb_65", description: "A", execute: ({ value }) => Effect.succeed(value) },
-        { name: "gcs", description: "B", execute: ({ value }) => Effect.succeed(value * 2) },
-      ],
+      "Use the tool.",
+      "Value 42.",
+      () => Effect.fail(failure),
     ),
   );
-  expect([...result.entries()].toSorted(([a], [b]) => a.localeCompare(b))).toEqual([
-    ["curb_65", 42],
-    ["gcs", 10],
-  ]);
-  expect(model.doGenerateCalls).toHaveLength(1);
+  expect(Exit.isFailure(exit)).toBe(true);
+  if (Exit.isFailure(exit)) {
+    const error = Cause.findError(exit.cause);
+    expect(error._tag).toBe("Success");
+    if (error._tag === "Success") {
+      expect(error.success).toBeInstanceOf(CalculatorError);
+      expect(error.success).toEqual(failure);
+    }
+  }
+
+  const missingToolCall = new MockLanguageModelV4({ doGenerate: [make("sem ferramenta")] });
+  const missingExit = await Effect.runPromiseExit(
+    requestCalculatorTool(
+      missingToolCall,
+      Schema.Struct({ value: Schema.Int }),
+      "Use the tool.",
+      "Value 42.",
+      ({ value }) => Effect.succeed(value),
+    ),
+  );
+  expect(Exit.isFailure(missingExit)).toBe(true);
+  if (Exit.isFailure(missingExit)) {
+    const error = Cause.findError(missingExit.cause);
+    expect(error._tag).toBe("Success");
+    if (error._tag === "Success") expect(error.success).toBeInstanceOf(AiPipelineError);
+  }
 });

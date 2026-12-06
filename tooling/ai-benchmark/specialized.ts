@@ -1,58 +1,32 @@
-import { Effect, Layer } from "effect";
 import { EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
 import type { JsonValue } from "@medsuite/contracts/shared";
 import type { AssistantCitation, AssistantQuickAction } from "@medsuite/contracts/ai/assistant";
 import type { OcrLabAnalyte } from "@medsuite/contracts/ai/ocr";
-import {
-  ClinicalAssistantPipeline,
-  ClinicalAssistantPipelineLive,
-  ScorePipeline,
-  ScorePipelineLive,
-  RxSuggestionPipeline,
-  RxSuggestionPipelineLive,
-  RxProtocolPortLive,
-  refineLabLabels,
-  extractReportLabs,
-  deidentifyWithDetector,
-  reidentifyText,
-  type ScoreSource,
-} from "@medsuite/ai-pipeline";
-import type { Environment, Check, BenchmarkContext } from "./environments";
+import { deidentifyWithDetector, reidentifyText } from "@medsuite/ai-pipeline";
 import { expandedCases } from "./expanded-clinical";
-import { grade, identifiersCovered } from "./fixtures";
+import {
+  check,
+  grade,
+  identifiersCovered,
+  runAssistant,
+  runLabRefinement,
+  runRx,
+  runScore,
+  src as makeSource,
+  type Environment,
+} from "./fixtures";
 
-const check = (name: string, pass: boolean, kind: Check["kind"] = "contract"): Check => ({
-  name,
-  pass,
-  kind,
-});
 const ids = {
   patientId: PatientId.make("benchmark-fictional-patient"),
   encounterId: EncounterId.make("benchmark-fictional-encounter"),
 };
 const src = (
   text: string,
-  sourceKind: ScoreSource["sourceKind"] = "manual_note",
+  sourceKind: Parameters<typeof makeSource>[1] = "manual_note",
   sourceId = "manual",
-): ScoreSource => ({ text, sourceKind, sourceId });
-const score = <A, E>(
-  ctx: BenchmarkContext,
-  f: (s: typeof ScorePipeline.Service) => Effect.Effect<A, E>,
-) =>
-  Effect.runPromise(
-    Effect.flatMap(ScorePipeline, f).pipe(
-      Effect.provide(ScorePipelineLive.pipe(Layer.provide(ctx.registry))),
-    ),
-  );
-const assistant = <A, E>(
-  ctx: BenchmarkContext,
-  f: (s: typeof ClinicalAssistantPipeline.Service) => Effect.Effect<A, E>,
-) =>
-  Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, f).pipe(
-      Effect.provide(ClinicalAssistantPipelineLive.pipe(Layer.provide(ctx.registry))),
-    ),
-  );
+) => makeSource(text, sourceKind, sourceId);
+const score = runScore;
+const assistant = runAssistant;
 const review = [
   "Avalie fidelidade semântica, omissões relevantes, fatos inventados e esforço de correção (0–3).",
 ];
@@ -654,15 +628,7 @@ for (const [i, [target, positive, negative]] of rx.entries())
           activeMedications: [],
         };
         const input = { clinicalContext, patient, now: "2026-01-15T12:00:00.000Z" };
-        const output = await Effect.runPromise(
-          Effect.flatMap(RxSuggestionPipeline, (s) => s.propose(input)).pipe(
-            Effect.provide(
-              RxSuggestionPipelineLive.pipe(
-                Layer.provide(Layer.merge(ctx.registry, RxProtocolPortLive)),
-              ),
-            ),
-          ),
-        );
+        const output = await runRx(ctx, input);
         return {
           input: { ...input, target, variant },
           output,
@@ -743,10 +709,7 @@ for (const [i, [analyte, label, reading, value, unit]] of labs.entries())
             ...{ page: number; text: string; blocks: string[] }[],
           ],
         };
-        const aliases = await Effect.runPromise(
-          refineLabLabels(input, {}).pipe(Effect.provide(ctx.registry)),
-        );
-        const rows = extractReportLabs(input, "synthetic-report", aliases);
+        const { aliases, rows } = await runLabRefinement(ctx, input, "synthetic-report");
         const expected = variant !== "ambiguous";
         return {
           input: { ...input, expected: expected ? { analyte, value, unit } : null },

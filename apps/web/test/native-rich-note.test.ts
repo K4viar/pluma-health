@@ -1,6 +1,6 @@
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import { clinicalNoteEvidence, richTextToPlainText } from "@medsuite/shared/rich-text";
 import { expect, test } from "bun:test";
-import { getSchema } from "@tiptap/react";
+import { Editor, getSchema } from "@tiptap/react";
 import { prosemirrorJSONToYDoc, yXmlFragmentToProseMirrorRootNode } from "@tiptap/y-tiptap";
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, XmlElement, XmlText } from "yjs";
 import { createClinicalEditorExtensions } from "../src/components/clinical-editor";
@@ -384,4 +384,43 @@ test("semantic fields and typography survive the collaborative JSON/Yjs roundtri
   expect(richTextToPlainText(current(native).toJSON())).toBe("Texto fixo");
   web.destroy();
   native.destroy();
+});
+
+test("splitting a protected template block clears fields-only policy on newly authored paragraphs", () => {
+  const editor = new Editor({
+    extensions: createClinicalEditorExtensions(),
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 2, clinicalTemplatePolicy: "fields-only" },
+          content: [{ type: "text", text: "Queixa" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { clinicalTemplatePolicy: "fields-only" },
+          content: [{ type: "text", text: "Nega alergias." }],
+        },
+      ],
+    },
+  });
+  try {
+    editor.commands.setTextSelection(7);
+    editor.commands.splitBlock();
+    editor.commands.insertContent({ type: "text", text: "Cefaleia frontal." });
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    editor.commands.splitBlock();
+    editor.commands.insertContent({ type: "text", text: "Alergia a dipirona." });
+    const json = editor.getJSON();
+    expect(json.content?.map((node) => node.attrs?.clinicalTemplatePolicy ?? null)).toEqual([
+      "fields-only",
+      null,
+      "fields-only",
+      null,
+    ]);
+    expect(clinicalNoteEvidence(json)).toBe("Cefaleia frontal.\nAlergia a dipirona.");
+  } finally {
+    editor.destroy();
+  }
 });

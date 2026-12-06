@@ -8,6 +8,7 @@ import {
   createTemplateSection,
   appendTemplateSectionField,
   moveTemplateSection,
+  removeTemplateSectionField,
   updateTemplateSection,
   type TemplateSection,
 } from "@medsuite/client-runtime/template-sections";
@@ -61,9 +62,19 @@ export function TemplateSections({
               </Message>
             )}
             {fields.map((field) => (
-              <Message key={field.id}>
-                {field.label} — {field.kind ?? "narrative"}: {field.instruction}
-              </Message>
+              <ActionRow key={field.id}>
+                <Message>
+                  {field.label} — {field.kind ?? "narrative"}: {field.instruction}
+                </Message>
+                <Action
+                  secondary
+                  size="sm"
+                  label={`Remover campo ${field.label}`}
+                  onPress={() =>
+                    change((current) => removeTemplateSectionField(current, section.key, field.id))
+                  }
+                />
+              </ActionRow>
             ))}
             {target === section.key ? (
               <>
@@ -158,13 +169,20 @@ export function TemplateSections({
         onPress={() => change((current) => [...current, createTemplateSection(newKey())])}
       />
       <Section title="Prévia do modelo">
-        {sections.map((section, index) => (
-          <Section key={section.key} title={section.title || `Seção ${index + 1}`}>
-            <Message muted={!section.body.trim()}>
-              {section.body.trim() ? section.body : "Seção sem texto inicial."}
-            </Message>
-          </Section>
-        ))}
+        {sections.map((section, index) => {
+          const previewFields = clinicalTemplateFields({ content: section.nodes });
+          const previewText = [
+            section.body.trim(),
+            ...previewFields.map((field) => `[IA: ${field.label}]`),
+          ]
+            .filter(Boolean)
+            .join("\n");
+          return (
+            <Section key={section.key} title={section.title || `Seção ${index + 1}`}>
+              <Message muted={!previewText}>{previewText || "Seção sem texto inicial."}</Message>
+            </Section>
+          );
+        })}
       </Section>
     </Section>
   );

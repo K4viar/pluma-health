@@ -28,6 +28,7 @@ import { AppError } from "@medsuite/shared/errors";
 import { newId } from "@medsuite/shared/ids";
 import { Context, Effect, Layer } from "effect";
 import { aiSettings, AiSettingsService } from "./ai-settings";
+import { measuredVitals } from "./encounter-ai";
 import { vaultAccessId } from "./encounter-identity";
 import { NativeClinicalService, type NativeClinicalRepository } from "./native-clinical";
 
@@ -178,6 +179,31 @@ function chartContext(
       "lab_result",
       lab.measuredAt,
     );
+  const vitals = repo.structured
+    .vitals(patient.id)
+    .filter(({ takenAt }) => Date.parse(takenAt) <= cutoff);
+  const dayStart = encounter ? clinicDayBoundary(encounter.consultationDate, "start") : null;
+  const relevantVitals = encounter
+    ? vitals
+        .filter(
+          (entry) =>
+            entry.consultationId === encounter.id ||
+            (dayStart !== null && Date.parse(entry.takenAt) >= dayStart),
+        )
+        .slice(0, 4)
+    : vitals.slice(0, 4);
+  for (const vital of relevantVitals) {
+    const readings = measuredVitals(vital);
+    if (!readings) continue;
+    add(
+      "chart",
+      vital.id,
+      "Sinais vitais",
+      `${readings}\nData da aferição: ${vital.takenAt}`,
+      "vital_sign",
+      vital.takenAt,
+    );
+  }
   return {
     sources,
     contextPii: patientPii(repo, patient),

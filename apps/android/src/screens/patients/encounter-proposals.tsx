@@ -271,7 +271,7 @@ export function EncounterProposals({
             <Message
               key={key}
               error
-            >{`Conflito em ${conflict.field}. Valor manual preservado.`}</Message>
+            >{`Conflito em ${clinicalTemplateFieldLabel(conflict.field)}. Valor manual preservado.`}</Message>
           ))}
           {draft.generation === "sources" && (
             <Message>

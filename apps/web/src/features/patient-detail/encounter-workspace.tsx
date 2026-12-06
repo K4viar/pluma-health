@@ -677,6 +677,9 @@ function ActiveEncounterWorkspace({
                 canWrite={canWrite}
                 onDirty={setDocumentDirty}
                 onBusy={setDocumentBusy}
+                prepareContext={async () => {
+                  if (noteActions.current?.canEdit()) await noteActions.current.prepareProposals();
+                }}
                 onSaved={async () => {
                   setDocumentDirty(false);
                   await refreshDocuments();
@@ -1039,6 +1042,7 @@ function AdditionalDocument({
   canWrite,
   onDirty,
   onBusy,
+  prepareContext,
   onSaved,
   onTrash,
 }: {
@@ -1051,6 +1055,7 @@ function AdditionalDocument({
   canWrite: boolean;
   onDirty: (dirty: boolean) => void;
   onBusy: (busy: boolean) => void;
+  prepareContext?: () => Promise<void>;
   onSaved: () => Promise<void>;
   onTrash: () => void;
 }) {
@@ -1076,14 +1081,15 @@ function AdditionalDocument({
   const [fieldId, setFieldId] = useState("");
   const selectedField = fields.find((field) => field.id === fieldId);
   const assist = useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       source,
       field,
     }: {
       source: EncounterDocument["contentJson"];
       field?: typeof selectedField;
-    }) =>
-      improveDocumentWithAssistant({
+    }) => {
+      await prepareContext?.();
+      return improveDocumentWithAssistant({
         consultationId,
         documentTitle: title.trim() || snapshot.title,
         currentText: richTextToPlainText(source),
@@ -1096,7 +1102,8 @@ function AdditionalDocument({
           },
         }),
         effort: "medium",
-      }),
+      });
+    },
   });
   const proposal =
     assist.variables?.source === content && assist.variables?.field?.id === selectedField?.id

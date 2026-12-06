@@ -169,6 +169,33 @@ export function hasClinicalTemplatePolicy(node: unknown): boolean {
   );
 }
 
+export function protectClinicalTemplate<
+  T extends { type: string; content?: unknown[] | undefined },
+>(source: T): T {
+  if (!Array.isArray(source.content)) return source;
+  return {
+    ...source,
+    content: source.content.map((node) => {
+      if (
+        !node ||
+        typeof node !== "object" ||
+        Array.isArray(node) ||
+        !("type" in node) ||
+        !clinicalTemplatePolicyBlocks.some((type) => type === node.type)
+      )
+        return node;
+      const attrs =
+        "attrs" in node &&
+        node.attrs &&
+        typeof node.attrs === "object" &&
+        !Array.isArray(node.attrs)
+          ? node.attrs
+          : {};
+      return { ...node, attrs: { ...attrs, clinicalTemplatePolicy: "fields-only" } };
+    }),
+  };
+}
+
 /** Protected template boilerplate is not a clinician attestation. Only independently authored blocks are evidence. */
 export function clinicalNoteEvidence(node: unknown): string {
   if (!node || typeof node !== "object") return "";

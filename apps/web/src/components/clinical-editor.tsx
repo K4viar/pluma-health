@@ -157,6 +157,7 @@ const ClinicalTemplatePolicy = Extension.create({
         attributes: {
           clinicalTemplatePolicy: {
             default: null,
+            keepOnSplit: false,
             parseHTML: (element) =>
               element.getAttribute("data-template-policy") === "fields-only" ? "fields-only" : null,
             renderHTML: (attributes) =>

@@ -5,6 +5,7 @@ import type {
   LeanEngineEnvelope,
 } from "../lean/index";
 import { leanEnvelopeSchema } from "../lean/responseSchemas";
+import { withAbort } from "../lean/withAbort";
 import { calculatorToolName } from "./catalog";
 import { createMedCalcMcpHandler } from "./handler";
 import { MCP_DEFAULT_VERSION } from "./version";
@@ -43,28 +44,24 @@ export function createLocalMedCalcMcpClient(adapter?: ClinicalEngineAdapter) {
   };
   let ready: Promise<readonly (typeof descriptor.Type)[]> | undefined;
   const listTools = (options?: ClinicalEvaluateOptions) => {
+    options?.signal?.throwIfAborted();
     ready ??= (async () => {
       Schema.decodeUnknownSync(handshake)(
-        await request(
-          "initialize",
-          {
-            protocolVersion: MCP_DEFAULT_VERSION,
-            capabilities: {},
-            clientInfo: { name: "pluma-internal", version: "1" },
-          },
-          options,
-        ),
+        await request("initialize", {
+          protocolVersion: MCP_DEFAULT_VERSION,
+          capabilities: {},
+          clientInfo: { name: "pluma-internal", version: "1" },
+        }),
       );
       await handler(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }), {
         protocolVersion: MCP_DEFAULT_VERSION,
-        ...options,
       });
-      return Schema.decodeUnknownSync(catalog)(await request("tools/list", {}, options)).tools;
+      return Schema.decodeUnknownSync(catalog)(await request("tools/list", {})).tools;
     })().catch((error) => {
       ready = undefined;
       throw error;
     });
-    return ready;
+    return withAbort(ready, options?.signal);
   };
   return {
     listTools,

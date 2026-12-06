@@ -78,19 +78,26 @@ const validDate = Schema.is(calendarDateSchema);
 const collectionDatePattern =
   /\b(?:data\s+(?:(?:da|de)\s+)?coleta|coleta|colhido em)\s*(?::\s*)?(\d{2})\/(\d{2})\/(\d{4})(?![\d/])/giu;
 
-function readResult(text: string, analyte: typeof OcrLabAnalyte.Type) {
+function readResult(text: string, analyte?: Analyte) {
   const numeric =
     /^(\d{1,3}(?:(?:\.\d{3})+|(?:[ \u00a0\u202f]\d{3})+)(?:,\d+)?|\d+(?:,\d+)?)(?![\d.,/])(?=\s|[%µμa-z]|$)/iu.exec(
       text,
     );
   if (numeric?.[1]) {
     const raw = numeric[1];
-    if (/^\d{1,3}\.\d{3}$/u.test(raw) && analyte !== "platelets" && analyte !== "leukocytes")
+    if (
+      /^\d{1,3}\.\d{3}$/u.test(raw) &&
+      analyte !== undefined &&
+      analyte !== "platelets" &&
+      analyte !== "leukocytes"
+    )
       return null;
     const value = Number(raw.replace(/[.\s]/gu, "").replace(",", "."));
     const tail = text.slice(numeric[0].length).trimStart();
-    if (!Number.isFinite(value) || /^(?:[-–—±]|a\s+\d|[Ee][+-]?\d|\d)/iu.test(tail)) return null;
-    return { value, unit: readUnit(tail) };
+    const unit = readUnit(tail);
+    if (!Number.isFinite(value) || /^(?:[-–—±]|a\s+\d|[Ee][+-]?\d)/iu.test(tail)) return null;
+    if (!unit && /^\d/u.test(tail)) return null;
+    return { value, unit };
   }
   const qualitative =
     /^(n[ãa]o reagente|n[ãa]o detectad[oa]|reagente|detectad[oa]|negativ[oa]|positiv[oa]|indeterminad[oa]|inconclusiv[oa])(?=\s|[.;,]|$)/iu.exec(
@@ -141,7 +148,7 @@ export function refineLabLabels(report: typeof OcrExtractionResult.Type, pii: Co
         )
           continue;
         const candidate = nonstandardLine(line);
-        if (candidate && readResult(candidate.text, "creatinine")) labels.add(candidate.label);
+        if (candidate && readResult(candidate.text)) labels.add(candidate.label);
       }
     }
     const aliases = new Map<string, Analyte>();

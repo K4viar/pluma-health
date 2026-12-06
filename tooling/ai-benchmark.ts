@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, resolve, join } from "node:path";
@@ -18,7 +20,8 @@ import {
   type InjectedModel,
   type DeidentifierDetector,
 } from "@medsuite/ai-pipeline";
-import { ENVIRONMENTS, type Check } from "./ai-benchmark/environments";
+import { ENVIRONMENTS } from "./ai-benchmark/environments";
+import type { Check } from "./ai-benchmark/fixtures";
 import { HELDOUT_ENVIRONMENTS } from "./ai-benchmark/heldout";
 import { makeGpuScheduler } from "../packages/server-runtime/src/services/gpu-scheduler";
 import { makeOpenMedPiiBackend } from "../packages/server-runtime/src/services/local-ai-backends";
@@ -231,6 +234,52 @@ const reportSchema = Schema.Struct({
 });
 function readReport(path: string) {
   return Schema.decodeUnknownSync(reportSchema)(JSON.parse(readFileSync(path, "utf8")));
+}
+const checkpointRecordSchema = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("header"),
+    schemaVersion: Schema.Number,
+    corpus: Schema.optional(Schema.String),
+    piiBackend: Schema.optional(Schema.NullOr(Schema.String)),
+    decisionEndpoint: Schema.optional(Schema.NullOr(Schema.String)),
+    calculatorTools: Schema.optional(Schema.String),
+    routing: Schema.optional(
+      Schema.Struct({
+        strategy: Schema.Literals(["hierarchical", "direct"]),
+        limit: Schema.NullOr(Schema.Int),
+      }),
+    ),
+    suite: Schema.String,
+    datasetHash: Schema.String,
+    harnessHash: Schema.String,
+    endpoint: Schema.String,
+    structuredOutput: Schema.String,
+    models: Schema.Array(Schema.String),
+    selectedCases: Schema.Array(Schema.String),
+    repeat: Schema.Int,
+    label: Schema.NullOr(Schema.String),
+    gitRevision: Schema.String,
+    startedAt: Schema.String,
+  }),
+  Schema.Struct({ type: Schema.Literal("row"), row: rowSchema }),
+]);
+function readCheckpoint(path: string) {
+  const lines = readFileSync(path, "utf8").split("\n").filter(Boolean);
+  let header: Extract<typeof checkpointRecordSchema.Type, { type: "header" }> | undefined;
+  const rows: Row[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(lines[i]!);
+    } catch (error) {
+      if (i === lines.length - 1) break;
+      throw error;
+    }
+    const record = Schema.decodeUnknownSync(checkpointRecordSchema)(parsed);
+    if (record.type === "header") header = record;
+    else rows.push(record.row);
+  }
+  return { header, rows };
 }
 const split = (v: string | undefined) =>
   v
@@ -585,21 +634,51 @@ async function main() {
     repeat,
     label: values.label ?? null,
   };
-  if (existsSync(report)) {
-    if (!values.resume)
-      throw new Error("Report already exists; use a different --report or --resume.");
-    const saved = readReport(report);
+  const checkpoint = report + ".jsonl";
+  const assertMatchingConfig = (saved: object) => {
     for (const option of Object.keys(config)) {
       if (
         JSON.stringify(Reflect.get(saved, option)) !== JSON.stringify(Reflect.get(config, option))
       )
         throw new Error(`Cannot resume: ${option} differs.`);
     }
-    startedAt = saved.startedAt;
-    rows.push(...saved.rows);
+  };
+  if (existsSync(report) || existsSync(checkpoint)) {
+    if (!values.resume)
+      throw new Error("Report already exists; use a different --report or --resume.");
+    const seen = new Set<string>();
+    const addSaved = (savedRows: readonly Row[]) => {
+      for (const row of savedRows) {
+        const id = runKey(row.model, row.caseId, row.repetition);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        rows.push(row);
+      }
+    };
+    if (existsSync(report)) {
+      const saved = readReport(report);
+      assertMatchingConfig(saved);
+      startedAt = saved.startedAt;
+      addSaved(saved.rows);
+    }
+    if (existsSync(checkpoint)) {
+      const saved = readCheckpoint(checkpoint);
+      if (saved.header) {
+        assertMatchingConfig(saved.header);
+        startedAt = saved.header.startedAt;
+      }
+      addSaved(saved.rows);
+    }
   } else if (values.resume) throw new Error("Cannot resume a nonexistent report.");
   const finished = new Set(rows.map((row) => runKey(row.model, row.caseId, row.repetition)));
-  const save = () => {
+  if (!existsSync(checkpoint)) {
+    writeFileSync(
+      checkpoint,
+      JSON.stringify({ type: "header", ...config, gitRevision: git, startedAt }) + "\n",
+      { mode: 0o600 },
+    );
+  }
+  const writeFinalReport = () => {
     const partial = report + ".partial";
     writeFileSync(
       partial,
@@ -620,8 +699,8 @@ async function main() {
       { mode: 0o600 },
     );
     renameSync(partial, report);
+    rmSync(checkpoint, { force: true });
   };
-  save();
   const scope = await Effect.runPromise(Scope.make());
   let detector: DeidentifierDetector | undefined;
   try {
@@ -690,14 +769,18 @@ async function main() {
         }
         row.elapsedMs = Math.round(performance.now() - start);
         rows.push(row);
-        save();
+        appendFileSync(checkpoint, JSON.stringify({ type: "row", row }) + "\n", { mode: 0o600 });
         const checks = row.evaluation?.checks ?? [];
         console.log(
           `${modelId} ${e.id} ${row.error ? "ERROR" : `${checks.filter((c) => c.pass).length}/${checks.length}`} ${row.elapsedMs}ms ${calls.length} calls`,
         );
       }
   } finally {
-    await Effect.runPromise(Scope.close(scope, Exit.void));
+    try {
+      writeFinalReport();
+    } finally {
+      await Effect.runPromise(Scope.close(scope, Exit.void));
+    }
   }
   console.table(
     summarize(rows).map(

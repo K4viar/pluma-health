@@ -1,4 +1,5 @@
 import { calculatorRegistry } from "@medsuite/medcalc-core";
+import { scoreFieldLabel } from "@medsuite/medcalc-ui";
 import type { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
@@ -151,13 +152,35 @@ export function OmniDialog({
             {calculation.isPending && <output>Calculando com as fontes do atendimento…</output>}
             {calculation.error && <p role="alert">{calculation.error.message}</p>}
             {calculation.data?.map((card) => (
-              <div key={card.proposalId}>
+              <div key={card.proposalId} className="grid gap-1">
                 <strong>{card.calculatorName}</strong>
-                <p>
-                  {card.kind === "computable"
-                    ? `${card.scoreDisplay} · ${card.interpretation}`
-                    : "Dados pendentes: " + card.missingFields.join(", ")}
-                </p>
+                {card.kind === "computable" ? (
+                  <p>
+                    {card.scoreDisplay} · {card.interpretation}
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      Dados pendentes:{" "}
+                      {card.missingFields.map((field) => scoreFieldLabel(field)).join(", ")}
+                    </p>
+                    {card.interimUnavailable ? (
+                      <p role="alert">
+                        Avaliação parcial indisponível. Nenhum total calculado. Revise a segurança
+                        clínica diretamente.
+                      </p>
+                    ) : null}
+                    {card.interimInterpretation ? (
+                      <div role="alert" className="grid gap-1">
+                        <p className="font-medium">Avaliação parcial — sem escore total</p>
+                        <p>{card.interimInterpretation.summary}</p>
+                        {card.interimInterpretation.warnings?.map((warning) => (
+                          <p key={warning.message}>{warning.message}</p>
+                        ))}
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </div>
             ))}
             {calculation.isSuccess && (

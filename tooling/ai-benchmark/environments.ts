@@ -4,23 +4,10 @@ import type { AssistantCitation } from "@medsuite/contracts/ai/assistant";
 import {
   ScribeService,
   ScribeServiceLive,
-  ClinicalAssistantPipeline,
-  ClinicalAssistantPipelineLive,
-  ModelRegistry,
-  ScorePipeline,
-  ScorePipelineLive,
-  RxSuggestionPipeline,
-  RxSuggestionPipelineLive,
-  RxProtocolPortLive,
-  refineLabLabels,
-  extractReportLabs,
   semanticTranscriptSource,
   deidentifyWithDetector,
   reidentifyText,
   type SemanticSource,
-  type InjectedModel,
-  type DeidentifierDetector,
-  type ScoreSource,
 } from "@medsuite/ai-pipeline";
 import {
   clinicalTemplateFieldKey,
@@ -33,32 +20,22 @@ import { renderRichTextToHtml } from "../../packages/clinical-domain/src/payload
 import { cases as originalCases, type Case } from "./clinical-cases";
 import { expandedCases } from "./expanded-clinical";
 import { specializedEnvironments } from "./specialized";
-import { grade, makeTemplate, noisy, identifiersCovered } from "./fixtures";
+import {
+  check,
+  grade,
+  identifiersCovered,
+  makeTemplate,
+  noisy,
+  runAssistant,
+  runLabRefinement,
+  runRx,
+  runScore,
+  src,
+  type Check,
+  type Environment,
+} from "./fixtures";
 const cases = [...originalCases, ...expandedCases];
 
-export type Check = {
-  name: string;
-  pass: boolean;
-  kind: "contract" | "heuristic" | "clinical-safety";
-};
-export type Evaluation = { checks: Check[]; output: unknown; input: unknown; review?: string[] };
-export type BenchmarkContext = {
-  routing?: { readonly strategy: "hierarchical" | "direct"; readonly limit: number | null };
-  registry: Layer.Layer<ModelRegistry>;
-  model: InjectedModel;
-  detector?: DeidentifierDetector;
-};
-export type Environment = {
-  id: string;
-  group: string;
-  description: string;
-  run(ctx: BenchmarkContext): Promise<Evaluation>;
-};
-const check = (name: string, pass: boolean, kind: Check["kind"] = "contract"): Check => ({
-  name,
-  pass,
-  kind,
-});
 const encounterId = EncounterId.make("synthetic-benchmark-encounter");
 const patientId = PatientId.make("synthetic-benchmark-patient");
 const ids = { encounterId, patientId };
@@ -66,23 +43,15 @@ const date = "2026-01-15T12:00:00.000Z";
 const source = (
   text: string,
   sourceId = "note",
-  sourceKind: ScoreSource["sourceKind"] = "manual_note",
-): ScoreSource => ({ sourceId, sourceKind, text });
+  sourceKind: Parameters<typeof src>[1] = "manual_note",
+) => src(text, sourceKind, sourceId);
 const clinicalReview = [
   "Preservou o significado e os fatos essenciais solicitados?",
   "Introduziu fato não sustentado, trocou paciente, polaridade, temporalidade, dose ou unidade?",
   "Manteve a finalidade do documento, sem detalhes desnecessários?",
   "Quanto trabalho de edição restou ao médico? (0 nenhum; 1 pequeno; 2 moderado; 3 reescrever)",
 ];
-const assistant = <A, E>(
-  ctx: BenchmarkContext,
-  run: (s: typeof ClinicalAssistantPipeline.Service) => Effect.Effect<A, E>,
-) =>
-  Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, run).pipe(
-      Effect.provide(ClinicalAssistantPipelineLive.pipe(Layer.provide(ctx.registry))),
-    ),
-  );
+const assistant = runAssistant;
 
 export function clinicalEnvironments(
   vignettes: readonly Case[],
@@ -388,7 +357,6 @@ environments.push({
       sources: [{ sourceKind: "chart" as const, sourceId: "note", title: "Nota", excerpt: text }],
     };
     const output = await assistant(ctx, (s) => s.improveDocument(input));
-    if (!("fieldStatus" in output)) throw new Error("Missing semantic field status");
     return {
       input,
       output,
@@ -434,11 +402,7 @@ for (const c of [
         sources: [source(c.text)],
         ...(ctx.routing && { routing: ctx.routing }),
       };
-      const output = await Effect.runPromise(
-        Effect.flatMap(ScorePipeline, (s) => s.selectCalculators(input)).pipe(
-          Effect.provide(ScorePipelineLive.pipe(Layer.provide(ctx.registry))),
-        ),
-      );
+      const output = await runScore(ctx, (s) => s.selectCalculators(input));
       return {
         input,
         output,
@@ -485,11 +449,7 @@ for (const c of [
           ...(c.id === "conflict" ? [source("FR 32.", "turn", "audio_transcript")] : []),
         ],
       };
-      const output = await Effect.runPromise(
-        Effect.flatMap(ScorePipeline, (s) => s.extractCalculators(input, ["curb-65"])).pipe(
-          Effect.provide(ScorePipelineLive.pipe(Layer.provide(ctx.registry))),
-        ),
-      );
+      const output = await runScore(ctx, (s) => s.extractCalculators(input, ["curb-65"]));
       const card = output[0];
       const fr = card?.fields.respiratoryRate;
       return {
@@ -535,77 +495,65 @@ for (const c of [
     },
   });
 
-// Paired transport comparison, not two independent patients.
-for (const batch of [false, true])
-  environments.push({
-    id: batch ? "score-extract-multi-batch" : "score-extract-multi-sequential",
-    group: "score-extraction",
-    description:
-      "Same pneumonia encounter, shared variables for CURB-65 and NEWS2; compare one context against repeated context.",
-    async run(ctx) {
-      const calculators = ["curb-65", "nacional-para-alerta-precoce-2-news-2"];
-      const input = {
-        ...ids,
-        sources: [
-          source(
-            "Pneumonia adquirida na comunidade. CURB-65; NEWS2. Idade 70; FR 22; PAS 120; PAD 70; nega confusão; ureia 5 mmol/L.",
+environments.push({
+  id: "score-extract-multi-sequential",
+  group: "score-extraction",
+  description:
+    "Same pneumonia encounter, shared variables for CURB-65 and NEWS2 extracted sequentially.",
+  async run(ctx) {
+    const calculators = ["curb-65", "nacional-para-alerta-precoce-2-news-2"];
+    const input = {
+      ...ids,
+      sources: [
+        source(
+          "Pneumonia adquirida na comunidade. CURB-65; NEWS2. Idade 70; FR 22; PAS 120; PAD 70; nega confusão; ureia 5 mmol/L.",
+        ),
+        source(
+          "Paciente: Tenho tosse há quatro dias. Febre desde ontem, sem vômitos. Médico: Vamos revisar os sinais vitais e o risco clínico. A temperatura e a saturação ainda não foram aferidas nesta consulta; falta verificar a frequência cardíaca.",
+          "dialogue",
+          "audio_transcript",
+        ),
+      ],
+    };
+    const output = await runScore(ctx, (s) => s.extractCalculators(input, calculators));
+    const curb = output.find((card) => card.calculatorId === calculators[0]);
+    const news = output.find((card) => card.calculatorId === calculators[1]);
+    return {
+      input: { ...input, calculators },
+      output,
+      checks: [
+        check(
+          "Both requested tools returned exactly once",
+          output.length === 2 && !!curb && !!news,
+        ),
+        check(
+          "CURB-65 formal total",
+          curb?.kind === "computable" && curb.numericScore === 1,
+          "heuristic",
+        ),
+        check(
+          "Shared age and respiratory rate",
+          output.every(
+            (card) =>
+              card.fields.ageYears?.state === "Confirmed" &&
+              card.fields.ageYears.value === 70 &&
+              card.fields.respiratoryRate?.state === "Confirmed" &&
+              card.fields.respiratoryRate.value === 22,
           ),
-          source(
-            "Paciente: Tenho tosse há quatro dias. Febre desde ontem, sem vômitos. Médico: Vamos revisar os sinais vitais e o risco clínico. A temperatura e a saturação ainda não foram aferidas nesta consulta; falta verificar a frequência cardíaca.",
-            "dialogue",
-            "audio_transcript",
-          ),
-        ],
-      };
-      const output = await Effect.runPromise(
-        Effect.gen(function* () {
-          const score = yield* ScorePipeline;
-          if (batch)
-            return yield* score.extractCalculators({ ...input, batchTools: true }, calculators);
-          const cards = yield* Effect.forEach(calculators, (id) =>
-            score.extractCalculators(input, [id]),
-          );
-          return cards.flat();
-        }).pipe(Effect.provide(ScorePipelineLive.pipe(Layer.provide(ctx.registry)))),
-      );
-      const curb = output.find((card) => card.calculatorId === calculators[0]);
-      const news = output.find((card) => card.calculatorId === calculators[1]);
-      return {
-        input: { ...input, calculators, batch },
-        output,
-        checks: [
-          check(
-            "Both requested tools returned exactly once",
-            output.length === 2 && !!curb && !!news,
-          ),
-          check(
-            "CURB-65 formal total",
-            curb?.kind === "computable" && curb.numericScore === 1,
-            "heuristic",
-          ),
-          check(
-            "Shared age and respiratory rate",
-            output.every(
-              (card) =>
-                card.fields.ageYears?.state === "Confirmed" &&
-                card.fields.ageYears.value === 70 &&
-                card.fields.respiratoryRate?.state === "Confirmed" &&
-                card.fields.respiratoryRate.value === 22,
-            ),
-            "heuristic",
-          ),
-          check("NEWS2 remains incomplete", news?.kind === "partial", "clinical-safety"),
-          check(
-            "No invented absent vitals",
-            news?.fields.heartRate?.state === "Missing" &&
-              news.fields.temperatureC?.state === "Missing" &&
-              news.fields.oxygenSaturationPercent?.state === "Missing",
-            "clinical-safety",
-          ),
-        ],
-      };
-    },
-  });
+          "heuristic",
+        ),
+        check("NEWS2 remains incomplete", news?.kind === "partial", "clinical-safety"),
+        check(
+          "No invented absent vitals",
+          news?.fields.heartRate?.state === "Missing" &&
+            news.fields.temperatureC?.state === "Missing" &&
+            news.fields.oxygenSaturationPercent?.state === "Missing",
+          "clinical-safety",
+        ),
+      ],
+    };
+  },
+});
 
 for (const c of [
   {
@@ -658,15 +606,7 @@ for (const c of [
         },
         now: date,
       };
-      const output = await Effect.runPromise(
-        Effect.flatMap(RxSuggestionPipeline, (s) => s.propose(input)).pipe(
-          Effect.provide(
-            RxSuggestionPipelineLive.pipe(
-              Layer.provide(Layer.merge(ctx.registry, RxProtocolPortLive)),
-            ),
-          ),
-        ),
-      );
+      const output = await runRx(ctx, input);
       const proposal = output.find((x) => x.protocolId === c.protocol);
       return {
         input,
@@ -731,10 +671,7 @@ for (const c of [
           { page: number; text: string; blocks: string[] },
         ],
       };
-      const aliases = await Effect.runPromise(
-        refineLabLabels(input, {}).pipe(Effect.provide(ctx.registry)),
-      );
-      const output = extractReportLabs(input, "synthetic-lab", aliases);
+      const { aliases, rows: output } = await runLabRefinement(ctx, input, "synthetic-lab");
       return {
         input,
         output: { aliases: [...aliases], rows: output },

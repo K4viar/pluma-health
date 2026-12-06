@@ -99,6 +99,29 @@ describe("MedCalc core", () => {
       await mcp.callCalculator(pressureId, { systolicBpMmHg: 80, diastolicBpMmHg: 80 }),
     ).toMatchObject({ ok: false, code: "INVALID_INPUT" });
     await expect(mcp.callCalculator("invalid", {})).rejects.toThrow();
+
+    let releaseCatalog: (() => void) | undefined;
+    const delayed = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    const slowAdapter = {
+      runtime: "lean-native" as const,
+      preload: async () => {},
+      evaluate: async () => ({}),
+      getCalculatorSpec: async () => ({}),
+      getCatalog: async () => {
+        await delayed;
+        return catalog;
+      },
+    };
+    const concurrentMcp = createLocalMedCalcMcpClient(slowAdapter);
+    const abortA = new AbortController();
+    const callA = concurrentMcp.listTools({ signal: abortA.signal });
+    const callB = concurrentMcp.listTools();
+    abortA.abort(new DOMException("Cancelled", "AbortError"));
+    await expect(callA).rejects.toThrow("Cancelled");
+    releaseCatalog?.();
+    expect(await callB).toHaveLength(calculatorRegistry.length);
   });
 
   it("advertises object input JSON Schemas and keeps clinical refinements in Effect validation", () => {

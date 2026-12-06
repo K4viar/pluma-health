@@ -148,7 +148,7 @@ export function prescriptionAmendmentPatient(repo: NativeClinicalRepository, enc
   return rxPatient(encounterChart(repo, encounterId, false));
 }
 
-function measuredVitals(vital: ReturnType<typeof encounterChart>["vitals"][number]) {
+export function measuredVitals(vital: ReturnType<typeof encounterChart>["vitals"][number]) {
   const pressure = vital.bloodPressure.trim();
   const isPressure =
     /^\d{1,3}(?:[.,]\d{1,2})?\s*(?:[/x]|por)\s*\d{1,3}(?:[.,]\d{1,2})?(?:\s*mmHg)?$/iu.test(

@@ -43,10 +43,10 @@ in benchmark fixtures or reports.
 
 ## Held-out evaluation v1
 
-The development corpus contains 737 environments (including two paired multi-tool transport tests) and 62 vignettes.
+The development corpus contains 736 environments and 62 vignettes.
 The held-out corpus adds 148 environments from 16 new independently written
 synthetic vignettes and separate fixtures in all ten capability groups.
-The combined suite has 885 environments.
+The combined suite has 884 environments.
 
 ```sh
 bun run benchmark:ai --corpus heldout --list
@@ -110,8 +110,5 @@ Report target recall, irrelevant suggestions, abstention, errors and
 wall-clock latency separately. Changing descriptions, thresholds or strategy
 based on these observed cases requires a new independent evaluation cohort.
 
-The paired `score-extract-multi-sequential` and `score-extract-multi-batch`
-environments compare the same clinical sources and selected instruments.
-Batched native calls are experimental and explicitly enabled only for that
-benchmark; production defaults to independent calls. Compare latency, actual
-tokens, requests and clinical assertions, not request count alone.
+The `score-extract-multi-sequential` environment exercises sequential multi-calculator
+extraction over shared pneumonia encounter sources for CURB-65 and NEWS2.

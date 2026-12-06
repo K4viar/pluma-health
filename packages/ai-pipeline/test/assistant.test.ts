@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import type { CloudZdrProvider } from "@medsuite/contracts/ai/provider-config";
 import { MockLanguageModelV4 } from "ai/test";
-import { Effect, Layer } from "effect";
+import { Cause, Effect, Exit, Layer } from "effect";
+import { AiPipelineError } from "../src/model-output";
 import {
   ClinicalAssistantPipeline,
   ClinicalAssistantPipelineLive,
@@ -297,4 +298,51 @@ test("document quick action emits only the reviewed document and its allowed ref
   expect(result).toEqual({ content: "Acesso à água autorizado.", citations: [source] });
   expect(deltas).toEqual(["Acesso à água autorizado."]);
   expect(calls).toBe(2);
+});
+
+test("empty revised documents and aborted document actions fail as typed AiPipelineError instead of defects", async () => {
+  const emptyModel = new MockLanguageModelV4({
+    doGenerate: [
+      generated(JSON.stringify({ text: "Rascunho inicial.", sourceNumbers: [1] })),
+      generated(JSON.stringify({ text: "   ", sourceNumbers: [] })),
+    ],
+  });
+  const emptyExit = await Effect.runPromiseExit(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.respond({ ...input, quickAction: "documents" }),
+    ).pipe(Effect.provide(layer(emptyModel))),
+  );
+  expect(Exit.isFailure(emptyExit)).toBe(true);
+  if (Exit.isFailure(emptyExit)) {
+    const found = Cause.findError(emptyExit.cause);
+    expect(found._tag).toBe("Success");
+    if (found._tag === "Success") {
+      expect(found.success).toBeInstanceOf(AiPipelineError);
+      expect(found.success.message).toBe("O documento revisado está vazio.");
+    }
+  }
+
+  const abort = new AbortController();
+  let step = 0;
+  const abortingModel = new MockLanguageModelV4({
+    doGenerate: async () => {
+      step += 1;
+      if (step === 2) abort.abort();
+      return generated(JSON.stringify({ text: "Documento pronto.", sourceNumbers: [1] }));
+    },
+  });
+  const abortedExit = await Effect.runPromiseExit(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.streamRespond({ ...input, quickAction: "documents" }, () => {}, abort.signal),
+    ).pipe(Effect.provide(layer(abortingModel))),
+  );
+  expect(Exit.isFailure(abortedExit)).toBe(true);
+  if (Exit.isFailure(abortedExit)) {
+    const found = Cause.findError(abortedExit.cause);
+    expect(found._tag).toBe("Success");
+    if (found._tag === "Success") {
+      expect(found.success).toBeInstanceOf(AiPipelineError);
+      expect(found.success.message).toBe("Geração interrompida.");
+    }
+  }
 });

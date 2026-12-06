@@ -9,7 +9,7 @@ import {
   stepCountIs,
   type JSONSchema7,
 } from "ai";
-import { Effect, Schema } from "effect";
+import { Cause, Effect, Exit, Schema } from "effect";
 
 export class AiPipelineError extends Schema.TaggedError<AiPipelineError>()("AiPipelineError", {
   message: Schema.String,
@@ -85,84 +85,8 @@ type CalculatorToolDescriptor = {
   inputSchema?: JSONSchema7;
 };
 
-type CalculatorToolJob<A, R, E> = CalculatorToolDescriptor & {
-  execute: (input: A) => Effect.Effect<R, E>;
-};
-
-// One model turn, an explicit allowlist of read-only calculator tools, and
-// at most one invocation per tool. Results are never inferred from model prose.
-export function requestCalculatorTools<A, I, R, E>(
-  model: Exclude<Parameters<typeof generateText>[0]["model"], string>,
-  schema: Schema.Codec<A, I>,
-  system: string,
-  prompt: string,
-  jobs: readonly CalculatorToolJob<A, R, E>[],
-) {
-  return Effect.tryPromise({
-    try: async (abortSignal) => {
-      const outputs = new Map<string, R>();
-      const invoked = new Set<string>();
-      const decode = Schema.decodeUnknownResult(schema, { onExcessProperty: "ignore" });
-      const tools = Object.fromEntries(
-        jobs.map((job) => [
-          job.name,
-          dynamicTool({
-            description: job.description,
-            inputSchema: jsonSchema(job.inputSchema ?? toJsonSchema(schema), {
-              validate(value) {
-                const parsed = decode(value);
-                return parsed._tag === "Success"
-                  ? { success: true, value: parsed.success }
-                  : { success: false, error: new Error("Entrada inválida.") };
-              },
-            }),
-            execute: async (input, options) => {
-              if (invoked.has(job.name)) throw new Error("Somente uma execução por proposta.");
-              invoked.add(job.name);
-              const output = await Effect.runPromise(
-                job.execute(
-                  Schema.decodeUnknownSync(schema, { onExcessProperty: "ignore" })(input),
-                ),
-                { signal: options.abortSignal ?? abortSignal },
-              );
-              outputs.set(job.name, output);
-              return output;
-            },
-          }),
-        ]),
-      );
-      const first = jobs[0];
-      if (!first) return outputs;
-      await generateText({
-        model,
-        system:
-          system +
-          (jobs.length === 1
-            ? `\nChame ${first.name} uma vez, mesmo com dados ausentes. Não calcule o resultado.`
-            : "\nChame cada uma das ferramentas selecionadas exatamente uma vez, mesmo com dados ausentes. Não escolha outros instrumentos nem calcule resultados."),
-        prompt,
-        abortSignal,
-        maxOutputTokens: Math.min(8192, 3500 * jobs.length),
-        maxRetries: 0,
-        telemetry: { isEnabled: false },
-        tools,
-        toolChoice: jobs.length === 1 ? { type: "tool", toolName: first.name } : "required",
-        stopWhen: stepCountIs(1),
-      });
-      if ([...invoked].some((name) => !outputs.has(name)))
-        throw new Error("Uma ferramenta não retornou resultado.");
-      return outputs;
-    },
-    catch: (error) =>
-      error instanceof ZdrPolicyViolationError
-        ? error
-        : new AiPipelineError({
-            message:
-              "Não foi possível executar a calculadora por chamada de ferramenta. Verifique o suporte do provedor.",
-          }),
-  });
-}
-
+// One model turn, one allowlisted read-only calculator tool, and at most one invocation.
+// Results are never inferred from model prose, and typed tool failures propagate intact.
 export function requestCalculatorTool<A, I, R, E>(
   model: Exclude<Parameters<typeof generateText>[0]["model"], string>,
   schema: Schema.Codec<A, I>,
@@ -174,13 +98,70 @@ export function requestCalculatorTool<A, I, R, E>(
     description:
       "Avalia as entradas documentadas na calculadora selecionada. Retorna resultado formal ou campos pendentes; não grava prontuário.",
   },
-) {
-  return requestCalculatorTools(model, schema, system, prompt, [{ ...descriptor, execute }]).pipe(
-    Effect.flatMap((outputs) => {
-      const output = outputs.get(descriptor.name);
-      return output === undefined
-        ? Effect.fail(new AiPipelineError({ message: "A ferramenta não retornou resultado." }))
-        : Effect.succeed(output);
-    }),
-  );
+): Effect.Effect<R, AiPipelineError | ZdrPolicyViolationError | E> {
+  return Effect.suspend(() => {
+    let toolFailure: { readonly error: E } | undefined;
+    return Effect.tryPromise({
+      try: async (abortSignal) => {
+        let output: R | undefined;
+        let invoked = false;
+        const decode = Schema.decodeUnknownResult(schema, { onExcessProperty: "ignore" });
+        await generateText({
+          model,
+          system:
+            system +
+            `\nChame ${descriptor.name} uma vez, mesmo com dados ausentes. Não calcule o resultado.`,
+          prompt,
+          abortSignal,
+          maxOutputTokens: 3500,
+          maxRetries: 0,
+          telemetry: { isEnabled: false },
+          tools: {
+            [descriptor.name]: dynamicTool({
+              description: descriptor.description,
+              inputSchema: jsonSchema(descriptor.inputSchema ?? toJsonSchema(schema), {
+                validate(value) {
+                  const parsed = decode(value);
+                  return parsed._tag === "Success"
+                    ? { success: true, value: parsed.success }
+                    : { success: false, error: new Error("Entrada inválida.") };
+                },
+              }),
+              execute: async (input, options) => {
+                if (invoked) throw new Error("Somente uma execução por proposta.");
+                invoked = true;
+                const exit = await Effect.runPromiseExit(
+                  execute(Schema.decodeUnknownSync(schema, { onExcessProperty: "ignore" })(input)),
+                  { signal: options.abortSignal ?? abortSignal },
+                );
+                if (Exit.isFailure(exit)) {
+                  const failed = Cause.findError(exit.cause);
+                  if (failed._tag === "Success") {
+                    toolFailure = { error: failed.success };
+                    throw failed.success;
+                  }
+                  throw Cause.squash(exit.cause);
+                }
+                output = exit.value;
+                return output;
+              },
+            }),
+          },
+          toolChoice: { type: "tool", toolName: descriptor.name },
+          stopWhen: stepCountIs(1),
+        });
+        if (toolFailure) throw toolFailure.error;
+        if (output === undefined) throw new Error("A ferramenta não retornou resultado.");
+        return output;
+      },
+      catch: (error): AiPipelineError | ZdrPolicyViolationError | E => {
+        if (toolFailure) return toolFailure.error;
+        if (error instanceof ZdrPolicyViolationError) return error;
+        return new AiPipelineError({
+          message:
+            "Não foi possível executar a calculadora por chamada de ferramenta. Verifique o suporte do provedor.",
+        });
+      },
+    });
+  });
 }

@@ -34,6 +34,7 @@ import {
   RxSuggestionPipelineLive,
   ScorePipeline,
   scorePipelineLayer,
+  selectWithDecisionModel,
   ScribeService,
   ScribeServiceLive,
   TranscriptionEngine,
@@ -1831,5 +1832,231 @@ test("an unavailable PHQ-9 interim engine result leaves a visible partial card w
     expect(cards[0]).not.toHaveProperty("interimInterpretation");
   } finally {
     await native.dispose?.();
+  }
+});
+
+test("semantic Scribe maps lab and vital conflicts to structured_chart and keys conflicts by field key", async () => {
+  const fieldKey = "Pressão arterial [campo:12345678-1234-4123-8123-123456789012]";
+  const labFieldKey = "Creatinina [campo:22345678-1234-4123-8123-123456789012]";
+  const model = responses(
+    {
+      fields: [
+        { id: 1, status: "filled", text: "120/80 mmHg", sources: [1] },
+        { id: 2, status: "filled", text: "1,1 mg/dL", sources: [1] },
+      ],
+    },
+    {
+      fields: [
+        {
+          id: 1,
+          status: "filled",
+          fulfillment: "complete",
+          text: "120/80 mmHg",
+          sources: [1],
+          reason: "Anotação manual prevalece sobre sinal vital.",
+          conflicts: [{ preferred: 1, competing: 2 }],
+          uncertainties: [],
+        },
+        {
+          id: 2,
+          status: "filled",
+          fulfillment: "complete",
+          text: "1,1 mg/dL",
+          sources: [1],
+          reason: "Anotação manual prevalece sobre exame laboratorial.",
+          conflicts: [{ preferred: 1, competing: 3 }],
+          uncertainties: [],
+        },
+      ],
+    },
+  );
+  const registry = Layer.succeed(
+    ModelRegistry,
+    makeModelRegistry({}, { models: { scribe: model } }),
+  );
+  const proposal = await Effect.runPromise(
+    Effect.flatMap(ScribeService, (s) =>
+      s.draft({
+        encounterId,
+        patientId,
+        manualSections: { nota: "PA 120/80 mmHg; creatinina 1,1 mg/dL." },
+        structuredChartSections: {},
+        structuredSources: [
+          {
+            title: "Sinais vitais",
+            text: "PA 160/100 mmHg",
+            ref: { sourceKind: "vital_sign", sourceId: "vital-1", excerpt: "PA 160/100 mmHg" },
+          },
+          {
+            title: "Exame laboratorial",
+            text: "Creatinina 1,9 mg/dL",
+            ref: { sourceKind: "lab_result", sourceId: "lab-1", excerpt: "Creatinina 1,9 mg/dL" },
+          },
+        ],
+        transcriptTurns: [],
+        templateSections: [],
+        templateFieldInstructions: {
+          [fieldKey]: "Registre a pressão arterial atual.",
+          [labFieldKey]: "Registre a creatinina atual.",
+        },
+      }),
+    ).pipe(Effect.provide(ScribeServiceLive.pipe(Layer.provide(registry)))),
+  );
+  expect(proposal.conflicts).toEqual([
+    {
+      field: fieldKey,
+      manualValue: "PA 120/80 mmHg; creatinina 1,1 mg/dL.",
+      competingValue: "PA 160/100 mmHg",
+      competingSource: "structured_chart",
+      resolution: "kept_manual",
+      evidence: { sourceKind: "vital_sign", sourceId: "vital-1", excerpt: "PA 160/100 mmHg" },
+    },
+    {
+      field: labFieldKey,
+      manualValue: "PA 120/80 mmHg; creatinina 1,1 mg/dL.",
+      competingValue: "Creatinina 1,9 mg/dL",
+      competingSource: "structured_chart",
+      resolution: "kept_manual",
+      evidence: { sourceKind: "lab_result", sourceId: "lab-1", excerpt: "Creatinina 1,9 mg/dL" },
+    },
+  ]);
+});
+
+test("score reconciliation does not inject omitted third-party or invalidated outdated observations", async () => {
+  const model = responses({ fields: [] }, { fields: [] });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const layer = scorePipelineLayer(adapter).pipe(Layer.provide(registry));
+    const [thirdParty, outdated] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const score = yield* ScorePipeline;
+        const a = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note-third-party",
+                text: "Mãe: HbA1c 9,2%. Exame do acompanhante, não do paciente.",
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        );
+        const b = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note-outdated",
+                text: "HbA1c antiga está desatualizada; aguardando nova coleta.",
+              },
+              {
+                sourceKind: "lab_result",
+                sourceId: "lab-old",
+                text: "HbA1c: 9,4%",
+                observedAt: "2024-06-13",
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        );
+        return [a[0], b[0]];
+      }).pipe(Effect.provide(layer)),
+    );
+    expect(thirdParty?.kind).toBe("partial");
+    expect(thirdParty?.fields.hba1cPercent?.state).toBe("Missing");
+    expect(outdated?.kind).toBe("partial");
+    expect(outdated?.fields.hba1cPercent?.state).toBe("Missing");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("selectWithDecisionModel enforces hierarchical thresholds, direct mode, limit, and catalog filtering", async () => {
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const calls: string[][] = [];
+    const decisionModel: DecisionModel = {
+      decide: (_context, questions) => {
+        const keys = Object.keys(questions);
+        calls.push(keys);
+        return Effect.succeed(
+          Object.fromEntries(
+            keys.map((key) => {
+              const p =
+                key === "respiratory-oxygenation"
+                  ? 0.9
+                  : key === "neurology-stroke-coma"
+                    ? 0.8
+                    : key === "thrombosis-bleeding"
+                      ? 0.7
+                      : key === "renal-electrolytes-acid-base"
+                        ? 0.6
+                        : key === "gold-abe"
+                          ? 0.92
+                          : key === "gcs"
+                            ? 0.85
+                            : key === "aims65"
+                              ? 0.75
+                              : key === "abcd2-ait"
+                                ? 0.54
+                                : 0.1;
+              return [key, { type: "noul" as const, noul: p }];
+            }),
+          ),
+        );
+      },
+    };
+    const hierarchical = await Effect.runPromise(
+      selectWithDecisionModel(decisionModel, "Paciente com dispneia e confusão.", adapter, {
+        strategy: "hierarchical",
+        limit: 2,
+      }),
+    );
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).not.toContain("acid-base-electrolytes");
+    expect(hierarchical.map((entry) => entry.id)).toEqual(["gold-abe", "gcs"]);
+
+    calls.length = 0;
+    const filteredAdapter = {
+      ...adapter,
+      getCatalog: async () => {
+        const full = await adapter.getCatalog();
+        if (
+          !full ||
+          typeof full !== "object" ||
+          !("calculators" in full) ||
+          !Array.isArray(full.calculators)
+        )
+          return full;
+        return {
+          ...full,
+          calculators: full.calculators.filter(
+            (item: unknown) =>
+              !(item && typeof item === "object" && "id" in item && item.id === "gold-abe"),
+          ),
+        };
+      },
+    };
+    const direct = await Effect.runPromise(
+      selectWithDecisionModel(decisionModel, "Paciente com dispneia e confusão.", filteredAdapter, {
+        strategy: "direct",
+        limit: null,
+      }),
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).not.toContain("gold-abe");
+    expect(direct.map((entry) => entry.id)).toEqual(["gcs", "aims65"]);
+    expect(direct.map((entry) => entry.id)).not.toContain("abcd2-ait");
+  } finally {
+    await adapter.dispose?.();
   }
 });

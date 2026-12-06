@@ -469,7 +469,8 @@ function ScribeReview({
           data-testid="source-conflict-badge"
         >
           <div>
-            <Badge tone="amber">Mantido texto manual</Badge> <strong>{conflict.field}</strong>
+            <Badge tone="amber">Mantido texto manual</Badge>{" "}
+            <strong>{clinicalTemplateFieldLabel(conflict.field)}</strong>
           </div>
           <p>
             <strong>Texto manual</strong> · {displayValue(conflict.manualValue)}

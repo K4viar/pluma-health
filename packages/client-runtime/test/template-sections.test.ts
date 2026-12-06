@@ -6,6 +6,7 @@ import {
   appendTemplateSectionField,
   fillClinicalTemplateField,
   protectClinicalTemplate,
+  removeTemplateSectionField,
   createTemplateSections,
   moveTemplateSection,
   readTemplateSections,
@@ -192,4 +193,21 @@ test("mobile typed field authoring preserves existing rich content and prevents 
     writeTemplateSections(updateTemplateSection(changed, "section-0", { body: "plain text" })),
   ).toEqual(writeTemplateSections(changed));
   expect(appendTemplateSectionField(changed, "section-1", field)).toBe(changed);
+
+  const secondField = {
+    id: "22345678-1234-4123-8123-123456789012",
+    label: "Creatinina",
+    instruction: "Ultimo exame renal.",
+    kind: "result" as const,
+  };
+  const withTwo = appendTemplateSectionField(changed, "section-0", secondField);
+  const removedOne = removeTemplateSectionField(withTwo, "section-0", field.id);
+  expect(writeTemplateSections(removedOne)).toEqual([
+    ...content.slice(0, 2),
+    { type: "paragraph", content: [{ type: "clinicalTemplateField", attrs: secondField }] },
+    ...content.slice(2),
+  ]);
+  const removedAll = removeTemplateSectionField(removedOne, "section-0", secondField.id);
+  expect(writeTemplateSections(removedAll)).toEqual(content);
+  expect(removeTemplateSectionField(changed, "section-0", "missing")).toBe(changed);
 });

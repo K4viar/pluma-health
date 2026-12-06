@@ -5,7 +5,7 @@ import {
   PersistentLeanNativePool,
 } from "@medsuite/medcalc-core/lean/native";
 import { createMedCalcRoutes } from "../src/medcalc/app";
-import { API_VERSION } from "../src/medcalc/version";
+import { API_VERSION } from "@medsuite/medcalc-core/mcp/version";
 
 const adapter = createNativeLeanEngineAdapter(new PersistentLeanNativePool({ size: 2 }));
 const handleRequest = createMedCalcRoutes(async () => adapter, "http://localhost").fetch;
