@@ -121,22 +121,22 @@ export function PatientHeader({
   );
   return (
     <>
-      <div className="-mx-3 -mb-2.5 flex min-w-0 flex-col items-start gap-x-3 gap-y-0.5 bg-clinical-surface px-3 py-1.5 sm:flex-row sm:items-center md:-mx-5 md:-mb-3 md:px-5 lg:sticky lg:top-12 lg:z-10">
+      <div className="-mx-3 -mb-2.5 flex min-w-0 flex-col items-start gap-1 bg-clinical-surface px-3 pt-2.5 pb-2 md:-mx-5 md:-mb-3 md:px-5 lg:sticky lg:top-12 lg:z-10">
         <Link
           to="/"
-          className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md text-xs font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
+          className="btn-tactile -ml-1 inline-flex min-h-6 shrink-0 items-center gap-1 rounded-sm px-1 text-xs font-medium text-clinical-muted transition-colors hover:text-clinical-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
         >
-          <ArrowLeft size={14} aria-hidden="true" />
+          <ArrowLeft size={13} aria-hidden="true" />
           Voltar ao painel e agenda
         </Link>
-        <div className="w-full min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <h1 className="min-w-0 break-words text-base leading-snug font-semibold text-clinical-text [overflow-wrap:anywhere] md:text-lg">
+        <div className="w-full min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="min-w-0 break-words font-serif text-xl leading-tight font-medium tracking-[-0.02em] text-clinical-text [overflow-wrap:anywhere] md:text-[22px]">
               {patient.fullName}
             </h1>
             <Badge tone="blue">{formatAge(patient.dateOfBirth)} anos</Badge>
           </div>
-          <p className="truncate text-xs text-clinical-muted">
+          <p className="mt-0.5 truncate font-mono text-[11.5px] tabular-nums text-clinical-muted">
             {formatDate(patient.dateOfBirth)} · {formatCpf(patient.documentId)} ·{" "}
             {patient.phone || "sem telefone"}
           </p>
@@ -170,7 +170,7 @@ export function PatientHeader({
                 <Link
                   to="/agenda"
                   search={{ new: 1, patientId: patient.id }}
-                  className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-clinical-border-strong bg-clinical-surface px-2 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary md:min-h-7"
+                  className="btn-tactile btn-surface-press inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary md:min-h-7"
                 >
                   <CalendarPlus size={14} aria-hidden="true" />
                   Agendar consulta

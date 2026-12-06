@@ -66,7 +66,12 @@ export function SuiteCalculatorApp({
         {...(notice ? { notice } : {})}
         onChange={selectTool}
       />
-      <output aria-live="polite">{navigationError}</output>
+      <output
+        aria-live="polite"
+        className={navigationError ? "block text-sm text-clinical-danger-ink" : "sr-only"}
+      >
+        {navigationError}
+      </output>
       <SelectedComponent
         key={selectedTool.id}
         meta={selectedMode.metadata}

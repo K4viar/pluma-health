@@ -1,0 +1,1377 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pluma Health — Design System Sheet</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 24px 16px 40px;
+        min-height: 100%;
+        background-color: #f5f3ee;
+        color: #1c1e1d;
+        font-family:
+          "Inter",
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        transition:
+          background-color 140ms ease,
+          color 140ms ease;
+      }
+
+      body[data-appearance="dark"] {
+        background-color: #0b0c0c;
+        color: #eeede8;
+      }
+
+      /* Subtle static paper grain overlay (disabled on print / reduced visual noise) */
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 9999;
+        opacity: 0.032;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+        background-repeat: repeat;
+        background-size: 180px 180px;
+      }
+
+      body[data-appearance="dark"]::before {
+        opacity: 0.036;
+      }
+
+      .sheet-root {
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        max-width: 600px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+      }
+
+      .mode-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 2px 2px 3px;
+      }
+
+      .mode-segmented {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 999px;
+        background: rgba(28, 30, 29, 0.06);
+        border: 1px solid rgba(28, 30, 29, 0.12);
+      }
+
+      body[data-appearance="dark"] .mode-segmented {
+        background: rgba(238, 237, 232, 0.06);
+        border-color: rgba(238, 237, 232, 0.12);
+      }
+
+      .mode-btn {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: #626764;
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.03em;
+        padding: 5px 12px;
+        border-radius: 999px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition:
+          background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+          color 120ms ease;
+      }
+
+      body[data-appearance="dark"] .mode-btn {
+        color: #959a96;
+      }
+
+      .mode-btn .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        display: inline-block;
+      }
+
+      .mode-btn[data-mode="light"] .dot {
+        background: #144d46;
+      }
+
+      .mode-btn[data-mode="dark"] .dot {
+        background: #5ac4ac;
+      }
+
+      .mode-btn[aria-pressed="true"] {
+        background: #ffffff;
+        color: #1c1e1d;
+        box-shadow:
+          0 0 0 1px #e5e2d9,
+          0 1px 2px rgba(28, 30, 29, 0.06);
+      }
+
+      body[data-appearance="dark"] .mode-btn[aria-pressed="true"] {
+        background: #161918;
+        color: #eeede8;
+        box-shadow:
+          0 0 0 1px #262d2b,
+          0 1px 2px rgba(0, 0, 0, 0.25);
+      }
+
+      .copy-hint {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10.5px;
+        letter-spacing: 0.03em;
+        color: #626764;
+        min-height: 16px;
+      }
+
+      body[data-appearance="dark"] .copy-hint {
+        color: #959a96;
+      }
+
+      .sheet-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+
+        --p-card-bg: #fdfcfa;
+        --p-card-border: #e5e2d9;
+        --p-card-shadow: 0 1px 2px rgba(28, 30, 29, 0.03);
+        --p-well-bg: #f5f3ee;
+        --p-well-border: #e6e3da;
+        --p-ink: #1c1e1d;
+        --p-ink-body: #393d3b;
+        --p-ink-muted: #626764;
+        --p-ink-subtle: #8b908d;
+        --p-hairline: #ece9e1;
+
+        --p-hero-bg: #ffffff;
+        --p-hero-border: #1c1e1d;
+        --p-hero-ink: #1c1e1d;
+        --p-hero-meta: #767b78;
+        --p-hero-mark: #144d46;
+
+        --p-anchor: #144d46;
+        --p-anchor-fg: #fdfcfa;
+        --p-anchor-tint: rgba(20, 77, 70, 0.075);
+        --p-anchor-stroke: #144d46;
+
+        --p-ai: #5b63c2;
+        --p-ai-surface: #f2f3fb;
+        --p-ai-ink: #474fa8;
+        --p-ai-border: #d9dcf5;
+
+        --p-btn-subtle-bg: #ffffff;
+        --p-btn-subtle-border: #dad7cd;
+        --p-btn-subtle-ink: #1c1e1d;
+
+        --p-pill-neutral-bg: #f5f3ee;
+        --p-pill-neutral-border: #e2dfd5;
+        --p-pill-neutral-ink: #4d5250;
+
+        --p-space-bar-bg: #f2f0ea;
+        --p-space-bar-border: #dedbd1;
+
+        --p-track-bg: #e8e5dc;
+        --p-track-fill: #1c1e1d;
+        --p-thumb-bg: #144d46;
+        --p-thumb-ring: #fdfcfa;
+
+        --p-sem-ok: #157a5b;
+        --p-sem-ok-bg: #f1f7f4;
+        --p-sem-ok-border: #d5e9e0;
+        --p-sem-warn: #a46610;
+        --p-sem-warn-bg: #faf6ec;
+        --p-sem-warn-border: #ebe0c4;
+        --p-sem-danger: #b62d38;
+        --p-sem-danger-bg: #fbf1f2;
+        --p-sem-danger-border: #efd2d5;
+        --p-sem-ai: #4d55b5;
+        --p-sem-ai-bg: #f2f3fb;
+        --p-sem-ai-border: #d9dcf5;
+
+        --p-mono-sample: #144d46;
+        --p-kbd-bg: rgba(253, 252, 250, 0.14);
+        --p-kbd-fg: rgba(253, 252, 250, 0.88);
+      }
+
+      .sheet-stack[data-appearance="dark"] {
+        --p-card-bg: #111312;
+        --p-card-border: #212624;
+        --p-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+        --p-well-bg: #161918;
+        --p-well-border: #242a28;
+        --p-ink: #eeede8;
+        --p-ink-body: #b8bbb6;
+        --p-ink-muted: #959a96;
+        --p-ink-subtle: #69706c;
+        --p-hairline: #1c201f;
+
+        --p-hero-bg: #0b0c0c;
+        --p-hero-border: #2a312f;
+        --p-hero-ink: #f2f1ec;
+        --p-hero-meta: #757c78;
+        --p-hero-mark: #5ac4ac;
+
+        --p-anchor: #5ac4ac;
+        --p-anchor-fg: #08241e;
+        --p-anchor-tint: rgba(90, 196, 172, 0.12);
+        --p-anchor-stroke: #5ac4ac;
+
+        --p-ai: #929bf0;
+        --p-ai-surface: #181b30;
+        --p-ai-ink: #adb4f7;
+        --p-ai-border: #2a3057;
+
+        --p-btn-subtle-bg: #161918;
+        --p-btn-subtle-border: #2a312f;
+        --p-btn-subtle-ink: #e5e5e0;
+
+        --p-pill-neutral-bg: #161918;
+        --p-pill-neutral-border: #252b29;
+        --p-pill-neutral-ink: #9da39f;
+
+        --p-space-bar-bg: #161918;
+        --p-space-bar-border: #242a28;
+
+        --p-track-bg: #202523;
+        --p-track-fill: #eeede8;
+        --p-thumb-bg: #5ac4ac;
+        --p-thumb-ring: #111312;
+
+        --p-sem-ok: #45c99e;
+        --p-sem-ok-bg: #0d211b;
+        --p-sem-ok-border: #193e33;
+        --p-sem-warn: #e8b14a;
+        --p-sem-warn-bg: #231c0d;
+        --p-sem-warn-border: #423315;
+        --p-sem-danger: #eb6b75;
+        --p-sem-danger-bg: #271316;
+        --p-sem-danger-border: #4a2127;
+        --p-sem-ai: #9ea6f4;
+        --p-sem-ai-bg: #181b30;
+        --p-sem-ai-border: #2b3159;
+
+        --p-mono-sample: #5ac4ac;
+        --p-kbd-bg: rgba(8, 36, 30, 0.16);
+        --p-kbd-fg: #08241e;
+      }
+
+      .module {
+        background: var(--p-card-bg);
+        border: 1px solid var(--p-card-border);
+        border-radius: 12px;
+        padding: 19px 20px;
+        box-shadow: var(--p-card-shadow);
+        color: var(--p-ink);
+        transition:
+          background-color 140ms ease,
+          border-color 140ms ease,
+          color 140ms ease;
+      }
+
+      .module-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 15px;
+      }
+
+      .meta-label {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10px;
+        font-weight: 500;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--p-ink-subtle);
+      }
+
+      .hero-card {
+        background: var(--p-hero-bg);
+        border: 1.25px solid var(--p-hero-border);
+        border-radius: 12px;
+        padding: 20px 24px 22px;
+        color: var(--p-hero-ink);
+        display: flex;
+        flex-direction: column;
+        gap: 26px;
+        box-shadow: var(--p-card-shadow);
+      }
+
+      .hero-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10px;
+        font-weight: 500;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        color: var(--p-hero-meta);
+      }
+
+      .hero-lockup {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .hero-wordmark {
+        margin: 0;
+        font-family: "Newsreader", Georgia, "Times New Roman", serif;
+        font-size: clamp(38px, 8vw, 50px);
+        font-weight: 500;
+        letter-spacing: -0.032em;
+        line-height: 0.92;
+        color: var(--p-hero-ink);
+      }
+
+      .hero-mark {
+        width: 52px;
+        height: 52px;
+        flex: none;
+        color: var(--p-hero-mark);
+      }
+
+      .surfaces-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .surface-tile {
+        border-radius: 10px;
+        padding: 18px 10px 14px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+      }
+
+      .surface-tile svg {
+        width: 30px;
+        height: 30px;
+      }
+
+      .surface-tile span {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 9.5px;
+        font-weight: 500;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      .surface-paper {
+        background: #ffffff;
+        border: 1px solid #e4e1d7;
+        color: #144d46;
+      }
+      .surface-paper span {
+        color: #6b706d;
+      }
+
+      .surface-teal {
+        background: #144d46;
+        border: 1px solid #0f3d37;
+        color: #fdfcfa;
+      }
+      .surface-teal span {
+        color: rgba(253, 252, 250, 0.72);
+      }
+
+      .surface-obsidian {
+        background: #0b0c0c;
+        border: 1px solid #242927;
+        color: #5ac4ac;
+      }
+      .surface-obsidian span {
+        color: rgba(238, 237, 232, 0.6);
+      }
+
+      .ratio-bar {
+        display: flex;
+        height: 11px;
+        border-radius: 5px;
+        overflow: hidden;
+        border: 1px solid var(--p-card-border);
+        margin-bottom: 14px;
+      }
+
+      .ratio-seg {
+        height: 100%;
+        transition:
+          width 160ms cubic-bezier(0.2, 0, 0, 1),
+          background-color 140ms ease;
+      }
+
+      .swatches-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .swatch-card {
+        border-radius: 10px;
+        overflow: hidden;
+        border: 1px solid var(--p-card-border);
+        background: var(--p-card-bg);
+        cursor: pointer;
+        text-align: left;
+        padding: 0;
+        font: inherit;
+        color: inherit;
+        transition: transform 100ms cubic-bezier(0.2, 0, 0, 1);
+      }
+
+      .swatch-card:hover {
+        transform: translateY(-1px);
+      }
+
+      .swatch-top {
+        height: 52px;
+        padding: 9px 12px;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .swatch-role {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 9.5px;
+        font-weight: 600;
+        letter-spacing: 0.11em;
+        text-transform: uppercase;
+      }
+
+      .swatch-badge {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 9px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        padding: 2px 5.5px;
+        border-radius: 4px;
+        line-height: 1.3;
+      }
+
+      .swatch-foot {
+        padding: 8.5px 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        background: var(--p-card-bg);
+        border-top: 1px solid var(--p-hairline);
+      }
+
+      .swatch-name {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--p-ink-muted);
+      }
+
+      .swatch-hex {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--p-ink);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .semantics-strip {
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--p-hairline);
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
+      }
+
+      .sem-chip {
+        appearance: none;
+        border-radius: 6px;
+        padding: 6px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        cursor: pointer;
+        text-align: left;
+        border: 1px solid transparent;
+      }
+
+      .sem-chip-top {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 10.5px;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+
+      .sem-dot {
+        width: 5.5px;
+        height: 5.5px;
+        border-radius: 999px;
+        flex: none;
+      }
+
+      .sem-hex {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 9.5px;
+        opacity: 0.78;
+        font-variant-numeric: tabular-nums;
+        padding-left: 10.5px;
+      }
+
+      .sem-ok {
+        background: var(--p-sem-ok-bg);
+        border-color: var(--p-sem-ok-border);
+        color: var(--p-sem-ok);
+      }
+      .sem-ok .sem-dot {
+        background: var(--p-sem-ok);
+      }
+      .sem-warn {
+        background: var(--p-sem-warn-bg);
+        border-color: var(--p-sem-warn-border);
+        color: var(--p-sem-warn);
+      }
+      .sem-warn .sem-dot {
+        background: var(--p-sem-warn);
+      }
+      .sem-danger {
+        background: var(--p-sem-danger-bg);
+        border-color: var(--p-sem-danger-border);
+        color: var(--p-sem-danger);
+      }
+      .sem-danger .sem-dot {
+        background: var(--p-sem-danger);
+      }
+      .sem-ai {
+        background: var(--p-sem-ai-bg);
+        border-color: var(--p-sem-ai-border);
+        color: var(--p-sem-ai);
+      }
+      .sem-ai .sem-dot {
+        background: var(--p-sem-ai);
+      }
+
+      .type-list {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .type-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 13px 0;
+        border-bottom: 1px solid var(--p-hairline);
+      }
+      .type-row:first-child {
+        padding-top: 2px;
+      }
+      .type-row:last-child {
+        padding-bottom: 2px;
+        border-bottom: 0;
+      }
+
+      .type-h1 {
+        font-family: "Newsreader", Georgia, "Times New Roman", serif;
+        font-size: clamp(34px, 7vw, 48px);
+        font-weight: 400;
+        letter-spacing: -0.03em;
+        line-height: 1.02;
+        color: var(--p-ink);
+      }
+
+      .type-section {
+        font-size: clamp(20px, 4.2vw, 24px);
+        font-weight: 500;
+        letter-spacing: -0.028em;
+        line-height: 1.2;
+        color: var(--p-ink);
+      }
+
+      .type-body {
+        font-size: 14.5px;
+        font-weight: 400;
+        line-height: 1.55;
+        color: var(--p-ink-body);
+      }
+
+      .type-mono {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        font-variant-numeric: tabular-nums;
+        color: var(--p-mono-sample);
+      }
+
+      .type-spec {
+        flex: none;
+        text-align: right;
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10.5px;
+        line-height: 1.45;
+        color: var(--p-ink-subtle);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .btn-row {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+
+      .specimen-btn {
+        height: 38px;
+        border-radius: 6px;
+        font-size: 13px;
+        font-weight: 500;
+        letter-spacing: -0.01em;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+      }
+
+      .specimen-btn-primary {
+        background: var(--p-anchor);
+        color: var(--p-anchor-fg);
+        border: 1px solid transparent;
+      }
+
+      .kbd-hint {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 9.5px;
+        font-weight: 500;
+        letter-spacing: 0.02em;
+        padding: 2px 5px;
+        border-radius: 4px;
+        background: var(--p-kbd-bg);
+        color: var(--p-kbd-fg);
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        line-height: 1;
+      }
+
+      .specimen-btn-ai {
+        background: var(--p-ai-surface);
+        color: var(--p-ai-ink);
+        border: 1px solid var(--p-ai-border);
+      }
+
+      .specimen-btn-subtle {
+        background: var(--p-btn-subtle-bg);
+        color: var(--p-btn-subtle-ink);
+        border: 1px solid var(--p-btn-subtle-border);
+      }
+
+      .radii-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+
+      .radius-card {
+        background: var(--p-well-bg);
+        border: 1px solid var(--p-well-border);
+        border-radius: 10px;
+        padding: 13px 10px 11px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .radius-arc {
+        width: 36px;
+        height: 36px;
+        margin-bottom: 4px;
+        background: var(--p-anchor-tint);
+        border-top: 2px solid var(--p-anchor-stroke);
+        border-left: 2px solid var(--p-anchor-stroke);
+      }
+
+      .radius-val {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--p-ink);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .radius-role {
+        font-size: 11px;
+        color: var(--p-ink-subtle);
+      }
+
+      .trait-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+
+      .trait-pill {
+        font-size: 11.5px;
+        font-weight: 500;
+        padding: 4.5px 11px;
+        border-radius: 999px;
+        line-height: 1.25;
+      }
+
+      .trait-neutral {
+        background: var(--p-pill-neutral-bg);
+        border: 1px solid var(--p-pill-neutral-border);
+        color: var(--p-pill-neutral-ink);
+      }
+      .trait-anchor {
+        background: var(--p-anchor);
+        color: var(--p-anchor-fg);
+      }
+      .trait-ai {
+        background: var(--p-ai-surface);
+        border: 1px solid var(--p-ai-border);
+        color: var(--p-ai-ink);
+      }
+
+      .spacing-grid {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 10px;
+        align-items: end;
+        padding-top: 4px;
+      }
+
+      .space-col {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .space-bar {
+        width: 100%;
+        border-radius: 4px;
+        background: var(--p-space-bar-bg);
+        border: 1px solid var(--p-space-bar-border);
+      }
+      .space-bar.active {
+        background: var(--p-anchor);
+        border-color: var(--p-anchor);
+      }
+
+      .space-num {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: var(--p-ink-subtle);
+        font-variant-numeric: tabular-nums;
+      }
+      .space-num.active {
+        font-weight: 600;
+        color: var(--p-anchor);
+      }
+
+      .dna-list {
+        display: flex;
+        flex-direction: column;
+        gap: 13px;
+      }
+
+      .dna-row {
+        display: grid;
+        grid-template-columns: 78px 1fr 78px;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .dna-pole {
+        font-size: 12px;
+        color: var(--p-ink-subtle);
+      }
+      .dna-pole.right {
+        text-align: right;
+      }
+      .dna-pole.active {
+        font-weight: 600;
+        color: var(--p-ink);
+      }
+
+      .dna-track {
+        position: relative;
+        height: 3.5px;
+        border-radius: 999px;
+        background: var(--p-track-bg);
+      }
+
+      .dna-fill {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        border-radius: 999px;
+        background: var(--p-track-fill);
+      }
+
+      .dna-thumb {
+        position: absolute;
+        top: 50%;
+        width: 11px;
+        height: 11px;
+        border-radius: 999px;
+        background: var(--p-thumb-bg);
+        border: 2px solid var(--p-thumb-ring);
+        box-shadow: 0 0 0 1px var(--p-card-border);
+        transform: translate(-50%, -50%);
+      }
+
+      .sheet-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 4px 2px;
+      }
+
+      .footer-sig {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      .footer-sig span {
+        font-weight: 400;
+        opacity: 0.65;
+      }
+
+      .footer-brand {
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10px;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        opacity: 0.65;
+      }
+
+      @media print {
+        body::before {
+          display: none;
+        }
+      }
+
+      @media (max-width: 440px) {
+        .module {
+          padding: 16px;
+        }
+        .hero-card {
+          padding: 18px;
+        }
+        .semantics-strip,
+        .radii-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .dna-row {
+          grid-template-columns: 68px 1fr 68px;
+          gap: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body data-appearance="light">
+    <svg width="0" height="0" style="position: absolute; overflow: hidden" aria-hidden="true">
+      <defs>
+        <symbol id="pluma-mark" viewBox="0 0 48 48">
+          <path
+            fill="currentColor"
+            fill-rule="evenodd"
+            d="M 14.8 31.8 C 13.8 27.6, 15.0 22.8, 17.8 18.8 L 23.4 20.6 L 19.6 16.2 C 21.8 13.4, 24.8 11.2, 28.4 9.7 L 31.5 13.5 L 30.8 8.7 C 34.5 7.4, 38.4 6.8, 41.8 6.8 C 41.3 13.8, 38.3 20.8, 32.8 26.2 C 27.9 31.0, 21.8 33.4, 15.8 33.2 Z M 36.8 11.5 C 29.8 16.4, 23.4 22.4, 16.4 31.5 L 18.0 32.5 C 24.4 24.2, 30.6 18.2, 37.5 12.4 Z"
+          />
+          <path
+            fill="currentColor"
+            d="M 16.4 31.3 L 18.1 32.7 L 8.6 41.4 C 8.0 41.9, 7.1 41.7, 6.8 41.1 C 6.6 40.5, 6.8 39.8, 7.3 39.3 Z"
+          />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="sheet-root">
+      <div class="mode-bar">
+        <div class="mode-segmented" role="group" aria-label="Aparência do design system">
+          <button
+            type="button"
+            class="mode-btn"
+            data-mode="light"
+            aria-pressed="true"
+            id="btn-light"
+          >
+            <span class="dot"></span>Consultório · Light
+          </button>
+          <button
+            type="button"
+            class="mode-btn"
+            data-mode="dark"
+            aria-pressed="false"
+            id="btn-dark"
+          >
+            <span class="dot"></span>Plantão · Dark
+          </button>
+        </div>
+        <div class="copy-hint" id="copy-hint">Click any swatch to copy hex</div>
+      </div>
+
+      <div class="sheet-stack" id="sheet-stack" data-appearance="light">
+        <header class="hero-card">
+          <div class="hero-top">
+            <span>BRAND SYSTEM</span>
+            <span>PLUMA.HEALTH</span>
+          </div>
+          <div class="hero-lockup">
+            <h1 class="hero-wordmark">Pluma Health</h1>
+            <svg class="hero-mark" aria-label="Marca Pluma Health">
+              <use href="#pluma-mark" />
+            </svg>
+          </div>
+        </header>
+
+        <section class="module" aria-label="Brandmark Surfaces">
+          <div class="module-head">
+            <span class="meta-label">Brandmark Surfaces</span>
+            <span class="meta-label">3 Modes</span>
+          </div>
+          <div class="surfaces-grid">
+            <div class="surface-tile surface-paper">
+              <svg aria-hidden="true"><use href="#pluma-mark" /></svg>
+              <span>Paper</span>
+            </div>
+            <div class="surface-tile surface-teal">
+              <svg aria-hidden="true"><use href="#pluma-mark" /></svg>
+              <span>Teal</span>
+            </div>
+            <div class="surface-tile surface-obsidian">
+              <svg aria-hidden="true"><use href="#pluma-mark" /></svg>
+              <span>Obsidian</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="module" aria-label="Color System">
+          <div class="module-head">
+            <span class="meta-label">Color System</span>
+            <span class="meta-label" id="ratio-label">Ratio 58 · 22 · 14 · 6</span>
+          </div>
+          <div class="ratio-bar">
+            <div class="ratio-seg" id="seg-0"></div>
+            <div class="ratio-seg" id="seg-1"></div>
+            <div class="ratio-seg" id="seg-2"></div>
+            <div class="ratio-seg" id="seg-3"></div>
+          </div>
+          <div class="swatches-grid" id="swatches-grid"></div>
+          <div class="semantics-strip" id="semantics-strip"></div>
+        </section>
+
+        <section class="module" aria-label="Type Scale">
+          <div class="module-head">
+            <span class="meta-label">Type Scale</span>
+            <span class="meta-label">Newsreader + Inter + Plex Mono</span>
+          </div>
+          <div class="type-list">
+            <div class="type-row">
+              <div class="type-h1">Editorial Display</div>
+              <div class="type-spec">48px / 400<br />-0.03em</div>
+            </div>
+            <div class="type-row">
+              <div class="type-section">Section Heading</div>
+              <div class="type-spec">24px / 500<br />-0.028em</div>
+            </div>
+            <div class="type-row">
+              <div class="type-body">Clinical Body · Inter</div>
+              <div class="type-spec">14.5px / 400<br />1.55 lh</div>
+            </div>
+            <div class="type-row">
+              <div class="type-mono">PA 128/82 · 0123456789</div>
+              <div class="type-spec">12px / 500<br />Tabular</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="module" aria-label="UI Primitives">
+          <div class="module-head">
+            <span class="meta-label">UI Primitives</span>
+            <span class="meta-label">Radius &amp; Controls</span>
+          </div>
+          <div class="btn-row">
+            <div class="specimen-btn specimen-btn-primary">
+              Save Note
+              <span class="kbd-hint" aria-hidden="true"
+                >Ctrl<svg
+                  width="9"
+                  height="9"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M9.5 2.5v4a1.5 1.5 0 0 1-1.5 1.5H2.5" />
+                  <path d="M4.8 5.7 2.5 8l2.3 2.3" />
+                </svg>
+              </span>
+            </div>
+            <div class="specimen-btn specimen-btn-ai">
+              <span
+                style="
+                  width: 5.5px;
+                  height: 5.5px;
+                  border-radius: 999px;
+                  background: currentColor;
+                  display: inline-block;
+                "
+              ></span
+              >AI Scribe
+            </div>
+            <div class="specimen-btn specimen-btn-subtle">Subtle</div>
+          </div>
+
+          <div class="radii-grid">
+            <div class="radius-card">
+              <div class="radius-arc" style="border-top-left-radius: 4px"></div>
+              <div class="radius-val">4px</div>
+              <div class="radius-role">Keycap</div>
+            </div>
+            <div class="radius-card">
+              <div class="radius-arc" style="border-top-left-radius: 6px"></div>
+              <div class="radius-val">6px</div>
+              <div class="radius-role">Control</div>
+            </div>
+            <div class="radius-card">
+              <div class="radius-arc" style="border-top-left-radius: 10px"></div>
+              <div class="radius-val">10px</div>
+              <div class="radius-role">Panel</div>
+            </div>
+            <div class="radius-card">
+              <div class="radius-arc" style="border-top-left-radius: 999px"></div>
+              <div class="radius-val">999px</div>
+              <div class="radius-role">Pill</div>
+            </div>
+          </div>
+
+          <div class="trait-row">
+            <span class="trait-pill trait-neutral">120ms Snap</span>
+            <span class="trait-pill trait-anchor" id="trait-anchor-label">Paper Grain</span>
+            <span class="trait-pill trait-neutral">Hairline 1px</span>
+            <span class="trait-pill trait-ai">Quiet AI</span>
+          </div>
+        </section>
+
+        <section class="module" aria-label="Spacing Scale">
+          <div class="module-head">
+            <span class="meta-label">Spacing Scale</span>
+            <span class="meta-label">Base 4px</span>
+          </div>
+          <div class="spacing-grid">
+            <div class="space-col">
+              <div class="space-bar" style="height: 7px"></div>
+              <span class="space-num">4</span>
+            </div>
+            <div class="space-col">
+              <div class="space-bar" style="height: 13px"></div>
+              <span class="space-num">8</span>
+            </div>
+            <div class="space-col">
+              <div class="space-bar" style="height: 22px"></div>
+              <span class="space-num">16</span>
+            </div>
+            <div class="space-col">
+              <div class="space-bar active" style="height: 34px"></div>
+              <span class="space-num active">24</span>
+            </div>
+            <div class="space-col">
+              <div class="space-bar" style="height: 46px"></div>
+              <span class="space-num">32</span>
+            </div>
+            <div class="space-col">
+              <div class="space-bar" style="height: 58px"></div>
+              <span class="space-num">48</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="module" aria-label="Brand DNA">
+          <div class="module-head">
+            <span class="meta-label">Brand DNA</span>
+            <span class="meta-label">Visual Profile</span>
+          </div>
+          <div class="dna-list">
+            <div class="dna-row">
+              <span class="dna-pole active">Quiet</span>
+              <div class="dna-track">
+                <div class="dna-fill" style="width: 14%"></div>
+                <div class="dna-thumb" style="left: 14%"></div>
+              </div>
+              <span class="dna-pole right">Loud</span>
+            </div>
+            <div class="dna-row">
+              <span class="dna-pole">Sterile</span>
+              <div class="dna-track">
+                <div class="dna-fill" style="width: 76%"></div>
+                <div class="dna-thumb" style="left: 76%"></div>
+              </div>
+              <span class="dna-pole right active">Human</span>
+            </div>
+            <div class="dna-row">
+              <span class="dna-pole">Heavy</span>
+              <div class="dna-track">
+                <div class="dna-fill" style="width: 82%"></div>
+                <div class="dna-thumb" style="left: 82%"></div>
+              </div>
+              <span class="dna-pole right active">Swift</span>
+            </div>
+            <div class="dna-row">
+              <span class="dna-pole">Soft</span>
+              <div class="dna-track">
+                <div class="dna-fill" style="width: 78%"></div>
+                <div class="dna-thumb" style="left: 78%"></div>
+              </div>
+              <span class="dna-pole right active">Sharp</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <footer class="sheet-footer">
+        <div class="footer-sig">pluma health <span>· swift clinical stillness</span></div>
+        <div class="footer-brand">SYSTEM SHEET</div>
+      </footer>
+    </div>
+
+    <script>
+      const PALETTES = {
+        light: {
+          ratioLabel: "Ratio 58 · 22 · 14 · 6",
+          segments: [
+            { width: "58%", bg: "#FFFFFF" },
+            { width: "22%", bg: "#F5F3EE" },
+            { width: "14%", bg: "#1C1E1D" },
+            { width: "6%", bg: "#144D46" },
+          ],
+          swatches: [
+            {
+              role: "SHEET",
+              badge: "BG-0",
+              name: "Pure Paper",
+              hex: "#FFFFFF",
+              bg: "#FFFFFF",
+              fg: "#565B58",
+              badgeBg: "rgba(28, 30, 29, 0.06)",
+              badgeFg: "#454A47",
+            },
+            {
+              role: "CANVAS",
+              badge: "BG-1",
+              name: "Warm Stone",
+              hex: "#F5F3EE",
+              bg: "#F5F3EE",
+              fg: "#565B58",
+              badgeBg: "rgba(28, 30, 29, 0.06)",
+              badgeFg: "#454A47",
+            },
+            {
+              role: "INK",
+              badge: "AAA",
+              name: "Warm Carbon",
+              hex: "#1C1E1D",
+              bg: "#1C1E1D",
+              fg: "#FDFCFA",
+              badgeBg: "rgba(253, 252, 250, 0.14)",
+              badgeFg: "#FDFCFA",
+            },
+            {
+              role: "ANCHOR",
+              badge: "AAA",
+              name: "Pluma Teal",
+              hex: "#144D46",
+              bg: "#144D46",
+              fg: "#FDFCFA",
+              badgeBg: "rgba(253, 252, 250, 0.16)",
+              badgeFg: "#FDFCFA",
+            },
+          ],
+          semantics: [
+            { cls: "sem-ok", label: "Confirmado", hex: "#157A5B" },
+            { cls: "sem-warn", label: "Pendência", hex: "#A46610" },
+            { cls: "sem-danger", label: "Bloqueio Rx", hex: "#B62D38" },
+            { cls: "sem-ai", label: "AI · Scribe", hex: "#5B63C2" },
+          ],
+          anchorTrait: "Paper Grain",
+        },
+        dark: {
+          ratioLabel: "Ratio 58 · 22 · 14 · 6",
+          segments: [
+            { width: "58%", bg: "#0B0C0C" },
+            { width: "22%", bg: "#141615" },
+            { width: "14%", bg: "#EEEDE8" },
+            { width: "6%", bg: "#5AC4AC" },
+          ],
+          swatches: [
+            {
+              role: "VOID",
+              badge: "BG-0",
+              name: "Warm Obsidian",
+              hex: "#0B0C0C",
+              bg: "#0B0C0C",
+              fg: "#A0A6A2",
+              badgeBg: "rgba(238, 237, 232, 0.08)",
+              badgeFg: "#C7CAC5",
+            },
+            {
+              role: "SURFACE",
+              badge: "BG-1",
+              name: "Quiet Slate",
+              hex: "#141615",
+              bg: "#141615",
+              fg: "#A8AEA9",
+              badgeBg: "rgba(238, 237, 232, 0.08)",
+              badgeFg: "#C7CAC5",
+            },
+            {
+              role: "INK",
+              badge: "AAA",
+              name: "Alabaster Mist",
+              hex: "#EEEDE8",
+              bg: "#EEEDE8",
+              fg: "#141615",
+              badgeBg: "rgba(20, 22, 21, 0.1)",
+              badgeFg: "#141615",
+            },
+            {
+              role: "ANCHOR",
+              badge: "AAA",
+              name: "Calm Sage",
+              hex: "#5AC4AC",
+              bg: "#5AC4AC",
+              fg: "#08241E",
+              badgeBg: "rgba(8, 36, 30, 0.14)",
+              badgeFg: "#08241E",
+            },
+          ],
+          semantics: [
+            { cls: "sem-ok", label: "Confirmado", hex: "#45C99E" },
+            { cls: "sem-warn", label: "Pendência", hex: "#E8B14A" },
+            { cls: "sem-danger", label: "Bloqueio Rx", hex: "#EB6B75" },
+            { cls: "sem-ai", label: "AI · Scribe", hex: "#929BF0" },
+          ],
+          anchorTrait: "Obsidian Grain",
+        },
+      };
+
+      const stack = document.getElementById("sheet-stack");
+      const ratioLabel = document.getElementById("ratio-label");
+      const swatchesGrid = document.getElementById("swatches-grid");
+      const semanticsStrip = document.getElementById("semantics-strip");
+      const copyHint = document.getElementById("copy-hint");
+      const btnLight = document.getElementById("btn-light");
+      const btnDark = document.getElementById("btn-dark");
+      const traitAnchorLabel = document.getElementById("trait-anchor-label");
+      let resetTimer = null;
+
+      function copyHex(hex, label) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(hex).catch(() => {});
+        }
+        copyHint.textContent = `Copied ${label} · ${hex}`;
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => {
+          copyHint.textContent = "Click any swatch to copy hex";
+        }, 1800);
+      }
+
+      function renderMode(mode) {
+        const data = PALETTES[mode];
+        document.body.setAttribute("data-appearance", mode);
+        stack.setAttribute("data-appearance", mode);
+        btnLight.setAttribute("aria-pressed", String(mode === "light"));
+        btnDark.setAttribute("aria-pressed", String(mode === "dark"));
+
+        ratioLabel.textContent = data.ratioLabel;
+        data.segments.forEach((seg, idx) => {
+          const el = document.getElementById(`seg-${idx}`);
+          el.style.width = seg.width;
+          el.style.background = seg.bg;
+        });
+
+        swatchesGrid.innerHTML = "";
+        data.swatches.forEach((s) => {
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "swatch-card";
+          card.innerHTML = `
+            <div class="swatch-top" style="background:${s.bg};color:${s.fg}">
+              <span class="swatch-role">${s.role}</span>
+              <span class="swatch-badge" style="background:${s.badgeBg};color:${s.badgeFg}">${s.badge}</span>
+            </div>
+            <div class="swatch-foot">
+              <span class="swatch-name">${s.name}</span>
+              <span class="swatch-hex">${s.hex}</span>
+            </div>
+          `;
+          card.addEventListener("click", () => copyHex(s.hex, s.name));
+          swatchesGrid.appendChild(card);
+        });
+
+        semanticsStrip.innerHTML = "";
+        data.semantics.forEach((sem) => {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = `sem-chip ${sem.cls}`;
+          chip.innerHTML = `
+            <span class="sem-chip-top"><span class="sem-dot"></span>${sem.label}</span>
+            <span class="sem-hex">${sem.hex}</span>
+          `;
+          chip.addEventListener("click", () => copyHex(sem.hex, sem.label));
+          semanticsStrip.appendChild(chip);
+        });
+
+        traitAnchorLabel.textContent = data.anchorTrait;
+      }
+
+      btnLight.addEventListener("click", () => renderMode("light"));
+      btnDark.addEventListener("click", () => renderMode("dark"));
+      renderMode("light");
+    </script>
+  </body>
+</html>

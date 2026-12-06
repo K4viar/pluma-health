@@ -200,7 +200,9 @@ function ChatHistory() {
           >
             <ArrowLeft size={15} /> Assistente Clínico
           </Link>
-          <h1 className="mt-2 text-2xl font-semibold">Todos os chats</h1>
+          <h1 className="mt-2 font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
+            Todos os chats
+          </h1>
         </div>
         <Link to="/chat" search={{ new: 1 }} className={control}>
           <Plus size={16} /> Nova conversa

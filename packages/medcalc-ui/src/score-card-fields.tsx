@@ -206,8 +206,8 @@ function ScoreFieldInput({
     const initial = Schema.decodeUnknownOption(objectValue)(value);
     const values = Option.isSome(initial) ? initial.value : {};
     return (
-      <fieldset className="min-w-0 rounded-lg border border-slate-400 p-3 sm:col-span-2">
-        <legend className="px-1 font-semibold">{label}</legend>
+      <fieldset className="min-w-0 rounded-lg border border-clinical-border bg-clinical-surface-subtle/50 p-3 sm:col-span-2">
+        <legend className="px-1 text-xs font-medium text-clinical-muted">{label}</legend>
         <ScoreFieldInputs
           metadata={children}
           ids={[...children.keys()]}

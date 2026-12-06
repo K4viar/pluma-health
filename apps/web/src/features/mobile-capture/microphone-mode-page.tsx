@@ -137,7 +137,7 @@ export function MicrophoneModePage() {
 
       {activeQuery.error ? (
         <Panel>
-          <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+          <p role="alert" className="text-sm text-clinical-danger-ink">
             {activeQuery.error.message}
           </p>
           <div className="mt-2">
@@ -151,7 +151,7 @@ export function MicrophoneModePage() {
       {mic.pendingSwitch ? (
         <output
           data-testid="microphone-pending-switch"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink"
         >
           <div className="min-w-0">
             <p className="font-semibold">
@@ -234,7 +234,7 @@ export function MicrophoneModePage() {
                 {mic.voiceState.phase === "recording" ? (
                   <span
                     aria-hidden="true"
-                    className="mic-recording-pulse pointer-events-none absolute -inset-2.5 rounded-full bg-red-500/20"
+                    className="mic-recording-pulse pointer-events-none absolute -inset-2.5 rounded-full bg-clinical-danger/20"
                   />
                 ) : null}
                 <button
@@ -253,10 +253,10 @@ export function MicrophoneModePage() {
                   aria-label={buttonActionLabel}
                   className={`relative grid size-20 cursor-pointer place-items-center rounded-full border-4 font-semibold shadow-md transition-[transform,background-color,border-color,box-shadow] duration-[var(--motion-duration-fast)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-clinical-primary disabled:cursor-not-allowed disabled:opacity-60 md:size-22 ${
                     mic.voiceState.phase === "recording"
-                      ? "border-red-300 bg-red-600 text-white hover:bg-red-700 dark:border-red-400/50"
+                      ? "border-clinical-danger/40 bg-clinical-danger text-white hover:opacity-90"
                       : mic.voiceState.phase === "starting"
-                        ? "border-amber-300 bg-amber-600 text-white"
-                        : "border-teal-200 bg-clinical-primary text-clinical-primary-foreground hover:bg-clinical-primary-hover dark:border-teal-500/40"
+                        ? "border-clinical-warning/40 bg-clinical-warning text-white"
+                        : "border-clinical-primary/30 bg-clinical-primary text-clinical-primary-foreground hover:bg-clinical-primary-hover"
                   }`}
                 >
                   {mic.voiceState.phase === "recording" || mic.voiceState.phase === "starting" ? (
@@ -303,7 +303,7 @@ export function MicrophoneModePage() {
 
               {remoteActive ? (
                 <div
-                  className="flex flex-wrap items-center justify-center gap-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-100"
+                  className="flex flex-wrap items-center justify-center gap-2 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface px-2.5 py-1.5 text-xs text-clinical-danger-ink"
                   data-testid="microphone-remote-recording-banner"
                 >
                   <Radio size={14} />
@@ -329,7 +329,7 @@ export function MicrophoneModePage() {
               {mic.remoteStartRequested && mic.voiceState.phase === "idle" ? (
                 <output
                   data-testid="microphone-remote-start-prompt"
-                  className="block rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                  className="block rounded-md border border-clinical-warning/35 bg-clinical-warning-surface px-2.5 py-1.5 text-xs text-clinical-warning-ink"
                 >
                   O computador pediu para iniciar a gravação. Toque no botão do microfone acima para
                   autorizar neste navegador.
@@ -345,13 +345,13 @@ export function MicrophoneModePage() {
               </output>
 
               {mic.voiceState.warning ? (
-                <output className="text-sm text-amber-800 dark:text-amber-200">
+                <output className="text-sm text-clinical-warning-ink">
                   {mic.voiceState.warning}
                 </output>
               ) : null}
 
               {mic.voiceState.error || mic.error ? (
-                <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+                <p role="alert" className="text-sm text-clinical-danger-ink">
                   {mic.voiceState.error ?? mic.error}
                 </p>
               ) : null}

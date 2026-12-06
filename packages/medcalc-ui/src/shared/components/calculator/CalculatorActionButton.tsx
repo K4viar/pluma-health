@@ -86,7 +86,7 @@ export function CalculatorActionButton({
       type={type}
       disabled={isDisabled}
       className={cx(
-        "inline-flex items-center gap-1.5 rounded-xl border font-bold transition-[background-color,border-color,color,box-shadow,transform] duration-[var(--motion-duration-fast)] active:scale-[0.985]",
+        "btn-tactile btn-surface-press inline-flex cursor-pointer items-center gap-1.5 rounded-md border font-medium active:translate-y-[0.5px] active:scale-[0.975]",
         calculatorInteractiveFocusClassName,
         sizeClassName[size],
         contentAlignClassName[contentAlign],

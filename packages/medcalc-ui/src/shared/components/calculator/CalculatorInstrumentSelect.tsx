@@ -21,7 +21,7 @@ export function CalculatorInstrumentSelect({
   const descriptionId = useId();
   return (
     <CalculatorPanel padding="compact" data-calculator-instrument>
-      <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:gap-4">
+      <div className="grid items-start gap-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:items-end sm:gap-5">
         <label className="block min-w-0">
           <span className={calculatorLabelClassName}>Calculadora em uso</span>
           <select
@@ -37,7 +37,7 @@ export function CalculatorInstrumentSelect({
             ))}
           </select>
         </label>
-        <p id={descriptionId} className="text-xs leading-relaxed text-clinical-muted">
+        <p id={descriptionId} className="text-xs leading-relaxed text-clinical-muted sm:pb-2.5">
           {description ?? "Trocar de instrumento limpa os dados do caso."}
           {notice ? <span className="mt-1 block">{notice}</span> : null}
         </p>

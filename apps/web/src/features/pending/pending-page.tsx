@@ -103,7 +103,9 @@ export function PendingPage() {
           <span className="grid size-12 place-items-center rounded-2xl bg-clinical-accent-surface text-clinical-primary">
             <ListTodo size={21} />
           </span>
-          <h1 className="text-2xl font-semibold tracking-tight">Pendências</h1>
+          <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
+            Pendências
+          </h1>
         </div>
         {canWrite && (
           <Button onClick={() => setCreating(true)}>

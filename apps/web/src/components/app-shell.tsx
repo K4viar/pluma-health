@@ -7,6 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   PerformanceModeProvider,
+  PlumaMark,
   ToastProvider,
   usePerformanceMode,
 } from "@medsuite/ui";
@@ -14,7 +15,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Calculator,
-  ClipboardList,
   HelpCircle,
   KeyRound,
   LayoutDashboard,
@@ -46,7 +46,7 @@ import { getSession, lockSession, queryKeys } from "../lib/api";
 import { nativeVault } from "../lib/api/native-vault";
 import { nativeKeys, vaultStatusKey } from "../lib/native-private-state";
 import { HeaderStatusBar } from "./header-status-bar";
-import { Button } from "./ui/primitives";
+import { Button, Kbd } from "./ui/primitives";
 import {
   canSeeTarget,
   CommandPalette,
@@ -351,10 +351,10 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   return (
     <div className="min-h-screen bg-clinical-bg text-clinical-text">
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden border-r border-clinical-border bg-clinical-surface transition-[width] duration-[var(--motion-duration-normal)] ease-standard md:flex ${collapsed ? "w-15" : "w-56"}`}
+        className={`no-print fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden border-r border-clinical-border bg-clinical-bg transition-[width] duration-[var(--motion-duration-normal)] ease-standard md:flex ${collapsed ? "w-15" : "w-56"}`}
       >
         <div
-          className={`flex h-12 shrink-0 items-center border-b border-clinical-border/60 ${collapsed ? "justify-center" : "gap-2 px-3"}`}
+          className={`flex h-12 shrink-0 items-center border-b border-clinical-border ${collapsed ? "justify-center" : "gap-2 px-3"}`}
         >
           {collapsed ? null : (
             <>
@@ -380,7 +380,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       >
         <header
           id="app-header"
-          className="no-print sticky top-0 z-10 flex h-12 items-center justify-between gap-1.5 border-b border-clinical-border bg-clinical-surface px-2.5 md:gap-3 md:px-4"
+          className="no-print sticky top-0 z-10 flex h-12 items-center justify-between gap-2 border-b border-clinical-border bg-clinical-bg/92 px-3 backdrop-blur-sm md:gap-3 md:px-5"
         >
           <div className="flex min-w-0 items-center gap-1.5">
             <Button
@@ -395,7 +395,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
             >
               <Menu size={18} />
             </Button>
-            <p className="truncate text-[13px] font-semibold tracking-tight">
+            <p className="truncate text-[13px] font-medium tracking-[-0.01em] text-clinical-text">
               {contextLabel ?? "Pluma Health"}
             </p>
           </div>
@@ -442,11 +442,13 @@ const nativeLinks = [
 
 function Brand() {
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-clinical-primary text-clinical-primary-foreground">
-        <ClipboardList aria-hidden="true" size={17} />
+    <div className="flex min-w-0 items-center gap-2.5">
+      <span className="grid size-7 shrink-0 place-items-center rounded-md bg-clinical-primary text-clinical-primary-foreground">
+        <PlumaMark size={18} />
       </span>
-      <span className="truncate text-sm font-semibold tracking-tight">Pluma Health</span>
+      <span className="translate-y-[0.5px] truncate font-serif text-[17px] leading-none font-medium tracking-[-0.025em] text-clinical-text">
+        Pluma Health
+      </span>
     </div>
   );
 }
@@ -512,7 +514,7 @@ function SidebarContents({
                   )}
                 </>
               }
-              triggerClassName={`btn-primary flex min-h-11 w-full items-center gap-2 text-sm font-semibold md:min-h-9 ${collapsed ? "justify-center" : "px-3"}`}
+              triggerClassName={`btn-primary btn-tactile flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md text-[13px] font-medium md:min-h-8 ${collapsed ? "justify-center" : "px-3"}`}
             >
               {items.map((item) => (
                 <DropdownMenuItem
@@ -530,21 +532,16 @@ function SidebarContents({
           <Button
             variant="secondary"
             size={collapsed ? "icon" : "md"}
-            className={collapsed ? "mx-auto" : "w-full justify-start bg-clinical-surface-subtle"}
+            className={collapsed ? "mx-auto" : "w-full justify-start bg-clinical-surface"}
             aria-label={collapsed ? "Buscar" : undefined}
             title={`Buscar (${searchShortcut})`}
             onClick={onSearch}
           >
-            <Search aria-hidden="true" size={16} />
+            <Search aria-hidden="true" size={15} className="text-clinical-muted" />
             {collapsed ? null : (
               <>
                 <span className="text-clinical-muted">Buscar…</span>
-                <kbd
-                  aria-hidden="true"
-                  className="ml-auto rounded border border-clinical-border-strong px-1 text-xs text-clinical-muted"
-                >
-                  {searchShortcut}
-                </kbd>
+                <Kbd className="ml-auto">{searchShortcut}</Kbd>
               </>
             )}
           </Button>
@@ -560,7 +557,7 @@ function SidebarContents({
             {collapsed ? (
               <span className="mx-2 mb-1 border-t border-clinical-border" />
             ) : (
-              <p className="px-2 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase">
+              <p className="px-2 pt-1.5 pb-0.5 font-mono text-[10px] font-medium tracking-[0.12em] text-clinical-muted/85 uppercase">
                 {label}
               </p>
             )}
@@ -575,7 +572,7 @@ function SidebarContents({
                     collapsed ? (to === "/" && !native ? "Painel" : labelLocal) : undefined
                   }
                   title={collapsed ? labelLocal : undefined}
-                  className={`flex min-h-9 items-center gap-2 rounded-md text-[13px] font-medium text-clinical-muted transition-[background-color,color,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle hover:text-clinical-text active:scale-[0.98] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary md:min-h-8 [&.active]:bg-clinical-primary/10 [&.active]:text-clinical-primary ${collapsed ? "justify-center" : "px-2"}`}
+                  className={`flex min-h-9 items-center gap-2 rounded-md border border-transparent text-[13px] font-medium text-clinical-muted transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle hover:text-clinical-text active:scale-[0.985] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary md:min-h-8 [&.active]:border-clinical-border [&.active]:bg-clinical-surface [&.active]:text-clinical-primary [&.active]:soft-shadow ${collapsed ? "justify-center" : "px-2"}`}
                   onClick={onNavigate}
                 >
                   <Icon size={15} aria-hidden="true" className="shrink-0" />
@@ -816,13 +813,15 @@ function MedCalcLayout({ role }: { role: Role }) {
 
   return (
     <div className="min-h-screen bg-clinical-bg text-clinical-text">
-      <header className="no-print border-b border-clinical-border bg-clinical-surface">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 md:px-6">
+      <header className="no-print sticky top-0 z-10 border-b border-clinical-border bg-clinical-bg/92 px-4 backdrop-blur-sm md:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 py-2">
           <Link
             to="/"
-            className="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-semibold text-sage-800 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-sage-200"
+            className="btn-tactile inline-flex min-h-9 items-center gap-2 rounded-md text-sm font-medium text-clinical-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
           >
-            <ClipboardList size={17} aria-hidden="true" />
+            <span className="grid size-6 shrink-0 place-items-center rounded-sm bg-clinical-primary text-clinical-primary-foreground">
+              <PlumaMark size={15} />
+            </span>
             Voltar ao prontuário
           </Link>
           <div className="flex flex-wrap items-center gap-2">

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, Download, KeyRound, LockKeyhole, Printer, ShieldCheck } from "lucide-react";
+import { Check, Copy, Download, KeyRound, Printer, ShieldCheck } from "lucide-react";
+import { PlumaMark } from "@medsuite/ui";
 import type { VaultInactivityTimeout, VaultStatus } from "@medsuite/contracts/vault";
 import { Button, Field, Input, Panel } from "../../components/ui/primitives";
 import { nativeVault } from "../../lib/api/native-vault";
@@ -78,12 +79,23 @@ export function Gate({
   return (
     <main className="grid min-h-screen place-items-center bg-clinical-bg px-4 py-6 text-clinical-text">
       <div className="w-full max-w-lg">
-        <div className="mb-4 flex items-center gap-2 text-lg font-semibold text-teal-800 dark:text-sage-300">
-          <LockKeyhole size={20} />
-          <span>Pluma Health</span>
+        <div className="mb-4 flex items-center justify-between px-0.5">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-7 place-items-center rounded-md bg-clinical-primary text-clinical-primary-foreground">
+              <PlumaMark size={18} />
+            </span>
+            <span className="font-serif text-[18px] leading-none font-medium tracking-[-0.025em] text-clinical-text">
+              Pluma Health
+            </span>
+          </div>
+          <span className="font-mono text-[10px] tracking-[0.12em] text-clinical-muted uppercase">
+            Cofre Local
+          </span>
         </div>
-        <Panel>
-          <h1 className="mb-2 text-xl font-semibold text-clinical-text">{title}</h1>
+        <Panel className="p-6 sm:p-7">
+          <h1 className="mb-1.5 font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text">
+            {title}
+          </h1>
           {subtitle ? <p className="mb-5 text-sm text-clinical-muted">{subtitle}</p> : null}
           {children}
         </Panel>
@@ -111,13 +123,13 @@ export function RecoveryKeyReceiptPanel({
       subtitle="Esta chave é exibida uma única vez. Sem ela e sem a senha mestra, não será possível recuperar o cofre criptografado."
     >
       <div className="grid gap-4">
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/40">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-900 dark:text-amber-200">
+        <div className="rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface p-4">
+          <p className="mb-2 font-mono text-[11px] font-medium tracking-[0.08em] text-clinical-warning-ink uppercase">
             Chave de Recuperação (256 bits)
           </p>
           <code
             data-testid="vault-recovery-key"
-            className="block select-all break-all rounded bg-white p-3 font-mono text-sm font-semibold tracking-wider text-slate-950 dark:bg-slate-950 dark:text-slate-100"
+            className="block select-all break-all rounded-md border border-clinical-border bg-clinical-surface p-3 font-mono text-sm font-medium tracking-wider text-clinical-text"
           >
             {recoveryKey}
           </code>
@@ -152,7 +164,7 @@ export function RecoveryKeyReceiptPanel({
           </Button>
         </div>
         {copyError ? (
-          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="text-sm text-clinical-danger-ink">
             {copyError}
           </p>
         ) : null}
@@ -334,7 +346,7 @@ function VaultOnboardingForm({
             />
           </Field>
           {confirmation.length > 0 && !passwordsMatch ? (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
               As senhas mestras não coincidem.
             </p>
           ) : null}
@@ -376,7 +388,7 @@ function VaultOnboardingForm({
             />
           </Field>
           {!pinValid ? (
-            <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+            <p role="alert" className="text-xs text-clinical-danger-ink">
               Use entre 4 e 6 dígitos numéricos ou deixe em branco.
             </p>
           ) : null}
@@ -396,7 +408,7 @@ function VaultOnboardingForm({
         </div>
 
         {createMutation.error ? (
-          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="text-sm text-clinical-danger-ink">
             {createMutation.error.message}
           </p>
         ) : null}
@@ -483,7 +495,7 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
         title="Cofre indisponível"
         subtitle="O arquivo de metadados do cofre (vault.meta.json) está ausente ou corrompido."
       >
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="text-sm text-clinical-danger-ink">
           O acesso foi bloqueado por segurança (fail-closed). Nenhum dado clínico é exibido sem os
           metadados íntegros do cofre. Restaure uma cópia válida ou inicialize um novo cofre local.
         </p>
@@ -550,7 +562,7 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
             />
           </Field>
           {activeError ? (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
               {activeError.message}
             </p>
           ) : null}
@@ -600,12 +612,12 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
             />
           </Field>
           {confirmNewMaster.length > 0 && newMasterPassword !== confirmNewMaster ? (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
               As senhas mestras não coincidem.
             </p>
           ) : null}
           {activeError ? (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
               {activeError.message}
             </p>
           ) : null}
@@ -628,7 +640,7 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
         {mode !== "master" ? (
           <button
             type="button"
-            className="font-medium text-teal-800 underline-offset-2 hover:underline dark:text-sage-300"
+            className="font-medium text-clinical-primary underline-offset-2 hover:underline"
             onClick={() => setMode("master")}
           >
             Usar senha mestra

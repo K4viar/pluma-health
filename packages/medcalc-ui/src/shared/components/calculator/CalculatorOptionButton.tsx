@@ -43,7 +43,7 @@ export function CalculatorOptionButton({
       type={type}
       aria-pressed={props["aria-pressed"] ?? selected}
       className={cx(
-        "w-full rounded-xl border px-3 py-2.5 text-left transition-[background-color,border-color,color,box-shadow,transform] duration-[var(--motion-duration-fast)] active:scale-[0.99] disabled:active:scale-100",
+        "btn-tactile btn-surface-press w-full cursor-pointer rounded-lg border px-3 py-2.5 text-left active:translate-y-[0.5px] active:scale-[0.985] disabled:active:translate-y-0 disabled:active:scale-100",
         calculatorInteractiveFocusClassName,
         selected ? toneStyles.selected : toneStyles.option,
         stacked ? "min-h-24" : "",

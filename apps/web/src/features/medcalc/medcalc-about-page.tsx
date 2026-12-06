@@ -20,7 +20,10 @@ export function MedCalcAboutPage() {
         <ChevronLeft size={18} aria-hidden="true" />
         Voltar às calculadoras
       </Link>
-      <h1 id="medcalc-about-title" className="text-2xl font-bold tracking-tight sm:text-3xl">
+      <h1
+        id="medcalc-about-title"
+        className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] sm:text-3xl"
+      >
         Sobre o MedCalc
       </h1>
       <div className="soft-shadow space-y-4 rounded-xl border border-clinical-border bg-clinical-surface p-5 leading-relaxed text-clinical-muted">

@@ -22,11 +22,11 @@ const variantClassName: Record<CalculatorGridVariant, string> = {
   two: "grid-cols-1 lg:grid-cols-2",
   three: "grid-cols-1 xl:grid-cols-3",
   "aside-main":
-    "grid-cols-1 lg:grid-cols-12 [&>*:first-child]:lg:col-span-4 [&>*:last-child]:lg:col-span-8 xl:[&>*:first-child]:col-span-3 xl:[&>*:last-child]:col-span-9",
+    "grid-cols-1 lg:grid-cols-12 [&>*:first-child]:lg:col-span-5 [&>*:last-child]:lg:col-span-7",
   "aside-main-balanced":
-    "grid-cols-1 lg:grid-cols-12 [&>*:first-child]:lg:col-span-5 [&>*:last-child]:lg:col-span-7 xl:[&>*:first-child]:col-span-4 xl:[&>*:last-child]:col-span-8",
+    "grid-cols-1 lg:grid-cols-12 [&>*:first-child]:lg:col-span-6 [&>*:last-child]:lg:col-span-6",
   "main-aside":
-    "grid-cols-1 lg:grid-cols-12 [&>*:first-child]:lg:col-span-8 [&>*:last-child]:lg:col-span-4 xl:[&>*:first-child]:col-span-9 xl:[&>*:last-child]:col-span-3",
+    "grid-cols-1 lg:grid-cols-12 [&>*:first-child]:lg:col-span-7 [&>*:last-child]:lg:col-span-5",
   "sidebar-right":
     "grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem]",
   "auto-fit": "grid-cols-1 md:grid-cols-2 xl:grid-cols-3",

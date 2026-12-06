@@ -30,7 +30,7 @@ import { getAiServicesStatus, queryKeys } from "../lib/api";
 import { Badge, Button } from "./ui/primitives";
 
 const pillBase =
-  "relative inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 md:min-h-7 md:px-2";
+  "btn-tactile btn-surface-press relative inline-flex min-h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 md:min-h-7 md:px-2";
 
 function webSocketStatusLabel(status: string): string {
   return (

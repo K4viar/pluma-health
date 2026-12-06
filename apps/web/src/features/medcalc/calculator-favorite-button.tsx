@@ -15,12 +15,13 @@ export function CalculatorFavoriteButton({
     <Button
       type="button"
       variant="ghost"
+      size="icon"
       aria-label={`Favoritar ${name}`}
       aria-pressed={favorite}
       onClick={() => void toggleFavorite(entryKey)}
-      className="w-11 px-0 aria-pressed:text-amber-700 dark:aria-pressed:text-amber-300"
+      className="text-clinical-muted hover:text-clinical-text aria-pressed:text-clinical-warning"
     >
-      <Star size={18} aria-hidden="true" fill={favorite ? "currentColor" : "none"} />
+      <Star size={16} aria-hidden="true" fill={favorite ? "currentColor" : "none"} />
     </Button>
   );
 }

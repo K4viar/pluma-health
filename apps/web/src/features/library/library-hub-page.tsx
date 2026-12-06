@@ -114,7 +114,9 @@ export function LibraryHubPage() {
     <div className="grid gap-5 text-clinical-text">
       <header className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Biblioteca clínica</h1>
+          <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
+            Biblioteca clínica
+          </h1>
           <p className="mt-1 text-sm text-clinical-muted">
             Modelos, timbrados e referências para o trabalho da clínica.
           </p>

@@ -56,12 +56,12 @@ export function BrandMark({ size = "sm", subtitle }: { size?: "sm" | "lg"; subti
           {
             width: box,
             height: box,
-            borderRadius: size === "lg" ? 12 : 8,
+            borderRadius: size === "lg" ? 10 : 6,
             backgroundColor: colors.primary,
           },
         ]}
       >
-        <Icon name="clipboard-list" size={iconSize} color={colors.primaryForeground} />
+        <Icon name="pluma" size={iconSize} color={colors.primaryForeground} />
       </View>
       <View style={styles.brandCopy}>
         <Text
