@@ -12,7 +12,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { createVault, openVault, publishSnapshot, restoreSnapshot } from "../src/index";
+import {
+  createVault,
+  openVault,
+  publishSnapshot,
+  restoreSnapshot,
+  publishClinicalArchive,
+  verifyClinicalArchive,
+} from "../src/index";
 import { replicateRepositoryImage } from "../src/backup-repository";
 import { command, passphrase, reducer, sentinels } from "./helpers";
 
@@ -103,6 +110,67 @@ test("repository versions restore independently, share unchanged encrypted objec
         restoreSnapshot(remote, passphrase, failed, { sha256: second.sha256 }),
       ).rejects.toThrow();
       expect(existsSync(failed)).toBe(false);
+    } finally {
+      vault.close();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("clinical archive append reuses index frontiers across a leaf boundary and rejects corrupted history", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pluma-clinical-append-"));
+  try {
+    const vault = await createVault(join(root, "live.pepvault"), passphrase);
+    try {
+      const initial = vault.append(command(), reducer);
+      let head = initial.head;
+      const profile = { transcripts: false, drafts: false, scheduling: false };
+      const append = (n: number) => {
+        head = vault.append(
+          command({
+            scopeId: initial.scopeId,
+            streamId: initial.streamId,
+            expectedHead: head,
+            type: "PatientDemographicsCorrected.v1",
+            payload: { fullName: "Synthetic " + n, cpf: sentinels[1], note: sentinels[2] },
+          }),
+          reducer,
+        ).head;
+      };
+      for (let i = 1; i < 63; i++) append(i);
+      const first = publishClinicalArchive(vault, root, profile, () => true, 3);
+      for (let i = 63; i < 67; i++) append(i);
+      let visited = 0;
+      const second = publishClinicalArchive(
+        vault,
+        root,
+        profile,
+        () => {
+          visited++;
+          return true;
+        },
+        3,
+        undefined,
+        first,
+      );
+      expect(visited).toBe(4);
+      expect((await verifyClinicalArchive(first.path, passphrase)).facts).toBe(63);
+      expect((await verifyClinicalArchive(second.path, passphrase)).facts).toBe(67);
+      const same = publishClinicalArchive(vault, root, profile, () => true, 3, undefined, second);
+      expect(same.sha256).toBe(second.sha256);
+      expect(same.unchanged).toBe(true);
+      const object = files(join(root, ".pluma-clinical-v1")).find((path) => {
+        const data = readFileSync(path);
+        return data[0] !== 123;
+      })!;
+      const original = readFileSync(object);
+      const damaged = Buffer.from(original);
+      damaged[damaged.length - 1] = damaged[damaged.length - 1]! ^ 1;
+      writeFileSync(object, damaged);
+      expect(() =>
+        publishClinicalArchive(vault, root, profile, () => true, 3, undefined, second),
+      ).toThrow();
     } finally {
       vault.close();
     }

@@ -175,6 +175,7 @@ try {
       "--asset=" + assets,
       "--asset=" + stagedManifest,
       "apps/server/src/server.ts",
+      "packages/server-runtime/src/services/clinical-archive-worker.ts",
     ],
     { cwd: root, stdout: "inherit", stderr: "inherit" },
   );

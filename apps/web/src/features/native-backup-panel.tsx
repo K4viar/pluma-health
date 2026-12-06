@@ -911,7 +911,8 @@ function BackupPolicyForm({ policy, local }: { policy: NativeBackupPolicy; local
           {deduplicate && (
             <p className="text-sm text-clinical-muted">
               Preserve a pasta .pluma-repository-v1 junto com os manifestos. Cópias manuais são
-              portáteis.
+              portáteis. A retenção limita manifestos, não o espaço ocupado pelos blocos
+              compartilhados; monitore o espaço livre.
             </p>
           )}
           <label className="flex items-center gap-2 text-sm">

@@ -152,6 +152,7 @@
         "@medsuite/contracts": "workspace:*",
         "@medsuite/medcalc-core": "workspace:*",
         "@medsuite/rx-protocols": "workspace:*",
+        "@medsuite/shared": "workspace:*",
         "ai": "catalog:",
         "effect": "catalog:",
       },

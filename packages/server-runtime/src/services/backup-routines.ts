@@ -1,14 +1,22 @@
+import { replicateClinicalArchiveAsync } from "./clinical-archive-work";
 import {
   isClinicalArchive,
-  replicateClinicalArchive,
   isRepositoryManifest,
   replicateRepositoryImage,
 } from "@medsuite/vault-store";
 import type { NativeBackupPolicy, QueuedJobSummary } from "@medsuite/contracts/vault-jobs";
 import { AppError } from "@medsuite/shared/errors";
 import { createHash } from "node:crypto";
-import { constants, createReadStream } from "node:fs";
-import { copyFile, mkdtemp, open, realpath, rename, rm, stat } from "node:fs/promises";
+import {
+  constants,
+  createReadStream,
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { copyFile, link, mkdtemp, open, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 type SnapshotJob = QueuedJobSummary & {
@@ -127,6 +135,26 @@ export function normalizeBackupDirectories(
   return { directory: normalized[0]!, mirrorDirectories: normalized.slice(1) };
 }
 
+// A missing removable destination may be configured before it is attached. Probe it
+// again immediately before publication; never create a missing mirror mount.
+export function requireBackupPublicationSupport(directory: string): void {
+  if (!existsSync(directory)) return;
+  let staging: string | undefined;
+  try {
+    staging = mkdtempSync(join(directory, ".pluma-publication-probe-"));
+    const source = join(staging, "source");
+    writeFileSync(source, "probe", { mode: 0o600, flag: "wx" });
+    linkSync(source, join(staging, "target"));
+  } catch {
+    throw new AppError(
+      "A pasta de backup precisa permitir a publicação exclusiva por links físicos. Escolha um sistema de arquivos compatível.",
+      400,
+    );
+  } finally {
+    if (staging) rmSync(staging, { recursive: true, force: true });
+  }
+}
+
 async function hashFile(path: string, signal?: AbortSignal) {
   const hash = createHash("sha256");
   const fd = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -152,9 +180,10 @@ export async function replicateBackup(
   if (!parent.isDirectory()) throw new Error("Destino de backup indisponível.");
   if ((await realpath(dirname(source))) === (await realpath(destination)))
     throw new Error("Destinos de backup coincidem.");
+  requireBackupPublicationSupport(destination);
   const target = join(destination, basename(source));
   if (isClinicalArchive(source)) {
-    replicateClinicalArchive(source, target, sha256, signal);
+    await replicateClinicalArchiveAsync(source, target, sha256, signal);
     return;
   }
   if (isRepositoryManifest(source)) {
@@ -188,15 +217,14 @@ export async function replicateBackup(
     }
     if ((await hashFile(partial, signal)) !== sha256) throw new Error("Cópia divergente.");
     signal?.throwIfAborted();
-    if (await matches()) return;
-    // Filename is immutable and content-addressed; a pre-existing conflicting file is never intentionally replaced.
+    // Exclusive publication also protects against another writer arriving after the initial check.
     try {
-      await stat(target);
-      throw new Error("Já existe um arquivo diferente no destino.");
+      await link(partial, target);
     } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+      if (!(await matches()))
+        throw new Error("Já existe um arquivo diferente no destino.", { cause: error });
     }
-    await rename(partial, target);
     if ((await hashFile(target, signal)) !== sha256)
       throw new Error("Cópia divergente após publicação.");
   } finally {

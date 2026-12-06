@@ -183,5 +183,4 @@ vault import or independent qualified-signature validator.
 Changing the inclusion policy prevents queued artifacts of another profile from replicating
 to the newly selected destinations. It does not erase prior archives or shared blocks.
 Safe shared-object reclamation, disposal across historical/remote copies, and external
-timestamp-provider validation remain separate work. Archive construction still scans the
-source vault; incremental storage does not imply incremental CPU cost.
+timestamp-provider validation remain separate work. Archive publication runs on a separate worker using a consistent read-only WAL transaction; an authenticated prior checkpoint allows reuse of complete index subtrees and extraction of only newly appended facts. Historical encrypted objects still undergo an integrity pass, and the source vault is verified before reading.

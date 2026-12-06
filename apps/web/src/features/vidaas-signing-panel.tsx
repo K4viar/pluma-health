@@ -61,6 +61,7 @@ export function VidaasSigningPanel({
 }) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<State>({ stage: "new" });
+  const [externalPdf, setExternalPdf] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [credential, setCredential] = useState("");
@@ -87,8 +88,10 @@ export function VidaasSigningPanel({
     mutationFn: async (
       action: "prepare" | "begin" | "finish" | "cancel" | "local",
     ): Promise<State> => {
-      if (action === "prepare" && file) {
-        if (file.size > 9 * 1024 * 1024) throw new Error("Selecione um PDF estático de até 9 MiB.");
+      if (action === "prepare") {
+        if (externalPdf && !file) throw new Error("Selecione o PDF externo.");
+        if (file && file.size > 9 * 1024 * 1024)
+          throw new Error("Selecione um PDF estático de até 9 MiB.");
         const result = await request(clinicalSigningPrepared, "api/vidaas/prepare", "$post", {
           json: {
             provider,
@@ -98,7 +101,7 @@ export function VidaasSigningPanel({
             kind,
             sourceId,
             expectedUpdatedAt: updatedAt,
-            pdfBase64: await fileToBase64(file),
+            ...(externalPdf && file ? { pdfBase64: await fileToBase64(file) } : {}),
           },
         });
         return { stage: "prepared", id: result.attemptId, expiresAt: result.expiresAt };
@@ -176,9 +179,8 @@ export function VidaasSigningPanel({
       {state.stage === "new" && (
         <>
           <p>
-            Selecione o PDF final sem assinatura. Compare o conteúdo com a versão atual do
-            prontuário antes de autorizar. O arquivo não é enviado à Valid; apenas o resumo
-            criptográfico.
+            O PDF é gerado a partir da versão aprovada do prontuário. Revise todas as páginas antes
+            de autorizar. Apenas o resumo criptográfico é enviado ao provedor.
           </p>
           <Field label="Método de assinatura">
             <Select
@@ -247,17 +249,31 @@ export function VidaasSigningPanel({
               .p7s juntos. O PDF isolado não contém a assinatura.
             </p>
           )}
-          <Field label="PDF final">
+          <label className="flex items-start gap-2">
             <input
-              type="file"
-              accept="application/pdf,.pdf"
+              type="checkbox"
+              checked={externalPdf}
               disabled={task.isPending}
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                setExternalPdf(e.target.checked);
+                setFile(null);
+              }}
             />
-          </Field>
+            <span>Usar PDF externo (confira a equivalência com a versão aprovada).</span>
+          </label>
+          {externalPdf && (
+            <Field label="PDF externo final">
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                disabled={task.isPending}
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+            </Field>
+          )}
           <Button
             disabled={
-              !file ||
+              (externalPdf && !file) ||
               task.isPending ||
               (provider === "windows" && !fingerprint) ||
               (provider !== "vidaas" &&

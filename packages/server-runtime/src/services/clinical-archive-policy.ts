@@ -19,8 +19,7 @@ const required = new Set([
 const optionalDrafts = new Set(["encounterDraft", "clinicalFormDraft"]);
 const schedule = new Set(["appointment", "scheduleAvailability", "scheduleBlock", "waitlistEntry"]);
 export function selectClinicalArchiveFacts(profile: ClinicalArchiveProfile) {
-  const includedStreams = new Set<string>();
-  return (fact: DecodedFact): boolean => {
+  function includesFact(fact: DecodedFact): boolean {
     const { type, payload } = fact.content;
     let include = false;
     if (
@@ -29,7 +28,6 @@ export function selectClinicalArchiveFacts(profile: ClinicalArchiveProfile) {
       type === "ArchiveTimestampVerified.v1"
     )
       include = true;
-    else if (type === StreamResolutionType) include = includedStreams.has(fact.header.streamId);
     else if (isClinicalRecordType(type)) {
       const { kind } = readClinicalRecordPayload(payload);
       if (required.has(kind)) include = true;
@@ -47,7 +45,10 @@ export function selectClinicalArchiveFacts(profile: ClinicalArchiveProfile) {
       else if (optionalDrafts.has(kind)) include = profile.drafts;
       else if (schedule.has(kind)) include = profile.scheduling;
     }
-    if (include) includedStreams.add(fact.header.streamId);
     return include;
-  };
+  }
+  return (fact: DecodedFact, earlierFacts: () => readonly DecodedFact[]): boolean =>
+    fact.content.type === StreamResolutionType
+      ? earlierFacts().some(includesFact)
+      : includesFact(fact);
 }

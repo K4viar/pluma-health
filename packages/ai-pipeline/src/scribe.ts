@@ -1,3 +1,4 @@
+import { clinicalTemplateFieldLabel } from "@medsuite/shared/rich-text";
 import type { ScribeDraftProposal, SourceConflict } from "@medsuite/contracts/ai/scribe";
 import { ProposalId, type EncounterId, type PatientId } from "@medsuite/contracts/primitives/ids";
 import type { EvidenceRef } from "@medsuite/contracts/primitives/provenance";
@@ -124,7 +125,7 @@ export const ScribeServiceLive = Layer.effect(
             const fields = Object.entries(input.templateFieldInstructions).map(
               ([key, instruction]) => ({
                 key,
-                label: key.replace(/ \[campo:[0-9a-f-]{36}\]$/iu, ""),
+                label: clinicalTemplateFieldLabel(key),
                 instruction,
                 ...(input.templateFieldKinds?.[key] && { kind: input.templateFieldKinds[key] }),
               }),

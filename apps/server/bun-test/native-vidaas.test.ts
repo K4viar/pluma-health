@@ -142,7 +142,6 @@ test("VIDaaS API binds approved revision, requires review and archives an immuta
       kind: "encounterDocument",
       sourceId: draft.id,
       expectedUpdatedAt: draft.updatedAt,
-      pdfBase64: fixture.pdfBase64,
     };
     expect((await api.send("/api/vidaas/prepare", "POST", input)).status).toBe(403);
     const approvedResponse = await api.send(endpoint + "/" + draft.id, "PATCH", {
@@ -183,6 +182,7 @@ test("VIDaaS API binds approved revision, requires review and archives an immuta
     expect(docs).toHaveLength(2);
     const archived = docs.find((d: { id: string }) => d.id === result.documentId);
     expect(archived.signedPdf.sha256).toBe(result.sha256);
+    expect(archived.signedPdf.sourceOrigin).toBe("clinical_record");
     expect(docs.some((d: { id: string }) => d.id === archived.signedPdf.evidenceDocumentId)).toBe(
       true,
     );

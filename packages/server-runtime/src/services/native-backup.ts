@@ -17,6 +17,7 @@ import { DateTimeString } from "@medsuite/contracts/schema";
 import type { NativeBackupPolicy, QueuedJobSummary } from "@medsuite/contracts/vault-jobs";
 import {
   NativeBackupPolicyInputSchema,
+  NativeJobEventTypeSchema,
   NativeBackupPolicySchema,
   NativeJobResultSchema,
   NativeRestoreApplyInputSchema,
@@ -34,14 +35,13 @@ import {
 } from "@medsuite/projections/system-audit";
 import { AppError } from "@medsuite/shared/errors";
 import { ArchiveHoldConflict } from "./archive-hold";
-import { selectClinicalArchiveFacts } from "./clinical-archive-policy";
+import { prepareClinicalArchive } from "./clinical-archive-work";
 import { newId } from "@medsuite/shared/ids";
 import type { SnapshotReceipt, Vault } from "@medsuite/vault-store";
 import {
   expandSnapshot,
   openVault,
   prepareSnapshot,
-  publishClinicalArchive,
   isClinicalArchive,
   publishSnapshot,
   restoreVerifiedSnapshot,
@@ -62,6 +62,7 @@ import {
   archiveProfilesMatch,
   normalizeBackupDirectories,
   replicateBackup,
+  requireBackupPublicationSupport,
   retainedSnapshotIds,
   successfulSnapshots,
 } from "./backup-routines";
@@ -220,52 +221,80 @@ function recoveryPolicy(policy: NativeBackupPolicy): NativeBackupPolicy | null {
     timestamp: null,
   };
 }
-const pendingReplicas = (vault: Vault, policy: NativeBackupPolicy) => {
-  const audits = readNativeSystemAudit(vault)
-    .filter((entry) => vault.factDeviceId(entry.revision.factId) === vault.deviceId)
-    .map((entry) => entry.event);
-  const completed = new Set(
-    audits.flatMap((event) =>
-      event.type === "NativeArtifactReplicated.v1"
-        ? [JSON.stringify([event.data.artifactId, event.data.directory, event.data.sha256])]
-        : [],
-    ),
-  );
-  const artifacts = new Map(
-    audits.flatMap((event) =>
-      event.type === "NativeArtifactPublished.v1"
-        ? [[event.data.artifactId, event.data] as const]
-        : [],
-    ),
-  );
-  return audits.flatMap((event) => {
-    if (event.type !== "NativeArtifactReplicationRequested.v1") return [];
-    const { artifactId, directory: destination, sha256 } = event.data;
-    const artifact = artifacts.get(artifactId);
-    const selected =
-      artifact && isClinicalArchive(artifact.fileName) ? policy : recoveryPolicy(policy);
-    if (
-      !artifact ||
-      !selected ||
-      artifact.sha256 !== sha256 ||
-      !archiveProfilesMatch(artifact.clinicalProfile, selected.clinicalArchive) ||
-      isClinicalArchive(artifact.fileName) !== Boolean(selected.clinicalArchive) ||
-      !(selected.mirrorDirectories ?? []).includes(destination) ||
-      completed.has(JSON.stringify([artifactId, destination, sha256]))
-    )
-      return [];
-    return [
-      {
-        artifactId,
-        destination,
-        sha256,
-        source: join(artifact.directory, artifact.fileName),
-        vaultId: vault.vaultId,
-        deviceId: vault.deviceId,
-      },
-    ];
-  });
+const backupAuditTypes = [
+  "NativeArtifactPublished.v1",
+  "NativeArtifactReplicationRequested.v1",
+  "NativeArtifactReplicated.v1",
+] as const;
+type ReplicaRequest = {
+  artifactId: string;
+  destination: string;
+  sha256: string;
+  source: string;
+  vaultId: string;
+  deviceId: string;
+  clinicalProfile: NativeBackupPolicy["clinicalArchive"];
+  clinicalArchive: boolean;
 };
+const replicaCache = new WeakMap<Vault, { sequence: number; requests: ReplicaRequest[] }>();
+
+function pendingReplicas(vault: Vault, policy: NativeBackupPolicy) {
+  const sequence = vault.lastFactSequence(backupAuditTypes);
+  let cached = replicaCache.get(vault);
+  if (!cached || cached.sequence !== sequence) {
+    const audits = readNativeSystemAudit(vault)
+      .filter((entry) => vault.factDeviceId(entry.revision.factId) === vault.deviceId)
+      .map((entry) => entry.event);
+    const completed = new Set(
+      audits.flatMap((event) =>
+        event.type === "NativeArtifactReplicated.v1"
+          ? [JSON.stringify([event.data.artifactId, event.data.directory, event.data.sha256])]
+          : [],
+      ),
+    );
+    const artifacts = new Map(
+      audits.flatMap((event) =>
+        event.type === "NativeArtifactPublished.v1"
+          ? [[event.data.artifactId, event.data] as const]
+          : [],
+      ),
+    );
+    const requests = audits.flatMap((event): ReplicaRequest[] => {
+      if (event.type !== "NativeArtifactReplicationRequested.v1") return [];
+      const { artifactId, directory: destination, sha256 } = event.data;
+      const artifact = artifacts.get(artifactId);
+      if (
+        !artifact ||
+        artifact.sha256 !== sha256 ||
+        completed.has(JSON.stringify([artifactId, destination, sha256]))
+      )
+        return [];
+      return [
+        {
+          artifactId,
+          destination,
+          sha256,
+          source: join(artifact.directory, artifact.fileName),
+          vaultId: vault.vaultId,
+          deviceId: vault.deviceId,
+          clinicalProfile: artifact.clinicalProfile ?? null,
+          clinicalArchive: isClinicalArchive(artifact.fileName),
+        },
+      ];
+    });
+    cached = { sequence, requests };
+    replicaCache.set(vault, cached);
+  }
+  return cached.requests.filter((item) => {
+    const selected = item.clinicalArchive ? policy : recoveryPolicy(policy);
+    return (
+      selected &&
+      archiveProfilesMatch(item.clinicalProfile, selected.clinicalArchive) &&
+      item.clinicalArchive === Boolean(selected.clinicalArchive) &&
+      (selected.mirrorDirectories ?? []).includes(item.destination)
+    );
+  });
+}
 
 export function makeNativeBackupLayer(path: string, options: { snapshotDirectory?: string } = {}) {
   return Layer.effect(
@@ -558,6 +587,7 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                     if (automatic && !policy.enabled)
                       throw new AppError("Rotina de backup desativada.", 409);
                     mkdirSync(policy.directory, { recursive: true, mode: 0o700 });
+                    requireBackupPublicationSupport(policy.directory);
                     return {
                       prepared: policy.clinicalArchive
                         ? (() => {
@@ -588,20 +618,14 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                                 "A versão anterior do arquivo clínico está ausente. Restaure-a antes de continuar.",
                                 409,
                               );
-                            const receipt = publishClinicalArchive(
+                            return prepareClinicalArchive(
                               vault,
                               policy.directory,
                               policy.clinicalArchive,
-                              selectClinicalArchiveFacts(policy.clinicalArchive),
                               policy.compressionLevel ?? 6,
-                              undefined,
                               prior,
+                              lifecycle.generationSignal(vault),
                             );
-                            return {
-                              publish: (_signal?: AbortSignal): Promise<SnapshotReceipt> =>
-                                Promise.resolve(receipt),
-                              close: () => Promise.resolve(),
-                            };
                           })()
                         : prepareSnapshot(vault, workDirectory, policy.directory, {
                             repository: automatic && policy.deduplicate === true,
@@ -1112,6 +1136,30 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
               }),
           );
         });
+      const snapshotCache = new WeakMap<
+        Vault,
+        { sequence: number; snapshots: QueuedJobSummary[] }
+      >();
+      function snapshotJobs(vault: Vault) {
+        const sequence = vault.lastFactSequence(NativeJobEventTypeSchema.literals);
+        const cached = snapshotCache.get(vault);
+        if (cached?.sequence === sequence) return cached.snapshots;
+        // Reconcile interrupted jobs on the first read of each unlocked vault
+        // and after job events. Unrelated clinical writes cannot invalidate this cache.
+        const snapshots = jobs
+          .recoverInterrupted(vault)
+          .filter(
+            (state) =>
+              state.job.type === "vault.snapshot.create" &&
+              vault.factDeviceId(state.revision.factId) === vault.deviceId,
+          )
+          .map((state) => state.job);
+        snapshotCache.set(vault, {
+          sequence: vault.lastFactSequence(NativeJobEventTypeSchema.literals),
+          snapshots,
+        });
+        return snapshots;
+      }
       const scheduleGate = yield* Semaphore.make(1);
       const schedule = (trigger: "tick" | "close" | "lock") =>
         scheduleGate.withPermits(1)(
@@ -1133,14 +1181,7 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                       ? [recoveryPolicy(configured)!]
                       : []),
                   ];
-                  const snapshots = jobs
-                    .recoverInterrupted(vault)
-                    .filter(
-                      (state) =>
-                        state.job.type === "vault.snapshot.create" &&
-                        vault.factDeviceId(state.revision.factId) === vault.deviceId,
-                    )
-                    .map((state) => state.job);
+                  const snapshots = snapshotJobs(vault);
                   if (
                     !policies.some(
                       (policy) =>
@@ -1157,35 +1198,38 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                     return trigger === "tick"
                       ? null
                       : { actor, pending, kind: "recovery" as const };
+                  const consultationSequence = vault.lastFactSequence([
+                    "ConsultationCompleted.v1",
+                    "EncounterDocumentCertified.v1",
+                    "EncounterDocumentAmended.v1",
+                    "PatientDocumentArchived.v1",
+                    "PatientDocumentRetentionReviewed.v1",
+                    "PatientDocumentLegalHoldPlaced.v1",
+                    "PatientDocumentLegalHoldReleased.v1",
+                    "ArchiveTimestampVerified.v1",
+                  ]);
+                  const changeSequence = vault.lastFactSequence([
+                    ...criticalTypes,
+                    "ArchiveTimestampVerified.v1",
+                    "UserCreated.v1",
+                    "UserRoleChanged.v1",
+                    "UserProfileChanged.v1",
+                    "UserRemoved.v1",
+                    "CredentialCreated.v1",
+                    "CredentialChanged.v1",
+                    "CredentialRemoved.v1",
+                    "PasswordCredentialChanged.v1",
+                    "VaultRecoveryChanged.v1",
+                    "VaultRecoveryKeyRegenerated.v1",
+                  ]);
+                  const now = Date.now();
                   const policy = policies.find((candidate) =>
                     backupDue({
                       policy: candidate,
                       jobs: snapshots,
-                      consultationSequence: vault.lastFactSequence([
-                        "ConsultationCompleted.v1",
-                        "EncounterDocumentCertified.v1",
-                        "EncounterDocumentAmended.v1",
-                        "PatientDocumentArchived.v1",
-                        "PatientDocumentRetentionReviewed.v1",
-                        "PatientDocumentLegalHoldPlaced.v1",
-                        "PatientDocumentLegalHoldReleased.v1",
-                        "ArchiveTimestampVerified.v1",
-                      ]),
-                      changeSequence: vault.lastFactSequence([
-                        ...criticalTypes,
-                        "ArchiveTimestampVerified.v1",
-                        "UserCreated.v1",
-                        "UserRoleChanged.v1",
-                        "UserProfileChanged.v1",
-                        "UserRemoved.v1",
-                        "CredentialCreated.v1",
-                        "CredentialChanged.v1",
-                        "CredentialRemoved.v1",
-                        "PasswordCredentialChanged.v1",
-                        "VaultRecoveryChanged.v1",
-                        "VaultRecoveryKeyRegenerated.v1",
-                      ]),
-                      now: Date.now(),
+                      consultationSequence,
+                      changeSequence,
+                      now,
                       trigger,
                     }),
                   );
@@ -1441,14 +1485,15 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                   "Aguarde a cópia em andamento antes de alterar os destinos ou conteúdo.",
                   409,
                 );
-              if (
-                replicating.size &&
-                !archiveProfilesMatch(prior.clinicalArchive, value.clinicalArchive)
-              )
-                throw new AppError(
-                  "Aguarde o fim da replicação antes de alterar o conteúdo das cópias.",
-                  409,
-                );
+              if (value.enabled)
+                for (const destination of [value.directory, ...(value.mirrorDirectories ?? [])])
+                  requireBackupPublicationSupport(destination);
+              if (value.recoveryRoutine?.enabled)
+                for (const destination of [
+                  value.recoveryRoutine.directory,
+                  ...value.recoveryRoutine.mirrorDirectories,
+                ])
+                  requireBackupPublicationSupport(destination);
               if (value.timestamp) validateTimestampPolicy(value.timestamp);
               if (
                 value.enabled &&

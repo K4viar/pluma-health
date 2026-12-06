@@ -80,6 +80,17 @@ function saveIndexNode(root: string, vaultId: string, node: IndexNode): string {
   return id;
 }
 
+function readIndexNode(root: string, vaultId: string, id: string) {
+  const data = readRegular(objectPath(root, vaultId, id, false), maximumIndex);
+  if (sha(data) !== id) throw new VaultError("integrity");
+  return {
+    data,
+    node: Schema.decodeUnknownSync(IndexNode, { onExcessProperty: "error" })(
+      JSON.parse(data.toString("utf8")),
+    ),
+  };
+}
+
 class IndexBuilder {
   private readonly levels: string[][] = [];
   private pending: Group[] = [];
@@ -87,7 +98,39 @@ class IndexBuilder {
   constructor(
     private readonly root: string,
     private readonly vaultId: string,
-  ) {}
+    previous?: Index,
+  ) {
+    if (previous) {
+      this.count = previous.count;
+      if (previous.root) this.seed(previous.root, previous.depth, previous.count);
+      else if (previous.count || previous.depth) throw new VaultError("integrity");
+    }
+  }
+  // Recover the append frontier from the previous authenticated root. Complete
+  // subtrees are shared unchanged, only the rightmost partial path is reopened.
+  private seed(id: string, depth: number, count: number): void {
+    const capacity = indexFanout ** (depth + 1);
+    if (count < 1 || count > capacity) throw new VaultError("integrity");
+    const { node } = readIndexNode(this.root, this.vaultId, id);
+    if (depth === 0) {
+      if (node.kind !== "leaf" || node.groups.length !== count) throw new VaultError("integrity");
+      if (count === capacity) this.push(0, id);
+      else this.pending = [...node.groups];
+      return;
+    }
+    const childCapacity = indexFanout ** depth;
+    if (node.kind !== "branch" || node.children.length !== Math.ceil(count / childCapacity))
+      throw new VaultError("integrity");
+    if (count === capacity) {
+      this.push(depth, id);
+      return;
+    }
+    for (const [i, child] of node.children.entries()) {
+      const size = Math.min(childCapacity, count - i * childCapacity);
+      if (size === childCapacity) this.push(depth - 1, child);
+      else this.seed(child, depth - 1, size);
+    }
+  }
   private push(level: number, id: string): void {
     if (level > 8) throw new VaultError("input");
     const entries = this.levels[level] ?? (this.levels[level] = []);
@@ -139,11 +182,7 @@ function* indexGroups(
     visits = 0;
   function* walk(id: string, depth: number): Generator<Group> {
     if (++visits > index.count * (index.depth + 1)) throw new VaultError("integrity");
-    const data = readRegular(objectPath(root, manifest.vaultId, id, false), maximumIndex);
-    if (sha(data) !== id) throw new VaultError("integrity");
-    const node = Schema.decodeUnknownSync(IndexNode, { onExcessProperty: "error" })(
-      JSON.parse(data.toString("utf8")),
-    );
+    const { data, node } = readIndexNode(root, manifest.vaultId, id);
     copyNode?.(id, data);
     if (depth) {
       if (node.kind !== "branch") throw new VaultError("integrity");
@@ -283,7 +322,7 @@ export function publishClinicalArchive(
   vault: Vault,
   root: string,
   profile: ClinicalArchiveProfile,
-  select: (fact: DecodedFact) => boolean,
+  select: (fact: DecodedFact, earlierFacts: () => readonly DecodedFact[]) => boolean,
   level: number,
   signal?: AbortSignal,
   previous?: { path: string; sha256: string },
@@ -291,39 +330,80 @@ export function publishClinicalArchive(
   return vault.readConsistently(() => {
     const identity = vault.clinicalArchiveIdentity();
     return vault.withClinicalArchiveKey((key) => {
-      const factIndex = new IndexBuilder(root, identity.vaultId);
-      const blobIndex = new IndexBuilder(root, identity.vaultId);
+      const prior = previous ? readManifest(previous.path) : undefined;
+      if (prior && previous) {
+        if (
+          dirname(previous.path) !== root ||
+          sha(prior.encoded) !== previous.sha256 ||
+          prior.manifest.vaultId !== identity.vaultId ||
+          prior.manifest.publicKey !== identity.publicKey ||
+          !canonicalBytes(prior.manifest.profile).equals(canonicalBytes(profile))
+        )
+          throw new VaultError("integrity");
+        // Verify that the signed prior checkpoint belongs to this source history,
+        // rather than merely trusting an earlier sequence number.
+        vault.verifyCheckpoint(prior.manifest.checkpoint);
+        // Integrity verification is a ciphertext-only pass, separate from
+        // extraction. Do not re-decrypt or re-compress historical clinical data.
+        for (const group of groups(root, prior.manifest))
+          for (const ref of group.objects) {
+            signal?.throwIfAborted();
+            readObject(root, prior.manifest, ref);
+          }
+      }
+      const after = prior?.manifest.checkpoint.throughGlobalSeq ?? 0;
+      const factIndex = new IndexBuilder(root, identity.vaultId, prior?.manifest.facts);
+      const blobIndex = new IndexBuilder(root, identity.vaultId, prior?.manifest.blobs);
       const blobs = new Set<string>();
       const add = (data: Buffer) => put(root, identity.vaultId, key, data, level);
-      vault.visitFacts((fact, evidence) => {
-        signal?.throwIfAborted();
-        if (!select(fact)) return;
-        // This is an export-time attestation of the verified fact, not a new medical signature.
-        const bytes = canonicalBytes({
-          fact,
-          sourceSignature: evidence.signature,
-          sourcePublicKey: evidence.publicKey,
-        });
-        try {
-          const objects: Ref[] = [];
-          for (let offset = 0; offset < bytes.length; offset += maximumObject)
-            objects.push(add(bytes.subarray(offset, offset + maximumObject)));
-          factIndex.add({ kind: "fact", objects });
-        } finally {
-          bytes.fill(0);
-        }
-        if (fact.content.type === "PatientDocumentArchived.v1") {
-          const payload = fact.content.payload;
-          if (
-            !payload ||
-            typeof payload !== "object" ||
-            !("entityId" in payload) ||
-            typeof payload.entityId !== "string"
-          )
-            throw new VaultError("integrity");
-          blobs.add(payload.entityId);
-        }
-      });
+      vault.visitFacts(
+        (fact, evidence) => {
+          signal?.throwIfAborted();
+          const earlierFacts = () => vault.readStream(fact.header.streamId, evidence.globalSeq);
+          if (!select(fact, earlierFacts)) return;
+          // This is an export-time attestation of the verified fact, not a new medical signature.
+          const bytes = canonicalBytes({
+            fact,
+            sourceSignature: evidence.signature,
+            sourcePublicKey: evidence.publicKey,
+          });
+          try {
+            const objects: Ref[] = [];
+            for (let offset = 0; offset < bytes.length; offset += maximumObject)
+              objects.push(add(bytes.subarray(offset, offset + maximumObject)));
+            factIndex.add({ kind: "fact", objects });
+          } finally {
+            bytes.fill(0);
+          }
+          if (fact.content.type === "PatientDocumentArchived.v1") {
+            const payload = fact.content.payload;
+            if (
+              !payload ||
+              typeof payload !== "object" ||
+              !("entityId" in payload) ||
+              typeof payload.entityId !== "string"
+            )
+              throw new VaultError("integrity");
+            const id = payload.entityId;
+            if (
+              !prior ||
+              !vault
+                .readStream(fact.header.streamId, after + 1)
+                .some(
+                  (earlier) =>
+                    earlier.content.type === "PatientDocumentArchived.v1" &&
+                    earlier.content.payload &&
+                    typeof earlier.content.payload === "object" &&
+                    "entityId" in earlier.content.payload &&
+                    earlier.content.payload.entityId === id,
+                )
+            )
+              blobs.add(id);
+          }
+        },
+        "oldest",
+        after,
+      );
       for (const id of blobs) {
         signal?.throwIfAborted();
         const info = vault.blobInfo(id);
@@ -366,33 +446,23 @@ export function publishClinicalArchive(
       }
       const facts = factIndex.finish(),
         blobRoots = blobIndex.finish();
-      let parent: string | undefined;
-      if (previous) {
-        const prior = readManifest(previous.path);
-        if (
-          sha(prior.encoded) !== previous.sha256 ||
-          prior.manifest.vaultId !== identity.vaultId ||
-          prior.manifest.publicKey !== identity.publicKey ||
-          prior.manifest.checkpoint.throughGlobalSeq > identity.checkpoint.throughGlobalSeq
-        )
-          throw new VaultError("integrity");
-        parent = previous.sha256;
-        if (
-          canonicalBytes(prior.manifest.facts).equals(canonicalBytes(facts)) &&
-          canonicalBytes(prior.manifest.blobs).equals(canonicalBytes(blobRoots)) &&
-          canonicalBytes(prior.manifest.profile).equals(canonicalBytes(profile)) &&
-          canonicalBytes(prior.manifest.recovery).equals(canonicalBytes(identity.recovery))
-        )
-          return {
-            path: previous.path,
-            sha256: previous.sha256,
-            checkpoint: prior.manifest.checkpoint,
-            clinicalArchive: true as const,
-            clinicalProfile: profile,
-            observedThroughGlobalSeq: identity.checkpoint.throughGlobalSeq,
-            unchanged: true,
-          };
-      }
+      const parent = previous?.sha256;
+      if (
+        prior &&
+        previous &&
+        canonicalBytes(prior.manifest.facts).equals(canonicalBytes(facts)) &&
+        canonicalBytes(prior.manifest.blobs).equals(canonicalBytes(blobRoots)) &&
+        canonicalBytes(prior.manifest.recovery).equals(canonicalBytes(identity.recovery))
+      )
+        return {
+          path: previous.path,
+          sha256: previous.sha256,
+          checkpoint: prior.manifest.checkpoint,
+          clinicalArchive: true as const,
+          clinicalProfile: profile,
+          observedThroughGlobalSeq: identity.checkpoint.throughGlobalSeq,
+          unchanged: true,
+        };
       const body = Buffer.from(
         JSON.stringify({
           version: 1,

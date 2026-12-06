@@ -10,6 +10,7 @@ import {
   PDFRef,
   PDFStream,
   PDFString,
+  StandardFonts,
 } from "pdf-lib";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -63,6 +64,38 @@ function validateStatic(doc: PDFDocument) {
     }
   }
   for (const [, object] of objects) visit(object, 0);
+}
+
+/** Render an immutable text representation without truncating or substituting unsupported glyphs. */
+export async function renderClinicalSourcePdf(lines: readonly string[]): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const size = 11;
+  const margin = 45;
+  let page = doc.addPage([595.28, 841.89]);
+  let y = page.getHeight() - margin;
+  const emit = (line: string) => {
+    if (y < margin) {
+      if (doc.getPageCount() >= 500) invalid();
+      page = doc.addPage([595.28, 841.89]);
+      y = page.getHeight() - margin;
+    }
+    if (line) page.drawText(line, { x: margin, y, size, font });
+    y -= 16;
+  };
+  for (const paragraph of lines) {
+    for (const line of paragraph.replace(/\r\n?/gu, "\n").split("\n")) {
+      let current = "";
+      for (const char of line) {
+        if (font.widthOfTextAtSize(current + char, size) > page.getWidth() - margin * 2) {
+          emit(current);
+          current = char;
+        } else current += char;
+      }
+      emit(current);
+    }
+  }
+  return Buffer.from(await doc.save({ useObjectStreams: false }));
 }
 
 /** Prepare a single whole-document ICP-Brasil signature. Existing signatures and interactive

@@ -1097,11 +1097,12 @@ class UnlockedVault {
     });
   }
 
-  readStream(streamId: string): DecodedFact[] {
+  readStream(streamId: string, beforeGlobalSeq?: number): DecodedFact[] {
     return this.read(() => {
       decode(UuidString, streamId);
       this.verifyInternal(true);
       return this.streamRows(streamId)
+        .filter((row) => beforeGlobalSeq === undefined || row.globalSeq < beforeGlobalSeq)
         .map((row) => this.readFact(row))
         .toSorted(
           (a, b) =>
@@ -2137,7 +2138,7 @@ class UnlockedVault {
   clinicalArchiveIdentity() {
     return {
       vaultId: this.vaultId,
-      checkpoint: this.verify().checkpoint,
+      checkpoint: this.verifyInternal(true).checkpoint,
       publicKey: this.publicKey,
       recovery: this.descriptor.recovery,
     };
@@ -2152,18 +2153,21 @@ class UnlockedVault {
   visitFacts(
     visitor: (
       fact: DecodedFact,
-      evidence: { signature: string; publicKey: string },
+      evidence: { signature: string; publicKey: string; globalSeq: number },
     ) => boolean | void,
     order: "oldest" | "newest" = "oldest",
+    afterGlobalSeq = 0,
   ): void {
     this.read(() => {
       this.verifyInternal(true);
+      if (!Number.isSafeInteger(afterGlobalSeq) || afterGlobalSeq < 0)
+        throw new VaultError("input");
       for (const raw of this.sqlite
-        .query<Omit<FactRow, "record"> & { record: Uint8Array }, []>(
-          "SELECT global_seq AS globalSeq, fact_id AS factId, stream_id AS streamId, stream_seq AS streamSeq, scope_id AS scopeId, key_id AS keyId, device_id AS deviceId, device_seq AS deviceSeq, content_hash AS contentHash, record FROM clinical_facts ORDER BY global_seq " +
+        .query<Omit<FactRow, "record"> & { record: Uint8Array }, [number]>(
+          "SELECT global_seq AS globalSeq, fact_id AS factId, stream_id AS streamId, stream_seq AS streamSeq, scope_id AS scopeId, key_id AS keyId, device_id AS deviceId, device_seq AS deviceSeq, content_hash AS contentHash, record FROM clinical_facts WHERE global_seq > ? ORDER BY global_seq " +
             (order === "newest" ? "DESC" : "ASC"),
         )
-        .iterate()) {
+        .iterate(afterGlobalSeq)) {
         const row: FactRow = { ...raw, record: Buffer.from(raw.record) };
         const fact = this.readFact(row);
         const stored = decodeFact(row.record);
@@ -2171,6 +2175,7 @@ class UnlockedVault {
           visitor(fact, {
             signature: stored.signature,
             publicKey: this.devicePublicKey(fact.header.deviceId),
+            globalSeq: row.globalSeq,
           }) === false
         )
           break;

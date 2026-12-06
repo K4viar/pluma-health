@@ -78,7 +78,7 @@ describe("MedCalc core", () => {
     }
   });
 
-  it("discovers the complete evidence-backed catalog and evaluates through MCP JSON-RPC", async () => {
+  it("discovers the complete evidence-backed MCP catalog and evaluates directly", async () => {
     const mcp = createLocalMedCalcMcpClient();
     const [tools, catalog] = await Promise.all([mcp.listTools(), getLeanCatalog()]);
     expect(tools).toHaveLength(calculatorRegistry.length);

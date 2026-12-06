@@ -117,6 +117,7 @@ export const SignedClinicalPdf = Schema.Struct({
     "2.16.76.1.7.1.1.2.3",
   ]),
   detachedSignatureDocumentId: Schema.optionalKey(idSchema),
+  sourceOrigin: Schema.optionalKey(Schema.Literals(["clinical_record", "external_reviewed"])),
   sourceKind: signingSourceKind,
   sourceId: idSchema,
   sourceHead: revisionDigest,
@@ -137,7 +138,9 @@ export const prepareClinicalSigningInput = Schema.Struct({
   kind: signingSourceKind,
   sourceId: idSchema,
   expectedUpdatedAt: isoDateTimeSchema,
-  pdfBase64: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(14 * 1024 * 1024)),
+  pdfBase64: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(14 * 1024 * 1024)),
+  ),
 });
 export const clinicalSigningStatus = Schema.Struct({
   available: Schema.Boolean,

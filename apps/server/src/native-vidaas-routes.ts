@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import { Schema } from "effect";
 import { AppError } from "@medsuite/shared/errors";
+import { richTextToPlainText } from "@medsuite/shared/rich-text";
 import {
   prepareClinicalSigningInput,
   type SigningSourceKind,
@@ -16,6 +17,7 @@ import type { NativeClinicalRepository } from "@medsuite/server-runtime/native-c
 import { VidaasSigningAttempt } from "@medsuite/vault-crypto/vidaas";
 import {
   prepareClinicalPdf,
+  renderClinicalSourcePdf,
   prepareDetachedClinicalPdf,
   extractClinicalPdfSignature,
 } from "@medsuite/vault-crypto/clinical-pdf";
@@ -86,6 +88,84 @@ function source(
     patientHead: patient.revision.head,
   };
 }
+// Rich layouts are not safely representable by a text-only renderer.
+const supported = (node: unknown): boolean => {
+  if (!node || typeof node !== "object" || !("type" in node)) return false;
+  if (node.type === "text")
+    return (
+      "text" in node &&
+      typeof node.text === "string" &&
+      (!("marks" in node) || (Array.isArray(node.marks) && node.marks.length === 0))
+    );
+  if (node.type === "hardBreak") return true;
+  if (node.type !== "doc" && node.type !== "paragraph" && node.type !== "heading") return false;
+  return (
+    !("content" in node) ||
+    node.content === undefined ||
+    (Array.isArray(node.content) && node.content.every(supported))
+  );
+};
+function sourceLines(
+  r: NativeClinicalRepository,
+  kind: SigningSourceKind,
+  id: string,
+  owner: Owner,
+) {
+  const entity = r.context.require(kind, id).entity;
+  const patient = r.context.patient(entity.patientId);
+  const header = [
+    "Pluma Health",
+    "Paciente: " + patient.fullName,
+    "CPF: " + patient.documentId,
+    "Nascimento: " + patient.dateOfBirth,
+    "Médico: " + owner.name + " - " + owner.crm,
+    "Versão: " + entity.updatedAt,
+    "",
+  ];
+  if ("contentJson" in entity) {
+    if (!supported(entity.contentJson))
+      throw new AppError(
+        "Documento com formatação especial: utilize o PDF externo e revise todas as páginas.",
+        400,
+      );
+    return [...header, entity.title, "", richTextToPlainText(entity.contentJson)];
+  }
+  if ("medications" in entity)
+    return [
+      ...header,
+      "Prescrição",
+      "",
+      ...entity.medications.flatMap((m) => [
+        m.medicationName,
+        "Dose: " + m.dosage,
+        "Via: " + m.route,
+        "Frequência: " + m.frequency,
+        "Duração: " + m.duration,
+        "Quantidade: " + m.quantity,
+        m.instructions,
+        "",
+      ]),
+      entity.notes,
+    ];
+  if ("requestedExams" in entity)
+    return [
+      ...header,
+      "Solicitação de exames",
+      "",
+      ...entity.requestedExams,
+      "",
+      "Indicação clínica: " + entity.clinicalIndication,
+      entity.notes,
+    ];
+  return [
+    ...header,
+    "Atestado médico",
+    "",
+    entity.body,
+    ...(entity.startDate ? ["Data inicial: " + entity.startDate] : []),
+    ...(entity.durationDays !== null ? ["Duração (dias): " + entity.durationDays] : []),
+  ];
+}
 type Snapshot = ReturnType<typeof source>;
 type Owner = ReturnType<typeof authority>;
 type Attempt = {
@@ -105,6 +185,7 @@ type Attempt = {
   mode: ClinicalSigningProvider;
   cpf: string;
   original: Buffer | null;
+  sourceOrigin: "clinical_record" | "external_reviewed";
 };
 
 export type LocalSigningAdapter = {
@@ -219,10 +300,18 @@ export function registerNativeVidaasRoutes(
   app.post("/api/vidaas/prepare", async (c) => {
     const input = Schema.decodeUnknownSync(prepareClinicalSigningInput)(await c.req.json());
     const config = readConfig();
-    const { owner, snapshot } = await run(c, "clinical:write", (r) => ({
-      owner: authority(r, c, config),
-      snapshot: source(r, input.kind, input.sourceId, input.expectedUpdatedAt),
-    }));
+    const { owner, snapshot, lines } = await run(c, "clinical:write", (r) => {
+      const currentOwner = authority(r, c, config);
+      const currentSnapshot = source(r, input.kind, input.sourceId, input.expectedUpdatedAt);
+      return {
+        owner: currentOwner,
+        snapshot: currentSnapshot,
+        lines:
+          input.pdfBase64 === undefined
+            ? sourceLines(r, input.kind, input.sourceId, currentOwner)
+            : undefined,
+      };
+    });
     const mode = input.provider ?? "vidaas";
     const cpf = mode === "vidaas" ? owner.binding?.cpf : (owner.localIdentity?.cpf ?? input.cpf);
     if (
@@ -249,8 +338,7 @@ export function registerNativeVidaasRoutes(
       [...attempts.values()].some((a) => a.owner.sessionId === owner.sessionId)
     )
       throw new AppError("Conclua ou cancele a assinatura anterior.", 409);
-    const bytes = Buffer.from(input.pdfBase64, "base64");
-    if (bytes.toString("base64") !== input.pdfBase64) throw new AppError("PDF inválido.", 400);
+    let bytes: Buffer | undefined;
     const id = randomUUID(),
       expires = Date.now() + 5 * 60_000;
     const timer = setTimeout(() => {
@@ -275,9 +363,15 @@ export function registerNativeVidaasRoutes(
       mode,
       cpf,
       original: null,
+      sourceOrigin: input.pdfBase64 === undefined ? "clinical_record" : "external_reviewed",
     };
     attempts.set(id, attempt);
     try {
+      if (input.pdfBase64 === undefined) bytes = await renderClinicalSourcePdf(lines!);
+      else {
+        bytes = Buffer.from(input.pdfBase64, "base64");
+        if (bytes.toString("base64") !== input.pdfBase64) throw new AppError("PDF inválido.", 400);
+      }
       attempt.prepared =
         mode === "serpro"
           ? await prepareDetachedClinicalPdf(bytes)
@@ -290,7 +384,7 @@ export function registerNativeVidaasRoutes(
       remove(attempt);
       throw new AppError("Não foi possível preparar este PDF estático ou a versão mudou.", 400);
     } finally {
-      bytes.fill(0);
+      bytes?.fill(0);
     }
   });
   app.get("/api/vidaas/attempts/:id/preview", async (c) => {
@@ -364,6 +458,7 @@ export function registerNativeVidaasRoutes(
             policyOid: result.policyOid,
             sourceId: a.sourceId,
             sourceKind: a.kind,
+            sourceOrigin: a.sourceOrigin,
             sourceHead: a.snapshot.head,
             patientHead: a.snapshot.patientHead,
             sourceSha256: a.prepared!.sourceSha256,
@@ -415,6 +510,7 @@ export function registerNativeVidaasRoutes(
               provider: a.mode,
               policyOid: result.policyOid,
               sourceKind: a.kind,
+              sourceOrigin: a.sourceOrigin,
               sourceId: a.sourceId,
               sourceHead: a.snapshot.head,
               patientHead: a.snapshot.patientHead,

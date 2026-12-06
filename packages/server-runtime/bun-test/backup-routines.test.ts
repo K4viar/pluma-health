@@ -5,6 +5,7 @@ import {
   backupDue,
   normalizeBackupDirectories,
   replicateBackup,
+  requireBackupPublicationSupport,
   retainedSnapshotIds,
   successfulSnapshots,
 } from "../src/services/backup-routines";
@@ -109,6 +110,30 @@ test("replication verifies bytes, retries idempotently and refuses conflicting f
     expect(() =>
       normalizeBackupDirectories(sourceDir, [sourceDir], join(root, "clinic.pepvault")),
     ).toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("concurrent conflicting mirror publications cannot overwrite one another", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pluma-backup-race-"));
+  try {
+    const destination = join(root, "mirror");
+    mkdirSync(destination);
+    requireBackupPublicationSupport(destination);
+    const sources = ["one", "two"].map((name) => {
+      const dir = join(root, name);
+      mkdirSync(dir);
+      const path = join(dir, "synthetic.pepvault");
+      writeFileSync(path, name);
+      return { path, sha256: createHash("sha256").update(name).digest("hex"), name };
+    });
+    const results = await Promise.allSettled(
+      sources.map((source) => replicateBackup(source.path, destination, source.sha256)),
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const winner = sources[results.findIndex((r) => r.status === "fulfilled")]!;
+    expect(readFileSync(join(destination, "synthetic.pepvault"), "utf8")).toBe(winner.name);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
