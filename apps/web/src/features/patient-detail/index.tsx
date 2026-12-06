@@ -608,9 +608,9 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
           consultationId={activeEncounter?.id ?? null}
           {...(tab === "consulta" &&
             activeEncounter && {
-              onCalculate: async (calculatorId: string) => {
+              onCalculate: async (calculatorId: string, signal: AbortSignal) => {
                 if (!calculatorActions.current) throw new Error("Abra a evolução do atendimento.");
-                return calculatorActions.current.calculate(calculatorId);
+                return calculatorActions.current.calculate(calculatorId, signal);
               },
             })}
           onClose={() => setOmniOpen(false)}

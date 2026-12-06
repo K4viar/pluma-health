@@ -1882,3 +1882,95 @@ test("Rx uses the current renal result and reviewed pregnancy, and rejects newly
   });
   expect((await api.send("/api/prescriptions", "POST", manual)).status).toBe(409);
 }, 15_000);
+
+test("calculator discovery is private, persistent, independent of provider settings and manual execution", async () => {
+  const questions: string[][] = [];
+  const model = responses({ fields: [] });
+  const api = await setup({
+    models: {
+      models: { score_extractor: model },
+      decisionModels: {
+        score_router: {
+          decide: (_state, q) => {
+            const keys = Object.keys(q);
+            questions.push(keys);
+            return Effect.succeed(
+              Object.fromEntries(
+                keys.map((key) => [
+                  key,
+                  {
+                    type: "noul" as const,
+                    noul: key === "respiratory-oxygenation" || key === "curb-65" ? 0.99 : 0.1,
+                  },
+                ]),
+              ),
+            );
+          },
+        },
+      },
+    },
+  });
+  const url = "/api/settings/ai/calculator-discovery";
+  expect(await (await api.send(url)).json()).toEqual({ enabled: true, excludedIds: [] });
+  expect(
+    (await api.send(url, "PATCH", { calculatorId: "nonexistent", enabled: false })).status,
+  ).toBe(400);
+  const excluded = await api.send(url, "PATCH", { calculatorId: "curb-65", enabled: false });
+  expect(excluded.status).toBe(200);
+  expect(await excluded.json()).toEqual({ enabled: true, excludedIds: ["curb-65"] });
+  expect(await (await api.adminSend(url)).json()).toEqual({ enabled: true, excludedIds: [] });
+  expect(
+    (
+      await api.send("/api/settings/ai", "PUT", {
+        score_extractor: {
+          ...provider,
+          calculatorTools: "structured",
+          apiKey: "SYNTHETIC_DISCOVERY_TEST_KEY",
+        },
+      })
+    ).status,
+  ).toBe(200);
+  expect(await (await api.send(url)).json()).toEqual({ enabled: true, excludedIds: ["curb-65"] });
+  expect(
+    (
+      await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
+        expectedUpdatedAt: api.consultation.updatedAt,
+        reasonForEncounter: "Pneumonia. Avaliar CURB-65.",
+      })
+    ).status,
+  ).toBe(200);
+  const discovered = await api.send(api.path + "/scores/propose", "POST", {});
+  expect(discovered.status).toBe(200);
+  expect(await discovered.json()).toEqual([]);
+  expect(questions.length).toBeGreaterThan(0);
+  expect(questions.flat()).not.toContain("curb-65");
+  questions.length = 0;
+  expect(await (await api.send(url, "PATCH", { enabled: false })).json()).toEqual({
+    enabled: false,
+    excludedIds: ["curb-65"],
+  });
+  expect(await (await api.send(api.path + "/scores/propose", "POST", {})).json()).toEqual([]);
+  expect(questions).toHaveLength(0);
+  expect(model.doGenerateCalls).toHaveLength(0);
+  const explicit = await api.send(api.path + "/scores/propose", "POST", {
+    calculatorId: "curb-65",
+  });
+  expect(explicit.status).toBe(200);
+  expect(
+    String(
+      Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await explicit.json())[0]
+        ?.calculatorId,
+    ),
+  ).toEqual("curb-65");
+  expect(model.doGenerateCalls).toHaveLength(1);
+  expect(
+    await (await api.send(url, "PATCH", { calculatorId: "curb-65", enabled: true })).json(),
+  ).toEqual({ enabled: false, excludedIds: [] });
+  expect(await (await api.send("/api/settings/ai")).json()).toMatchObject({
+    score_extractor: { hasApiKey: true, calculatorTools: "structured" },
+  });
+  expect(await (await api.send(url, "PATCH", { enabled: true })).json()).toEqual({
+    enabled: true,
+    excludedIds: [],
+  });
+});

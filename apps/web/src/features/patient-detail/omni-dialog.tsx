@@ -7,6 +7,7 @@ import { X } from "lucide-react";
 import { Button, Field, Textarea } from "../../components/ui/primitives";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import { createAppointment, createPatientSafetyEntry, createVitalSigns } from "../../lib/api";
+import { useAbortableRequest } from "../../lib/use-abortable-request";
 import { parseOmniInput } from "../../lib/omni-input";
 import type { OmniCommand } from "../../lib/omni-input";
 import type { Patient } from "./types";
@@ -25,7 +26,9 @@ export function OmniDialog({
   consultationId?: string | null;
   onClose: () => void;
   onCommitted: () => Promise<void>;
-  onCalculate?: ((calculatorId: string) => Promise<readonly ScoreProposalCard[]>) | undefined;
+  onCalculate?:
+    | ((calculatorId: string, signal: AbortSignal) => Promise<readonly ScoreProposalCard[]>)
+    | undefined;
 }) {
   const [text, setText] = useState("");
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -39,10 +42,12 @@ export function OmniDialog({
         )
         .slice(0, 10)
     : [];
+  const request = useAbortableRequest();
+  const [cancelled, setCancelled] = useState(false);
   const calculation = useMutation({
-    mutationFn: async (calculatorId: string) => {
+    mutationFn: async ({ calculatorId, signal }: { calculatorId: string; signal: AbortSignal }) => {
       if (!onCalculate) throw new Error("Abra a consulta ativa para calcular.");
-      return onCalculate(calculatorId);
+      return onCalculate(calculatorId, signal);
     },
   });
   const lastSubmission = useRef<{ intent: string; requestId: string } | null>(null);
@@ -119,6 +124,7 @@ export function OmniDialog({
           placeholder="calcular CURB-65 · pa 120/80 fc 78"
           onChange={(event) => {
             setText(event.target.value);
+            setCancelled(false);
             calculation.reset();
           }}
         />
@@ -141,7 +147,10 @@ export function OmniDialog({
                   key={id}
                   variant="secondary"
                   disabled={calculation.isPending}
-                  onClick={() => calculation.mutate(id)}
+                  onClick={() => {
+                    setCancelled(false);
+                    calculation.mutate({ calculatorId: id, signal: request.start() });
+                  }}
                 >
                   {name}
                 </Button>
@@ -149,40 +158,55 @@ export function OmniDialog({
             ) : (
               <p>Nenhuma calculadora correspondente.</p>
             )}
-            {calculation.isPending && <output>Calculando com as fontes do atendimento…</output>}
-            {calculation.error && <p role="alert">{calculation.error.message}</p>}
-            {calculation.data?.map((card) => (
-              <div key={card.proposalId} className="grid gap-1">
-                <strong>{card.calculatorName}</strong>
-                {card.kind === "computable" ? (
-                  <p>
-                    {card.scoreDisplay} · {card.interpretation}
-                  </p>
-                ) : (
-                  <>
+            {calculation.isPending && !cancelled && (
+              <>
+                <output>Calculando com as fontes do atendimento…</output>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    request.cancel();
+                    setCancelled(true);
+                  }}
+                >
+                  Cancelar cálculo
+                </Button>
+              </>
+            )}
+            {cancelled && <output>Cálculo cancelado.</output>}
+            {calculation.error && !cancelled && <p role="alert">{calculation.error.message}</p>}
+            {!cancelled &&
+              calculation.data?.map((card) => (
+                <div key={card.proposalId} className="grid gap-1">
+                  <strong>{card.calculatorName}</strong>
+                  {card.kind === "computable" ? (
                     <p>
-                      Dados pendentes:{" "}
-                      {card.missingFields.map((field) => scoreFieldLabel(field)).join(", ")}
+                      {card.scoreDisplay} · {card.interpretation}
                     </p>
-                    {card.interimUnavailable ? (
-                      <p role="alert">
-                        Avaliação parcial indisponível. Nenhum total calculado. Revise a segurança
-                        clínica diretamente.
+                  ) : (
+                    <>
+                      <p>
+                        Dados pendentes:{" "}
+                        {card.missingFields.map((field) => scoreFieldLabel(field)).join(", ")}
                       </p>
-                    ) : null}
-                    {card.interimInterpretation ? (
-                      <div role="alert" className="grid gap-1">
-                        <p className="font-medium">Avaliação parcial — sem escore total</p>
-                        <p>{card.interimInterpretation.summary}</p>
-                        {card.interimInterpretation.warnings?.map((warning) => (
-                          <p key={warning.message}>{warning.message}</p>
-                        ))}
-                      </div>
-                    ) : null}
-                  </>
-                )}
-              </div>
-            ))}
+                      {card.interimUnavailable ? (
+                        <p role="alert">
+                          Avaliação parcial indisponível. Nenhum total calculado. Revise a segurança
+                          clínica diretamente.
+                        </p>
+                      ) : null}
+                      {card.interimInterpretation ? (
+                        <div role="alert" className="grid gap-1">
+                          <p className="font-medium">Avaliação parcial — sem escore total</p>
+                          <p>{card.interimInterpretation.summary}</p>
+                          {card.interimInterpretation.warnings?.map((warning) => (
+                            <p key={warning.message}>{warning.message}</p>
+                          ))}
+                        </div>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              ))}
             {calculation.isSuccess && (
               <p className="text-clinical-muted">
                 Revise a proposta no painel de IA. Nada foi gravado no prontuário.

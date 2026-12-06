@@ -23,6 +23,7 @@ import {
   validateAiSettings,
   type ProviderForm,
 } from "@medsuite/client-runtime/ai-settings-form";
+import { CalculatorDiscoverySettings } from "./calculator-discovery";
 import { AiSetupGuide } from "./ai-setup-guide";
 
 const textRoles = ["scribe", "score_extractor", "rx_selector"] as const;
@@ -34,23 +35,26 @@ export function AiSettingsSection() {
     refetchOnWindowFocus: false,
   });
   return (
-    <Panel>
-      <div data-testid="ai-settings-section">
-        <SectionHeader title="Provedores de IA" />
-        {settings.data ? (
-          <AiProviderForm initial={settings.data} />
-        ) : settings.isError ? (
-          <div className="grid justify-items-start gap-2">
-            <p role="alert">Não foi possível carregar os provedores de IA.</p>
-            <Button variant="secondary" onClick={() => void settings.refetch()}>
-              Tentar novamente
-            </Button>
-          </div>
-        ) : (
-          <output className="block">Carregando provedores de IA...</output>
-        )}
-      </div>
-    </Panel>
+    <>
+      <Panel>
+        <div data-testid="ai-settings-section">
+          <SectionHeader title="Provedores de IA" />
+          {settings.data ? (
+            <AiProviderForm initial={settings.data} />
+          ) : settings.isError ? (
+            <div className="grid justify-items-start gap-2">
+              <p role="alert">Não foi possível carregar os provedores de IA.</p>
+              <Button variant="secondary" onClick={() => void settings.refetch()}>
+                Tentar novamente
+              </Button>
+            </div>
+          ) : (
+            <output className="block">Carregando provedores de IA...</output>
+          )}
+        </div>
+      </Panel>
+      <CalculatorDiscoverySettings />
+    </>
   );
 }
 

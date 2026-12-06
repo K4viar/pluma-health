@@ -3,9 +3,9 @@
 This synthetic-only benchmark calls the application's real AI services through a
 provider-compatible endpoint. It never opens a patient vault or applies clinical
 proposals. The corpus contains 62 authored clinical vignettes plus specialized
-routing, extraction, prescription, laboratory and privacy fixtures. Its 737
+routing, extraction, prescription, laboratory and privacy fixtures. Its 736
 environments include task and evidence variants of the same underlying vignette;
-they are not 737 statistically independent patients.
+they are not 736 statistically independent patients.
 
 ```sh
 bun run benchmark:ai --list

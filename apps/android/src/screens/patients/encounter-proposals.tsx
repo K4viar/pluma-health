@@ -19,6 +19,7 @@ import { useClinicalAlert } from "../../clinical-alert";
 import { keyedContent } from "../../list-content";
 import { calculatorRegistry } from "@medsuite/medcalc-core";
 import { Action, Message, Section, SelectField } from "../../ui";
+import { useCalculatorDiscovery } from "../settings/calculator-discovery";
 import { AudioReviewDialog, reviewTargetLabel } from "./audio-review";
 import { appendSharedNote } from "./capture";
 import { noteText } from "./note-edit";
@@ -41,7 +42,8 @@ export function EncounterProposals({
   editable: boolean;
   recording: boolean;
 }) {
-  const { hub, patient, open } = props;
+  const { hub, patient, open, user } = props;
+  const discovery = useCalculatorDiscovery(hub, user.id, editable);
   const alert = useClinicalAlert();
   const queries = useQueryClient();
   const [sourceDraft, setDraft] = useState<ScribeDraftProposal>();
@@ -55,28 +57,52 @@ export function EncounterProposals({
     queryKey: ["chart", patient.id, "transcripts", encounterId],
     queryFn: () => hub.clinical.listEncounterTranscripts(encounterId),
   });
+  const request = useRef<AbortController | null>(null);
+  const [cancelled, setCancelled] = useState(false);
+  const providers = useQuery({
+    queryKey: ["ai-settings"],
+    queryFn: hub.settings.getAiSettings,
+    enabled: editable,
+  });
+  const missingRouter = providers.isSuccess && providers.data.score_router?.kind !== "d1_2b";
+  useEffect(() => () => request.current?.abort(), []);
+  function startProposal() {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setCancelled(false);
+    return controller.signal;
+  }
   const scribe = useMutation({
-    mutationFn: () => hub.clinical.proposeScribe(encounterId),
-    onSuccess: (result) => {
+    mutationFn: (signal: AbortSignal) => hub.clinical.proposeScribe(encounterId, {}, signal),
+    onSuccess: (result, signal) => {
+      if (signal.aborted) return;
       setRefreshError("");
       setDraft(result);
     },
   });
   const scores = useMutation({
-    mutationFn: (selectedId?: string) =>
-      hub.clinical.proposeScores(encounterId, selectedId ? { calculatorId: selectedId } : {}),
-    onSuccess: (result) => {
+    mutationFn: ({ selectedId, signal }: { selectedId?: string; signal: AbortSignal }) =>
+      hub.clinical.proposeScores(
+        encounterId,
+        selectedId ? { calculatorId: selectedId } : {},
+        signal,
+      ),
+    onSuccess: (result, { signal }) => {
+      if (signal.aborted) return;
       setRefreshError("");
       setCards(result);
     },
   });
   const rx = useMutation({
-    mutationFn: () => hub.clinical.proposeRx(encounterId),
-    onSuccess: (result) => {
+    mutationFn: (signal: AbortSignal) => hub.clinical.proposeRx(encounterId, {}, signal),
+    onSuccess: (result, signal) => {
+      if (signal.aborted) return;
       setRefreshError("");
       setPrescriptions(result);
     },
   });
+  const generating = scribe.isPending || scores.isPending || rx.isPending;
   const approveScore = useMutation({
     mutationFn: (input: typeof ApproveScoreInput.Encoded) =>
       hub.clinical.approveScore(encounterId, input),
@@ -225,6 +251,32 @@ export function EncounterProposals({
   if (recording) return null;
   return (
     <Section title="Propostas clínicas">
+      {generating && !cancelled && (
+        <>
+          <Message>
+            Gerando proposta… Se usar Cloud ZDR, a desidentificação local ocorre antes do envio.
+          </Message>
+          <Action
+            secondary
+            label="Cancelar geração"
+            onPress={() => {
+              request.current?.abort();
+              setCancelled(true);
+            }}
+          />
+        </>
+      )}
+      {cancelled && <Message>Geração cancelada.</Message>}
+      {editable && missingRouter && discovery.preferences.data?.enabled !== false && (
+        <>
+          <Message>Ative o modelo de decisão ou selecione uma calculadora sob demanda.</Message>
+          <Action
+            secondary
+            label="Preparar IA"
+            onPress={() => open({ name: "settings", section: "ai" })}
+          />
+        </>
+      )}
       {read.error && <Message error>{read.error.message}</Message>}
       {points.length > 0 && (
         <Action
@@ -261,10 +313,10 @@ export function EncounterProposals({
       <Action
         label="Gerar rascunho Scribe"
         secondary
-        disabled={!editable || scribe.isPending}
-        onPress={() => scribe.mutate()}
+        disabled={!editable || generating}
+        onPress={() => scribe.mutate(startProposal())}
       />
-      {scribe.error && <Message error>{scribe.error.message}</Message>}
+      {scribe.error && !cancelled && <Message error>{scribe.error.message}</Message>}
       {draft?.encounterId === encounterId && draft.patientId === patient.id && (
         <>
           {keyedContent(draft.conflicts).map(({ key, value: conflict }) => (
@@ -324,9 +376,21 @@ export function EncounterProposals({
       <Action
         label="Sugerir escores"
         secondary
-        disabled={!editable || scores.isPending}
-        onPress={() => scores.mutate(undefined)}
+        disabled={
+          !editable ||
+          generating ||
+          missingRouter ||
+          discovery.preferences.isPending ||
+          discovery.preferences.data?.enabled === false
+        }
+        onPress={() => scores.mutate({ signal: startProposal() })}
       />
+      {discovery.preferences.data?.enabled === false && (
+        <Message>
+          Descoberta automática desativada. Calcular sob demanda continua disponível.
+        </Message>
+      )}
+      {discovery.change.error && <Message error>{discovery.change.error.message}</Message>}
       <SelectField
         label="Calcular sob demanda"
         options={[
@@ -340,10 +404,10 @@ export function EncounterProposals({
       <Action
         label="Calcular com IA"
         secondary
-        disabled={!editable || scores.isPending || !calculatorId}
-        onPress={() => scores.mutate(calculatorId)}
+        disabled={!editable || generating || !calculatorId}
+        onPress={() => scores.mutate({ selectedId: calculatorId, signal: startProposal() })}
       />
-      {scores.error && <Message error>{scores.error.message}</Message>}
+      {scores.error && !cancelled && <Message error>{scores.error.message}</Message>}
       {cards
         .filter((card) => card.patientId === patient.id && card.encounterId === encounterId)
         .map((score) => {
@@ -354,6 +418,23 @@ export function EncounterProposals({
             approveScore.data?.proposalId === score.proposalId;
           return (
             <Section key={score.proposalId} title={score.calculatorName}>
+              {editable && discovery.preferences.data && (
+                <Action
+                  secondary
+                  label={
+                    discovery.preferences.data.excludedIds.includes(score.calculatorId)
+                      ? "Voltar a sugerir automaticamente"
+                      : "Não sugerir esta calculadora automaticamente"
+                  }
+                  disabled={discovery.change.isPending}
+                  onPress={() =>
+                    discovery.change.mutate({
+                      calculatorId: score.calculatorId,
+                      enabled: discovery.preferences.data!.excludedIds.includes(score.calculatorId),
+                    })
+                  }
+                />
+              )}
               {refreshNeeded(score.pendingReview) ? (
                 <Message>
                   {refreshError
@@ -415,10 +496,10 @@ export function EncounterProposals({
       <Action
         label="Sugerir prescrições"
         secondary
-        disabled={!editable || rx.isPending}
-        onPress={() => rx.mutate()}
+        disabled={!editable || generating}
+        onPress={() => rx.mutate(startProposal())}
       />
-      {rx.error && <Message error>{rx.error.message}</Message>}
+      {rx.error && !cancelled && <Message error>{rx.error.message}</Message>}
       {prescriptions?.length === 0 && <Message>Nenhuma proposta disponível.</Message>}
       {prescriptions
         ?.filter((p) => p.patientId === patient.id && p.encounterId === encounterId)

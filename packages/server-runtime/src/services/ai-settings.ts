@@ -1,6 +1,9 @@
 import { makeModelRegistry, ModelRegistry, type ModelRegistryOptions } from "@medsuite/ai-pipeline";
 import {
   AiRole,
+  defaultCalculatorDiscovery,
+  type CalculatorDiscoveryPreferences,
+  type CalculatorDiscoveryChange,
   type AiServicesStatus,
   type AiSetupStatus,
   type ClinicianAiSettings,
@@ -9,6 +12,8 @@ import {
 } from "@medsuite/contracts/ai/provider-config";
 import type { NativeActor } from "@medsuite/contracts/native-patient";
 import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
+import { calculatorRegistry } from "@medsuite/medcalc-core";
+import { AppError } from "@medsuite/shared/errors";
 import { Context, Effect, Layer } from "effect";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +38,7 @@ export function aiSettings(context: ClinicalContext): ClinicianAiSettings {
   if (!record) return {};
   const keyId = stableId("ai-provider-keys", vault.deviceId, context.actor.id);
   const saved = readLocalAuthState(vault).state.aiProviderKeys?.[keyId];
-  const settings = { ...record.entity };
+  const { calculatorDiscovery: _discovery, ...settings } = record.entity;
   for (const role of AiRole.literals) {
     const provider = settings[role];
     if (provider?.kind !== "local") continue;
@@ -50,7 +55,40 @@ export function aiSettings(context: ClinicalContext): ClinicianAiSettings {
   return settings;
 }
 
-function saveSettings(context: ClinicalContext, input: ClinicianAiSettings) {
+export function calculatorDiscovery(context: ClinicalContext): CalculatorDiscoveryPreferences {
+  return (
+    context.find("aiSettings", stableId("ai-settings", context.actor.id))?.entity
+      .calculatorDiscovery ?? defaultCalculatorDiscovery
+  );
+}
+function changeCalculatorDiscovery(
+  context: ClinicalContext,
+  change: typeof CalculatorDiscoveryChange.Type,
+) {
+  const id = stableId("ai-settings", context.actor.id);
+  const previous = context.find("aiSettings", id)?.entity ?? {};
+  const current = previous.calculatorDiscovery ?? defaultCalculatorDiscovery;
+  let next: CalculatorDiscoveryPreferences;
+  if ("calculatorId" in change) {
+    if (!calculatorRegistry.some((entry) => entry.id === change.calculatorId))
+      throw new AppError("Calculadora não encontrada.", 400);
+    const excluded = new Set(current.excludedIds);
+    if (change.enabled) excluded.delete(change.calculatorId);
+    else excluded.add(change.calculatorId);
+    next = { ...current, excludedIds: [...excluded].toSorted() };
+  } else next = { ...current, enabled: change.enabled };
+  // Use the same credential-safe save path as provider configuration. In
+  // particular, never republish a legacy credential imported from another device.
+  saveSettings(context, aiSettings(context), next, change);
+  return next;
+}
+
+function saveSettings(
+  context: ClinicalContext,
+  input: ClinicianAiSettings,
+  discovery = calculatorDiscovery(context),
+  discoveryChange?: typeof CalculatorDiscoveryChange.Type,
+) {
   const { vault, actor } = context;
   const keyId = stableId("ai-provider-keys", vault.deviceId, actor.id);
   const settings = { ...input };
@@ -73,9 +111,13 @@ function saveSettings(context: ClinicalContext, input: ClinicianAiSettings) {
     context.save(
       "aiSettings",
       stableId("ai-settings", actor.id),
-      settings,
-      { roles: Object.keys(settings) },
-      { reason: "Provedores de IA atualizados" },
+      { ...settings, calculatorDiscovery: discovery },
+      discoveryChange ?? { roles: Object.keys(settings) },
+      {
+        reason: discoveryChange
+          ? "Preferências de descoberta de calculadoras atualizadas"
+          : "Provedores de IA atualizados",
+      },
     );
   });
   return publicSettings(input);
@@ -143,6 +185,13 @@ export class AiSettingsService extends Context.Service<
   AiSettingsService,
   {
     readonly get: (actor: NativeActor) => Effect.Effect<PublicAiSettings, unknown>;
+    readonly getCalculatorDiscovery: (
+      actor: NativeActor,
+    ) => Effect.Effect<CalculatorDiscoveryPreferences, unknown>;
+    readonly changeCalculatorDiscovery: (
+      actor: NativeActor,
+      change: typeof CalculatorDiscoveryChange.Type,
+    ) => Effect.Effect<CalculatorDiscoveryPreferences, unknown>;
     readonly setup: () => Effect.Effect<AiSetupStatus>;
     readonly servicesStatus: (actor: NativeActor) => Effect.Effect<AiServicesStatus, unknown>;
     readonly put: (
@@ -261,6 +310,10 @@ export function makeAiSettingsLayer(
           ),
       }).pipe(
         Context.add(AiSettingsService, {
+          getCalculatorDiscovery: (actor) =>
+            clinical.perform(actor, ({ context }) => calculatorDiscovery(context)),
+          changeCalculatorDiscovery: (actor, change) =>
+            clinical.perform(actor, ({ context }) => changeCalculatorDiscovery(context, change)),
           setup: () => Effect.promise((signal) => inspectAiSetup(localAiOptions ?? {}, signal)),
           servicesStatus: (actor) =>
             clinical

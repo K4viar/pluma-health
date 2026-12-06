@@ -14,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";
 import { Action, Field, Message, Section, SelectField } from "../../ui";
+import { CalculatorDiscoverySettings } from "./calculator-discovery";
 import { Load, Save } from "../controls";
 
 function Provider({
@@ -143,7 +144,12 @@ function AiForm({ hub, settings }: { hub: Hub; settings: typeof PublicClinicianA
     </>
   );
 }
-export function AI({ hub }: ScreenProps) {
+export function AI({ hub, user }: ScreenProps) {
   const q = useQuery({ queryKey: ["ai-settings"], queryFn: hub.settings.getAiSettings });
-  return <Load query={q}>{(s) => <AiForm hub={hub} settings={s} />}</Load>;
+  return (
+    <>
+      <Load query={q}>{(s) => <AiForm hub={hub} settings={s} />}</Load>
+      <CalculatorDiscoverySettings hub={hub} userId={user.id} />
+    </>
+  );
 }

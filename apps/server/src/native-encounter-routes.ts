@@ -4,6 +4,8 @@ import { getBunServer } from "@hono/bun";
 import { Cause, Effect, Exit, Schema } from "effect";
 import {
   AiServicesStatus,
+  CalculatorDiscoveryPreferences,
+  CalculatorDiscoveryChange,
   AiSetupStatus,
   ClinicianAiSettings,
   PublicClinicianAiSettings,
@@ -109,6 +111,26 @@ export function registerNativeEncounterRoutes(
       c,
       PublicClinicianAiSettings,
       Effect.flatMap(AiSettingsService, (service) => service.get(actor)),
+    );
+  });
+  app.get("/api/settings/ai/calculator-discovery", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    c.header("Cache-Control", "no-store");
+    return run(
+      c,
+      CalculatorDiscoveryPreferences,
+      Effect.flatMap(AiSettingsService, (service) => service.getCalculatorDiscovery(actor)),
+    );
+  });
+  app.patch("/api/settings/ai/calculator-discovery", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    const change = await body(c, CalculatorDiscoveryChange);
+    return run(
+      c,
+      CalculatorDiscoveryPreferences,
+      Effect.flatMap(AiSettingsService, (service) =>
+        service.changeCalculatorDiscovery(actor, change),
+      ),
     );
   });
   app.get("/api/settings/ai/setup", async (c) => {

@@ -8,6 +8,8 @@ import {
 import { Schema } from "effect";
 import {
   AiServicesStatus,
+  CalculatorDiscoveryPreferences,
+  type CalculatorDiscoveryChange,
   AiSetupStatus,
   ClinicianAiSettings,
   PublicClinicianAiSettings,
@@ -115,6 +117,12 @@ export function createClinicalHttpClient(baseUrl: RpcBaseUrl, options: ClientHtt
     });
   }
   return {
+    getCalculatorDiscovery: () =>
+      request("api/settings/ai/calculator-discovery", CalculatorDiscoveryPreferences),
+    changeCalculatorDiscovery: (json: typeof CalculatorDiscoveryChange.Encoded) =>
+      request("api/settings/ai/calculator-discovery", CalculatorDiscoveryPreferences, "$patch", {
+        json,
+      }),
     getAiSettings: () => request("api/settings/ai", PublicClinicianAiSettings),
     getAiServicesStatus: () => request("api/settings/ai/services-status", AiServicesStatus),
     inspectAiSetup: () => request("api/settings/ai/setup", AiSetupStatus),

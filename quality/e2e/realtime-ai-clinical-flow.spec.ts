@@ -202,6 +202,15 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     await expect(editor).not.toContainText("Apresenta tosse seca relatada durante a consulta.");
     await desktop.keyboard.press("Control+k");
     await desktop.getByLabel("Comando", { exact: true }).fill("calcular CURB-65");
+    const stalled = ai.holdNextScore();
+    await desktop.getByRole("button", { name: "CURB-65 / CRB-65", exact: true }).click();
+    await stalled.started;
+    await desktop.getByRole("button", { name: "Cancelar cálculo", exact: true }).click();
+    await expect(desktop.getByText("Cálculo cancelado.", { exact: true })).toBeVisible();
+    await stalled.stopped;
+    await expect(
+      desktop.getByRole("button", { name: "CURB-65 / CRB-65", exact: true }),
+    ).toBeEnabled();
     await desktop.getByRole("button", { name: "CURB-65 / CRB-65", exact: true }).click();
     await expect(
       desktop.getByText("Revise a proposta no painel de IA.", { exact: false }),
@@ -210,6 +219,20 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     const scoreCard = desktop.getByTestId("embedded-score-card");
     await expect(scoreCard).toHaveAttribute("data-card-kind", "computable");
     await expect(scoreCard).toContainText("CURB-65");
+    const discoveryPath = api("/api/settings/ai/calculator-discovery");
+    const [disabledDiscovery] = await Promise.all([
+      desktop.waitForResponse(
+        (response) => response.url() === discoveryPath && response.request().method() === "PATCH",
+      ),
+      desktop
+        .getByRole("button", { name: "Não sugerir esta calculadora automaticamente", exact: true })
+        .click(),
+    ]);
+    expect(disabledDiscovery.status()).toBe(200);
+    expect(await disabledDiscovery.json()).toEqual({ enabled: true, excludedIds: ["curb-65"] });
+    await expect(
+      desktop.getByRole("button", { name: "Voltar a sugerir automaticamente", exact: true }),
+    ).toBeVisible();
 
     await desktop.getByRole("button", { name: "Inserir seções sem conflito" }).click();
     await expect(editor.getByRole("heading", { name: "exame" })).toBeVisible();

@@ -114,6 +114,7 @@ interface EncounterRefreshers {
 export interface EncounterCalculatorActions {
   calculate: (
     calculatorId: string,
+    signal: AbortSignal,
   ) => Promise<readonly import("@medsuite/contracts/medcalc/extraction").ScoreProposalCard[]>;
 }
 
@@ -307,11 +308,13 @@ function ActiveEncounterWorkspace({
   const [dock, setDock] = useState<"ai" | "transcript" | "conduct" | null>("transcript");
   const [conduct, setConduct] = useState<Conduct>("Sinais");
   useImperativeHandle(calculatorActionsRef, () => ({
-    calculate: async (calculatorId) => {
+    calculate: async (calculatorId, signal) => {
       if (!canWrite || !noteActions.current)
         throw new Error("Abra a evolução do atendimento e aguarde a sincronização.");
       await noteActions.current.prepareProposals();
-      const cards = await clinicalApi.proposeScores(active.id, { calculatorId });
+      signal.throwIfAborted();
+      const cards = await clinicalApi.proposeScores(active.id, { calculatorId }, signal);
+      signal.throwIfAborted();
       for (const proposal of cards) live.receiveProposal({ kind: "score", proposal });
       setDock("ai");
       return cards;

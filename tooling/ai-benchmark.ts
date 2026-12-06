@@ -20,6 +20,7 @@ import {
   type InjectedModel,
   type DeidentifierDetector,
 } from "@medsuite/ai-pipeline";
+import { readAppendCheckpoint } from "./ai-benchmark/checkpoint";
 import { ENVIRONMENTS } from "./ai-benchmark/environments";
 import type { Check } from "./ai-benchmark/fixtures";
 import { HELDOUT_ENVIRONMENTS } from "./ai-benchmark/heldout";
@@ -264,22 +265,10 @@ const checkpointRecordSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal("row"), row: rowSchema }),
 ]);
 function readCheckpoint(path: string) {
-  const lines = readFileSync(path, "utf8").split("\n").filter(Boolean);
-  let header: Extract<typeof checkpointRecordSchema.Type, { type: "header" }> | undefined;
-  const rows: Row[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(lines[i]!);
-    } catch (error) {
-      if (i === lines.length - 1) break;
-      throw error;
-    }
-    const record = Schema.decodeUnknownSync(checkpointRecordSchema)(parsed);
-    if (record.type === "header") header = record;
-    else rows.push(record.row);
-  }
-  return { header, rows };
+  return readAppendCheckpoint<Extract<typeof checkpointRecordSchema.Type, { type: "header" }>, Row>(
+    path,
+    Schema.decodeUnknownSync(checkpointRecordSchema),
+  );
 }
 const split = (v: string | undefined) =>
   v
@@ -647,9 +636,17 @@ async function main() {
     if (!values.resume)
       throw new Error("Report already exists; use a different --report or --resume.");
     const seen = new Set<string>();
+
+    const expected = new Set(
+      jobs.flatMap((job) =>
+        Array.from({ length: repeat }, (_, i) => runKey(job.model, job.e.id, i + 1)),
+      ),
+    );
     const addSaved = (savedRows: readonly Row[]) => {
       for (const row of savedRows) {
         const id = runKey(row.model, row.caseId, row.repetition);
+        if (!expected.has(id))
+          throw new Error("Cannot resume: checkpoint contains an unexpected run.");
         if (seen.has(id)) continue;
         seen.add(id);
         rows.push(row);
@@ -663,11 +660,10 @@ async function main() {
     }
     if (existsSync(checkpoint)) {
       const saved = readCheckpoint(checkpoint);
-      if (saved.header) {
-        assertMatchingConfig(saved.header);
-        startedAt = saved.header.startedAt;
-      }
+      assertMatchingConfig(saved.header);
+      startedAt = saved.header.startedAt;
       addSaved(saved.rows);
+      saved.repairTail();
     }
   } else if (values.resume) throw new Error("Cannot resume a nonexistent report.");
   const finished = new Set(rows.map((row) => runKey(row.model, row.caseId, row.repetition)));

@@ -76,16 +76,7 @@ function hasContextualQualifier(text: string) {
   );
 }
 
-/** Recover explicit, validated observations from authoritative notes and structured clinical records.
- * Ambiguous same-authority observations must remain missing until reviewed.
- * Skip heuristic recovery when source or manual context signals third-party, outdated, or hypothetical data.
- */
-function reconcileExplicitClinicianFields(
-  spec: LeanCalculatorCatalogEntry,
-  rules: Rules,
-  sources: readonly ScoreSource[],
-  known: Map<string, Observed>,
-) {
+function eligibleScoreSources(sources: readonly ScoreSource[]) {
   const manual = sources.filter(
     ({ sourceKind }) => sourceKind === "manual_note" || sourceKind === "clinician_input",
   );
@@ -100,6 +91,51 @@ function reconcileExplicitClinicianFields(
             sourceKind === "structured_chart") &&
           !hasContextualQualifier(text),
       );
+  return {
+    manual: cleanManual,
+    structured: cleanStructured,
+    eligible: [
+      ...cleanManual,
+      ...cleanStructured,
+      ...sources.filter(
+        (source) =>
+          source.sourceKind === "audio_transcript" && !hasContextualQualifier(source.text),
+      ),
+    ],
+  };
+}
+
+/** Recover explicit, validated observations from authoritative notes and structured clinical records.
+ * Ambiguous same-authority observations must remain missing until reviewed.
+ * Skip heuristic recovery when source or manual context signals third-party, outdated, or hypothetical data.
+ */
+function reconcileExplicitClinicianFields(
+  spec: LeanCalculatorCatalogEntry,
+  rules: Rules,
+  sources: readonly ScoreSource[],
+  known: Map<string, Observed>,
+) {
+  const {
+    manual: cleanManual,
+    structured: cleanStructured,
+    eligible,
+  } = eligibleScoreSources(sources);
+  const ineligibleFields = new Set<string>();
+  // The same source admission policy applies to explicit model selections and
+  // to deterministic recovery. A literal quotation is not enough to establish
+  // clinical applicability when the source has been invalidated.
+  for (const [field, observation] of known) {
+    if (
+      !eligible.some(
+        (source) =>
+          source.sourceKind === observation.evidence.sourceKind &&
+          source.sourceId === observation.evidence.sourceId,
+      )
+    ) {
+      known.delete(field);
+      ineligibleFields.add(field);
+    }
+  }
   for (const [field, fieldRules] of rules) {
     const manualHits = cleanManual.flatMap((source) =>
       observations(spec, field, fieldRules, source, source.text),
@@ -155,6 +191,7 @@ function reconcileExplicitClinicianFields(
         : { state: "Confirmed", value, evidence },
     );
   }
+  return ineligibleFields;
 }
 
 export function reviewScoreExtraction(
@@ -171,9 +208,10 @@ export function reviewScoreExtraction(
     readonly resolvedByDoctorNoteIds?: readonly string[];
   },
 ) {
-  reconcileExplicitClinicianFields(spec, rules, sources, known);
+  const ineligibleFields = reconcileExplicitClinicianFields(spec, rules, sources, known);
   const context = acousticSources(sources);
-  if (!context.turns.length) return { pendingReview: [], resolvedByDoctorNoteIds: [] };
+  if (!context.turns.length)
+    return { pendingReview: [], resolvedByDoctorNoteIds: [], ineligibleFields };
   const passages = context.turns.flatMap(
     (source) =>
       source.uncertainties
@@ -235,8 +273,8 @@ export function reviewScoreExtraction(
       });
     });
     if (!matchingAudio.length && !reported.length) continue;
-    const higherPriority = sources
-      .filter(({ sourceKind }) => sourceKind !== "audio_transcript")
+    const higherPriority = eligibleScoreSources(sources)
+      .eligible.filter(({ sourceKind }) => sourceKind !== "audio_transcript")
       .flatMap((source) => observations(spec, field, fieldRules, source, source.text));
     const priority = higherPriority.filter(
       ({ source }) =>
@@ -290,6 +328,7 @@ export function reviewScoreExtraction(
   });
   return {
     ...review,
+    ineligibleFields,
     pendingReview: review.pendingReview.filter((item) =>
       targets
         .get(item.targetPath)

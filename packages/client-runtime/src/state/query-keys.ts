@@ -83,6 +83,9 @@ export function createQueryKeys(getAccessScope: () => AccessScope) {
     get appSettings() {
       return privateKey("appSettings");
     },
+    get calculatorDiscovery() {
+      return privateKey("calculatorDiscovery");
+    },
     get aiSettings() {
       return privateKey("aiSettings");
     },

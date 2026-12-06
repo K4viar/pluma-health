@@ -63,6 +63,7 @@ export interface ScorePipelineInput {
   readonly patientId: PatientId;
   readonly sources: readonly ScoreSource[];
   readonly contextPii?: ContextPii;
+  readonly discovery?: import("@medsuite/contracts/ai/provider-config").CalculatorDiscoveryPreferences;
   readonly routing?: {
     readonly strategy: "hierarchical" | "direct";
     readonly limit: number | null;
@@ -187,15 +188,19 @@ export function selectWithDecisionModel(
   notes: string,
   adapter?: ClinicalEngineAdapter,
   routing: NonNullable<ScorePipelineInput["routing"]> = { strategy: "hierarchical", limit: 3 },
+  excludedIds: readonly string[] = [],
 ) {
   return Effect.gen(function* () {
+    const excluded = new Set(excludedIds);
     const byCategory = new Map<string, CalculatorRegistryEntry[]>();
     for (const entry of calculatorRegistry) {
+      if (excluded.has(entry.id)) continue;
       const list = byCategory.get(entry.category) ?? [];
       list.push(entry);
       byCategory.set(entry.category, list);
     }
 
+    if (!byCategory.size) return [] as readonly CalculatorRegistryEntry[];
     const categoryQuestions: Record<string, SystemOneQuestion> = {};
     for (const category of byCategory.keys()) {
       const description = CATEGORY_DESCRIPTIONS[category] ?? category;
@@ -375,7 +380,22 @@ function scoreFromFields(
           }),
       ),
     );
-    return { ...partial, interimInterpretation: decoded.interpretation };
+    // Partial PHQ-9 carries the formal engine's safety assessment only.
+    // Do not expose a computed total or symptom-band interpretation here.
+    if (
+      typeof decoded.score === "number" ||
+      typeof decoded.totalScore === "number" ||
+      typeof decoded.value === "number"
+    )
+      return { ...partial, interimUnavailable: true as const };
+    return {
+      ...partial,
+      interimInterpretation: {
+        summary: "Responda aos nove itens para obter o escore e o resultado de rastreio.",
+        severity: decoded.interpretation.severity,
+        ...(decoded.interpretation.warnings && { warnings: decoded.interpretation.warnings }),
+      },
+    };
   }).pipe(Effect.catch(() => Effect.succeed({ ...partial, interimUnavailable: true as const })));
 }
 
@@ -429,7 +449,12 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
       const selectEntries = (input: ScorePipelineInput) =>
         Effect.gen(function* () {
           const sources = prepareSources(input.sources);
-          if (!sources.length) return [] as readonly CalculatorRegistryEntry[];
+          if (
+            input.discovery?.enabled === false ||
+            !sources.length ||
+            calculatorRegistry.every((entry) => input.discovery?.excludedIds.includes(entry.id))
+          )
+            return [] as readonly CalculatorRegistryEntry[];
           const notes = sourcesWithDoctorNotes(sources)
             .map((source, index) => `${sourceHeader(source, index)}: ${routingSourceText(source)}`)
             .join("\n");
@@ -440,7 +465,13 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
               message:
                 "A seleção automática exige o modelo de decisão d1-2B. Ative-o em Recursos locais ou escolha uma calculadora sob demanda.",
             });
-          return yield* selectWithDecisionModel(decisionModel, notes, adapter, input.routing);
+          return yield* selectWithDecisionModel(
+            decisionModel,
+            notes,
+            adapter,
+            input.routing,
+            input.discovery?.excludedIds,
+          );
         });
 
       const extractEntries = (
@@ -574,7 +605,15 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                       const pendingReview = review.pendingReview.filter(
                         (item) => item.targetPath === `fields.${field}`,
                       );
-                      const value = knownFields.get(field) ?? missingEvidence;
+                      const value =
+                        knownFields.get(field) ??
+                        (review.ineligibleFields.has(field)
+                          ? {
+                              ...missingEvidence,
+                              reason:
+                                "A fonte indicada não foi considerada clinicamente aplicável. Confirme o dado atual do paciente.",
+                            }
+                          : missingEvidence);
                       return [field, pendingReview.length ? { ...value, pendingReview } : value];
                     }),
                   );

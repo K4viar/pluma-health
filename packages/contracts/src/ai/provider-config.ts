@@ -98,6 +98,21 @@ export const AiRoleRegistryConfig = Schema.Struct({
 });
 export type AiRoleRegistryConfig = Schema.Schema.Type<typeof AiRoleRegistryConfig>;
 
+/** Personal discovery policy; manual calculator execution is independent. */
+export const CalculatorDiscoveryPreferences = Schema.Struct({
+  enabled: Schema.Boolean,
+  excludedIds: Schema.Array(NonEmptyString).check(Schema.isMaxLength(500)),
+});
+export type CalculatorDiscoveryPreferences = typeof CalculatorDiscoveryPreferences.Type;
+export const CalculatorDiscoveryChange = Schema.Union([
+  Schema.Struct({ enabled: Schema.Boolean }),
+  Schema.Struct({ calculatorId: NonEmptyString, enabled: Schema.Boolean }),
+]);
+export const defaultCalculatorDiscovery: CalculatorDiscoveryPreferences = {
+  enabled: true,
+  excludedIds: [],
+};
+
 export const ClinicianAiSettings = Schema.Struct({
   stt: Schema.optionalKey(SttProvider),
   deidentifier: Schema.optionalKey(DeidentifierProvider),
@@ -107,6 +122,13 @@ export const ClinicianAiSettings = Schema.Struct({
   rx_selector: Schema.optionalKey(RouterProvider),
 });
 export type ClinicianAiSettings = Schema.Schema.Type<typeof ClinicianAiSettings>;
+// Credentials and per-physician discovery policy share a vault record, but
+// provider settings PUTs cannot replace the policy.
+export const StoredClinicianAiSettings = ClinicianAiSettings.pipe(
+  Schema.fieldsAssign({
+    calculatorDiscovery: Schema.optionalKey(CalculatorDiscoveryPreferences),
+  }),
+);
 const PublicLocalProvider = LocalProvider.mapFields(Struct.omit(["apiKey"])).pipe(
   Schema.fieldsAssign(Schema.Struct({ hasApiKey: Schema.Boolean }).fields),
 );

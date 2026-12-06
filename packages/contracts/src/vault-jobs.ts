@@ -103,7 +103,7 @@ export const QueuedJobResultSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literals(["diarization", "google_calendar"]) }),
   Schema.Struct({
     type: Schema.Literal("proposals"),
-    scoreRouting: Schema.optional(Schema.Literals(["unconfigured", "evaluated"])),
+    scoreRouting: Schema.optional(Schema.Literals(["unconfigured", "evaluated", "disabled"])),
   }),
 ]);
 const QueuedJobTypeSchema = Schema.Union([

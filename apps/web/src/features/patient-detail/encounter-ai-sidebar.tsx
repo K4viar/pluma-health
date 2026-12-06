@@ -29,6 +29,8 @@ import {
   previewPrescription,
   queryKeys,
 } from "../../lib/api";
+import { useAbortableRequest } from "../../lib/use-abortable-request";
+import { useCalculatorDiscovery } from "../settings/calculator-discovery";
 import { AiSetupLink } from "../settings/ai-setup-link";
 import type { EncounterProposalEvent } from "./encounter-live";
 import { ReviewLink, type EncounterAudioReview } from "./encounter-audio-review";
@@ -76,28 +78,57 @@ export function EncounterAiSidebar({
   onApplyRxDraft?: (application: RxDraftApplication) => void;
 }) {
   const providers = useQuery({ queryKey: queryKeys.aiSettings, queryFn: getAiSettings });
-  const missingScore = providers.isSuccess && providers.data.score_router?.kind !== "d1_2b";
+  const discovery = useCalculatorDiscovery(canInsert);
+  const discoveryEnabled = discovery.preferences.data?.enabled !== false;
+  const missingScore =
+    discoveryEnabled && providers.isSuccess && providers.data.score_router?.kind !== "d1_2b";
   const missingRx = providers.isSuccess && !providers.data.rx_selector;
+  const request = useAbortableRequest();
+  const [cancelled, setCancelled] = useState(false);
   const propose = useMutation({
-    mutationFn: async (kind: ProposalKind): Promise<EncounterProposalEvent[]> => {
+    mutationFn: async ({
+      kind,
+      signal,
+      calculatorId,
+    }: {
+      kind: ProposalKind;
+      signal: AbortSignal;
+      calculatorId?: string;
+    }): Promise<EncounterProposalEvent[]> => {
       await prepareProposals();
+      signal.throwIfAborted();
       switch (kind) {
         case "scribe":
-          return [{ kind, proposal: await clinicalApi.proposeScribe(encounterId) }];
+          return [{ kind, proposal: await clinicalApi.proposeScribe(encounterId, {}, signal) }];
         case "score":
-          return (await clinicalApi.proposeScores(encounterId)).map((proposal) => ({
+          return (
+            await clinicalApi.proposeScores(
+              encounterId,
+              calculatorId ? { calculatorId } : {},
+              signal,
+            )
+          ).map((proposal) => ({
             kind,
             proposal,
           }));
         case "rx":
-          return (await clinicalApi.proposeRx(encounterId)).map((proposal) => ({ kind, proposal }));
+          return (await clinicalApi.proposeRx(encounterId, {}, signal)).map((proposal) => ({
+            kind,
+            proposal,
+          }));
       }
 
       throw new Error("O tipo de proposta clínica não está disponível.");
     },
-    onSuccess: (events) => events.forEach(receiveProposal),
+    onSuccess: (events, { signal }) => {
+      if (!signal.aborted) events.forEach(receiveProposal);
+    },
   });
 
+  const startProposal = (kind: ProposalKind, calculatorId?: string) => {
+    setCancelled(false);
+    propose.mutate({ kind, signal: request.start(), ...(calculatorId && { calculatorId }) });
+  };
   const byKind = new Map<string, EncounterProposalEvent>();
   for (const event of Object.values(liveProposals)) {
     const id =
@@ -124,7 +155,7 @@ export function EncounterAiSidebar({
             {missingScore && missingRx
               ? "Configure a seleção de escores e prescrições para usar as sugestões."
               : missingScore
-                ? "Configure a seleção de escores para usar a sugestão."
+                ? "Ative o modelo de decisão em Recursos locais ou calcule sob demanda na paleta de comandos."
                 : "Configure a seleção de prescrições para usar a sugestão."}{" "}
             <AiSetupLink />.
           </p>
@@ -135,33 +166,71 @@ export function EncounterAiSidebar({
               variant="secondary"
               data-testid="scribe-merge-button"
               disabled={propose.isPending || !canInsert}
-              onClick={() => propose.mutate("scribe")}
+              onClick={() => startProposal("scribe")}
             >
               Gerar rascunho clínico
             </Button>
             <Button
               variant="secondary"
-              disabled={propose.isPending || !canInsert || missingScore}
-              onClick={() => propose.mutate("score")}
+              disabled={
+                propose.isPending ||
+                !canInsert ||
+                missingScore ||
+                !discoveryEnabled ||
+                discovery.preferences.isPending
+              }
+              onClick={() => startProposal("score")}
             >
               Sugerir escores
             </Button>
             <Button
               variant="secondary"
               disabled={propose.isPending || !canInsert || missingRx}
-              onClick={() => propose.mutate("rx")}
+              onClick={() => startProposal("rx")}
             >
               Sugerir prescrições
             </Button>
           </div>
-          {propose.isPending ? <output className="block">Gerando proposta...</output> : null}
-          {propose.isError ? (
+          {!discoveryEnabled && (
+            <p className="text-sm text-clinical-muted">
+              Descoberta automática desativada. Você ainda pode calcular sob demanda na paleta de
+              comandos.
+            </p>
+          )}
+          {discovery.change.error && (
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              {discovery.change.error.message}
+            </p>
+          )}
+          {propose.isPending && !cancelled ? (
+            <div className="grid gap-1">
+              <output className="block">
+                Gerando proposta... Se usar Cloud ZDR, a desidentificação local ocorre antes do
+                envio.
+              </output>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  request.cancel();
+                  setCancelled(true);
+                }}
+              >
+                Cancelar geração
+              </Button>
+            </div>
+          ) : null}
+          {cancelled && (
+            <output className="block">
+              Geração cancelada. Nenhuma proposta nova será aplicada.
+            </output>
+          )}
+          {propose.isError && !cancelled ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">
               {propose.error.message} <AiSetupLink />.
             </p>
           ) : null}
-          {propose.isSuccess && !propose.data.length && propose.variables ? (
-            <output className="block text-sm">{emptyMessages[propose.variables]}</output>
+          {propose.isSuccess && !propose.data.length && propose.variables && !cancelled ? (
+            <output className="block text-sm">{emptyMessages[propose.variables.kind]}</output>
           ) : null}
           {[...byKind.values()].map((event) => (
             <ReviewedEncounterProposal
@@ -169,7 +238,13 @@ export function EncounterAiSidebar({
               event={event}
               review={audioReview}
               regenerate={
-                canInsert && !propose.isPending ? () => propose.mutate(event.kind) : undefined
+                canInsert && !propose.isPending
+                  ? () =>
+                      startProposal(
+                        event.kind,
+                        event.kind === "score" ? event.proposal.calculatorId : undefined,
+                      )
+                  : undefined
               }
             >
               {(current) => {
@@ -187,6 +262,18 @@ export function EncounterAiSidebar({
                     <ScoreReview
                       key={current.proposal.proposalId}
                       card={current.proposal}
+                      discoveryExcluded={
+                        discovery.preferences.data?.excludedIds.includes(
+                          current.proposal.calculatorId,
+                        ) ?? false
+                      }
+                      discoveryDisabled={discovery.change.isPending || !discovery.preferences.data}
+                      onChangeDiscovery={(enabled) =>
+                        discovery.change.mutate({
+                          calculatorId: current.proposal.calculatorId,
+                          enabled,
+                        })
+                      }
                       canInsert={canInsert}
                       isEditorReady={isEditorReady}
                       encounterId={encounterId}
@@ -517,12 +604,18 @@ function ScoreReview({
   card,
   review,
   encounterId,
+  discoveryExcluded,
+  discoveryDisabled,
+  onChangeDiscovery,
   canInsert,
   isEditorReady,
   onInsert,
   onApproved,
 }: {
   card: ScoreProposalCard;
+  discoveryExcluded: boolean;
+  discoveryDisabled: boolean;
+  onChangeDiscovery: (enabled: boolean) => void;
   review: EncounterAudioReview;
   encounterId: string;
   canInsert: boolean;
@@ -559,6 +652,17 @@ function ScoreReview({
             onInsertIntoNote: (proposal: ComputableScoreCard) => approve.mutate(proposal),
           })}
       />
+      {canInsert && (
+        <Button
+          variant="ghost"
+          disabled={discoveryDisabled}
+          onClick={() => onChangeDiscovery(discoveryExcluded)}
+        >
+          {discoveryExcluded
+            ? "Voltar a sugerir automaticamente"
+            : "Não sugerir esta calculadora automaticamente"}
+        </Button>
+      )}
       {approve.error ? (
         <p role="alert" className="text-sm text-clinical-danger-ink">
           {approve.error.message}

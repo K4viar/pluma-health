@@ -95,9 +95,11 @@ export function reviewProjection(projection: Projection, actor: NativeActor, wri
     throw denied;
   let value: unknown = entity;
   if (kind === "aiSettings") {
-    value = publicSettings(
-      Schema.decodeUnknownSync(clinicalRecordDefinitions.aiSettings.schema)(entity),
-    );
+    const settings = Schema.decodeUnknownSync(clinicalRecordDefinitions.aiSettings.schema)(entity);
+    value = {
+      ...publicSettings(settings),
+      ...(settings.calculatorDiscovery && { calculatorDiscovery: settings.calculatorDiscovery }),
+    };
   } else if (kind === "apiKey" && "tokenHash" in entity) {
     const { tokenHash: _tokenHash, ...redacted } = entity;
     value = redacted;

@@ -1980,6 +1980,67 @@ test("score reconciliation does not inject omitted third-party or invalidated ou
   }
 });
 
+test("score reconciliation rejects explicitly selected third-party or invalidated outdated observations", async () => {
+  const model = responses(
+    { fields: [confirmed("hba1cPercent", 9.2, "HbA1c 9,2%")] },
+    { fields: [{ ...confirmed("hba1cPercent", 9.4, "HbA1c: 9,4%"), sourceIndex: 1 }] },
+  );
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const layer = scorePipelineLayer(adapter).pipe(Layer.provide(registry));
+    const [thirdParty, outdated] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const score = yield* ScorePipeline;
+        const a = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note-third-party",
+                text: "Mãe: HbA1c 9,2%. Exame do acompanhante, não do paciente.",
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        );
+        const b = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note-outdated",
+                text: "HbA1c antiga está desatualizada; aguardando nova coleta.",
+              },
+              {
+                sourceKind: "lab_result",
+                sourceId: "lab-old",
+                text: "HbA1c: 9,4%",
+                observedAt: "2024-06-13",
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        );
+        return [a[0], b[0]];
+      }).pipe(Effect.provide(layer)),
+    );
+    expect(thirdParty?.kind).toBe("partial");
+    expect(thirdParty?.fields.hba1cPercent?.state).toBe("Missing");
+    expect(outdated?.kind).toBe("partial");
+    expect(outdated?.fields.hba1cPercent?.state).toBe("Missing");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
 test("selectWithDecisionModel enforces hierarchical thresholds, direct mode, limit, and catalog filtering", async () => {
   const adapter = createNativeLeanEngineAdapter();
   try {
@@ -2056,6 +2117,161 @@ test("selectWithDecisionModel enforces hierarchical thresholds, direct mode, lim
     expect(calls[0]).not.toContain("gold-abe");
     expect(direct.map((entry) => entry.id)).toEqual(["gcs", "aims65"]);
     expect(direct.map((entry) => entry.id)).not.toContain("abcd2-ait");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("discovery policy prevents requests for excluded instruments and permits explicit manual calculation", async () => {
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const calls: string[][] = [];
+    const decisionModel: DecisionModel = {
+      decide: (_context, questions) => {
+        const keys = Object.keys(questions);
+        calls.push(keys);
+        return Effect.succeed(
+          Object.fromEntries(
+            keys.map((key) => [
+              key,
+              {
+                type: "noul" as const,
+                noul: key === "respiratory-oxygenation" || key === "curb-65" ? 0.99 : 0.1,
+              },
+            ]),
+          ),
+        );
+      },
+    };
+    const model = responses({ fields: [] });
+    const layer = scorePipelineLayer(adapter).pipe(
+      Layer.provide(
+        Layer.succeed(
+          ModelRegistry,
+          makeModelRegistry(
+            {},
+            { models: { score_extractor: model }, decisionModels: { score_router: decisionModel } },
+          ),
+        ),
+      ),
+    );
+    const input = {
+      encounterId,
+      patientId,
+      sources: [
+        {
+          sourceKind: "manual_note" as const,
+          sourceId: "note",
+          text: "Pneumonia. Avaliar CURB-65.",
+        },
+      ],
+    };
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const scores = yield* ScorePipeline;
+        expect(
+          yield* scores.propose({ ...input, discovery: { enabled: false, excludedIds: [] } }),
+        ).toEqual([]);
+        expect(calls).toHaveLength(0);
+        expect(model.doGenerateCalls).toHaveLength(0);
+        expect(
+          yield* scores.selectCalculators({
+            ...input,
+            discovery: { enabled: true, excludedIds: ["curb-65"] },
+          }),
+        ).toEqual([]);
+        expect(calls.length).toBeGreaterThan(0);
+        expect(calls.flat()).not.toContain("curb-65");
+        expect(model.doGenerateCalls).toHaveLength(0);
+        const explicit = yield* scores.extractCalculators(
+          { ...input, discovery: { enabled: false, excludedIds: ["curb-65"] } },
+          ["curb-65"],
+        );
+        expect(String(explicit[0]?.calculatorId)).toBe("curb-65");
+        expect(model.doGenerateCalls).toHaveLength(1);
+      }).pipe(Effect.provide(layer)),
+    );
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("cancelling local PII detection aborts the detector and never sends the request to Cloud ZDR", async () => {
+  const entered = Promise.withResolvers<void>();
+  const stopped = Promise.withResolvers<void>();
+  const controller = new AbortController();
+  const cloud = responses({});
+  const model = withMandatoryDeidentification(cloud, provider, {
+    allowlist,
+    deidentifierDetector: (_texts, _context, signal) =>
+      new Promise((_resolve, reject) => {
+        const abort = () => {
+          stopped.resolve();
+          reject(signal?.reason ?? new Error("cancelled"));
+        };
+        if (signal?.aborted) abort();
+        else signal?.addEventListener("abort", abort, { once: true });
+        entered.resolve();
+      }),
+  });
+  const pending = generateText({
+    model,
+    prompt: "Dados clínicos sintéticos.",
+    abortSignal: controller.signal,
+    maxRetries: 0,
+  });
+  const rejected = pending.then(
+    () => false,
+    () => true,
+  );
+  await entered.promise;
+  controller.abort();
+  expect(await rejected).toBe(true);
+  await stopped.promise;
+  expect(cloud.doGenerateCalls).toHaveLength(0);
+  expect(cloud.doStreamCalls).toHaveLength(0);
+});
+
+test("incomplete PHQ-9 exposes only the formal item-nine safety assessment, never a screening result", async () => {
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const model = responses({ fields: [] }, { fields: [] }, { fields: [] });
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const inputs = [
+      "Item 9. Pensar que seria melhor estar morto ou em se ferir de alguma forma: Vários dias.",
+      "Item 9. Pensar que seria melhor estar morto ou em se ferir de alguma forma: Nenhum dia.",
+      "PHQ-9 ainda não respondido.",
+    ];
+    const cards = await Effect.runPromise(
+      Effect.gen(function* () {
+        const scores = yield* ScorePipeline;
+        return yield* Effect.forEach(inputs, (text) =>
+          scores.extractCalculators(
+            {
+              encounterId,
+              patientId,
+              sources: [{ sourceKind: "manual_note", sourceId: "form", text }],
+            },
+            ["phq-9"],
+          ),
+        );
+      }).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    const levels = cards.map(([card]) => {
+      expect(card?.kind).toBe("partial");
+      expect(card).not.toHaveProperty("numericScore");
+      expect(card).not.toHaveProperty("scoreDisplay");
+      expect(card).not.toHaveProperty("engineResult");
+      if (card?.kind !== "partial") throw new Error("Expected partial");
+      expect(card.interimInterpretation?.summary).toBe(
+        "Responda aos nove itens para obter o escore e o resultado de rastreio.",
+      );
+      return card.interimInterpretation?.warnings?.[0]?.level;
+    });
+    expect(levels).toEqual(["danger", "info", "caution"]);
   } finally {
     await adapter.dispose?.();
   }

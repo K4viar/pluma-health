@@ -42,7 +42,7 @@ import { normalizeMedicationSafetyText } from "@medsuite/clinical-domain/medicat
 import { AppError } from "@medsuite/shared/errors";
 import { YjsRoomManager } from "@medsuite/realtime-sync";
 import { Context, Effect, Layer, PubSub, Schema } from "effect";
-import { aiSettings, AiSettingsService } from "./ai-settings";
+import { calculatorDiscovery, aiSettings, AiSettingsService } from "./ai-settings";
 import { EncounterEvents } from "./encounter-events";
 import { roomKey, stableId, vaultAccessId } from "./encounter-identity";
 import { NativeClinicalService, type NativeClinicalRepository } from "./native-clinical";
@@ -362,6 +362,7 @@ function collect(
 
   return {
     config: aiSettings(repo.context),
+    discovery: calculatorDiscovery(repo.context),
     vaultId,
     noteRevision,
     clinicalEvidenceDigest,
@@ -690,7 +691,16 @@ const makeEncounterAi = Effect.gen(function* () {
                   const { input, output } = yield* fromSources(
                     actor,
                     id,
-                    (inputLocal6) => scores.extractCalculators(inputLocal6, selectedIds),
+                    (inputLocal6) =>
+                      scores.extractCalculators(
+                        inputLocal6,
+                        inputLocal6.discovery.enabled
+                          ? selectedIds.filter(
+                              (calculatorId) =>
+                                !inputLocal6.discovery.excludedIds.includes(calculatorId),
+                            )
+                          : [],
+                      ),
                     (items) => items,
                   );
                   for (const proposal of output) {
@@ -707,7 +717,9 @@ const makeEncounterAi = Effect.gen(function* () {
         }
         return selectionOutcome._tag === "Success" && selectionOutcome.success.output === null
           ? { scoreRouting: "unconfigured" as const }
-          : { scoreRouting: "evaluated" as const };
+          : selectionOutcome._tag === "Success" && !selectionOutcome.success.input.discovery.enabled
+            ? { scoreRouting: "disabled" as const }
+            : { scoreRouting: "evaluated" as const };
       }),
     recalculateReviewedScore: (actor: NativeActor, id: string, proposalId: ProposalId) =>
       Effect.gen(function* () {
