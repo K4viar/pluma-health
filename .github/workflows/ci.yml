@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - dev
 
 permissions:
   contents: read
@@ -173,7 +174,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -187,9 +188,9 @@ jobs:
       - name: Restore native Lean executable permission
         run: chmod +x formal/medcalc-lean/.lake/build/bin/medcalc_native
       - uses: ./.github/actions/setup-chromium
-      - name: Run unit, integration, and invariant tests (shard ${{ matrix.shard }}/2)
+      - name: Run unit, integration, and invariant tests (shard ${{ matrix.shard }}/3)
         run: >-
-          bun test --parallel=4 --shard=${{ matrix.shard }}/2
+          bun test --parallel=2 --shard=${{ matrix.shard }}/3
           --path-ignore-patterns quality/e2e
           --path-ignore-patterns .worktrees
           --path-ignore-patterns output
