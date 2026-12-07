@@ -96,7 +96,7 @@ export const DeviceDecisionAnswer = Schema.Union([
     probabilities: Schema.optional(boundedRecord(probability)),
   }),
 ]);
-export const DeviceDecisionRequest = Schema.Struct({
+export const DeviceDelegatedRequest = Schema.Struct({
   kind: Schema.Literal("decide"),
   state: text,
   questions: boundedRecord(DeviceDecisionQuestion),
@@ -144,7 +144,6 @@ export const DeviceResourceCommand = Schema.Union([
     enabled: Schema.Boolean,
   }),
 ]);
-export const DeviceDelegatedRequest = DeviceDecisionRequest;
 export const DeviceDelegatedOutput = Schema.Struct({
   kind: Schema.Literal("decide"),
   answers: boundedRecord(DeviceDecisionAnswer),

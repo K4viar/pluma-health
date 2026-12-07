@@ -191,12 +191,13 @@ function launch(installation: NemotronInstallation, sidecarPath: string) {
         const event = decodeStatus(line);
         if (event._tag === "Failure") continue;
         if (event.success.type === "nemotron.ready") {
-          process.stdout.write(
+          // Native worker stdout is reserved for the validated request/reply protocol.
+          console.error(
             JSON.stringify({
               type: "nemotron.ready",
               startupMs: Math.round(performance.now() - startedAt),
               device: event.success.device,
-            }) + "\n",
+            }),
           );
           ready.resolve(event.success);
         } else console.error(JSON.stringify(event.success));

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 export default defineConfig({
   testDir: ".",
-  testMatch: "**/*.spec.ts",
+  testMatch: "**/*.e2e.ts",
   timeout: 90_000,
   workers: 1,
   reporter: "list",
