@@ -320,8 +320,8 @@ test("monitor emits only a categorized nonzero exit without exposing stderr", as
   expect(await monitor.refresh()).toEqual([]);
 });
 
-test("legacy public reporting preference is removed without changing consent or identity", async () => {
-  const { mkdtempSync, rmSync, writeFileSync, readFileSync } = await import("node:fs");
+test("unknown or corrupt persisted preferences fail closed even with environment opt-in", async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { randomUUID } = await import("node:crypto");
@@ -336,23 +336,20 @@ test("legacy public reporting preference is removed without changing consent or 
         preferences: {
           localDiagnostics: true,
           usage: true,
-          performance: false,
+          performance: true,
           errors: true,
           publicStatistics: true,
         },
       }),
     );
-    const state = loadTelemetryPreferences(directory, false);
-    expect(state.id).toBe(id);
+    const state = loadTelemetryPreferences(directory, true);
     expect(state.get()).toEqual({
       localDiagnostics: true,
-      usage: true,
+      usage: false,
       performance: false,
-      errors: true,
+      errors: false,
     });
-    expect(readFileSync(join(directory, "telemetry.json"), "utf8")).not.toContain(
-      "publicStatistics",
-    );
+    expect(state.id).not.toBe(id);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

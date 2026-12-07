@@ -89,13 +89,11 @@ test("packaged browser recognizes synthetic labs on device", async ({ browser })
       page.waitForResponse((res) => res.url().endsWith("/labs/extract-from-file"), {
         timeout: 90000,
       }),
-      dialog
-        .getByLabel("Arquivo do laudo")
-        .setInputFiles({
-          name: "synthetic.png",
-          mimeType: "image/png",
-          buffer: Buffer.from(png, "base64"),
-        }),
+      dialog.getByLabel("Arquivo do laudo").setInputFiles({
+        name: "synthetic.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(png, "base64"),
+      }),
     ]);
     expect(response.status(), await response.text()).toBe(200);
     const proposal = Schema.decodeUnknownSync(LabExtractionProposal)(await response.json());
