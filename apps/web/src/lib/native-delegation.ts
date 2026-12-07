@@ -42,21 +42,20 @@ export async function fetchWithNativeDelegation(
   init?: RequestInit,
 ): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : input, window.location.origin);
-  const match = /^\/api\/encounters\/([0-9a-f-]{36})\/(scores|rx)\/propose$/iu.exec(
-    url.pathname,
-  );
+  const proposalPath = /^\/api\/encounters\/[0-9a-f-]{36}\/(?:scores|rx)\/propose$/iu;
   if (
     url.origin !== window.location.origin ||
     url.protocol !== "https:" ||
     init?.method !== "POST" ||
-    !match
+    !proposalPath.test(url.pathname)
   )
     return fetch(input, init);
   const bridge = getNativeExecution();
   if (!bridge) return fetch(input, init);
   const status = await bridge.status();
-  if (!status.enabled || !status.capabilities.decision || !deviceDecisions)
+  if (!status.enabled || !status.capabilities.decision || !deviceDecisions) {
     return fetch(input, init);
+  }
   return runNativeDelegation(url, init);
 }
 

@@ -8,17 +8,18 @@ test("finishing device delegation does not abort the successful response body", 
   let requestSignal: AbortSignal | null | undefined;
   let pollSignal: AbortSignal | null | undefined;
   const send = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    if (String(input).includes("/device-delegation/")) {
+    const target = new URL(input instanceof Request ? input.url : input);
+    if (target.pathname.includes("/device-delegation/")) {
       pollSignal = init?.signal;
       return new Promise<Response>((resolve) => {
-        if (pollSignal?.aborted) resolve(Response.json(null));
-        else pollSignal?.addEventListener("abort", () => resolve(Response.json(null)), { once: true });
+        const done = () => resolve(Response.json(null));
+        if (pollSignal?.aborted) done();
+        else pollSignal?.addEventListener("abort", done, { once: true });
       });
     }
     requestSignal = init?.signal;
-    return Promise.resolve(
-      new Response("[]", { headers: { "X-Pluma-Device-Delegation": "attached" } }),
-    );
+    const headers = { "X-Pluma-Device-Delegation": "attached" };
+    return Promise.resolve(new Response("[]", { headers }));
   };
   const response = await runNativeDelegation(
     url,
