@@ -5,6 +5,7 @@
         "quality/e2e/*.spec.ts",
         "quality/e2e/{acoustic-review,google-calendar}-server.ts",
         "quality/e2e-desktop/{playwright.config,*.e2e}.ts",
+        "quality/e2e-{bridge,cloud}/{playwright.config,*.spec}.ts",
         "quality/seed/*.test.ts",
         "quality/seed/contract.ts",
         "quality/bombadil/spec.ts",
@@ -12,7 +13,7 @@
         "formal/invariants/audit/{witnesses,boundary-witnesses,storage-checks,registries}.ts"
       ],
       "project": ["tooling/**/*.{ts,mjs}", "quality/**/*.ts", "formal/invariants/**/*.ts"],
-      "ignoreBinaries": ["fadvise", "fincore", "uv"]
+      "ignoreBinaries": ["fadvise", "fincore", "uv", "podman"]
     },
     "apps/android": {
       "entry": ["test/*.test.ts"],
@@ -34,7 +35,8 @@
     },
     "apps/web": {
       "entry": ["test/*.test.ts", "public/pcm-capture-worklet.js"],
-      "project": ["src/**/*.{ts,tsx,css}", "test/**/*.ts"]
+      "project": ["src/**/*.{ts,tsx,css}", "test/**/*.ts"],
+      "ignoreDependencies": ["@tesseract.js-data/por"]
     },
     "packages/vault-store": {
       "entry": ["bun-test/*.test.ts", "bun-test/fixtures/{append,crash}.ts"],

@@ -157,7 +157,7 @@ test("installation identity and consent persist across restarts", async () => {
 test("resource monitor reports only registered live child categories", async () => {
   const { makeProcessMonitor } = await import("../src/telemetry/processes");
   const monitor = makeProcessMonitor();
-  const child = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 10000)"], {
+  const child = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30000)"], {
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -173,7 +173,7 @@ test("resource monitor reports only registered live child categories", async () 
     await child.exited;
   }
   expect(await monitor.refresh()).toEqual([]);
-});
+}, 20_000);
 
 test("AI observations use the dedicated PostHog endpoint and contain no clinical payload", async () => {
   const calls: { url: string; body: string; headers: Headers }[] = [];

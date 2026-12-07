@@ -32,13 +32,13 @@ function cpuTime(raw: string) {
   const parts = clock.split(":").map(Number);
   return days * 86400 + parts.reduce((sum, value) => sum * 60 + value, 0);
 }
-async function run(command: string[]) {
+async function run(command: string[], timeout = 3000) {
   try {
     const child = Bun.spawn(command, {
       stdout: "pipe",
       stderr: "ignore",
       stdin: "ignore",
-      timeout: 3000,
+      timeout,
       killSignal: "SIGKILL",
       windowsHide: true,
     });
@@ -162,7 +162,7 @@ export function makeProcessMonitor() {
           ]
         : ["/bin/ps", "-ax", "-o", "pid=,ppid=,rss=,time="];
     const [output, gpuOutput] = await Promise.all([
-      run(command),
+      run(command, process.platform === "win32" ? 10_000 : 3000),
       run([
         "nvidia-smi",
         "--query-compute-apps=pid,used_gpu_memory",

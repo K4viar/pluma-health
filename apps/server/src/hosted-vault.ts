@@ -6,7 +6,7 @@ import { makeNativeRuntime } from "@medsuite/server-runtime/native-runtime";
 import { NativeBackupService } from "@medsuite/server-runtime/native-backup";
 import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
 
-export const managedUnlockPath = "/run/secrets/pluma-vault-unlock";
+const managedUnlockPath = "/run/secrets/pluma-vault-unlock";
 const SecretSchema = Schema.Struct({
   passphrase: Schema.String.check(Schema.isBetweenCodePoints(32, 1024)),
 });

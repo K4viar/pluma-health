@@ -187,6 +187,8 @@ test("reviewed local OCR writes labs shared immediately with the deterministic r
     await page.keyboard.press("Enter");
     await expect(dialog).toBeVisible();
     await page.keyboard.press("Tab");
+    await expect(dialog.getByLabel("Local do reconhecimento")).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(file).toBeFocused();
     const proposal = await extract();
     const creatinine = dialog.getByRole("group", { name: "Creatinina sérica" });

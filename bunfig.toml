@@ -1,5 +1,5 @@
 [test]
-pathIgnorePatterns = ["quality/e2e", ".worktrees", "output", "**/dist"]
+pathIgnorePatterns = ["quality/e2e", "quality/e2e-bridge", "quality/e2e-cloud", "quality/e2e-desktop", ".worktrees", "output", "**/dist"]
 
 [lint]
 reportUnusedDisableDirectives = "error"
