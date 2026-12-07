@@ -157,3 +157,16 @@ describe("desktop config", () => {
     expect(isExternalHttpsUrl("https://user:pass@example.org")).toBe(false);
   });
 });
+
+test("remote client requires an exact HTTPS origin and never builds embedded server arguments", () => {
+  const config = parseDesktopCliArgs(["--remote-url", "https://staging.plumahealth.com.br"]);
+  expect(config.remoteUrl).toBe("https://staging.plumahealth.com.br");
+  expect(() => buildServerCliArgs(config)).toThrow();
+  for (const url of [
+    "http://localhost:8787",
+    "https://user:secret@example.com",
+    "https://example.com/path",
+    "https://example.com?token=secret",
+  ])
+    expect(() => parseDesktopCliArgs(["--remote-url", url])).toThrow();
+});

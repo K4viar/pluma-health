@@ -82,7 +82,10 @@ interface ApiRpcNode extends RpcEndpoint {
   };
   readonly revisions: RpcEndpoint;
   readonly session: RpcEndpoint;
-  readonly settings: RpcEndpoint & { readonly status: RpcEndpoint };
+  readonly settings: RpcEndpoint & {
+    readonly status: RpcEndpoint;
+    readonly telemetry: RpcEndpoint;
+  };
   readonly setup: {
     readonly admin: RpcEndpoint;
     readonly status: RpcEndpoint;

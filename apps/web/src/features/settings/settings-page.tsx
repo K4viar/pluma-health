@@ -2,6 +2,7 @@ import { roleHasPermission } from "@medsuite/contracts/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
+  Activity,
   Bell,
   BriefcaseMedical,
   CalendarClock,
@@ -30,12 +31,17 @@ import { PairingPanel } from "./pairing-panel";
 import { ScheduleSettingsSection } from "./schedule-settings-section";
 import { ServicesSettingsSection } from "./services-settings-section";
 import { TrashDataSection } from "./trash-data-section";
+import { TelemetrySettingsSection } from "./telemetry-settings-section";
 import { UsersPanel } from "./users-panel";
+import { nativeVault } from "../../lib/api/native-vault";
+import { useAccessScope } from "../../lib/access-scope";
+import { vaultStatusKey } from "../../lib/native-private-state";
 import { VaultDeltaPanel } from "./vault-delta-panel";
 
 type SettingsSectionId =
   | "general"
   | "ai"
+  | "telemetry"
   | "resources"
   | "schedule"
   | "services"
@@ -48,6 +54,7 @@ type SettingsSectionId =
 const settingsSections = [
   { id: "general", label: "Geral e segurança", icon: Settings },
   { id: "ai", label: "Preparar IA", icon: Sparkles },
+  { id: "telemetry", label: "Privacidade e diagnósticos", icon: Activity },
   { id: "resources", label: "Recursos locais", icon: Package },
   { id: "schedule", label: "Agenda e disponibilidade", icon: CalendarClock },
   { id: "services", label: "Serviços", icon: BriefcaseMedical },
@@ -62,6 +69,7 @@ function resolveSettingsSection(raw: string | null): SettingsSectionId {
   switch (raw) {
     case "schedule":
     case "ai":
+    case "telemetry":
     case "resources":
     case "services":
     case "notifications":
@@ -84,6 +92,12 @@ export function SettingsPage() {
       : resolveSettingsSection(new URLSearchParams(location.searchStr).get("section"));
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const authenticated = Boolean(session.data?.authenticated);
+  const access = useAccessScope();
+  const vault = useQuery({
+    queryKey: vaultStatusKey(access),
+    queryFn: ({ signal }) => nativeVault.status(signal),
+    enabled: authenticated && activeSection === "data",
+  });
   const status = useQuery({
     queryKey: queryKeys.settingsStatus,
     queryFn: getSettingsStatus,
@@ -131,7 +145,9 @@ export function SettingsPage() {
           className="flex gap-1 overflow-x-auto pb-0.5 lg:sticky lg:top-16 lg:flex-col lg:overflow-visible lg:pb-0"
         >
           {settingsSections
-            .filter(({ id }) => (id === "resources" ? manage : id !== "ai" || canConfigureAi))
+            .filter(({ id }) =>
+              id === "resources" || id === "telemetry" ? manage : id !== "ai" || canConfigureAi,
+            )
             .map(({ id, label, icon: Icon }) => {
               const active = activeSection === id;
               return (
@@ -167,6 +183,7 @@ export function SettingsPage() {
           ) : null}
 
           {activeSection === "ai" && canConfigureAi ? <AiSettingsSection key={user?.id} /> : null}
+          {activeSection === "telemetry" && manage ? <TelemetrySettingsSection /> : null}
           {activeSection === "resources" && manage ? (
             <LocalResourcesSection
               key={new URLSearchParams(location.searchStr).get("resource") ?? "default"}
@@ -187,7 +204,7 @@ export function SettingsPage() {
           {activeSection === "data" ? (
             <>
               <BackupSettings manage={manage} />
-              {manage ? <VaultDeltaPanel /> : null}
+              {manage && vault.data && !vault.data.managed ? <VaultDeltaPanel /> : null}
               <TrashDataSection view="overview" />
             </>
           ) : null}

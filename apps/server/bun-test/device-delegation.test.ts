@@ -1,0 +1,53 @@
+import { expect, test } from "bun:test";
+import { Effect } from "effect";
+import { makeDeviceDelegationBroker, validateDeviceOutput } from "../src/device-delegation";
+
+const owner = { sessionId: "session", actorId: "actor", encounterId: "encounter" };
+const questions = { select: { type: "noul", instructions: "Synthetic decision" } } as const;
+const answer = { kind: "decide", answers: { select: { type: "noul", noul: 0.5 } } } as const;
+
+test("delegation binds task to exact clinical session and consumes replies once", async () => {
+  const broker = makeDeviceDelegationBroker();
+  const job = broker.open(
+    "job",
+    owner,
+    { decision: true, pii: false },
+    new AbortController().signal,
+  );
+  try {
+    const result = Effect.runPromise(job.overrides.decision!.decide("Synthetic", questions));
+    await Bun.sleep(10);
+    const task = broker.poll("job", owner)!;
+    expect(task.request.kind).toBe("decide");
+    expect(broker.poll("job", { ...owner, sessionId: "other" })).toBeNull();
+    expect(broker.poll("job", { ...owner, encounterId: "other" })).toBeNull();
+    expect(() => broker.reply("job", { ...owner, sessionId: "other" }, task.id, answer)).toThrow();
+    broker.reply("job", owner, task.id, answer);
+    expect(await result).toEqual(answer.answers);
+    expect(() => broker.reply("job", owner, task.id, answer)).toThrow();
+  } finally {
+    job.finish();
+  }
+  expect(broker.poll("job", owner)).toBeNull();
+});
+
+test("device replies reject invented entities, wrong question keys and invalid probabilities", () => {
+  expect(() =>
+    validateDeviceOutput(
+      { kind: "detect_pii", texts: ["Synthetic Alice"], context: {} },
+      { kind: "detect_pii", entities: [{ text: "Bob", category: "name" }] },
+    ),
+  ).toThrow();
+  expect(() =>
+    validateDeviceOutput(
+      { kind: "decide", state: "Synthetic", questions },
+      { kind: "decide", answers: { other: { type: "noul", noul: 0.5 } } },
+    ),
+  ).toThrow();
+  expect(() =>
+    validateDeviceOutput(
+      { kind: "decide", state: "Synthetic", questions },
+      { kind: "decide", answers: { select: { type: "noul", noul: 2 } } },
+    ),
+  ).toThrow();
+});

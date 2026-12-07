@@ -55,6 +55,7 @@ Read the matching doc before changing code in that area:
 
 | Area | Read first |
 | --- | --- |
+| Hosted synthetic staging & workspace operations | [cloud-hosting.md](docs/architecture/cloud-hosting.md) |
 | Monorepo layout & dependency boundaries | [monorepo-blueprint.md](docs/architecture/monorepo-blueprint.md) |
 | Web routes, modals, shortcuts, Omni & gates | [app-ui-graph.md](docs/architecture/app-ui-graph.md) |
 | Autonomous state and UI verification | [autonomous-verification.md](docs/architecture/autonomous-verification.md) |

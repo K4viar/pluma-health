@@ -54,7 +54,14 @@ export const test = base.extend<{
         {
           timeout: 120000,
           signal: controller.signal,
-          env: { ...process.env, PEP_LOCAL_DISABLE_OS_KEYRING: "1" },
+          env: {
+            ...process.env,
+            PEP_LOCAL_DISABLE_OS_KEYRING: "1",
+            PLUMA_TELEMETRY_ENABLED: "false",
+            PLUMA_POSTHOG_TOKEN: "",
+            PLUMA_TELEMETRY_RELAY_URL: "",
+            PLUMA_OTLP_ENDPOINT: "",
+          },
           onOutput: (chunk) => {
             capture(chunk);
             buffer += chunk;

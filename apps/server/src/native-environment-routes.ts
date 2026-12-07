@@ -12,6 +12,7 @@ export function registerNativeEnvironmentRoutes(
   app: Hono,
   input: CreateNativeAppInput,
   actor: NativeRouteAccess["actor"],
+  googleSignIn = false,
 ) {
   app.get("/api/environment", async (c) => {
     const { environmentId, state } = await input.runtime.runPromise(
@@ -29,6 +30,7 @@ export function registerNativeEnvironmentRoutes(
     return c.json(
       Schema.decodeUnknownSync(pepEnvironmentResponseSchema)({
         environment: {
+          deploymentMode: input.deploymentMode ?? "local",
           environmentId,
           label: "Pluma Health",
           serverVersion: appVersion,
@@ -50,6 +52,7 @@ export function registerNativeEnvironmentRoutes(
             restore: true,
             localAi: true,
             desktopShell: Boolean(input.desktopShell),
+            googleSignIn,
           },
         },
         endpoints: discovered.endpoints,

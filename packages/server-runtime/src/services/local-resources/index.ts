@@ -2,6 +2,8 @@ import { withModelLease, type DecisionModel, type InjectedModel } from "@medsuit
 import type { LocalResourceId } from "@medsuite/contracts/ai/local-resources";
 import type { ClinicianAiSettings, LocalProvider } from "@medsuite/contracts/ai/provider-config";
 import { AudioStreamId, EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
+import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { Effect, Schema, Stream } from "effect";
 import { AppError } from "@medsuite/shared/errors";
 import { GpuScheduler } from "../gpu-scheduler";
@@ -79,6 +81,22 @@ export class ManagedResources {
         cwd: files.runtime,
       }
     );
+  }
+
+  resolveDecision() {
+    const files = this.manager.installation("scores");
+    if (!files) return undefined;
+    const installation = {
+      binary:
+        process.platform === "win32"
+          ? join(files.runtime, "llama-server.exe")
+          : join(files.runtime, "llama-" + files.runtime.split(/[\\/]/u).at(-1), "llama-server"),
+      model: join(files.model, "d1-2B-Q8_0.gguf"),
+      cwd: files.runtime,
+    };
+    return existsSync(installation.binary) && existsSync(installation.model)
+      ? installation
+      : undefined;
   }
 
   resolveNemotron() {
@@ -236,6 +254,13 @@ export class ManagedResources {
           return yield* Effect.fail(
             new AppError("Aguarde a transcrição em andamento terminar.", 409),
           );
+        return undefined;
+      });
+    if (id === "scores")
+      return Effect.gen(function* () {
+        const scheduler = yield* GpuScheduler;
+        if (!(yield* scheduler.evict("d1_2b")))
+          return yield* Effect.fail(new AppError("Aguarde a decisão local terminar.", 409));
         return undefined;
       });
     return Effect.void;

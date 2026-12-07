@@ -101,7 +101,7 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
         (c.req.path === "/api/vault/restore/uploads" || c.req.path === "/api/vault/deltas/uploads")
           ? nativeRestoreUploadMaxBytes
           : c.req.method === "POST" && isOcrExtractionPath(c.req.path)
-            ? Math.ceil(ocrMaxBytes / 3) * 4 + 1024
+            ? Math.ceil(ocrMaxBytes / 3) * 4 + 2 * 1024 * 1024
             : c.req.method === "POST" &&
                 (c.req.path === "/api/patient-documents" ||
                   c.req.path === "/api/vidaas/prepare" ||
@@ -113,7 +113,8 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
                 : c.req.method === "POST" && c.req.path === "/api/library/knowledge"
                   ? 2 * 1024 * 1024
                   : c.req.method === "POST" &&
-                      (c.req.path === "/api/assistant/improve-document" ||
+                      (/^\/api\/encounters\/[^/]+\/device-delegation\/[^/]+$/u.test(c.req.path) ||
+                        c.req.path === "/api/assistant/improve-document" ||
                         /^\/api\/assistant\/threads\/[^/]+\/messages$/u.test(c.req.path))
                     ? 1_572_864
                     : 65536,

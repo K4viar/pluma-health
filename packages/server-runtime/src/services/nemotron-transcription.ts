@@ -13,7 +13,7 @@ import { Cause, Context, Effect, Queue, Schema, Semaphore, Stream } from "effect
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { probeTorchVram, stopChild } from "./local-ai-backends";
+import { probeTorchVram, stopChild, type ObserveLocalProcess } from "./local-ai-backends";
 import type { GpuScheduler } from "./gpu-scheduler";
 
 export const nemotronVramMib = 3500;
@@ -218,6 +218,7 @@ export function recognizeNemotronFrames(
   port: number,
   token: string,
   frames: Parameters<LocalTranscriptionBackend["recognize"]>[0]["frames"],
+  options: { strictCompletion?: boolean; onConnected?: () => void } = {},
 ) {
   return Stream.callback<RecognizedTurn, AiPipelineError>(
     (queue) =>
@@ -235,6 +236,7 @@ export function recognizeNemotronFrames(
         const connected = Promise.withResolvers<boolean>();
         let drain: ReturnType<typeof setTimeout> | undefined;
         let finished = false;
+        let finishSent = false;
         const done = () => {
           finished = true;
           clearTimeout(drain);
@@ -244,10 +246,12 @@ export function recognizeNemotronFrames(
         const fail = () => {
           connected.resolve(false);
           if (finished) return;
-          if (drain !== undefined) {
+          if (!options.strictCompletion && drain !== undefined) {
             done();
             return;
           }
+          finished = true;
+          clearTimeout(drain);
           Queue.failCauseUnsafe(queue, Cause.fail(failure()));
         };
         socket.addEventListener("error", fail);
@@ -271,6 +275,7 @@ export function recognizeNemotronFrames(
                 console.error(
                   JSON.stringify({ type: "nemotron.refinement_error", stage: "payload" }),
                 );
+                if (options.strictCompletion) fail();
                 return;
               }
               if (!Queue.offerUnsafe(queue, result.success)) fail();
@@ -282,19 +287,28 @@ export function recognizeNemotronFrames(
               return;
             }
             if (event.kind === "done") {
-              done();
+              if (options.strictCompletion && !finishSent) fail();
+              else done();
               return;
             }
             if (event.kind === "draining") {
-              drain ??= setTimeout(() => {
-                console.error(
-                  JSON.stringify({
-                    type: "nemotron.refinement_error",
-                    stage: "host_drain_timeout",
-                  }),
-                );
-                done();
-              }, 3000);
+              if (options.strictCompletion && !finishSent) {
+                fail();
+                return;
+              }
+              drain ??= setTimeout(
+                () => {
+                  console.error(
+                    JSON.stringify({
+                      type: "nemotron.refinement_error",
+                      stage: "host_drain_timeout",
+                    }),
+                  );
+                  if (options.strictCompletion) fail();
+                  else done();
+                },
+                options.strictCompletion ? 150_000 : 3000,
+              );
               return;
             }
             if (event.kind === "error") {
@@ -318,6 +332,7 @@ export function recognizeNemotronFrames(
           Effect.timeoutOption(audioStartTimeoutMs),
         );
         if (open._tag === "None" || !open.value) yield* failure();
+        options.onConnected?.();
         const send = (value: string | Uint8Array) =>
           Effect.gen(function* () {
             while (socket.readyState === WebSocket.OPEN && socket.bufferedAmount > 262144)
@@ -333,6 +348,11 @@ export function recognizeNemotronFrames(
         yield* Stream.runForEach(frames, (frame) =>
           send(frame).pipe(Effect.ensuring(Effect.sync(() => frame.fill(0)))),
         ).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              finishSent = true;
+            }),
+          ),
           Effect.andThen(send(JSON.stringify({ type: "finish", notifyDrain: true }))),
           Effect.tapError(() => Effect.sync(fail)),
           Effect.forkScoped,
@@ -350,6 +370,12 @@ export const makeNemotronBackend = (
     installation,
   ) => probeTorchVram(installation.python, nemotronVramMib, true),
   onReady?: (device: typeof Ready.Type) => void,
+  observeProcess?: ObserveLocalProcess,
+  deviceOptions: {
+    idleUnloadMs?: number;
+    strictCompletion?: boolean;
+    onConnected?: () => void;
+  } = {},
 ) =>
   Effect.gen(function* () {
     const gate = yield* Semaphore.make(1);
@@ -381,7 +407,11 @@ export const makeNemotronBackend = (
         }
         if (!engine || engine.child.exitCode !== null) {
           engine = yield* Effect.try({
-            try: () => launch(installation, sidecarPath),
+            try: () => {
+              const launched = launch(installation, sidecarPath);
+              observeProcess?.("nemotron", launched.child);
+              return launched;
+            },
             catch: () => failure("Instale o motor Nemotron no servidor da clínica."),
           });
         }
@@ -410,7 +440,7 @@ export const makeNemotronBackend = (
             : Effect.succeed(0);
         },
         exclusive: false,
-        idleUnloadMs: 0,
+        idleUnloadMs: deviceOptions.idleUnloadMs ?? 0,
         isResident: () => engine?.child.exitCode === null && engine.child.signalCode === null,
         load: () => Effect.void,
         unload: () => stopEngine().pipe(Effect.catch(() => Effect.void)),
@@ -428,7 +458,7 @@ export const makeNemotronBackend = (
                 }),
               { interruptible: true },
             );
-            return recognizeNemotronFrames(port, token, frames).pipe(
+            return recognizeNemotronFrames(port, token, frames, deviceOptions).pipe(
               Stream.tapError(() =>
                 Effect.promise(() => child.exited).pipe(Effect.timeoutOption("1 second")),
               ),

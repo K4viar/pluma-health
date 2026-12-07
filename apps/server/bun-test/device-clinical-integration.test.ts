@@ -1,0 +1,164 @@
+import { expect, test } from "bun:test";
+import { Effect, Schema } from "effect";
+import { consultationOutputSchema } from "@medsuite/contracts/consultation";
+import { AudioStreamId } from "@medsuite/contracts/primitives/ids";
+import { EncounterAudioService } from "@medsuite/server-runtime/encounter-audio";
+import { EncounterCollaboration } from "@medsuite/server-runtime/encounter-collaboration";
+import { readVaultSession } from "@medsuite/server-runtime/native-auth";
+import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
+import { DeviceDelegatedRequest } from "@medsuite/contracts/ai/device-execution";
+import { createNativeHttpFixture, openSyntheticNote } from "./native-http-helpers";
+
+test("device recognition is persisted through the authorized clinical audio pipeline without a server model", async () => {
+  const api = await createNativeHttpFixture();
+  try {
+    const patient = await api.patient();
+    const start = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+    const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await start.json());
+    const session = await api.runtime.runPromise(
+      Effect.flatMap(VaultLifecycleService, (lifecycle) =>
+        lifecycle.withVault((vault) =>
+          Effect.sync(() => readVaultSession(vault, new Headers({ Cookie: api.cookie }))!),
+        ),
+      ),
+    );
+    const { id, name, role } = session.user;
+    const actor = { id, name, role };
+    const scope = await api.runtime.runPromise(
+      Effect.flatMap(EncounterCollaboration, (c) => c.check(actor, consultation.id, true)),
+    );
+    const access = { actor, scope, sessionId: session.sessionId };
+    const streamId = AudioStreamId.make(crypto.randomUUID());
+    const config = {
+      sampleRateHz: 16000,
+      channels: 1,
+      encoding: "pcm_s16le",
+      frameDurationMs: 250,
+      ttlSeconds: 300,
+      execution: "device",
+    } as const;
+    const run = <A, E>(
+      work: (service: typeof EncounterAudioService.Service) => Effect.Effect<A, E>,
+    ) => api.runtime.runPromise(Effect.flatMap(EncounterAudioService, work));
+    await expect(
+      run((audio) =>
+        audio.start({ ...access, captureExpiresAt: Date.now() + 10000 }, streamId, config),
+      ),
+    ).rejects.toThrow();
+    await run((audio) => audio.start(access, streamId, config));
+    const frame = { streamId, sequence: 0, pcm: new Uint8Array(8000) };
+    const turn = {
+      kind: "final",
+      speaker: "unknown",
+      segment: { id: "synthetic-1", speakerId: "speaker-0", revision: 1 },
+      startedAtMs: 0,
+      endedAtMs: 250,
+      text: "Synthetic device transcript",
+    } as const;
+    await expect(run((audio) => audio.append(access, frame))).rejects.toThrow();
+    await expect(
+      run((audio) => audio.append(access, frame, [{ ...turn, endedAtMs: 10000 }])),
+    ).rejects.toThrow();
+    await run((audio) => audio.append(access, frame, [turn]));
+    await run((audio) => audio.stop(access, streamId, []));
+    const response = await api.send("/api/encounters/" + consultation.id + "/transcripts");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([
+      expect.objectContaining({
+        text: turn.text,
+        recognition: "device",
+        streamId,
+        patientId: patient.id,
+        encounterId: consultation.id,
+      }),
+    ]);
+  } finally {
+    await api.close();
+  }
+});
+
+test("foreground score proposal delegates decisions to the authenticated device", async () => {
+  const api = await createNativeHttpFixture();
+  try {
+    const patient = await api.patient();
+    const start = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+    const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await start.json());
+    const actor = await api.runtime.runPromise(
+      Effect.flatMap(VaultLifecycleService, (lifecycle) =>
+        lifecycle.withVault((vault) =>
+          Effect.sync(() => {
+            const { id, name, role } = readVaultSession(
+              vault,
+              new Headers({ Cookie: api.cookie }),
+            )!.user;
+            return { id, name, role };
+          }),
+        ),
+      ),
+    );
+    const note = await openSyntheticNote(api.runtime, actor, consultation.id);
+    {
+      await note.append("Synthetic clinical note for score selection.");
+      const id = crypto.randomUUID();
+      const base = "/api/encounters/" + consultation.id;
+      const taskUrl = base + "/device-delegation/" + id;
+      const proposal = api.send(
+        base + "/scores/propose?deviceRequest=" + id + "&deviceDecision=1",
+        "POST",
+        {},
+      );
+      let tasks = 0;
+      let completed = false;
+      void proposal.then(
+        () => {
+          completed = true;
+          return undefined;
+        },
+        () => {
+          completed = true;
+          return undefined;
+        },
+      );
+      try {
+        expect((await api.send(taskUrl, "GET", undefined, "")).status).toBe(401);
+        const decode = Schema.decodeUnknownSync(
+          Schema.NullOr(Schema.Struct({ id: Schema.String, request: DeviceDelegatedRequest })),
+        );
+        for (let i = 0; i < 100; i++) {
+          if (completed) break;
+          // eslint-disable-next-line no-await-in-loop -- Complete each delegated task before polling for another.
+          const task = decode(await (await api.send(taskUrl)).json());
+          if (task) {
+            expect(task.request.kind).toBe("decide");
+            if (task.request.kind !== "decide") throw new Error("Unexpected request");
+            tasks++;
+            const answers = Object.fromEntries(
+              Object.keys(task.request.questions).map((key) => [key, { type: "noul", noul: 0 }]),
+            );
+            // eslint-disable-next-line no-await-in-loop -- The foreground request consumes this task.
+            expect(
+              (
+                await api.send(taskUrl, "POST", {
+                  taskId: task.id,
+                  result: { kind: "decide", answers },
+                })
+              ).status,
+            ).toBe(200);
+          }
+          // eslint-disable-next-line no-await-in-loop -- Bound the polling delay in the integration test.
+          await Bun.sleep(20);
+        }
+        expect(completed).toBe(true);
+        expect(tasks).toBeGreaterThan(0);
+        const result = await proposal;
+        expect(result.status).toBe(200);
+        expect(result.headers.get("x-pluma-device-delegation")).toBe("attached");
+        expect(await result.json()).toEqual([]);
+      } finally {
+        await note.close();
+      }
+    }
+  } finally {
+    await api.close();
+  }
+});

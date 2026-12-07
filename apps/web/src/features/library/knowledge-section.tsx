@@ -3,6 +3,8 @@ import { useState } from "react";
 import { ocrReportText } from "@medsuite/client-runtime/lab-review";
 import { clinicalApi } from "../../lib/api/client";
 import { readKnowledgeFile, ScannedKnowledgePdf } from "../../lib/knowledge-import";
+import { readNativeOcr, useNativeExecution } from "../../lib/native-execution";
+import { readDeviceOcr, supportsDeviceOcr } from "../../lib/device-ocr";
 import { readOcrUpload } from "../../lib/ocr-upload";
 import { useAbortableRequest } from "../../lib/use-abortable-request";
 import type { KnowledgeDocument, LibraryScope } from "@medsuite/contracts/clinical/library";
@@ -158,19 +160,32 @@ function KnowledgeEditor({ onClose }: { onClose: () => void }) {
   const [reading, setReading] = useState(false);
   const [progress, setProgress] = useState("");
   const [scan, setScan] = useState<File>();
-  const upload = async (file: File, recognize = false) => {
+  const { status: nativeExecution } = useNativeExecution();
+  const upload = async (file: File, recognize: false | "server" | "device" | "native" = false) => {
     const signal = request.start();
     setFileError(undefined);
     if (!recognize) setScan(undefined);
     setReading(true);
-    setProgress(recognize ? "Reconhecendo o texto no computador da clínica…" : "");
+    setProgress(
+      recognize === "device" || recognize === "native"
+        ? "Reconhecendo o texto neste dispositivo…"
+        : recognize
+          ? "Reconhecendo o texto no computador da clínica…"
+          : "",
+    );
     const work = async () => {
       const result = recognize
         ? {
             fileName: file.name,
             mimeType: "application/pdf",
             contentText: ocrReportText(
-              await clinicalApi.extractOcr(await readOcrUpload(file, signal), signal),
+              recognize === "native"
+                ? await readNativeOcr(await readOcrUpload(file, signal), signal)
+                : recognize === "device"
+                  ? await readDeviceOcr(file, "application/pdf", signal, (page, total) =>
+                      setProgress(`Reconhecendo página ${page} de ${total}…`),
+                    )
+                  : await clinicalApi.extractOcr(await readOcrUpload(file, signal), signal),
             ),
           }
         : await readKnowledgeFile(file, signal, (page, total) => {
@@ -270,9 +285,24 @@ function KnowledgeEditor({ onClose }: { onClose: () => void }) {
           </Button>
         )}
         {scan && !reading && (
-          <Button type="button" variant="secondary" onClick={() => void upload(scan, true)}>
-            Usar OCR local
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" onClick={() => void upload(scan, "server")}>
+              Usar OCR local
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!supportsDeviceOcr()}
+              onClick={() => void upload(scan, "device")}
+            >
+              Usar OCR neste dispositivo
+            </Button>
+            {nativeExecution.data?.enabled && nativeExecution.data.capabilities.ocr && (
+              <Button type="button" variant="secondary" onClick={() => void upload(scan, "native")}>
+                Usar OCR nativo neste computador
+              </Button>
+            )}
+          </div>
         )}
         {progress && <output className="text-sm text-clinical-muted">{progress}</output>}
         <Field label="Texto da fonte">

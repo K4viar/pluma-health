@@ -79,6 +79,7 @@ const reviewedFields = {
 };
 
 export const OcrLabSource = Schema.Struct({
+  recognition: Schema.optional(Schema.Literal("device")),
   extracted: Schema.Struct(reviewedFields),
   proposalId: UuidString,
   rawLabel: labText,
@@ -102,6 +103,7 @@ export const LabExtractionRow = Schema.Struct({
   collectionEvidence: Schema.NullOr(ocrEvidence),
 });
 export const LabExtractionProposal = Schema.Struct({
+  recognition: Schema.optional(Schema.Literal("device")),
   proposalId: UuidString,
   patientId: UuidString,
   consultationId: Schema.NullOr(UuidString),
@@ -128,5 +130,6 @@ export const LabExtractionInput = OcrUploadInput.pipe(
   Schema.fieldsAssign({
     consultationId: Schema.optional(UuidString),
     refineLabels: Schema.optional(Schema.Boolean),
+    deviceOcrReport: Schema.optional(OcrExtractionResult),
   }),
 );

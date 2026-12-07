@@ -1,4 +1,10 @@
-import { makeModelRegistry, ModelRegistry, type ModelRegistryOptions } from "@medsuite/ai-pipeline";
+import {
+  makeModelRegistry,
+  ModelRegistry,
+  type ModelRegistryOptions,
+  type DecisionModel,
+  type DeidentifierDetector,
+} from "@medsuite/ai-pipeline";
 import {
   AiRole,
   defaultCalculatorDiscovery,
@@ -177,6 +183,13 @@ export function publicSettings(config: ClinicianAiSettings): typeof PublicClinic
 }
 
 export type PublicAiSettings = ReturnType<typeof publicSettings>;
+// A request-local override supplied only by the authenticated foreground broker.
+// Device PII is supplemental: it never substitutes for the trusted detector.
+export const DeviceModelOverrides = Context.Reference<{
+  decision?: DecisionModel;
+  detector?: DeidentifierDetector;
+}>("@medsuite/DeviceModelOverrides", { defaultValue: () => ({}) });
+
 const ActiveModelRegistry = Context.Reference<
   Context.Service.Shape<typeof ModelRegistry> | undefined
 >("@medsuite/ActiveModelRegistry", { defaultValue: () => undefined });
@@ -268,7 +281,10 @@ export function makeAiSettingsLayer(
         ...(wrapLocalModel && { wrapLocalModel }),
       };
 
-      const make = (input: ClinicianAiSettings) => {
+      const make = (
+        input: ClinicianAiSettings,
+        overrides?: typeof DeviceModelOverrides.Service,
+      ) => {
         for (const role of AiRole.literals) {
           const provider = input[role];
           if (provider?.kind === "local") localEndpoint(provider.baseUrl);
@@ -289,7 +305,28 @@ export function makeAiSettingsLayer(
           throw new ZdrPolicyViolationError({
             message: "Cloud ZDR exige um modelo local de desidentificação configurado.",
           });
-        return makeModelRegistry(input, resolvedOptions);
+        const trusted = resolvedOptions.openMedPiiDetector;
+        const supplemental = overrides?.detector;
+        return makeModelRegistry(input, {
+          ...resolvedOptions,
+          ...(overrides?.decision && {
+            decisionModels: {
+              ...resolvedOptions.decisionModels,
+              score_router: overrides.decision,
+              rx_selector: overrides.decision,
+            },
+          }),
+          ...(trusted &&
+            supplemental &&
+            input.deidentifier?.kind === "openmed_pii" && {
+              openMedPiiDetector: async (texts, context, signal) => {
+                // Never trust the device as the only detector; registered identifier checks still run.
+                const authoritative = await trusted(texts, context, signal);
+                const extra = await supplemental(texts, context, signal);
+                return [...authoritative, ...extra];
+              },
+            }),
+        });
       };
 
       const fallback = make({});
@@ -374,15 +411,18 @@ export function makeAiSettingsLayer(
               return saveSettings(context, input);
             }),
           withSettings: (config, program) =>
-            Effect.try({
-              try: () => make(localAiOptions?.managedResources?.overlay(config) ?? config),
-              catch: (error) =>
-                error instanceof ZdrPolicyViolationError
-                  ? error
-                  : new ZdrPolicyViolationError({ message: "Configuração de IA inválida." }),
-            }).pipe(
-              Effect.flatMap((registry) =>
-                Effect.provideService(program, ActiveModelRegistry, registry),
+            Effect.flatMap(DeviceModelOverrides, (overrides) =>
+              Effect.try({
+                try: () =>
+                  make(localAiOptions?.managedResources?.overlay(config) ?? config, overrides),
+                catch: (error) =>
+                  error instanceof ZdrPolicyViolationError
+                    ? error
+                    : new ZdrPolicyViolationError({ message: "Configuração de IA inválida." }),
+              }).pipe(
+                Effect.flatMap((registry) =>
+                  Effect.provideService(program, ActiveModelRegistry, registry),
+                ),
               ),
             ),
         }),

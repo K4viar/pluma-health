@@ -262,9 +262,15 @@ export function registerNativeEncounterWebSocket(
               if (typeof data === "string") {
                 await current();
                 if (!hasAccess(socket)) return;
-                if (Buffer.byteLength(data) > 4096)
+                if (Buffer.byteLength(data) > 256 * 1024)
                   throw new AppError("Mensagem muito grande.", 413);
                 const message = decodeControl(JSON.parse(data));
+                if (
+                  Buffer.byteLength(data) > 4096 &&
+                  message.type !== "audio.device-frame" &&
+                  message.type !== "audio.stop"
+                )
+                  throw new AppError("Mensagem muito grande.", 413);
                 switch (message.type) {
                   case "ping":
                     if (room) await run(room.updatePresence(lastPresence));
@@ -375,6 +381,44 @@ export function registerNativeEncounterWebSocket(
                           : {}),
                       }),
                     );
+                  case "audio.device-abort": {
+                    if (!canWrite || token) throw new AppError("Permissão insuficiente.", 403);
+                    const pending = starts.get(message.streamId);
+                    pending?.cancel.abort();
+                    const abort = () =>
+                      audio((service) => service.abortDevice(audioAccess, message.streamId));
+                    await (pending ? pending.done.then(abort, () => undefined) : abort());
+                    return send(socket, {
+                      version: 1,
+                      type: "audio.stopped",
+                      payload: {
+                        streamId: message.streamId,
+                        warning: "Captura de dispositivo interrompida.",
+                      },
+                    });
+                  }
+                  case "audio.device-frame": {
+                    if (!canWrite || token) throw new AppError("Permissão insuficiente.", 403);
+                    const pcm = Buffer.from(message.pcm, "base64");
+                    if (pcm.toString("base64") !== message.pcm)
+                      throw new AppError("Áudio inválido.", 400);
+                    try {
+                      const ack = await audio((service) =>
+                        service.append(
+                          audioAccess,
+                          { streamId: message.streamId, sequence: message.sequence, pcm },
+                          message.turns,
+                        ),
+                      );
+                      return send(socket, {
+                        version: 1,
+                        type: "audio.ack",
+                        payload: { streamId: message.streamId, ...ack },
+                      });
+                    } finally {
+                      pcm.fill(0);
+                    }
+                  }
                   case "audio.start":
                   case "audio.resume":
                   case "audio.stop": {
@@ -384,7 +428,9 @@ export function registerNativeEncounterWebSocket(
                       const pending = starts.get(message.streamId);
                       pending?.cancel.abort();
                       const stop = () =>
-                        audio((service) => service.stop(audioAccess, message.streamId));
+                        audio((service) =>
+                          service.stop(audioAccess, message.streamId, message.deviceTurns),
+                        );
                       void (
                         pending
                           ? pending.done.then(stop, () => ({ streamId: message.streamId }))

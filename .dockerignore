@@ -1,0 +1,11 @@
+**
+!output/
+!output/cloud-release/
+!output/cloud-release/pep-local
+!output/cloud-release/medcalc_native
+!output/cloud-release/nemotron/
+!output/cloud-release/nemotron/**
+!packaging/
+!packaging/cloud/
+!packaging/cloud/Containerfile
+!packaging/cloud/entrypoint.sh

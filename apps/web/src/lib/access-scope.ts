@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { accessScopeAtom } from "@medsuite/client-runtime";
 import type { QueryClient } from "@tanstack/react-query";
+import { getNativeExecution, nativeExecutionKey } from "./native-execution";
+import { setDeviceRoutingPolicy } from "./native-delegation";
 import { clientRuntime } from "../connection/runtime";
 
 export const {
@@ -20,6 +22,11 @@ export async function clearPrivateClientState(
   client: QueryClient,
   keepEpoch?: number,
 ): Promise<void> {
+  void getNativeExecution()
+    ?.disable()
+    .catch(() => {});
+  setDeviceRoutingPolicy({ decision: true, pii: false });
+  client.removeQueries({ queryKey: nativeExecutionKey });
   const queries = new Set(
     client.getQueryCache().findAll({
       predicate: ({ queryKey }) =>

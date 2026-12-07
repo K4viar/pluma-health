@@ -1,3 +1,4 @@
+import { registerDeviceExecution } from "./device-execution";
 import {
   app,
   BrowserWindow,
@@ -14,6 +15,7 @@ import {
   type MenuItemConstructorOptions,
   type MessageBoxOptions,
 } from "electron";
+import { createHash } from "node:crypto";
 import { basename, join, resolve } from "node:path";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -33,6 +35,7 @@ import {
   writeWindowState,
 } from "./window-state";
 
+let remoteExecution: ReturnType<typeof registerDeviceExecution> | undefined;
 let mainWindow: BrowserWindow | null = null;
 let serverManager: DesktopServerManager | null = null;
 let serverOrigin = "";
@@ -95,6 +98,9 @@ function buildApplicationMenu(origin: string): Menu {
           label: "Copiar endereço do servidor",
           click: () => clipboard.writeText(origin),
         },
+        ...(remoteExecution
+          ? [{ label: "Desativar execução de IA local", click: () => remoteExecution?.revoke() }]
+          : []),
         { type: "separator" },
         { label: "Recarregar", role: "reload" },
         { label: "Forçar recarregamento", role: "forceReload" },
@@ -153,6 +159,7 @@ async function stopEmbeddedServer(): Promise<void> {
   if (stopCompleted) return;
   stopPromise ??= (async () => {
     try {
+      await remoteExecution?.stop();
       await serverManager?.stop();
     } finally {
       stopCompleted = true;
@@ -165,6 +172,7 @@ function extractCliArgs(): string[] {
   const raw = process.argv.slice(process.defaultApp ? 2 : 1);
   const knownValueOptions = new Set([
     "--vault",
+    "--remote-url",
     "--host",
     "--port",
     "--public-url",
@@ -269,7 +277,13 @@ function loadMainWindow(window: BrowserWindow, targetUrl: string, trustedOrigin:
   load(targetUrl);
 }
 
-function createMainWindow(targetUrl: string, userData: string): BrowserWindow {
+function createMainWindow(
+  targetUrl: string,
+  userData: string,
+  remote = false,
+  localAiDirectory?: string,
+  nemotronDirectory?: string,
+): BrowserWindow {
   const trustedOrigin = new URL(targetUrl).origin;
   const statePath = join(userData, "window-state.json");
   const primary = screen.getPrimaryDisplay();
@@ -287,7 +301,14 @@ function createMainWindow(targetUrl: string, userData: string): BrowserWindow {
     title: "Pluma Health",
     webPreferences: {
       ...sandboxedRenderer,
-      preload: join(app.getAppPath(), "dist", "preload.js"),
+      ...(remote
+        ? {
+            preload: join(app.getAppPath(), "dist", "preload.js"),
+            additionalArguments: ["--pluma-remote-execution"],
+            partition:
+              "persist:pluma-remote-" + createHash("sha256").update(trustedOrigin).digest("hex"),
+          }
+        : { preload: join(app.getAppPath(), "dist", "preload.js") }),
     },
   });
 
@@ -358,6 +379,15 @@ function createMainWindow(targetUrl: string, userData: string): BrowserWindow {
     }
   });
 
+  if (remote)
+    remoteExecution = registerDeviceExecution(window, trustedOrigin, {
+      packaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      repoRoot: resolve(app.getAppPath(), "../.."),
+      userData,
+      ...(localAiDirectory && { localAiDirectory }),
+      ...(nemotronDirectory && { nemotronDirectory }),
+    });
   loadMainWindow(window, targetUrl, trustedOrigin);
   return window;
 }
@@ -370,6 +400,18 @@ async function bootstrap(): Promise<void> {
     args: extractCliArgs(),
     configPath,
   });
+  if (baseConfig.remoteUrl) {
+    serverOrigin = baseConfig.remoteUrl;
+    mainWindow = createMainWindow(
+      serverOrigin,
+      userData,
+      true,
+      baseConfig.localAiDirectory,
+      baseConfig.nemotronDirectory,
+    );
+    Menu.setApplicationMenu(buildApplicationMenu(serverOrigin));
+    return;
+  }
   const config = {
     ...baseConfig,
     ...(devWebUrl &&

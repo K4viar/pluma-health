@@ -17,6 +17,7 @@ const accepted = Schema.Struct({ jobId: UuidString });
 const policyOutput = Schema.Struct({
   policy: NativeBackupPolicySchema,
   canUseLocalPaths: Schema.Boolean,
+  managed: Schema.optional(Schema.Boolean),
   pendingReplicas: Schema.optional(Schema.Number),
 });
 const jobsOutput = Schema.Struct({ jobs: Schema.Array(NativeJobSummarySchema) });

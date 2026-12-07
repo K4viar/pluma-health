@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@hono/bun": "1.0.1",
+    "@medsuite/ai-pipeline": "workspace:*",
     "@medsuite/clinical-facts": "workspace:*",
     "@medsuite/contracts": "workspace:*",
     "@medsuite/medcalc-core": "workspace:*",
@@ -20,7 +21,8 @@
     "@medsuite/vault-crypto": "workspace:*",
     "@medsuite/vault-store": "workspace:*",
     "effect": "catalog:",
-    "hono": "catalog:"
+    "hono": "catalog:",
+    "jose": "^6.3.0"
   },
   "devDependencies": {
     "ai": "catalog:",
