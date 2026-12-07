@@ -1,3 +1,4 @@
+import { version as appVersion } from "../package.json";
 import { parseArgs } from "node:util";
 import { homedir } from "node:os";
 import { join, resolve, basename, dirname } from "node:path";
@@ -315,7 +316,7 @@ export async function runServerCli(): Promise<void> {
     return;
   }
   if (values.version) {
-    process.stdout.write("Pluma Health 0.1.0 / Bun " + Bun.version + "\n");
+    process.stdout.write("Pluma Health " + appVersion + " / Bun " + Bun.version + "\n");
     return;
   }
   if (values["recover-admin"]) {

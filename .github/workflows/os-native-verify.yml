@@ -14,6 +14,7 @@ on:
           - all
           - windows
           - macos
+          - macos-intel
           - linux
         default: all
   pull_request:
@@ -25,6 +26,10 @@ on:
       - "packages/vault-store/**"
       - "packages/vault-crypto/**"
       - "apps/desktop/**"
+      - "packaging/**"
+      - "package.json"
+      - "apps/server/package.json"
+      - "docs/releases/**"
       - "apps/web/**"
       - "apps/server/src/server.ts"
       - "apps/server/src/native-maintenance.ts"
@@ -50,13 +55,15 @@ jobs:
   smoke:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         runner: >-
           ${{ fromJSON(
+          (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha') || startsWith(github.head_ref, 'release/')) && '["ubuntu-latest","windows-latest","macos-15"]' ||
           inputs.target == 'windows' && '["windows-latest"]' ||
+          inputs.target == 'macos-intel' && '["macos-15-intel"]' ||
           inputs.target == 'macos' && '["macos-latest"]' ||
           inputs.target == 'linux' && '["ubuntu-latest"]' ||
           '["ubuntu-latest","windows-latest","macos-latest"]') }}
@@ -212,3 +219,40 @@ jobs:
             security default-keychain -d user -s "$(cat "$state/default")" || status=$?
           fi
           exit "$status"
+
+      - name: Package desktop installer
+        if: (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha')) || startsWith(github.head_ref, 'release/')
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          version=$(bun -p 'require("./apps/desktop/package.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then test "v$version" = "$GITHUB_REF_NAME"; fi
+          bun -e 'const expected = require("./package.json").version; for (const path of ["./apps/desktop/package.json", "./apps/server/package.json", "./apps/web/package.json"]) if (require(path).version !== expected) throw Error("Version mismatch: " + path)'
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            Linux/X64) platform=linux; arch=x64; ext=AppImage; args=(--linux --x64) ;;
+            Windows/X64) platform=windows; arch=x64; ext=exe; args=(--win --x64) ;;
+            macOS/ARM64) platform=macos; arch=arm64; ext=dmg; args=(--mac --arm64) ;;
+            macOS/X64) platform=macos; arch=x64; ext=dmg; args=(--mac --x64) ;;
+            *) echo "Unsupported packaging host: $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          server=output/release/pep-local
+          if [[ "$RUNNER_OS" == Windows ]]; then server="$server.exe"; fi
+          "$server" --version | grep -F "Pluma Health $version / Bun "
+          bun run package:desktop "${args[@]}"
+          shopt -s nullglob
+          files=(output/desktop/*."$ext")
+          test "${#files[@]}" -eq 1
+          test -s "${files[0]}"
+          mkdir -p output/release-artifacts
+          cp "${files[0]}" "output/release-artifacts/Pluma-Health-$version-$platform-$arch.$ext"
+      - name: Upload verified desktop installer
+        if: (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha')) || startsWith(github.head_ref, 'release/')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-${{ matrix.runner }}
+          path: output/release-artifacts/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

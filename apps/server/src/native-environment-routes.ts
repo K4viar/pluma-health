@@ -1,3 +1,4 @@
+import { version as appVersion } from "../package.json";
 import { Effect, Schema } from "effect";
 import type { Hono } from "hono";
 import { pepEnvironmentResponseSchema } from "@medsuite/contracts/environment";
@@ -30,7 +31,7 @@ export function registerNativeEnvironmentRoutes(
         environment: {
           environmentId,
           label: "Pluma Health",
-          serverVersion: "0.1.0",
+          serverVersion: appVersion,
           databaseLabel: "clinic.pepvault",
           platform: {
             os: ["win32", "linux", "darwin"].includes(process.platform)

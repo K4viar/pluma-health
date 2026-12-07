@@ -66,6 +66,18 @@ for Windows (NSIS), Linux (`AppImage`), and macOS (`.dmg`). Run `bun run package
 from the repository root to build the host platform's installer. Build each macOS DMG on its target architecture.
 Packaging checks that both embedded executables support the architecture of the Electron app.
 
+For alpha releases, the native smoke workflow packages and uploads the three validated desktop installers (Windows x64, Linux x64, and macOS arm64)
+from a version-matched `v*-alpha*` tag. Intel macOS is currently a separate manual verification target due to a repeated Keychain auto-unlock failure; no Intel DMG is distributed in this alpha. Workflow tokens remain read-only. After every release target passes,
+download the tag run’s `desktop-*` artifacts, verify the complete asset set, generate `SHA256SUMS.txt`,
+and publish the GitHub prerelease using an authenticated release maintainer.
+
+Include the Android release APK built from the same tagged source. With the Android SDK and JDK
+installed, set `PEP_ANDROID_KEYSTORE` to the protected distribution keystore and
+`PEP_ANDROID_STORE_PASSWORD` via a secure environment, then run `bun run --filter @medsuite/android build:apk`.
+Verify the APK using Android SDK `apksigner verify --print-certs` and `aapt dump badging`.
+Keep the signing key backed up outside the repository and reuse it for all subsequent updates.
+Never distribute a debug-signed or unsigned APK.
+
 For cross-platform standalone server builds, compile `medcalc_native` on the target platform from
 the same revision and pass it with `--lean-bin`:
 `bun run build:standalone --target=bun-windows-x64 --lean-bin=/path/to/medcalc_native.exe`.
