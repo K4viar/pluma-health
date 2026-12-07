@@ -90,7 +90,7 @@ export function deviceCapabilities(options: DeviceWorkerOptions) {
   };
 }
 
-export function makeDeviceExecutor(options: DeviceWorkerOptions) {
+function makeDeviceExecutor(options: DeviceWorkerOptions) {
   const gpu = makeGpuSchedulerLayer({ defaultIdleUnloadMs: 60_000 });
   let onSpeechReady: (() => void) | undefined;
   const speech = Layer.effect(
@@ -221,8 +221,7 @@ export function makeDeviceExecutor(options: DeviceWorkerOptions) {
 
       if (
         (request.kind === "ocr" && !capabilities.ocr) ||
-        ((request.kind === "deidentify" || request.kind === "detect_pii") &&
-          !capabilities.deidentification) ||
+        (request.kind === "deidentify" && !capabilities.deidentification) ||
         (request.kind === "decide" && !capabilities.decision)
       )
         return { ok: false, code: "unavailable" };
@@ -294,15 +293,6 @@ export function makeDeviceExecutor(options: DeviceWorkerOptions) {
           { signal },
         );
         if (!detector) return { ok: false, code: "unavailable" };
-        if (request.kind === "detect_pii") {
-          const entities = await detector(request.texts, request.context, signal);
-          if (entities.some((entity) => !request.texts.some((text) => text.includes(entity.text))))
-            return { ok: false, code: "invalid" };
-          return Schema.decodeUnknownSync(DeviceExecutionReply, { onExcessProperty: "error" })({
-            ok: true,
-            result: { kind: request.kind, entities },
-          });
-        }
         const redact = await localTextRedactor(request.texts, detector, request.context, signal);
         return {
           ok: true,

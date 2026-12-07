@@ -25,7 +25,7 @@ const empty: DeviceCapabilities = {
   resources: false,
 };
 
-export function executionSenderAllowed(
+function executionSenderAllowed(
   senderId: number,
   windowId: number,
   mainFrame: boolean,
@@ -48,7 +48,7 @@ type WorkerOptions = Pick<
   DesktopServerManagerOptions,
   "packaged" | "resourcesPath" | "repoRoot" | "bunExecutable"
 > & { userData: string; localAiDirectory?: string; nemotronDirectory?: string };
-export function workerLaunch(options: WorkerOptions) {
+function workerLaunch(options: WorkerOptions) {
   const spec = resolveServerLaunchSpec(options);
   // Reuse only the trusted executable/entrypoint. Never forward clinical server arguments.
   const args = [
@@ -85,7 +85,7 @@ export function workerLaunch(options: WorkerOptions) {
 
 // The private child is scoped to a single authorization. Never retry a job
 // automatically, including after malformed output or process failure.
-export function makeDeviceWorker(options: WorkerOptions, idleMs = 120_000) {
+function makeDeviceWorker(options: WorkerOptions, idleMs = 120_000) {
   type Child = ChildProcessByStdio<Writable, Readable, null>;
   let child: Child | undefined;
   let idle: ReturnType<typeof setTimeout> | undefined;
@@ -305,8 +305,7 @@ export function registerDeviceExecution(
     const { id, request } = decoded.success;
     if (
       (request.kind === "ocr" && !capabilities.ocr) ||
-      ((request.kind === "deidentify" || request.kind === "detect_pii") &&
-        !capabilities.deidentification) ||
+      (request.kind === "deidentify" && !capabilities.deidentification) ||
       (request.kind === "decide" && !capabilities.decision) ||
       (Schema.is(DeviceResourceCommand)(request) && !capabilities.resources) ||
       (Schema.is(DeviceTranscriptionRequest)(request) && !capabilities.transcription)

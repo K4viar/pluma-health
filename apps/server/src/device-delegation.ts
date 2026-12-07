@@ -1,9 +1,5 @@
 import { Effect, Schema } from "effect";
-import {
-  AiPipelineError,
-  type DecisionModel,
-  type DeidentifierDetector,
-} from "@medsuite/ai-pipeline";
+import { AiPipelineError, type DecisionModel } from "@medsuite/ai-pipeline";
 import {
   DeviceDelegatedRequest,
   DeviceDelegatedOutput,
@@ -28,6 +24,7 @@ type Job = {
   expires: number;
   controller: AbortController;
   task?: Task;
+  wake?: () => void;
   calls: number;
 };
 const unavailable = () =>
@@ -41,33 +38,25 @@ const decodeOutput = Schema.decodeUnknownSync(DeviceDelegatedOutput, { onExcessP
 
 export function validateDeviceOutput(request: Request, raw: unknown): Output {
   const output = decodeOutput(raw);
-  if (request.kind === "decide" && output.kind === "decide") {
-    const keys = Object.keys(request.questions);
-    if (
-      keys.length !== Object.keys(output.answers).length ||
-      keys.some((key) => {
-        const question = request.questions[key],
-          answer = output.answers[key];
-        return (
-          !question ||
-          !Object.hasOwn(output.answers, key) ||
-          !answer ||
-          answer.type !== question.type ||
-          (question.type === "choice" &&
-            answer.type === "choice" &&
-            !Object.hasOwn(question.criteria, answer.choice))
-        );
-      })
-    )
-      throw unavailable();
-    return output;
-  }
-  if (request.kind === "detect_pii" && output.kind === "detect_pii") {
-    if (output.entities.some((entity) => !request.texts.some((text) => text.includes(entity.text))))
-      throw unavailable();
-    return output;
-  }
-  throw unavailable();
+  const keys = Object.keys(request.questions);
+  if (
+    keys.length !== Object.keys(output.answers).length ||
+    keys.some((key) => {
+      const question = request.questions[key],
+        answer = output.answers[key];
+      return (
+        !question ||
+        !Object.hasOwn(output.answers, key) ||
+        !answer ||
+        answer.type !== question.type ||
+        (question.type === "choice" &&
+          answer.type === "choice" &&
+          !Object.hasOwn(question.criteria, answer.choice))
+      );
+    })
+  )
+    throw unavailable();
+  return output;
 }
 
 // Foreground requests only. Never put clinical state in persistent jobs, URLs,
@@ -80,6 +69,7 @@ export function makeDeviceDelegationBroker(now = Date.now) {
     job.controller.abort();
     job.task?.reject(unavailable());
     delete job.task;
+    job.wake?.();
   }
   function prune() {
     for (const [id, job] of jobs) if (job.expires <= now()) close(id, job);
@@ -89,12 +79,7 @@ export function makeDeviceDelegationBroker(now = Date.now) {
     const job = jobs.get(id);
     return job && sameOwner(job.owner, owner) ? job : undefined;
   }
-  function open(
-    id: string,
-    owner: DeviceDelegationOwner,
-    flags: { decision: boolean; pii: boolean },
-    signal: AbortSignal,
-  ) {
+  function open(id: string, owner: DeviceDelegationOwner, signal: AbortSignal) {
     prune();
     if (
       signal.aborted ||
@@ -136,6 +121,7 @@ export function makeDeviceDelegationBroker(now = Date.now) {
         reject: deferred.reject,
       };
       job.task = task;
+      job.wake?.();
       const cancel = () => task.reject(unavailable());
       abort.addEventListener("abort", cancel, { once: true });
       try {
@@ -158,7 +144,7 @@ export function makeDeviceDelegationBroker(now = Date.now) {
       decide: (state, questions) =>
         Effect.gen(function* () {
           const entries = Object.entries(questions);
-          const output: Record<string, Extract<Output, { kind: "decide" }>["answers"][string]> = {};
+          const output: Record<string, Output["answers"][string]> = {};
           for (let offset = 0; offset < entries.length; offset += 16) {
             const answer = yield* Effect.tryPromise({
               try: (abort) =>
@@ -172,26 +158,33 @@ export function makeDeviceDelegationBroker(now = Date.now) {
                 ),
               catch: unavailable,
             });
-            if (answer.kind !== "decide") return yield* Effect.fail(unavailable());
             Object.assign(output, answer.answers);
           }
           return output;
         }),
     };
-    const detector: DeidentifierDetector = async (texts, context, abort) => {
-      const result = await ask({ kind: "detect_pii", texts, context }, abort);
-      if (result.kind !== "detect_pii") throw unavailable();
-      return result.entities;
-    };
-    return {
-      finish,
-      overrides: { ...(flags.decision && { decision }), ...(flags.pii && { detector }) },
-    };
+    return { finish, overrides: { decision } };
   }
   return {
     open,
-    poll(id: string, owner: DeviceDelegationOwner) {
-      const task = find(id, owner)?.task;
+    async poll(id: string, owner: DeviceDelegationOwner, signal: AbortSignal) {
+      const job = find(id, owner);
+      if (!job || signal.aborted) return null;
+      if (!job.task) {
+        if (job.wake) throw new AppError("Já existe uma espera por tarefa.", 409);
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", wake);
+            delete job.wake;
+            resolve();
+          };
+          const timer = setTimeout(wake, 10_000);
+          job.wake = wake;
+          signal.addEventListener("abort", wake, { once: true });
+        });
+      }
+      const task = signal.aborted ? undefined : find(id, owner)?.task;
       return task ? { id: task.id, request: task.request } : null;
     },
     reply(id: string, owner: DeviceDelegationOwner, taskId: string, raw: unknown) {

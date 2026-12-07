@@ -113,7 +113,7 @@ child; the hosted renderer receives no sidecar addresses or tokens. Only one
 job runs at a time, with explicit cancellation and a finite deadline. The worker
 inherits a reduced environment and cannot receive provider keys via IPC.
 
-The allowlist contains native OCR, OpenMed PII detection/redaction, Nemotron PCM transcription sessions, d1-2B decisions, and fixed catalog resource management. Local
+The allowlist contains native OCR, OpenMed PII redaction, Nemotron PCM transcription sessions, d1-2B decisions, and fixed catalog resource management. Local
 installation readiness is a file-presence probe, not a successful inference
 guarantee. The resource paths come from existing local configuration (or the
 operator's local CLI option). Remote desktop resource controls use the existing verified catalog for installation, testing, activation and download cancellation. Each resource mutation requires separate native approval except cancellation. Status omits local paths and internal diagnostics. A compromised trusted origin could
@@ -123,7 +123,7 @@ native model binaries.
 
 Native OCR is wired into lab import and scanned library PDF recognition.
 Device-origin results remain untrusted and require clinician review and existing
-server authorization. The redaction operation returns redacted text without the reidentification map. Optional device detection contributes literal entities to foreground clinical requests, but the independently configured server OpenMed detector remains mandatory for cloud inference; the client cannot attest its own redaction completeness or bypass ZDR. The native Nemotron
+server authorization. The redaction operation returns redacted text without the reidentification map. Hosted inference uses the existing independent server deidentifier; duplicate client detection is not performed and the client cannot bypass ZDR. The native Nemotron
 adapter accepts an opaque local session UUID, 16 kHz mono signed 16-bit PCM
 frames of up to 16,000 bytes, ordered frame sequences, poll, finish and cancel.
 Only one session is active; OCR/PII are denied while it holds the worker.
@@ -136,7 +136,7 @@ finalization. Speaker-segment IDs, interim, final and refined events remain
 model proposals, not clinician identity or clinical record authority.
 Native desktop recording is explicitly selected in the consultation. Recognized turns travel with ordered PCM frames through the existing authenticated encrypted staging/review/archive pipeline, with server-assigned clinical identifiers and device recognition provenance. Full session access is required; mobile capture tokens cannot submit device recognition. Audio is still transmitted to the server for review.
 
-Foreground score and prescription proposals prefer installed native d1-2B when authorized and selected; the server retains clinical calculation, validation and approval. A session/actor/encounter-bound in-memory broker serves one bounded task at a time, consumes replies once and expires after five minutes; no tasks persist or replay. Supplemental PII is opt-in. Missing native capability uses the configured server route; failure after delegation does not silently retry on another provider. Background proposals retain server routing. Browser OCR and native OCR retain existing routing. Android remains a thin client.
+Foreground score and prescription proposals prefer installed native d1-2B when authorized and selected; the server retains clinical calculation, validation and approval. A session/actor/encounter-bound in-memory broker serves one bounded task at a time, consumes replies once and expires after five minutes; no tasks persist or replay. The client waits for a decision task using a bounded ten-second long poll, rather than sending repeated requests during server work. Missing native capability uses the configured server route; failure after delegation does not silently retry on another provider. Background proposals retain server routing. Browser OCR and native OCR retain existing routing. Android remains a thin client.
 
 Synthetic speech transport and encrypted clinical record integration, authenticated foreground decision delegation and real OCR are tested. Actual Nemotron, d1-2B and OpenMed inference on installed production models, full remote resource downloads, and packaged desktop platforms require independent verification.
 

@@ -1,6 +1,5 @@
 import { Schema } from "effect";
 import { OcrUploadInput, OcrExtractionResult, ocrMaxBytes } from "./ocr";
-import { PiiCategory } from "./deidentification";
 import { UuidString } from "../schema";
 import { RefinedSegment, TranscriptInterim, TranscriptFinal } from "../realtime/audio-stream";
 const turnText = Schema.String.check(Schema.isMaxLength(8000));
@@ -102,17 +101,6 @@ export const DeviceDecisionRequest = Schema.Struct({
   state: text,
   questions: boundedRecord(DeviceDecisionQuestion),
 });
-export const DevicePiiRequest = Schema.Struct({
-  kind: Schema.Literal("detect_pii"),
-  texts,
-  context: DevicePiiContext,
-});
-export const DevicePiiEntities = Schema.Array(
-  Schema.Struct({
-    text: Schema.NonEmptyString.check(Schema.isMaxLength(512)),
-    category: PiiCategory,
-  }),
-).check(Schema.isMaxLength(1024));
 export const DeviceModelResource = Schema.Literals([
   "transcription",
   "ocr",
@@ -156,11 +144,11 @@ export const DeviceResourceCommand = Schema.Union([
     enabled: Schema.Boolean,
   }),
 ]);
-export const DeviceDelegatedRequest = Schema.Union([DeviceDecisionRequest, DevicePiiRequest]);
-export const DeviceDelegatedOutput = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("decide"), answers: boundedRecord(DeviceDecisionAnswer) }),
-  Schema.Struct({ kind: Schema.Literal("detect_pii"), entities: DevicePiiEntities }),
-]);
+export const DeviceDelegatedRequest = DeviceDecisionRequest;
+export const DeviceDelegatedOutput = Schema.Struct({
+  kind: Schema.Literal("decide"),
+  answers: boundedRecord(DeviceDecisionAnswer),
+});
 export const DeviceCapabilities = Schema.Struct({
   ocr: Schema.Boolean,
   deidentification: Schema.Boolean,

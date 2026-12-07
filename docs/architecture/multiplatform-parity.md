@@ -160,4 +160,4 @@ clientes recebem a revisão resolvida e preservam o conteúdo colaborativo ao re
 
 See [cloud hosting](cloud-hosting.md). Browser Google sign-in is optional and prelinked; remote Electron HTTPS mode is password-only pending a system-browser OAuth handoff. Android OIDC and device/browser-local inference are not yet implemented.
 
-Remote Electron bridge v3 integrates warm native OCR, explicitly selected Nemotron consultation recording, foreground d1-2B decision delegation, optional supplemental OpenMed detection (independent server privacy gate required), and fixed-catalog local resource controls. Android remains a thin client. See [cloud hosting](cloud-hosting.md).
+Remote Electron bridge v3 integrates warm native OCR, explicitly selected Nemotron consultation recording, foreground d1-2B decision delegation, server-only hosted deidentification, and fixed-catalog local resource controls. Android remains a thin client. See [cloud hosting](cloud-hosting.md).

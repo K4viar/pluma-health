@@ -8,19 +8,15 @@ const answer = { kind: "decide", answers: { select: { type: "noul", noul: 0.5 } 
 
 test("delegation binds task to exact clinical session and consumes replies once", async () => {
   const broker = makeDeviceDelegationBroker();
-  const job = broker.open(
-    "job",
-    owner,
-    { decision: true, pii: false },
-    new AbortController().signal,
-  );
+  const signal = new AbortController().signal;
+  const job = broker.open("job", owner, signal);
   try {
-    const result = Effect.runPromise(job.overrides.decision!.decide("Synthetic", questions));
-    await Bun.sleep(10);
-    const task = broker.poll("job", owner)!;
+    const waiting = broker.poll("job", owner, signal);
+    const result = Effect.runPromise(job.overrides.decision.decide("Synthetic", questions));
+    const task = (await waiting)!;
     expect(task.request.kind).toBe("decide");
-    expect(broker.poll("job", { ...owner, sessionId: "other" })).toBeNull();
-    expect(broker.poll("job", { ...owner, encounterId: "other" })).toBeNull();
+    expect(await broker.poll("job", { ...owner, sessionId: "other" }, signal)).toBeNull();
+    expect(await broker.poll("job", { ...owner, encounterId: "other" }, signal)).toBeNull();
     expect(() => broker.reply("job", { ...owner, sessionId: "other" }, task.id, answer)).toThrow();
     broker.reply("job", owner, task.id, answer);
     expect(await result).toEqual(answer.answers);
@@ -28,16 +24,10 @@ test("delegation binds task to exact clinical session and consumes replies once"
   } finally {
     job.finish();
   }
-  expect(broker.poll("job", owner)).toBeNull();
+  expect(await broker.poll("job", owner, signal)).toBeNull();
 });
 
-test("device replies reject invented entities, wrong question keys and invalid probabilities", () => {
-  expect(() =>
-    validateDeviceOutput(
-      { kind: "detect_pii", texts: ["Synthetic Alice"], context: {} },
-      { kind: "detect_pii", entities: [{ text: "Bob", category: "name" }] },
-    ),
-  ).toThrow();
+test("device replies reject wrong question keys and invalid probabilities", () => {
   expect(() =>
     validateDeviceOutput(
       { kind: "decide", state: "Synthetic", questions },
@@ -50,4 +40,20 @@ test("device replies reject invented entities, wrong question keys and invalid p
       { kind: "decide", answers: { select: { type: "noul", noul: 2 } } },
     ),
   ).toThrow();
+});
+
+test("a waiting delegation poll ends promptly on cancellation and job completion", async () => {
+  const broker = makeDeviceDelegationBroker();
+  const job = broker.open("job", owner, new AbortController().signal);
+  try {
+    const controller = new AbortController();
+    const waiting = broker.poll("job", owner, controller.signal);
+    controller.abort();
+    expect(await waiting).toBeNull();
+    const pending = broker.poll("job", owner, new AbortController().signal);
+    job.finish();
+    expect(await pending).toBeNull();
+  } finally {
+    job.finish();
+  }
 });

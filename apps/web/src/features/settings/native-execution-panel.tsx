@@ -66,7 +66,7 @@ export function NativeExecutionPanel() {
             {status.data.capabilities.deidentification
               ? "Instalação encontrada"
               : "Não instalado ou inativo"}{" "}
-            (detecção complementar; a verificação no servidor continua obrigatória)
+            (a desidentificação de solicitações hospedadas é realizada no servidor)
           </p>
         </div>
       )}
@@ -75,28 +75,15 @@ export function NativeExecutionPanel() {
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
-              checked={routing.decision}
+              checked={routing}
               disabled={!status.data.capabilities.decision}
               onChange={(event) => {
-                const next = { ...routing, decision: event.target.checked };
+                const next = event.target.checked;
                 setRouting(next);
                 setDeviceRoutingPolicy(next);
               }}
             />
             Preferir d1-2B local nas propostas solicitadas nesta janela
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={routing.pii}
-              disabled={!status.data.capabilities.deidentification}
-              onChange={(event) => {
-                const next = { ...routing, pii: event.target.checked };
-                setRouting(next);
-                setDeviceRoutingPolicy(next);
-              }}
-            />
-            Complementar a desidentificação do servidor com OpenMed neste dispositivo
           </label>
           <p className="text-clinical-muted">
             Uma execução local que falhar não será reenviada automaticamente a outro provedor.

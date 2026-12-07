@@ -25,7 +25,7 @@ export async function clearPrivateClientState(
   void getNativeExecution()
     ?.disable()
     .catch(() => {});
-  setDeviceRoutingPolicy({ decision: true, pii: false });
+  setDeviceRoutingPolicy(true);
   client.removeQueries({ queryKey: nativeExecutionKey });
   const queries = new Set(
     client.getQueryCache().findAll({

@@ -3,7 +3,6 @@ import {
   ModelRegistry,
   type ModelRegistryOptions,
   type DecisionModel,
-  type DeidentifierDetector,
 } from "@medsuite/ai-pipeline";
 import {
   AiRole,
@@ -184,10 +183,8 @@ export function publicSettings(config: ClinicianAiSettings): typeof PublicClinic
 
 export type PublicAiSettings = ReturnType<typeof publicSettings>;
 // A request-local override supplied only by the authenticated foreground broker.
-// Device PII is supplemental: it never substitutes for the trusted detector.
 export const DeviceModelOverrides = Context.Reference<{
   decision?: DecisionModel;
-  detector?: DeidentifierDetector;
 }>("@medsuite/DeviceModelOverrides", { defaultValue: () => ({}) });
 
 const ActiveModelRegistry = Context.Reference<
@@ -305,8 +302,6 @@ export function makeAiSettingsLayer(
           throw new ZdrPolicyViolationError({
             message: "Cloud ZDR exige um modelo local de desidentificação configurado.",
           });
-        const trusted = resolvedOptions.openMedPiiDetector;
-        const supplemental = overrides?.detector;
         return makeModelRegistry(input, {
           ...resolvedOptions,
           ...(overrides?.decision && {
@@ -316,16 +311,6 @@ export function makeAiSettingsLayer(
               rx_selector: overrides.decision,
             },
           }),
-          ...(trusted &&
-            supplemental &&
-            input.deidentifier?.kind === "openmed_pii" && {
-              openMedPiiDetector: async (texts, context, signal) => {
-                // Never trust the device as the only detector; registered identifier checks still run.
-                const authoritative = await trusted(texts, context, signal);
-                const extra = await supplemental(texts, context, signal);
-                return [...authoritative, ...extra];
-              },
-            }),
         });
       };
 

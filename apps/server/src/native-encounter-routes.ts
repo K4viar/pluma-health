@@ -86,7 +86,7 @@ export function registerNativeEncounterRoutes(
   app.get("/api/encounters/:encounterId/device-delegation/:delegationId", async (c) => {
     const actor = await input.actor(c, "clinical:write");
     c.header("Cache-Control", "no-store");
-    return c.json(delegation.poll(delegationId(c), await owner(c, actor)));
+    return c.json(await delegation.poll(delegationId(c), await owner(c, actor), c.req.raw.signal));
   });
   app.post("/api/encounters/:encounterId/device-delegation/:delegationId", async (c) => {
     const actor = await input.actor(c, "clinical:write");
@@ -110,16 +110,12 @@ export function registerNativeEncounterRoutes(
     const requested = c.req.query("deviceRequest");
     const isProposal =
       c.req.method === "POST" &&
-      /^\/api\/encounters\/[^/]+\/(?:scribe|scores|rx)\/propose$/u.test(c.req.path);
+      /^\/api\/encounters\/[^/]+\/(?:scores|rx)\/propose$/u.test(c.req.path);
     const job =
       requested && isProposal
         ? delegation.open(
             Schema.decodeUnknownSync(UuidString)(requested),
             await owner(c, await input.actor(c, "clinical:write")),
-            {
-              decision: c.req.query("deviceDecision") === "1",
-              pii: c.req.query("devicePii") === "1",
-            },
             c.req.raw.signal,
           )
         : undefined;
@@ -147,7 +143,7 @@ export function registerNativeEncounterRoutes(
       headers: {
         "content-type": "application/json; charset=utf-8",
         ...(c.req.query("deviceRequest") &&
-          /^\/api\/encounters\/[^/]+\/(?:scribe|scores|rx)\/propose$/u.test(c.req.path) && {
+          /^\/api\/encounters\/[^/]+\/(?:scores|rx)\/propose$/u.test(c.req.path) && {
             "X-Pluma-Device-Delegation": "attached",
           }),
       },
