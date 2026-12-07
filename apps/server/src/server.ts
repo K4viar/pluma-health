@@ -5,6 +5,7 @@ import { provisionHostedVault, readManagedUnlockSecret } from "./hosted-vault";
 import {
   makeManagedUsage,
   managedRequestLimit,
+  managedTokenLimit,
   managedUsagePath,
   readManagedUsage,
 } from "./managed-ai-usage";
@@ -241,7 +242,9 @@ export async function startNativeApplication(options: NativeServerOptions) {
     ),
   );
   const managedUsage =
-    managedLimit !== undefined ? makeManagedUsage(managedUsagePath(path), managedLimit) : undefined;
+    managedLimit !== undefined
+      ? makeManagedUsage(managedUsagePath(path), managedLimit, managedTokenLimit(process.env))
+      : undefined;
   const runtime = makeNativeRuntime(path, {
     googleCalendar,
     models: {
@@ -503,6 +506,7 @@ export async function runServerCli(): Promise<void> {
       JSON.stringify({
         ...readManagedUsage(managedUsagePath(resolve(values.vault))),
         limit: managedRequestLimit(process.env),
+        tokenLimit: managedTokenLimit(process.env),
       }) + "\n",
     );
     return;

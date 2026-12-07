@@ -149,9 +149,13 @@ packaged Electron require independent verification.
 
 Hosted staging has a private, persistent per-workspace SQLite usage meter,
 separate from optional telemetry. Authorized cloud model requests reserve a
-monthly request allowance before sending; the default allowance is zero.
-Returned input/output token counts are best effort, not a billing ledger.
-No prices, payments, token-budget reservation or financial cap are implemented.
+monthly request and conservative token-unit allowances before sending; both default to zero.
+Each request reserves a fixed envelope of 81,920 units against the persistent request counter.
+Managed transport rejects oversized bodies, non-text messages, multiple completions, unsupported
+parameters and output caps above 8,192 tokens. Returned input/output token counts are best effort.
+These units are deliberately conservative estimates, not provider-billed tokens or a monetary cap.
+Configure provider-side hard spend limits and verify model-specific billing before enabling paid
+production usage. No prices or payments are implemented.
 The existing provider policy and ZDR checks continue to apply. Native inference
 sidecar installation is not supplied by the container.
 

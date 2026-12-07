@@ -2,24 +2,40 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeManagedUsage, managedRequestLimit, readManagedUsage } from "../src/managed-ai-usage";
+import {
+  makeManagedUsage,
+  managedRequestLimit,
+  managedTokenLimit,
+  readManagedUsage,
+} from "../src/managed-ai-usage";
+
+const model = "synthetic-model";
+const payload = JSON.stringify({
+  model,
+  messages: [{ role: "user", content: "Synthetic test" }],
+});
+const reserve = (
+  usage: ReturnType<typeof makeManagedUsage>,
+  role: "scribe" | "score_router" | "rx_selector",
+) => usage.reserve(role, payload, model);
 
 test("hosted cloud request allowance defaults to zero and persists across restart", () => {
   expect(managedRequestLimit({})).toBe(0);
+  expect(managedTokenLimit({})).toBe(0);
   expect(() => managedRequestLimit({ PLUMA_MANAGED_AI_REQUESTS_PER_MONTH: "Infinity" })).toThrow();
   const dir = mkdtempSync(join(tmpdir(), "pluma-usage-"));
   const path = join(dir, "meter.sqlite");
   let date = new Date("2026-12-07T00:00:00Z");
   try {
-    const first = makeManagedUsage(path, 2, () => date);
-    first.reserve("scribe");
-    first.reserve("score_router");
+    const first = makeManagedUsage(path, 10, 163840, () => date);
+    reserve(first, "scribe");
+    reserve(first, "score_router");
     first.observe("scribe", 10, 20);
-    expect(() => first.reserve("scribe")).toThrow();
+    expect(() => reserve(first, "scribe")).toThrow();
     first.close();
-    const second = makeManagedUsage(path, 2, () => date);
+    const second = makeManagedUsage(path, 10, 163840, () => date);
     try {
-      expect(() => second.reserve("rx_selector")).toThrow();
+      expect(() => reserve(second, "rx_selector")).toThrow();
       expect(readManagedUsage(path, date).roles).toEqual([
         {
           month: "2026-12",
@@ -39,18 +55,43 @@ test("hosted cloud request allowance defaults to zero and persists across restar
         },
       ]);
       date = new Date("2027-01-01T00:00:00Z");
-      second.reserve("scribe");
+      reserve(second, "scribe");
       expect(second.status().roles[0]?.requests).toBe(1);
     } finally {
       second.close();
     }
-    const disabled = makeManagedUsage(path, 0, () => date);
+    const disabled = makeManagedUsage(path, 10, 0, () => date);
     try {
-      expect(() => disabled.reserve("scribe")).toThrow();
+      expect(() => reserve(disabled, "scribe")).toThrow();
     } finally {
       disabled.close();
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("managed requests are bounded before transport and invalid requests do not spend quota", () => {
+  const usage = makeManagedUsage(":memory:", 10, 81920);
+  try {
+    const body = JSON.parse(payload);
+    for (const extra of [
+      { n: 2 },
+      { max_tokens: 8193 },
+      { max_completion_tokens: -1 },
+      { max_tokens: 10, max_completion_tokens: 10 },
+      { messages: [{ role: "user", content: [{ type: "image_url" }] }] },
+      { messages: [{ role: "user", content: "x".repeat(65536) }] },
+      { reasoning_effort: "high" },
+    ]) {
+      expect(() => usage.reserve("scribe", JSON.stringify({ ...body, ...extra }), model)).toThrow();
+    }
+    expect(() => usage.reserve("scribe", payload, "wrong-model")).toThrow();
+    expect(usage.status().reservedTokenUnits).toBe(0);
+    expect(JSON.parse(reserve(usage, "scribe")).max_tokens).toBe(8192);
+    expect(usage.status().reservedTokenUnits).toBe(81920);
+    expect(() => reserve(usage, "scribe")).toThrow();
+  } finally {
+    usage.close();
   }
 });

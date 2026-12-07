@@ -18,6 +18,75 @@ export function managedRequestLimit(env: NodeJS.ProcessEnv) {
     throw new Error("Invalid managed AI request allowance");
   return limit;
 }
+// Reserve a conservative fixed envelope for every accepted outbound request.
+// This is a workload budget, not a provider billing ledger.
+const maxRequestBytes = 65_536;
+const maxOutputTokens = 8_192;
+const reservedUnitsPerRequest = maxRequestBytes + maxOutputTokens + 8_192;
+
+export function managedTokenLimit(env: NodeJS.ProcessEnv) {
+  const raw = env.PLUMA_MANAGED_AI_TOKEN_UNITS_PER_MONTH ?? "0";
+  if (!/^\d+$/u.test(raw)) throw new Error("Invalid managed AI token allowance");
+  const limit = Number(raw);
+  if (!Number.isSafeInteger(limit) || limit > 1_000_000_000_000)
+    throw new Error("Invalid managed AI token allowance");
+  return limit;
+}
+
+const requestFields = new Set([
+  "model",
+  "messages",
+  "max_tokens",
+  "max_completion_tokens",
+  "temperature",
+  "top_p",
+  "frequency_penalty",
+  "presence_penalty",
+  "stop",
+  "seed",
+  "stream",
+  "stream_options",
+  "tools",
+  "tool_choice",
+  "parallel_tool_calls",
+  "response_format",
+  "n",
+]);
+const requestBody = Schema.Record(Schema.String, Schema.Unknown);
+const messageBody = Schema.Struct({
+  role: Schema.Literals(["system", "developer", "user", "assistant", "tool"]),
+  content: Schema.optionalKey(
+    Schema.Union([
+      Schema.String,
+      Schema.Null,
+      Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
+    ]),
+  ),
+});
+const decodeMessages = Schema.decodeUnknownSync(
+  Schema.NonEmptyArray(messageBody).check(Schema.isMaxLength(256)),
+);
+
+function boundedCloudBody(raw: unknown, model: string) {
+  if (typeof raw !== "string" || Buffer.byteLength(raw) > maxRequestBytes) throw fail();
+  const body = Schema.decodeUnknownSync(requestBody)(JSON.parse(raw));
+  if (
+    body.model !== model ||
+    Object.keys(body).some((key) => !requestFields.has(key)) ||
+    (body.n !== undefined && body.n !== 1) ||
+    (body.max_tokens !== undefined && body.max_completion_tokens !== undefined)
+  )
+    throw fail();
+  decodeMessages(body.messages);
+  const field = body.max_completion_tokens === undefined ? "max_tokens" : "max_completion_tokens";
+  const cap = body[field] === undefined ? maxOutputTokens : body[field];
+  if (typeof cap !== "number" || !Number.isInteger(cap) || cap < 1 || cap > maxOutputTokens)
+    throw fail();
+  const encoded = JSON.stringify({ ...body, [field]: cap });
+  if (Buffer.byteLength(encoded) > maxRequestBytes) throw fail();
+  return encoded;
+}
+
 type UsageRow = {
   month: string;
   role: string;
@@ -50,7 +119,13 @@ const fail = () =>
       "Limite de solicitações de IA gerenciada atingido ou indisponível. Use os recursos locais.",
   });
 
-export function makeManagedUsage(path: string, limit: number, now = () => new Date()) {
+export function makeManagedUsage(
+  path: string,
+  limit: number,
+  tokenLimit: number,
+  now = () => new Date(),
+) {
+  const effectiveLimit = Math.min(limit, Math.floor(tokenLimit / reservedUnitsPerRequest));
   let db: Database | undefined;
   let closed = false;
   function database() {
@@ -69,9 +144,10 @@ export function makeManagedUsage(path: string, limit: number, now = () => new Da
     }
   }
   return {
-    reserve(this: void, role: Role) {
-      if (!Schema.is(AiRole)(role) || limit === 0) throw fail();
+    reserve(this: void, role: Role, raw: unknown, model: string) {
+      if (!Schema.is(AiRole)(role) || effectiveLimit === 0) throw fail();
       try {
+        const bounded = boundedCloudBody(raw, model);
         const d = database(),
           month = monthAt(now());
         const accepted = d
@@ -82,7 +158,7 @@ export function makeManagedUsage(path: string, limit: number, now = () => new Da
                   "SELECT COALESCE(SUM(requests),0) AS total FROM managed_usage WHERE month=?",
                 )
                 .get(month)?.total ?? 0;
-            if (used >= limit) return false;
+            if (used >= effectiveLimit) return false;
             d.query(
               "INSERT INTO managed_usage(month,role,requests) VALUES(?,?,1) ON CONFLICT(month,role) DO UPDATE SET requests=requests+1",
             ).run(month, role);
@@ -90,6 +166,7 @@ export function makeManagedUsage(path: string, limit: number, now = () => new Da
           })
           .immediate();
         if (!accepted) throw fail();
+        return bounded;
       } catch {
         throw fail();
       }
@@ -106,10 +183,16 @@ export function makeManagedUsage(path: string, limit: number, now = () => new Da
       }
     },
     status() {
+      const month = monthAt(now());
+      const roles = db ? rows(db, month) : readManagedUsage(path, now()).roles;
       return {
-        month: monthAt(now()),
+        month,
         limit,
-        roles: db ? rows(db, monthAt(now())) : readManagedUsage(path, now()).roles,
+        tokenLimit,
+        effectiveLimit,
+        reservedTokenUnits:
+          roles.reduce((sum, row) => sum + row.requests, 0) * reservedUnitsPerRequest,
+        roles,
       };
     },
     close() {

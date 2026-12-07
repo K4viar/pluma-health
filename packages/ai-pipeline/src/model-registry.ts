@@ -184,7 +184,7 @@ export interface ModelRegistryOptions {
   readonly decisionModels?: Partial<Record<DecisionRole, DecisionModel>>;
   readonly openMedPiiDetector?: DeidentifierDetector;
   readonly d1DecisionModel?: DecisionModel;
-  readonly authorizeCloudRequest?: (role: AiRole) => void;
+  readonly authorizeCloudRequest?: (role: AiRole, body: unknown, model: string) => string;
   readonly observeModel?: (observation: ModelObservation) => void;
   readonly wrapLocalModel?: (
     role: AiRole,
@@ -371,9 +371,12 @@ export function makeModelRegistry(
                   message: "Destino fora do endpoint ZDR autorizado.",
                 });
               }
-              options.authorizeCloudRequest?.(role);
+              const body = options.authorizeCloudRequest?.(role, init?.body, provider.model);
+              const headers = new Headers(init?.headers);
+              if (body !== undefined) headers.delete("content-length");
               return fetch(input, {
                 ...init,
+                ...(body !== undefined && { body, headers }),
                 redirect: "error",
                 timeout: encounterProposalTimeoutSeconds * 1000,
               });
