@@ -1,7 +1,13 @@
 import { Schema } from "effect";
 import { consultationOutputSchema } from "@medsuite/contracts/consultation";
 import { EncounterTranscript } from "@medsuite/contracts/realtime/encounter-api";
-import { createPatientAndOpen, setupFirstAdmin, signIn, signInAsAdmin } from "./helpers";
+import {
+  createPatientAndOpen,
+  installSyntheticMicrophone,
+  setupFirstAdmin,
+  signIn,
+  signInAsAdmin,
+} from "./helpers";
 import { expect, test } from "./native-fixture";
 import { startClinicalAiFixture, transcript } from "./clinical-ai-fixture";
 
@@ -55,17 +61,7 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
     expect(aiCfg.status(), await aiCfg.text()).toBe(200);
 
     const phone = await phoneContext.newPage();
-    await phone.addInitScript(() => {
-      Object.assign(window, {
-        medsuiteTestPcmCapture(push: (samples: Int16Array) => void, signal: AbortSignal) {
-          const pcm = Int16Array.from({ length: 4000 }, (_, index) =>
-            Math.round(1000 * Math.sin((index * Math.PI) / 40)),
-          );
-          const timer = window.setInterval(() => push(pcm), 250);
-          signal.addEventListener("abort", () => window.clearInterval(timer), { once: true });
-        },
-      });
-    });
+    await installSyntheticMicrophone(phone);
     await expect(
       desktop.getByTestId("header-microphone-status").locator("[data-mic-state='idle']"),
     ).toBeVisible();

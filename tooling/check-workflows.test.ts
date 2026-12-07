@@ -1,13 +1,32 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const workflowsDir = join(import.meta.dir, "..", ".github", "workflows");
+const actionsDir = join(import.meta.dir, "..", ".github", "actions");
 const workflowFiles = readdirSync(workflowsDir)
   .filter((name) => name.endsWith(".yml") || name.endsWith(".yaml"))
   .toSorted();
+const actionFiles = existsSync(actionsDir)
+  ? readdirSync(actionsDir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && /^action\.ya?ml$/u.test(entry.name))
+      .map(({ name, parentPath }) => join(parentPath, name))
+      .toSorted()
+  : [];
 
 const shaPinnedUses = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/u;
+
+function expectPinnedExternalActions(content: string) {
+  const lines = content.split(/\r?\n/u);
+  for (const line of lines) {
+    const trimmed = line.trimStart();
+    const match = /^(?:-\s+)?uses:\s*([^\s#]+)/u.exec(trimmed);
+    if (!match?.[1]) continue;
+    const target = match[1].replace(/^['"]|['"]$/gu, "");
+    if (target.startsWith("./") || target.startsWith("docker://")) continue;
+    expect(target).toMatch(shaPinnedUses);
+  }
+}
 
 describe("GitHub Actions workflow hardening", () => {
   test("discovers repository workflows", () => {
@@ -25,15 +44,7 @@ describe("GitHub Actions workflow hardening", () => {
     });
 
     test(`${file} pins every external action to a 40-char commit SHA`, () => {
-      const lines = content.split(/\r?\n/u);
-      for (const line of lines) {
-        const trimmed = line.trimStart();
-        const match = /^(?:-\s+)?uses:\s*([^\s#]+)/u.exec(trimmed);
-        if (!match?.[1]) continue;
-        const target = match[1].replace(/^['"]|['"]$/gu, "");
-        if (target.startsWith("./") || target.startsWith("docker://")) continue;
-        expect(target).toMatch(shaPinnedUses);
-      }
+      expectPinnedExternalActions(content);
     });
 
     test(`${file} disables credential persistence on actions/checkout`, () => {
@@ -53,6 +64,15 @@ describe("GitHub Actions workflow hardening", () => {
     test(`${file} verifies SHA-256 digests when downloading elan`, () => {
       if (!content.includes("leanprover/elan/releases/download/")) return;
       expect(content).toMatch(/sha256sum|shasum -a 256|Get-FileHash -Algorithm SHA256/u);
+    });
+  }
+
+  for (const actionPath of actionFiles) {
+    const content = readFileSync(actionPath, "utf8");
+    const label = actionPath.slice(actionsDir.length + 1);
+
+    test(`composite action ${label} pins every external action to a 40-char commit SHA`, () => {
+      expectPinnedExternalActions(content);
     });
   }
 });

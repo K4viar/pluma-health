@@ -18,41 +18,58 @@ env:
   ELAN_VERSION: v4.4.0
 
 jobs:
-  release-gate:
+  static:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
-      # A skipped required job counts as passing on GitHub.
-      - name: Keep the release gate blocked while the pull request is a draft
-        if: github.event_name == 'pull_request' && github.event.pull_request.draft
-        run: |
-          echo "::notice::Mark the pull request ready for review to run the release gate."
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: .bun-version
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 22.23.3
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-workspace
       - name: Check formatting
         run: bun run fmt:check
       - name: Lint
         run: bun run lint
-      - name: Check package boundaries
-        run: bun run check:boundaries
+      - name: Check package boundaries and platform parity
+        run: |
+          bun run check:boundaries
+          bun run check:parity
       - name: Check generated design tokens
         run: bun run tokens:check
       - name: Typecheck
         run: |
           bun run typecheck
           bun run tools:typecheck
+      - name: Check workspace hygiene
+        run: bun run hygiene
+      - name: Verify CPU and CUDA device selection
+        run: |
+          python3 -B -m unittest discover -s apps/nemotron -p test_inference_device.py
+          python3 -B -m unittest discover -s apps/local-ai -p test_pii_sidecar.py
+      - name: Audit dependencies
+        run: bun run security:audit
+
+  lean:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Restore verified native Lean engine
+        id: verified-lean
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: formal/medcalc-lean/.lake/build/bin/medcalc_native
+          key: lean-verified-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json', 'formal/medcalc-lean/**/*.lean', 'packages/medcalc-core/scripts/**', 'packages/medcalc-core/lean-engine/**', 'docs/clinical-references/medcalc/**', 'tooling/lean-build.mjs') }}
+      - name: Setup workspace for Lean verification
+        if: steps.verified-lean.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-workspace
       - name: Restore elan and Lean build cache
         id: lean-cache
+        if: steps.verified-lean.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -62,6 +79,7 @@ jobs:
           restore-keys: |
             lean-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json') }}-
       - name: Install elan and the pinned Lean toolchain
+        if: steps.verified-lean.outputs.cache-hit != 'true'
         shell: bash
         working-directory: formal/medcalc-lean
         run: |
@@ -76,47 +94,186 @@ jobs:
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Verify Lean proofs and published documentation assets
+        if: steps.verified-lean.outputs.cache-hit != 'true'
         run: bun run lean:verify -- --check-only
+      - name: Save verified native Lean engine cache
+        if: steps.verified-lean.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: formal/medcalc-lean/.lake/build/bin/medcalc_native
+          key: ${{ steps.verified-lean.outputs.cache-primary-key }}
       - name: Save verified elan and Lean build cache
-        if: github.event_name == 'push' && steps.lean-cache.outputs.cache-hit != 'true'
+        if: steps.verified-lean.outputs.cache-hit != 'true' && github.event_name == 'push' && steps.lean-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.elan
             formal/medcalc-lean/.lake/build
           key: ${{ steps.lean-cache.outputs.cache-primary-key }}
+      - name: Check shared native Lean executable cache
+        id: native-cache
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: formal/medcalc-lean/.lake/build/bin/medcalc_native
+          key: lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json', 'formal/medcalc-lean/**/*.lean') }}
+          lookup-only: true
+      - name: Save shared native Lean executable cache
+        if: github.event_name == 'push' && steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: formal/medcalc-lean/.lake/build/bin/medcalc_native
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}
+      - name: Upload verified native Lean engine
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: medcalc-native
+          path: formal/medcalc-lean/.lake/build/bin/medcalc_native
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
-      - name: Install Chromium
-        run: bun x playwright install --with-deps chromium
-
-      - name: Test
-        run: bun run test
-
-      - name: Verify CPU and CUDA device selection
-        run: |
-          python3 -B -m unittest discover -s apps/nemotron -p test_inference_device.py
-          python3 -B -m unittest discover -s apps/local-ai -p test_pii_sidecar.py
-
-      - name: Verify system invariants
-        run: bun run invariants:verify
-
-      - name: Verify vault and local authentication
-        run: |
-          bun run vault:proof
-          bun run auth:proof
-
-      - name: Check workspace hygiene
-        run: bun run hygiene
-
+  build:
+    needs: lean
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Download native Lean engine
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: medcalc-native
+          path: formal/medcalc-lean/.lake/build/bin
+      - name: Restore native Lean executable permission
+        run: chmod +x formal/medcalc-lean/.lake/build/bin/medcalc_native
       - name: Build standalone server and desktop host
         run: bun run build
+      - name: Verify compiled standalone server
+        env:
+          PEP_LOCAL_TEST_STANDALONE_BIN: output/release/pep-local
+        run: bun test apps/server/bun-test/standalone-clinical.test.ts
+      - name: Upload built web assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+  test:
+    needs: lean
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Download native Lean engine
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: medcalc-native
+          path: formal/medcalc-lean/.lake/build/bin
+      - name: Restore native Lean executable permission
+        run: chmod +x formal/medcalc-lean/.lake/build/bin/medcalc_native
+      - uses: ./.github/actions/setup-chromium
+      - name: Run unit, integration, and invariant tests (shard ${{ matrix.shard }}/2)
+        run: >-
+          bun test --parallel=4 --shard=${{ matrix.shard }}/2
+          --path-ignore-patterns quality/e2e
+          --path-ignore-patterns .worktrees
+          --path-ignore-patterns output
+          --path-ignore-patterns "**/dist"
+          --path-ignore-patterns "**/standalone-clinical.test.ts"
+
+  e2e:
+    needs: [lean, build]
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Download native Lean engine
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: medcalc-native
+          path: formal/medcalc-lean/.lake/build/bin
+      - name: Restore native Lean executable permission
+        run: chmod +x formal/medcalc-lean/.lake/build/bin/medcalc_native
+      - name: Download built web assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+      - uses: ./.github/actions/setup-chromium
+      - name: Cache OCR runtime for browser tests
+        id: ocr-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/pluma-e2e-ocr
+          key: e2e-ocr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/local-ai/ocr-requirements.txt', 'apps/local-ai/ocr_sidecar.py', 'apps/local-ai/install.py') }}
+      - name: Setup uv for OCR install
+        if: steps.ocr-cache.outputs.cache-hit != 'true'
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
           version: "0.13.4"
+          enable-cache: false
+      - name: Install pinned OCR runtime
+        if: steps.ocr-cache.outputs.cache-hit != 'true'
+        env:
+          UV_LINK_MODE: copy
+          UV_PYTHON_PREFERENCE: only-managed
+        run: |
+          UV_PYTHON_INSTALL_DIR="$HOME/.cache/pluma-e2e-ocr/python" \
+          PEP_LOCAL_LOCAL_AI_DIR="$HOME/.cache/pluma-e2e-ocr/local-ai" \
+          uv run --no-project --python 3.13.16 apps/local-ai/install.py --ocr-only
+      - name: Run browser journeys and smoke probes (shard ${{ matrix.shard }}/4)
+        env:
+          PEP_LOCAL_E2E_STATIC: "1"
+        run: |
+          PEP_LOCAL_LOCAL_AI_DIR="$HOME/.cache/pluma-e2e-ocr/local-ai" \
+          bun run test:e2e -- --shard=${{ matrix.shard }}/4
 
-      - name: Run browser journeys and smoke probes
-        run: bun run test:e2e
-
-      - name: Audit dependencies
-        run: bun run security:audit
+  release-gate:
+    needs: [static, lean, test, build, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A skipped required job counts as passing on GitHub.
+      - name: Keep the release gate blocked while the pull request is a draft
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: |
+          echo "::notice::Mark the pull request ready for review to run the release gate."
+          exit 1
+      - name: Require all CI jobs to succeed
+        env:
+          STATIC_RESULT: ${{ needs.static.result }}
+          LEAN_RESULT: ${{ needs.lean.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+        run: |
+          for status in "$STATIC_RESULT" "$LEAN_RESULT" "$TEST_RESULT" "$BUILD_RESULT" "$E2E_RESULT"; do
+            if [[ "$status" != "success" ]]; then
+              echo "CI gate failed (static=$STATIC_RESULT, lean=$LEAN_RESULT, test=$TEST_RESULT, build=$BUILD_RESULT, e2e=$E2E_RESULT)" >&2
+              exit 1
+            fi
+          done

@@ -188,19 +188,32 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
   const directory = mkdtempSync(join(tmpdir(), "pep-standalone-clinical-")),
     clean = join(directory, "clean");
   mkdirSync(clean);
-  const executable = join(directory, process.platform === "win32" ? "pep-local.exe" : "pep-local");
+  const prebuilt = process.env.PEP_LOCAL_TEST_STANDALONE_BIN?.trim();
+  const executable = prebuilt
+    ? resolve(prebuilt)
+    : join(directory, process.platform === "win32" ? "pep-local.exe" : "pep-local");
   let running: Awaited<ReturnType<typeof launch>> | undefined, socket: WebSocket | undefined;
   const recovery = "SYNTHETIC_STANDALONE_RECOVERY_3dd8",
     patientName = "SYNTHETIC_STANDALONE_PATIENT_çã";
   const vault = join(directory, "clinic.pepvault");
   try {
-    const build = buildStandalone("--outfile", executable);
-    const [code, buildOutput, buildError] = await Promise.all([
-      build.exited,
-      new Response(build.stdout).text(),
-      new Response(build.stderr).text(),
-    ]);
-    expect(code, buildOutput + buildError).toBe(0);
+    if (prebuilt) {
+      expect(existsSync(executable), `Prebuilt standalone binary missing at ${executable}`).toBe(
+        true,
+      );
+      expect(
+        existsSync(join(root, "apps/web/dist/index.html")),
+        "Built web assets missing at apps/web/dist/index.html",
+      ).toBe(true);
+    } else {
+      const build = buildStandalone("--outfile", executable);
+      const [code, buildOutput, buildError] = await Promise.all([
+        build.exited,
+        new Response(build.stdout).text(),
+        new Response(build.stderr).text(),
+      ]);
+      expect(code, buildOutput + buildError).toBe(0);
+    }
     writeFileSync(
       join(clean, ".env"),
       "PEP_LOCAL_HOST=0.0.0.0\nPEP_LOCAL_WEB_ORIGIN=https://hostile.invalid\nPEP_LOCAL_HOSTILE_SECRET=hostile-environment-secret\n",

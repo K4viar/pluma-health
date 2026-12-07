@@ -1,9 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 import { resolve } from "node:path";
+const useStatic = process.env.PEP_LOCAL_E2E_STATIC === "1";
 const apiPort = Number(process.env.PEP_LOCAL_TEST_API_PORT ?? 18877);
-const webPort = Number(process.env.PEP_LOCAL_TEST_WEB_PORT ?? 15173);
+const webPort = useStatic ? apiPort : Number(process.env.PEP_LOCAL_TEST_WEB_PORT ?? 15173);
 const apiBaseUrl = "http://127.0.0.1:" + apiPort;
-const webBaseUrl = "http://127.0.0.1:" + webPort;
+const webBaseUrl = useStatic ? apiBaseUrl : "http://127.0.0.1:" + webPort;
 const databasePath =
   process.env.PEP_LOCAL_TEST_VAULT_PATH ?? resolve("output/e2e", "clinic.pepvault");
 export default defineConfig({
@@ -37,13 +38,19 @@ export default defineConfig({
         PEP_LOCAL_DISABLE_OS_KEYRING: "1",
       },
     },
-    {
-      command:
-        "bun run --filter @medsuite/web dev --port " + webPort + " --strictPort --bypass-lock",
-      url: webBaseUrl,
-      timeout: 30000,
-      reuseExistingServer: false,
-      env: { VITE_API_BASE_URL: apiBaseUrl },
-    },
+    ...(useStatic
+      ? []
+      : [
+          {
+            command:
+              "bun run --filter @medsuite/web dev --port " +
+              webPort +
+              " --strictPort --bypass-lock",
+            url: webBaseUrl,
+            timeout: 30000,
+            reuseExistingServer: false,
+            env: { VITE_API_BASE_URL: apiBaseUrl },
+          },
+        ]),
   ],
 });

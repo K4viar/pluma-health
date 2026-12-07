@@ -18,6 +18,7 @@ export const test = base.extend<{
 }>({
   fixtureServer: ["clinical", { option: true }],
   native: async ({ browser, fixtureServer }, use) => {
+    const useStatic = process.env.PEP_LOCAL_E2E_STATIC === "1";
     const directory = mkdtempSync(join(tmpdir(), "pep-native-browser-"));
     const port = await freePort();
     const webUrl = `http://127.0.0.1:${port}`;
@@ -31,7 +32,7 @@ export const test = base.extend<{
       logs = (logs + chunk).slice(-65536);
     };
     try {
-      const apiPort = fixtureServer === "calendar" ? await freePort() : 0;
+      const apiPort = useStatic ? port : fixtureServer === "calendar" ? await freePort() : 0;
       const server = runCommand(
         "bun",
         [
@@ -80,27 +81,29 @@ export const test = base.extend<{
           throw new Error("Native server exited before readiness: " + result.output.slice(-1500));
         }),
       ]);
-      work.push(
-        runCommand(
-          "bun",
-          [
-            "run",
-            "--filter",
-            "@medsuite/web",
-            "dev",
-            "--port",
-            String(port),
-            "--strictPort",
-            "--bypass-lock",
-          ],
-          {
-            timeout: 120000,
-            signal: controller.signal,
-            env: { ...process.env, VITE_API_BASE_URL: apiUrl },
-            onOutput: capture,
-          },
-        ),
-      );
+      if (!useStatic) {
+        work.push(
+          runCommand(
+            "bun",
+            [
+              "run",
+              "--filter",
+              "@medsuite/web",
+              "dev",
+              "--port",
+              String(port),
+              "--strictPort",
+              "--bypass-lock",
+            ],
+            {
+              timeout: 120000,
+              signal: controller.signal,
+              env: { ...process.env, VITE_API_BASE_URL: apiUrl },
+              onOutput: capture,
+            },
+          ),
+        );
+      }
       await expect
         .poll(
           async () => {
@@ -119,7 +122,9 @@ export const test = base.extend<{
       await Promise.allSettled(work);
       rmSync(directory, { recursive: true, force: true });
       expect(await portClosed(port)).toBe(true);
-      if (apiUrl) expect(await portClosed(Number(new URL(apiUrl).port))).toBe(true);
+      if (apiUrl && Number(new URL(apiUrl).port) !== port) {
+        expect(await portClosed(Number(new URL(apiUrl).port))).toBe(true);
+      }
     }
   },
 });

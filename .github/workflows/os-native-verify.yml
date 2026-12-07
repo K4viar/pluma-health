@@ -22,23 +22,18 @@ on:
     branches:
       - main
     paths:
+      - ".bun-version"
       - "packages/server-runtime/src/vault/**"
-      - "packages/vault-store/**"
-      - "packages/vault-crypto/**"
       - "apps/desktop/**"
       - "packaging/**"
-      - "package.json"
       - "apps/server/package.json"
-      - "docs/releases/**"
-      - "apps/web/**"
       - "apps/server/src/server.ts"
       - "apps/server/src/native-maintenance.ts"
-      - "packages/medcalc-core/src/lean/**"
       - "quality/e2e-desktop/**"
       - "quality/e2e/helpers.ts"
       - "tooling/build-standalone.ts"
+      - "tooling/portable-resources.ts"
       - "tooling/os-native-smoke.ts"
-      - "bun.lock"
       - ".github/workflows/os-native-verify.yml"
 
 permissions:

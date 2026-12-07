@@ -165,3 +165,41 @@ export async function closeHelpIfOpen(page: Page) {
     await expect(helpHeading).toBeHidden();
   }
 }
+
+export async function installSyntheticMicrophone(page: Page) {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      medsuiteTestPcmCapture(push: (samples: Int16Array) => void, signal: AbortSignal) {
+        const pcm = Int16Array.from({ length: 4000 }, (_, index) =>
+          Math.round(1000 * Math.sin((index * Math.PI) / 40)),
+        );
+        const timer = window.setInterval(() => push(pcm), 250);
+        signal.addEventListener("abort", () => window.clearInterval(timer), { once: true });
+      },
+    });
+    const mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices) return;
+    mediaDevices.getUserMedia = async () => {
+      const audioContext = new AudioContext();
+      await audioContext.resume();
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      const destination = audioContext.createMediaStreamDestination();
+      oscillator.frequency.value = 440;
+      gain.gain.value = 0.08;
+      oscillator.connect(gain);
+      gain.connect(destination);
+      oscillator.start();
+      const stream = destination.stream;
+      for (const track of stream.getTracks()) {
+        const originalStop = track.stop.bind(track);
+        track.stop = () => {
+          originalStop();
+          oscillator.stop();
+          void audioContext.close().catch(() => undefined);
+        };
+      }
+      return stream;
+    };
+  });
+}
