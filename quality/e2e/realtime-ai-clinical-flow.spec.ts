@@ -12,6 +12,7 @@ import {
 import { YjsSnapshotCommit } from "@medsuite/contracts/realtime/yjs-sync";
 import {
   createPatientAndOpen,
+  installSyntheticMicrophone,
   openMainNavigation,
   setupFirstAdmin,
   signIn,
@@ -120,17 +121,7 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
       await issued.json(),
     );
     const mobile = await mobileContext.newPage();
-    await mobile.addInitScript(() => {
-      Object.assign(window, {
-        medsuiteTestPcmCapture(push: (samples: Int16Array) => void, signal: AbortSignal) {
-          const pcm = Int16Array.from({ length: 4000 }, (_, index) =>
-            Math.round(1000 * Math.sin((index * Math.PI) / 40)),
-          );
-          const timer = window.setInterval(() => push(pcm), 250);
-          signal.addEventListener("abort", () => window.clearInterval(timer), { once: true });
-        },
-      });
-    });
+    await installSyntheticMicrophone(mobile);
     await mobile.goto(`/capture/${encounterId}?captureToken=${token}`);
 
     const quickNotes = mobile.getByTestId("mobile-quick-notes");
