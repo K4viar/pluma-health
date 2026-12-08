@@ -7,6 +7,23 @@ export { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "./primiti
 export { EmptyState } from "./primitives/empty-state";
 export { PerformanceModeProvider, usePerformanceMode } from "./primitives/performance-mode";
 export { PlumaMark } from "./primitives/pluma-mark";
+export {
+  NoiseRings,
+  type NoiseRingsAnimation,
+  type NoiseRingsProps,
+} from "./primitives/oxyn/noise-rings";
+export {
+  DotCircle,
+  type DotCircleAnimation,
+  type DotCircleProps,
+} from "./primitives/oxyn/dot-circle";
+export {
+  DotSquare,
+  type DotSquareAnimation,
+  type DotSquareProps,
+} from "./primitives/oxyn/dot-square";
+export { WaveBars, type WaveBarsAnimation, type WaveBarsProps } from "./primitives/oxyn/wave-bars";
+export { ArcRings, type ArcRingsAnimation, type ArcRingsProps } from "./primitives/oxyn/arc-rings";
 export { Popover } from "./primitives/popover";
 export { Skeleton } from "./primitives/skeleton";
 export { Switch } from "./primitives/switch";

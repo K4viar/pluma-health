@@ -1,10 +1,11 @@
 import { useClinicalAlert } from "../clinical-alert";
 import { useState, type ReactNode } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Icon, type IconName } from "../icons";
 import { ScalePressable } from "../motion";
 import { useTheme } from "../theme";
+import { ActivityIcon, type ActivityKind } from "../activity";
 import {
   Action,
   Avatar,
@@ -25,8 +26,8 @@ export function Load<T>({
   const { colors } = useTheme();
   if (query.isPending)
     return (
-      <View style={styles.loadingBox}>
-        <ActivityIndicator color={colors.primary} accessibilityLabel="Carregando" />
+      <View accessibilityLiveRegion="polite" style={styles.loadingBox}>
+        <ActivityIcon kind="load" size={22} color={colors.primary} />
         <Text style={[styles.loadingText, { color: colors.muted }]}>Carregando…</Text>
       </View>
     );
@@ -55,6 +56,7 @@ export function Save<T>({
   variant,
   size = "md",
   icon,
+  activity = "upload",
 }: {
   label: string;
   run: () => Promise<T>;
@@ -64,6 +66,7 @@ export function Save<T>({
   variant?: ButtonVariant | undefined;
   size?: ButtonSize | undefined;
   icon?: IconName | undefined;
+  activity?: ActivityKind | undefined;
 }) {
   const showAlert = useClinicalAlert();
   const cache = useQueryClient();
@@ -82,6 +85,7 @@ export function Save<T>({
         size={size}
         icon={icon}
         loading={mutation.isPending}
+        activity={activity}
         disabled={disabled || mutation.isPending}
         onPress={() => {
           if (confirm)

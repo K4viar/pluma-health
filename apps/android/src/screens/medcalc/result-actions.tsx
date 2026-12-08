@@ -20,12 +20,14 @@ export function ResultActions({ text, name }: { text: string; name: string }) {
           secondary
           label={copied ? "Copiado" : "Copiar resultado e entradas"}
           loading={copy.isPending}
+          activity="transfer"
           onPress={() => copy.mutate(text)}
         />
         <Action
           secondary
           label="Compartilhar"
           loading={share.isPending}
+          activity="transfer"
           onPress={() => share.mutate(text)}
         />
       </ActionRow>

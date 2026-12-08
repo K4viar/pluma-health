@@ -7,7 +7,7 @@ import type {
 import { nativeRestoreUploadMaxBytes } from "@medsuite/contracts/vault-jobs";
 import { newId } from "@medsuite/shared/ids";
 import { formatDate, formatDateTime } from "@medsuite/shared/patient-display";
-import { useToast } from "@medsuite/ui";
+import { ArcRings, useToast } from "@medsuite/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import {
@@ -20,7 +20,15 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Field, Input, Panel, Textarea } from "../../components/ui/primitives";
+import {
+  Badge,
+  Button,
+  Field,
+  Input,
+  LoadingNotice,
+  Panel,
+  Textarea,
+} from "../../components/ui/primitives";
 import { nativeDeltas } from "../../lib/api/native-deltas";
 
 const deltaStatusKey = ["nativeVault", "deltaStatus"] as const;
@@ -375,7 +383,11 @@ export function VaultDeltaPanel() {
               onClick={() => exportMutation.mutate()}
               data-testid="delta-export-button"
             >
-              <ArrowDownToLine size={16} />
+              {exportMutation.isPending ? (
+                <ArcRings animation="transfer" size={16} decorative />
+              ) : (
+                <ArrowDownToLine size={16} />
+              )}
               {exportMutation.isPending ? "Exportando delta..." : "Exportar delta (.pepdelta)"}
             </Button>
           </div>
@@ -424,7 +436,16 @@ export function VaultDeltaPanel() {
               }}
               data-testid="delta-preflight-button"
             >
-              <ArrowUpFromLine size={16} />
+              {uploadAndPreflightMutation.isPending ? (
+                <ArcRings
+                  animation="transfer"
+                  size={16}
+                  decorative
+                  className="text-clinical-primary"
+                />
+              ) : (
+                <ArrowUpFromLine size={16} />
+              )}
               {uploadAndPreflightMutation.isPending
                 ? "Enviando e validando..."
                 : "Enviar e validar prévia"}
@@ -443,8 +464,14 @@ export function VaultDeltaPanel() {
 
           {preflightJobQuery.data?.job.status === "queued" ||
           preflightJobQuery.data?.job.status === "running" ? (
-            <output className="block text-sm text-clinical-muted">
-              Validando assinatura, integridade Merkle e cadeias do delta...
+            <output className="flex items-center gap-2.5 text-sm text-clinical-muted">
+              <ArcRings
+                animation="assemble"
+                size={20}
+                decorative
+                className="text-clinical-primary"
+              />
+              <span>Validando assinatura, integridade Merkle e cadeias do delta...</span>
             </output>
           ) : null}
 
@@ -508,6 +535,7 @@ export function VaultDeltaPanel() {
                   onClick={() => applyMutation.mutate(preflightResult)}
                   data-testid="delta-apply-button"
                 >
+                  {applying ? <ArcRings animation="work" size={16} decorative /> : null}
                   {applying ? "Aplicando..." : "Aplicar delta no cofre"}
                 </Button>
               </div>
@@ -680,9 +708,7 @@ function ConflictResolverCard({
       </div>
 
       {reviewQuery.isPending ? (
-        <output className="block text-sm text-clinical-muted">
-          Carregando versões em conflito...
-        </output>
+        <LoadingNotice kind="load">Carregando versões em conflito...</LoadingNotice>
       ) : null}
 
       {reviewQuery.error ? (

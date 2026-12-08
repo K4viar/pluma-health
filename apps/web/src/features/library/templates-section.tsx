@@ -28,6 +28,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   SectionHeader,
   Select,
   Textarea,
@@ -167,7 +168,7 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
         </Button>
       </div>
       <LibraryError error={rows.error ?? write.error} />
-      {rows.isPending ? <output className="block">Carregando modelos…</output> : null}
+      {rows.isPending ? <LoadingNotice kind="load">Carregando modelos…</LoadingNotice> : null}
       {rows.data?.length === 0 ? <EmptyState>Nenhum modelo encontrado.</EmptyState> : null}
       <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         {rows.data?.map((item) => {

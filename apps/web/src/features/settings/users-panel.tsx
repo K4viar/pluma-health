@@ -2,7 +2,7 @@ import { roleSchema, type Role } from "@medsuite/contracts/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
-import { Button, Field, Input, Panel } from "../../components/ui/primitives";
+import { Button, Field, Input, LoadingNotice, Panel } from "../../components/ui/primitives";
 import {
   createUser,
   listUserSessions,
@@ -250,7 +250,7 @@ function UserManagement({ ownId }: { ownId: string }) {
             {selected === user.id ? (
               <div className="mt-3 grid gap-2">
                 {sessions.isLoading ? (
-                  <output className="block">Carregando sessões...</output>
+                  <LoadingNotice kind="load">Carregando sessões...</LoadingNotice>
                 ) : sessions.data?.sessions.length ? (
                   sessions.data.sessions.map((session) => (
                     <div

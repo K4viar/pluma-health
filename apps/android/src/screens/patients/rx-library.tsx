@@ -61,7 +61,7 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
           ...rxSpecialties(all).map((name) => [name, name] as const),
         ]}
       />
-      {catalog.isPending ? <Message>Carregando acervo…</Message> : null}
+      {catalog.isPending ? <Message activity="load">Carregando acervo…</Message> : null}
       {catalog.error ? <Message error>{catalog.error.message}</Message> : null}
       {catalog.isSuccess ? (
         <SelectField

@@ -9,6 +9,7 @@ import { ArchiveAudioFormat, type PatientDocument } from "@medsuite/contracts/pa
 import { Schema } from "effect";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
 import { useQuery } from "@tanstack/react-query";
+import { WaveBars } from "@medsuite/ui";
 import { Mic, Smartphone, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Field, Select } from "../../components/ui/primitives";
@@ -446,7 +447,25 @@ export function DesktopAudioBar({
             silenceSeconds={phase === "recording" ? silenceSeconds : 0}
           />
         ) : null}
-        <output className="rounded-full border border-clinical-border px-2 py-1 text-xs">
+        <output className="inline-flex items-center gap-1.5 rounded-full border border-clinical-border px-2.5 py-1 text-xs">
+          {phase !== "idle" || remoteRecordingActive ? (
+            <WaveBars
+              animation={
+                phase === "starting" || (remoteRecordingActive && remotePhase === "starting")
+                  ? "ping"
+                  : phase === "stopping" || (remoteRecordingActive && remotePhase === "stopping")
+                    ? "upload"
+                    : "think"
+              }
+              size={18}
+              decorative
+              className={
+                phase === "recording" || (remoteRecordingActive && remotePhase === "recording")
+                  ? "text-clinical-danger"
+                  : "text-clinical-warning"
+              }
+            />
+          ) : null}
           {!connected
             ? "Desconectado"
             : remoteRecordingActive
@@ -506,11 +525,27 @@ export function DesktopAudioBar({
             <Smartphone size={16} className="shrink-0 text-clinical-primary" />
             {remoteRecordingActive ? (
               <Badge tone="red">
-                {remotePhase === "starting"
-                  ? `Preparando no ${remoteDeviceLabel}`
-                  : remotePhase === "stopping"
-                    ? `Finalizando no ${remoteDeviceLabel}`
-                    : `Gravando pelo ${remoteDeviceLabel}`}
+                <span className="inline-flex items-center gap-1.5">
+                  <WaveBars
+                    animation={
+                      remotePhase === "starting"
+                        ? "ping"
+                        : remotePhase === "stopping"
+                          ? "upload"
+                          : "think"
+                    }
+                    size={14}
+                    decorative
+                    className="text-current"
+                  />
+                  <span>
+                    {remotePhase === "starting"
+                      ? `Preparando no ${remoteDeviceLabel}`
+                      : remotePhase === "stopping"
+                        ? `Finalizando no ${remoteDeviceLabel}`
+                        : `Gravando pelo ${remoteDeviceLabel}`}
+                  </span>
+                </span>
               </Badge>
             ) : (
               <Badge tone="green">Celular pronto como microfone</Badge>

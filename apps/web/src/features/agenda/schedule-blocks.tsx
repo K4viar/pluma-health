@@ -14,6 +14,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
   Select,
@@ -244,7 +245,7 @@ export function BlocksPanel({
             Encerrados
           </label>
           {blocks.isPending ? (
-            <output className="block text-sm text-clinical-muted">Carregando bloqueios...</output>
+            <LoadingNotice kind="load">Carregando bloqueios...</LoadingNotice>
           ) : null}
           {blocks.data?.length === 0 ? (
             <EmptyState>

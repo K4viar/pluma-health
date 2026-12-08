@@ -788,6 +788,8 @@ function InstrumentForm({
             )}
             <Action
               label={evaluation.isPending ? "Calculando…" : "Calcular"}
+              loading={evaluation.isPending}
+              activity="assemble"
               disabled={evaluation.isPending}
               onPress={submit}
             />

@@ -7,6 +7,7 @@ import {
   type LabReviewRow,
 } from "@medsuite/client-runtime/lab-review";
 import { ocrMediaTypes, type LabExtractionProposal } from "@medsuite/contracts/ai/ocr";
+import { DotSquare } from "@medsuite/ui";
 import { Button, Field, Input } from "../../components/ui/primitives";
 import { clinicalApi } from "../../lib/api/client";
 import { getEnvironment } from "../../lib/api/settings";
@@ -263,10 +264,13 @@ function LabImportDialog({
           Revisar rótulos incomuns com IA após desidentificação local (nuvem ZDR)
         </label>
         {reading && (
-          <output>
-            {route !== "server"
-              ? "Reconhecendo o texto neste dispositivo…"
-              : "Reconhecendo o texto no computador da clínica…"}
+          <output className="flex items-center gap-2.5 rounded-lg border border-clinical-border bg-clinical-surface-subtle px-3 py-2 text-sm text-clinical-text">
+            <DotSquare animation="read" size={24} decorative className="text-clinical-primary" />
+            <span>
+              {route !== "server"
+                ? "Reconhecendo o texto neste dispositivo…"
+                : "Reconhecendo o texto no computador da clínica…"}
+            </span>
           </output>
         )}
         {proposal && (

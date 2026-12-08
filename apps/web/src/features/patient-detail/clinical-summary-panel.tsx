@@ -7,6 +7,7 @@ import {
   Button,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
   Textarea,
@@ -82,9 +83,9 @@ function ClinicalSummaryForm({
                 />
               </Field>
               {cidQuery.isPending && debouncedCidSearch.trim().length >= 2 ? (
-                <output className="block mt-2 text-sm text-clinical-muted">
+                <LoadingNotice kind="search" className="mt-2 text-sm text-clinical-muted">
                   Buscando referências...
-                </output>
+                </LoadingNotice>
               ) : null}
               {cidQuery.isError ? (
                 <p className="mt-2 text-sm text-clinical-danger-ink" role="alert">

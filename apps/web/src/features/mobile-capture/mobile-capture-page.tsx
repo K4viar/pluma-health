@@ -6,6 +6,7 @@ import type {
   TranscriptFeed,
 } from "@medsuite/client-runtime/realtime";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { DotCircle, WaveBars } from "@medsuite/ui";
 import { useQuery } from "@tanstack/react-query";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
@@ -107,7 +108,7 @@ function EncounterCapture({
           className={paired && connection !== "connected" ? "hidden" : "grid gap-4 xl:grid-cols-2"}
         >
           <QuickNotes client={client} editable={canWrite && connection === "connected"} />
-          <TranscriptPreview interims={interims} finals={finals} />
+          <TranscriptPreview capture={voice} interims={interims} finals={finals} />
         </div>
       ) : null}
     </div>
@@ -152,7 +153,10 @@ function AudioControls({
       <div data-testid="mobile-audio-status" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">Gravação de áudio</h2>
-          <output className="rounded-full border border-clinical-border bg-clinical-surface-subtle px-3 py-1 text-sm font-medium text-clinical-text">
+          <output className="inline-flex items-center gap-1.5 rounded-full border border-clinical-border bg-clinical-surface-subtle px-3 py-1 text-sm font-medium text-clinical-text">
+            {connection === "connecting" || connection === "reconnecting" ? (
+              <DotCircle animation="ping" size={14} decorative className="text-clinical-warning" />
+            ) : null}
             {connectionLabel(connection)}
           </output>
         </div>
@@ -183,10 +187,23 @@ function AudioControls({
       >
         {buttonLabel}
       </Button>
-      {phase === "starting" && (
-        <output>Preparando microfone e motor de transcrição. Aguarde para falar.</output>
-      )}
-      {phase === "recording" && <output>Motor pronto · Gravando</output>}
+      {phase !== "idle" ? (
+        <output className="flex items-center gap-2.5 text-sm font-medium text-clinical-text">
+          <WaveBars
+            animation={phase === "starting" ? "ping" : phase === "stopping" ? "upload" : "think"}
+            size={24}
+            decorative
+            className={phase === "recording" ? "text-clinical-danger" : "text-clinical-warning"}
+          />
+          <span>
+            {phase === "starting"
+              ? "Preparando microfone e motor de transcrição. Aguarde para falar."
+              : phase === "stopping"
+                ? "Finalizando e salvando transcrição…"
+                : "Motor pronto · Gravando"}
+          </span>
+        </output>
+      ) : null}
       <VoiceLevelMeter
         active={phase === "recording"}
         level={audioLevel}
@@ -244,7 +261,12 @@ function QuickNotes({ client, editable }: { client: EncounterRealtimeClient; edi
   );
 }
 
-function TranscriptPreview({ interims, finals }: Pick<TranscriptFeed, "finals" | "interims">) {
+function TranscriptPreview({
+  capture,
+  interims,
+  finals,
+}: Pick<TranscriptFeed, "finals" | "interims"> & { capture: VoiceCapture | null | undefined }) {
+  const { phase } = useAtomValue(capture?.state ?? idleVoiceCaptureAtom);
   const live = Object.entries(interims);
   const recent = useMemo(() => Object.values(finals).slice(-4), [finals]);
   return (
@@ -266,7 +288,14 @@ function TranscriptPreview({ interims, finals }: Pick<TranscriptFeed, "finals" |
           </p>
         ))}
         {live.length === 0 && recent.length === 0 ? (
-          <p className={muted}>Aguardando transcrição.</p>
+          phase === "recording" ? (
+            <p className={`inline-flex items-center gap-2 ${muted}`}>
+              <WaveBars animation="idle" size={16} decorative className="text-clinical-primary" />
+              <span>Aguardando transcrição.</span>
+            </p>
+          ) : (
+            <p className={muted}>Aguardando transcrição.</p>
+          )
         ) : null}
       </div>
     </section>

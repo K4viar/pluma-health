@@ -165,7 +165,7 @@ export function PrescriptionsPanel({ hub, patient, encounter, canWrite, open }: 
   return (
     <Section title="Receitas">
       <RxLibrary hub={hub} patient={patient} encounter={encounter} canWrite={canWrite} />
-      {records.isPending && <Message>Carregando receitas…</Message>}
+      {records.isPending && <Message activity="load">Carregando receitas…</Message>}
       {records.error && <Message error>{records.error.message}</Message>}
       {records.data?.prescriptions.map((item) => (
         <Section key={item.id}>

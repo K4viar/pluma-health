@@ -65,7 +65,7 @@ import type { ClinicalMacro, EditorPreferences } from "../lib/editor-preferences
 import { readRichText, toEditorContent } from "../lib/rich-text";
 import { useLocalDictation } from "../lib/use-local-dictation";
 import { ClinicalMacrosDialog } from "./clinical-editor-macros-dialog";
-import { Button, Field, Input, Select } from "./ui/primitives";
+import { Button, Field, Input, LoadingNotice, Select } from "./ui/primitives";
 
 const alignments = [
   { value: "left", label: "Alinhar à esquerda", Icon: AlignLeft },
@@ -737,7 +737,9 @@ export function ClinicalEditor({
   if (!editor || !formatting) {
     return (
       <div className="rounded-md border border-clinical-border p-4 text-sm text-clinical-muted">
-        Carregando editor...
+        <LoadingNotice kind="edit" size={20}>
+          Carregando editor...
+        </LoadingNotice>
       </div>
     );
   }

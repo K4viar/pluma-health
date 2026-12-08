@@ -13,7 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AppShell } from "../../components/app-shell";
-import { Button, Field, Input } from "../../components/ui/primitives";
+import { Button, Field, Input, LoadingNotice } from "../../components/ui/primitives";
 import { nativeVault, NativeVaultHttpError } from "../../lib/api/native-vault";
 import { clearNativePrivateQueries, nativeKeys } from "../../lib/native-private-state";
 import { useLoginProfile } from "../use-login-profile";
@@ -200,25 +200,29 @@ export function NativeVaultLayout() {
   if (lock.isPending || signingOut)
     return (
       <Gate title={signingOut ? "Encerrando sessão" : "Bloqueando cofre"}>
-        <output className="block">
+        <LoadingNotice kind="assemble" size={26}>
           {signingOut
             ? "Aguarde a confirmação do servidor."
             : "O servidor está verificando e fechando o cofre."}
-        </output>
+        </LoadingNotice>
       </Gate>
     );
 
   if (!status.data)
     return (
       <Gate title="Conectando ao cofre">
-        <output className="block">Carregando estado do cofre...</output>
+        <LoadingNotice kind="vault" size={26}>
+          Carregando estado do cofre...
+        </LoadingNotice>
       </Gate>
     );
 
   if (status.data.state === "restoring")
     return (
       <Gate title="Restaurando cofre">
-        <output className="block">Aguarde a conclusão da restauração...</output>
+        <LoadingNotice kind="transfer" size={28}>
+          Aguarde a conclusão da restauração...
+        </LoadingNotice>
       </Gate>
     );
 
@@ -234,7 +238,9 @@ export function NativeVaultLayout() {
   if (!setup.data)
     return (
       <Gate title="Verificando configuração">
-        <output className="block">Carregando configuração...</output>
+        <LoadingNotice kind="load" size={24}>
+          Carregando configuração...
+        </LoadingNotice>
       </Gate>
     );
 
@@ -243,7 +249,9 @@ export function NativeVaultLayout() {
   if (!session.data)
     return (
       <Gate title="Verificando sessão">
-        <output className="block">Carregando sessão...</output>
+        <LoadingNotice kind="load" size={24}>
+          Carregando sessão...
+        </LoadingNotice>
       </Gate>
     );
 
@@ -426,7 +434,7 @@ function NativeLoginForm() {
       <GoogleSignIn />
       <div className="grid gap-4">
         {profilesQuery.isPending ? (
-          <output className="block text-sm text-clinical-muted">Carregando perfis...</output>
+          <LoadingNotice kind="load">Carregando perfis...</LoadingNotice>
         ) : login.kind === "identifier" ? (
           <form
             autoComplete="off"
@@ -560,7 +568,7 @@ function NativeLoginForm() {
                 ) : null}
               </form>
             ) : (
-              <output className="block text-sm text-clinical-muted">Carregando perfis...</output>
+              <LoadingNotice kind="load">Carregando perfis...</LoadingNotice>
             )}
           </>
         )}

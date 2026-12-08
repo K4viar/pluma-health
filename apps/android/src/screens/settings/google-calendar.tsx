@@ -63,8 +63,10 @@ export function GoogleCalendar({ hub, user }: Pick<ScreenProps, "hub" | "user">)
           return (
             <>
               <Message>{googleCalendarStatusLabels[data.status]}</Message>
-              {data.authorizing && <Message>Aguardando autorização no navegador…</Message>}
-              {data.syncing && <Message>Sincronizando…</Message>}
+              {data.authorizing && (
+                <Message activity="await">Aguardando autorização no navegador…</Message>
+              )}
+              {data.syncing && <Message activity="sync">Sincronizando…</Message>}
               {data.lastError && <Message error>{data.lastError}</Message>}
               {data.binding?.lastSyncedAt && (
                 <Message>

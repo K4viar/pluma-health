@@ -14,6 +14,7 @@
     "@medsuite/contracts": "workspace:*",
     "@medsuite/medcalc-core": "workspace:*",
     "@medsuite/medcalc-presentation": "workspace:*",
+    "@medsuite/ui": "workspace:*",
     "@tanstack/history": "1.162.5",
     "@tanstack/react-router": "catalog:",
     "fuse.js": "7.5.0",

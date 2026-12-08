@@ -7,6 +7,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   SectionHeader,
   Select,
   Textarea,
@@ -105,7 +106,7 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
         </Button>
       </div>
       <LibraryError error={rows.error ?? write.error} />
-      {rows.isPending ? <output className="block">Carregando prompts…</output> : null}
+      {rows.isPending ? <LoadingNotice kind="load">Carregando prompts…</LoadingNotice> : null}
       {rows.data?.length === 0 ? <EmptyState>Nenhum prompt encontrado.</EmptyState> : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.data?.map((item) => (

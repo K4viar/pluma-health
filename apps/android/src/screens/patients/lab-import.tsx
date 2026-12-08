@@ -137,7 +137,7 @@ function LabImportDialog({
         onValueChange={setRefineLabels}
         disabled={reading || save.isPending}
       />
-      {reading && <Message>Reconhecendo o texto no computador da clínica…</Message>}
+      {reading && <Message activity="read">Reconhecendo o texto no computador da clínica…</Message>}
       {proposal && (
         <View style={[styles.sections, !stacked && styles.columns]}>
           <View style={!stacked && styles.column}>

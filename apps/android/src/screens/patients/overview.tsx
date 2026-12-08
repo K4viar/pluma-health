@@ -267,7 +267,7 @@ export function SafetyPanel({
   });
   return (
     <Section title="Segurança clínica">
-      {rows.isPending && <Message>Carregando alertas…</Message>}
+      {rows.isPending && <Message activity="load">Carregando alertas…</Message>}
       {rows.error && <Message error>{rows.error.message}</Message>}
       {rows.data?.entries.map((entry) => (
         <Section key={entry.id} title={`${categoryLabels[entry.category]} · ${entry.label}`}>
@@ -369,7 +369,7 @@ export function OverviewPanel(props: PatientPanelProps) {
   });
   return (
     <>
-      {summary.isPending && <Message>Carregando resumo clínico…</Message>}
+      {summary.isPending && <Message activity="load">Carregando resumo clínico…</Message>}
       {summary.error && <Message error>{summary.error.message}</Message>}
       {summary.data && (
         <SummaryEditor

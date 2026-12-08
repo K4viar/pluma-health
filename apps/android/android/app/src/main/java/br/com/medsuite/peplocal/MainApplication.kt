@@ -14,6 +14,7 @@ class MainApplication : Application(), ReactApplication {
         getDefaultReactHost(this, PackageList(this).packages.apply {
             add(HubPlatformPackage())
             add(CapturePrintPackage())
+            add(OxynActivityPackage())
         })
     }
 

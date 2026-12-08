@@ -8,6 +8,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
 } from "../../components/ui/primitives";
@@ -46,9 +47,9 @@ export function PatientSearch({
         <p className="mt-2 text-xs text-clinical-muted">Digite mais um caractere para buscar.</p>
       ) : null}
       {globalPatientsQuery.isFetching && debouncedSearch.trim().length >= 2 ? (
-        <output className="block mt-2 text-xs text-clinical-muted">
+        <LoadingNotice kind="search" size={16} className="mt-2 text-xs text-clinical-muted">
           Buscando em todos os prontuários...
-        </output>
+        </LoadingNotice>
       ) : null}
       {globalPatientsQuery.isError && debouncedSearch.trim().length >= 2 ? (
         <div

@@ -105,11 +105,13 @@ export function Backups(props: ScreenProps) {
         {policy.data?.policy.clinicalArchive && (
           <Save
             label="Registrar versão clínica"
+            activity="transfer"
             run={() => hub.backup.create(hub.newRequestId(), "clinical")}
           />
         )}
         <Save
           label="Criar cópia completa"
+          activity="transfer"
           run={() => hub.backup.create(hub.newRequestId(), "recovery")}
         />
         <Load query={jobs}>
@@ -127,7 +129,15 @@ export function Backups(props: ScreenProps) {
                         : names[job.type]
                     }
                   >
-                    <Message>
+                    <Message
+                      activity={
+                        job.status === "running" || job.status === "queued"
+                          ? job.type === "vault.restore.preflight"
+                            ? "assemble"
+                            : "transfer"
+                          : undefined
+                      }
+                    >
                       {states[job.status]} · {dateTime(job.createdAt)}
                     </Message>
                     {job.error && <Message error>{job.error}</Message>}
@@ -144,6 +154,7 @@ export function Backups(props: ScreenProps) {
                         ) : (
                           <Save
                             label="Salvar arquivo .pepvault no aparelho"
+                            activity="download"
                             run={() => hub.snapshotFiles.save(result.artifactId)}
                           />
                         )}
@@ -195,6 +206,7 @@ export function Backups(props: ScreenProps) {
               {!jobId && (
                 <Save
                   label="Verificar backup e preparar prévia"
+                  activity="assemble"
                   disabled={pass.length < 12}
                   run={() =>
                     hub.backup.preflight({
@@ -212,7 +224,13 @@ export function Backups(props: ScreenProps) {
                 />
               )}
               {!!jobId && !preview && (
-                <Message>
+                <Message
+                  activity={
+                    !selected || selected.status === "queued" || selected.status === "running"
+                      ? "assemble"
+                      : undefined
+                  }
+                >
                   {selected?.error ??
                     (selected ? states[selected.status] : "Consultando a prévia…")}
                 </Message>
@@ -240,6 +258,7 @@ export function Backups(props: ScreenProps) {
                   />
                   <Save
                     label="Aplicar restauração"
+                    activity="transfer"
                     confirm="Substituir o cofre do hub por esta cópia verificada? As sessões serão encerradas."
                     disabled={
                       confirmation !== "RESTAURAR" ||

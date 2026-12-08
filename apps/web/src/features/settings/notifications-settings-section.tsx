@@ -3,7 +3,14 @@ import { Switch } from "@medsuite/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { getErrorMessage } from "@medsuite/shared/errors";
-import { Button, Field, Input, Panel, SectionHeader } from "../../components/ui/primitives";
+import {
+  Button,
+  Field,
+  Input,
+  LoadingNotice,
+  Panel,
+  SectionHeader,
+} from "../../components/ui/primitives";
 import { getSession, queryKeys } from "../../lib/api";
 import {
   workspaceApi,
@@ -49,7 +56,7 @@ export function NotificationsSettingsSection() {
         </div>
       )}
       {preferences.isPending && (
-        <p className="text-sm text-clinical-muted">Carregando preferências...</p>
+        <LoadingNotice kind="load">Carregando preferências...</LoadingNotice>
       )}
       {preferences.data && (
         <NotificationForm initial={preferences.data.preferences} canWrite={canWrite} />

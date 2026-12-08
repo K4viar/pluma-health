@@ -253,7 +253,7 @@ export function EncounterProposals({
     <Section title="Propostas clínicas">
       {generating && !cancelled && (
         <>
-          <Message>
+          <Message activity="analyze">
             Gerando proposta… Se usar Cloud ZDR, a desidentificação local ocorre antes do envio.
           </Message>
           <Action

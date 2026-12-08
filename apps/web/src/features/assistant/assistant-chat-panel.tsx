@@ -1,6 +1,6 @@
 import { useLocalDictation } from "../../lib/use-local-dictation";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
-import { keyedJsonItems, useToast } from "@medsuite/ui";
+import { DotCircle, keyedJsonItems, NoiseRings, useToast } from "@medsuite/ui";
 import type {
   AssistantAttachment,
   AssistantEffort,
@@ -474,7 +474,10 @@ export function AssistantChatPanel({
           </p>
         )}
         {details.isPending && threadId && (
-          <output className="block p-5 text-sm text-clinical-muted">Carregando conversa…</output>
+          <output className="flex items-center gap-2.5 p-5 text-sm text-clinical-muted">
+            <DotCircle animation="load" size={20} decorative className="text-clinical-primary" />
+            <span>Carregando conversa…</span>
+          </output>
         )}
         {!details.isError && (!threadId || thread) && !thread?.messages.length && !live && (
           <div className="m-auto w-full max-w-xl px-5 py-8">
@@ -517,13 +520,32 @@ export function AssistantChatPanel({
                 <p className="ml-auto max-w-[90%] whitespace-pre-wrap break-words rounded-2xl bg-clinical-accent-surface px-4 py-3 text-sm">
                   {live.sent}
                 </p>
-                <p className="whitespace-pre-wrap break-words px-1 text-sm leading-6">
-                  {live.response}
-                  <span
-                    aria-hidden="true"
-                    className="ml-1 inline-block h-3 w-1 rounded bg-clinical-accent"
-                  />
-                </p>
+                <div className="grid gap-2 px-1">
+                  <div
+                    className={`inline-flex w-fit items-center gap-2.5 rounded-xl border border-clinical-border/80 bg-clinical-surface-subtle/80 text-xs font-medium text-clinical-muted transition-[padding] duration-[var(--motion-duration-normal)] ${
+                      live.response ? "px-2.5 py-1.5" : "px-3.5 py-2.5"
+                    }`}
+                  >
+                    <NoiseRings
+                      animation={live.response ? "stream" : effort === "high" ? "ponder" : "think"}
+                      size={live.response ? 22 : 34}
+                      decorative
+                      className="text-clinical-primary"
+                    />
+                    <span className="text-clinical-text">
+                      {live.response
+                        ? "Respondendo…"
+                        : effort === "high"
+                          ? "Raciocinando em profundidade…"
+                          : "Analisando contexto clínico…"}
+                    </span>
+                  </div>
+                  {live.response ? (
+                    <p className="whitespace-pre-wrap break-words text-sm leading-6">
+                      {live.response}
+                    </p>
+                  ) : null}
+                </div>
                 <output className="sr-only">Gerando resposta</output>
               </>
             )}
@@ -607,7 +629,9 @@ export function AssistantChatPanel({
             </button>
             <button
               type="button"
-              className={button}
+              className={
+                button + (listening ? " bg-clinical-primary/10 text-clinical-primary" : "")
+              }
               title={listening ? "Parar ditado" : "Ditado por voz"}
               aria-label={listening ? "Parar ditado" : "Ditado por voz"}
               disabled={dictation.state === "checking" || (!!live && !listening)}
@@ -620,7 +644,17 @@ export function AssistantChatPanel({
                 )
               }
             >
-              <Mic size={16} />
+              {listening ? (
+                <NoiseRings
+                  animation="voice"
+                  level={0.68}
+                  size={18}
+                  decorative
+                  className="text-clinical-primary"
+                />
+              ) : (
+                <Mic size={16} />
+              )}
             </button>
             <label className="mr-auto flex items-center gap-1.5 text-xs text-clinical-muted">
               Esforço
@@ -674,7 +708,12 @@ export function AssistantChatPanel({
               </label>
               <div>
                 <p className="font-semibold">Prompts salvos</p>
-                {prompts.isPending && <p>Carregando prompts…</p>}
+                {prompts.isPending && (
+                  <p className="flex items-center gap-1.5 text-clinical-muted">
+                    <DotCircle animation="load" size={16} decorative />
+                    <span>Carregando prompts…</span>
+                  </p>
+                )}
                 {prompts.isError && <p>Não foi possível carregar os prompts.</p>}
                 {prompts.data?.length === 0 && <p>Nenhum prompt salvo.</p>}
                 <ul className="max-h-32 overflow-y-auto">

@@ -12,7 +12,7 @@ import {
   ScrollText,
 } from "lucide-react";
 import { useState } from "react";
-import { Button } from "../../components/ui/primitives";
+import { Button, LoadingNotice } from "../../components/ui/primitives";
 import { listRxCatalog } from "../../lib/api";
 import { listLibrarySummary } from "../../lib/api/library";
 import { KnowledgeSection } from "./knowledge-section";
@@ -173,7 +173,9 @@ export function LibraryHubPage() {
       ) : (
         <section aria-label="Visão geral" className="grid gap-3">
           <LibraryError error={summary.error} />
-          {summary.isPending ? <output className="block">Carregando biblioteca…</output> : null}
+          {summary.isPending ? (
+            <LoadingNotice kind="load">Carregando biblioteca…</LoadingNotice>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {sections.map(({ id, title, icon: Icon }) => {
               const count =

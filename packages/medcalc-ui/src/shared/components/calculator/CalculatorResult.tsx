@@ -1,3 +1,4 @@
+import { DotCircle } from "@medsuite/ui";
 import type * as React from "react";
 
 import { CalculatorBadge } from "./CalculatorBadge";
@@ -69,8 +70,11 @@ export function CalculatorResult({
       {...props}
     >
       {status === "current" || updateStatus ? (
-        <output className="mb-2 block text-xs text-clinical-muted">
-          {updateStatus ?? "Atualizado automaticamente com as entradas válidas."}
+        <output className="mb-2 flex items-center gap-2 text-xs text-clinical-muted">
+          {updateStatus ? (
+            <DotCircle animation="process" size={16} decorative className="text-clinical-primary" />
+          ) : null}
+          <span>{updateStatus ?? "Atualizado automaticamente com as entradas válidas."}</span>
         </output>
       ) : null}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">

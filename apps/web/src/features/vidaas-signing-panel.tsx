@@ -17,7 +17,7 @@ import {
 import { clientRuntime } from "../connection/runtime";
 import { getActiveApiBaseUrl } from "../lib/api/client";
 import { queryKeys } from "../lib/api";
-import { Button, Field, Select } from "../components/ui/primitives";
+import { Button, Field, LoadingNotice, Select } from "../components/ui/primitives";
 import { signSerproHash } from "./serpro-local-signer";
 import { fileToBase64 } from "./patient-detail/helpers";
 
@@ -385,7 +385,11 @@ export function VidaasSigningPanel({
           <p className="break-all text-xs">SHA-256: {state.sha256}</p>
         </>
       )}
-      {task.isPending && <output>Processando assinatura…</output>}
+      {task.isPending && (
+        <LoadingNotice kind="process" size={20} className="text-sm text-clinical-text">
+          Processando assinatura…
+        </LoadingNotice>
+      )}
       {task.error && (
         <div role="alert">
           <p>{task.error.message}</p>

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import type { AiSetupStatus } from "@medsuite/contracts/ai/provider-config";
+import { DotCircle } from "@medsuite/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button, Field, Select } from "../../components/ui/primitives";
@@ -67,7 +68,14 @@ export function AiSetupGuide({
           disabled={inspection.isPending}
           onClick={() => inspection.mutate()}
         >
-          {inspection.isPending ? "Verificando..." : "Verificar IA neste computador"}
+          {inspection.isPending ? (
+            <>
+              <DotCircle animation="ping" size={16} decorative className="text-clinical-primary" />
+              <span>Verificando...</span>
+            </>
+          ) : (
+            "Verificar IA neste computador"
+          )}
         </Button>
       </div>
       {inspection.error && (

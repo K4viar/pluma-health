@@ -8,6 +8,7 @@ import {
   Button,
   EmptyState,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
 } from "../../components/ui/primitives";
@@ -138,13 +139,13 @@ function TrashList() {
               {restore.error?.message ?? trash.error?.message ?? session.error?.message}
             </p>
           )}
-          {!trash.error && !trash.data?.items.length && (
-            <EmptyState>
-              {trash.isPending
-                ? "Carregando itens da lixeira..."
-                : "Nenhum item encontrado na lixeira."}
-            </EmptyState>
-          )}
+          {!trash.error &&
+            !trash.data?.items.length &&
+            (trash.isPending ? (
+              <LoadingNotice kind="load">Carregando itens da lixeira...</LoadingNotice>
+            ) : (
+              <EmptyState>Nenhum item encontrado na lixeira.</EmptyState>
+            ))}
           <ul className="grid gap-2">
             {trash.data?.items.map((item) => (
               <li

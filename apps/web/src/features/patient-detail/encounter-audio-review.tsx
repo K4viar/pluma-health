@@ -13,7 +13,7 @@ import { Dialog } from "@medsuite/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Headphones } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
-import { Button, Field, Textarea } from "../../components/ui/primitives";
+import { ActivityIcon, Button, Field, Textarea } from "../../components/ui/primitives";
 import { clinicalApi, queryKeys } from "../../lib/api";
 import { getAccessEpoch } from "../../lib/access-scope";
 
@@ -334,7 +334,16 @@ function ClipPlayer({ encounterId, point }: { encounterId: string; point: Acoust
   return (
     <div className="grid gap-2">
       <Button variant="secondary" disabled={busy} onClick={() => void play()}>
-        {busy ? "Carregando trecho…" : loaded ? "Ouvir novamente" : "Ouvir trecho"}
+        {busy ? (
+          <>
+            <ActivityIcon kind="listen" size={16} />
+            <span>Carregando trecho…</span>
+          </>
+        ) : loaded ? (
+          "Ouvir novamente"
+        ) : (
+          "Ouvir trecho"
+        )}
       </Button>
       <audio
         ref={attachAudio}

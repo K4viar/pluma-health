@@ -4,6 +4,7 @@ import { heartScoreInputSchema } from "@medsuite/medcalc-core/apps/cardiovascula
 import { chadsVascInputSchema } from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
 import { curb65InputSchema } from "@medsuite/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/schema";
 import type { ComputableScoreCard, ScoreProposalCard } from "@medsuite/contracts";
+import { DotCircle } from "@medsuite/ui";
 import { useMemo, useRef, useState } from "react";
 import { lazyCalculators } from "./registry/calculators";
 import { CATALOG, CATALOG_BY_KEY } from "./registry/catalog";
@@ -97,7 +98,14 @@ function SchemaCalculator({ card, initialValues }: Props) {
   }
 
   if (metadata === null) return <p role="alert">Os campos da calculadora estão indisponíveis.</p>;
-  if (!metadata) return <output className="block">Carregando campos…</output>;
+  if (!metadata) {
+    return (
+      <output className="inline-flex items-center gap-2 text-sm text-clinical-muted">
+        <DotCircle animation="load" size={18} decorative className="text-clinical-primary" />
+        <span>Carregando campos…</span>
+      </output>
+    );
+  }
   const ids = new Set(fieldSchemas(metadata.schema, values).map(([id]) => id));
   const input = Object.fromEntries(Object.entries(values).filter(([id]) => ids.has(id)));
   const missing = missingInputs(metadata.schema, input);

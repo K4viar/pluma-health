@@ -140,6 +140,7 @@ function DocumentUpload({
       <Action
         label="Salvar documento no prontuário"
         loading={upload.isPending}
+        activity="upload"
         disabled={busy || !file || !title.trim()}
         onPress={() => upload.mutate()}
       />
@@ -216,6 +217,7 @@ function DocumentDownload({
       <Action
         label="Escolher destino e salvar cópia"
         loading={download.isPending}
+        activity="download"
         disabled={!acknowledged || download.isPending}
         onPress={() => download.mutate()}
       />
@@ -237,7 +239,7 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
       {canWrite && (
         <Action icon="file-text" label="Anexar documento" onPress={() => setAdding(true)} />
       )}
-      {documents.isPending && <Message>Carregando documentos…</Message>}
+      {documents.isPending && <Message activity="load">Carregando documentos…</Message>}
       {documents.error && (
         <>
           <Message error>{documents.error.message}</Message>
