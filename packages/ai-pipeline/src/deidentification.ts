@@ -33,6 +33,11 @@ export interface ZdrAllowlistEntry {
   readonly providerId: string;
   readonly baseUrl: string;
   readonly models: readonly string[];
+  /** Operator-attested account guardrail and approved ZDR endpoint slugs. */
+  readonly openRouter?: {
+    readonly strictZdrVerified: true;
+    readonly providers: readonly string[];
+  };
 }
 
 const tokenKinds = {

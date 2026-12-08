@@ -1,6 +1,7 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
   AiRole,
+  type CloudZdrProvider,
   aiRoleLabels,
   type AiProviderConfig,
   type DecisionModelProvider,
@@ -13,6 +14,9 @@ import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 import { Context, Effect, Layer } from "effect";
 import type { DecisionModel } from "./decision-model";
+import { openRouterZdrTransform } from "./cache-routing";
+import { createLocalPrefixFetch } from "./local-prefix-cache";
+import type { PrefixAdmission } from "./prefix-admission";
 import {
   assertZdrPolicy,
   modelDetector,
@@ -39,16 +43,43 @@ export function withModelLease(
           const result = await doStream();
           const reader = result.stream.getReader();
           const lease = Promise.withResolvers<void>();
-          const stream = new ReadableStream({
+          const signal = params.abortSignal;
+          let finished = false;
+          let aborting = false;
+          type Part = NonNullable<Awaited<ReturnType<typeof reader.read>>["value"]>;
+          let output: ReadableStreamDefaultController<Part> | undefined;
+          const finish = () => {
+            if (finished) return;
+            finished = true;
+            signal?.removeEventListener("abort", onAbort);
+            lease.resolve();
+          };
+          const onAbort = () => {
+            if (finished || aborting) return;
+            aborting = true;
+            output?.error(signal?.reason);
+            // Even if the downstream consumer has not read its first chunk,
+            // cancel the upstream stream and settle its model lease.
+            void reader
+              .cancel(signal?.reason)
+              .catch(() => {})
+              .finally(finish);
+          };
+          const stream = new ReadableStream<Part>({
+            start(controller) {
+              output = controller;
+            },
             async pull(controller) {
               try {
                 const chunk = await reader.read();
+                if (aborting) return;
                 if (chunk.done) {
-                  lease.resolve();
+                  finish();
                   controller.close();
                 } else controller.enqueue(chunk.value);
               } catch (error) {
-                lease.resolve();
+                if (aborting) return;
+                finish();
                 controller.error(error);
               }
             },
@@ -56,10 +87,12 @@ export function withModelLease(
               try {
                 await reader.cancel(reason);
               } finally {
-                lease.resolve();
+                finish();
               }
             },
           });
+          signal?.addEventListener("abort", onAbort, { once: true });
+          if (signal?.aborted) onAbort();
           resolve({ ...result, stream });
           await lease.promise;
         }).catch(reject);
@@ -76,10 +109,21 @@ export type RegistryRoleConfig = Partial<Record<AiRole, AnyRoleProvider>>;
 export interface ModelRegistryOptions {
   readonly allowlist?: readonly ZdrAllowlistEntry[];
   readonly resolveApiKey?: (ref: string) => string | undefined;
+  readonly cacheSessionId?: (provider: CloudZdrProvider) => string;
+  readonly localPrefixAdmission?: (
+    provider: LocalProvider,
+  ) => { readonly admission: PrefixAdmission; readonly scope: string } | undefined;
   readonly models?: Partial<Record<AiRole, InjectedModel>>;
   readonly nativeCalculatorTools?: boolean;
   readonly experimentalCalculatorBatch?: boolean;
   readonly experimentalSemanticSinglePass?: boolean;
+  readonly experimentalDraftRetrieval?: boolean;
+  readonly experimentalDocumentContinuation?: boolean;
+  readonly experimentalStableAssistantContext?: boolean;
+  readonly experimentalIncrementalEvidencePrefix?: boolean;
+  readonly experimentalSharedScoreSchema?: boolean;
+  readonly experimentalStableScoreSchema?: boolean;
+  readonly experimentalAdaptiveScoreReasoning?: boolean;
   readonly decisionModels?: Partial<Record<DecisionRole, DecisionModel>>;
   readonly openMedPiiDetector?: DeidentifierDetector;
   readonly d1DecisionModel?: DecisionModel;
@@ -100,6 +144,12 @@ export class ModelRegistry extends Context.Service<
     readonly nativeCalculatorTools: () => Effect.Effect<boolean>;
     readonly experimentalCalculatorBatch?: boolean;
     readonly experimentalSemanticSinglePass?: boolean;
+    readonly experimentalDraftRetrieval?: boolean;
+    readonly documentContinuation?: () => Effect.Effect<boolean>;
+    readonly stableAssistantContext?: () => Effect.Effect<boolean>;
+    readonly sharedScoreSchema?: () => Effect.Effect<boolean>;
+    readonly stableScoreSchema?: () => Effect.Effect<boolean>;
+    readonly experimentalAdaptiveScoreReasoning?: boolean;
     readonly getDecisionModel: (
       role: DecisionRole,
     ) => Effect.Effect<DecisionModel | undefined, ZdrPolicyViolationError>;
@@ -142,6 +192,8 @@ function localModel(
   role: AiRole,
   config: LocalProvider,
   wrapLocalModel?: ModelRegistryOptions["wrapLocalModel"],
+  localPrefixAdmission?: ModelRegistryOptions["localPrefixAdmission"],
+  incrementalEvidence = false,
 ): InjectedModel {
   const base = createCompatibleTextModel(
     {
@@ -149,15 +201,12 @@ function localModel(
       baseURL: config.baseUrl,
       ...(config.apiKey && { apiKey: config.apiKey }),
       supportsStructuredOutputs: true,
-      fetch: Object.assign(
-        (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
-          fetch(input, {
-            ...init,
-            proxy: false,
-            redirect: "error",
-            timeout: encounterProposalTimeoutSeconds * 1000,
-          }),
-        { preconnect() {} },
+      fetch: createLocalPrefixFetch(
+        config,
+        encounterProposalTimeoutSeconds * 1000,
+        fetch,
+        localPrefixAdmission?.(config),
+        incrementalEvidence,
       ),
     },
     config.model,
@@ -205,7 +254,13 @@ export function makeModelRegistry(
     });
   }
   const allowlist =
-    options.allowlist?.map((entry) => ({ ...entry, models: [...entry.models] })) ?? [];
+    options.allowlist?.map((entry) => ({
+      ...entry,
+      models: [...entry.models],
+      ...(entry.openRouter && {
+        openRouter: { ...entry.openRouter, providers: [...entry.openRouter.providers] },
+      }),
+    })) ?? [];
   const factories = new Map<AiRole, (contextPii?: ContextPii) => InjectedModel>();
   const decisions = new Map<DecisionRole, DecisionModel>();
   if (deidentifierModel) factories.set("deidentifier", () => deidentifierModel);
@@ -234,6 +289,11 @@ export function makeModelRegistry(
     if (configured?.kind === "cloud_zdr") {
       const provider = { ...configured };
       assertZdrPolicy(provider, allowlist);
+      const routeTransform = openRouterZdrTransform(
+        provider,
+        allowlist,
+        options.cacheSessionId?.(provider),
+      );
       if (!deidentifierModel && !deidentifierDetector) {
         throw new ZdrPolicyViolationError({
           message: "Cloud ZDR exige um modelo local de desidentificação configurado.",
@@ -251,6 +311,7 @@ export function makeModelRegistry(
           baseURL: provider.baseUrl,
           ...(apiKey && { apiKey }),
           supportsStructuredOutputs: true,
+          ...(routeTransform && { transformRequestBody: routeTransform }),
           fetch: Object.assign(
             (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
               const url = new URL(input instanceof Request ? input.url : input);
@@ -283,7 +344,13 @@ export function makeModelRegistry(
       const model =
         injected ??
         (configured?.kind === "local"
-          ? localModel(role, configured, options.wrapLocalModel)
+          ? localModel(
+              role,
+              configured,
+              options.wrapLocalModel,
+              options.localPrefixAdmission,
+              options.experimentalIncrementalEvidencePrefix === true,
+            )
           : undefined);
       if (model) factories.set(role, () => model);
     }
@@ -309,6 +376,29 @@ export function makeModelRegistry(
       }),
     experimentalCalculatorBatch: options.experimentalCalculatorBatch === true,
     experimentalSemanticSinglePass: options.experimentalSemanticSinglePass === true,
+    experimentalDraftRetrieval: options.experimentalDraftRetrieval === true,
+    documentContinuation: () =>
+      Effect.succeed(
+        options.experimentalDocumentContinuation === true && config.scribe?.kind !== "cloud_zdr",
+      ),
+    stableAssistantContext: () =>
+      Effect.succeed(
+        options.experimentalStableAssistantContext === true && config.scribe?.kind !== "cloud_zdr",
+      ),
+    stableScoreSchema: () =>
+      Effect.succeed(
+        options.experimentalStableScoreSchema === true &&
+          (config.score_extractor ?? config.scribe)?.kind !== "cloud_zdr",
+      ),
+    sharedScoreSchema: () =>
+      Effect.succeed(
+        options.experimentalSharedScoreSchema === true &&
+          (config.score_extractor ?? config.scribe)?.kind !== "cloud_zdr",
+      ),
+    experimentalAdaptiveScoreReasoning:
+      options.experimentalAdaptiveScoreReasoning === true &&
+      Boolean(options.models?.score_extractor ?? options.models?.scribe) &&
+      (config.score_extractor ?? config.scribe)?.kind !== "cloud_zdr",
     nativeCalculatorTools: () => {
       const provider = config.score_extractor ?? config.scribe;
       return Effect.succeed(

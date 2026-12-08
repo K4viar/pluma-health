@@ -41,6 +41,15 @@ export class ManagedResources {
     };
   }
 
+  isManagedAssistant(provider: LocalProvider): boolean {
+    const configured = this.processes.strataProvider();
+    return (
+      provider.baseUrl === configured.baseUrl &&
+      provider.model === configured.model &&
+      provider.apiKey === configured.apiKey
+    );
+  }
+
   connectModel(provider: LocalProvider, model: InjectedModel): InjectedModel {
     if (provider.baseUrl !== this.processes.strataProvider().baseUrl) return model;
     return withModelLease(model, async (signal, work) => {

@@ -21,6 +21,7 @@ import { calculatorToolName } from "@medsuite/medcalc-core/mcp/catalog";
 import { generateText, jsonSchema, Output, streamText } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Layer, Schema, Stream } from "effect";
+import { createScoreEvidenceTextIndex } from "../src/score-evidence";
 import {
   assertZdrPolicy,
   deidentifyWithDetector,
@@ -81,7 +82,7 @@ const call = (toolName: string, input: unknown) => ({
   warnings: [],
 });
 
-test("experimental shared-context extraction validates each calculator and falls back on duplicate IDs", async () => {
+test("experimental shared-context extraction validates each calculator and falls back on invalid IDs", async () => {
   const ids = ["curb-65", "nacional-para-alerta-precoce-2-news-2"];
   const inputs = ids.map((calculatorId) => ({
     calculatorId,
@@ -93,22 +94,38 @@ test("experimental shared-context extraction validates each calculator and falls
   }));
   const adapter = createNativeLeanEngineAdapter();
   try {
-    for (const invalid of [false, true]) {
-      const model = new MockLanguageModelV4({
-        doGenerate: invalid
-          ? [
-              call("calculators", { calculators: [inputs[0], inputs[0]] }),
-              ...ids.map((id, i) => call(calculatorToolName(id), { fields: inputs[i]!.fields })),
-            ]
-          : [call("calculators", { calculators: inputs })],
-      });
+    for (const [native, invalid] of [
+      [true, null],
+      [true, "duplicate"],
+      [false, null],
+      [false, "duplicate"],
+      [false, "display-name"],
+    ] as const) {
+      const batch = {
+        calculators:
+          invalid === "duplicate"
+            ? [inputs[0], inputs[0]]
+            : invalid === "display-name"
+              ? [{ ...inputs[0], calculatorId: "CURB-65" }, inputs[1]]
+              : inputs,
+      };
+      const model = native
+        ? new MockLanguageModelV4({
+            doGenerate: [
+              call("calculators", batch),
+              ...(invalid
+                ? ids.map((id, i) => call(calculatorToolName(id), { fields: inputs[i]!.fields }))
+                : []),
+            ],
+          })
+        : responses(batch, ...(invalid ? inputs.map(({ fields }) => ({ fields })) : []));
       const registry = Layer.succeed(
         ModelRegistry,
         makeModelRegistry(
           {},
           {
             models: { score_extractor: model },
-            nativeCalculatorTools: true,
+            nativeCalculatorTools: native,
             experimentalCalculatorBatch: true,
           },
         ),
@@ -139,6 +156,83 @@ test("experimental shared-context extraction validates each calculator and falls
       expect(cards[1]?.fields.heartRate?.state).toBe("Missing");
       expect(model.doGenerateCalls).toHaveLength(invalid ? 3 : 1);
     }
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("exact evidence indexing is request-local and reparses changed source text", () => {
+  const index = createScoreEvidenceTextIndex();
+  const text = "PA: 120/80 mmHg; K: 4,2 mmol/L.";
+  const first = index(text);
+  expect(index(text)).toBe(first);
+  expect(first.map((clause) => clause.numbers)).toEqual([[120, 80], [4.2]]);
+  expect(index(text.replace("120", "150"))[0]?.numbers).toEqual([150, 80]);
+  expect(createScoreEvidenceTextIndex()(text)).not.toBe(first);
+});
+
+test("complete numeric vital record uses native calculation without model; competing sources do not bypass extraction", async () => {
+  const calculatorId = "pressao-arterial-media-pam";
+  const vital = {
+    sourceKind: "vital_sign" as const,
+    sourceId: "current-vitals",
+    observedAt: date,
+    text: "PA: 120/80 mmHg\nFC: 72 bpm",
+  };
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(ModelRegistry, makeModelRegistry({}));
+    const direct = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (score) =>
+        score.extractCalculators({ encounterId, patientId, sources: [vital] }, [calculatorId]),
+      ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(direct).toHaveLength(1);
+    expect(direct[0]?.kind).toBe("computable");
+    expect(direct[0]?.fields.systolicBpMmHg).toMatchObject({
+      state: "Confirmed",
+      value: 120,
+      evidence: { sourceId: vital.sourceId, excerpt: "PA: 120/80 mmHg", observedAt: date },
+    });
+    expect(direct[0]?.fields.diastolicBpMmHg).toMatchObject({ state: "Confirmed", value: 80 });
+    const separated = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (score) =>
+        score.extractCalculators(
+          { encounterId, patientId, sources: [{ ...vital, text: "PAS: 120 mmHg; PAD: 80 mmHg" }] },
+          [calculatorId],
+        ),
+      ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(separated[0]?.kind).toBe("computable");
+    expect(separated[0]?.fields.systolicBpMmHg).toMatchObject({
+      state: "Confirmed",
+      value: 120,
+      evidence: { excerpt: "PAS: 120 mmHg" },
+    });
+    expect(separated[0]?.fields.diastolicBpMmHg).toMatchObject({
+      state: "Confirmed",
+      value: 80,
+      evidence: { excerpt: "PAD: 80 mmHg" },
+    });
+    const model = responses({ fields: [] }, { fields: [] }, { fields: [] });
+    const withModel = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    for (const sources of [
+      [vital, { ...vital, sourceId: "other-vitals", text: "PA: 150/90 mmHg" }],
+      [{ ...vital, text: "FC: 72 bpm" }],
+      [{ ...vital, text: "PAS: 120 mmHg; PAD: 80 mmHg; medida anterior, desconsiderar." }],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop -- Compare independent snapshots using one mock model and engine.
+      const cards = await Effect.runPromise(
+        Effect.flatMap(ScorePipeline, (score) =>
+          score.extractCalculators({ encounterId, patientId, sources }, [calculatorId]),
+        ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(withModel)))),
+      );
+      expect(cards[0]?.kind).toBe("partial");
+    }
+    expect(model.doGenerateCalls).toHaveLength(3);
   } finally {
     await adapter.dispose?.();
   }
@@ -562,6 +656,13 @@ test("scribe writes grounded prose anamnesis, rejects uncited sections, preserve
     excerpt: "dor intensa",
     timestampMs: 120,
   });
+  const request = model.doGenerateCalls[0]!;
+  const prompt = JSON.stringify(request.prompt);
+  expect(prompt.split("Paciente refere dor intensa.")).toHaveLength(2);
+  expect(prompt.split("Paciente refere tosse.")).toHaveLength(2);
+  expect(prompt).toContain("[T0P0]");
+  expect(prompt).toContain("[T1P0]");
+  expect(JSON.stringify(request.responseFormat)).not.toContain("pendingReview");
 });
 
 const openMedDetector = async (texts: readonly string[]) =>
@@ -2355,3 +2456,87 @@ test("incomplete PHQ-9 exposes only the formal item-nine safety assessment, neve
     await adapter.dispose?.();
   }
 });
+
+for (const mode of ["shared", "stable"] as const)
+  test(mode + " structured calculator schema keeps each instrument's field boundary", async () => {
+    const ids = ["curb-65", "nacional-para-alerta-precoce-2-news-2"];
+    const model = responses(
+      {
+        fields: [
+          { field: "ageYears", sourceIndex: 0, excerpt: "Idade 70", state: "Confirmed", value: 70 },
+          {
+            field: "heartRate",
+            sourceIndex: 0,
+            excerpt: "FC 88 bpm",
+            state: "Confirmed",
+            value: 88,
+          },
+        ],
+      },
+      {
+        fields: [
+          {
+            field: "urea",
+            sourceIndex: 0,
+            excerpt: "Ureia 7 mmol/L",
+            state: "Confirmed",
+            value: { value: 7, unit: "mmol-l" },
+          },
+          {
+            field: "heartRate",
+            sourceIndex: 0,
+            excerpt: "FC 88 bpm",
+            state: "Confirmed",
+            value: 88,
+          },
+          { field: "ageYears", sourceIndex: 0, excerpt: "Idade 70", state: "Confirmed", value: 70 },
+        ],
+      },
+    );
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry(
+        {},
+        {
+          models: { score_extractor: model },
+          experimentalSharedScoreSchema: mode === "shared",
+          experimentalStableScoreSchema: mode === "stable",
+          nativeCalculatorTools: false,
+        },
+      ),
+    );
+    const adapter = createNativeLeanEngineAdapter();
+    try {
+      const input = {
+        encounterId,
+        patientId,
+        sources: [
+          {
+            sourceKind: "manual_note" as const,
+            sourceId: "note",
+            text: "Idade 70; FC 88 bpm; Ureia 7 mmol/L.",
+          },
+        ],
+      };
+      const cards = await Effect.runPromise(
+        Effect.flatMap(ScorePipeline, (score) =>
+          mode === "stable"
+            ? Effect.forEach(ids, (id) => score.extractCalculators(input, [id])).pipe(
+                Effect.map((results) => results.flat()),
+              )
+            : score.extractCalculators(input, ids),
+        ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+      );
+      expect(model.doGenerateCalls).toHaveLength(2);
+      expect(model.doGenerateCalls[0]?.responseFormat).toEqual(
+        model.doGenerateCalls[1]?.responseFormat,
+      );
+      expect(cards[0]?.fields.ageYears?.state).toBe("Confirmed");
+      expect(cards[0]?.fields.heartRate).toBeUndefined();
+      expect(cards[1]?.fields.heartRate?.state).toBe("Confirmed");
+      expect(cards[1]?.fields.ageYears?.state).toBe("Confirmed");
+      expect(cards[1]?.fields.urea).toBeUndefined();
+    } finally {
+      await adapter.dispose?.();
+    }
+  });

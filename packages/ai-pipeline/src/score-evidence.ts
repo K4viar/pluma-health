@@ -259,15 +259,56 @@ function identifies(
     const pressure = /^(?:pa|pressao arterial)[:= ]+(\d+)\s*(?:[/x]|por)\s*(\d+)(?: mmhg)?$/u.exec(
       label,
     );
-    if (pressure && field === "systolicBloodPressure") return numberIs(pressure[1], value);
-    if (pressure && field === "diastolicBloodPressure") return numberIs(pressure[2], value);
-    const match = Object.hasOwn(measurements, field) && measurements[field]?.exec(label);
+    if (
+      pressure &&
+      (field === "systolicBloodPressure" ||
+        (spec.id === "pressao-arterial-media-pam" && field === "systolicBpMmHg"))
+    )
+      return numberIs(pressure[1], value);
+    if (
+      pressure &&
+      (field === "diastolicBloodPressure" ||
+        (spec.id === "pressao-arterial-media-pam" && field === "diastolicBpMmHg"))
+    )
+      return numberIs(pressure[2], value);
+    const measurementField =
+      spec.id === "pressao-arterial-media-pam" && field === "systolicBpMmHg"
+        ? "systolicBloodPressure"
+        : spec.id === "pressao-arterial-media-pam" && field === "diastolicBpMmHg"
+          ? "diastolicBloodPressure"
+          : field;
+    const match =
+      Object.hasOwn(measurements, measurementField) && measurements[measurementField]?.exec(label);
     if (match && numberIs(match[1] ?? match[2] ?? match[3], value)) return true;
   }
   if (field === "sex" && (value === "male" || value === "female"))
     return label.replace(/^sexo[:= ]+/u, "") === (value === "male" ? "masculino" : "feminino");
   return false;
 }
+
+// Request-scoped index: reuse only exact source text, not a model's interpretation.
+// No patient text or extracted observations survive an extraction request.
+export function createScoreEvidenceTextIndex() {
+  const cache = new Map<string, readonly { excerpt: string; numbers: readonly number[] }[]>();
+  return (text: string) => {
+    const existing = cache.get(text);
+    if (existing) return existing;
+    const clauses = text
+      .split(/[;\n]+|(?<=\.)\s+/u)
+      .map((statement) => statement.trim())
+      .filter(Boolean)
+      .map((excerpt) => ({
+        excerpt,
+        numbers: [...excerpt.matchAll(/[-+]?\d+(?:[.,]\d+)?/gu)].map(([number]) =>
+          Number(number.replace(",", ".")),
+        ),
+      }));
+    cache.set(text, clauses);
+    return clauses;
+  };
+}
+
+export type ScoreEvidenceTextIndex = ReturnType<typeof createScoreEvidenceTextIndex>;
 
 /** Resolve only an actual complete supporting clause inside the cited source.
  * A long quote is never stored as evidence for an unrelated value. */
@@ -278,15 +319,19 @@ export function supportedScoreExcerpt(
   value: JsonValue,
   excerpt: string,
   source: string,
+  index?: ScoreEvidenceTextIndex,
 ): string | undefined {
   const quote = excerpt.trim().replace(/[.]$/u, "");
   if (!quote || !source.includes(excerpt)) return undefined;
-  const statements = source
-    .split(/[;\n]+|(?<=\.)\s+/u)
-    .map((statement) => statement.trim())
-    .filter(Boolean);
+  const statements = index
+    ? index(source).map((clause) => clause.excerpt)
+    : source
+        .split(/[;\n]+|(?<=\.)\s+/u)
+        .map((statement) => statement.trim())
+        .filter(Boolean);
   const candidates = statements.filter((statement) => {
     const clause = statement.replace(/[.]$/u, "");
+    if (!quote.includes(clause) && !clause.includes(quote)) return false;
     return rules.some(
       ({ rule, terms }) =>
         identifies(spec, field, value, statement, rule, terms) &&
@@ -305,6 +350,7 @@ export function supportsScoreEvidence(
   value: JsonValue,
   excerpt: string,
   source: string,
+  index?: ScoreEvidenceTextIndex,
 ) {
-  return supportedScoreExcerpt(spec, field, rules, value, excerpt, source) !== undefined;
+  return supportedScoreExcerpt(spec, field, rules, value, excerpt, source, index) !== undefined;
 }
