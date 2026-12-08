@@ -45,7 +45,7 @@ import {
   transcriptionEngineLayer,
   type DecisionModel,
   type RecognizedTurn,
-  withMandatoryDeidentification,
+  withZdrTextPolicy,
 } from "../src";
 
 const encounterId = EncounterId.make("encounter-test");
@@ -320,6 +320,12 @@ test("direct ZDR text requires explicit route and credential authorization, and 
       { allowlist: approved, models: { scribe: cloud } },
     ),
   ).toThrow(ZdrPolicyViolationError);
+  expect(() => assertZdrPolicy(direct, [approved[0]!, approved[0]!])).toThrow(
+    ZdrPolicyViolationError,
+  );
+  expect(() => assertZdrPolicy(direct, [{ ...approved[0]!, models: ["other"] }])).toThrow(
+    ZdrPolicyViolationError,
+  );
   const registry = makeModelRegistry(
     { scribe: direct },
     { allowlist: approved, models: { scribe: cloud, deidentifier: local } },
@@ -408,7 +414,7 @@ test("Cloud ZDR redacts spans, aliases, quoted names, IDs and split streams reve
       return textResponse("[PII_NAME_1] apresenta tosse. A referência interna é [PII_MRN_1].");
     },
   });
-  const twoLetterModel = withMandatoryDeidentification(twoLetterMock, provider, {
+  const twoLetterModel = withZdrTextPolicy(twoLetterMock, provider, {
     allowlist,
     deidentifierModel: detector([
       { text: "Li", category: "name" },
@@ -440,7 +446,7 @@ test("Cloud ZDR redacts spans, aliases, quoted names, IDs and split streams reve
       return textResponse('{"dos":"[PII_NAME_2]","das":"[PII_NAME_3]"}');
     },
   });
-  const particlesModel = withMandatoryDeidentification(particlesMock, provider, {
+  const particlesModel = withZdrTextPolicy(particlesMock, provider, {
     allowlist,
     deidentifierModel: detector(
       ["João dos Santos", "João", "Santos"].map((text) => ({ text, category: "name" })),
@@ -524,7 +530,7 @@ test("Cloud ZDR redacts spans, aliases, quoted names, IDs and split streams reve
       };
     },
   });
-  const streamModel = withMandatoryDeidentification(streamMock, provider, {
+  const streamModel = withZdrTextPolicy(streamMock, provider, {
     allowlist,
     deidentifierModel: detector(
       ["Ana Pessoa", "Bruna Santos"].map((text) => ({ text, category: "name" })),
@@ -549,9 +555,7 @@ test("Cloud ZDR fails closed on missing/remote deidentifiers, invalid responses,
       makeModelRegistry({ [role]: provider }, { allowlist, models: { [role]: cloud } }),
     ).toThrow(ZdrPolicyViolationError);
   }
-  expect(() => withMandatoryDeidentification(cloud, provider, { allowlist })).toThrow(
-    ZdrPolicyViolationError,
-  );
+  expect(() => withZdrTextPolicy(cloud, provider, { allowlist })).toThrow(ZdrPolicyViolationError);
   expect(cloud.doGenerateCalls).toHaveLength(0);
   expect(cloud.doStreamCalls).toHaveLength(0);
 
@@ -580,7 +584,7 @@ test("Cloud ZDR fails closed on missing/remote deidentifiers, invalid responses,
       },
     });
     const innerCloud = responses({});
-    const model = withMandatoryDeidentification(innerCloud, provider, {
+    const model = withZdrTextPolicy(innerCloud, provider, {
       allowlist,
       deidentifierModel: local,
     });
@@ -593,7 +597,7 @@ test("Cloud ZDR fails closed on missing/remote deidentifiers, invalid responses,
 
   const missedCloud = responses({});
   const missedDetector = detector([]);
-  const missedModel = withMandatoryDeidentification(missedCloud, provider, {
+  const missedModel = withZdrTextPolicy(missedCloud, provider, {
     allowlist,
     contextPii: { patientNames: ["Ágata Pessoa"] },
     deidentifierModel: missedDetector,
@@ -602,7 +606,7 @@ test("Cloud ZDR fails closed on missing/remote deidentifiers, invalid responses,
     generateText({ model: missedModel, prompt: "AGATA PESSOA relata tosse.", maxRetries: 0 }),
   ).rejects.toBeInstanceOf(ZdrPolicyViolationError);
   expect(missedDetector.doGenerateCalls).toHaveLength(1);
-  const partialName = withMandatoryDeidentification(missedCloud, provider, {
+  const partialName = withZdrTextPolicy(missedCloud, provider, {
     allowlist,
     contextPii: { contactNames: ["Ágata Pessoa"] },
     deidentifierModel: detector([{ text: "Ágata", category: "name" }]),
@@ -633,7 +637,7 @@ test("Cloud ZDR fails closed on missing/remote deidentifiers, invalid responses,
   }
 
   const audioMock = responses({});
-  const audioModel = withMandatoryDeidentification(audioMock, provider, {
+  const audioModel = withZdrTextPolicy(audioMock, provider, {
     allowlist,
     deidentifierModel: detector([]),
   });
@@ -2524,7 +2528,7 @@ test("cancelling local PII detection aborts the detector and never sends the req
   const stopped = Promise.withResolvers<void>();
   const controller = new AbortController();
   const cloud = responses({});
-  const model = withMandatoryDeidentification(cloud, provider, {
+  const model = withZdrTextPolicy(cloud, provider, {
     allowlist,
     deidentifierDetector: (_texts, _context, signal) =>
       new Promise((_resolve, reject) => {

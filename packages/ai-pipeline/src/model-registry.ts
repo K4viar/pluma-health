@@ -427,7 +427,7 @@ export function makeModelRegistry(
       if (!injected && !apiKey) {
         throw new ZdrPolicyViolationError({ message: "Credencial do provedor ZDR indisponível." });
       }
-      const origin = new URL(provider.baseUrl).origin;
+      const endpoint = new URL(provider.baseUrl.replace(/\/$/u, "") + "/chat/completions");
       const model =
         injected ??
         createOpenAICompatible({
@@ -438,16 +438,7 @@ export function makeModelRegistry(
           fetch: Object.assign(
             (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
               const url = new URL(input instanceof Request ? input.url : input);
-              if (
-                url.origin !== origin ||
-                (routeTransform &&
-                  (url.pathname !== "/api/v1/chat/completions" ||
-                    url.search ||
-                    url.hash ||
-                    url.username ||
-                    url.password ||
-                    init?.method !== "POST"))
-              ) {
+              if (url.href !== endpoint.href || init?.method !== "POST") {
                 throw new ZdrPolicyViolationError({
                   message: "Destino fora do endpoint ZDR autorizado.",
                 });

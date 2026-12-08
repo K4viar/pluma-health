@@ -5,13 +5,13 @@ Não é certificação, parecer jurídico nem autorização de uso de um fornece
 
 ## Como os dados são processados
 
-| Modalidade | Política |
-| --- | --- |
-| Inferência integralmente local no host confiável | Não exige detector de PII; cofre, permissões e revisão clínica continuam aplicáveis. |
-| Servidor privado da clínica | Mesma regra se o motor é executado no próprio host confiável; não rotular endpoints externos como locais. |
-| Texto em nuvem ZDR | Pseudonimização reversível local por padrão; texto direto somente por opção explícita e autorização do operador. |
-| Provedor com retenção, treinamento ou garantias não verificadas | Não suportado para dados clínicos pela rota atual. Não há fallback automático. |
-| Pluma Cloud | Provedor definitivo ainda não escolhido. Não utilizar dados reais no ambiente de testes. |
+| Modalidade                                                      | Política                                                                                                         |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Inferência integralmente local no host confiável                | Não exige detector de PII; cofre, permissões e revisão clínica continuam aplicáveis.                             |
+| Servidor privado da clínica                                     | Mesma regra se o motor é executado no próprio host confiável; não rotular endpoints externos como locais.        |
+| Texto em nuvem ZDR                                              | Pseudonimização reversível local por padrão; texto direto somente por opção explícita e autorização do operador. |
+| Provedor com retenção, treinamento ou garantias não verificadas | Não suportado para dados clínicos pela rota atual. Não há fallback automático.                                   |
+| Pluma Cloud                                                     | Provedor definitivo ainda não escolhido. Não utilizar dados reais no ambiente de testes.                         |
 
 OpenMed PII é uma proteção opcional conforme a rota, não um requisito de instalação
 para uso local. A pseudonimização não garante anonimização, pois o contexto
@@ -27,7 +27,7 @@ encontre todos os identificadores.
 O médico seleciona a proteção por função de IA nas configurações Web/Android.
 A opção padrão nas configurações grava `requireDeidentification: true`. O campo é obrigatório na API. O valor
 `false` permite texto direto apenas se a entrada em `MEDSUITE_ZDR_ALLOWLIST`
-autorizar o mesmo modelo, endpoint, provedor e referência de credencial por
+autorizar de forma inequívoca o mesmo modelo, endpoint, provedor e referência de credencial por
 `directTextCredentialRef`. O operador deve restringir a lista a rotas realmente
 verificadas e manter a pseudonimização quando o objetivo não exige identificadores.
 A função Scribe também é usada pelo assistente; a opção por função não distingue
@@ -65,9 +65,9 @@ O médico mantém a decisão final e deve revisar propostas antes de gravar,
 prescrever ou utilizar uma recomendação. O paciente deve ser informado sobre
 o uso de IA e sua finalidade, inclusive processamento externo quando pertinente;
 a recusa deve ser respeitada sem prejuízo do atendimento. O profissional pode
-desativar as funções de IA e registrar no prontuário o uso da IA quando apoiar
+desativar as funções de IA e deve registrar no prontuário o uso da IA quando apoiar
 decisões médicas. O produto não substitui julgamento clínico nem garante acurácia.
-Avalie riscos por funcionalidade e contexto de implantação; o enquadramento
+As instituições médicas devem avaliar riscos por funcionalidade e contexto de implantação e informar a categoria ao usuário, conforme arts. 12 e 13; o enquadramento
 Anvisa de módulos de decisão clínica deve ser avaliado antes da comercialização.
 
 No uso local o médico/clínica determina finalidades e configura as integrações.
@@ -83,7 +83,7 @@ Exemplo de informação ao paciente, a adaptar à configuração efetiva:
 Eu reviso o resultado e continuo responsável pelas decisões. Posso realizar
 o atendimento sem a ferramenta se você preferir."
 
-Quando a IA apoiar a decisão médica, o profissional pode registrar no prontuário
+Quando a IA apoiar a decisão médica, o profissional deve registrar no prontuário
 a ferramenta, a finalidade e a revisão realizada, sem acrescentar dados
 desnecessários. Exemplo: "Consulta com apoio do Pluma Health para organização
 do registro e apoio à decisão; informações e propostas revisadas pelo médico."

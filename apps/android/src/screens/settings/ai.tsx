@@ -102,6 +102,12 @@ function Provider({
           onChange={(mode) => change({ ...value, requireDeidentification: mode !== "direct" })}
         />
       )}
+      {value.kind === "cloud_zdr" && !value.requireDeidentification && (
+        <Message>
+          Texto direto pode conter dados identificáveis. Use apenas com autorização específica do
+          operador para esta rota e credencial.
+        </Message>
+      )}
       {value.kind === "cloud_zdr" &&
         (
           [

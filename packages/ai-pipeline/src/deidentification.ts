@@ -296,6 +296,13 @@ export function assertZdrPolicy(
   allowlist: readonly ZdrAllowlistEntry[],
 ): void {
   const url = URL.parse(provider.baseUrl);
+  const matches = allowlist.filter(
+    ({ id, providerId, baseUrl, models }) =>
+      id === provider.zdrAllowlistId &&
+      providerId === provider.providerId &&
+      baseUrl === provider.baseUrl &&
+      models.includes(provider.model),
+  );
   if (
     typeof provider.requireDeidentification !== "boolean" ||
     url?.protocol !== "https:" ||
@@ -303,15 +310,10 @@ export function assertZdrPolicy(
     url.password ||
     url.search ||
     url.hash ||
-    !allowlist.some(
-      ({ id, providerId, baseUrl, models, directTextCredentialRef }) =>
-        id === provider.zdrAllowlistId &&
-        providerId === provider.providerId &&
-        baseUrl === provider.baseUrl &&
-        models.includes(provider.model) &&
-        (provider.requireDeidentification ||
-          (Boolean(directTextCredentialRef) && directTextCredentialRef === provider.apiKeyRef)),
-    )
+    matches.length !== 1 ||
+    (!provider.requireDeidentification &&
+      (!matches[0]?.directTextCredentialRef ||
+        matches[0].directTextCredentialRef !== provider.apiKeyRef))
   ) {
     throw new ZdrPolicyViolationError({
       message: "Provedor, endpoint ou modelo fora da política ZDR.",
@@ -319,7 +321,7 @@ export function assertZdrPolicy(
   }
 }
 
-export interface MandatoryDeidentificationOptions {
+export interface ZdrTextPolicyOptions {
   readonly allowlist: readonly ZdrAllowlistEntry[];
   readonly contextPii?: ContextPii;
   readonly deidentifierModel?: WrappedModel;
@@ -332,19 +334,10 @@ function unsupportedZdrInput() {
   });
 }
 
-export function withMandatoryDeidentification(
-  model: WrappedModel,
-  provider: CloudZdrProvider,
-  options: MandatoryDeidentificationOptions,
-) {
-  if (!provider.requireDeidentification) throw missingDeidentifier();
-  return withZdrTextPolicy(model, provider, options);
-}
-
 export function withZdrTextPolicy(
   model: WrappedModel,
   provider: CloudZdrProvider,
-  options: MandatoryDeidentificationOptions,
+  options: ZdrTextPolicyOptions,
 ) {
   assertZdrPolicy(provider, options.allowlist);
   const detector =
@@ -386,6 +379,10 @@ export function withZdrTextPolicy(
         });
         return { role: message.role, text: content.join("") };
       });
+      const { headers: _headers, ...call } = params;
+      // Direct text has no token map and must preserve the original prompt boundaries.
+      if (!requireDeidentification) return { ...call, includeRawChunks: false };
+      if (!detector) throw missingDeidentifier();
       const { responseFormat, stopSequences } = params;
       const fixedText = [
         ...(responseFormat?.type === "json" ? [JSON.stringify(responseFormat)] : []),
@@ -393,24 +390,24 @@ export function withZdrTextPolicy(
       ];
       const texts = [...messages.map(({ text }) => text), ...fixedText];
       if (texts.some((text) => text.search(tokenPattern) !== -1)) throw unsupportedZdrInput();
-      // Direct text is an explicit, separately authorized route, never a fallback.
-      if (requireDeidentification && !detector) throw missingDeidentifier();
-      const { replace, map } =
-        requireDeidentification && detector
-          ? await makeRedactor(texts, detector, options.contextPii, params.abortSignal)
-          : { replace: (text: string) => text, map: [] as DeidentificationMap };
+      const { replace, map } = await makeRedactor(
+        texts,
+        detector,
+        options.contextPii,
+        params.abortSignal,
+      );
       const prompt = messages.map(({ role, text }) =>
         role === "system"
           ? { role, content: replace(text) }
           : { role, content: [{ type: "text" as const, text: replace(text) }] },
       );
       if (fixedText.some((text) => replace(text) !== text)) throw unsupportedZdrInput();
-      const { headers: _headers, ...call } = params;
       const transformed = { ...call, prompt, includeRawChunks: false };
       maps.set(transformed, map);
       return transformed;
     },
     async wrapGenerate({ doGenerate, params }) {
+      if (!requireDeidentification) return doGenerate();
       const { restoreText, restoreReasoning } = restore(params, true);
       const result = await doGenerate();
       return {
@@ -425,6 +422,7 @@ export function withZdrTextPolicy(
       };
     },
     async wrapStream({ doStream, params }) {
+      if (!requireDeidentification) return doStream();
       const { restoreText, restoreReasoning } = restore(params, true);
       const result = await doStream();
       const pending = new Map<string, string>();

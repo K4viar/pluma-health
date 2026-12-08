@@ -319,3 +319,63 @@ test("real SDK cloud requests enforce the selected privacy policy and strict wir
     usage.close();
   }
 });
+
+test("generic approved ZDR route sends direct text unchanged to its exact chat endpoint", async () => {
+  const provider: CloudZdrProvider = {
+    kind: "cloud_zdr",
+    providerId: "synthetic",
+    baseUrl: "https://zdr.example.invalid/v1/",
+    model: "synthetic",
+    apiKeyRef: "TEST",
+    zdrAllowlistId: "test",
+    requireDeidentification: false,
+  };
+  const prompt = "Pessoa Sintética: texto literal [PII_NAME_1].";
+  using transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        expect(new URL(input instanceof Request ? input.url : input).href).toBe(
+          "https://zdr.example.invalid/v1/chat/completions",
+        );
+        expect(init?.method).toBe("POST");
+        expect(init?.redirect).toBe("error");
+        if (typeof init?.body !== "string") throw new Error("Expected text body");
+        expect(JSON.parse(init.body)).toMatchObject({
+          model: provider.model,
+          messages: [{ role: "user", content: prompt }],
+        });
+        return Response.json({
+          id: "synthetic",
+          model: provider.model,
+          choices: [
+            { index: 0, message: { role: "assistant", content: prompt }, finish_reason: "stop" },
+          ],
+          usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+        });
+      },
+      { preconnect() {} },
+    ),
+  );
+  const registry = makeModelRegistry(
+    { scribe: provider },
+    {
+      allowlist: [
+        {
+          id: "test",
+          providerId: provider.providerId,
+          baseUrl: provider.baseUrl,
+          models: [provider.model],
+          directTextCredentialRef: "TEST",
+        },
+      ],
+      resolveApiKey: () => "synthetic-key",
+    },
+  );
+  const result = await generateText({
+    model: await Effect.runPromise(registry.get("scribe")),
+    prompt,
+    maxRetries: 0,
+  });
+  expect(result.text).toBe(prompt);
+  expect(transport).toHaveBeenCalledTimes(1);
+});
