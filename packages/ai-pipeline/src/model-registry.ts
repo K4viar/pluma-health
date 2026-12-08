@@ -211,6 +211,7 @@ export interface ModelRegistryOptions {
   readonly allowlist?: readonly ZdrAllowlistEntry[];
   readonly resolveApiKey?: (ref: string) => string | undefined;
   readonly cacheSessionId?: (provider: CloudZdrProvider) => string;
+  readonly localPrefixEnabled?: (provider: LocalProvider) => boolean;
   readonly localPrefixAdmission?: (
     provider: LocalProvider,
   ) => { readonly admission: PrefixAdmission; readonly scope: string } | undefined;
@@ -223,12 +224,16 @@ export interface ModelRegistryOptions {
   readonly experimentalStableAssistantContext?: boolean;
   readonly experimentalIncrementalEvidencePrefix?: boolean;
   readonly experimentalSharedScoreSchema?: boolean;
-  readonly experimentalStableScoreSchema?: boolean;
   readonly experimentalAdaptiveScoreReasoning?: boolean;
   readonly decisionModels?: Partial<Record<DecisionRole, DecisionModel>>;
   readonly openMedPiiDetector?: DeidentifierDetector;
   readonly d1DecisionModel?: DecisionModel;
-  readonly authorizeCloudRequest?: (role: AiRole, body: unknown, model: string) => string;
+  readonly authorizeCloudRequest?: (
+    role: AiRole,
+    body: unknown,
+    model: string,
+    routing?: (body: Record<string, unknown>) => Record<string, unknown>,
+  ) => string;
   readonly observeModel?: (observation: ModelObservation) => void;
   readonly wrapLocalModel?: (
     role: AiRole,
@@ -251,7 +256,6 @@ export class ModelRegistry extends Context.Service<
     readonly documentContinuation?: () => Effect.Effect<boolean>;
     readonly stableAssistantContext?: () => Effect.Effect<boolean>;
     readonly sharedScoreSchema?: () => Effect.Effect<boolean>;
-    readonly stableScoreSchema?: () => Effect.Effect<boolean>;
     readonly experimentalAdaptiveScoreReasoning?: boolean;
     readonly getDecisionModel: (
       role: DecisionRole,
@@ -297,6 +301,7 @@ function localModel(
   wrapLocalModel?: ModelRegistryOptions["wrapLocalModel"],
   localPrefixAdmission?: ModelRegistryOptions["localPrefixAdmission"],
   incrementalEvidence = false,
+  pinEnabled = false,
 ): InjectedModel {
   const base = createCompatibleTextModel(
     {
@@ -310,6 +315,7 @@ function localModel(
         fetch,
         localPrefixAdmission?.(config),
         incrementalEvidence,
+        pinEnabled,
       ),
     },
     config.model,
@@ -423,7 +429,6 @@ export function makeModelRegistry(
           baseURL: provider.baseUrl,
           ...(apiKey && { apiKey }),
           supportsStructuredOutputs: true,
-          ...(routeTransform && { transformRequestBody: routeTransform }),
           fetch: Object.assign(
             (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
               const url = new URL(input instanceof Request ? input.url : input);
@@ -432,7 +437,19 @@ export function makeModelRegistry(
                   message: "Destino fora do endpoint ZDR autorizado.",
                 });
               }
-              const body = options.authorizeCloudRequest?.(role, init?.body, provider.model);
+              // Only this server-controlled transform may add routing metadata
+              // after validation. Managed authorization checks the final wire size.
+              let body = options.authorizeCloudRequest?.(
+                role,
+                init?.body,
+                provider.model,
+                routeTransform,
+              );
+              if (body === undefined && routeTransform) {
+                if (typeof init?.body !== "string")
+                  throw new ZdrPolicyViolationError({ message: "Solicitação ZDR inválida." });
+                body = JSON.stringify(routeTransform(JSON.parse(init.body)));
+              }
               const headers = new Headers(init?.headers);
               if (body !== undefined) headers.delete("content-length");
               return fetch(input, {
@@ -477,6 +494,7 @@ export function makeModelRegistry(
               options.wrapLocalModel,
               options.localPrefixAdmission,
               options.experimentalIncrementalEvidencePrefix === true,
+              options.localPrefixEnabled?.(configured) === true,
             )
           : undefined);
       if (model) {
@@ -516,11 +534,6 @@ export function makeModelRegistry(
     stableAssistantContext: () =>
       Effect.succeed(
         options.experimentalStableAssistantContext === true && config.scribe?.kind !== "cloud_zdr",
-      ),
-    stableScoreSchema: () =>
-      Effect.succeed(
-        options.experimentalStableScoreSchema === true &&
-          (config.score_extractor ?? config.scribe)?.kind !== "cloud_zdr",
       ),
     sharedScoreSchema: () =>
       Effect.succeed(

@@ -4,10 +4,8 @@ import type { ZdrAllowlistEntry } from "../src/deidentification";
 import { openRouterZdrTransform } from "../src/cache-routing";
 import {
   createLocalPrefixFetch,
-  assistantPrefixHint,
   documentPrefixHint,
   incrementalEvidencePrefixHint,
-  makeAdaptiveEvidencePolicy,
   scorePrefixHint,
 } from "../src/local-prefix-cache";
 
@@ -286,43 +284,25 @@ test("incremental assistant checkpoint excludes edited attachments but never rew
   });
 });
 
-test("adaptive evidence policy keeps the full stable snapshot, then uses the unchanged leading block after a correction", () => {
-  const policy = makeAdaptiveEvidencePolicy();
-  const system = {
-    role: "system",
-    content: "A primeira mensagem contém apenas o contexto clínico e os anexos atuais;",
-  };
-  const context = { fontes: [{ numero: 1, trecho: "Registro 🩺 ".repeat(500) }], preferencias: [] };
-  const build = (value: string) => ({
-    model: "inkling",
-    messages: [
-      system,
-      {
-        role: "user",
-        content: JSON.stringify({
-          contextoLocal: context,
-          anexos: [{ nome: "exame", trecho: value.repeat(1000) }],
-        }),
-      },
-      { role: "user", content: originalPrompt },
-    ],
+test("disabled explicit prefix pinning forwards the original request without probing the runtime", async () => {
+  const calls: { url: string; body: unknown }[] = [];
+  const transport = createLocalPrefixFetch(
+    local,
+    10_000,
+    async (input, init) => {
+      calls.push({
+        url: input instanceof Request ? input.url : String(input),
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+      });
+      return Response.json({ ok: true });
+    },
+    undefined,
+    false,
+    false,
+  );
+  await transport(local.baseUrl + "/chat/completions", {
+    method: "POST",
+    body: JSON.stringify(body),
   });
-  const previous = build("12,3 "),
-    corrected = build("13,4 ");
-  expect(policy(previous, 1)).toEqual(assistantPrefixHint(previous));
-  expect(policy(previous, 2)).toEqual(assistantPrefixHint(previous));
-  expect(policy(corrected, 3)).toEqual(incrementalEvidencePrefixHint(corrected));
-  expect(policy(corrected, 4)).toEqual(incrementalEvidencePrefixHint(corrected));
-  expect(policy(corrected, 5)).toEqual(incrementalEvidencePrefixHint(corrected));
-  expect(policy(corrected, 6)).toEqual(assistantPrefixHint(corrected));
-  // An expired observation is not evidence of a previously retained prefix.
-  expect(policy(previous, 600007)).toEqual(assistantPrefixHint(previous));
-  const other = {
-    ...corrected,
-    messages: [
-      { ...system, content: system.content + " Outra política." },
-      ...corrected.messages.slice(1),
-    ],
-  };
-  expect(policy(other, 600008)).toEqual(assistantPrefixHint(other));
+  expect(calls).toEqual([{ url: local.baseUrl + "/chat/completions", body }]);
 });

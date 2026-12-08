@@ -95,3 +95,47 @@ test("managed requests are bounded before transport and invalid requests do not 
     usage.close();
   }
 });
+
+const routing = (body: Record<string, unknown>) => ({
+  ...body,
+  provider: {
+    only: ["approved-endpoint"],
+    zdr: true,
+    allow_fallbacks: false,
+    data_collection: "deny",
+  },
+  session_id: "a".repeat(64),
+});
+
+test("trusted routing metadata is added after validation and counted in the final byte limit", () => {
+  const usage = makeManagedUsage(":memory:", 10, 81920);
+  try {
+    expect(() =>
+      usage.reserve(
+        "scribe",
+        JSON.stringify({ ...JSON.parse(payload), provider: { zdr: false } }),
+        model,
+        routing,
+      ),
+    ).toThrow();
+    expect(() =>
+      usage.reserve("scribe", payload, model, (body) => ({
+        ...body,
+        session_id: "a".repeat(65536),
+      })),
+    ).toThrow();
+    expect(usage.status().reservedTokenUnits).toBe(0);
+    const result = JSON.parse(usage.reserve("scribe", payload, model, routing));
+    expect(result.provider).toEqual({
+      only: ["approved-endpoint"],
+      zdr: true,
+      allow_fallbacks: false,
+      data_collection: "deny",
+    });
+    expect(result.session_id).toBe("a".repeat(64));
+    expect(result.max_tokens).toBe(8192);
+    expect(usage.status().reservedTokenUnits).toBe(81920);
+  } finally {
+    usage.close();
+  }
+});

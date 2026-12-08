@@ -198,7 +198,10 @@ function makeAssistant(registry: Context.Service.Shape<typeof ModelRegistry>) {
         const final = yield* requestObject(
           model,
           externalDraft,
-          policy,
+          continuation
+            ? policy
+            : policy +
+                "\nVocê é o revisor independente nesta etapa. Revise o rascunho contra a solicitação original e todas as fontes. Remova também frases que enumerem categorias de dados não divulgados (mesmo sem revelar seus valores). Preserve incertezas clínicas explícitas pertinentes ao pedido, especialmente a distinção entre horário de detecção e início real desconhecido. Não complete lacunas por inferência. Retorne somente o documento final.",
           continuation
             ? [
                 { role: "user", content: draftPrompt },

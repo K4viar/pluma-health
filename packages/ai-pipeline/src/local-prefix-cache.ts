@@ -1,4 +1,3 @@
-import { createHmac, randomBytes } from "node:crypto";
 import { admittedResponse, type PrefixAdmission } from "./prefix-admission";
 import type { LocalProvider } from "@medsuite/contracts/ai/provider-config";
 
@@ -102,7 +101,7 @@ export function scorePrefixHint(body: JsonObject): StrataPrefix | undefined {
 }
 
 /** The opt-in assistant layout places an exact evidence snapshot first. */
-export function assistantPrefixHint(body: JsonObject): StrataPrefix | undefined {
+function assistantPrefixHint(body: JsonObject): StrataPrefix | undefined {
   const messages = body.messages;
   if (!Array.isArray(messages) || messages.length < 3 || body.tools !== undefined) return undefined;
   const [system, evidence] = messages;
@@ -166,61 +165,6 @@ export function incrementalEvidencePrefixHint(body: JsonObject): StrataPrefix | 
   return ordinary;
 }
 
-export type EvidencePrefixPolicy = boolean | "adaptive";
-
-/** A request-local policy tracker, not a KV cache. Only opaque keyed digests,
- * bounded counters and timestamps survive between calls in this transport.
- * A changed tail favors the shorter boundary; do not churn pin lengths after
- * every observation. A matching digest is not a confirmed backend cache hit. */
-export function makeAdaptiveEvidencePolicy() {
-  const secret = randomBytes(32);
-  const entries = new Map<
-    string,
-    { full: string; stable: number; incremental: boolean; seen: number }
-  >();
-  const hash = (value: unknown) =>
-    createHmac("sha256", secret).update(JSON.stringify(value)).digest("hex");
-  return (body: JsonObject, now = Date.now()): StrataPrefix | undefined => {
-    const full = documentPrefixHint(body) ?? assistantPrefixHint(body);
-    const short = incrementalEvidencePrefixHint(body);
-    if (!full || !short || !Array.isArray(body.messages)) return full;
-    if (short.chars >= full.chars) return full;
-    const message = body.messages[full.message];
-    if (!object(message) || typeof message.content !== "string") return full;
-    const chars = Array.from(message.content);
-    const metadata = Object.fromEntries(
-      Object.entries(body).filter(
-        ([key]) =>
-          !["messages", "max_tokens", "max_completion_tokens", "stream", "stream_options"].includes(
-            key,
-          ),
-      ),
-    );
-    const lane = hash([
-      metadata,
-      body.messages.slice(0, full.message),
-      chars.slice(0, short.chars).join(""),
-    ]);
-    const snapshot = hash(chars.slice(0, full.chars).join(""));
-    const previous = entries.get(lane);
-    const live = previous && now - previous.seen <= 600_000 ? previous : undefined;
-    const stable = live?.full === snapshot ? live.stable + 1 : 1;
-    // The first observation is not evidence of a stable snapshot. If the
-    // shorter pin loses little, prefer it even when the record stays static.
-    const smallTail = short.chars >= full.chars * 0.95;
-    const incremental =
-      smallTail || (live ? live.full !== snapshot || (live.incremental && stable < 4) : false);
-    entries.delete(lane);
-    entries.set(lane, { full: snapshot, stable: Math.min(stable, 4), incremental, seen: now });
-    while (entries.size > 32) {
-      const oldest = entries.keys().next();
-      if (oldest.done) break;
-      entries.delete(oldest.value);
-    }
-    return incremental ? short : full;
-  };
-}
-
 /** Add backend-specific, in-memory KV checkpoint metadata to supported loopback
  * Strata requests. Never send the hint to arbitrary remote or local providers. */
 export function createLocalPrefixFetch(
@@ -228,7 +172,8 @@ export function createLocalPrefixFetch(
   timeoutMs: number,
   fetcher: LocalFetch = fetch,
   affinity?: { readonly admission: PrefixAdmission; readonly scope: string },
-  incrementalEvidence: EvidencePrefixPolicy = false,
+  incrementalEvidence = false,
+  pinEnabled = true,
 ) {
   const base = URL.parse(config.baseUrl);
   const eligible =
@@ -240,7 +185,6 @@ export function createLocalPrefixFetch(
     !base.password &&
     !base.search &&
     !base.hash;
-  const adaptive = incrementalEvidence === "adaptive" ? makeAdaptiveEvidencePolicy() : undefined;
   let supported: boolean | undefined;
   let probeExpires = 0;
   let pendingProbe: Promise<boolean> | undefined;
@@ -308,12 +252,9 @@ export function createLocalPrefixFetch(
         // A cancelled request must not update checkpoint-selection history.
         init.signal?.throwIfAborted();
         const hint =
+          pinEnabled &&
           body &&
-          ((adaptive
-            ? adaptive(body)
-            : incrementalEvidence === true
-              ? incrementalEvidencePrefixHint(body)
-              : undefined) ??
+          ((incrementalEvidence ? incrementalEvidencePrefixHint(body) : undefined) ??
             documentPrefixHint(body) ??
             scorePrefixHint(body) ??
             assistantPrefixHint(body));

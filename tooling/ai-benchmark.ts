@@ -20,10 +20,7 @@ import {
   type InjectedModel,
   type DeidentifierDetector,
 } from "@medsuite/ai-pipeline";
-import {
-  createLocalPrefixFetch,
-  type EvidencePrefixPolicy,
-} from "../packages/ai-pipeline/src/local-prefix-cache";
+import { createLocalPrefixFetch } from "../packages/ai-pipeline/src/local-prefix-cache";
 import { readAppendCheckpoint } from "./ai-benchmark/checkpoint";
 import { readPromptCacheUsage, summarizePromptCache } from "./ai-benchmark/cache-usage";
 import { observeSse } from "./ai-benchmark/stream-usage";
@@ -57,10 +54,8 @@ Options:
   --document-mode independent-review|continuation  experimental document review layout
   --local-prefix-cache     use the production Strata prefix transport for loopback endpoints
   --shared-score-schema    experimental common schema for structured calculator extraction
-  --stable-score-schema    experimental stable schema across calculator selections
   --stable-assistant-context experimental evidence-first assistant dialogue layout
   --incremental-evidence-prefix experimental stable record/leading attachment checkpoint
-  --adaptive-evidence-prefix experimental bounded checkpoint selection
   --score-reasoning default|adaptive    experimental bounded score extraction reasoning
   --pii-python PATH        local OpenMed Python executable (CPU)
   --pii-model DIR          local OpenMed weights directory; omit both to exclude PII
@@ -239,10 +234,8 @@ const reportSchema = Schema.Struct({
   documentMode: Schema.optional(Schema.String),
   localPrefixCache: Schema.optional(Schema.Boolean),
   sharedScoreSchema: Schema.optional(Schema.Boolean),
-  stableScoreSchema: Schema.optional(Schema.Boolean),
   stableAssistantContext: Schema.optional(Schema.Boolean),
   incrementalEvidencePrefix: Schema.optional(Schema.Boolean),
-  adaptiveEvidencePrefix: Schema.optional(Schema.Boolean),
   scoreReasoning: Schema.optional(Schema.String),
   routing: Schema.optional(
     Schema.Struct({
@@ -277,10 +270,8 @@ const checkpointRecordSchema = Schema.Union([
     documentMode: Schema.optional(Schema.String),
     localPrefixCache: Schema.optional(Schema.Boolean),
     sharedScoreSchema: Schema.optional(Schema.Boolean),
-    stableScoreSchema: Schema.optional(Schema.Boolean),
     stableAssistantContext: Schema.optional(Schema.Boolean),
     incrementalEvidencePrefix: Schema.optional(Schema.Boolean),
-    adaptiveEvidencePrefix: Schema.optional(Schema.Boolean),
     scoreReasoning: Schema.optional(Schema.String),
     routing: Schema.optional(
       Schema.Struct({
@@ -490,7 +481,7 @@ function createCandidate(
   structured: boolean,
   calls: CallMetric[],
   localPrefixCache = false,
-  incrementalEvidencePrefix: EvidencePrefixPolicy = false,
+  incrementalEvidencePrefix = false,
 ): InjectedModel {
   return createCompatibleTextModel(
     {
@@ -538,10 +529,8 @@ async function main() {
       "document-mode": { type: "string", default: "independent-review" },
       "local-prefix-cache": { type: "boolean" },
       "shared-score-schema": { type: "boolean" },
-      "stable-score-schema": { type: "boolean" },
       "stable-assistant-context": { type: "boolean" },
       "incremental-evidence-prefix": { type: "boolean" },
-      "adaptive-evidence-prefix": { type: "boolean" },
       "score-reasoning": { type: "string", default: "default" },
       "pii-python": { type: "string" },
       "pii-model": { type: "string" },
@@ -733,10 +722,8 @@ async function main() {
     documentMode: values["document-mode"],
     localPrefixCache: values["local-prefix-cache"] === true,
     sharedScoreSchema: values["shared-score-schema"] === true,
-    stableScoreSchema: values["stable-score-schema"] === true,
     stableAssistantContext: values["stable-assistant-context"] === true,
     incrementalEvidencePrefix: values["incremental-evidence-prefix"] === true,
-    adaptiveEvidencePrefix: values["adaptive-evidence-prefix"] === true,
     scoreReasoning: values["score-reasoning"],
     routing,
     selectedCases: selected.map((e) => e.id),
@@ -850,7 +837,7 @@ async function main() {
           values.format === "schema",
           calls,
           values["local-prefix-cache"],
-          values["adaptive-evidence-prefix"] ? "adaptive" : values["incremental-evidence-prefix"],
+          values["incremental-evidence-prefix"],
         );
         const registry = Layer.succeed(
           ModelRegistry,
@@ -870,7 +857,6 @@ async function main() {
               experimentalDraftRetrieval: values["semantic-mode"] === "retrieved-draft",
               experimentalDocumentContinuation: values["document-mode"] === "continuation",
               experimentalSharedScoreSchema: values["shared-score-schema"] === true,
-              experimentalStableScoreSchema: values["stable-score-schema"] === true,
               experimentalStableAssistantContext: values["stable-assistant-context"] === true,
               experimentalAdaptiveScoreReasoning: values["score-reasoning"] === "adaptive",
               models: {

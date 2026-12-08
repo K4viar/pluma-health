@@ -67,7 +67,11 @@ const decodeMessages = Schema.decodeUnknownSync(
   Schema.NonEmptyArray(messageBody).check(Schema.isMaxLength(256)),
 );
 
-function boundedCloudBody(raw: unknown, model: string) {
+function boundedCloudBody(
+  raw: unknown,
+  model: string,
+  routing?: (body: Record<string, unknown>) => Record<string, unknown>,
+) {
   if (typeof raw !== "string" || Buffer.byteLength(raw) > maxRequestBytes) throw fail();
   const body = Schema.decodeUnknownSync(requestBody)(JSON.parse(raw));
   if (
@@ -82,7 +86,8 @@ function boundedCloudBody(raw: unknown, model: string) {
   const cap = body[field] === undefined ? maxOutputTokens : body[field];
   if (typeof cap !== "number" || !Number.isInteger(cap) || cap < 1 || cap > maxOutputTokens)
     throw fail();
-  const encoded = JSON.stringify({ ...body, [field]: cap });
+  const bounded = { ...body, [field]: cap };
+  const encoded = JSON.stringify(routing ? routing(bounded) : bounded);
   if (Buffer.byteLength(encoded) > maxRequestBytes) throw fail();
   return encoded;
 }
@@ -144,10 +149,16 @@ export function makeManagedUsage(
     }
   }
   return {
-    reserve(this: void, role: Role, raw: unknown, model: string) {
+    reserve(
+      this: void,
+      role: Role,
+      raw: unknown,
+      model: string,
+      routing?: (body: Record<string, unknown>) => Record<string, unknown>,
+    ) {
       if (!Schema.is(AiRole)(role) || effectiveLimit === 0) throw fail();
       try {
-        const bounded = boundedCloudBody(raw, model);
+        const bounded = boundedCloudBody(raw, model, routing);
         const d = database(),
           month = monthAt(now());
         const accepted = d

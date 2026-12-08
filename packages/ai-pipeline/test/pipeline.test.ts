@@ -2457,86 +2457,80 @@ test("incomplete PHQ-9 exposes only the formal item-nine safety assessment, neve
   }
 });
 
-for (const mode of ["shared", "stable"] as const)
-  test(mode + " structured calculator schema keeps each instrument's field boundary", async () => {
-    const ids = ["curb-65", "nacional-para-alerta-precoce-2-news-2"];
-    const model = responses(
-      {
-        fields: [
-          { field: "ageYears", sourceIndex: 0, excerpt: "Idade 70", state: "Confirmed", value: 70 },
-          {
-            field: "heartRate",
-            sourceIndex: 0,
-            excerpt: "FC 88 bpm",
-            state: "Confirmed",
-            value: 88,
-          },
-        ],
-      },
-      {
-        fields: [
-          {
-            field: "urea",
-            sourceIndex: 0,
-            excerpt: "Ureia 7 mmol/L",
-            state: "Confirmed",
-            value: { value: 7, unit: "mmol-l" },
-          },
-          {
-            field: "heartRate",
-            sourceIndex: 0,
-            excerpt: "FC 88 bpm",
-            state: "Confirmed",
-            value: 88,
-          },
-          { field: "ageYears", sourceIndex: 0, excerpt: "Idade 70", state: "Confirmed", value: 70 },
-        ],
-      },
-    );
-    const registry = Layer.succeed(
-      ModelRegistry,
-      makeModelRegistry(
-        {},
+test("shared structured calculator schema keeps each instrument's field boundary", async () => {
+  const ids = ["curb-65", "nacional-para-alerta-precoce-2-news-2"];
+  const model = responses(
+    {
+      fields: [
+        { field: "ageYears", sourceIndex: 0, excerpt: "Idade 70", state: "Confirmed", value: 70 },
         {
-          models: { score_extractor: model },
-          experimentalSharedScoreSchema: mode === "shared",
-          experimentalStableScoreSchema: mode === "stable",
-          nativeCalculatorTools: false,
+          field: "heartRate",
+          sourceIndex: 0,
+          excerpt: "FC 88 bpm",
+          state: "Confirmed",
+          value: 88,
         },
+      ],
+    },
+    {
+      fields: [
+        {
+          field: "urea",
+          sourceIndex: 0,
+          excerpt: "Ureia 7 mmol/L",
+          state: "Confirmed",
+          value: { value: 7, unit: "mmol-l" },
+        },
+        {
+          field: "heartRate",
+          sourceIndex: 0,
+          excerpt: "FC 88 bpm",
+          state: "Confirmed",
+          value: 88,
+        },
+        { field: "ageYears", sourceIndex: 0, excerpt: "Idade 70", state: "Confirmed", value: 70 },
+      ],
+    },
+  );
+  const registry = Layer.succeed(
+    ModelRegistry,
+    makeModelRegistry(
+      {},
+      {
+        models: { score_extractor: model },
+        experimentalSharedScoreSchema: true,
+        nativeCalculatorTools: false,
+      },
+    ),
+  );
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const input = {
+      encounterId,
+      patientId,
+      sources: [
+        {
+          sourceKind: "manual_note" as const,
+          sourceId: "note",
+          text: "Idade 70; FC 88 bpm; Ureia 7 mmol/L.",
+        },
+      ],
+    };
+    const cards = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (score) => score.extractCalculators(input, ids)).pipe(
+        Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry))),
       ),
     );
-    const adapter = createNativeLeanEngineAdapter();
-    try {
-      const input = {
-        encounterId,
-        patientId,
-        sources: [
-          {
-            sourceKind: "manual_note" as const,
-            sourceId: "note",
-            text: "Idade 70; FC 88 bpm; Ureia 7 mmol/L.",
-          },
-        ],
-      };
-      const cards = await Effect.runPromise(
-        Effect.flatMap(ScorePipeline, (score) =>
-          mode === "stable"
-            ? Effect.forEach(ids, (id) => score.extractCalculators(input, [id])).pipe(
-                Effect.map((results) => results.flat()),
-              )
-            : score.extractCalculators(input, ids),
-        ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
-      );
-      expect(model.doGenerateCalls).toHaveLength(2);
-      expect(model.doGenerateCalls[0]?.responseFormat).toEqual(
-        model.doGenerateCalls[1]?.responseFormat,
-      );
-      expect(cards[0]?.fields.ageYears?.state).toBe("Confirmed");
-      expect(cards[0]?.fields.heartRate).toBeUndefined();
-      expect(cards[1]?.fields.heartRate?.state).toBe("Confirmed");
-      expect(cards[1]?.fields.ageYears?.state).toBe("Confirmed");
-      expect(cards[1]?.fields.urea).toBeUndefined();
-    } finally {
-      await adapter.dispose?.();
-    }
-  });
+    expect(model.doGenerateCalls).toHaveLength(2);
+    expect(model.doGenerateCalls[0]?.responseFormat).toEqual(
+      model.doGenerateCalls[1]?.responseFormat,
+    );
+    expect(cards[0]?.fields.ageYears?.state).toBe("Confirmed");
+    expect(cards[0]?.fields.heartRate).toBeUndefined();
+    expect(cards[1]?.fields.heartRate?.state).toBe("Confirmed");
+    expect(cards[1]?.fields.ageYears?.state).toBe("Confirmed");
+    expect(cards[1]?.fields.urea).toBeUndefined();
+  } finally {
+    await adapter.dispose?.();
+  }
+});

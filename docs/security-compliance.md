@@ -71,3 +71,11 @@ ZDR, proíbe coleta de dados e fallback para outros provedores. A desidentifica�
 obrigatória. A afinidade de roteamento usa um identificador HMAC opaco, derivado de uma chave
 aleatória do processo e separado por cofre, profissional, escopo e rota. Nenhum identificador
 clínico bruto é enviado nesse campo. Afinidade não garante acerto de cache nem substitui ZDR.
+
+O checkpoint explícito local fica desativado por padrão. O operador pode habilitar
+`PEP_LOCAL_INKLING_PREFIX_CACHE=1` apenas no runtime gerenciado e com escopo clínico
+autorizado. O motor mantém KV em memória; a afinidade não é isolamento criptográfico
+de slots e a implementação não garante limpeza por troca de profissional ou cofre.
+Não habilite o modo experimental em ambientes compartilhados até validar a limpeza
+de estado e o ciclo de vida do motor. O desligamento do runtime encerra o cache.
+A fila opcional de afinidade é separada do checkpoint.

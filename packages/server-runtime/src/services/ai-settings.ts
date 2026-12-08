@@ -321,6 +321,11 @@ export function makeAiSettingsLayer(
           ...resolvedOptions,
           ...(cacheScope && { cacheSessionId: (provider) => affinity(cacheScope, provider) }),
           ...(cacheScope &&
+            process.env.PEP_LOCAL_INKLING_PREFIX_CACHE === "1" && {
+              localPrefixEnabled: (provider) =>
+                localAiOptions?.managedResources?.isManagedAssistant(provider) === true,
+            }),
+          ...(cacheScope &&
             admission && {
               localPrefixAdmission: (provider) =>
                 localAiOptions?.managedResources?.isManagedAssistant(provider)
@@ -360,11 +365,6 @@ export function makeAiSettingsLayer(
             ActiveModelRegistry,
             (registry) =>
               (registry ?? fallback).stableAssistantContext?.() ?? Effect.succeed(false),
-          ),
-        stableScoreSchema: () =>
-          Effect.flatMap(
-            ActiveModelRegistry,
-            (registry) => (registry ?? fallback).stableScoreSchema?.() ?? Effect.succeed(false),
           ),
         sharedScoreSchema: () =>
           Effect.flatMap(

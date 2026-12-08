@@ -146,7 +146,7 @@ retain failed attempts and retries, and do not count deliberate duplicate probes
 as unique workload operations. A replay with shortened output or disabled
 reasoning is a prefill experiment, not a clinical-quality comparison.
 
-The local transport recognizes the existing document evidence dictionary and
+The opt-in local transport recognizes the existing document evidence dictionary and
 requests an in-memory Strata prefix checkpoint only on a matching, verified
 loopback Inkling endpoint. It does not modify the messages, schema, output limit
 or reasoning settings. Full consultation measurements must also include the
@@ -178,6 +178,7 @@ non-inferiority. Review all generated documents manually, including disclosure,
 negation, temporal uncertainty and unnecessary internal review labels.
 
 Research references (accessed 2026-12-07):
+
 - Strata shared-prefix checkpoint: https://github.com/Niko1221/Strata/issues/6764
 - Strata prompt-end checkpoint: https://github.com/Niko1221/Strata/issues/6627
 - vLLM block-based prefix caching: https://docs.vllm.ai/en/stable/design/prefix_caching/
@@ -202,9 +203,9 @@ December 7 local Linux Inkling SQ-10 diagnostics (16384-token context): 1/2/3 sl
 
 ### Prefix-affinity admission experiment
 
-Enable the managed local Inkling queue with `PEP_LOCAL_INKLING_AFFINITY_QUEUE=1`
+Enable the managed local Inkling queue with `PEP_LOCAL_INKLING_AFFINITY_QUEUE=1` and the explicit prefix checkpoint with `PEP_LOCAL_INKLING_PREFIX_CACHE=1`
 (default disabled). It runs only for scoped, verified managed loopback Inkling
-requests. It uses the configured inference slot count, a 16-request waiting
+requests. Without the explicit prefix checkpoint the queue is FIFO. It uses the configured inference slot count, a 16-request waiting
 limit, a 90-second queue wait limit, and at most two overtakes per waiting
 request. Prefix grouping uses an ephemeral keyed digest of the authorized
 scope and render-relevant request prefix; no generated response is cached.
@@ -302,26 +303,14 @@ role-specific system instructions and structured-output schemas must not
 be weakened merely to improve a token metric. Reports:
 `output/ai-context-efficiency/cache-routing-v2/`.
 
-### Adaptive evidence boundaries and stable calculator schemas
+### Archived experiments
 
-`--adaptive-evidence-prefix` is a benchmark-only alternative to
-`--incremental-evidence-prefix`. It chooses between full and shorter exact
-evidence boundaries using per-transport, keyed digests of observed prefixes.
-The bounded tracker retains at most 32 entries, considers observations stale
-after ten minutes, and waits for four stable observations before expanding a
-previously shortened pin. Small tails favor the shorter boundary immediately.
-These observations are not proof of actual KV residency. No clinical text,
-generated answer or extracted clinical fact is retained by the tracker.
-Do not enable the adaptive strategy by default.
-
-`--stable-score-schema --calculator-tools structured --local-prefix-cache`
-tests a calculator extraction schema that does not vary with the selection of
-instruments. Each instrument retains its complete specific input description,
-and the deterministic field/evidence validators still reject foreign fields,
-unsupported values and unresolved clinical observations. The experiment is
-disabled for cloud ZDR and for ambiguous audio. The stable schema is broader
-than the constrained per-calculator schema, so output quality and generation
-cost require separate validation.
+The adaptive checkpoint selector and unconstrained stable calculator schema
+were removed from the review branch: neither justified the extra complexity
+or quality/latency trade-offs. Results below are historical, not supported CLI
+options. The full experimental implementation remains in the developer's
+local backup branch. The constrained shared schema and fixed incremental
+prefix remain benchmark-only experiments.
 
 The new `score-extract-cache-long` case uses four individually requested
 calculators over the same 80-turn synthetic transcript. In the December 8

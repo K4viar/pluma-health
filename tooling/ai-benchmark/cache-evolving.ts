@@ -28,7 +28,7 @@ if (
   url.hash
 )
   throw new Error("Only isolated IPv4 loopback endpoints are allowed.");
-if (!["snapshot", "incremental", "adaptive"].includes(values.mode)) throw new Error("Invalid mode");
+if (!["snapshot", "incremental"].includes(values.mode)) throw new Error("Invalid mode");
 if (!/^[A-Z]$/u.test(values.namespace)) throw new Error("Use one synthetic namespace letter");
 let seed = Number(values.seed);
 if (!Number.isSafeInteger(seed)) throw new Error("Invalid seed");
@@ -81,7 +81,7 @@ const transports = new Map(
       180_000,
       fetch,
       { admission, scope: values.namespace + scope },
-      values.mode === "adaptive" ? "adaptive" : values.mode === "incremental",
+      values.mode === "incremental",
     ),
   ]),
 );

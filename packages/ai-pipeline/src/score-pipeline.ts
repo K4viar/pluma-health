@@ -109,7 +109,7 @@ const extraction = Schema.Struct({
 // The tool only needs the selected instrument's permitted fields and values.
 // Branch-dependent requirements and evidence are still enforced locally;
 // all field entries remain optional at extraction time.
-function compactExtractionSchema(fieldIds?: readonly string[]): JSONSchema7 {
+function compactExtractionSchema(fieldIds: readonly string[]): JSONSchema7 {
   return {
     type: "object",
     additionalProperties: false,
@@ -122,7 +122,7 @@ function compactExtractionSchema(fieldIds?: readonly string[]): JSONSchema7 {
           additionalProperties: false,
           required: ["field", "sourceIndex", "excerpt", "state"],
           properties: {
-            field: { type: "string", ...(fieldIds && { enum: [...fieldIds] }) },
+            field: { type: "string", enum: [...fieldIds] },
             sourceIndex: { type: "integer", minimum: 0 },
             excerpt: { type: "string", minLength: 1 },
             state: { enum: ["Confirmed", "ExplicitlyDenied"] },
@@ -758,16 +758,11 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
           }
           // Use one identical constrained output schema across compatible structured
           // extraction calls. Each job still checks its own permitted fields and evidence.
-          const stableSchema =
+          const sharedSchema =
             !native &&
             !hasAudioAmbiguities &&
-            (yield* registry.stableScoreSchema?.() ?? Effect.succeed(false));
-          const sharedSchema = stableSchema
-            ? compactExtractionSchema()
-            : !native &&
-                !hasAudioAmbiguities &&
-                jobs.length > 1 &&
-                (yield* registry.sharedScoreSchema?.() ?? Effect.succeed(false))
+            jobs.length > 1 &&
+            (yield* registry.sharedScoreSchema?.() ?? Effect.succeed(false))
               ? compactExtractionSchema(
                   [...new Set(jobs.flatMap((job) => job.fieldIds))].toSorted(),
                 )
