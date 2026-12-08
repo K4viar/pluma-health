@@ -11,3 +11,5 @@ export { semanticTranscriptSource, type SemanticSource } from "./semantic-fields
 export * from "./transcription";
 
 export { extractReportLabs, refineLabLabels } from "./lab-extraction";
+
+export { makePrefixAdmission, type PrefixAdmission } from "./prefix-admission";

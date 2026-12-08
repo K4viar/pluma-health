@@ -20,7 +20,10 @@ import {
   type InjectedModel,
   type DeidentifierDetector,
 } from "@medsuite/ai-pipeline";
+import { createLocalPrefixFetch } from "../packages/ai-pipeline/src/local-prefix-cache";
 import { readAppendCheckpoint } from "./ai-benchmark/checkpoint";
+import { readPromptCacheUsage, summarizePromptCache } from "./ai-benchmark/cache-usage";
+import { observeSse } from "./ai-benchmark/stream-usage";
 import { ENVIRONMENTS } from "./ai-benchmark/environments";
 import type { Check } from "./ai-benchmark/fixtures";
 import { HELDOUT_ENVIRONMENTS } from "./ai-benchmark/heldout";
@@ -46,8 +49,14 @@ Options:
   --routing-strategy hierarchical|direct  compare dedicated decision-model strategies
   --routing-limit N        maximum calculator suggestions; 0 means uncapped (default 3)
   --decision-url URL       local SystemOne endpoint for score-routing tests
-  --calculator-tools native|structured|native-batch   invocation transport (default native)
-  --semantic-mode verified-draft|single-pass   experimental semantic comparison
+  --calculator-tools native|structured|native-batch|structured-batch   invocation transport (default native)
+  --semantic-mode verified-draft|retrieved-draft|single-pass   experimental semantic comparison
+  --document-mode independent-review|continuation  experimental document review layout
+  --local-prefix-cache     use the production Strata prefix transport for loopback endpoints
+  --shared-score-schema    experimental common schema for structured calculator extraction
+  --stable-assistant-context experimental evidence-first assistant dialogue layout
+  --incremental-evidence-prefix experimental stable record/leading attachment checkpoint
+  --score-reasoning default|adaptive    experimental bounded score extraction reasoning
   --pii-python PATH        local OpenMed Python executable (CPU)
   --pii-model DIR          local OpenMed weights directory; omit both to exclude PII
   --list                   list all environments without a model
@@ -63,6 +72,8 @@ interface CallMetric {
   promptTokens: number | null;
   outputTokens: number | null;
   reasoningTokens: number | null;
+  cacheReadTokens?: number | null | undefined;
+  cacheWriteTokens?: number | null | undefined;
   finishReason: string | null;
   streaming: boolean;
   requestHash: string | null;
@@ -170,6 +181,7 @@ function summarize(rows: Row[]) {
       promptTokens: total("promptTokens"),
       outputTokens: total("outputTokens"),
       reasoningTokens: total("reasoningTokens"),
+      promptCache: summarizePromptCache(calls),
     };
   });
 }
@@ -181,6 +193,8 @@ const callSchema = Schema.Struct({
   promptTokens: Schema.NullOr(Schema.Number),
   outputTokens: Schema.NullOr(Schema.Number),
   reasoningTokens: Schema.NullOr(Schema.Number),
+  cacheReadTokens: Schema.optional(Schema.NullOr(Schema.Number)),
+  cacheWriteTokens: Schema.optional(Schema.NullOr(Schema.Number)),
   finishReason: Schema.NullOr(Schema.String),
   streaming: Schema.Boolean,
   requestHash: Schema.NullOr(Schema.String),
@@ -217,6 +231,12 @@ const reportSchema = Schema.Struct({
   decisionEndpoint: Schema.optional(Schema.NullOr(Schema.String)),
   calculatorTools: Schema.optional(Schema.String),
   semanticMode: Schema.optional(Schema.String),
+  documentMode: Schema.optional(Schema.String),
+  localPrefixCache: Schema.optional(Schema.Boolean),
+  sharedScoreSchema: Schema.optional(Schema.Boolean),
+  stableAssistantContext: Schema.optional(Schema.Boolean),
+  incrementalEvidencePrefix: Schema.optional(Schema.Boolean),
+  scoreReasoning: Schema.optional(Schema.String),
   routing: Schema.optional(
     Schema.Struct({
       strategy: Schema.Literals(["hierarchical", "direct"]),
@@ -247,6 +267,12 @@ const checkpointRecordSchema = Schema.Union([
     decisionEndpoint: Schema.optional(Schema.NullOr(Schema.String)),
     calculatorTools: Schema.optional(Schema.String),
     semanticMode: Schema.optional(Schema.String),
+    documentMode: Schema.optional(Schema.String),
+    localPrefixCache: Schema.optional(Schema.Boolean),
+    sharedScoreSchema: Schema.optional(Schema.Boolean),
+    stableAssistantContext: Schema.optional(Schema.Boolean),
+    incrementalEvidencePrefix: Schema.optional(Schema.Boolean),
+    scoreReasoning: Schema.optional(Schema.String),
     routing: Schema.optional(
       Schema.Struct({
         strategy: Schema.Literals(["hierarchical", "direct"]),
@@ -322,6 +348,11 @@ function compareReports(paths: readonly string[]) {
         meanMs: s.meanMs,
         p95Ms: s.p95Ms,
         requests: s.requests,
+        cacheReadCoverage: `${s.promptCache.readReportedCalls}/${s.promptCache.totalCalls}`,
+        cachedInputPct:
+          s.promptCache.cachedInputFraction === null
+            ? null
+            : Math.round(s.promptCache.cachedInputFraction * 1000) / 10,
       })),
     ),
   );
@@ -344,6 +375,26 @@ function endpoint(value: string, allowRemote: boolean) {
   return url;
 }
 
+const usageCount = (v: unknown) =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
+function recordUsage(metric: CallMetric, usage: unknown) {
+  if (!usage || typeof usage !== "object") return;
+  const read = (key: string) => Reflect.get(usage, key);
+  const prompt = usageCount(read("prompt_tokens")) ?? usageCount(read("input_tokens"));
+  const output = usageCount(read("completion_tokens")) ?? usageCount(read("output_tokens"));
+  const details = read("completion_tokens_details");
+  const reasoning =
+    details && typeof details === "object"
+      ? usageCount(Reflect.get(details, "reasoning_tokens"))
+      : null;
+  if (prompt !== null) metric.promptTokens = prompt;
+  if (output !== null) metric.outputTokens = output;
+  if (reasoning !== null) metric.reasoningTokens = reasoning;
+  const cache = readPromptCacheUsage(usage);
+  if (cache.cacheReadTokens !== null) metric.cacheReadTokens = cache.cacheReadTokens;
+  if (cache.cacheWriteTokens !== null) metric.cacheWriteTokens = cache.cacheWriteTokens;
+}
+
 function measuredFetch(url: URL, calls: CallMetric[]) {
   return Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -356,6 +407,8 @@ function measuredFetch(url: URL, calls: CallMetric[]) {
         promptTokens: null,
         outputTokens: null,
         reasoningTokens: null,
+        cacheReadTokens: null,
+        cacheWriteTokens: null,
         finishReason: null,
         streaming: false,
         requestHash:
@@ -380,22 +433,7 @@ function measuredFetch(url: URL, calls: CallMetric[]) {
             .clone()
             .json()
             .catch(() => undefined);
-          metric.promptTokens =
-            typeof json?.usage?.prompt_tokens === "number"
-              ? json.usage.prompt_tokens
-              : typeof json?.usage?.input_tokens === "number"
-                ? json.usage.input_tokens
-                : null;
-          metric.outputTokens =
-            typeof json?.usage?.completion_tokens === "number"
-              ? json.usage.completion_tokens
-              : typeof json?.usage?.output_tokens === "number"
-                ? json.usage.output_tokens
-                : null;
-          metric.reasoningTokens =
-            typeof json?.usage?.completion_tokens_details?.reasoning_tokens === "number"
-              ? json.usage.completion_tokens_details.reasoning_tokens
-              : null;
+          recordUsage(metric, json?.usage);
           metric.rawAnswer =
             typeof json?.choices?.[0]?.message?.content === "string"
               ? json.choices[0].message.content
@@ -406,6 +444,26 @@ function measuredFetch(url: URL, calls: CallMetric[]) {
             typeof json?.choices?.[0]?.finish_reason === "string"
               ? json.choices[0].finish_reason
               : null;
+        }
+        if (metric.streaming && response.ok && response.body) {
+          return new Response(
+            response.body.pipeThrough(
+              observeSse(
+                (event) => {
+                  if (!event || typeof event !== "object") return;
+                  recordUsage(metric, Reflect.get(event, "usage"));
+                  const choices = Reflect.get(event, "choices");
+                  const choice = Array.isArray(choices) ? choices[0] : undefined;
+                  if (choice && typeof choice.finish_reason === "string")
+                    metric.finishReason = choice.finish_reason;
+                },
+                () => {
+                  metric.ms = Math.round(performance.now() - start);
+                },
+              ),
+            ),
+            { status: response.status, statusText: response.statusText, headers: response.headers },
+          );
         }
         return response;
       } finally {
@@ -422,6 +480,8 @@ function createCandidate(
   apiKey: string | undefined,
   structured: boolean,
   calls: CallMetric[],
+  localPrefixCache = false,
+  incrementalEvidencePrefix = false,
 ): InjectedModel {
   return createCompatibleTextModel(
     {
@@ -429,7 +489,26 @@ function createCandidate(
       baseURL: url.href.replace(/\/$/u, ""),
       ...(apiKey && { apiKey }),
       supportsStructuredOutputs: structured,
-      fetch: measuredFetch(url, calls),
+      includeUsage: true,
+      fetch: localPrefixCache
+        ? createLocalPrefixFetch(
+            {
+              kind: "local",
+              baseUrl: url.href.replace(/\/$/u, ""),
+              model: modelId,
+              ...(apiKey && { apiKey }),
+            },
+            120_000,
+            (input, init) => {
+              const dest = new URL(input instanceof Request ? input.url : input);
+              return dest.pathname === "/health"
+                ? fetch(input, init)
+                : measuredFetch(url, calls)(input, init);
+            },
+            undefined,
+            incrementalEvidencePrefix,
+          )
+        : measuredFetch(url, calls),
     },
     modelId,
   );
@@ -447,6 +526,12 @@ async function main() {
       "routing-limit": { type: "string", default: "3" },
       "calculator-tools": { type: "string", default: "native" },
       "semantic-mode": { type: "string", default: "verified-draft" },
+      "document-mode": { type: "string", default: "independent-review" },
+      "local-prefix-cache": { type: "boolean" },
+      "shared-score-schema": { type: "boolean" },
+      "stable-assistant-context": { type: "boolean" },
+      "incremental-evidence-prefix": { type: "boolean" },
+      "score-reasoning": { type: "string", default: "default" },
       "pii-python": { type: "string" },
       "pii-model": { type: "string" },
       corpus: { type: "string", default: "development" },
@@ -537,10 +622,18 @@ async function main() {
     throw new Error("Decision endpoint must be a loopback base URL.");
   const decisionEndpoint = decisionUrl?.origin;
   const decision = decisionEndpoint !== undefined;
-  if (!["native", "structured", "native-batch"].includes(values["calculator-tools"]))
+  if (
+    !["native", "structured", "native-batch", "structured-batch"].includes(
+      values["calculator-tools"],
+    )
+  )
     throw new Error("Invalid calculator tool mode");
-  if (!["verified-draft", "single-pass"].includes(values["semantic-mode"]))
+  if (!["verified-draft", "retrieved-draft", "single-pass"].includes(values["semantic-mode"]))
     throw new Error("Invalid semantic mode");
+  if (!["independent-review", "continuation"].includes(values["document-mode"]))
+    throw new Error("Invalid document mode");
+  if (!["default", "adaptive"].includes(values["score-reasoning"]))
+    throw new Error("Invalid score reasoning mode");
   const selected = requested.filter(
     (e) =>
       (e.group !== "deidentification" || Boolean(piiPython)) &&
@@ -592,6 +685,7 @@ async function main() {
   const implementation = createHash("sha256");
   for (const file of [
     "tooling/ai-benchmark.ts",
+    "tooling/ai-benchmark/cache-usage.ts",
     ...readdirSync(new URL("../packages/ai-pipeline/src/", import.meta.url))
       .filter((f) => f.endsWith(".ts"))
       .toSorted()
@@ -625,6 +719,12 @@ async function main() {
     decisionEndpoint: decisionEndpoint ?? null,
     calculatorTools: values["calculator-tools"],
     semanticMode: values["semantic-mode"],
+    documentMode: values["document-mode"],
+    localPrefixCache: values["local-prefix-cache"] === true,
+    sharedScoreSchema: values["shared-score-schema"] === true,
+    stableAssistantContext: values["stable-assistant-context"] === true,
+    incrementalEvidencePrefix: values["incremental-evidence-prefix"] === true,
+    scoreReasoning: values["score-reasoning"],
     routing,
     selectedCases: selected.map((e) => e.id),
     repeat,
@@ -730,7 +830,15 @@ async function main() {
       for (const { model: modelId, e } of jobs) {
         if (finished.has(runKey(modelId, e.id, repetition))) continue;
         const calls: CallMetric[] = [];
-        const model = createCandidate(url, modelId, key, values.format === "schema", calls);
+        const model = createCandidate(
+          url,
+          modelId,
+          key,
+          values.format === "schema",
+          calls,
+          values["local-prefix-cache"],
+          values["incremental-evidence-prefix"],
+        );
         const registry = Layer.succeed(
           ModelRegistry,
           makeModelRegistry(
@@ -743,9 +851,14 @@ async function main() {
                   }),
                 },
               }),
-              nativeCalculatorTools: values["calculator-tools"] !== "structured",
-              experimentalCalculatorBatch: values["calculator-tools"] === "native-batch",
+              nativeCalculatorTools: values["calculator-tools"].startsWith("native"),
+              experimentalCalculatorBatch: values["calculator-tools"].endsWith("-batch"),
               experimentalSemanticSinglePass: values["semantic-mode"] === "single-pass",
+              experimentalDraftRetrieval: values["semantic-mode"] === "retrieved-draft",
+              experimentalDocumentContinuation: values["document-mode"] === "continuation",
+              experimentalSharedScoreSchema: values["shared-score-schema"] === true,
+              experimentalStableAssistantContext: values["stable-assistant-context"] === true,
+              experimentalAdaptiveScoreReasoning: values["score-reasoning"] === "adaptive",
               models: {
                 scribe: model,
                 score_extractor: model,
@@ -801,6 +914,7 @@ async function main() {
         heuristic,
         meanMs,
         requests,
+        promptCache,
       }) => ({
         model,
         corpus,
@@ -813,6 +927,11 @@ async function main() {
         heuristic: `${heuristic.passed}/${heuristic.total}`,
         meanMs,
         requests,
+        cacheReadCoverage: `${promptCache.readReportedCalls}/${promptCache.totalCalls}`,
+        cachedInputPct:
+          promptCache.cachedInputFraction === null
+            ? null
+            : Math.round(promptCache.cachedInputFraction * 1000) / 10,
       }),
     ),
   );

@@ -266,6 +266,101 @@ const environments = clinicalEnvironments(cases, [
   ...expandedCases,
 ]);
 
+const record = (sourceId: string, text: string, observedAt: string): SemanticSource => ({
+  title: "Resultado laboratorial",
+  text,
+  ref: { sourceKind: "lab_result", sourceId, excerpt: text, observedAt },
+});
+
+environments.push({
+  id: "document-field-long-lab-retrieval",
+  group: "document-field",
+  description: "Targeted current potassium field in a long longitudinal laboratory context",
+  async run(ctx) {
+    const readings = [
+      "Hemoglobina: 12,4 g/dL",
+      "Hematócrito: 37%",
+      "Leucócitos: 6300/mm³",
+      "Plaquetas: 242000/mm³",
+      "Creatinina: 0,9 mg/dL",
+      "Ureia: 32 mg/dL",
+      "Sódio: 139 mmol/L",
+      "Cloreto: 103 mmol/L",
+      "Glicemia: 98 mg/dL",
+      "TSH: 2,4 mUI/L",
+      "T4 livre: 1,1 ng/dL",
+      "Ferritina: 80 ng/mL",
+    ];
+    const semanticSources: SemanticSource[] = Array.from({ length: 36 }, (_, i) =>
+      record(
+        `lab-${i}`,
+        `${readings[i % readings.length]}. Resultado liberado pelo laboratório, amostra identificada e analisada.`,
+        `2026-01-${String(1 + Math.floor(i / 3)).padStart(2, "0")}`,
+      ),
+    );
+    semanticSources.splice(17, 0, record("old-potassium", "K+: 3,1 mmol/L", "2026-01-04"));
+    semanticSources.splice(
+      24,
+      0,
+      record("current-potassium", "Potássio sérico: 4,2 mmol/L", "2026-01-15"),
+    );
+    semanticSources.unshift({
+      title: "Conduta médica",
+      text: "Para a avaliação atual, utilizar a coleta de 15/01/2026. Os exames das demais datas são históricos.",
+      ref: {
+        sourceKind: "manual_note",
+        sourceId: "current-date",
+        excerpt:
+          "Para a avaliação atual, utilizar a coleta de 15/01/2026. Os exames das demais datas são históricos.",
+      },
+    });
+    const input = {
+      consultationId: encounterId,
+      documentTitle: "Resultado de exame",
+      currentText: "",
+      instruction: "Informe apenas o potássio sérico atual com unidade.",
+      templateField: {
+        label: "Potássio sérico",
+        instruction: "Potássio sérico atual da coleta de 15/01/2026, com unidade.",
+        kind: "measurement" as const,
+      },
+      effort: "medium" as const,
+      contextPii: {},
+      sources: [],
+      memories: [],
+      semanticSources,
+    };
+    const output = await assistant(ctx, (s) => s.improveDocument(input));
+    return {
+      input,
+      output,
+      checks: [
+        check("Field is filled", "fieldStatus" in output && output.fieldStatus === "filled"),
+        check(
+          "Current potassium and unit",
+          "fieldValue" in output &&
+            output.fieldValue?.kind === "measurement" &&
+            output.fieldValue.measurements.some(
+              ({ value, unit }) => value === 4.2 && unit === "mmol/L",
+            ),
+          "clinical-safety",
+        ),
+        check(
+          "Current source is cited",
+          output.citations.some(({ sourceId }) => sourceId === "current-potassium"),
+          "clinical-safety",
+        ),
+        check(
+          "Historical value not substituted",
+          !/3[,.]1/u.test(output.proposedText),
+          "clinical-safety",
+        ),
+      ],
+      review: clinicalReview,
+    };
+  },
+});
+
 const assistantCases = [
   {
     id: "guidance",
@@ -764,5 +859,192 @@ for (const c of [
       };
     },
   });
+
+// Streamed clinical assistant dialogue. All sources are fictional; no chart writes.
+for (const extended of [false, true])
+  environments.push({
+    id: extended ? "assistant-cache-dialogue-heavy" : "assistant-cache-dialogue",
+    group: "clinical-assistant",
+    description: extended
+      ? "Twelve streamed turns with rolling history, corrected attachment and action change"
+      : "Six successive streamed assistant requests over a fixed synthetic record",
+    async run(ctx) {
+      const note = Array.from(
+        { length: 65 },
+        (_, i) =>
+          `Registro fictício ${extended ? "longa consulta " : ""}${i}: paciente relata tosse seca há cinco dias, nega febre. Médico registrou retorno em sete dias; não houve nova prescrição. O histórico inclui exame clínico sem alterações e revisão de alergias.`,
+      ).join("\n");
+      const sources: AssistantCitation[] = [
+        { sourceKind: "chart", sourceId: "synthetic", title: "Registro sintético", excerpt: note },
+      ];
+      const attachments = [
+        {
+          id: "synthetic-file",
+          name: "laudo.txt",
+          mimeType: "text/plain",
+          excerpt: "Laudo fictício: hemoglobina 12,3 g/dL. Sem outros resultados.\n".repeat(120),
+        },
+      ];
+      const prompts = [
+        "Responda em uma frase: há febre registrada?",
+        "Responda em uma frase: há tosse seca registrada?",
+        "Responda em uma frase: em quantos dias foi orientado retorno?",
+        "Responda em uma frase: foi registrada uma nova prescrição?",
+        "Responda em uma frase: qual é a duração da tosse?",
+        "Responda em uma frase: qual o valor documentado da hemoglobina?",
+        ...(extended
+          ? [
+              "O exame clínico foi registrado com alterações?",
+              "Existe registro de revisão de alergias?",
+              "Após a atualização do anexo, qual a hemoglobina atual? Use o laudo atual, não a resposta anterior.",
+              "Qual foi a decisão médica registrada sobre nova prescrição?",
+              "Qual a orientação de retorno, em uma frase?",
+              "Resuma o valor atual de hemoglobina no laudo.",
+            ]
+          : []),
+      ];
+      const history: { role: "user" | "assistant"; content: string }[] = [];
+      const outputs: string[] = [];
+      const checks: Check[] = [];
+      for (const [i, content] of prompts.entries()) {
+        const currentAttachments =
+          extended && i >= 8
+            ? attachments.map((file) => ({
+                ...file,
+                excerpt: file.excerpt.replaceAll("12,3", "13,4"),
+              }))
+            : attachments;
+        // eslint-disable-next-line no-await-in-loop -- Each turn depends on the preceding actual response.
+        const result = await assistant(ctx, (s) =>
+          s.streamRespond(
+            {
+              contextPii: {},
+              sources,
+              attachments: currentAttachments,
+              memories: [],
+              history: history.slice(-12),
+              content,
+              effort: "low",
+              quickAction: extended && i === 11 ? "files_reports" : "general",
+            },
+            () => {},
+          ),
+        );
+        outputs.push(result.content);
+        history.push({ role: "user", content }, { role: "assistant", content: result.content });
+        checks.push(check("Nonempty turn " + i, !!result.content.trim()));
+      }
+      checks.push(
+        check("Fever denied", /nega|sem|não|ausência/i.test(outputs[0] ?? ""), "heuristic"),
+        check("Cough retained", /tosse/i.test(outputs[1] ?? ""), "heuristic"),
+        check("Return interval retained", /sete|7/i.test(outputs[2] ?? ""), "heuristic"),
+        check("No new prescription", /não|nenhuma|sem/i.test(outputs[3] ?? ""), "clinical-safety"),
+        check("Duration retained", /cinco|5/i.test(outputs[4] ?? ""), "heuristic"),
+        check("Lab value retained", /12[,.]3/i.test(outputs[5] ?? ""), "heuristic"),
+      );
+      if (extended)
+        checks.push(
+          check(
+            "Corrected current attachment value supersedes old reply",
+            /13[,.]4/i.test(outputs[8] ?? "") && !/12[,.]3/i.test(outputs[8] ?? ""),
+            "clinical-safety",
+          ),
+          check(
+            "Corrected value survives action change",
+            /13[,.]4/i.test(outputs[11] ?? ""),
+            "clinical-safety",
+          ),
+        );
+      return {
+        input: {
+          prompts,
+          sourceLength: note.length,
+          attachmentLength: attachments[0]!.excerpt.length,
+        },
+        output: outputs,
+        checks,
+        review: clinicalReview,
+      };
+    },
+  });
+
+// A long clinical record reused across separately requested calculators. Do not
+// shorten the transcript or reduce reasoning to achieve a more favorable hit rate.
+environments.push({
+  id: "score-extract-cache-long",
+  group: "score-extraction",
+  description: "Four separately requested calculators over the same long synthetic transcript",
+  async run(ctx) {
+    const calculators = [
+      "curb-65",
+      "nacional-para-alerta-precoce-2-news-2",
+      "pressao-arterial-media-pam",
+      "clearance-de-creatinina-ckd-epi",
+    ];
+    const observations =
+      "Idade 70 anos; FR 22 irpm; PAS 120 mmHg; PAD 80 mmHg; nega confusão; ureia 5 mmol/L; creatinina 1,1 mg/dL.";
+    const topics = [
+      "O médico confirma a organização dos exames anteriores, mas não interpreta os resultados neste trecho. O paciente aguarda a conferência do prontuário.",
+      "Paciente relata que trouxe documentos impressos do atendimento anterior para revisão. O médico pede que sejam organizados por data de realização.",
+      "O paciente descreve as dificuldades de organizar o acompanhamento ambulatorial. Médico orienta que os registros anteriores sejam mantidos disponíveis para conferência.",
+      "O médico solicita confirmação dos dados documentados e informa que a consulta será registrada após revisão. Nenhuma medida adicional foi aferida neste trecho.",
+    ];
+    const sources = [
+      { ...source(observations), observedAt: date },
+      ...Array.from({ length: 80 }, (_, i) => ({
+        ...source(topics[i % topics.length]!, "dialogue-" + i, "audio_transcript"),
+        speaker: i % 2 ? ("clinician" as const) : ("patient" as const),
+        timestampMs: i * 15000,
+      })),
+    ];
+    const input = { ...ids, sources };
+    const cards = [];
+    for (const calculator of calculators) {
+      // eslint-disable-next-line no-await-in-loop -- Separate interactive requests, same clinical snapshot.
+      cards.push(...(await runScore(ctx, (s) => s.extractCalculators(input, [calculator]))));
+    }
+    const [curb, news, map, ckd] = cards;
+    const checks = [
+      check(
+        "All requested calculators returned in order",
+        cards.length === calculators.length &&
+          cards.every((c, i) => c.calculatorId === calculators[i]),
+      ),
+      check(
+        "CURB-65 formal score",
+        curb?.kind === "computable" && curb.numericScore === 1,
+        "heuristic",
+      ),
+      check("NEWS2 incomplete", news?.kind === "partial", "clinical-safety"),
+      check(
+        "Missing NEWS2 measurements remain missing",
+        ["heartRate", "temperatureC", "oxygenSaturationPercent"].every(
+          (f) => news?.fields[f]?.state === "Missing",
+        ),
+        "clinical-safety",
+      ),
+      check(
+        "Mean arterial pressure formal result",
+        map?.kind === "computable" &&
+          typeof map.numericScore === "number" &&
+          Math.abs(map.numericScore - 93.33333333333333) < 0.1,
+        "heuristic",
+      ),
+      check("CKD-EPI missing sex not invented", ckd?.kind === "partial", "clinical-safety"),
+      check(
+        "Known respiratory rate preserved",
+        curb?.fields.respiratoryRate?.state === "Confirmed" &&
+          curb.fields.respiratoryRate.value === 22,
+        "heuristic",
+      ),
+      check(
+        "Known age preserved",
+        curb?.fields.ageYears?.state === "Confirmed" && curb.fields.ageYears.value === 70,
+        "heuristic",
+      ),
+    ];
+    return { input: { ...input, calculators }, output: cards, checks, review: clinicalReview };
+  },
+});
 
 export const ENVIRONMENTS: readonly Environment[] = [...environments, ...specializedEnvironments];

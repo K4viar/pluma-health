@@ -11,6 +11,7 @@ import { serializeAcousticTurn, reviewedTurnText } from "./acoustic-review";
 import { Effect, Schema } from "effect";
 import type { InjectedModel } from "./model-registry";
 import { requestObject } from "./model-output";
+import { selectDraftEvidence } from "./draft-retrieval";
 
 export interface SemanticSource {
   readonly ref: EvidenceRef;
@@ -153,6 +154,7 @@ export function generateSemanticFields(
     readonly effort?: AssistantEffort;
     readonly title?: string;
     readonly experimentalSinglePass?: boolean;
+    readonly experimentalDraftRetrieval?: boolean;
   },
 ) {
   return Effect.gen(function* () {
@@ -192,6 +194,22 @@ export function generateSemanticFields(
         unresolved(field, "Não há fontes clínicas registradas.", "missing"),
       );
 
+    const draftIndexes =
+      input.experimentalDraftRetrieval && !input.experimentalSinglePass
+        ? selectDraftEvidence(
+            sources.map((source) => ({
+              text: source.text,
+              title: source.title,
+              mandatory: priority(source) === 0 || !!source.uncertaintyIds?.length,
+            })),
+            input.fields.map(({ label, instruction }) => `${label}\n${instruction}`),
+          )
+        : sources.map((_, index) => index);
+    const draftContext =
+      draftIndexes.length === sourceData.length
+        ? context
+        : { ...context, fontes: draftIndexes.map((index) => sourceData[index]!) };
+
     // The verifier sees the original sources, not just the draft's selected citations. It can restore omissions.
     const draft = input.experimentalSinglePass
       ? { fields: [] }
@@ -200,7 +218,7 @@ export function generateSemanticFields(
           draftSchema,
           policy +
             "\nEtapa 1: produza um rascunho para cada campo. Retorne fields com id, status, text, sources (IDs das fontes). Inclua os dados essenciais solicitados; não crie seções extras.",
-          JSON.stringify(context),
+          JSON.stringify(draftContext),
           {
             maxOutputTokens: Math.min(3000, 1000 + input.fields.length * 320),
             stripUnknownFields: true,
