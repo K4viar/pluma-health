@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import resource
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,7 +43,19 @@ elif sys.argv[1] == "android-sdk":
     sdk = value("compileSdkVersion")
     # API 37 uses the major.minor SDK package naming scheme.
     platform = f"android-{sdk}.0" if int(sdk.split('.')[0]) >= 37 and '.' not in sdk else f"android-{sdk}"
-    command = ["sdkmanager", f"platforms;{platform}", f"build-tools;{value('buildToolsVersion')}", f"ndk;{value('ndkVersion')}"]
+    root = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    if not root:
+        raise SystemExit("Android SDK root missing (ANDROID_HOME or ANDROID_SDK_ROOT)")
+    sdk_root = Path(root)
+    manager = shutil.which("sdkmanager") or str(sdk_root / "cmdline-tools/latest/bin/sdkmanager")
+    if not os.access(manager, os.X_OK):
+        raise SystemExit(f"Android command-line tools missing: {manager}")
+    packages = [f"platforms;{platform}", f"build-tools;{value('buildToolsVersion')}", f"ndk;{value('ndkVersion')}"]
+    missing = [package for package in packages if not (sdk_root.joinpath(*package.split(';')) / "package.xml").is_file()]
+    if not missing:
+        print("Declared Android SDK packages already installed")
+        raise SystemExit(0)
+    command = [manager, f"--sdk_root={root}", *missing]
 else:
     raise SystemExit("Unknown CI selection command")
 print(json.dumps(command), flush=True)

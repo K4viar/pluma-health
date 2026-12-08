@@ -97,7 +97,7 @@ def batches(paths, count):
     return [paths[i::count] for i in range(count) if paths[i::count]]
 
 
-def plan(changes, files, full=False):
+def plan(changes, files, full=False, dev=False):
     ws = manifests(files)
     all_tests = sorted(p for p in files if is_unit(p))
     all_e2e = sorted(p for p in files if p.startswith(E2E) and p.endswith(".spec.ts"))
@@ -162,6 +162,10 @@ def plan(changes, files, full=False):
             reasons.append(f"global/unknown: {path}")
     affected = closure(direct, ws)
     integration_affected = affected | {area for area, deps in IMPLICIT.items() if deps & affected}
+    # Shared contract schemas are bundled into the Cloudflare relay.
+    if "packages/contracts" in affected:
+        worker = True
+        exact.add("tooling/telemetry-relay.test.ts")
     # Source changes affect consumers and their own tests, even if the tests did not change.
     units = {p for p in all_tests if owner(p, ws) in integration_affected} | exact
     if affected & {"apps/server", "packages/ai-pipeline", "packages/clinical-domain", "packages/clinical-facts", "packages/contracts", "packages/medcalc-core", "packages/projections", "packages/rx-protocols", "packages/server-runtime", "packages/shared", "packages/vault-crypto", "packages/vault-store", "packages/realtime-sync"}:
@@ -190,6 +194,13 @@ def plan(changes, files, full=False):
         e2e_all = True
         python = worker = native = True
         affected = set(ws)
+    # Only presentation-only workspace edits get a reduced development smoke set.
+    # Clinical state, auth, vault, contracts, explicit journey changes and unknown paths retain main scope.
+    dev_visual = dev and not full and bool(direct) and direct <= {"packages/ui", "packages/design-tokens"} and not e2e_exact and not (python or worker or lean_sources)
+    if dev_visual and e2e_all:
+        e2e_all = False
+        e2e_exact.update(E2E + name + ".spec.ts" for name in ("smoke", "responsive-keyboard"))
+        reasons.append("dev presentation-only: defer extended browser journeys until promotion")
     if e2e_all:
         e2e_exact = set(all_e2e)
     elif e2e_exact:
@@ -224,7 +235,14 @@ def plan(changes, files, full=False):
         job["lean"] = any(needs_lean(p) for p in job["files"])
     lean = full or lean_sources or standalone or bool(e2e_jobs) or any(job["lean"] for job in jobs)
     static = full or bool(direct or exact or e2e_exact or tools or native or standalone)
-    result = {"full": full, "static": static, "worker": worker, "python": python, "lean": lean, "build": standalone or bool(e2e_jobs), "standalone": standalone, "android": native or full or "apps/android" in affected, "test": bool(jobs), "e2e": bool(e2e_jobs), "docs": docs, "test_matrix": {"include": jobs}, "e2e_matrix": {"include": e2e_jobs}, "affected": sorted(affected), "reasons": reasons, "changed": sorted(changes), "unit_files": len(units), "journey_files": len(e2e_exact)}
+    android = native or full or "apps/android" in affected
+    # Native/Gradle or shared clinical dependency edits still compile in dev. Only isolated JS/TS
+    # edits and presentation token changes may defer the native build to promotion.
+    if dev and not full and not native and direct and direct <= {"apps/android", "packages/ui", "packages/design-tokens"} and all(p.startswith(("apps/android/src/", "apps/android/test/", "packages/ui/", "packages/design-tokens/")) or p in DOC_ROOTS for p in changes):
+        if android:
+            reasons.append("dev presentation/JS: defer native Android build until promotion")
+        android = False
+    result = {"full": full, "profile": "full" if full else "dev" if dev else "promotion", "static": static, "worker": worker, "python": python, "lean": lean, "build": standalone or bool(e2e_jobs), "standalone": standalone, "android": android, "test": bool(jobs), "e2e": bool(e2e_jobs), "docs": docs, "test_matrix": {"include": jobs}, "e2e_matrix": {"include": e2e_jobs}, "affected": sorted(affected), "reasons": reasons, "changed": sorted(changes), "unit_files": len(units), "journey_files": len(e2e_exact)}
     return result
 
 
@@ -232,6 +250,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base")
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--dev", action="store_true")
     parser.add_argument("--warm-lean", action="store_true")
     parser.add_argument("--github-output", action="store_true")
     parser.add_argument("paths", nargs="*")
@@ -251,14 +270,14 @@ def main():
         result["lean"] = True
         result["reasons"] = ["default branch proof cache publication only"]
     else:
-        result = plan(changes, tracked(), args.full)
+        result = plan(changes, tracked(), args.full, args.dev)
     print(json.dumps(result, indent=2))
     if args.github_output:
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             for key in ("full", "static", "worker", "python", "lean", "build", "standalone", "android", "test", "e2e", "test_matrix", "e2e_matrix"):
                 out.write(f"{key}={json.dumps(result[key], separators=(',', ':'))}\n")
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-            out.write(f"## CI impact plan\n\nMode: {'full' if result['full'] else 'affected'}\n\nSelected {result['unit_files']} Bun test files and {result['journey_files']} browser journey files (including implicit setup as needed).\n\nAffected: {', '.join(result['affected']) or 'none'}\n\n```json\n{json.dumps(result, indent=2)}\n```\n")
+            out.write(f"## CI impact plan\n\nMode: {result['profile']}\n\nSelected {result['unit_files']} Bun test files and {result['journey_files']} browser journey files (including implicit setup as needed).\n\nAffected: {', '.join(result['affected']) or 'none'}\n\n```json\n{json.dumps(result, indent=2)}\n```\n")
 
 
 if __name__ == "__main__":

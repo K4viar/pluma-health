@@ -11,7 +11,7 @@ The protected `release-gate` context remains mandatory. The planner reads the ch
 | Web feature | Affected workspace tests, web build, mapped Playwright journeys and smoke; shared UI, auth, settings and uncertain routes widen the browser scope. |
 | Isolated server route | Server and integration-consumer tests, executable clinical invariants, standalone build and relevant journeys. Cross-cutting auth, vault, patient identity and shared services use the full browser scope. |
 | Native Android / Android dependency | Affected tests, debug APK build, JVM tests and release JS bundle; no production signing key. |
-| Cloudflare Worker | Standalone locked install, dry-run build, actual Worker/Durable Object runtime tests and dependency audit. Shared quota/relay logic also selects the Node/Bun relay tests. |
+| Cloudflare Worker | Locked workspace + Worker install (shared contracts and Effect are imported), dry-run build, actual Worker/Durable Object runtime tests and dependency audit. Shared quota/relay logic also selects the Node/Bun relay tests. |
 | Python sidecar | Relevant server/clinical validation and CPU inference-selection, PII, refinement and WebSocket fallback checks. No GPU model downloads in hosted PR jobs. |
 | Lean source / clinical evidence / shared contracts | Verified native engine, affected consumers, safety invariants; evidence hashes and cache inputs are checked. |
 | Unknown global files, package manifests, root lock/config, CI selection policy | Full validation. |
@@ -21,8 +21,9 @@ Workspace-level selection is intentionally conservative, not a claim of perfect 
 
 ## Execution stages and resource isolation
 
+- PRs targeting `dev` use the development profile and report `dev-gate`, never the protected `release-gate`. They keep all affected Bun tests, static checks and safety-critical checks. Pure shared presentation changes can defer extended browser journeys (smoke and responsive keyboard still run); isolated Android JS/TS or presentation-token edits can defer native compilation. Native Android edits, unknown scope, shared clinical dependencies, auth/vault and explicit E2E edits keep the normal checks. PRs targeting `main` recompute cumulative impact against their current base and run the promotion profile, including deferred checks. Release branches/tags and full manual dispatches override either profile. The same workflow and planner live on both branches; merge `main` into `dev` after changing CI, not the reverse.
 - A PR is the unit of verification; pushes to `dev` no longer duplicate the entire PR CI. Use a PR for incremental validation, or dispatch the full workflow for a direct commit that needs immediate validation. `main` pushes touching proof/cache inputs only publish verified Lean caches on the default branch, because PR-scoped caches are not shared with subsequent PRs. Version tags still run full CI. The exact proof cache key includes toolchain, proof source, evidence, registry/contracts, scripts and dependency lock inputs.
-- Bun tests are planned as pure/unit, encrypted/native integration, and browser lanes. The latter two run isolated workers with parallelism one on separate runners; pure tests may use two. The selected files are explicit arguments, not shell-evaluated patterns. Each successful Bun run must report timings for every selected file. Chromium is installed only for browser jobs; OCR is installed only for the dedicated OCR journey. Playwright's setup project remains an implicit dependency.
+- Bun tests are planned as pure/unit, encrypted/native integration, and browser lanes. The latter two run isolated workers with parallelism one on separate runners; pure tests may use two. The selected files are explicit arguments, not shell-evaluated patterns. Each successful Bun run must report timings for every selected file. Chromium is installed only for browser jobs; OCR is installed only for the dedicated OCR journey. CI uses Ubuntu 24.04 instead of the moving `ubuntu-latest` image; Lean cache keys distinguish the OS baseline. Chromium setup verifies installed system packages before downloading any, then performs an actual launch probe. The Android setup uses the declared SDK root and only installs missing SDK packages. Playwright's setup project remains an implicit dependency.
 - Test resource diagnostics log wall time, child CPU time, maximum child RSS (not aggregate process-tree memory), and the slowest test files even on failed runs when timing data exists. These observations should drive future sharding/fixture changes, not blanket timeout increases.
 - Native smoke remains separately path-triggered on platform-sensitive main PRs and full on version tags. Cloudflare-only packaging changes no longer trigger native desktop smoke. Hosted/cloud integration, actual GPU models, Torch tensor tests and physical Android performance still require their appropriate specialist environments; the ordinary hosted CI does not claim to validate those. Run these separately when releasing those capabilities. Release Android CI compiles a debug APK and release JS bundle; the actual signed distribution remains a separate release task.
 
@@ -32,9 +33,12 @@ Workspace-level selection is intentionally conservative, not a claim of perfect 
 python3 -B tooling/ci-impact-test.py
 python3 -B tooling/ci-impact.py apps/web/src/features/agenda/agenda-list.tsx
 python3 -B tooling/ci-impact.py --base origin/main
+python3 -B tooling/ci-impact.py --dev apps/android/src/ui.tsx
 python3 -B tooling/ci-impact.py --full
 gh workflow run ci.yml --ref <branch>
 ```
+
+During the first remote run of PR #19, Worker setup lacked workspace dependencies, the new Ubuntu 26.04 runner did not expose `sdkmanager`, and a Chromium dependency installation consumed almost the entire 20-minute job budget. The corrected policy addresses the environment rather than changing test assertions or extending timeouts.
 
 The GitHub Actions job summary contains the full selected-file list and test timing summaries. For a release, run the full workflow on the exact release candidate and the native smoke matrix; require success before distributing artifacts. Tag CI verifies the tagged tree but does not publish or sign an Android installer automatically.
 

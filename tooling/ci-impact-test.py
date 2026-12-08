@@ -14,8 +14,8 @@ spec.loader.exec_module(impact)
 FILES = impact.tracked()
 
 
-def plan(*paths, full=False):
-    return impact.plan(paths, FILES, full)
+def plan(*paths, full=False, dev=False):
+    return impact.plan(paths, FILES, full, dev)
 
 
 def tests(result):
@@ -101,6 +101,30 @@ class ImpactTests(unittest.TestCase):
             else:
                 self.assertFalse(any(impact.is_browser(f) for f in job["files"]))
         self.assertEqual([job["name"] for job in p["e2e_matrix"]["include"] if job["ocr"]], ["ocr"])
+
+    def test_dev_profile_defers_only_safe_presentation_work(self):
+        path = "packages/ui/src/primitives/button.tsx"
+        dev, main = plan(path, dev=True), plan(path)
+        self.assertEqual(dev["profile"], "dev")
+        self.assertEqual(main["profile"], "promotion")
+        self.assertEqual(tests(dev), tests(main))
+        self.assertEqual(journeys(dev), {"quality/e2e/smoke.spec.ts", "quality/e2e/responsive-keyboard.spec.ts"})
+        self.assertGreater(len(journeys(main)), len(journeys(dev)))
+        path = "apps/android/src/ui.tsx"
+        self.assertFalse(plan(path, dev=True)["android"])
+        self.assertTrue(plan(path)["android"])
+        self.assertTrue(plan("apps/android/android/app/src/main/java/br/com/medsuite/peplocal/MainActivity.kt", dev=True)["android"])
+
+    def test_dev_cannot_reduce_critical_or_full_checks(self):
+        for path in ("packages/vault-crypto/src/envelopes.ts", "packages/contracts/src/schema.ts", "apps/server/src/native-auth-routes.ts", "apps/web/src/features/auth/login-page.tsx", "bun.lock", "quality/e2e/ocr-lab-extraction.spec.ts"):
+            with self.subTest(path=path):
+                dev, main = plan(path, dev=True), plan(path)
+                self.assertEqual(tests(dev), tests(main))
+                self.assertEqual(journeys(dev), journeys(main))
+                for key in ("android", "worker", "python", "lean", "standalone", "static"):
+                    self.assertEqual(dev[key], main[key])
+        self.assertEqual(plan("README.md", full=True, dev=True)["profile"], "full")
+        self.assertTrue(plan("packages/contracts/src/schema.ts")["worker"])
 
     def test_runtime_documents_and_parity_are_not_plain_docs(self):
         self.assertTrue(plan("docs/access-local.md")["standalone"])
