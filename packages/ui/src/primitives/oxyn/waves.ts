@@ -416,7 +416,9 @@ export function waveScene<S extends WaveSettings, K extends string>(
                 lift =
                   stroke *
                   (1 -
-                    easeOut(waveClamp((writeTime - cycles.writeWipe - (i * stagger) / 2) / duration)));
+                    easeOut(
+                      waveClamp((writeTime - cycles.writeWipe - (i * stagger) / 2) / duration),
+                    ));
                 break;
               }
               case "upload": {

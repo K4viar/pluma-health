@@ -225,7 +225,8 @@ export function arcScene<S extends ArcSettings, K extends string>(
       const steady = steadyAt(v);
       if (steady) turns %= PERIOD;
       for (let j = 0; j < taskClocks.length; j++) {
-        const nextClock = (taskClocks[j] ?? 0) + dt * v.speed * v.rate * (1 - clamp01(j + 1 - v.active));
+        const nextClock =
+          (taskClocks[j] ?? 0) + dt * v.speed * v.rate * (1 - clamp01(j + 1 - v.active));
         taskClocks[j] = steady ? nextClock % PERIOD : nextClock;
       }
     },
@@ -367,8 +368,7 @@ export function arcScene<S extends ArcSettings, K extends string>(
                   (u - WRITE_ERASE - WRITE_DRAW) / (1 - WRITE_ERASE - WRITE_DRAW),
                 );
                 len = full * (drawn - erased);
-                turn =
-                  n * segment - full / 2 + full * erased + len / 2 + (segment - full) * across;
+                turn = n * segment - full / 2 + full * erased + len / 2 + (segment - full) * across;
                 break;
               }
               case "parallel": {

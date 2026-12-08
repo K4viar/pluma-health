@@ -22,16 +22,8 @@ export {
   type DotSquareAnimation,
   type DotSquareProps,
 } from "./primitives/oxyn/dot-square";
-export {
-  WaveBars,
-  type WaveBarsAnimation,
-  type WaveBarsProps,
-} from "./primitives/oxyn/wave-bars";
-export {
-  ArcRings,
-  type ArcRingsAnimation,
-  type ArcRingsProps,
-} from "./primitives/oxyn/arc-rings";
+export { WaveBars, type WaveBarsAnimation, type WaveBarsProps } from "./primitives/oxyn/wave-bars";
+export { ArcRings, type ArcRingsAnimation, type ArcRingsProps } from "./primitives/oxyn/arc-rings";
 export { Popover } from "./primitives/popover";
 export { Skeleton } from "./primitives/skeleton";
 export { Switch } from "./primitives/switch";
