@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect } from "effect";
 import { generateSemanticFields, type SemanticSource } from "../src/semantic-fields";
+import { selectDraftEvidence } from "../src/draft-retrieval";
 
 const manual: SemanticSource = {
   title: "Conduta",
@@ -90,6 +91,51 @@ test("single-pass experiment retains fail-closed citation checks and empty templ
   ]);
   expect(model.doGenerateCalls).toHaveLength(1);
 });
+test("targeted draft retains manual evidence and original IDs; verifier still sees all sources", async () => {
+  const target: SemanticSource = {
+    title: "Resultado",
+    text: "Potássio 4,2 mmol/L",
+    ref: { sourceKind: "lab_result", sourceId: "potassium", excerpt: "Potássio 4,2 mmol/L" },
+  };
+  const irrelevant: SemanticSource[] = Array.from({ length: 24 }, (_, i) => ({
+    title: "Resultado",
+    text: `Hemoglobina ${12 + i / 10} g/dL; registro ${i}`,
+    ref: {
+      sourceKind: "lab_result",
+      sourceId: `lab-${i}`,
+      excerpt: `Hemoglobina ${12 + i / 10} g/dL; registro ${i}`,
+    },
+  }));
+  const sources = [manual, ...irrelevant.slice(0, 8), target, ...irrelevant.slice(8), audio];
+  const selected = selectDraftEvidence(
+    sources.map((s) => ({ text: s.text, title: s.title, mandatory: s === manual || s === audio })),
+    ["Potássio"],
+  );
+  expect(selected).toContain(0);
+  expect(selected).toContain(9);
+  expect(selected).toContain(sources.length - 1);
+  expect(selected.length).toBeLessThan(sources.length);
+  expect(selectDraftEvidence(sources, ["Pneumotórax"])).toHaveLength(sources.length);
+  const model = modelFor({ fields: [] }, { fields: [field(1, "Potássio 4,2 mmol/L.", [10])] });
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, {
+      fields: [{ key: "potassium", label: "Potássio", instruction: "Potássio" }],
+      sources,
+      experimentalDraftRetrieval: true,
+    }),
+  );
+  expect(result[0]?.sources).toEqual([target]);
+  expect(result[0]?.status).toBe("filled");
+  const draft = JSON.stringify(model.doGenerateCalls[0]?.prompt);
+  const verification = JSON.stringify(model.doGenerateCalls[1]?.prompt);
+  expect(draft).not.toContain(irrelevant[20]!.text);
+  expect(draft).toContain(target.text);
+  for (const source of sources)
+    expect(verification).toContain(
+      JSON.stringify(source.text).slice(1, -1).replaceAll("\\", "\\\\").replaceAll('"', '\\"'),
+    );
+});
+
 test("semantic verification restores omitted facts and keeps numeric paraphrases instead of deleting clauses", async () => {
   const model = modelFor(
     { fields: [{ id: 1, status: "filled", text: "Losartana 100 mg.", sources: [2] }] },

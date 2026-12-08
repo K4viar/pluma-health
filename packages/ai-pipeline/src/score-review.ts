@@ -6,7 +6,12 @@ import { Schema } from "effect";
 import type { LeanCalculatorCatalogEntry } from "@medsuite/medcalc-core/lean/index";
 import { acousticSources, scoreEvidenceRef, type ScoreSource } from "./acoustic-sources";
 import { acousticClause, reviewedAcousticClause, validateAcousticReview } from "./acoustic-review";
-import { type scoreEvidenceRules, supportsScoreEvidence } from "./score-evidence";
+import {
+  createScoreEvidenceTextIndex,
+  type ScoreEvidenceTextIndex,
+  type scoreEvidenceRules,
+  supportsScoreEvidence,
+} from "./score-evidence";
 
 const sameValue = Schema.toEquivalence(jsonValueSchema);
 
@@ -19,6 +24,7 @@ function observations(
   rules: NonNullable<ReturnType<Rules["get"]>>,
   source: ScoreSource,
   text: string,
+  index: ScoreEvidenceTextIndex = createScoreEvidenceTextIndex(),
 ) {
   const matches: { value: JsonValue; excerpt: string; source: ScoreSource }[] = [];
   const choices: JsonValue[] = [true, false];
@@ -41,16 +47,10 @@ function observations(
     if (Array.isArray(rule.enum))
       choices.push(...rule.enum.filter((item): item is string => typeof item === "string"));
   }
-  for (const excerpt of text
-    .split(/[;\n]+|(?<=\.)\s+/u)
-    .map((s) => s.trim())
-    .filter(Boolean)) {
-    const numbers = [...excerpt.matchAll(/[-+]?\d+(?:[.,]\d+)?/gu)].map(([number]) =>
-      Number(number.replace(",", ".")),
-    );
+  for (const { excerpt, numbers } of index(text)) {
     const measured = numbers.flatMap((value) => Array.from(units, (unit) => ({ value, unit })));
     for (const value of new Set([...choices, ...numbers, ...measured])) {
-      if (supportsScoreEvidence(spec, field, rules, value, excerpt, text))
+      if (supportsScoreEvidence(spec, field, rules, value, excerpt, text, index))
         matches.push({ value, excerpt, source });
     }
   }
@@ -114,6 +114,7 @@ function reconcileExplicitClinicianFields(
   rules: Rules,
   sources: readonly ScoreSource[],
   known: Map<string, Observed>,
+  index: ScoreEvidenceTextIndex,
 ) {
   const {
     manual: cleanManual,
@@ -138,12 +139,12 @@ function reconcileExplicitClinicianFields(
   }
   for (const [field, fieldRules] of rules) {
     const manualHits = cleanManual.flatMap((source) =>
-      observations(spec, field, fieldRules, source, source.text),
+      observations(spec, field, fieldRules, source, source.text, index),
     );
     const hits = manualHits.length
       ? manualHits
       : cleanStructured.flatMap((source) =>
-          observations(spec, field, fieldRules, source, source.text),
+          observations(spec, field, fieldRules, source, source.text, index),
         );
     const first = hits[0];
     if (!first) continue;
@@ -207,8 +208,9 @@ export function reviewScoreExtraction(
     readonly pendingReview?: readonly PendingReviewItem[];
     readonly resolvedByDoctorNoteIds?: readonly string[];
   },
+  index: ScoreEvidenceTextIndex = createScoreEvidenceTextIndex(),
 ) {
-  const ineligibleFields = reconcileExplicitClinicianFields(spec, rules, sources, known);
+  const ineligibleFields = reconcileExplicitClinicianFields(spec, rules, sources, known, index);
   const context = acousticSources(sources);
   if (!context.turns.length)
     return { pendingReview: [], resolvedByDoctorNoteIds: [], ineligibleFields };
@@ -257,11 +259,11 @@ export function reviewScoreExtraction(
           )
         );
       }
-      const originalValues = observations(spec, field, fieldRules, source, original).map(
+      const originalValues = observations(spec, field, fieldRules, source, original, index).map(
         ({ value }) => value,
       );
       return alternatives.some((clause) => {
-        const values = observations(spec, field, fieldRules, source, clause).map(
+        const values = observations(spec, field, fieldRules, source, clause, index).map(
           ({ value }) => value,
         );
         return (
@@ -275,7 +277,7 @@ export function reviewScoreExtraction(
     if (!matchingAudio.length && !reported.length) continue;
     const higherPriority = eligibleScoreSources(sources)
       .eligible.filter(({ sourceKind }) => sourceKind !== "audio_transcript")
-      .flatMap((source) => observations(spec, field, fieldRules, source, source.text));
+      .flatMap((source) => observations(spec, field, fieldRules, source, source.text, index));
     const priority = higherPriority.filter(
       ({ source }) =>
         source.sourceKind === "manual_note" || source.sourceKind === "clinician_input",

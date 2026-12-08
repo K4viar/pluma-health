@@ -55,3 +55,52 @@ legal de documentos ou certificação como dispositivo médico.
 
 Siga as instruções de [acesso local e recuperação](access-local.md) para configurar a rede, guardar
 a chave de recuperação e restaurar um snapshot.
+
+### Afinidade de cache de IA
+
+O transporte local Strata/Inkling pode solicitar um checkpoint de prefixo em memória após
+reconhecer o endpoint loopback e o modelo configurado. O checkpoint não substitui o texto
+clínico nem a instrução do médico e não reutiliza respostas clínicas.
+
+Para OpenRouter, cada entrada em `MEDSUITE_ZDR_ALLOWLIST` autoriza exatamente um
+modelo sem sufixos de roteamento ou presets. O bloco `openRouter` exige
+`strictZdrVerified: true`, `approvedCredentialRef` (igual ao `apiKeyRef` da
+credencial efetivamente configurada) e `providers` com os slugs completos dos
+endpoints específicos, incluindo a variante ou região após a barra. Slugs
+genéricos de provedor são rejeitados porque podem abranger múltiplos endpoints.
+Se um endpoint não tiver um slug específico, não o habilite nesta rota.
+Não invente um sufixo. Revise a lista oficial atual
+(https://openrouter.ai/api/v1/endpoints/zdr) e copie o slug da página do modelo.
+
+Antes de atestar `strictZdrVerified`, o operador deve conferir, na conta,
+organização e guardrail da chave correspondente: ZDR estrito (sem Safety
+Retention), armazenamento de prompts/respostas e Temporary Output Storage
+desativados, nenhum plugin ou preset padrão, nenhuma compressão automática
+do contexto e termos de tratamento adequados para dados de saúde. Confira
+também os limites de contexto e suporte a saídas estruturadas de cada endpoint.
+Não habilite o modelo se qualquer condição não puder ser confirmada. A
+atestação não é verificação remota automática. Revise-a ao trocar a chave,
+alterar configurações ou mudar a política de um endpoint.
+
+O transporte aceita exclusivamente o contrato de chat textual permitido,
+rejeita campos desconhecidos e ferramentas, plugins, presets, identificadores
+de sessão fornecidos pelo chamador, modelos alternativos e modificadores de
+roteamento. O modelo no corpo deve corresponder ao modelo aprovado. Somente
+o transporte acrescenta a política de ZDR, o bloqueio de coleta de dados e
+fallbacks, a exigência de parâmetros suportados e a afinidade opaca. A
+desidentificação local continua obrigatória. Um modelo injetado não pode
+substituir o transporte em nuvem quando a proteção ZDR ou a autorização
+gerenciada se aplicaria. O mesmo contrato se aplica em instalações próprias.
+
+A afinidade usa um identificador HMAC opaco com uma chave aleatória por
+referência de credencial, separado por cofre, profissional, escopo e rota.
+Nenhum identificador clínico bruto nem a referência da credencial é enviado
+nesse campo. Afinidade não garante acerto de cache nem substitui ZDR.
+
+O checkpoint explícito local fica desativado por padrão. O operador pode habilitar
+`PEP_LOCAL_INKLING_PREFIX_CACHE=1` apenas no runtime gerenciado e com escopo clínico
+autorizado. O motor mantém KV em memória; a afinidade não é isolamento criptográfico
+de slots e a implementação não garante limpeza por troca de profissional ou cofre.
+Não habilite o modo experimental em ambientes compartilhados até validar a limpeza
+de estado e o ciclo de vida do motor. O desligamento do runtime encerra o cache.
+A fila opcional de afinidade é separada do checkpoint.

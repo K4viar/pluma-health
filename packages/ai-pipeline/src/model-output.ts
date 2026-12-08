@@ -8,6 +8,7 @@ import {
   dynamicTool,
   stepCountIs,
   type JSONSchema7,
+  type ModelMessage,
 } from "ai";
 import { Cause, Effect, Exit, Schema } from "effect";
 
@@ -20,18 +21,21 @@ export function requestObject<A, I>(
   model: Exclude<Parameters<typeof generateText>[0]["model"], string>,
   schema: Schema.Codec<A, I>,
   system: string,
-  prompt: string,
+  prompt: string | ModelMessage[],
   options?: {
     readonly maxOutputTokens?: number;
     readonly stripUnknownFields?: boolean;
     readonly signal?: AbortSignal;
+    readonly repairInvalidOutput?: boolean;
+    readonly outputSchema?: JSONSchema7;
+    readonly initialReasoning?: "none" | "low";
   },
 ) {
   const decode = Schema.decodeUnknownResult(schema, {
     onExcessProperty: options?.stripUnknownFields ? "ignore" : "error",
   });
   const output = Output.object({
-    schema: jsonSchema<A>(toJsonSchema(schema), {
+    schema: jsonSchema<A>(options?.outputSchema ?? toJsonSchema(schema), {
       validate(value) {
         const result = decode(value);
         return result._tag === "Success"
@@ -53,12 +57,13 @@ export function requestObject<A, I>(
             ? system +
               "\nA resposta anterior não respeitou o formato. Retorne apenas o objeto JSON conforme o esquema. Omita dados não confirmados; não invente identificadores."
             : system,
-          prompt,
+          ...(typeof prompt === "string" ? { prompt } : { messages: prompt }),
           output,
           abortSignal,
           ...(options?.maxOutputTokens !== undefined
             ? { maxOutputTokens: options.maxOutputTokens }
             : {}),
+          ...(!repair && options?.initialReasoning && { reasoning: options.initialReasoning }),
           maxRetries: 1,
           telemetry: { isEnabled: false },
         });
@@ -66,7 +71,8 @@ export function requestObject<A, I>(
         return (await run(false)).output;
       } catch (error) {
         abortSignal.throwIfAborted();
-        if (!NoObjectGeneratedError.isInstance(error)) throw error;
+        if (options?.repairInvalidOutput === false || !NoObjectGeneratedError.isInstance(error))
+          throw error;
         return (await run(true)).output;
       }
     },

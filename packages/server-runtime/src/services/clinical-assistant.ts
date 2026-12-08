@@ -520,6 +520,13 @@ const makeClinicalAssistant = Effect.gen(function* () {
               options.onDelta
                 ? pipeline.streamRespond(message, options.onDelta, signal)
                 : pipeline.respond(message),
+              {
+                vaultId: prepared.vaultId,
+                actorId: actor.id,
+                kind: "assistant-thread",
+                subjectId: threadId,
+                patientId: snapshot.thread.patientId,
+              },
             );
             return yield* clinical.perform(actor, (repo) => {
               if (signal.aborted || vaultAccessId(repo.context.vault) !== prepared.vaultId)
@@ -581,6 +588,14 @@ const makeClinicalAssistant = Effect.gen(function* () {
             const proposal = yield* settings.withSettings(
               prepared.config,
               pipeline.improveDocument({ ...input, ...prepared.context }),
+              input.consultationId
+                ? {
+                    vaultId: prepared.vaultId,
+                    actorId: actor.id,
+                    kind: "document",
+                    subjectId: input.consultationId,
+                  }
+                : undefined,
             );
             return yield* clinical.perform(actor, (repo) => {
               repo.context.writePermission("assistantThread");
