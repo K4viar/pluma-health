@@ -123,3 +123,37 @@ The project's PostHog settings should disable automatic capture, session replay,
 heatmaps and console capture, and enable IP anonymization. The explicit event
 allowlist prevents these categories from being sent by the relay regardless of
 the project defaults. Do not enable public dashboard sharing.
+
+### Cloudflare Workers deployment (first-party managed relay)
+
+The production telemetry origin can also be served without a Linux server using
+the independent project in `packaging/telemetry/cloudflare`. Both runtimes share
+the exact strict schemas, upstream request logic and quota-reservation builder.
+The Cloudflare deployment uses a single named SQLite-backed Durable Object;
+request and event reservations are transactional across isolates and survive
+deployments. The Worker reads Cloudflare's connecting IP header, hashes addresses
+and installation identifiers before persistence, and does not forward them as
+transport headers. Upstream errors are recorded only as bounded categorical
+diagnostics. Do not enable invocation logs or payload capture.
+
+Install the root workspace dependencies, then in the Cloudflare package run
+`bun install --frozen-lockfile`, `cf auth login`, and `cf deploy --dry-run`.
+The production custom hostname is `telemetry.plumahealth.com.br`. A first deploy
+requires the private PostHog ingestion token in the `UPSTREAM_TOKEN` secret binding,
+passed through the documented Cloudflare secrets workflow, never as a plaintext
+variable or a repository file. `cf deploy` preserves the existing secret when it
+is not supplied. Use a separate staging Worker and test PostHog project when
+validating changes; do not point staging at the production project.
+
+The current request and event caps are the original default limits; the free
+Durable Object and Worker quotas still apply. The cap is counted globally before
+forwarding; public requests rejected after reaching the Worker also consume the
+account-level Worker request allowance. The legacy single-process concurrency
+limit is not a distributed concurrency cap. PostHog's own billing controls are
+independent protection. Monitor CPU, storage reads/writes and quota exhaustion.
+The local SQLite relay remains a supported fallback for self-hosting.
+
+No clinical data belongs in this service. Validate both capture paths with
+synthetic `0.0.0-alpha.0` events, reject unknown properties, and check `/healthz`
+before releasing or switching DNS. Synthetic telemetry probes should be excluded
+from production metrics.
