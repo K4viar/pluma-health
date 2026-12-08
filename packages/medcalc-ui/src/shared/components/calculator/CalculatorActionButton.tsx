@@ -1,3 +1,4 @@
+import { DotCircle } from "@medsuite/ui";
 import type * as React from "react";
 
 import {
@@ -44,12 +45,7 @@ function getVariantClassName(variant: CalculatorActionButtonVariant, tone: Calcu
 
 function renderLeadingIcon(loading: boolean, icon: React.ReactNode) {
   if (loading) {
-    return (
-      <span
-        aria-hidden="true"
-        className="h-3.5 w-3.5 animate-spin rounded-full motion-reduce:animate-none border-2 border-current border-t-transparent"
-      />
-    );
+    return <DotCircle animation="process" size={16} decorative className="text-current" />;
   }
 
   return icon ? <span className="shrink-0">{icon}</span> : null;

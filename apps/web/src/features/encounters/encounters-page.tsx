@@ -24,6 +24,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   Select,
   Textarea,
 } from "../../components/ui/primitives";
@@ -568,7 +569,9 @@ function StartEncounterDialog({
           </Field>
           {!patientId && search.length >= 2 && (
             <div aria-label="Resultados de pacientes" className="grid gap-1">
-              {patients.isFetching && <output className="block">Buscando pacientes...</output>}
+              {patients.isFetching && (
+                <LoadingNotice kind="search">Buscando pacientes...</LoadingNotice>
+              )}
               {patients.error && <p role="alert">{patients.error.message}</p>}
               {patients.data?.patients.length === 0 && (
                 <p className="text-sm text-clinical-muted">Nenhum paciente encontrado.</p>

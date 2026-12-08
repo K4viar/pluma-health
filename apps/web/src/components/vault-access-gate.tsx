@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { authorizationIdentity, serverConnectionAtom } from "@medsuite/client-runtime";
+import { ArcRings } from "@medsuite/ui";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -217,7 +218,10 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
   if (access.blocked)
     return (
       <Gate title="Encerrando acesso">
-        <output className="block">Removendo dados privados desta sessão...</output>
+        <output className="flex items-center gap-3">
+          <ArcRings animation="assemble" size={28} decorative className="text-clinical-primary" />
+          <span>Removendo dados privados desta sessão...</span>
+        </output>
       </Gate>
     );
 
@@ -243,16 +247,22 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
   if (!environmentReady || status.isPending || !status.isFetchedAfterMount)
     return (
       <Gate title="Verificando cofre">
-        <output className="block">Conferindo o estado do armazenamento local...</output>
+        <output className="flex items-center gap-3">
+          <ArcRings animation="work" size={28} decorative className="text-clinical-primary" />
+          <span>Conferindo o estado do armazenamento local...</span>
+        </output>
       </Gate>
     );
 
   if (status.data?.state === "restoring")
     return (
       <Gate title="Restaurando o cofre">
-        <output className="block">
-          Acesso clínico pausado. O arquivo anterior permanece preservado enquanto a restauração é
-          conferida.
+        <output className="flex items-center gap-3">
+          <ArcRings animation="transfer" size={32} decorative className="text-clinical-primary" />
+          <span>
+            Acesso clínico pausado. O arquivo anterior permanece preservado enquanto a restauração é
+            conferida.
+          </span>
         </output>
       </Gate>
     );
@@ -269,7 +279,10 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
   if (!ready)
     return (
       <Gate title="Verificando acesso">
-        <output className="block">Conferindo sessão e permissões...</output>
+        <output className="flex items-center gap-3">
+          <ArcRings animation="load" size={28} decorative className="text-clinical-primary" />
+          <span>Conferindo sessão e permissões...</span>
+        </output>
       </Gate>
     );
 

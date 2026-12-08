@@ -4,7 +4,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Download, KeyRound, Printer, ShieldCheck } from "lucide-react";
 import { PlumaMark } from "@medsuite/ui";
 import type { VaultInactivityTimeout, VaultStatus } from "@medsuite/contracts/vault";
-import { Button, Field, Input, Panel } from "../../components/ui/primitives";
+import {
+  ActivityIcon,
+  Button,
+  Field,
+  Input,
+  LoadingNotice,
+  Panel,
+} from "../../components/ui/primitives";
 import { nativeVault } from "../../lib/api/native-vault";
 import { queryKeys } from "../../lib/api/query-keys";
 import { nativeKeys } from "../../lib/native-private-state";
@@ -432,7 +439,12 @@ function VaultOnboardingForm({
             !pinValid
           }
         >
-          Criar cofre e gerar chave de recuperação
+          {createMutation.isPending ? (
+            <ActivityIcon kind="vault" size={16} className="text-current" />
+          ) : null}
+          {createMutation.isPending
+            ? "Criando cofre criptografado..."
+            : "Criar cofre e gerar chave de recuperação"}
         </Button>
       </form>
     </Gate>
@@ -515,9 +527,9 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
   if (masterMutation.isPending || recoveryMutation.isPending || osMutation.isPending) {
     return (
       <Gate title="Verificando o cofre">
-        <output className="block text-sm text-clinical-muted">
+        <LoadingNotice kind="assemble" size={30}>
           Aguarde a verificação de integridade do cofre.
-        </output>
+        </LoadingNotice>
       </Gate>
     );
   }

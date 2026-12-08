@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CheckCircle2, KeyRound, Mic, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Badge, Button, Field, Input } from "../../components/ui/primitives";
+import { ActivityIcon, Badge, Button, Field, Input } from "../../components/ui/primitives";
 import { consumePairingToken } from "../../lib/api";
 import { loadSavedRoutes, saveConnectRoutes } from "../../lib/saved-routes";
 import { AuthFrame } from "./auth-frame";
@@ -168,6 +168,9 @@ export function PairingPage() {
               </p>
             ) : null}
             <Button type="submit" disabled={token.trim().length < 24 || pairingMutation.isPending}>
+              {pairingMutation.isPending ? (
+                <ActivityIcon kind="transfer" size={16} className="text-current" />
+              ) : null}
               {pairingMutation.isPending ? "Validando conexão..." : "Validar e conectar"}
             </Button>
             <p className="text-sm text-clinical-muted">

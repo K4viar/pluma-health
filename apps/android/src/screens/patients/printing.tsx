@@ -129,7 +129,7 @@ export function PrintScreen({
     <Screen title={title} icon="printer" subtitle="Conferência antes de imprimir ou salvar PDF.">
       <Action icon="arrow-left" label="Voltar" variant="ghost" onPress={back} />
       {!allowed && <Message error>Acesso indisponível.</Message>}
-      {allowed && model.isPending && <Message>Carregando documento…</Message>}
+      {allowed && model.isPending && <Message activity="load">Carregando documento…</Message>}
       {model.error && (
         <>
           <Message error>{model.error.message}</Message>

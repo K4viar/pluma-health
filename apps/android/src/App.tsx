@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   AppState,
   BackHandler,
   DeviceEventEmitter,
@@ -29,6 +28,7 @@ import { Login, Setup, Unlock, friendlyError, useSubmit } from "./auth";
 import { makeHub, platform } from "./hub";
 import type { Hub } from "./hub";
 import { MotionProvider } from "./motion";
+import { ActivityIcon } from "./activity";
 import { ThemeProvider, useTheme } from "./theme";
 import { Action, AuthFrame, Banner, ClinicalVisibility, Field, Message } from "./ui";
 import { Workspace } from "./workspace";
@@ -359,7 +359,7 @@ function Access({
           origin={hub.origin}
         >
           <View accessible accessibilityLiveRegion="polite" style={styles.checkingRow}>
-            <ActivityIndicator color={colors.primary} />
+            <ActivityIcon kind="vault" size={24} color={colors.primary} />
             <Message muted>{gate.message ?? "Conectando ao hub da clínica…"}</Message>
           </View>
         </AuthFrame>
@@ -385,6 +385,7 @@ function Access({
               icon="link-2"
               label="Tentar rota alternativa (Tailscale / LAN)"
               loading={failover.pending}
+              activity="ping"
               onPress={() =>
                 void failover.run(async () => {
                   const probed = await probeConnectRoutes(fallbackRoutes, {
@@ -432,7 +433,7 @@ function Access({
       {!visible && (
         <AuthFrame icon="shield" title="Pluma Health" subtitle="Prontuário local criptografado">
           <View style={styles.checkingRow}>
-            <ActivityIndicator color={colors.primary} />
+            <ActivityIcon kind="vault" size={24} color={colors.primary} />
             <Message muted>Conferindo o acesso à clínica…</Message>
           </View>
         </AuthFrame>
@@ -698,6 +699,7 @@ function HubEntry() {
         icon={captureEntry ? "mic" : "shield"}
         label={captureEntry ? "Abrir captura" : "Conectar ao hub"}
         loading={submit.pending}
+        activity="ping"
         disabled={!address.trim() || submit.pending}
         onPress={() =>
           void submit.run(async () => {

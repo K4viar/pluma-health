@@ -3,6 +3,7 @@ import type { Role } from "@medsuite/contracts/permissions";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
 import {
   Avatar,
+  DotCircle,
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -91,11 +92,11 @@ function SessionLayout() {
   if (sessionQuery.isLoading) {
     return (
       <output
-        className="flex min-h-screen items-center justify-center text-sm text-clinical-muted"
-
+        className="flex min-h-screen flex-col items-center justify-center gap-3 text-sm text-clinical-muted"
         aria-live="polite"
       >
-        Carregando sessão...
+        <DotCircle animation="load" size={34} decorative className="text-clinical-primary" />
+        <span>Carregando sessão...</span>
       </output>
     );
   }
@@ -112,11 +113,11 @@ function SessionLayout() {
   if (!session) {
     return (
       <output
-        className="flex min-h-screen items-center justify-center text-sm text-clinical-muted"
-
+        className="flex min-h-screen flex-col items-center justify-center gap-3 text-sm text-clinical-muted"
         aria-live="polite"
       >
-        Carregando sessão...
+        <DotCircle animation="load" size={34} decorative className="text-clinical-primary" />
+        <span>Carregando sessão...</span>
       </output>
     );
   }

@@ -1,4 +1,4 @@
-import { Badge, Panel, SectionHeader } from "../../components/ui/primitives";
+import { ActivityIcon, Badge, Panel, SectionHeader } from "../../components/ui/primitives";
 import type { getSettingsStatus } from "../../lib/api";
 import type { useWebSocketStatus } from "../websocket";
 
@@ -18,15 +18,22 @@ function StatusRow({
   label,
   value,
   healthy = false,
+  connecting = false,
 }: {
   label: string;
   value: string;
   healthy?: boolean;
+  connecting?: boolean;
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <span className="text-clinical-muted">{label}</span>
-      <Badge tone={healthy ? "green" : "slate"}>{value}</Badge>
+      <Badge tone={healthy ? "green" : connecting ? "amber" : "slate"}>
+        <span className="inline-flex items-center gap-1.5">
+          {connecting ? <ActivityIcon kind="ping" size={14} className="text-current" /> : null}
+          <span>{value}</span>
+        </span>
+      </Badge>
     </div>
   );
 }
@@ -50,6 +57,11 @@ export function LocalStatus({
           label="Conexão"
           value={connectionLabels[connection]}
           healthy={connection === "connected"}
+          connecting={
+            connection === "connecting" ||
+            connection === "reconnecting" ||
+            connection === "resolving"
+          }
         />
         <StatusRow
           label="Prontuário"

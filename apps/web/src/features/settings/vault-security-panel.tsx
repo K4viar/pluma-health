@@ -2,7 +2,7 @@ import type { VaultInactivityTimeout } from "@medsuite/contracts/vault";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, KeyRound, LockKeyhole, Printer, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { Button, Field, Input, Panel } from "../../components/ui/primitives";
+import { ActivityIcon, Button, Field, Input, Panel } from "../../components/ui/primitives";
 import {
   clearPrivateClientState,
   useAccessScope,
@@ -176,7 +176,12 @@ export function VaultSecurityPanel() {
                 disabled={osUnlockMutation.isPending || osPassword.length < 12}
                 onClick={() => osUnlockMutation.mutate(false)}
               >
-                Desativar auto-desbloqueio
+                {osUnlockMutation.isPending ? (
+                  <ActivityIcon kind="vault" size={16} className="text-current" />
+                ) : null}
+                {osUnlockMutation.isPending
+                  ? "Desativando auto-desbloqueio..."
+                  : "Desativar auto-desbloqueio"}
               </Button>
             ) : (
               <Button
@@ -188,7 +193,12 @@ export function VaultSecurityPanel() {
                 }
                 onClick={() => osUnlockMutation.mutate(true)}
               >
-                Ativar auto-desbloqueio
+                {osUnlockMutation.isPending ? (
+                  <ActivityIcon kind="vault" size={16} className="text-current" />
+                ) : null}
+                {osUnlockMutation.isPending
+                  ? "Ativando auto-desbloqueio..."
+                  : "Ativar auto-desbloqueio"}
               </Button>
             )}
           </div>
@@ -287,7 +297,12 @@ export function VaultSecurityPanel() {
               disabled={regenRecoveryMutation.isPending || regenPassword.length < 12}
               onClick={() => regenRecoveryMutation.mutate()}
             >
-              Gerar nova chave de recuperação
+              {regenRecoveryMutation.isPending ? (
+                <ActivityIcon kind="vault" size={16} className="text-current" />
+              ) : null}
+              {regenRecoveryMutation.isPending
+                ? "Gerando nova chave..."
+                : "Gerar nova chave de recuperação"}
             </Button>
           </div>
           {regenRecoveryMutation.error ? (
@@ -377,7 +392,12 @@ export function VaultSecurityPanel() {
               masterNext !== masterConfirm
             }
           >
-            Trocar senha mestra
+            {rotateMasterMutation.isPending ? (
+              <ActivityIcon kind="vault" size={16} className="text-current" />
+            ) : null}
+            {rotateMasterMutation.isPending
+              ? "Re-encapsulando senha mestra..."
+              : "Trocar senha mestra"}
           </Button>
           {rotateMasterMutation.error ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">

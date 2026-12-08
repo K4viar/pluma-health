@@ -4,7 +4,13 @@ import type { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { Button, Field, Textarea } from "../../components/ui/primitives";
+import {
+  ActivityIcon,
+  Button,
+  Field,
+  LoadingNotice,
+  Textarea,
+} from "../../components/ui/primitives";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import { createAppointment, createPatientSafetyEntry, createVitalSigns } from "../../lib/api";
 import { useAbortableRequest } from "../../lib/use-abortable-request";
@@ -159,10 +165,13 @@ export function OmniDialog({
               <p>Nenhuma calculadora correspondente.</p>
             )}
             {calculation.isPending && !cancelled && (
-              <>
-                <output>Calculando com as fontes do atendimento…</output>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-clinical-primary/25 bg-clinical-surface-subtle p-3">
+                <LoadingNotice kind="analyze" size={26} className="text-sm text-clinical-text">
+                  Calculando com as fontes do atendimento…
+                </LoadingNotice>
                 <Button
                   variant="secondary"
+                  size="sm"
                   onClick={() => {
                     request.cancel();
                     setCancelled(true);
@@ -170,7 +179,7 @@ export function OmniDialog({
                 >
                   Cancelar cálculo
                 </Button>
-              </>
+              </div>
             )}
             {cancelled && <output>Cálculo cancelado.</output>}
             {calculation.error && !cancelled && <p role="alert">{calculation.error.message}</p>}
@@ -257,7 +266,14 @@ export function OmniDialog({
               }
             }}
           >
-            {commitMutation.isPending ? "Criando..." : "Confirmar criação"}
+            {commitMutation.isPending ? (
+              <>
+                <ActivityIcon kind="process" size={16} className="text-current" />
+                <span>Criando...</span>
+              </>
+            ) : (
+              "Confirmar criação"
+            )}
           </Button>
         )}
       </div>

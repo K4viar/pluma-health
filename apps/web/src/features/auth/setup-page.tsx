@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Shield } from "lucide-react";
 import { useState } from "react";
-import { Button, Field, Input } from "../../components/ui/primitives";
+import { ActivityIcon, Button, Field, Input } from "../../components/ui/primitives";
 import { queryKeys, setupAdmin, signInWithPassword } from "../../lib/api";
 import { AuthFrame } from "./auth-frame";
 import { authErrorMessage } from "./auth-error";
@@ -113,7 +113,10 @@ export function SetupPage() {
           </p>
         ) : null}
         <Button type="submit" disabled={!passwordsMatch || !pinValid || setupMutation.isPending}>
-          Criar administrador
+          {setupMutation.isPending ? (
+            <ActivityIcon kind="vault" size={16} className="text-current" />
+          ) : null}
+          {setupMutation.isPending ? "Criando administrador..." : "Criar administrador"}
         </Button>
       </form>
     </AuthFrame>

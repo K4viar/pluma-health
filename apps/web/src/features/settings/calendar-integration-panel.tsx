@@ -13,7 +13,16 @@ import { newId } from "@medsuite/shared/ids";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
-import { Badge, Button, Field, Panel, SectionHeader, Select } from "../../components/ui/primitives";
+import {
+  ActivityIcon,
+  Badge,
+  Button,
+  Field,
+  LoadingNotice,
+  Panel,
+  SectionHeader,
+  Select,
+} from "../../components/ui/primitives";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 
 export function CalendarPanel({ canBind }: { canBind: boolean }) {
@@ -37,16 +46,24 @@ export function CalendarPanel({ canBind }: { canBind: boolean }) {
   return (
     <Panel>
       <SectionHeader title="Google Agenda" description={googleCalendarPrivacy} />
-      {calendar.isPending && <output className="block text-sm">Carregando vínculo…</output>}
+      {calendar.isPending && <LoadingNotice kind="load">Carregando vínculo…</LoadingNotice>}
       {data && (
         <div className="grid gap-3">
           <div className="flex flex-wrap items-center gap-2" aria-live="polite">
             <Badge tone={data.status === "connected" ? "green" : "slate"}>
               {googleCalendarStatusLabels[data.status]}
             </Badge>
-            {data.syncing && <span className="text-sm">Sincronizando…</span>}
+            {data.syncing && (
+              <span className="inline-flex items-center gap-1.5 text-sm text-clinical-text">
+                <ActivityIcon kind="sync" size={18} />
+                <span>Sincronizando…</span>
+              </span>
+            )}
             {data.authorizing && (
-              <span className="text-sm">Aguardando autorização no navegador…</span>
+              <span className="inline-flex items-center gap-1.5 text-sm text-clinical-muted">
+                <ActivityIcon kind="await" size={18} />
+                <span>Aguardando autorização no navegador…</span>
+              </span>
             )}
           </div>
           {data.binding?.lastSyncedAt && (

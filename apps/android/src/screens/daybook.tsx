@@ -1083,7 +1083,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
                 <>
                   {visual ? (
                     blocks.isPending || holidays.isPending ? (
-                      <Message>Carregando bloqueios e feriados…</Message>
+                      <Message activity="load">Carregando bloqueios e feriados…</Message>
                     ) : blocks.isError || holidays.isError ? (
                       <Section title="Agenda incompleta">
                         <Message error>

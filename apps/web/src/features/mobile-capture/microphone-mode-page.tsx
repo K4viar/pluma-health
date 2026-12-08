@@ -13,6 +13,7 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
+import { DotCircle, NoiseRings } from "@medsuite/ui";
 import { useMemo, useState } from "react";
 import { Badge, Button, Panel, SectionHeader } from "../../components/ui/primitives";
 import { VoiceLevelMeter } from "../../components/voice-level-meter";
@@ -175,8 +176,9 @@ export function MicrophoneModePage() {
 
       {activeQuery.isLoading && !boundEncounter ? (
         <Panel>
-          <output className="block text-sm text-clinical-muted">
-            Verificando consultas abertas...
+          <output className="flex items-center gap-2.5 text-sm text-clinical-muted">
+            <DotCircle animation="search" size={20} decorative className="text-clinical-primary" />
+            <span>Verificando consultas abertas...</span>
           </output>
         </Panel>
       ) : null}
@@ -217,6 +219,13 @@ export function MicrophoneModePage() {
             <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-clinical-border/70 pt-1.5 text-[11px] text-clinical-muted">
               {mic.connection === "connected" ? (
                 <Wifi size={12} className="text-clinical-success" />
+              ) : mic.connection === "connecting" || mic.connection === "reconnecting" ? (
+                <DotCircle
+                  animation="ping"
+                  size={14}
+                  decorative
+                  className="text-clinical-warning"
+                />
               ) : (
                 <WifiOff size={12} className="text-clinical-warning" />
               )}
@@ -230,42 +239,72 @@ export function MicrophoneModePage() {
 
           <Panel className="p-3 md:p-3.5">
             <div className="flex flex-col items-center gap-2.5 py-1 text-center">
-              <div className="relative flex items-center justify-center">
-                {mic.voiceState.phase === "recording" ? (
-                  <span
-                    aria-hidden="true"
-                    className="mic-recording-pulse pointer-events-none absolute -inset-2.5 rounded-full bg-clinical-danger/20"
-                  />
-                ) : null}
-                <button
-                  type="button"
-                  data-testid="microphone-primary-toggle"
-                  disabled={
-                    mic.voiceState.phase === "stopping" ||
-                    remoteActive ||
-                    (mic.voiceState.phase === "idle" &&
-                      (!mic.voice || mic.connection !== "connected"))
-                  }
-                  onClick={() => {
-                    if (mic.voiceState.phase === "idle") mic.startLocal();
-                    else mic.stopLocal();
-                  }}
-                  aria-label={buttonActionLabel}
-                  className={`relative grid size-20 cursor-pointer place-items-center rounded-full border-4 font-semibold shadow-md transition-[transform,background-color,border-color,box-shadow] duration-[var(--motion-duration-fast)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-clinical-primary disabled:cursor-not-allowed disabled:opacity-60 md:size-22 ${
-                    mic.voiceState.phase === "recording"
-                      ? "border-clinical-danger/40 bg-clinical-danger text-white hover:opacity-90"
-                      : mic.voiceState.phase === "starting"
-                        ? "border-clinical-warning/40 bg-clinical-warning text-white"
-                        : "border-clinical-primary/30 bg-clinical-primary text-clinical-primary-foreground hover:bg-clinical-primary-hover"
-                  }`}
-                >
-                  {mic.voiceState.phase === "recording" || mic.voiceState.phase === "starting" ? (
-                    <Square size={24} />
-                  ) : (
-                    <Mic size={28} />
-                  )}
-                </button>
-              </div>
+              {(() => {
+                const livePhase = mic.localBusy
+                  ? mic.voiceState.phase
+                  : remoteActive
+                    ? (mic.remoteRecorder?.recordingPhase ?? "recording")
+                    : "idle";
+                const activeLevel =
+                  mic.voiceState.phase === "recording"
+                    ? mic.voiceState.audioLevel
+                    : (mic.remoteRecorder?.audioLevel ?? 0);
+                const ringAnimation =
+                  livePhase === "starting"
+                    ? "listen"
+                    : livePhase === "stopping"
+                      ? "transfer"
+                      : "voice";
+                const ringColorClass =
+                  livePhase === "recording" ? "text-clinical-danger" : "text-clinical-warning";
+                return (
+                  <div className="relative flex size-32 items-center justify-center">
+                    {livePhase !== "idle" ? (
+                      <NoiseRings
+                        animation={ringAnimation}
+                        level={Math.max(0.18, activeLevel)}
+                        direction="out"
+                        size={128}
+                        lines={4}
+                        amplitude={9}
+                        lineWidth={1.5}
+                        lineSpacing={4}
+                        decorative
+                        className={`pointer-events-none absolute inset-0 ${ringColorClass}`}
+                      />
+                    ) : null}
+                    <button
+                      type="button"
+                      data-testid="microphone-primary-toggle"
+                      disabled={
+                        mic.voiceState.phase === "stopping" ||
+                        remoteActive ||
+                        (mic.voiceState.phase === "idle" &&
+                          (!mic.voice || mic.connection !== "connected"))
+                      }
+                      onClick={() => {
+                        if (mic.voiceState.phase === "idle") mic.startLocal();
+                        else mic.stopLocal();
+                      }}
+                      aria-label={buttonActionLabel}
+                      className={`relative grid size-20 cursor-pointer place-items-center rounded-full border-4 font-semibold shadow-md transition-[transform,background-color,border-color,box-shadow] duration-[var(--motion-duration-fast)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-clinical-primary disabled:cursor-not-allowed disabled:opacity-60 md:size-22 ${
+                        mic.voiceState.phase === "recording"
+                          ? "border-clinical-danger/40 bg-clinical-danger text-white hover:opacity-90"
+                          : mic.voiceState.phase === "starting"
+                            ? "border-clinical-warning/40 bg-clinical-warning text-white"
+                            : "border-clinical-primary/30 bg-clinical-primary text-clinical-primary-foreground hover:bg-clinical-primary-hover"
+                      }`}
+                    >
+                      {mic.voiceState.phase === "recording" ||
+                      mic.voiceState.phase === "starting" ? (
+                        <Square size={24} />
+                      ) : (
+                        <Mic size={28} />
+                      )}
+                    </button>
+                  </div>
+                );
+              })()}
 
               <div className="space-y-0.5">
                 <output

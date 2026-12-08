@@ -70,6 +70,7 @@
     "seed:stress": "bun quality/seed/stress-clinic.ts",
     "perf:unlock": "bun quality/performance/unlock.ts",
     "perf:ui": "bun quality/performance/ui.ts",
+    "perf:oxyn": "bun quality/performance/oxyn.ts",
     "perf:ram": "bun quality/performance/linux-memory.ts",
     "seed:chaotic": "bun quality/seed/chaotic-clinic.ts",
     "test:fuzz-ui": "bun quality/fuzz-ui/run.ts",

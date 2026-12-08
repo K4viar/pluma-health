@@ -1,5 +1,5 @@
 import { roleHasPermission, type Permission, type Role } from "@medsuite/contracts/permissions";
-import { Avatar, Dialog, usePerformanceMode } from "@medsuite/ui";
+import { Avatar, Dialog, DotCircle, usePerformanceMode } from "@medsuite/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -273,7 +273,16 @@ export function CommandPalette({
   return (
     <Dialog open onClose={onClose} title="Busca global">
       <div className="flex items-center gap-3 border-b border-clinical-border px-5 py-2">
-        <Search aria-hidden="true" size={19} className="shrink-0 text-clinical-muted" />
+        {waiting ? (
+          <DotCircle
+            animation="search"
+            size={20}
+            decorative
+            className="shrink-0 text-clinical-primary"
+          />
+        ) : (
+          <Search aria-hidden="true" size={19} className="shrink-0 text-clinical-muted" />
+        )}
         <input
           role="combobox"
           aria-label="Buscar páginas, pacientes e ações"
@@ -354,12 +363,22 @@ export function CommandPalette({
       </div>
       {/* eslint-enable jsx-a11y/prefer-tag-over-role */}
       {waiting || searchError || !commands.length ? (
-        <output className="block px-5 py-3 text-sm text-clinical-muted">
-          {waiting
-            ? "Buscando pacientes…"
-            : searchError
-              ? "Não foi possível buscar pacientes."
-              : "Nenhum resultado encontrado."}
+        <output className="flex items-center gap-2.5 px-5 py-3 text-sm text-clinical-muted">
+          {waiting ? (
+            <>
+              <DotCircle
+                animation="search"
+                size={18}
+                decorative
+                className="text-clinical-primary"
+              />
+              <span>Buscando pacientes…</span>
+            </>
+          ) : searchError ? (
+            "Não foi possível buscar pacientes."
+          ) : (
+            "Nenhum resultado encontrado."
+          )}
         </output>
       ) : null}
       <div className="hidden items-center gap-4 border-t border-clinical-border px-5 py-2 text-xs text-clinical-muted md:flex">

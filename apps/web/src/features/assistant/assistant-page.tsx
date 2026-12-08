@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, MessageCircle, Plus, Search, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { LoadingNotice } from "../../components/ui/primitives";
 import { useAccessScope } from "../../lib/access-scope";
 import {
   deleteAssistantThread,
@@ -245,9 +246,7 @@ function ChatHistory() {
           <Trash2 size={15} /> Lixeira
         </button>
       </div>
-      {history.isPending && (
-        <output className="block text-sm text-clinical-muted">Carregando conversas…</output>
-      )}
+      {history.isPending && <LoadingNotice kind="load">Carregando conversas…</LoadingNotice>}
       {history.isError && (
         <p role="alert" className="text-sm text-clinical-danger">
           {history.error.message}

@@ -16,6 +16,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
   Textarea,
@@ -262,9 +263,9 @@ export function LabsPanel({
           </Button>
         </div>
       ) : context.isPending ? (
-        <output className="block mt-3 text-sm text-clinical-muted">
+        <LoadingNotice kind="load" className="mt-3 text-sm text-clinical-muted">
           Carregando exames laboratoriais…
-        </output>
+        </LoadingNotice>
       ) : labs.length ? (
         <ul className="mt-4 grid gap-2 text-sm">
           {labs

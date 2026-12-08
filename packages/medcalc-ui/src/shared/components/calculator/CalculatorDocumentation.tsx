@@ -1,3 +1,4 @@
+import { DotSquare } from "@medsuite/ui";
 import { useEffect, useState, useCallback, useRef } from "react";
 import type { CalculatorMetadata, CalculatorTool } from "../../../registry/contracts";
 import {
@@ -193,9 +194,12 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
         aria-live="polite"
         aria-atomic="true"
         tabIndex={-1}
-        className="mt-2 block rounded text-xs text-clinical-muted focus:outline-none focus:ring-2 focus:ring-sage-500 focus:ring-offset-2 focus:ring-offset-clinical-bg"
+        className="mt-2 flex items-center gap-2 rounded text-xs text-clinical-muted focus:outline-none focus:ring-2 focus:ring-sage-500 focus:ring-offset-2 focus:ring-offset-clinical-bg"
       >
-        {statusMessage}
+        {state.status === "loading" ? (
+          <DotSquare animation="read" size={16} decorative className="text-clinical-primary" />
+        ) : null}
+        <span>{statusMessage}</span>
       </output>
       {state.status === "failed" || (state.status === "loading" && attempt > 0) ? (
         <button

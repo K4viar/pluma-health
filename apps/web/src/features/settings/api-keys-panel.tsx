@@ -5,11 +5,13 @@ import { Copy, KeyRound, Plus } from "lucide-react";
 import { useState } from "react";
 import { useConfirmDialog } from "../../components/confirm-dialog";
 import {
+  ActivityIcon,
   Badge,
   Button,
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
   Select,
@@ -61,9 +63,13 @@ export function ApiKeysPanel() {
           {revoke.error?.message ?? list.error?.message}
         </p>
       )}
-      {!list.error && !list.data?.keys.length && (
-        <EmptyState>{list.isPending ? "Carregando chaves..." : "Nenhuma chave criada."}</EmptyState>
-      )}
+      {!list.error &&
+        !list.data?.keys.length &&
+        (list.isPending ? (
+          <LoadingNotice kind="load">Carregando chaves...</LoadingNotice>
+        ) : (
+          <EmptyState>Nenhuma chave criada.</EmptyState>
+        ))}
       <ul className="grid gap-2">
         {list.data?.keys.map((key) => (
           <li
@@ -252,7 +258,14 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
             </p>
           )}
           <Button type="submit" disabled={pending || !name.trim() || !selected.length}>
-            {pending ? "Gerando..." : "Gerar chave"}
+            {pending ? (
+              <>
+                <ActivityIcon kind="process" size={16} className="text-current" />
+                <span>Gerando...</span>
+              </>
+            ) : (
+              "Gerar chave"
+            )}
           </Button>
         </form>
       )}

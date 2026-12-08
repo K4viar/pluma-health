@@ -4,7 +4,7 @@ import { CalculatorDateTimeInput } from "@medsuite/medcalc-ui/components/calcula
 import { formatDate } from "@medsuite/shared/patient-display";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Button, Field, Input, Textarea } from "../../components/ui/primitives";
+import { Button, Field, Input, LoadingNotice, Textarea } from "../../components/ui/primitives";
 import { listPatients, queryKeys, updateAppointment } from "../../lib/api";
 import { checkScheduleConflicts } from "../../lib/api/schedule";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
@@ -146,7 +146,9 @@ export function AppointmentEditor({
             </div>
           ) : null}
           {patientsQuery.isFetching && shouldSearchPatients ? (
-            <output className="block text-xs text-clinical-muted">Buscando pacientes...</output>
+            <LoadingNotice kind="search" size={16} className="text-xs text-clinical-muted">
+              Buscando pacientes...
+            </LoadingNotice>
           ) : null}
           {shouldSearchPatients &&
           !patientsQuery.isFetching &&

@@ -33,10 +33,12 @@ import {
   type ComponentProps,
 } from "react";
 import {
+  ActivityIcon,
   Badge,
   Button,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
   Select,
@@ -704,7 +706,9 @@ function ActiveEncounterWorkspace({
             {showTrash && (
               <Panel>
                 <h3 className="mb-2 font-semibold">Lixeira de documentos</h3>
-                {trashed.isPending && <output className="block">Carregando lixeira...</output>}
+                {trashed.isPending && (
+                  <LoadingNotice kind="load">Carregando lixeira...</LoadingNotice>
+                )}
                 {trashed.error && <p role="alert">{trashed.error.message}</p>}
                 {trashed.data?.documents.length === 0 && <p>A lixeira está vazia.</p>}
                 {trashed.data?.documents.map((item) => (
@@ -1271,7 +1275,14 @@ function AdditionalDocument({
         <div className="mt-2 flex flex-wrap gap-2">
           {!snapshot.certification && (
             <Button disabled={!canSave} onClick={() => saveDocument()}>
-              {save.isPending ? "Salvando..." : "Salvar documento"}
+              {save.isPending ? (
+                <>
+                  <ActivityIcon kind="upload" size={16} className="text-current" />
+                  <span>Salvando...</span>
+                </>
+              ) : (
+                "Salvar documento"
+              )}
             </Button>
           )}
           <div className="grid w-full gap-2">
@@ -1393,7 +1404,14 @@ function AdditionalDocument({
                 assist.mutate({ source: content, ...(selectedField && { field: selectedField }) })
               }
             >
-              {assist.isPending ? "Gerando proposta..." : "Gerar proposta"}
+              {assist.isPending ? (
+                <>
+                  <ActivityIcon kind="edit" size={16} />
+                  <span>Gerando proposta...</span>
+                </>
+              ) : (
+                "Gerar proposta"
+              )}
             </Button>
           </div>
           {assist.error && (

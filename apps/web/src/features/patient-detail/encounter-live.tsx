@@ -8,6 +8,7 @@ import {
 } from "@medsuite/client-runtime";
 import type { EncounterTranscript } from "@medsuite/contracts/realtime/encounter-api";
 import type { TranscriptSpeaker } from "@medsuite/contracts/realtime/audio-stream";
+import { WaveBars } from "@medsuite/ui";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useState } from "react";
@@ -16,6 +17,7 @@ import {
   Button,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
   Select,
@@ -135,20 +137,38 @@ export function EncounterTranscripts({
       <div className="grid gap-3" data-testid="live-transcript-feed">
         <output className="block" data-testid="live-recording-indicator" data-recording={recording}>
           <Badge tone={recording ? "red" : remoteMicrophones.length > 0 ? "green" : "slate"}>
-            {recording
-              ? remoteRecorder?.deviceKind === "mobile" ||
-                remoteRecorder?.clientRole === "microphone"
-                ? remoteRecorder.recordingPhase === "starting"
-                  ? "Preparando gravação pelo celular"
-                  : remoteRecorder.recordingPhase === "stopping"
-                    ? "Finalizando gravação pelo celular"
-                    : "Gravando pelo celular"
-                : "Gravação em andamento"
-              : connected
-                ? remoteMicrophones.length > 0
-                  ? "Celular conectado · pronto para gravar"
-                  : "Sem gravação ativa"
-                : "Áudio ao vivo desconectado"}
+            <span className="inline-flex items-center gap-1.5">
+              {recording ? (
+                <WaveBars
+                  animation={
+                    remoteRecorder?.recordingPhase === "starting"
+                      ? "ping"
+                      : remoteRecorder?.recordingPhase === "stopping"
+                        ? "upload"
+                        : "think"
+                  }
+                  size={15}
+                  decorative
+                  className="text-current"
+                />
+              ) : null}
+              <span>
+                {recording
+                  ? remoteRecorder?.deviceKind === "mobile" ||
+                    remoteRecorder?.clientRole === "microphone"
+                    ? remoteRecorder.recordingPhase === "starting"
+                      ? "Preparando gravação pelo celular"
+                      : remoteRecorder.recordingPhase === "stopping"
+                        ? "Finalizando gravação pelo celular"
+                        : "Gravando pelo celular"
+                    : "Gravação em andamento"
+                  : connected
+                    ? remoteMicrophones.length > 0
+                      ? "Celular conectado · pronto para gravar"
+                      : "Sem gravação ativa"
+                    : "Áudio ao vivo desconectado"}
+              </span>
+            </span>
           </Badge>
         </output>
         {turns.isError ? (
@@ -207,13 +227,13 @@ export function EncounterTranscripts({
               </li>
             ))}
           </ol>
-        ) : (
-          !turns.isError && (
-            <p className="text-sm text-clinical-muted">
-              {turns.isFetching ? "Carregando transcrição..." : "Nenhum trecho transcrito."}
-            </p>
+        ) : !turns.isError ? (
+          turns.isFetching ? (
+            <LoadingNotice kind="read">Carregando transcrição...</LoadingNotice>
+          ) : (
+            <p className="text-sm text-clinical-muted">Nenhum trecho transcrito.</p>
           )
-        )}
+        ) : null}
         {Object.entries(interims).map(([key, turn]) => (
           <p
             key={key}
@@ -273,7 +293,7 @@ export function MobileCapturePairing({ encounterId }: { encounterId: string }) {
           aria-label="Pareamento do celular"
           className="grid gap-2 rounded-md border border-clinical-border-strong p-3"
         >
-          {session.isPending ? <output className="block">Gerando QR Code…</output> : null}
+          {session.isPending ? <LoadingNotice kind="load">Gerando QR Code…</LoadingNotice> : null}
           {session.error ? (
             <p className="text-sm text-clinical-danger-ink" role="alert">
               {session.error.message}

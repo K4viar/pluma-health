@@ -11,6 +11,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { FilePenLine, FilePlus2, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ActivityIcon,
   Button,
   Field,
   Input,
@@ -581,7 +582,11 @@ export function PrescriptionPanel({
                   previewMutation.mutate(form);
                 }}
               >
-                <FilePlus2 size={16} />
+                {previewMutation.isPending ? (
+                  <ActivityIcon kind="process" size={16} className="text-current" />
+                ) : (
+                  <FilePlus2 size={16} />
+                )}
                 {previewMutation.isPending ? "Preparando revisão..." : "Revisar receita"}
               </Button>
               {editingId ? (

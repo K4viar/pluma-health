@@ -85,7 +85,8 @@ export function ScoreCompletion({
     },
   });
   if (descriptor.error) return <Message error>{descriptor.error.message}</Message>;
-  if (!form || form.kind !== "object" || !review) return <Message>Carregando campos…</Message>;
+  if (!form || form.kind !== "object" || !review)
+    return <Message activity="load">Carregando campos…</Message>;
   const reviewed = evaluation.data?.draft === draft ? evaluation.data : undefined;
   return (
     <>

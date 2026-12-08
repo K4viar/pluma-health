@@ -1,3 +1,4 @@
+import { DotCircle } from "@medsuite/ui";
 import { useCallback } from "react";
 
 import type { CalculatorAppProps } from "../../../registry/contracts";
@@ -64,7 +65,14 @@ export function LeanQuestionnaireApp<TInput>({
           }
         />
       ) : !descriptor.data ? (
-        <CalculatorEmptyState title={<output>Carregando as perguntas de {meta.name}…</output>} />
+        <CalculatorEmptyState
+          title={
+            <output className="inline-flex items-center justify-center gap-2">
+              <DotCircle animation="load" size={20} decorative className="text-clinical-primary" />
+              <span>Carregando as perguntas de {meta.name}…</span>
+            </output>
+          }
+        />
       ) : (
         <SimpleCalculatorApp
           meta={meta}

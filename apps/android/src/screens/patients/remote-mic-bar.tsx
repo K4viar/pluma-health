@@ -88,7 +88,19 @@ export function RemoteMicSyncCard({
   return (
     <Section subtle title="Microfone sincronizado" icon="mic">
       <View style={styles.row}>
-        <Badge dot tone={recordingActive ? "red" : "green"}>
+        <Badge
+          dot
+          activity={
+            recordingActive
+              ? phase === "starting"
+                ? "wave-ping"
+                : phase === "stopping"
+                  ? "wave-upload"
+                  : "wave"
+              : undefined
+          }
+          tone={recordingActive ? "red" : "green"}
+        >
           {recordingActive
             ? phase === "starting"
               ? `Preparando no ${deviceLabel}`

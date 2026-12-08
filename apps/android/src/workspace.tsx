@@ -31,6 +31,7 @@ import {
   type EntranceVariant,
 } from "./motion";
 import { useTheme } from "./theme";
+import { ActivityIcon } from "./activity";
 import {
   Action,
   Avatar,
@@ -412,7 +413,20 @@ function MicrophoneHeaderButton({
       style={[styles.micStatusButton, { backgroundColor: visual.bg, borderColor: visual.border }]}
     >
       <Icon name="mic" size={16} color={visual.iconColor} />
-      {visual.dotColor ? (
+      {state === "recording" || state === "transitioning" ? (
+        <ActivityIcon
+          kind={
+            state === "recording"
+              ? "wave"
+              : mic?.recordingPhase === "stopping"
+                ? "wave-upload"
+                : "wave-ping"
+          }
+          color={visual.iconColor}
+          size={14}
+          style={styles.micActivity}
+        />
+      ) : visual.dotColor ? (
         <View style={[styles.micStatusDot, { backgroundColor: visual.dotColor }]} />
       ) : null}
     </ScalePressable>
@@ -471,7 +485,11 @@ function AiServicesHeaderButton({
       ]}
     >
       <Icon name="sparkles" size={16} color={active ? colors.primary : colors.text} />
-      <View style={[styles.micStatusDot, { backgroundColor: dotColor }]} />
+      {statusQuery.isFetching ? (
+        <ActivityIcon kind="ping" color={dotColor} size={12} style={styles.micActivity} />
+      ) : (
+        <View style={[styles.micStatusDot, { backgroundColor: dotColor }]} />
+      )}
     </ScalePressable>
   );
 }
@@ -1371,6 +1389,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  micActivity: { position: "absolute", right: 1, top: 1 },
   micStatusDot: {
     position: "absolute",
     top: 5,

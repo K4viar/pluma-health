@@ -1,7 +1,7 @@
 import { calculatorRegistry } from "@medsuite/medcalc-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button, Input, Panel, SectionHeader } from "../../components/ui/primitives";
+import { Button, Input, LoadingNotice, Panel, SectionHeader } from "../../components/ui/primitives";
 import { clinicalApi, queryKeys } from "../../lib/api";
 
 export function useCalculatorDiscovery(enabled = true) {
@@ -44,7 +44,9 @@ export function CalculatorDiscoverySettings() {
         Preferência pessoal, aplicada a todos os atendimentos. Calculadoras desativadas não são
         avaliadas pelo modelo de decisão; continuam disponíveis sob demanda na paleta de comandos.
       </p>
-      {preferences.isPending ? <output>Carregando preferências…</output> : null}
+      {preferences.isPending ? (
+        <LoadingNotice kind="load">Carregando preferências…</LoadingNotice>
+      ) : null}
       {preferences.error ? (
         <p role="alert">
           {preferences.error.message}{" "}

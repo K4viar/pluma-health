@@ -363,7 +363,9 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CapturePr
     <Screen title="Captura móvel" icon="mic" subtitle="Áudio e transcrição do atendimento ativo.">
       <Action icon="arrow-left" label="Voltar ao atendimento" secondary onPress={back} />
 
-      {records.isPending && allowedRole && <Message>Verificando acesso ao atendimento…</Message>}
+      {records.isPending && allowedRole && (
+        <Message activity="ping">Verificando acesso ao atendimento…</Message>
+      )}
       {!allowed && (!allowedRole || !records.isPending) && (
         <Message error>
           {records.error?.message ?? "A captura exige um atendimento ativo e acesso clínico."}
@@ -373,6 +375,9 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CapturePr
         <Section title="Gravação de áudio" icon="mic">
           <Badge
             dot
+            activity={
+              connection === "connected" || connection === "auth-error" ? undefined : "ping"
+            }
             tone={
               connection === "connected" ? "green" : connection === "auth-error" ? "red" : "amber"
             }
@@ -387,9 +392,16 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CapturePr
           {state.error && <Message error>{state.error}</Message>}
           {state.warning && <Message>{state.warning}</Message>}
           {state.phase === "starting" && (
-            <Message>Preparando microfone e motor de transcrição. Aguarde para falar.</Message>
+            <Message activity="wave-ping">
+              Preparando microfone e motor de transcrição. Aguarde para falar.
+            </Message>
           )}
-          {state.phase === "recording" && <Message>Motor pronto · Gravando</Message>}
+          {state.phase === "recording" && (
+            <Message activity="wave">Motor pronto · Gravando</Message>
+          )}
+          {state.phase === "stopping" && (
+            <Message activity="wave-upload">Finalizando gravação…</Message>
+          )}
           {state.phase === "recording" && (
             <Message>{`${state.elapsed} segundos · ${state.queued} quadros pendentes`}</Message>
           )}

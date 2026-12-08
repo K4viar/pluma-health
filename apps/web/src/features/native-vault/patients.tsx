@@ -16,6 +16,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
   Textarea,
@@ -109,7 +110,9 @@ export function NativePatientsPage() {
               {patients.error.message}
             </p>
           ) : patients.isPending ? (
-            <output className="block mt-4 text-sm">Buscando pacientes...</output>
+            <LoadingNotice kind="search" className="mt-4 text-sm text-clinical-muted">
+              Buscando pacientes...
+            </LoadingNotice>
           ) : patients.data?.patients.length ? (
             <ul className="mt-4 divide-y divide-clinical-border">
               {patients.data.patients.map((patient) => (
@@ -175,7 +178,7 @@ export function NativePatientPage({ patientId }: { patientId: string }) {
         </Link>
       </div>
     );
-  if (!query.data) return <output className="block">Carregando cadastro...</output>;
+  if (!query.data) return <LoadingNotice kind="load">Carregando cadastro...</LoadingNotice>;
   return <NativePatientEditor key={patientId} patient={query.data.patient} />;
 }
 function patientForm(patient: NativePatient): CreatePatientInput {

@@ -2,7 +2,7 @@ import { Avatar, DropdownMenu, DropdownMenuItem } from "@medsuite/ui";
 import { Link } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
-import { Button, EmptyState } from "../../components/ui/primitives";
+import { Button, EmptyState, LoadingNotice } from "../../components/ui/primitives";
 import { formatAge } from "../patient-detail/helpers";
 import { GroupBadge } from "./patient-groups";
 import { patientPageSize as pageSize, type usePatientDirectory } from "./use-patient-directory";
@@ -199,9 +199,11 @@ export function PatientDirectory({
           </>
         ) : (
           <div className="p-5">
-            <EmptyState>
-              {patientsQuery.isPending ? "Carregando pacientes..." : "Nenhum paciente encontrado."}
-            </EmptyState>
+            {patientsQuery.isPending ? (
+              <LoadingNotice kind="load">Carregando pacientes...</LoadingNotice>
+            ) : (
+              <EmptyState>Nenhum paciente encontrado.</EmptyState>
+            )}
           </div>
         )}
       </section>

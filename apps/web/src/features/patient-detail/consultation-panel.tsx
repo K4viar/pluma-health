@@ -43,9 +43,11 @@ import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
 import { ClinicalEditor } from "../../components/clinical-editor";
 import { useConfirmDialog } from "../../components/confirm-dialog";
 import {
+  ActivityIcon,
   Button,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   Select,
   SectionHeader,
@@ -929,9 +931,9 @@ function EncounterNoteEditor({
                 }}
               />
             ) : (
-              <output className="block text-sm text-clinical-muted">
+              <LoadingNotice kind="sync" size={22}>
                 Sincronizando a evolução...
-              </output>
+              </LoadingNotice>
             )}
             {synced && realtime?.getConnectionState() !== "connected" ? (
               <output className="block mt-2 text-sm text-clinical-warning-ink">
@@ -1017,7 +1019,11 @@ function EncounterNoteEditor({
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <Button disabled={!canSave} onClick={() => saveMutation.mutate(false)}>
-            <Save size={16} />
+            {saveMutation.isPending ? (
+              <ActivityIcon kind="upload" size={16} className="text-current" />
+            ) : (
+              <Save size={16} />
+            )}
             {saveMutation.isPending ? "Salvando..." : "Salvar atendimento"}
           </Button>
           <Button
@@ -1042,15 +1048,23 @@ function EncounterNoteEditor({
           <output
             className={
               protectingBeforeLeave
-                ? "pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md border border-clinical-border bg-clinical-surface px-3 py-2 text-sm text-clinical-text shadow"
-                : "text-sm text-clinical-muted"
+                ? "pointer-events-none fixed bottom-4 left-1/2 z-50 inline-flex -translate-x-1/2 items-center gap-2 rounded-md border border-clinical-border bg-clinical-surface px-3 py-2 text-sm text-clinical-text shadow"
+                : "inline-flex items-center gap-1.5 text-sm text-clinical-muted"
             }
           >
-            {protectingBeforeLeave
-              ? "Salvando rascunho antes de sair..."
-              : saveMutation.isSuccess
-                ? "Salvo no prontuário"
-                : consultationDraftLabel(draftStatus, dirty)}
+            {protectingBeforeLeave ? (
+              <>
+                <ActivityIcon kind="upload" size={16} />
+                <span>Salvando rascunho antes de sair...</span>
+              </>
+            ) : saveMutation.isSuccess ? (
+              "Salvo no prontuário"
+            ) : (
+              <>
+                {draftStatus === "saving" ? <ActivityIcon kind="upload" size={14} /> : null}
+                <span>{consultationDraftLabel(draftStatus, dirty)}</span>
+              </>
+            )}
           </output>
         </div>
       </fieldset>

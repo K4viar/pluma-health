@@ -11,7 +11,13 @@ import { civilDate } from "@medsuite/shared/agenda-calendar";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";
-import { Button, EmptyState, Panel, SectionHeader } from "../../components/ui/primitives";
+import {
+  Button,
+  EmptyState,
+  LoadingNotice,
+  Panel,
+  SectionHeader,
+} from "../../components/ui/primitives";
 import type { listAppointments } from "../../lib/api";
 import { AppointmentActions, type useAppointmentActions } from "./appointment-actions";
 import { formatAppointmentDate, formatAppointmentTime } from "./appointment-editor";
@@ -95,7 +101,7 @@ export function AgendaList({
           </Button>
         </div>
       ) : appointmentsQuery.isPending ? (
-        <output className="block text-sm text-clinical-muted">Carregando agenda...</output>
+        <LoadingNotice kind="load">Carregando agenda...</LoadingNotice>
       ) : appointments.length > 0 ? (
         <div className="divide-y divide-clinical-border">
           {appointments.map((appointment) => (
