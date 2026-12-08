@@ -31,6 +31,25 @@ test("one bounded structured-output repair reuses source context without trustin
   expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).not.toContain("invalid JSON");
 });
 
+test("experimental initial reasoning is not retained on schema repair", async () => {
+  const model = new MockLanguageModelV4({
+    doGenerate: [make("invalid JSON"), make('{"value":42}')],
+  });
+  expect(
+    await Effect.runPromise(
+      requestObject(
+        model,
+        Schema.Struct({ value: Schema.Int }),
+        "Return the explicit value.",
+        "The documented value is 42.",
+        { initialReasoning: "none" },
+      ),
+    ),
+  ).toEqual({ value: 42 });
+  expect(model.doGenerateCalls[0]?.reasoning).toBe("none");
+  expect(model.doGenerateCalls[1]?.reasoning).not.toBe("none");
+});
+
 test("native calculator tool returns the canonical tool output instead of model prose", async () => {
   const model = new MockLanguageModelV4({
     doGenerate: [

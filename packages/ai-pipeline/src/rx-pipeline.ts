@@ -122,6 +122,7 @@ export const RxSuggestionPipelineLive = Layer.effect(
             : yield* registry.get("rx_selector", input.contextPii);
           const pendingByProtocol = new Map<string, readonly PendingReviewItem[]>();
           const resolvedIds = new Set<string>();
+          const hasAcousticReview = acoustic.turns.length > 0;
           const route = (
             options: readonly { id: string; description: string }[],
             instructions: string,
@@ -145,14 +146,19 @@ export const RxSuggestionPipelineLive = Layer.effect(
                   .map(({ id }) => id);
               }
               if (!model) return yield* invalid();
-              const result = yield* requestObject(
-                model,
-                rxSelection,
+              const system =
                 instructions +
-                  (acoustic.turns.length
-                    ? " Priorize as notas médicas. Para a indicação ou segurança de um protocolo que dependa de <amb>, registre o ID acústico e targetPath protocolId em reviewByProtocol para esse protocolo. Informe os IDs esclarecidos pela nota em resolvedByDoctorNoteIds. Não resolva dúvidas alterando o medicamento nem a dose."
-                    : ""),
-                [`Catálogo: ${JSON.stringify(options)}`, hints, context].join("\n"),
+                (hasAcousticReview
+                  ? " Priorize as notas médicas. Para a indicação ou segurança de um protocolo que dependa de <amb>, registre o ID acústico e targetPath protocolId em reviewByProtocol para esse protocolo. Informe os IDs esclarecidos pela nota em resolvedByDoctorNoteIds. Não resolva dúvidas alterando o medicamento nem a dose."
+                  : "");
+              const prompt = [context, `Catálogo: ${JSON.stringify(options)}`, hints]
+                .filter(Boolean)
+                .join("\n");
+              const result: typeof rxSelection.Type = yield* requestObject(
+                model,
+                hasAcousticReview ? rxSelection : selectedIds,
+                system,
+                prompt,
                 { stripUnknownFields: true },
               );
               const allowed = new Set(options.map(({ id }) => id));

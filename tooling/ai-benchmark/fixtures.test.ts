@@ -19,9 +19,9 @@ describe("AI benchmark corpus", () => {
   });
 
   test("held-out cohort is disjoint, complete across capabilities and separately addressable", () => {
-    expect(ENVIRONMENTS.length).toBe(736);
+    expect(ENVIRONMENTS.length).toBe(740);
     expect(HELDOUT_ENVIRONMENTS.length).toBe(148);
-    expect(new Set([...ENVIRONMENTS, ...HELDOUT_ENVIRONMENTS].map((e) => e.id)).size).toBe(884);
+    expect(new Set([...ENVIRONMENTS, ...HELDOUT_ENVIRONMENTS].map((e) => e.id)).size).toBe(888);
     expect(HELDOUT_ENVIRONMENTS.every((e) => e.id.startsWith("ho-"))).toBe(true);
     expect(new Set(HELDOUT_ENVIRONMENTS.map((e) => e.group)).size).toBe(10);
     expect(new Set([...cases, ...expandedCases, ...heldoutCases].map((c) => c.id)).size).toBe(78);

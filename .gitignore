@@ -35,3 +35,6 @@ data
 !.env.relay.example
 
 !.env.cloud.example
+
+.cloudflare/
+.dev.vars*
