@@ -412,6 +412,15 @@ export function makeModelRegistry(
         allowlist,
         options.cacheSessionId?.(provider),
       );
+      if (injected && (routeTransform || options.authorizeCloudRequest)) {
+        // An injected model's own transport never runs the route transform or
+        // the managed authorization, so the per-request ZDR flags and the
+        // quota/byte checks would silently be skipped. Fail closed instead.
+        throw new ZdrPolicyViolationError({
+          message:
+            "Modelo injetado não pode substituir o transporte ZDR: o guardrail de roteamento e a autorização gerenciada seriam ignorados.",
+        });
+      }
       if (!deidentifierModel && !deidentifierDetector) {
         throw new ZdrPolicyViolationError({
           message: "Cloud ZDR exige um modelo local de desidentificação configurado.",

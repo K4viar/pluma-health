@@ -583,6 +583,76 @@ test("Cloud ZDR fails closed on missing/remote deidentifiers, invalid responses,
   expect(audioMock.doGenerateCalls).toHaveLength(0);
 });
 
+test("injected cloud models cannot bypass the ZDR route transform or managed authorization", () => {
+  const openRouterProvider = {
+    kind: "cloud_zdr",
+    providerId: "openrouter",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "model/example",
+    apiKeyRef: "TEST",
+    zdrAllowlistId: "approved",
+    requireDeidentification: true,
+  } satisfies CloudZdrProvider;
+  const openRouterAllowlist = [
+    {
+      id: "approved",
+      providerId: "openrouter",
+      baseUrl: openRouterProvider.baseUrl,
+      models: ["model/example"],
+      openRouter: { strictZdrVerified: true as const, providers: ["approved-endpoint"] },
+    },
+  ];
+  const cloud = responses({});
+  expect(() =>
+    makeModelRegistry(
+      { scribe: openRouterProvider },
+      {
+        allowlist: openRouterAllowlist,
+        models: { scribe: cloud, deidentifier: detector([]) },
+      },
+    ),
+  ).toThrow(ZdrPolicyViolationError);
+  expect(() =>
+    makeModelRegistry(
+      { scribe: provider },
+      {
+        allowlist,
+        models: { scribe: cloud, deidentifier: detector([]) },
+        authorizeCloudRequest: () => "",
+      },
+    ),
+  ).toThrow(ZdrPolicyViolationError);
+  expect(cloud.doGenerateCalls).toHaveLength(0);
+  expect(cloud.doStreamCalls).toHaveLength(0);
+});
+
+test("reduced reasoning stays off unless an injected local model explicitly opts in", () => {
+  expect(makeModelRegistry({}, {}).experimentalAdaptiveScoreReasoning).toBe(false);
+  expect(
+    makeModelRegistry({}, { experimentalAdaptiveScoreReasoning: true })
+      .experimentalAdaptiveScoreReasoning,
+  ).toBe(false);
+  expect(
+    makeModelRegistry(
+      { scribe: provider },
+      {
+        allowlist,
+        experimentalAdaptiveScoreReasoning: true,
+        models: { scribe: responses({}), deidentifier: detector([]) },
+      },
+    ).experimentalAdaptiveScoreReasoning,
+  ).toBe(false);
+  expect(
+    makeModelRegistry(
+      { scribe: { kind: "local", baseUrl: "http://127.0.0.1:11434/v1", model: "local-model" } },
+      {
+        experimentalAdaptiveScoreReasoning: true,
+        models: { scribe: responses({}) },
+      },
+    ).experimentalAdaptiveScoreReasoning,
+  ).toBe(true);
+});
+
 test("scribe writes grounded prose anamnesis, rejects uncited sections, preserves manual text and emits conflicts", async () => {
   const model = responses({
     sections: [

@@ -36,9 +36,24 @@ export function openRouterZdrTransform(
     });
   }
   const only = [...new Set(approval.providers)];
-  return (body) => ({
-    ...body,
-    provider: { only, allow_fallbacks: false, zdr: true, data_collection: "deny" },
-    ...(sessionId && { session_id: sessionId }),
-  });
+  return (body) => {
+    // The strict provider block is the enforcement point for the DPA rule
+    // against web search, plugins, tools and fallback routing. Drop any
+    // caller-supplied fields that could re-enable them, and never forward a
+    // session id that was not validated here.
+    const {
+      plugins: _plugins,
+      models: _models,
+      route: _route,
+      transforms: _transforms,
+      web_search_options: _webSearchOptions,
+      session_id: _sessionId,
+      ...rest
+    } = body;
+    return {
+      ...rest,
+      provider: { only, allow_fallbacks: false, zdr: true, data_collection: "deny" },
+      ...(sessionId && { session_id: sessionId }),
+    };
+  };
 }

@@ -73,6 +73,30 @@ test("OpenRouter affinity is metadata only and strict routing is mandatory", () 
   expect(() =>
     openRouterZdrTransform({ ...provider, baseUrl: "https://openrouter.ai/other" }, [approved], id),
   ).toThrow("ZDR estrito");
+  const bypass = transform({
+    ...body,
+    plugins: [{ id: "web" }],
+    models: ["other-model"],
+    route: "fallback",
+    transforms: ["middle-out"],
+    web_search_options: { search_context_size: "high" },
+    session_id: "caller-supplied",
+  });
+  expect(bypass).toEqual({
+    ...body,
+    session_id: id,
+    provider: {
+      only: ["approved-endpoint"],
+      allow_fallbacks: false,
+      zdr: true,
+      data_collection: "deny",
+    },
+  });
+  const noSession = openRouterZdrTransform(provider, [approved])!({
+    ...body,
+    session_id: "caller-supplied",
+  });
+  expect("session_id" in noSession).toBe(false);
 });
 
 test("Strata prefix boundary counts Unicode code points and ignores delimiters inside evidence", () => {

@@ -83,6 +83,8 @@ test("managed requests are bounded before transport and invalid requests do not 
       { messages: [{ role: "user", content: [{ type: "image_url" }] }] },
       { messages: [{ role: "user", content: "x".repeat(65536) }] },
       { reasoning_effort: "high" },
+      { tools: [{ type: "function", function: { name: "calcular" } }] },
+      { tool_choice: "auto" },
     ]) {
       expect(() => usage.reserve("scribe", JSON.stringify({ ...body, ...extra }), model)).toThrow();
     }

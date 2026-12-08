@@ -46,9 +46,10 @@ const requestFields = new Set([
   "seed",
   "stream",
   "stream_options",
-  "tools",
-  "tool_choice",
-  "parallel_tool_calls",
+  // No tools, tool_choice or parallel_tool_calls: the managed authorizer is
+  // the last gate before the wire for hosted cloud requests, and the DPA
+  // forbids tools on the ZDR route. Calculator tools are local-only and
+  // never reach this authorizer.
   "response_format",
   "n",
 ]);

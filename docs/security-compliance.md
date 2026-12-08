@@ -65,10 +65,14 @@ clínico nem a instrução do médico e não reutiliza respostas clínicas.
 Para OpenRouter, a entrada autorizada na allowlist deve conter `openRouter` com
 `strictZdrVerified: true` e `providers` (lista não vazia de identificadores dos endpoints
 aprovados). Essa declaração é uma atestação do operador, não uma verificação remota automática:
-confirme o guardrail ZDR estrito, a desativação de armazenamento de prompts e de retenção para
-segurança, e a compatibilidade de cada endpoint antes de autorizar o envio. A requisição exige
-ZDR, proíbe coleta de dados e fallback para outros provedores. A desidentificação local continua
-obrigatória. A afinidade de roteamento usa um identificador HMAC opaco, derivado de uma chave
+confirme o guardrail ZDR estrito, a desativação de armazenamento de prompts, do Temporary
+Output Storage e de retenção para segurança, e a compatibilidade de cada endpoint antes de
+autorizar o envio. A requisição exige ZDR, proíbe coleta de dados e fallback para outros
+provedores, e o transformador de roteamento remove campos que poderiam reabilitar plugins,
+busca na web ou roteamento alternativo. A desidentificação local continua obrigatória.
+Um modelo injetado não pode substituir o transporte em nuvem quando o guardrail ZDR ou a
+autorização gerenciada se aplicaria: o registro rejeita essa configuração em vez de enviar
+sem as proteções. A afinidade de roteamento usa um identificador HMAC opaco, derivado de uma chave
 aleatória do processo e separado por cofre, profissional, escopo e rota. Nenhum identificador
 clínico bruto é enviado nesse campo. Afinidade não garante acerto de cache nem substitui ZDR.
 
