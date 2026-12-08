@@ -105,6 +105,11 @@ For a single Linux host:
 5. Build official standalone binaries using the public origin:
    `bun tooling/build-standalone.ts --telemetry-relay-url https://YOUR-RELAY-HOST`
    (or set `PLUMA_RELEASE_RELAY_URL` in release build configuration).
+   The first-party native release workflow reads the public GitHub repository variable
+   `PLUMA_RELEASE_RELAY_URL` for release tags and same-repository release branches.
+   Its compiled-artifact test requires a configured destination and disabled default
+   sharing, without sending events to production. Ordinary CI and forks do not
+   automatically embed the central endpoint.
    Only that public origin is embedded; no key. Consent remains off by default.
    Self-hosted deployments can override the destination with environment variables;
    an explicit empty `PLUMA_TELEMETRY_RELAY_URL` disables the compiled relay default.
