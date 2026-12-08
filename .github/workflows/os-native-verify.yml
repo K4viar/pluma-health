@@ -35,6 +35,7 @@ on:
       - "packages/server-runtime/src/services/nemotron-transcription.ts"
       - "quality/e2e-bridge/**"
       - "apps/server/bun-test/analytics.test.ts"
+      - "apps/server/bun-test/standalone-telemetry.test.ts"
       - "tooling/telemetry-relay*.ts"
       - "apps/server/src/native-maintenance.ts"
       - "quality/e2e-desktop/**"
@@ -166,7 +167,16 @@ jobs:
       - name: Verify device execution contracts and speech transport
         run: bun test apps/server/bun-test/device-execution-worker.test.ts apps/server/bun-test/device-transcription.test.ts apps/server/bun-test/device-nemotron-protocol.test.ts apps/server/bun-test/device-delegation.test.ts apps/server/bun-test/device-clinical-integration.test.ts
       - name: Build standalone server and desktop host
+        env:
+          # Only first-party release artifacts get the public endpoint; forks and ordinary CI do not.
+          PLUMA_RELEASE_RELAY_URL: ${{ github.repository == 'K4viar/pluma-health' && (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)) && vars.PLUMA_RELEASE_RELAY_URL || '' }}
         run: bun run build
+      - name: Verify compiled release telemetry destination and consent defaults
+        if: github.repository == 'K4viar/pluma-health' && (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          PLUMA_EXPECT_COMPILED_TELEMETRY: "true"
+          PEP_LOCAL_TEST_STANDALONE_BIN: output/release/pep-local${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: bun test apps/server/bun-test/standalone-telemetry.test.ts
       - name: Install Electron display dependencies
         if: runner.os == 'Linux'
         run: bun x playwright install-deps chromium
