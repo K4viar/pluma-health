@@ -2,7 +2,7 @@ import type { SafetyAlert } from "@medsuite/contracts/rx/proposal";
 import type { ReactNode } from "react";
 import { useId, useRef } from "react";
 import { AlertTriangle } from "lucide-react";
-import { Button, Field, Textarea } from "../../components/ui/primitives";
+import { ActivityIcon, Button, Field, Textarea } from "../../components/ui/primitives";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import { formatCpf, formatDate } from "./helpers";
 import type { Patient } from "./types";
@@ -125,7 +125,14 @@ export function EmissionReviewDialog({
         </Button>
         {blocked ? null : (
           <Button disabled={!canConfirm || pending} onClick={onConfirm}>
-            {pending ? "Emitindo..." : confirmLabel}
+            {pending ? (
+              <>
+                <ActivityIcon kind="process" size={16} className="text-current" />
+                <span>Emitindo...</span>
+              </>
+            ) : (
+              confirmLabel
+            )}
           </Button>
         )}
       </div>

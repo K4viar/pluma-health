@@ -11,7 +11,14 @@ import { Schema } from "effect";
 import type { listPatientDocuments } from "../../lib/api";
 import { useState } from "react";
 import { FilePlus2 } from "lucide-react";
-import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
+import {
+  ActivityIcon,
+  Button,
+  Field,
+  Input,
+  Select,
+  Textarea,
+} from "../../components/ui/primitives";
 import { createPatientDocument, updateArchiveGovernance } from "../../lib/api";
 import { fileToBase64, formatFileSize } from "./helpers";
 import { RecordList } from "./record-list";
@@ -291,8 +298,12 @@ export function PatientDocumentsPanel({
               disabled={!form.file || !form.title || Boolean(fileError) || mutation.isPending}
               onClick={() => mutation.mutate()}
             >
-              <FilePlus2 size={16} />
-              Arquivar documento
+              {mutation.isPending ? (
+                <ActivityIcon kind="upload" size={16} className="text-current" />
+              ) : (
+                <FilePlus2 size={16} />
+              )}
+              {mutation.isPending ? "Arquivando..." : "Arquivar documento"}
             </Button>
             {mutation.isSuccess ? (
               <p className="text-sm text-clinical-success-ink">Documento arquivado.</p>

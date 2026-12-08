@@ -8,7 +8,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileSearch, Mic, Sparkles, Calculator, Trash2, Shield } from "lucide-react";
 import { useState } from "react";
 import { useSearch } from "@tanstack/react-router";
-import { Badge, Button, Field, Input, Panel, SectionHeader } from "../../components/ui/primitives";
+import {
+  Badge,
+  Button,
+  Field,
+  Input,
+  LoadingNotice,
+  Panel,
+  SectionHeader,
+} from "../../components/ui/primitives";
 import { clinicalApi, queryKeys } from "../../lib/api";
 
 const functions = {
@@ -102,7 +110,9 @@ export function LocalResourcesSection() {
   return (
     <Panel>
       <SectionHeader title="Recursos locais" />
-      {status.isPending && <output>Verificando os recursos deste computador...</output>}
+      {status.isPending && (
+        <LoadingNotice kind="search">Verificando os recursos deste computador...</LoadingNotice>
+      )}
       {status.isError && (
         <div role="alert">
           Não foi possível consultar os recursos locais.{" "}
@@ -308,8 +318,28 @@ function ResourceDetail({
         </p>
       )}
       {item.job && (
-        <div className="grid gap-1 text-sm">
-          <output>{phases[item.job.phase]}</output>
+        <div className="grid gap-1.5 rounded-lg border border-clinical-border bg-clinical-surface-subtle/75 p-3 text-sm">
+          {item.job.phase === "failed" ? (
+            <output className="font-medium text-clinical-danger-ink">
+              {phases[item.job.phase]}
+            </output>
+          ) : (
+            <LoadingNotice
+              kind={
+                item.job.phase === "downloading"
+                  ? "download"
+                  : item.job.phase === "installing" || item.job.phase === "removing"
+                    ? "process"
+                    : item.job.phase === "testing"
+                      ? "ping"
+                      : "load"
+              }
+              size={22}
+              className="font-medium text-clinical-text"
+            >
+              {phases[item.job.phase]}
+            </LoadingNotice>
+          )}
           {item.job.phase === "downloading" && item.job.totalBytes > 0 && (
             <>
               <progress

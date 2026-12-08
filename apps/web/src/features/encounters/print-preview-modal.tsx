@@ -3,7 +3,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Printer, Share2 } from "lucide-react";
-import { Button, Field, Select } from "../../components/ui/primitives";
+import { Button, Field, LoadingNotice, Select } from "../../components/ui/primitives";
 import { getAppSettings, queryKeys } from "../../lib/api";
 import { listLetterheads } from "../../lib/api/encounter-documents";
 import type { Patient } from "../patient-detail/types";
@@ -138,7 +138,9 @@ export function PrintPreviewModal({
             </Select>
           </Field>
           {letterheads.isPending && (
-            <output className="block text-sm">Carregando timbrados...</output>
+            <LoadingNotice kind="load" className="text-sm text-clinical-muted">
+              Carregando timbrados...
+            </LoadingNotice>
           )}
           {letterheads.error && (
             <p role="alert" className="text-sm">

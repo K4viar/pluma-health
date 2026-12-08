@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Button, Field, Input } from "../../components/ui/primitives";
+import { Button, Field, Input, LoadingNotice } from "../../components/ui/primitives";
 import { listPatients, queryKeys } from "../../lib/api";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
 import { RegistrationDrawer } from "../patients/registration-drawer";
@@ -132,7 +132,7 @@ export function PatientPicker({
         />
       </Field>
       {searching && search.isFetching ? (
-        <output className="block text-sm text-clinical-muted">Buscando pacientes...</output>
+        <LoadingNotice kind="search">Buscando pacientes...</LoadingNotice>
       ) : null}
       {searching && search.isError ? (
         <p role="alert" className="text-sm text-clinical-danger">

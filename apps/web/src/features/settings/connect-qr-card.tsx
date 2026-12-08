@@ -10,7 +10,7 @@ import type { ConnectRoute, ConnectRouteProvider } from "@medsuite/contracts/pai
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, QrCode, RefreshCw, Smartphone, Wifi } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
-import { Badge, Button, Field, Input, Select } from "../../components/ui/primitives";
+import { ActivityIcon, Badge, Button, Field, Input, Select } from "../../components/ui/primitives";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import { createPairingToken, getEnvironment, queryKeys } from "../../lib/api";
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../../lib/qr-svg";
@@ -249,7 +249,13 @@ export function ConnectDeviceQrCard({
             onClick={() => createToken.mutate()}
             data-testid="generate-connect-qr"
           >
-            {minted ? <RefreshCw size={16} /> : <QrCode size={16} />}
+            {createToken.isPending ? (
+              <ActivityIcon kind="load" size={16} className="text-current" />
+            ) : minted ? (
+              <RefreshCw size={16} />
+            ) : (
+              <QrCode size={16} />
+            )}
             {createToken.isPending
               ? "Gerando QR Code..."
               : minted

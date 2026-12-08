@@ -16,12 +16,20 @@ import type { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
 import type { RxProtocol } from "@medsuite/contracts/rx/protocol";
 import type { JsonValue } from "@medsuite/contracts/shared";
 import { EmbeddedScoreCard } from "@medsuite/medcalc-ui";
-import { keyedJsonItems, RxProposalCard } from "@medsuite/ui";
+import { DotCircle, DotSquare, keyedJsonItems, NoiseRings, RxProposalCard } from "@medsuite/ui";
 import { PrescriptionSafetyBlockedError } from "@medsuite/client-runtime";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { BookOpen, FilePlus2, Plus, Search, Sparkles } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Field, Input, Panel, SectionHeader } from "../../components/ui/primitives";
+import {
+  Badge,
+  Button,
+  Field,
+  Input,
+  LoadingNotice,
+  Panel,
+  SectionHeader,
+} from "../../components/ui/primitives";
 import {
   clinicalApi,
   getAiSettings,
@@ -203,13 +211,46 @@ export function EncounterAiSidebar({
             </p>
           )}
           {propose.isPending && !cancelled ? (
-            <div className="grid gap-1">
-              <output className="block">
-                Gerando proposta... Se usar Cloud ZDR, a desidentificação local ocorre antes do
-                envio.
-              </output>
+            <div className="grid gap-3 rounded-xl border border-clinical-primary/25 bg-clinical-surface-subtle/80 p-3.5">
+              <div className="flex items-center gap-3">
+                {propose.variables?.kind === "scribe" ? (
+                  <DotSquare
+                    animation="edit"
+                    size={36}
+                    decorative
+                    className="text-clinical-primary"
+                  />
+                ) : propose.variables?.kind === "score" ? (
+                  <NoiseRings
+                    animation="analyze"
+                    size={36}
+                    decorative
+                    className="text-clinical-primary"
+                  />
+                ) : (
+                  <DotCircle
+                    animation="process"
+                    size={36}
+                    decorative
+                    className="text-clinical-primary"
+                  />
+                )}
+                <output className="grid min-w-0 gap-0.5 text-sm">
+                  <span className="font-medium text-clinical-text">
+                    {propose.variables?.kind === "scribe"
+                      ? "Redigindo rascunho clínico…"
+                      : propose.variables?.kind === "score"
+                        ? "Analisando critérios e escores…"
+                        : "Avaliando protocolos de prescrição…"}
+                  </span>
+                  <span className="text-xs text-clinical-muted">
+                    Se usar Cloud ZDR, a desidentificação local ocorre antes do envio.
+                  </span>
+                </output>
+              </div>
               <Button
                 variant="secondary"
+                size="sm"
                 onClick={() => {
                   request.cancel();
                   setCancelled(true);
@@ -378,7 +419,9 @@ function ReferenceRxSuggestions({
       </div>
 
       {catalog.isPending ? (
-        <output className="block text-xs text-clinical-muted">Carregando acervo clínico…</output>
+        <LoadingNotice kind="load" size={16} className="text-xs text-clinical-muted">
+          Carregando acervo clínico…
+        </LoadingNotice>
       ) : displayed.length === 0 ? (
         <p className="text-xs text-clinical-muted">
           {manualQuery.trim()

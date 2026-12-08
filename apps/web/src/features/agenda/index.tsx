@@ -6,7 +6,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, ListPlus, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { ListSkeleton } from "../../components/page-skeleton";
-import { Button, Panel } from "../../components/ui/primitives";
+import { Button, LoadingNotice, Panel } from "../../components/ui/primitives";
 import { getPatient, getSession, listAppointments, queryKeys } from "../../lib/api";
 import * as schedule from "../../lib/api/schedule";
 import { AgendaFilters } from "./agenda-filters";
@@ -277,7 +277,7 @@ export function AgendaPage({
             {routedPatient.isError ? (
               <p role="alert">Não foi possível carregar o paciente para o agendamento.</p>
             ) : (
-              <output>Carregando paciente...</output>
+              <LoadingNotice kind="load">Carregando paciente...</LoadingNotice>
             )}
           </ScheduleDialog>
         ) : (

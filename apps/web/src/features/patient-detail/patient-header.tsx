@@ -19,7 +19,15 @@ import {
   Printer,
   X,
 } from "lucide-react";
-import { Badge, Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
+import {
+  ActivityIcon,
+  Badge,
+  Button,
+  Field,
+  Input,
+  Select,
+  Textarea,
+} from "../../components/ui/primitives";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import {
   createAppointment,
@@ -153,7 +161,11 @@ export function PatientHeader({
                 disabled={attendPending}
                 onClick={onAttend}
               >
-                <ClipboardList size={14} />
+                {attendPending ? (
+                  <ActivityIcon kind="load" size={14} />
+                ) : (
+                  <ClipboardList size={14} />
+                )}
                 {attendPending ? "Abrindo..." : hasActiveEncounter ? "Retomar" : "Atender"}
               </Button>
               <Button
@@ -278,19 +290,18 @@ export function PatientHeader({
                 />
               ) : null}
             </>
-          ) : (
+          ) : safetyState === "error" ? (
             <div
-              className={`rounded-md border p-2 text-sm font-medium ${
-                safetyState === "error"
-                  ? "border-clinical-danger/35 bg-clinical-danger-surface text-clinical-danger-ink"
-                  : "border-clinical-border bg-clinical-surface text-clinical-text"
-              }`}
-              role={safetyState === "error" ? "alert" : "status"}
+              className="rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-2 text-sm font-medium text-clinical-danger-ink"
+              role="alert"
             >
-              {safetyState === "error"
-                ? "Segurança clínica indisponível. Não prescreva até recarregar os alertas."
-                : "Carregando alergias e alertas de segurança..."}
+              Segurança clínica indisponível. Não prescreva até recarregar os alertas.
             </div>
+          ) : (
+            <output className="inline-flex items-center gap-2 rounded-md border border-clinical-border bg-clinical-surface p-2 text-sm font-medium text-clinical-text">
+              <ActivityIcon kind="load" size={16} />
+              <span>Carregando alergias e alertas de segurança...</span>
+            </output>
           )}
         </div>
       </div>
@@ -511,7 +522,14 @@ function ExportPatientDialog({
           Cancelar
         </Button>
         <Button type="button" variant="danger" disabled={!valid || pending} onClick={onConfirm}>
-          {pending ? "Exportando..." : "Baixar JSON legível"}
+          {pending ? (
+            <>
+              <ActivityIcon kind="upload" size={16} className="text-current" />
+              <span>Exportando...</span>
+            </>
+          ) : (
+            "Baixar JSON legível"
+          )}
         </Button>
       </div>
     </dialog>

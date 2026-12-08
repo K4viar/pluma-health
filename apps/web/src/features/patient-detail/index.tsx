@@ -1,6 +1,6 @@
 import { Skeleton } from "@medsuite/ui";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { Panel } from "../../components/ui/primitives";
+import { ActivityIcon, Panel } from "../../components/ui/primitives";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -630,17 +630,21 @@ function DataState({
   message: string;
   onRetry?: () => void | Promise<unknown>;
 }) {
+  if (kind === "loading") {
+    return (
+      <output className="flex items-center gap-2.5 rounded-md border border-clinical-border bg-clinical-surface p-4 text-sm text-clinical-muted">
+        <ActivityIcon kind="load" size={22} />
+        <span>{message}</span>
+      </output>
+    );
+  }
   return (
     <div
-      className={`rounded-md border p-4 text-sm ${
-        kind === "error"
-          ? "border-clinical-danger/35 bg-clinical-danger-surface text-clinical-danger-ink"
-          : "border-clinical-border bg-clinical-surface text-clinical-text"
-      }`}
-      role={kind === "error" ? "alert" : "status"}
+      className="rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-4 text-sm text-clinical-danger-ink"
+      role="alert"
     >
       <p>{message}</p>
-      {kind === "error" && onRetry ? (
+      {onRetry ? (
         <button className="mt-2 font-medium underline" type="button" onClick={() => void onRetry()}>
           Tentar novamente
         </button>

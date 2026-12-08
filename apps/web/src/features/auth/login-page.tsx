@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { LockKeyhole, UserPlus } from "lucide-react";
 import { useState } from "react";
-import { Button, Field, Input } from "../../components/ui/primitives";
+import { Button, Field, Input, LoadingNotice } from "../../components/ui/primitives";
 import {
   getSetupStatus,
   listAuthProfiles,
@@ -106,7 +106,7 @@ export function LoginPage() {
     >
       <div className="grid gap-4">
         {profilesQuery.isPending ? (
-          <output className="block text-sm text-clinical-muted">Carregando acesso local...</output>
+          <LoadingNotice kind="load">Carregando acesso local...</LoadingNotice>
         ) : login.kind === "identifier" ? (
           <form
             autoComplete="off"
@@ -208,7 +208,7 @@ export function LoginPage() {
             </div>
           </div>
         ) : (
-          <output className="block text-sm text-clinical-muted">Carregando perfis locais...</output>
+          <LoadingNotice kind="load">Carregando perfis locais...</LoadingNotice>
         )}
 
         {activeProfile?.pinLocked ? (

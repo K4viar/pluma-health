@@ -6,6 +6,7 @@ import type {
   ScoreProposalCard,
   TriStateField,
 } from "@medsuite/contracts";
+import { DotCircle, NoiseRings } from "@medsuite/ui";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { CalculatorActionButton } from "./shared/components/calculator/CalculatorActionButton";
 import {
@@ -211,9 +212,17 @@ function PartialScoreFields({
       ) : metadata === null ? (
         <p role="alert">Os campos da calculadora estão indisponíveis.</p>
       ) : (
-        <output className="block">Carregando campos…</output>
+        <output className="inline-flex items-center gap-2 text-sm text-clinical-muted">
+          <DotCircle animation="load" size={18} decorative className="text-clinical-primary" />
+          <span>Carregando campos…</span>
+        </output>
       )}
-      {status?.kind === "pending" ? <output className="block">Calculando escore…</output> : null}
+      {status?.kind === "pending" ? (
+        <output className="inline-flex items-center gap-2 text-sm text-clinical-text">
+          <NoiseRings animation="analyze" size={20} decorative className="text-clinical-primary" />
+          <span>Calculando escore…</span>
+        </output>
+      ) : null}
       {status?.kind === "error" ? (
         <>
           <p role="alert">{status.message}</p>
@@ -383,4 +392,9 @@ function ScoreCard({
   );
 }
 
-const suspenseFallback = <output className="block">Carregando calculadora…</output>;
+const suspenseFallback = (
+  <output className="inline-flex items-center gap-2 text-sm text-clinical-muted">
+    <DotCircle animation="load" size={20} decorative className="text-clinical-primary" />
+    <span>Carregando calculadora…</span>
+  </output>
+);

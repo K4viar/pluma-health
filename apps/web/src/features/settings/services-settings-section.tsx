@@ -9,6 +9,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
   Select,
@@ -137,7 +138,7 @@ export function ServicesSettingsSection() {
           />
         </Field>
         {services.isPending ? (
-          <output className="block text-sm text-clinical-muted">Carregando serviços...</output>
+          <LoadingNotice kind="load">Carregando serviços...</LoadingNotice>
         ) : null}
         {filtered?.length === 0 ? <EmptyState>Nenhum serviço encontrado.</EmptyState> : null}
         {filtered?.map((service) => (

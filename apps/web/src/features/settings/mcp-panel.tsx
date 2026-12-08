@@ -1,5 +1,5 @@
 import type { CreateMcpServerInput } from "@medsuite/contracts/clinical/workspace-ops";
-import { Dialog, Switch, useToast } from "@medsuite/ui";
+import { Dialog, DotCircle, Switch, useToast } from "@medsuite/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Server } from "lucide-react";
 import { useState } from "react";
@@ -10,6 +10,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
   Textarea,
@@ -47,11 +48,13 @@ export function McpPanel() {
           {list.error?.message ?? test.error?.message ?? remove.error?.message}
         </p>
       )}
-      {!list.error && !list.data?.servers.length && (
-        <EmptyState>
-          {list.isPending ? "Carregando servidores..." : "Nenhum servidor configurado."}
-        </EmptyState>
-      )}
+      {!list.error &&
+        !list.data?.servers.length &&
+        (list.isPending ? (
+          <LoadingNotice kind="load">Carregando servidores...</LoadingNotice>
+        ) : (
+          <EmptyState>Nenhum servidor configurado.</EmptyState>
+        ))}
       <ul className="grid gap-2">
         {list.data?.servers.map((server) => {
           const discovered = test.data?.server.id === server.id ? test.data.discoveredTools : [];
@@ -95,9 +98,19 @@ export function McpPanel() {
                     disabled={test.isPending || remove.isPending}
                     onClick={() => test.mutate(server.id)}
                   >
-                    {test.isPending && test.variables === server.id
-                      ? "Testando..."
-                      : "Testar conexão"}
+                    {test.isPending && test.variables === server.id ? (
+                      <>
+                        <DotCircle
+                          animation="ping"
+                          size={16}
+                          decorative
+                          className="text-clinical-primary"
+                        />
+                        <span>Testando...</span>
+                      </>
+                    ) : (
+                      "Testar conexão"
+                    )}
                   </Button>
                   <Button variant="ghost" onClick={() => setEditing(server)}>
                     Editar
@@ -290,7 +303,19 @@ function McpDialog({ server, onClose }: { server: PublicMcpServer | null; onClos
             disabled={!name.trim() || !url.trim() || save.isPending}
             onClick={() => save.mutate(true)}
           >
-            {save.isPending && save.variables ? "Testando..." : "Salvar e testar conexão"}
+            {save.isPending && save.variables ? (
+              <>
+                <DotCircle
+                  animation="ping"
+                  size={16}
+                  decorative
+                  className="text-clinical-primary"
+                />
+                <span>Testando...</span>
+              </>
+            ) : (
+              "Salvar e testar conexão"
+            )}
           </Button>
         </div>
       </form>

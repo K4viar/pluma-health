@@ -16,7 +16,7 @@ import {
   listPatientSafetyEntries,
   queryKeys,
 } from "../lib/api";
-import { Button, EmptyState, Panel } from "../components/ui/primitives";
+import { Button, EmptyState, LoadingNotice, Panel } from "../components/ui/primitives";
 import {
   buildSignedEncounterDocuments,
   ShareSignedDocumentsDialog,
@@ -95,9 +95,9 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
 
   if (loading) {
     return (
-      <output className="block text-sm text-clinical-muted" aria-live="polite">
+      <LoadingNotice kind="read" size={22} className="py-4 text-sm text-clinical-muted">
         Preparando impressão...
-      </output>
+      </LoadingNotice>
     );
   }
 

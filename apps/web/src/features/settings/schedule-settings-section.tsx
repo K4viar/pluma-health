@@ -8,6 +8,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   SectionHeader,
   Select,
@@ -152,7 +153,7 @@ function HolidaysPanel({ canManage }: { canManage: boolean }) {
         {days > 0 ? (
           <>
             {upcoming.isPending ? (
-              <output className="block text-sm text-clinical-muted">Carregando feriados...</output>
+              <LoadingNotice kind="load">Carregando feriados...</LoadingNotice>
             ) : null}
             {upcoming.data?.length === 0 ? (
               <EmptyState>Nenhum feriado neste período.</EmptyState>
@@ -254,9 +255,7 @@ function LocationsPanel({
       />
 
       <div className="grid gap-2">
-        {loading ? (
-          <output className="block text-sm text-clinical-muted">Carregando locais...</output>
-        ) : null}
+        {loading ? <LoadingNotice kind="load">Carregando locais...</LoadingNotice> : null}
         {locations.length === 0 && !loadError && !loading ? (
           <EmptyState>Nenhum local cadastrado.</EmptyState>
         ) : null}

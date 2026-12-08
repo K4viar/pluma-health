@@ -14,12 +14,14 @@ import {
 } from "@medsuite/medcalc-ui";
 import { CatchBoundary, Link, getRouteApi, useLocation } from "@tanstack/react-router";
 import { Suspense, useCallback, useEffect } from "react";
-import { EmptyState } from "../../components/ui/primitives";
+import { EmptyState, LoadingNotice } from "../../components/ui/primitives";
 import { CalculatorFavoriteButton } from "./calculator-favorite-button";
 
 const route = getRouteApi("/calculators/$calculatorId");
 const calculatorLoading = (
-  <output className="block py-4 text-sm text-clinical-muted">Carregando calculadora...</output>
+  <LoadingNotice kind="load" size={24} className="py-4 text-sm text-clinical-muted">
+    Carregando calculadora...
+  </LoadingNotice>
 );
 
 function CalculatorLoadError() {

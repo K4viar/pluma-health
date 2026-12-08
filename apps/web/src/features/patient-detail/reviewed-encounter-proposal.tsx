@@ -3,7 +3,7 @@ import { amendScribeReview } from "@medsuite/client-runtime/acoustic-review";
 import { TransportError } from "@medsuite/contracts/errors";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Button } from "../../components/ui/primitives";
+import { Button, LoadingNotice } from "../../components/ui/primitives";
 import { clinicalApi, queryKeys } from "../../lib/api";
 import type { EncounterAudioReview } from "./encounter-audio-review";
 
@@ -76,9 +76,13 @@ export function ReviewedEncounterProposal({
     }
     if (updated.data === undefined)
       return (
-        <output className="text-sm">
+        <LoadingNotice
+          kind={event.kind === "score" ? "analyze" : "edit"}
+          size={16}
+          className="text-sm text-clinical-muted"
+        >
           {event.kind === "score" ? "Recalculando escore…" : "Atualizando proposta…"}
-        </output>
+        </LoadingNotice>
       );
     return updated.data ? (
       children(updated.data)

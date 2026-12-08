@@ -6,6 +6,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   SectionHeader,
   Textarea,
 } from "../../components/ui/primitives";
@@ -42,7 +43,7 @@ export function MemoriesSection({ createOpen, closeCreate }: LibrarySectionProps
         action={canWrite ? <Button onClick={() => setEditor({})}>Nova memória</Button> : undefined}
       />
       <LibraryError error={rows.error ?? write.error} />
-      {rows.isPending ? <output className="block">Carregando memórias…</output> : null}
+      {rows.isPending ? <LoadingNotice kind="load">Carregando memórias…</LoadingNotice> : null}
       {rows.data?.length === 0 ? <EmptyState>Nenhuma instrução cadastrada.</EmptyState> : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.data?.map((item) => (

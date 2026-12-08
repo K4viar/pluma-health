@@ -4,7 +4,7 @@ import { ThemeToggle, useTheme } from "@medsuite/medcalc-ui";
 import { usePerformanceMode } from "@medsuite/ui";
 import { useId, useState } from "react";
 import { ClinicalMacrosDialog } from "../../components/clinical-editor-macros-dialog";
-import { Button, Field, Panel, Select } from "../../components/ui/primitives";
+import { Button, Field, LoadingNotice, Panel, Select } from "../../components/ui/primitives";
 import type { getEnvironment, getSettingsStatus } from "../../lib/api";
 import { useClinicalMacros, useEditorPreferences } from "../../lib/editor-preferences";
 import { NativeBackupPanel } from "../native-backup-panel";
@@ -254,7 +254,7 @@ export function GeneralSettingsSection({
         <DocumentSettingsForm initial={settings} editable={manage} />
       ) : (
         <Panel>
-          <output className="block">Carregando cabeçalho de documentos...</output>
+          <LoadingNotice kind="load">Carregando cabeçalho de documentos...</LoadingNotice>
         </Panel>
       )}
       <UsersPanel ownId={canManageUsers ? user?.id : undefined} />

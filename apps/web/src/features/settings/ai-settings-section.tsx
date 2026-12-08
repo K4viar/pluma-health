@@ -8,10 +8,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
+  ActivityIcon,
   Badge,
   Button,
   Field,
   Input,
+  LoadingNotice,
   Panel,
   Select,
   SectionHeader,
@@ -49,7 +51,7 @@ export function AiSettingsSection() {
               </Button>
             </div>
           ) : (
-            <output className="block">Carregando provedores de IA...</output>
+            <LoadingNotice kind="load">Carregando provedores de IA...</LoadingNotice>
           )}
         </div>
       </Panel>
@@ -132,7 +134,14 @@ function AiProviderForm({ initial }: { initial: typeof PublicClinicianAiSettings
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={mutation.isPending || Object.keys(edits).length === 0}>
-          {mutation.isPending ? "Salvando..." : "Salvar provedores de IA"}
+          {mutation.isPending ? (
+            <>
+              <ActivityIcon kind="upload" size={16} className="text-current" />
+              <span>Salvando...</span>
+            </>
+          ) : (
+            "Salvar provedores de IA"
+          )}
         </Button>
         {mutation.isSuccess && <output className="block">Provedores de IA salvos.</output>}
         {mutation.isSuccess && saved.scribe && (

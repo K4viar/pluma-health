@@ -11,6 +11,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   SectionHeader,
   Textarea,
 } from "../../components/ui/primitives";
@@ -79,7 +80,7 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
           <Button disabled={!query.trim() || results.isFetching}>Buscar na base</Button>
         </form>
         <LibraryError error={results.error} />
-        {results.isFetching ? <output className="block">Buscando na base…</output> : null}
+        {results.isFetching ? <LoadingNotice kind="search">Buscando na base…</LoadingNotice> : null}
         {results.data?.length === 0 ? <EmptyState>Nenhum trecho encontrado.</EmptyState> : null}
         {results.data?.length ? (
           <ol className="grid gap-3">
@@ -99,7 +100,7 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
         ) : null}
       </LibraryCard>
       <LibraryError error={rows.error} />
-      {rows.isPending ? <output className="block">Carregando fontes…</output> : null}
+      {rows.isPending ? <LoadingNotice kind="load">Carregando fontes…</LoadingNotice> : null}
       {rows.data?.length === 0 ? <EmptyState>Nenhuma fonte adicionada.</EmptyState> : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.data?.map((item) => (
@@ -274,7 +275,15 @@ function KnowledgeEditor({ onClose }: { onClose: () => void }) {
             Usar OCR local
           </Button>
         )}
-        {progress && <output className="text-sm text-clinical-muted">{progress}</output>}
+        {progress ? (
+          reading ? (
+            <LoadingNotice kind="read" size={22} className="text-sm text-clinical-text">
+              {progress}
+            </LoadingNotice>
+          ) : (
+            <output className="text-sm text-clinical-muted">{progress}</output>
+          )
+        ) : null}
         <Field label="Texto da fonte">
           <Textarea
             rows={8}

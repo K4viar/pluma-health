@@ -1,4 +1,11 @@
-import { EmptyState as SharedEmptyState } from "@medsuite/ui";
+import {
+  ArcRings,
+  DotCircle,
+  DotSquare,
+  EmptyState as SharedEmptyState,
+  NoiseRings,
+  WaveBars,
+} from "@medsuite/ui";
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -165,5 +172,97 @@ export function Badge({
     >
       {children}
     </span>
+  );
+}
+
+export type ActivityKind =
+  | "load"
+  | "search"
+  | "ping"
+  | "upload"
+  | "process"
+  | "await"
+  | "read"
+  | "edit"
+  | "analyze"
+  | "sync"
+  | "download"
+  | "listen"
+  | "voice"
+  | "vault"
+  | "transfer"
+  | "assemble";
+
+export function ActivityIcon({
+  kind = "load",
+  size = 18,
+  className = "text-clinical-primary",
+}: {
+  kind?: ActivityKind;
+  size?: number;
+  className?: string;
+}) {
+  switch (kind) {
+    case "read":
+    case "edit":
+      return <DotSquare animation={kind} size={size} decorative className={className} />;
+    case "analyze":
+    case "listen":
+      return <NoiseRings animation={kind} size={size} decorative className={className} />;
+    case "voice":
+      return <WaveBars animation="think" size={size} decorative className={className} />;
+    case "vault":
+      return <ArcRings animation="work" size={size} decorative className={className} />;
+    case "transfer":
+    case "assemble":
+      return <ArcRings animation={kind} size={size} decorative className={className} />;
+    case "sync":
+      return (
+        <NoiseRings
+          animation="transfer"
+          direction="out"
+          size={size}
+          decorative
+          className={className}
+        />
+      );
+    case "download":
+      return (
+        <NoiseRings
+          animation="transfer"
+          direction="in"
+          size={size}
+          decorative
+          className={className}
+        />
+      );
+    case "load":
+    case "search":
+    case "ping":
+    case "upload":
+    case "process":
+    case "await":
+      return <DotCircle animation={kind} size={size} decorative className={className} />;
+  }
+}
+
+export function LoadingNotice({
+  kind = "load",
+  size = 18,
+  className = "text-sm text-clinical-muted",
+  iconClassName = "text-clinical-primary",
+  children,
+}: {
+  kind?: ActivityKind;
+  size?: number;
+  className?: string;
+  iconClassName?: string;
+  children: ReactNode;
+}) {
+  return (
+    <output className={`inline-flex items-center gap-2 ${className}`}>
+      <ActivityIcon kind={kind} size={size} className={iconClassName} />
+      <span>{children}</span>
+    </output>
   );
 }

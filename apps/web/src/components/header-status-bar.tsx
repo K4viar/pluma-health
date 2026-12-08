@@ -3,7 +3,7 @@ import type {
   AiServiceConnectionState,
   AiServiceStatusItem,
 } from "@medsuite/contracts/ai/provider-config";
-import { Popover } from "@medsuite/ui";
+import { DotCircle, Popover, WaveBars } from "@medsuite/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -105,7 +105,7 @@ function ConnectionStatusControl({
 
   const dotClass = {
     connected: "bg-clinical-success",
-    pending: "animate-pulse bg-clinical-warning",
+    pending: "bg-clinical-warning",
     offline: "bg-clinical-danger",
   }[tone];
 
@@ -119,7 +119,16 @@ function ConnectionStatusControl({
       triggerClassName={`${pillBase} ${pillToneClass}`}
       trigger={
         <span className="inline-flex items-center gap-1.5" data-connection-state={tone}>
-          <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dotClass}`} />
+          {tone === "pending" ? (
+            <DotCircle
+              animation="ping"
+              size={15}
+              decorative
+              className="shrink-0 text-clinical-warning"
+            />
+          ) : (
+            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dotClass}`} />
+          )}
           <span className="hidden sm:inline">{statusLabel}</span>
         </span>
       }
@@ -129,6 +138,13 @@ function ConnectionStatusControl({
           <div className="flex items-center gap-2">
             {tone === "offline" ? (
               <WifiOff size={16} className="shrink-0 text-clinical-danger" aria-hidden="true" />
+            ) : tone === "pending" ? (
+              <DotCircle
+                animation="ping"
+                size={18}
+                decorative
+                className="shrink-0 text-clinical-warning"
+              />
             ) : (
               <Wifi size={16} className="shrink-0 text-clinical-success" aria-hidden="true" />
             )}
@@ -253,7 +269,7 @@ function MicrophoneStatusControl({
       badgeTone: "red" as const,
       pillClass:
         "border-clinical-danger/40 bg-clinical-danger-surface text-clinical-danger-ink hover:brightness-95",
-      dotClass: "animate-pulse bg-clinical-danger",
+      dotClass: "",
       title: `Gravando pelo ${recorderLabel}${mic ? ` · ${mic.patientName}` : ""}`,
       description: `Captação ativa pelo ${recorderLabel}${mic ? ` na consulta de ${mic.patientName}` : ""}.`,
     },
@@ -263,7 +279,7 @@ function MicrophoneStatusControl({
       badgeTone: "amber" as const,
       pillClass:
         "border-clinical-warning/40 bg-clinical-warning-surface text-clinical-warning-ink hover:brightness-95",
-      dotClass: "animate-pulse bg-clinical-warning",
+      dotClass: "",
       title:
         mic?.recordingPhase === "stopping"
           ? "Finalizando gravação e salvando transcrição"
@@ -332,7 +348,22 @@ function MicrophoneStatusControl({
           ) : (
             <Mic size={15} aria-hidden="true" />
           )}
-          {pillConfig.dotClass ? (
+          {visualState === "recording" || visualState === "transitioning" ? (
+            <WaveBars
+              animation={
+                visualState === "recording"
+                  ? "think"
+                  : mic?.recordingPhase === "stopping"
+                    ? "upload"
+                    : "ping"
+              }
+              size={18}
+              decorative
+              className={
+                visualState === "recording" ? "text-clinical-danger" : "text-clinical-warning"
+              }
+            />
+          ) : pillConfig.dotClass ? (
             <span
               aria-hidden="true"
               className={`size-2 shrink-0 rounded-full max-sm:absolute max-sm:top-1.5 max-sm:right-1.5 ${pillConfig.dotClass}`}
@@ -621,11 +652,16 @@ function AiServicesHeaderControl() {
                 onClick={() => void statusQuery.refetch()}
                 className="inline-flex size-6 items-center justify-center rounded-md text-clinical-muted transition-colors hover:bg-clinical-surface-subtle hover:text-clinical-text focus-visible:outline-2 focus-visible:outline-clinical-primary disabled:opacity-50"
               >
-                <RefreshCw
-                  size={13}
-                  aria-hidden="true"
-                  className={statusQuery.isFetching ? "animate-spin" : ""}
-                />
+                {statusQuery.isFetching ? (
+                  <DotCircle
+                    animation="ping"
+                    size={16}
+                    decorative
+                    className="text-clinical-primary"
+                  />
+                ) : (
+                  <RefreshCw size={13} aria-hidden="true" />
+                )}
               </button>
             </div>
 
@@ -634,8 +670,14 @@ function AiServicesHeaderControl() {
                 Não foi possível consultar os provedores de IA.
               </p>
             ) : !services ? (
-              <p className="px-3 py-2.5 text-xs text-clinical-muted">
-                Verificando provedores configurados...
+              <p className="flex items-center gap-2 px-3 py-2.5 text-xs text-clinical-muted">
+                <DotCircle
+                  animation="ping"
+                  size={16}
+                  decorative
+                  className="text-clinical-primary"
+                />
+                <span>Verificando provedores configurados...</span>
               </p>
             ) : (
               <ul className="max-h-[min(28rem,72dvh)] divide-y divide-clinical-border/60 overflow-y-auto">

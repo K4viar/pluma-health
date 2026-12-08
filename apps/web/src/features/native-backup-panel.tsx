@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NativeBackupPolicy, NativeJobSummary } from "@medsuite/contracts/vault-jobs";
 import { nativeRestoreUploadMaxBytes } from "@medsuite/contracts/vault-jobs";
 import { newId } from "@medsuite/shared/ids";
+import { ArcRings } from "@medsuite/ui";
 import { Button, Field, Input, Panel } from "../components/ui/primitives";
 import { nativeBackups } from "../lib/api/native-backups";
 import { queryKeys } from "../lib/api/query-keys";
@@ -183,6 +184,7 @@ export function NativeBackupPanel() {
         ) : null}
         <div className="mt-4 flex flex-wrap gap-2">
           <Button onClick={() => create.mutate()} disabled={create.isPending}>
+            {create.isPending ? <ArcRings animation="transfer" size={16} decorative /> : null}
             Criar cópia completa agora
           </Button>
           <Button variant="secondary" onClick={() => discard.mutate()} disabled={restoreBusy}>
@@ -240,6 +242,14 @@ export function NativeBackupPanel() {
               if (source.kind === "file") upload.mutate(source.file);
             }}
           >
+            {upload.isPending ? (
+              <ArcRings
+                animation="transfer"
+                size={16}
+                decorative
+                className="text-clinical-primary"
+              />
+            ) : null}
             Enviar arquivo criptografado
           </Button>
           {source.kind === "upload" ? (
@@ -287,12 +297,21 @@ export function NativeBackupPanel() {
                 if (preflightSource) preflight.mutate(preflightSource);
               }}
             >
+              {preflight.isPending || preflightRunning ? (
+                <ArcRings animation="assemble" size={16} decorative />
+              ) : null}
               Validar cópia antes de restaurar
             </Button>
           ) : null}
           {preflightRunning ? (
-            <output className="block">
-              {selected.progress?.message ?? "Validando arquivo..."}
+            <output className="inline-flex items-center gap-2 text-sm text-clinical-muted">
+              <ArcRings
+                animation="assemble"
+                size={20}
+                decorative
+                className="text-clinical-primary"
+              />
+              <span>{selected.progress?.message ?? "Validando arquivo..."}</span>
             </output>
           ) : null}
           {selected?.status === "failed" ? (
@@ -328,6 +347,7 @@ export function NativeBackupPanel() {
                 }
                 onClick={() => apply.mutate(preview.preflightId)}
               >
+                {apply.isPending ? <ArcRings animation="transfer" size={16} decorative /> : null}
                 Restaurar cópia validada
               </Button>
             </div>
@@ -374,11 +394,21 @@ function JobRow({
   return (
     <li className="rounded-lg border border-clinical-border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>
-          {job.result?.type === "snapshot" && job.result.clinicalArchive
-            ? `${job.result.unchanged ? "Versão existente verificada" : "Versão clínica"} · ${new Date(job.createdAt).toLocaleString("pt-BR")}`
-            : labels[job.type]}{" "}
-          · {status[job.status]}
+        <span className="inline-flex items-center gap-2">
+          {job.status === "running" || job.status === "queued" ? (
+            <ArcRings
+              animation={job.type === "vault.restore.preflight" ? "assemble" : "transfer"}
+              size={16}
+              decorative
+              className="text-clinical-primary"
+            />
+          ) : null}
+          <span>
+            {job.result?.type === "snapshot" && job.result.clinicalArchive
+              ? `${job.result.unchanged ? "Versão existente verificada" : "Versão clínica"} · ${new Date(job.createdAt).toLocaleString("pt-BR")}`
+              : labels[job.type]}{" "}
+            · {status[job.status]}
+          </span>
         </span>
         {artifact ? (
           <div className="flex flex-wrap items-center gap-3">

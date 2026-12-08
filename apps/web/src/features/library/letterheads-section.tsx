@@ -9,6 +9,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LoadingNotice,
   SectionHeader,
   Textarea,
 } from "../../components/ui/primitives";
@@ -71,7 +72,7 @@ export function LetterheadsSection({ createOpen, closeCreate }: LibrarySectionPr
         }
       />
       <LibraryError error={rows.error ?? write.error} />
-      {rows.isPending ? <output className="block">Carregando timbrados…</output> : null}
+      {rows.isPending ? <LoadingNotice kind="load">Carregando timbrados…</LoadingNotice> : null}
       {rows.data?.length === 0 ? <EmptyState>Nenhum timbrado cadastrado.</EmptyState> : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.data?.map((item) => {

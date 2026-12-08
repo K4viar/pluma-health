@@ -5,7 +5,14 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus } from "lucide-react";
 import { useState } from "react";
-import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
+import {
+  Button,
+  Field,
+  Input,
+  LoadingNotice,
+  Select,
+  Textarea,
+} from "../../components/ui/primitives";
 import { createAppointment, queryKeys } from "../../lib/api";
 import * as schedule from "../../lib/api/schedule";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
@@ -311,7 +318,7 @@ export function NewAppointment({
           />
         )}
         {time.kind !== "manual" && slots.isFetching ? (
-          <output className="block text-sm text-clinical-muted">Buscando horários...</output>
+          <LoadingNotice kind="search">Buscando horários...</LoadingNotice>
         ) : null}
         {time.kind !== "manual" && slots.isError ? (
           <p role="alert" className="text-sm text-clinical-danger">
