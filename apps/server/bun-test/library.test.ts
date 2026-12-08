@@ -13,6 +13,9 @@ import { hasClinicalTemplatePolicy } from "@medsuite/shared/rich-text";
 import { createNativeHttpFixture } from "./native-http-helpers";
 
 const library = "/api/library";
+// These multi-user integration tests create an encrypted vault and perform real
+// Argon2id account creation and sign-ins. Allow for contention on parallel CI runners.
+const multiUserIntegrationTimeoutMs = 15_000;
 const templateOutput = Schema.Struct({ template: documentTemplateSchema });
 const templatesOutput = Schema.Struct({ templates: Schema.Array(documentTemplateSchema) });
 const promptOutput = Schema.Struct({ prompt: savedPromptSchema });
@@ -154,30 +157,34 @@ test("library merges builtins and custom templates, persists private preferences
   }
 });
 
-test("recording template use requires clinical write permission and counts per user", async () => {
-  const { send, close } = await createNativeHttpFixture();
-  try {
-    const viewer = await session(send, "viewer");
-    const clinician = await session(send, "clinician");
-    const id = "6c1a1000-0000-4000-8000-000000000001";
-    const path = `${library}/templates/${id}`;
-    expect((await send(`${path}/use`, "POST", undefined, viewer)).status).toBe(403);
-    for (const usageCount of [1, 2]) {
-      const { template } = await decode(
-        templateOutput,
-        await send(`${path}/use`, "POST", undefined, clinician),
-      );
-      expect(template).toMatchObject({ id, usageCount });
+test(
+  "recording template use requires clinical write permission and counts per user",
+  async () => {
+    const { send, close } = await createNativeHttpFixture();
+    try {
+      const viewer = await session(send, "viewer");
+      const clinician = await session(send, "clinician");
+      const id = "6c1a1000-0000-4000-8000-000000000001";
+      const path = `${library}/templates/${id}`;
+      expect((await send(`${path}/use`, "POST", undefined, viewer)).status).toBe(403);
+      for (const usageCount of [1, 2]) {
+        const { template } = await decode(
+          templateOutput,
+          await send(`${path}/use`, "POST", undefined, clinician),
+        );
+        expect(template).toMatchObject({ id, usageCount });
+      }
+      expect(
+        (await decode(templateOutput, await send(path, "GET", undefined, clinician))).template
+          .usageCount,
+      ).toBe(2);
+      expect((await decode(templateOutput, await send(path))).template.usageCount).toBe(0);
+    } finally {
+      await close();
     }
-    expect(
-      (await decode(templateOutput, await send(path, "GET", undefined, clinician))).template
-        .usageCount,
-    ).toBe(2);
-    expect((await decode(templateOutput, await send(path))).template.usageCount).toBe(0);
-  } finally {
-    await close();
-  }
-});
+  },
+  multiUserIntegrationTimeoutMs,
+);
 
 test("starting a consultation uses the default only when templateId is omitted", async () => {
   const { send, patient, close } = await createNativeHttpFixture();
@@ -264,73 +271,77 @@ test("starting a consultation uses the default only when templateId is omitted",
   }
 });
 
-test("saved prompts and memories enforce permissions, sharing and tombstones", async () => {
-  const { send, close } = await createNativeHttpFixture();
-  try {
-    const viewer = await session(send, "viewer");
-    const clinician = await session(send, "clinician");
-    const body = { name: "Preparar tópicos", body: "Organize as pendências em tópicos." };
-    expect((await send(`${library}/prompts`, "GET", undefined, "")).status).toBe(401);
-    expect((await send(`${library}/summary`, "GET", undefined, viewer)).status).toBe(200);
-    expect((await send(`${library}/prompts`, "POST", body, viewer)).status).toBe(403);
-    expect(
-      (await send(`${library}/knowledge/search`, "POST", { query: "protocolo" }, viewer)).status,
-    ).toBe(200);
-    const { prompt } = await decode(
-      promptOutput,
-      await send(`${library}/prompts`, "POST", body),
-      201,
-    );
-    const endpoint = `${library}/prompts/${prompt.id}`;
-    expect((await send(endpoint, "GET", undefined, clinician)).status).toBe(404);
-    expect(
-      (
-        await decode(
-          promptOutput,
-          await send(endpoint, "PATCH", {
-            scope: "organization",
-            name: "Pendências clínicas",
-          }),
-        )
-      ).prompt,
-    ).toMatchObject({ scope: "organization", name: "Pendências clínicas" });
-    expect((await send(endpoint, "GET", undefined, clinician)).status).toBe(200);
-    expect(
-      (await send(endpoint, "PATCH", { name: "Alteração de outro profissional" }, clinician))
-        .status,
-    ).toBe(403);
-    expect((await send(endpoint, "DELETE")).status).toBe(200);
-    expect((await send(endpoint)).status).toBe(404);
-    expect(
-      (await decode(promptOutput, await send(`${endpoint}/restore`, "POST"))).prompt.body,
-    ).toBe(body.body);
+test(
+  "saved prompts and memories enforce permissions, sharing and tombstones",
+  async () => {
+    const { send, close } = await createNativeHttpFixture();
+    try {
+      const viewer = await session(send, "viewer");
+      const clinician = await session(send, "clinician");
+      const body = { name: "Preparar tópicos", body: "Organize as pendências em tópicos." };
+      expect((await send(`${library}/prompts`, "GET", undefined, "")).status).toBe(401);
+      expect((await send(`${library}/summary`, "GET", undefined, viewer)).status).toBe(200);
+      expect((await send(`${library}/prompts`, "POST", body, viewer)).status).toBe(403);
+      expect(
+        (await send(`${library}/knowledge/search`, "POST", { query: "protocolo" }, viewer)).status,
+      ).toBe(200);
+      const { prompt } = await decode(
+        promptOutput,
+        await send(`${library}/prompts`, "POST", body),
+        201,
+      );
+      const endpoint = `${library}/prompts/${prompt.id}`;
+      expect((await send(endpoint, "GET", undefined, clinician)).status).toBe(404);
+      expect(
+        (
+          await decode(
+            promptOutput,
+            await send(endpoint, "PATCH", {
+              scope: "organization",
+              name: "Pendências clínicas",
+            }),
+          )
+        ).prompt,
+      ).toMatchObject({ scope: "organization", name: "Pendências clínicas" });
+      expect((await send(endpoint, "GET", undefined, clinician)).status).toBe(200);
+      expect(
+        (await send(endpoint, "PATCH", { name: "Alteração de outro profissional" }, clinician))
+          .status,
+      ).toBe(403);
+      expect((await send(endpoint, "DELETE")).status).toBe(200);
+      expect((await send(endpoint)).status).toBe(404);
+      expect(
+        (await decode(promptOutput, await send(`${endpoint}/restore`, "POST"))).prompt.body,
+      ).toBe(body.body);
 
-    const { memory } = await decode(
-      memoryOutput,
-      await send(`${library}/memories`, "POST", {
-        title: "Formato",
-        instruction: "Escrever em tópicos objetivos.",
-      }),
-      201,
-    );
-    const memoriesEndpoint = `${library}/memories/${memory.id}`;
-    expect(
-      (await (await send(`${library}/memories`, "GET", undefined, clinician)).json()).memories,
-    ).toEqual([]);
-    const changed = await decode(
-      memoryOutput,
-      await send(memoriesEndpoint, "PATCH", { active: false, scope: "organization" }),
-    );
-    expect(changed.memory).toMatchObject({ active: false, scope: "organization" });
-    expect(
-      (await (await send(`${library}/memories`, "GET", undefined, clinician)).json()).memories,
-    ).toHaveLength(1);
-    expect((await send(memoriesEndpoint, "DELETE")).status).toBe(200);
-    expect((await (await send(`${library}/memories`)).json()).memories).toEqual([]);
-  } finally {
-    await close();
-  }
-});
+      const { memory } = await decode(
+        memoryOutput,
+        await send(`${library}/memories`, "POST", {
+          title: "Formato",
+          instruction: "Escrever em tópicos objetivos.",
+        }),
+        201,
+      );
+      const memoriesEndpoint = `${library}/memories/${memory.id}`;
+      expect(
+        (await (await send(`${library}/memories`, "GET", undefined, clinician)).json()).memories,
+      ).toEqual([]);
+      const changed = await decode(
+        memoryOutput,
+        await send(memoriesEndpoint, "PATCH", { active: false, scope: "organization" }),
+      );
+      expect(changed.memory).toMatchObject({ active: false, scope: "organization" });
+      expect(
+        (await (await send(`${library}/memories`, "GET", undefined, clinician)).json()).memories,
+      ).toHaveLength(1);
+      expect((await send(memoriesEndpoint, "DELETE")).status).toBe(200);
+      expect((await (await send(`${library}/memories`)).json()).memories).toEqual([]);
+    } finally {
+      await close();
+    }
+  },
+  multiUserIntegrationTimeoutMs,
+);
 
 test("local knowledge ranks accented Portuguese terms and excludes private or removed sources", async () => {
   const { send, close, directory } = await createNativeHttpFixture();
