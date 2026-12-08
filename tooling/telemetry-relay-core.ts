@@ -111,6 +111,7 @@ export function makeRelayHandler(options: {
   now?: () => number;
   send?: typeof fetch;
   diagnostic?: (reason: string, status?: number) => void;
+  admission?: { inFlight: number };
 }) {
   if (
     !["https://us.i.posthog.com", "https://eu.i.posthog.com"].includes(options.origin) ||
@@ -120,7 +121,7 @@ export function makeRelayHandler(options: {
   const now = options.now ?? Date.now;
   const send = options.send ?? fetch.bind(globalThis);
   const quota = options.quota;
-  let inFlight = 0;
+  const admission = options.admission ?? { inFlight: 0 };
   return async function handle(request: Request, address: string) {
     const path = new URL(request.url).pathname;
     const isAi = path === "/i/v1/ai/events";
@@ -129,15 +130,15 @@ export function makeRelayHandler(options: {
     if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json")
       return reject(415);
     if (Number(request.headers.get("content-length") ?? 0) > maxBody) return reject(413);
-    if (inFlight >= 16) return reject(429);
-    try {
-      if (!(await quota.request(address, now()))) return reject(429);
-    } catch {
-      return reject(503);
-    }
-    inFlight++;
+    if (admission.inFlight >= 16) return reject(429);
+    admission.inFlight++;
     let stage = "validation";
     try {
+      try {
+        if (!(await quota.request(address, now()))) return reject(429);
+      } catch {
+        return reject(503);
+      }
       let raw: unknown;
       try {
         const reader = request.body?.getReader();
@@ -210,7 +211,13 @@ export function makeRelayHandler(options: {
       if (!result.ok) {
         options.diagnostic?.("upstream_http", result.status);
         await result.body?.cancel();
-        return reject(result.status === 429 ? 429 : result.status >= 500 ? 502 : result.status);
+        return reject(
+          result.status === 429
+            ? 429
+            : result.status >= 500 || result.status < 400
+              ? 502
+              : result.status,
+        );
       }
       if (!isAi) {
         await result.body?.cancel();
@@ -234,7 +241,7 @@ export function makeRelayHandler(options: {
       );
       return reject(502);
     } finally {
-      inFlight--;
+      admission.inFlight--;
     }
   };
 }

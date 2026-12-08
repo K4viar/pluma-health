@@ -64,12 +64,45 @@ export class Quota extends DurableObject<Env> {
     });
   }
   async fetch(req: Request) {
-    this.initialize();
     const path = new URL(req.url).pathname;
-    const now = Date.now();
-    const body = (await req.json()) as { subject: string; ai?: boolean; amount?: number };
-    if (typeof body.subject !== "string" || body.subject.length > 128)
+    if (req.method !== "POST" || (path !== "/request" && path !== "/events"))
+      return new Response(null, { status: 404 });
+    if (req.headers.get("content-type") !== "application/json")
+      return new Response(null, { status: 415 });
+    let body: unknown;
+    try {
+      const reader = req.body?.getReader();
+      if (!reader) return new Response(null, { status: 400 });
+      const decoder = new TextDecoder();
+      let size = 0;
+      let raw = "";
+      for (;;) {
+        // eslint-disable-next-line no-await-in-loop -- Bound the body before reading another chunk.
+        const next = await reader.read();
+        if (next.done) break;
+        size += next.value.byteLength;
+        if (size > 512) {
+          // eslint-disable-next-line no-await-in-loop -- Cancel the oversized stream before rejecting.
+          await reader.cancel();
+          return new Response(null, { status: 413 });
+        }
+        raw += decoder.decode(next.value, { stream: true });
+      }
+      body = JSON.parse(raw + decoder.decode());
+    } catch {
       return new Response(null, { status: 400 });
+    }
+    if (
+      !body ||
+      typeof body !== "object" ||
+      !("subject" in body) ||
+      typeof body.subject !== "string" ||
+      !body.subject ||
+      body.subject.length > 128
+    )
+      return new Response(null, { status: 400 });
+    this.initialize();
+    const now = Date.now();
     const quota = quotaOperations(this.env.UPSTREAM_TOKEN, defaultRelayLimits, (rows, time) =>
       this.reserve(rows, time),
     );
@@ -77,7 +110,9 @@ export class Quota extends DurableObject<Env> {
     if (path === "/request") allowed = quota.request(body.subject, now);
     else if (
       path === "/events" &&
+      "ai" in body &&
       typeof body.ai === "boolean" &&
+      "amount" in body &&
       typeof body.amount === "number" &&
       Number.isInteger(body.amount) &&
       body.amount > 0 &&
@@ -88,6 +123,7 @@ export class Quota extends DurableObject<Env> {
     return new Response(null, { status: allowed ? 204 : 429 });
   }
 }
+const admission = { inFlight: 0 };
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const stub = env.QUOTA.get(env.QUOTA.idFromName("global-v1"));
@@ -95,6 +131,7 @@ export default {
       const reserve = async (path: string, body: Record<string, unknown>) => {
         const res = await stub.fetch("https://quota.internal" + path, {
           method: "POST",
+          headers: { "content-type": "application/json" },
           body: JSON.stringify(body),
         });
         if (res.status === 204) return true;
@@ -102,6 +139,7 @@ export default {
         throw Error("Quota unavailable");
       };
       const handler = makeRelayHandler({
+        admission,
         origin: env.UPSTREAM_ORIGIN,
         token: env.UPSTREAM_TOKEN,
         diagnostic: (reason, status) =>

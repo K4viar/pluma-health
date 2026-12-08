@@ -16,7 +16,7 @@ export const defaultRelayLimits: RelayLimits = {
   monthlyAi: 80_000,
 };
 
-export function periods(now: number) {
+function periods(now: number) {
   const date = new Date(now);
   const day = date.toISOString().slice(0, 10);
   const month = day.slice(0, 7);

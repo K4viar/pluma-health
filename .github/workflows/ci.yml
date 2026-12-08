@@ -42,6 +42,11 @@ jobs:
         run: |
           bun run typecheck
           bun run tools:typecheck
+      - name: Test Cloudflare telemetry Worker and durable quotas
+        working-directory: packaging/telemetry/cloudflare
+        run: |
+          bun install --frozen-lockfile
+          bun run test
       - name: Check workspace hygiene
         run: bun run hygiene
       - name: Verify CPU and CUDA device selection

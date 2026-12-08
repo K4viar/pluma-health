@@ -148,8 +148,7 @@ validating changes; do not point staging at the production project.
 The current request and event caps are the original default limits; the free
 Durable Object and Worker quotas still apply. The cap is counted globally before
 forwarding; public requests rejected after reaching the Worker also consume the
-account-level Worker request allowance. The legacy single-process concurrency
-limit is not a distributed concurrency cap. PostHog's own billing controls are
+account-level Worker request allowance. Each Worker isolate admits at most 16 concurrent ingestion requests, including quota waits. This is not a distributed concurrency cap; the Durable Object enforces global quotas. PostHog's own billing controls are
 independent protection. Monitor CPU, storage reads/writes and quota exhaustion.
 The local SQLite relay remains a supported fallback for self-hosting.
 
@@ -157,3 +156,26 @@ No clinical data belongs in this service. Validate both capture paths with
 synthetic `0.0.0-alpha.0` events, reject unknown properties, and check `/healthz`
 before releasing or switching DNS. Synthetic telemetry probes should be excluded
 from production metrics.
+
+#### December 2026 cutover and recovery
+
+The production DNS cutover was completed on December 8, 2026. The legacy
+SQLite counters were retained locally but were not imported; the new Durable
+Object started with fresh counters. The transition month therefore has a
+one-time additional allowance up to the old relay's usage; the old service
+is disabled and must not run alongside the Worker. All subsequent reservations
+survive deployments. For rollback, freeze ingestion first, confirm the
+remaining daily/monthly allowance against both stores and apply conservative
+caps before starting the legacy relay. Restore only the original telemetry
+CNAME, verify ingestion and ensure the Worker no longer serves public traffic;
+never operate both with independent quotas.
+
+Set PLUMA_POSTHOG_ORIGIN to the exact approved US or EU ingestion origin
+(default US); it is validated at build and runtime. A 3xx from upstream is
+mapped to 502 without following the redirect. Synthetic probes are deliberately
+limited to the strict schema; exclude telemetry_probe and the synthetic
+0.0.0-alpha.0 version from analytics dashboards. The request quota is reserved
+before reading/validating the body so malformed traffic cannot bypass it.
+The CF CLI and compatible Vite plugin 2 are pinned release candidates; the
+stable 1.x plugin does not understand the new config format. Upgrade together
+after stable releases, with the local runtime tests as the deployment gate.
