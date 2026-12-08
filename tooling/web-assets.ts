@@ -6,6 +6,11 @@ import { fileURLToPath } from "node:url";
 const leanRoot = fileURLToPath(new URL("../packages/medcalc-core/lean-engine/", import.meta.url));
 const requireWeb = createRequire(new URL("../apps/web/package.json", import.meta.url));
 const pdfRoot = dirname(requireWeb.resolve("pdfjs-dist/package.json"));
+const tesseractRoot = dirname(requireWeb.resolve("tesseract.js/package.json"));
+const tesseractCoreRoot = dirname(
+  createRequire(join(tesseractRoot, "package.json")).resolve("tesseract.js-core/package.json"),
+);
+const porRoot = dirname(requireWeb.resolve("@tesseract.js-data/por/package.json"));
 
 export function listWebAssets() {
   const leanAssets = readdirSync(leanRoot, { recursive: true, withFileTypes: true })
@@ -36,5 +41,22 @@ export function listWebAssets() {
     path: workerPath,
     read: () => readFileSync(workerPath),
   });
-  return [...leanAssets, ...operatorDocs, ...pdfAssets];
+  const ocrFiles = [
+    ["ocr/worker.min.js", join(tesseractRoot, "dist", "worker.min.js")],
+    ["ocr/worker/LICENSE.md", join(tesseractRoot, "LICENSE.md")],
+    ["ocr/worker/NOTICE.md", join(tesseractRoot, "dist", "worker.min.js.LICENSE.txt")],
+    ["ocr/core/LICENSE", join(tesseractCoreRoot, "LICENSE")],
+    ["ocr/lang/por.traineddata.gz", join(porRoot, "4.0.0_best_int", "por.traineddata.gz")],
+    ["ocr/lang/README.md", join(porRoot, "README.md")],
+    ...["lstm", "simd-lstm", "relaxedsimd-lstm"].map((variant) => [
+      "ocr/core/tesseract-core-" + variant + ".wasm.js",
+      join(tesseractCoreRoot, "tesseract-core-" + variant + ".wasm.js"),
+    ]),
+  ] as const;
+  const ocrAssets = ocrFiles.map(([name, path]) => ({
+    name,
+    path,
+    read: () => readFileSync(path),
+  }));
+  return [...leanAssets, ...operatorDocs, ...pdfAssets, ...ocrAssets];
 }

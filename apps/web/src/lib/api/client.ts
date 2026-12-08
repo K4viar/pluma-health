@@ -6,6 +6,7 @@ import { createClinicalHttpClient, createRpcClient } from "@medsuite/client-runt
 import type { PepEnvironmentResponse } from "@medsuite/contracts/environment";
 import { configureMedCalcBaseUrl } from "@medsuite/medcalc-core/lean/http";
 import { clientRuntime } from "../../connection/runtime";
+import { fetchWithNativeDelegation } from "../native-delegation";
 import { setAccessEndpoint } from "../access-scope";
 
 const apiBaseUrl = new URL(
@@ -16,7 +17,10 @@ const apiBaseUrl = new URL(
 
 export const connectionRegistry = createConnectionRegistry();
 export const api = createRpcClient(getActiveApiBaseUrl, clientRuntime.http);
-export const clinicalApi = createClinicalHttpClient(getActiveApiBaseUrl, clientRuntime.http);
+export const clinicalApi = createClinicalHttpClient(getActiveApiBaseUrl, {
+  ...clientRuntime.http,
+  fetch: fetchWithNativeDelegation,
+});
 
 export function resolveEnvironmentConnection(environment: PepEnvironmentResponse) {
   const { environmentId } = environment.environment;

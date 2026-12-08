@@ -34,6 +34,7 @@
     "./gpu-scheduler": "./src/services/gpu-scheduler.ts",
     "./local-ai-backends": "./src/services/local-ai-backends.ts",
     "./local-resources": "./src/services/local-resources/index.ts",
+    "./nemotron-transcription": "./src/services/nemotron-transcription.ts",
     "./encounter-audio": "./src/services/encounter-audio.ts",
     "./encounter-audio-review": "./src/services/encounter-audio-review.ts",
     "./encounter-ai": "./src/services/encounter-ai.ts",

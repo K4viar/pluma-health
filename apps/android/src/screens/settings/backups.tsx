@@ -84,9 +84,23 @@ export function Backups(props: ScreenProps) {
     selected?.status === "succeeded" && selected.result?.type === "preflight"
       ? selected.result
       : null;
+  const managed = policy.data?.managed === true;
   return (
     <>
-      <Load query={policy}>{(r) => <BackupPolicy initial={r.policy} hub={hub} />}</Load>
+      <Load query={policy}>
+        {(r) =>
+          r.managed ? (
+            <Section title="Backups hospedados">
+              <Message>
+                O serviço administra a rotina de recuperação. Solicite a credencial de recuperação
+                para migrar uma cópia.
+              </Message>
+            </Section>
+          ) : (
+            <BackupPolicy initial={r.policy} hub={hub} />
+          )
+        }
+      </Load>
       <Section title="Cópias criptografadas">
         {policy.data?.policy.clinicalArchive && (
           <Save
@@ -133,7 +147,7 @@ export function Backups(props: ScreenProps) {
                             run={() => hub.snapshotFiles.save(result.artifactId)}
                           />
                         )}
-                        {!draft && !result.clinicalArchive && (
+                        {!managed && !draft && !result.clinicalArchive && (
                           <Action
                             secondary
                             label="Revisar este backup para restauração"
@@ -160,97 +174,100 @@ export function Backups(props: ScreenProps) {
           )}
         </Load>
       </Section>
-      <Section title="Restaurar cofre">
-        {!draft && (
-          <Save
-            label="Escolher arquivo .pepvault"
-            run={() => hub.snapshotFiles.upload()}
-            done={(u) => change({ kind: "upload", uploadId: u.uploadId, title: u.sha256 })}
-          />
-        )}
-        {draft && (
-          <>
-            <Message>Origem selecionada · {draft.title}</Message>
-            <Field
-              label="Senha de recuperação do backup"
-              secureTextEntry
-              value={pass}
-              onChangeText={setPass}
+      {!managed && (
+        <Section title="Restaurar cofre">
+          {!draft && (
+            <Save
+              label="Escolher arquivo .pepvault"
+              run={() => hub.snapshotFiles.upload()}
+              done={(u) => change({ kind: "upload", uploadId: u.uploadId, title: u.sha256 })}
             />
-            {!jobId && (
-              <Save
-                label="Verificar backup e preparar prévia"
-                disabled={pass.length < 12}
-                run={() =>
-                  hub.backup.preflight({
-                    requestId: hub.newRequestId(),
-                    ...(draft.kind === "artifact"
-                      ? { artifactId: draft.artifactId }
-                      : { uploadId: draft.uploadId }),
-                    passphrase: pass,
-                  })
-                }
-                done={(r) => {
-                  setJobId(r.jobId);
-                  setPass("");
-                }}
+          )}
+          {draft && (
+            <>
+              <Message>Origem selecionada · {draft.title}</Message>
+              <Field
+                label="Senha de recuperação do backup"
+                secureTextEntry
+                value={pass}
+                onChangeText={setPass}
               />
-            )}
-            {!!jobId && !preview && (
-              <Message>
-                {selected?.error ?? (selected ? states[selected.status] : "Consultando a prévia…")}
-              </Message>
-            )}
-            {preview && (
-              <>
-                <Message>
-                  {preview.facts} fatos · {preview.projections} projeções
-                </Message>
-                <Message>Cofre de origem · {preview.vaultId}</Message>
-                <Message>Cofre de destino · {preview.targetVaultId}</Message>
-                <Message>SHA-256 · {preview.sourceSha256}</Message>
-                <Message>
-                  {preview.sameVault
-                    ? "Backup do mesmo cofre."
-                    : "A origem pertence a outro cofre."}{" "}
-                  {preview.olderSnapshot ? "O backup é anterior ao estado atual." : ""} Prévia
-                  válida até {dateTime(preview.expiresAt)}.
-                </Message>
-                <Field
-                  label="Digite RESTAURAR para confirmar"
-                  value={confirmation}
-                  autoCapitalize="characters"
-                  onChangeText={setConfirmation}
-                />
+              {!jobId && (
                 <Save
-                  label="Aplicar restauração"
-                  confirm="Substituir o cofre do hub por esta cópia verificada? As sessões serão encerradas."
-                  disabled={
-                    confirmation !== "RESTAURAR" ||
-                    pass.length < 12 ||
-                    Date.parse(preview.expiresAt) <= now
-                  }
+                  label="Verificar backup e preparar prévia"
+                  disabled={pass.length < 12}
                   run={() =>
-                    hub.backup.apply({
+                    hub.backup.preflight({
                       requestId: hub.newRequestId(),
-                      preflightId: preview.preflightId,
+                      ...(draft.kind === "artifact"
+                        ? { artifactId: draft.artifactId }
+                        : { uploadId: draft.uploadId }),
                       passphrase: pass,
-                      confirmation: "RESTAURAR",
                     })
                   }
-                  done={() => change(null)}
+                  done={(r) => {
+                    setJobId(r.jobId);
+                    setPass("");
+                  }}
                 />
-              </>
-            )}
-            <Save
-              label="Descartar prévia e seleção"
-              run={hub.backup.discard}
-              done={() => change(null)}
-            />
-          </>
-        )}
-      </Section>
-      <VaultDeltaSync {...props} />
+              )}
+              {!!jobId && !preview && (
+                <Message>
+                  {selected?.error ??
+                    (selected ? states[selected.status] : "Consultando a prévia…")}
+                </Message>
+              )}
+              {preview && (
+                <>
+                  <Message>
+                    {preview.facts} fatos · {preview.projections} projeções
+                  </Message>
+                  <Message>Cofre de origem · {preview.vaultId}</Message>
+                  <Message>Cofre de destino · {preview.targetVaultId}</Message>
+                  <Message>SHA-256 · {preview.sourceSha256}</Message>
+                  <Message>
+                    {preview.sameVault
+                      ? "Backup do mesmo cofre."
+                      : "A origem pertence a outro cofre."}{" "}
+                    {preview.olderSnapshot ? "O backup é anterior ao estado atual." : ""} Prévia
+                    válida até {dateTime(preview.expiresAt)}.
+                  </Message>
+                  <Field
+                    label="Digite RESTAURAR para confirmar"
+                    value={confirmation}
+                    autoCapitalize="characters"
+                    onChangeText={setConfirmation}
+                  />
+                  <Save
+                    label="Aplicar restauração"
+                    confirm="Substituir o cofre do hub por esta cópia verificada? As sessões serão encerradas."
+                    disabled={
+                      confirmation !== "RESTAURAR" ||
+                      pass.length < 12 ||
+                      Date.parse(preview.expiresAt) <= now
+                    }
+                    run={() =>
+                      hub.backup.apply({
+                        requestId: hub.newRequestId(),
+                        preflightId: preview.preflightId,
+                        passphrase: pass,
+                        confirmation: "RESTAURAR",
+                      })
+                    }
+                    done={() => change(null)}
+                  />
+                </>
+              )}
+              <Save
+                label="Descartar prévia e seleção"
+                run={hub.backup.discard}
+                done={() => change(null)}
+              />
+            </>
+          )}
+        </Section>
+      )}
+      {!managed && <VaultDeltaSync {...props} />}
     </>
   );
 }

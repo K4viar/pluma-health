@@ -106,8 +106,13 @@ export const VaultRecoveryKeyOutputSchema = Schema.Struct({
 });
 
 export const VaultStatusSchema = Schema.Union([
-  Schema.Struct({ state: Schema.Literal("restoring"), vaultId: UuidString }),
   Schema.Struct({
+    managed: Schema.optional(Schema.Boolean),
+    state: Schema.Literal("restoring"),
+    vaultId: UuidString,
+  }),
+  Schema.Struct({
+    managed: Schema.optional(Schema.Boolean),
     state: Schema.Literal("uninitialized"),
     initialized: Schema.Literal(false),
     methods: VaultMethodsSchema,
@@ -116,6 +121,7 @@ export const VaultStatusSchema = Schema.Union([
     exposeProfilesOnLan: Schema.Boolean,
   }),
   Schema.Struct({
+    managed: Schema.optional(Schema.Boolean),
     state: Schema.Literal("locked"),
     initialized: Schema.Boolean,
     vaultId: Schema.NullOr(UuidString),
@@ -127,6 +133,7 @@ export const VaultStatusSchema = Schema.Union([
     exposeProfilesOnLan: Schema.Boolean,
   }),
   Schema.Struct({
+    managed: Schema.optional(Schema.Boolean),
     state: Schema.Literal("unlocked"),
     vaultId: UuidString,
     methods: VaultMethodsSchema,

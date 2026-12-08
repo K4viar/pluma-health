@@ -38,6 +38,7 @@ export function registerNativeBackupRoutes(
   input: {
     runtime: NativeRuntime;
     baseUrl: string;
+    managed?: boolean;
     deltaAuthority: (c: Context) => Promise<DeltaAuthority>;
     actor: (c: Context, permission?: "settings:read" | "settings:manage") => Promise<NativeActor>;
   },
@@ -242,7 +243,8 @@ export function registerNativeBackupRoutes(
           return yield* (yield* NativeBackupService).policy(actor);
         }),
       ),
-      canUseLocalPaths: localHostRequest(c, input.baseUrl),
+      canUseLocalPaths: !input.managed && localHostRequest(c, input.baseUrl),
+      ...(input.managed && { managed: true }),
       pendingReplicas: await run(
         Effect.flatMap(NativeBackupService, (service) => service.replicationStatus(actor)),
       ),
@@ -285,7 +287,8 @@ export function registerNativeBackupRoutes(
     );
     return c.json({
       policy,
-      canUseLocalPaths: localHostRequest(c, input.baseUrl),
+      canUseLocalPaths: !input.managed && localHostRequest(c, input.baseUrl),
+      ...(input.managed && { managed: true }),
       pendingReplicas: await run(
         Effect.flatMap(NativeBackupService, (service) => service.replicationStatus(actor)),
       ),

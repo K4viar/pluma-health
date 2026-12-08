@@ -272,6 +272,10 @@ test("Electron serves its clinical workspace and stops its whole host when the m
       env[key] = value;
   }
   env["PEP_LOCAL_DISABLE_OS_KEYRING"] = "1";
+  env["PLUMA_TELEMETRY_ENABLED"] = "false";
+  delete env["PLUMA_POSTHOG_TOKEN"];
+  delete env["PLUMA_TELEMETRY_RELAY_URL"];
+  delete env["PLUMA_OTLP_ENDPOINT"];
   env["MEDCALC_LEAN_POOL_SIZE"] = "1";
   env["MEDSUITE_DEV_DATA_DIR"] = join(directory, "resources");
   const executablePath = resolve(
@@ -326,6 +330,15 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     await status.getByText("Detalhes técnicos", { exact: true }).click();
     await expect(status.getByText("Pluma Health Desktop", { exact: true })).toBeVisible();
     await expect(status.getByText("Conectado", { exact: true })).toBeVisible();
+
+    await page.goto(origin + "/settings?section=telemetry");
+    await expect(page.getByRole("heading", { name: "Histórico local (30 dias)" })).toBeVisible();
+    const usage = page.getByRole("checkbox", { name: /Estatísticas de utilização/ });
+    await expect(usage).not.toBeChecked();
+    await usage.click();
+    await expect(usage).toBeChecked();
+    await page.getByRole("button", { name: "Desativar compartilhamento externo" }).click();
+    await expect(usage).not.toBeChecked();
 
     if (packaged) {
       await page.goto(origin + "/settings?section=resources&resource=ocr");

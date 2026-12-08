@@ -1,4 +1,24 @@
 import { version as appVersion } from "../package.json";
+import { nemotronInstallationFor } from "@medsuite/server-runtime/nemotron-transcription";
+import { runDeviceExecutionWorker } from "./device-execution-worker";
+import { provisionHostedVault, readManagedUnlockSecret } from "./hosted-vault";
+import {
+  makeManagedUsage,
+  managedRequestLimit,
+  managedTokenLimit,
+  managedUsagePath,
+  readManagedUsage,
+} from "./managed-ai-usage";
+import { stagingAccessConfig } from "./hosted-staging-access";
+import { deploymentModeSchema, type DeploymentMode } from "@medsuite/contracts/environment";
+import { makeSessionMarker } from "./telemetry/session";
+import { createHash } from "node:crypto";
+import { makeTelemetryHistory } from "./telemetry/history";
+import { makeProcessMonitor, type ProcessMonitor } from "./telemetry/processes";
+import { GpuScheduler } from "@medsuite/server-runtime/gpu-scheduler";
+import { makeOtlpSink } from "./telemetry/otlp";
+import { loadTelemetryPreferences } from "./telemetry/preferences";
+import { analyticsConfig, makeAnalytics } from "./telemetry/analytics";
 import { parseArgs } from "node:util";
 import { homedir } from "node:os";
 import { join, resolve, basename, dirname } from "node:path";
@@ -23,6 +43,8 @@ import {
 
 export interface NativeServerOptions {
   vaultPath: string;
+  deploymentMode?: DeploymentMode;
+  managedUnlock?: boolean;
   hostname?: string;
   port?: number;
   publicUrl?: string;
@@ -35,7 +57,11 @@ export interface NativeServerOptions {
   googleCalendar?: GoogleCalendarOptions;
 }
 
-function createManagedResources(options: NativeServerOptions, sidecarPath: string) {
+function createManagedResources(
+  options: Pick<NativeServerOptions, "desktopShell">,
+  sidecarPath: string,
+  processMonitor?: ProcessMonitor,
+) {
   const configDirectory = process.env.MEDSUITE_DESKTOP_USER_DATA;
   if (
     !options.desktopShell ||
@@ -57,6 +83,7 @@ function createManagedResources(options: NativeServerOptions, sidecarPath: strin
     : resolve(import.meta.dir, "../../local-ai");
   const project = join(localAi, "portable");
   return new ManagedResources({
+    ...(processMonitor && { observeProcess: processMonitor.track }),
     configDirectory,
     defaultDirectory:
       process.env.MEDSUITE_DEV_DATA_DIR ??
@@ -120,6 +147,15 @@ function serverModelOptions() {
   };
 }
 export async function startNativeApplication(options: NativeServerOptions) {
+  const deploymentMode = options.deploymentMode ?? (options.publicUrl ? "self-hosted" : "local");
+  if (deploymentMode === "hosted-staging" && options.desktopShell)
+    throw new Error("O ambiente hospedado não pode iniciar como servidor desktop.");
+  if (deploymentMode === "hosted-staging" && process.env.PEP_LOCAL_DISABLE_OS_KEYRING !== "1")
+    throw new Error("Desative o desbloqueio pelo chaveiro no ambiente hospedado.");
+  if (options.managedUnlock && deploymentMode !== "hosted-staging")
+    throw new Error("Managed unlock is hosted-only");
+  const managedLimit =
+    deploymentMode === "hosted-staging" ? managedRequestLimit(process.env) : undefined;
   const hostname = options.hostname ?? "127.0.0.1",
     port = options.port ?? 8787;
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Porta inválida.");
@@ -134,6 +170,8 @@ export async function startNativeApplication(options: NativeServerOptions) {
   )
     throw new Error("Use um arquivo de trabalho local, fora de pastas sincronizadas.");
   const publicUrl = options.publicUrl ? origin(options.publicUrl) : undefined;
+  if (deploymentMode === "hosted-staging" && publicUrl?.startsWith("https://"))
+    stagingAccessConfig(process.env);
   const configuredWebOrigin = options.webOrigin ? origin(options.webOrigin) : undefined;
   const extraOrigins = (process.env["PEP_LOCAL_EXTRA_ORIGINS"] ?? "")
     .split(",")
@@ -171,11 +209,62 @@ export async function startNativeApplication(options: NativeServerOptions) {
   const sidecarPath = Bun.embeddedFiles.length
     ? join(dirname(process.execPath), "nemotron", "sidecar.py")
     : resolve(import.meta.dir, "../../nemotron/sidecar.py");
-  const managedResources = createManagedResources(options, sidecarPath);
+  const processMonitor = makeProcessMonitor();
+  const managedResources = createManagedResources(options, sidecarPath, processMonitor);
+  const telemetryDirectory = join(
+    process.env.MEDSUITE_DESKTOP_USER_DATA ?? dirname(path),
+    ".pluma-telemetry",
+    ...(process.env.MEDSUITE_DESKTOP_USER_DATA
+      ? []
+      : [createHash("sha256").update(path).digest("hex").slice(0, 32)]),
+  );
+  const preferences = loadTelemetryPreferences(
+    telemetryDirectory,
+    process.env.PLUMA_TELEMETRY_ENABLED === "true",
+  );
+  const analytics = makeAnalytics(
+    analyticsConfig(process.env, false),
+    fetch,
+    preferences,
+    makeOtlpSink(process.env),
+    processMonitor,
+    makeTelemetryHistory(telemetryDirectory, preferences.get().localDiagnostics),
+    makeSessionMarker(telemetryDirectory),
+  );
+  processMonitor.setExitObserver(() =>
+    Effect.runSync(
+      analytics.record({
+        event: "operation",
+        feature: "sidecar_exit",
+        success: false,
+        durationMs: 0,
+      }),
+    ),
+  );
+  const managedUsage =
+    managedLimit !== undefined
+      ? makeManagedUsage(managedUsagePath(path), managedLimit, managedTokenLimit(process.env))
+      : undefined;
   const runtime = makeNativeRuntime(path, {
     googleCalendar,
-    models: serverModelOptions(),
+    models: {
+      ...serverModelOptions(),
+      ...(managedUsage && { authorizeCloudRequest: managedUsage.reserve }),
+      observeModel: (observation) => {
+        if (
+          observation.backend === "cloud" &&
+          (observation.inputTokens !== undefined || observation.outputTokens !== undefined)
+        )
+          managedUsage?.observe(
+            observation.role,
+            observation.inputTokens,
+            observation.outputTokens,
+          );
+        Effect.runSync(analytics.record({ event: "inference", ...observation }));
+      },
+    },
     audio: {
+      observeProcess: processMonitor.track,
       nemotronDirectory,
       sidecarPath,
       ...(managedResources && {
@@ -187,6 +276,7 @@ export async function startNativeApplication(options: NativeServerOptions) {
         }),
     },
     localAi: {
+      observeProcess: processMonitor.track,
       localAiDirectory,
       nemotronDirectory,
       ...(managedResources && { managedResources }),
@@ -196,12 +286,26 @@ export async function startNativeApplication(options: NativeServerOptions) {
     ...(options.checkpointPath ? { checkpointPath: resolve(options.checkpointPath) } : {}),
     ...(options.snapshotDirectory ? { snapshotDirectory: resolve(options.snapshotDirectory) } : {}),
   });
+  analytics.setGpuReader(() =>
+    runtime.runPromise(
+      Effect.flatMap(GpuScheduler, (scheduler) => scheduler.status()).pipe(
+        Effect.timeout("3 seconds"),
+      ),
+    ),
+  );
+  const startedAt = performance.now();
   let listener: Awaited<ReturnType<typeof startBunListener>> | undefined;
   try {
     const status = await runtime.runPromise(
       Effect.gen(function* () {
         const lifecycle = yield* VaultLifecycleService;
-        if (!remoteAccess) yield* lifecycle.tryAutoUnlockOnStartup;
+        if (options.managedUnlock) {
+          const passphrase = yield* Effect.try({
+            try: () => readManagedUnlockSecret(),
+            catch: () => new Error("Managed vault secret unavailable"),
+          });
+          yield* lifecycle.unlock(passphrase);
+        } else if (!remoteAccess) yield* lifecycle.tryAutoUnlockOnStartup;
         return yield* lifecycle.status;
       }),
     );
@@ -243,7 +347,15 @@ export async function startNativeApplication(options: NativeServerOptions) {
             );
           await managedResources?.stop();
         } finally {
-          await runtime.dispose();
+          try {
+            await runtime.dispose();
+          } finally {
+            try {
+              await analytics.close();
+            } finally {
+              managedUsage?.close();
+            }
+          }
         }
       },
     });
@@ -253,18 +365,33 @@ export async function startNativeApplication(options: NativeServerOptions) {
       throw new Error("Configure a origem pública para o acesso remoto.");
     const app = createNativeApp({
       runtime,
+      analytics,
+      deploymentMode,
+      ...(options.managedUnlock && { managedUnlock: true }),
       baseUrl,
       webOrigin,
       ...(extraOrigins.length ? { extraOrigins } : {}),
       ...(options.desktopShell ? { desktopShell: true } : {}),
       ...(managedResources && { managedResources }),
     });
-    await registerStaticSite(app);
+    await registerStaticSite(app, baseUrl);
     readyApp.value = app;
+    Effect.runSync(
+      analytics.record({ event: "app_started", durationMs: performance.now() - startedAt }),
+    );
     return { runtime, url: baseUrl, port: listener.port, shutdown: listener.shutdown };
   } catch (error) {
-    if (listener) await listener.shutdown();
-    else await runtime.dispose();
+    Effect.runSync(analytics.record({ event: "app_start_failed" }));
+    try {
+      if (listener) await listener.shutdown();
+      else await runtime.dispose();
+    } finally {
+      try {
+        await analytics.close();
+      } finally {
+        managedUsage?.close();
+      }
+    }
     throw error;
   }
 }
@@ -285,6 +412,11 @@ export async function runServerCli(): Promise<void> {
       "restore-source": { type: "string" },
       "restore-as-new": { type: "boolean" },
       vault: { type: "string" },
+      deployment: { type: "string" },
+      "managed-ai-usage": { type: "boolean" },
+      "managed-unlock": { type: "boolean" },
+      "device-execution-worker": { type: "boolean" },
+      "provision-hosted": { type: "boolean" },
       host: { type: "string" },
       port: { type: "string" },
       "public-url": { type: "string" },
@@ -311,7 +443,71 @@ export async function runServerCli(): Promise<void> {
     }
   if (values.help) {
     process.stdout.write(
-      "pep-local [--vault clinic.pepvault] [--host 127.0.0.1] [--port 8787] [--public-url ORIGEM] [--web-origin ORIGEM] [--checkpoint MINIMO.pepcheckpoint] [--snapshot-directory PASTA] [--nemotron-directory PASTA] [--local-ai-directory PASTA] [--desktop-shell] [--no-open] [--shutdown-on-stdin-close]\nSenhas são fornecidas pela interface, nunca por argumentos ou arquivos .env.\n",
+      "pep-local [--deployment local|self-hosted|hosted-staging] [--vault clinic.pepvault] [--host 127.0.0.1] [--port 8787] [--public-url ORIGEM] [--web-origin ORIGEM] [--checkpoint MINIMO.pepcheckpoint] [--snapshot-directory PASTA] [--nemotron-directory PASTA] [--local-ai-directory PASTA] [--desktop-shell] [--no-open] [--shutdown-on-stdin-close]\nSenhas são fornecidas pela interface, nunca por argumentos ou arquivos .env.\n",
+    );
+    return;
+  }
+  if (values["device-execution-worker"]) {
+    if (
+      Object.keys(values).some(
+        (key) =>
+          !["device-execution-worker", "local-ai-directory", "nemotron-directory"].includes(key),
+      )
+    )
+      throw new Error("Invalid worker options");
+    const directory = values["local-ai-directory"];
+    const sidecarPath = Bun.embeddedFiles.length
+      ? join(dirname(process.execPath), "nemotron", "sidecar.py")
+      : resolve(import.meta.dir, "../../nemotron/sidecar.py");
+    const managed = directory
+      ? undefined
+      : createManagedResources({ desktopShell: true }, sidecarPath);
+    const nemotronDirectory = resolve(
+      values["nemotron-directory"] ??
+        defaultStoragePath(
+          localDataHome(process.platform, process.env, homedir(), join),
+          "nemotron",
+          join,
+          process.platform,
+        ),
+    );
+    await runDeviceExecutionWorker({
+      nemotronSidecar: sidecarPath,
+      resolveNemotronInstallation: () =>
+        values["nemotron-directory"] || !managed
+          ? nemotronInstallationFor({ nemotronDirectory })
+          : managed.resolveNemotron(),
+      ...(directory && { localAiDirectory: resolve(directory) }),
+      ...(managed && { managedResources: managed, resolveOcr: () => managed.resolveOcr() }),
+    });
+    return;
+  }
+  if (values["provision-hosted"]) {
+    if (
+      values.deployment !== "hosted-staging" ||
+      !values.vault ||
+      !values["snapshot-directory"] ||
+      process.env.PEP_LOCAL_DISABLE_OS_KEYRING !== "1"
+    )
+      throw new Error("Specify hosted workspace, vault and snapshot directory explicitly");
+    const receipt = await provisionHostedVault(
+      resolve(values.vault),
+      await protectedInput(),
+      readManagedUnlockSecret(),
+      resolve(values["snapshot-directory"]),
+    );
+    process.stdout.write(JSON.stringify(receipt) + "\n");
+    return;
+  }
+  if (values["managed-ai-usage"]) {
+    if (values.deployment !== "hosted-staging" || !values.vault)
+      throw new Error("Specify the hosted workspace vault explicitly");
+    process.stdout.write(
+      JSON.stringify({
+        ...readManagedUsage(managedUsagePath(resolve(values.vault))),
+        limit: managedRequestLimit(process.env),
+        tokenLimit: managedTokenLimit(process.env),
+      }) + "\n",
     );
     return;
   }
@@ -349,6 +545,10 @@ export async function runServerCli(): Promise<void> {
   const desktopShell = Boolean(values["desktop-shell"]);
   const app = await startNativeApplication({
     vaultPath: values.vault ?? process.env.PEP_LOCAL_VAULT_PATH ?? defaultVaultPath(),
+    ...(values["managed-unlock"] && { managedUnlock: true }),
+    ...(values.deployment
+      ? { deploymentMode: Schema.decodeUnknownSync(deploymentModeSchema)(values.deployment) }
+      : {}),
     hostname: values.host ?? process.env.PEP_LOCAL_HOST ?? "127.0.0.1",
     port: Number(values.port ?? process.env.PEP_LOCAL_PORT ?? 8787),
     ...(values["public-url"] ? { publicUrl: values["public-url"] } : {}),

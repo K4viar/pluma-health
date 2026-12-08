@@ -118,6 +118,7 @@ export function NativeBackupPanel() {
     discard.error ??
     jobs.error ??
     policy.error;
+  const managed = policy.data?.managed === true;
   const history = jobs.data?.jobs ?? [];
   const clinicalVersions = history.filter(
     (job, index) =>
@@ -138,36 +139,38 @@ export function NativeBackupPanel() {
   );
   return (
     <div className="grid gap-6">
-      <Panel>
-        <h2 className="text-lg font-semibold">Histórico dos prontuários</h2>
-        <p className="mt-2 text-sm text-clinical-muted">
-          Repositório clínico incremental (.pepclinical). Preserva registros concluídos, documentos
-          aprovados, adendos e arquivos clínicos. Cada alteração relevante gera uma versão; quando
-          nada muda, a versão existente é verificada. Não restaura contas nem configurações do
-          aplicativo.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button
-            disabled={archive.isPending || !policy.data?.policy.clinicalArchive}
-            onClick={() => archive.mutate()}
-          >
-            Registrar versão agora
-          </Button>
-        </div>
-        {!policy.data?.policy.clinicalArchive && (
+      {!managed && (
+        <Panel>
+          <h2 className="text-lg font-semibold">Histórico dos prontuários</h2>
           <p className="mt-2 text-sm text-clinical-muted">
-            Configure o histórico clínico abaixo para começar.
+            Repositório clínico incremental (.pepclinical). Preserva registros concluídos,
+            documentos aprovados, adendos e arquivos clínicos. Cada alteração relevante gera uma
+            versão; quando nada muda, a versão existente é verificada. Não restaura contas nem
+            configurações do aplicativo.
           </p>
-        )}
-        <ul className="mt-4 grid gap-3">
-          {clinicalVersions.slice(0, 8).map((job) => (
-            <JobRow key={job.id} job={job} restoreBusy={restoreBusy} onRestore={() => {}} />
-          ))}
-        </ul>
-        {clinicalVersions.length === 0 && (
-          <p className="mt-2 text-sm text-clinical-muted">Nenhuma versão clínica publicada.</p>
-        )}
-      </Panel>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button
+              disabled={archive.isPending || !policy.data?.policy.clinicalArchive}
+              onClick={() => archive.mutate()}
+            >
+              Registrar versão agora
+            </Button>
+          </div>
+          {!policy.data?.policy.clinicalArchive && (
+            <p className="mt-2 text-sm text-clinical-muted">
+              Configure o histórico clínico abaixo para começar.
+            </p>
+          )}
+          <ul className="mt-4 grid gap-3">
+            {clinicalVersions.slice(0, 8).map((job) => (
+              <JobRow key={job.id} job={job} restoreBusy={restoreBusy} onRestore={() => {}} />
+            ))}
+          </ul>
+          {clinicalVersions.length === 0 && (
+            <p className="mt-2 text-sm text-clinical-muted">Nenhuma versão clínica publicada.</p>
+          )}
+        </Panel>
+      )}
       <Panel>
         <h2 className="text-lg font-semibold">Recuperação do aplicativo e do cofre</h2>
         <p className="mt-2 text-sm text-clinical-muted">
@@ -175,6 +178,12 @@ export function NativeBackupPanel() {
           os dados persistidos, inclusive transcrições e rascunhos. Use um destino separado do
           histórico clínico. Guarde a senha de recuperação fora deste computador.
         </p>
+        {managed && (
+          <p className="mt-2 text-sm text-clinical-muted">
+            Rotina automática administrada pelo serviço. Para restaurar ou migrar uma cópia,
+            solicite a credencial de recuperação por um canal seguro ao operador.
+          </p>
+        )}
         {(policy.data?.pendingReplicas ?? 0) > 0 ? (
           <output className="block mt-3 text-sm text-clinical-warning-ink">
             {policy.data?.pendingReplicas} cópia(s) ainda aguardam replicação. O Pluma Health
@@ -185,9 +194,11 @@ export function NativeBackupPanel() {
           <Button onClick={() => create.mutate()} disabled={create.isPending}>
             Criar cópia completa agora
           </Button>
-          <Button variant="secondary" onClick={() => discard.mutate()} disabled={restoreBusy}>
-            Descartar minhas prévias pendentes
-          </Button>
+          {!managed && (
+            <Button variant="secondary" onClick={() => discard.mutate()} disabled={restoreBusy}>
+              Descartar minhas prévias pendentes
+            </Button>
+          )}
         </div>
         {failure ? (
           <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
@@ -200,6 +211,7 @@ export function NativeBackupPanel() {
               key={job.id}
               job={job}
               restoreBusy={restoreBusy}
+              allowRestore={!managed}
               onRestore={(artifactId) => {
                 selectSource({ kind: "artifact", artifactId });
                 setPassphrase("");
@@ -208,133 +220,137 @@ export function NativeBackupPanel() {
           ))}
         </ul>
       </Panel>
-      <Panel>
-        <h2 className="text-lg font-semibold">Restaurar o cofre completo</h2>
-        <p className="mt-2 text-sm text-clinical-muted">
-          A prévia não substitui registros. A aplicação exige confirmação, preserva uma cópia local
-          do estado atual e encerra todas as sessões. Cópias automáticas ficam pausadas até nova
-          configuração.
-        </p>
-        <div className="mt-4 grid gap-4">
-          <p className="text-sm text-clinical-muted">
-            O envio pelo navegador aceita até 64 MiB. Para cópias maiores disponíveis no servidor,
-            escolha “Usar na restauração” na lista de cópias.
+      {!managed && (
+        <Panel>
+          <h2 className="text-lg font-semibold">Restaurar o cofre completo</h2>
+          <p className="mt-2 text-sm text-clinical-muted">
+            A prévia não substitui registros. A aplicação exige confirmação, preserva uma cópia
+            local do estado atual e encerra todas as sessões. Cópias automáticas ficam pausadas até
+            nova configuração.
           </p>
-          <Field label="Arquivo de recuperação (.pepvault)">
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".pepvault"
-              disabled={restoreBusy}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                selectSource(file ? { kind: "file", file } : { kind: "empty" });
-                setPassphrase("");
-              }}
-            />
-          </Field>
-          <Button
-            variant="secondary"
-            disabled={source.kind !== "file" || restoreBusy}
-            onClick={() => {
-              if (source.kind === "file") upload.mutate(source.file);
-            }}
-          >
-            Enviar arquivo criptografado
-          </Button>
-          {source.kind === "upload" ? (
-            <output className="block text-sm text-clinical-success-ink">
-              Arquivo recebido em área temporária criptografada.
-            </output>
-          ) : null}
-          {source.kind === "artifact" ? (
-            <output className="block text-sm text-clinical-success-ink">
-              Cópia do servidor selecionada para restauração.
-            </output>
-          ) : null}
-          {policy.data?.canUseLocalPaths ? (
-            <Field label="Ou caminho do arquivo no computador servidor">
-              <Input
-                value={source.kind === "path" ? source.path : ""}
+          <div className="mt-4 grid gap-4">
+            <p className="text-sm text-clinical-muted">
+              O envio pelo navegador aceita até 64 MiB. Para cópias maiores disponíveis no servidor,
+              escolha “Usar na restauração” na lista de cópias.
+            </p>
+            <Field label="Arquivo de recuperação (.pepvault)">
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".pepvault"
                 disabled={restoreBusy}
                 onChange={(event) => {
-                  selectSource({ kind: "path", path: event.target.value });
-                  if (source.kind !== "path" || draft.kind === "preflight") setPassphrase("");
+                  const file = event.target.files?.[0];
+                  selectSource(file ? { kind: "file", file } : { kind: "empty" });
+                  setPassphrase("");
                 }}
-                placeholder="Caminho completo de uma cópia .pepvault"
               />
             </Field>
-          ) : null}
-          <Field
-            label={preview ? "Digite novamente a senha da cópia" : "Senha de recuperação da cópia"}
-          >
-            <Input
-              type="password"
-              autoComplete="off"
-              minLength={12}
-              maxLength={1024}
-              disabled={restoreBusy}
-              value={passphrase}
-              onChange={(event) => setPassphrase(event.target.value)}
-            />
-          </Field>
-          {!preview ? (
             <Button
-              disabled={
-                restoreBusy || preflightRunning || passphrase.length < 12 || !preflightSource
-              }
+              variant="secondary"
+              disabled={source.kind !== "file" || restoreBusy}
               onClick={() => {
-                if (preflightSource) preflight.mutate(preflightSource);
+                if (source.kind === "file") upload.mutate(source.file);
               }}
             >
-              Validar cópia antes de restaurar
+              Enviar arquivo criptografado
             </Button>
-          ) : null}
-          {preflightRunning ? (
-            <output className="block">
-              {selected.progress?.message ?? "Validando arquivo..."}
-            </output>
-          ) : null}
-          {selected?.status === "failed" ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              A cópia não pôde ser validada. Confira o arquivo e a senha; nenhum registro clínico
-              foi substituído.
-            </p>
-          ) : null}
-          {preview && draft.kind === "preflight" ? (
-            <div className="grid gap-3 rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink p-4">
-              <p className="font-medium">
-                Prévia validada: {preview.facts} fatos e {preview.projections} projeções.
-              </p>
-              <p className="text-sm">
-                {preview.sameVault
-                  ? "A cópia pertence a este cofre."
-                  : "Atenção: a cópia pertence a outro cofre."}{" "}
-                {preview.olderSnapshot
-                  ? "Há atividade mais recente no cofre atual; ela ficará preservada na cópia de segurança."
-                  : ""}
-              </p>
-              <Field label="Digite RESTAURAR para confirmar">
+            {source.kind === "upload" ? (
+              <output className="block text-sm text-clinical-success-ink">
+                Arquivo recebido em área temporária criptografada.
+              </output>
+            ) : null}
+            {source.kind === "artifact" ? (
+              <output className="block text-sm text-clinical-success-ink">
+                Cópia do servidor selecionada para restauração.
+              </output>
+            ) : null}
+            {policy.data?.canUseLocalPaths ? (
+              <Field label="Ou caminho do arquivo no computador servidor">
                 <Input
-                  autoComplete="off"
-                  value={draft.confirmation}
+                  value={source.kind === "path" ? source.path : ""}
                   disabled={restoreBusy}
-                  onChange={(event) => setDraft({ ...draft, confirmation: event.target.value })}
+                  onChange={(event) => {
+                    selectSource({ kind: "path", path: event.target.value });
+                    if (source.kind !== "path" || draft.kind === "preflight") setPassphrase("");
+                  }}
+                  placeholder="Caminho completo de uma cópia .pepvault"
                 />
               </Field>
+            ) : null}
+            <Field
+              label={
+                preview ? "Digite novamente a senha da cópia" : "Senha de recuperação da cópia"
+              }
+            >
+              <Input
+                type="password"
+                autoComplete="off"
+                minLength={12}
+                maxLength={1024}
+                disabled={restoreBusy}
+                value={passphrase}
+                onChange={(event) => setPassphrase(event.target.value)}
+              />
+            </Field>
+            {!preview ? (
               <Button
                 disabled={
-                  draft.confirmation !== "RESTAURAR" || passphrase.length < 12 || restoreBusy
+                  restoreBusy || preflightRunning || passphrase.length < 12 || !preflightSource
                 }
-                onClick={() => apply.mutate(preview.preflightId)}
+                onClick={() => {
+                  if (preflightSource) preflight.mutate(preflightSource);
+                }}
               >
-                Restaurar cópia validada
+                Validar cópia antes de restaurar
               </Button>
-            </div>
-          ) : null}
-        </div>
-      </Panel>
-      {policy.data ? (
+            ) : null}
+            {preflightRunning ? (
+              <output className="block">
+                {selected.progress?.message ?? "Validando arquivo..."}
+              </output>
+            ) : null}
+            {selected?.status === "failed" ? (
+              <p role="alert" className="text-sm text-clinical-danger-ink">
+                A cópia não pôde ser validada. Confira o arquivo e a senha; nenhum registro clínico
+                foi substituído.
+              </p>
+            ) : null}
+            {preview && draft.kind === "preflight" ? (
+              <div className="grid gap-3 rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink p-4">
+                <p className="font-medium">
+                  Prévia validada: {preview.facts} fatos e {preview.projections} projeções.
+                </p>
+                <p className="text-sm">
+                  {preview.sameVault
+                    ? "A cópia pertence a este cofre."
+                    : "Atenção: a cópia pertence a outro cofre."}{" "}
+                  {preview.olderSnapshot
+                    ? "Há atividade mais recente no cofre atual; ela ficará preservada na cópia de segurança."
+                    : ""}
+                </p>
+                <Field label="Digite RESTAURAR para confirmar">
+                  <Input
+                    autoComplete="off"
+                    value={draft.confirmation}
+                    disabled={restoreBusy}
+                    onChange={(event) => setDraft({ ...draft, confirmation: event.target.value })}
+                  />
+                </Field>
+                <Button
+                  disabled={
+                    draft.confirmation !== "RESTAURAR" || passphrase.length < 12 || restoreBusy
+                  }
+                  onClick={() => apply.mutate(preview.preflightId)}
+                >
+                  Restaurar cópia validada
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </Panel>
+      )}
+      {policy.data && !managed ? (
         <BackupPolicyForm
           key={policy.data.policy.updatedAt}
           policy={policy.data.policy}
@@ -348,8 +364,10 @@ function JobRow({
   job,
   restoreBusy,
   onRestore,
+  allowRestore = true,
 }: {
   job: NativeJobSummary;
+  allowRestore?: boolean;
   restoreBusy: boolean;
   onRestore: (artifactId: string) => void;
 }) {
@@ -396,7 +414,7 @@ function JobRow({
                   : "Baixar .pepvault"}
               </a>
             )}
-            {!(job.result?.type === "snapshot" && job.result.clinicalArchive) && (
+            {allowRestore && !(job.result?.type === "snapshot" && job.result.clinicalArchive) && (
               <Button
                 variant="secondary"
                 onClick={() => onRestore(artifact)}

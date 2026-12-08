@@ -7,6 +7,8 @@
     "../playwright.config.ts",
     "e2e/**/*.ts",
     "e2e-desktop/**/*.ts",
+    "e2e-bridge/**/*.ts",
+    "e2e-cloud/**/*.ts",
     "seed/**/*.ts",
     "performance/**/*.ts",
     "fuzz-ui/**/*.ts",

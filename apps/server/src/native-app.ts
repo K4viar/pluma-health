@@ -1,3 +1,8 @@
+import { requireStagingAccess, stagingAccessConfig } from "./hosted-staging-access";
+import { googleLoginConfig, registerNativeGoogleAuth } from "./native-google-auth";
+import type { DeploymentMode } from "@medsuite/contracts/environment";
+import { registerTelemetryRoutes } from "./telemetry/routes";
+import type { Analytics } from "./telemetry/analytics";
 import { UuidString } from "@medsuite/contracts/schema";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { Hono } from "hono";
@@ -41,6 +46,9 @@ import { discoverServerEndpoints } from "./network-endpoints";
 
 export interface CreateNativeAppInput {
   readonly runtime: NativeRuntime;
+  readonly deploymentMode?: DeploymentMode;
+  readonly managedUnlock?: boolean;
+  readonly analytics?: Analytics;
   readonly vidaasConfiguration?: () => VidaasConfiguration | null;
   readonly localSigningAdapter?: LocalSigningAdapter;
   readonly baseUrl: string;
@@ -53,14 +61,71 @@ export interface CreateNativeAppInput {
 
 export function createNativeApp(input: CreateNativeAppInput) {
   const app = new Hono();
+  if (input.deploymentMode === "hosted-staging" && new URL(input.baseUrl).protocol === "https:")
+    app.use("*", requireStagingAccess(stagingAccessConfig(process.env)));
   const access = createNativeRouteAccess(input.runtime);
   const { execute, withVault, syncProfiles, actor } = access;
   const security = registerNativeRequestSecurity(app, input);
   const { origins } = security;
+  if (input.deploymentMode === "hosted-staging" && new URL(input.baseUrl).protocol === "https:") {
+    app.use("/api/*", async (c, next) => {
+      if (
+        c.req.method === "POST" &&
+        [
+          "/api/vault/create",
+          "/api/setup/admin",
+          "/api/vault/unlock/os",
+          "/api/vault/os-unlock",
+        ].includes(c.req.path)
+      )
+        return c.json(
+          { ok: false, error: "Operação reservada à preparação local do ambiente." },
+          403,
+        );
+      await next();
+      return undefined;
+    });
+  }
+  if (input.managedUnlock) {
+    app.use("/api/*", async (c, next) => {
+      if (
+        ["POST", "PATCH"].includes(c.req.method) &&
+        [
+          "/api/vault/create",
+          "/api/setup/admin",
+          "/api/vault/lock",
+          "/api/vault/unlock",
+          "/api/vault/unlock/os",
+          "/api/vault/unlock/recovery",
+          "/api/vault/recovery",
+          "/api/vault/recovery-key/regenerate",
+          "/api/vault/os-unlock",
+          "/api/vault/security",
+          "/api/vault/restore/apply",
+          "/api/vault/restore/uploads",
+          "/api/vault/restore/preflight",
+          "/api/vault/backup-policy",
+          "/api/vault/deltas/uploads",
+          "/api/vault/deltas/preflight",
+          "/api/vault/deltas/apply",
+        ].includes(c.req.path)
+      )
+        return c.json(
+          { ok: false, error: "Operação de custódia reservada ao operador do ambiente." },
+          403,
+        );
+      await next();
+      return undefined;
+    });
+  }
+  if (input.analytics) registerTelemetryRoutes(app, input.analytics, actor);
   registerLocalResourceRoutes(app, input, actor, security.isLoopbackClient);
 
-  registerNativeEnvironmentRoutes(app, input, actor);
-  registerNativeVaultRoutes(app, input.runtime, access, security);
+  const googleLogin = googleLoginConfig(process.env, input.baseUrl);
+  if (googleLogin)
+    registerNativeGoogleAuth(app, googleLogin, input.baseUrl, access, security.resolveClientIp);
+  registerNativeEnvironmentRoutes(app, input, actor, Boolean(googleLogin));
+  registerNativeVaultRoutes(app, input.runtime, access, security, input.managedUnlock);
   registerNativeAuthRoutes(app, input.runtime, access, security);
   registerNativePatientRoutes(app, access);
 
@@ -77,6 +142,7 @@ export function createNativeApp(input: CreateNativeAppInput) {
   registerNativeBackupRoutes(app, {
     runtime: input.runtime,
     baseUrl: input.baseUrl,
+    ...(input.managedUnlock && { managed: true }),
     actor: (c, permission = "settings:manage") => actor(c, permission),
     deltaAuthority: async (c) => {
       const session = await access.requireAuthenticatedSession(c);

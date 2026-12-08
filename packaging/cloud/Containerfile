@@ -1,0 +1,12 @@
+# Built from the very same standalone release used by desktop, not a SaaS fork.
+FROM docker.io/library/debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates socat tini procps && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/pluma
+COPY output/cloud-release/pep-local output/cloud-release/medcalc_native /opt/pluma/
+COPY output/cloud-release/nemotron /opt/pluma/nemotron
+COPY packaging/cloud/entrypoint.sh /opt/pluma/entrypoint.sh
+RUN chmod 755 /opt/pluma/entrypoint.sh /opt/pluma/pep-local /opt/pluma/medcalc_native && mkdir /data /backups && chown 10001:10001 /data /backups
+USER 10001:10001
+ENV HOME=/data PEP_LOCAL_DISABLE_OS_KEYRING=1 PLUMA_TELEMETRY_ENABLED=false MEDCALC_LEAN_BIN=/opt/pluma/medcalc_native
+EXPOSE 8788
+ENTRYPOINT ["/usr/bin/tini","-g","--","/opt/pluma/entrypoint.sh"]

@@ -14,6 +14,7 @@ export const AudioStreamConfig = Schema.Struct({
   frameDurationMs: Schema.Int.check(Schema.isBetween({ minimum: 250, maximum: 500 })),
   ttlSeconds: Schema.Int.check(Schema.isGreaterThan(0)),
   archive: Schema.optionalKey(AudioArchiveRequest),
+  execution: Schema.optionalKey(Schema.Literal("device")),
 });
 export type AudioStreamConfig = Schema.Schema.Type<typeof AudioStreamConfig>;
 export const audioStartTimeoutMs = 240_000;
@@ -106,6 +107,7 @@ export const TranscriptFinalPayload = Schema.Struct({
   endedAtMs: timestampMs,
   confidence: Schema.optional(Fraction),
   diarizationReconciled: Schema.Boolean,
+  recognition: Schema.optionalKey(Schema.Literal("device")),
   audioBlobId: Schema.optional(BlobId),
   recordedAt: isoDateTimeSchema,
   uncertainties: Schema.optionalKey(uncertainties),

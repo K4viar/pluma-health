@@ -1,8 +1,12 @@
 import { Schema } from "effect";
 import { auditEventListOutputSchema } from "@medsuite/contracts/audit";
 import { pepEnvironmentResponseSchema } from "@medsuite/contracts/environment";
-import type { AppSettings } from "@medsuite/contracts/settings";
-import { appSettingsSchema, settingsStatusSchema } from "@medsuite/contracts/settings";
+import type { AppSettings, TelemetryPreferences } from "@medsuite/contracts/settings";
+import {
+  appSettingsSchema,
+  settingsStatusSchema,
+  telemetryStatusSchema,
+} from "@medsuite/contracts/settings";
 import type { RpcClientNode } from "../rpc/protocol";
 import type { ClinicalHttpClient } from "../rpc/clinical";
 
@@ -35,7 +39,19 @@ export function createSettingsOperations(api: RpcClientNode, clinicalApi: Clinic
     return Schema.decodeUnknownSync(appSettingsSchema)(response);
   }
 
+  async function getTelemetryStatus() {
+    return Schema.decodeUnknownSync(telemetryStatusSchema)(await api.api.settings.telemetry.$get());
+  }
+
+  async function updateTelemetryPreferences(input: TelemetryPreferences) {
+    return Schema.decodeUnknownSync(telemetryStatusSchema)(
+      await api.api.settings.telemetry.$patch({ json: input }),
+    );
+  }
+
   return {
+    getTelemetryStatus,
+    updateTelemetryPreferences,
     listAuditEvents,
     getSettingsStatus,
     getEnvironment,

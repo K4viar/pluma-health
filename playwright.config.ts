@@ -36,6 +36,10 @@ export default defineConfig({
         PEP_LOCAL_PORT: String(apiPort),
         PEP_LOCAL_WEB_ORIGIN: webBaseUrl,
         PEP_LOCAL_DISABLE_OS_KEYRING: "1",
+        PLUMA_TELEMETRY_ENABLED: "false",
+        PLUMA_POSTHOG_TOKEN: "",
+        PLUMA_TELEMETRY_RELAY_URL: "",
+        PLUMA_OTLP_ENDPOINT: "",
       },
     },
     ...(useStatic

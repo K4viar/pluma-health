@@ -321,3 +321,7 @@ Select the dispatched run when prompted. The same workflow checks Linux, Windows
 on `v*` tags and on ready pull requests to `main` that touch the listed platform-sensitive paths.
 
 To run the check locally, build with `bun run build` and then run `bun run verify:os-smoke`.
+
+## Managed deployment
+
+The same standalone executable supports an operator-provisioned, synthetic-only hosted staging mode with separate container/vault per workspace. See [cloud hosting](cloud-hosting.md) for scope, security boundaries and operation. Local Electron remains the default host; remote Electron is an HTTPS thin client without the local native bridge.
