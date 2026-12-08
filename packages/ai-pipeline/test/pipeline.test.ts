@@ -284,6 +284,75 @@ function detector(entities: readonly { text: string; category: PiiCategory }[]) 
   });
 }
 
+test("local inference does not invoke or require OpenMed, even when configured but unavailable", async () => {
+  const local = responses({ text: "Resposta local" });
+  const config = {
+    kind: "local",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    model: "synthetic",
+  } as const;
+  const registry = makeModelRegistry(
+    { scribe: config, deidentifier: { kind: "openmed_pii" } },
+    { models: { scribe: local } },
+  );
+  const model = await Effect.runPromise(registry.get("scribe"));
+  await generateText({ model, prompt: "Paciente Sintético", maxRetries: 0 });
+  expect(local.doGenerateCalls).toHaveLength(1);
+  expect(() =>
+    makeModelRegistry(
+      { scribe: provider, deidentifier: { kind: "openmed_pii" } },
+      { allowlist, models: { scribe: responses({}), deidentifier: detector([]) } },
+    ),
+  ).toThrow(ZdrPolicyViolationError);
+});
+
+test("direct ZDR text requires explicit route and credential authorization, and still rejects non-text", async () => {
+  const direct = { ...provider, requireDeidentification: false };
+  const approved = [{ ...allowlist[0]!, directTextCredentialRef: provider.apiKeyRef }];
+  const local = detector(privateEntities);
+  const cloud = responses({ text: "Resposta sintética" }, { text: "Resposta sintética 2" });
+  expect(() =>
+    makeModelRegistry({ scribe: direct }, { allowlist, models: { scribe: cloud } }),
+  ).toThrow(ZdrPolicyViolationError);
+  expect(() =>
+    makeModelRegistry(
+      { scribe: { ...direct, apiKeyRef: "other" } },
+      { allowlist: approved, models: { scribe: cloud } },
+    ),
+  ).toThrow(ZdrPolicyViolationError);
+  const registry = makeModelRegistry(
+    { scribe: direct },
+    { allowlist: approved, models: { scribe: cloud, deidentifier: local } },
+  );
+  const model = await Effect.runPromise(registry.get("scribe", contextPii));
+  await generateText({ model, prompt: "Ana Pessoa: fadiga", maxRetries: 0 });
+  expect(JSON.stringify(cloud.doGenerateCalls[0]?.prompt)).toContain("Ana Pessoa");
+  expect(local.doGenerateCalls).toHaveLength(0);
+  await expect(
+    generateText({
+      model,
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "file", data: new Uint8Array([1, 2]), mediaType: "image/png" }],
+        },
+      ],
+      maxRetries: 0,
+    }),
+  ).rejects.toBeInstanceOf(ZdrPolicyViolationError);
+  expect(cloud.doGenerateCalls).toHaveLength(1);
+  const withoutDetector = makeModelRegistry(
+    { scribe: direct },
+    { allowlist: approved, models: { scribe: cloud } },
+  );
+  await generateText({
+    model: await Effect.runPromise(withoutDetector.get("scribe")),
+    prompt: "Texto sintético",
+    maxRetries: 0,
+  });
+  expect(cloud.doGenerateCalls).toHaveLength(2);
+});
+
 test("Cloud ZDR redacts spans, aliases, quoted names, IDs and split streams reversibly across concurrent calls", async () => {
   const original = `[PII_NAME_1] ${privateText}\nFC: 72 bpm. Peso: 54 kg.`;
   const local = detector([{ text: "Pessoa", category: "name" }, ...privateEntities]);

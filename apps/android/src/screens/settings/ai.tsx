@@ -91,6 +91,17 @@ function Provider({
           )}
         </>
       )}
+      {value.kind === "cloud_zdr" && (
+        <SelectField
+          label="Proteção de texto clínico"
+          options={[
+            ["redact", "Pseudonimização local (padrão)"],
+            ["direct", "Texto direto (autorização do operador)"],
+          ]}
+          value={value.requireDeidentification ? "redact" : "direct"}
+          onChange={(mode) => change({ ...value, requireDeidentification: mode !== "direct" })}
+        />
+      )}
       {value.kind === "cloud_zdr" &&
         (
           [

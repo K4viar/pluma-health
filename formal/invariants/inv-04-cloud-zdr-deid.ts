@@ -207,9 +207,9 @@ export async function verifyCloudZdrDeidentification(zdrWrap?: ZdrWrap) {
   const check = new InvariantCheck("INV-04");
   const flagSchema = CloudZdrProvider.fields.requireDeidentification.ast;
   check.require(
-    SchemaAST.isLiteral(flagSchema) && flagSchema.literal === true,
+    SchemaAST.isBoolean(flagSchema),
     flagSchema,
-    "Cloud flag must be a true literal",
+    "Cloud flag must be an explicit boolean",
   );
   const { requireDeidentification, ...withoutFlag } = cloud;
   for (const flag of [requireDeidentification, undefined, false, null, "true", 1, {}]) {
@@ -217,9 +217,9 @@ export async function verifyCloudZdrDeidentification(zdrWrap?: ZdrWrap) {
       flag === undefined ? withoutFlag : { ...cloud, requireDeidentification: flag };
     check.count("de-identification schema cases");
     check.require(
-      isCloudProvider(candidate) === (flag === true),
+      isCloudProvider(candidate) === (typeof flag === "boolean"),
       candidate,
-      "Cloud config must require literal true",
+      "Cloud config must require an explicit boolean",
     );
   }
 

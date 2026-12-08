@@ -20,7 +20,7 @@ import type { PrefixAdmission } from "./prefix-admission";
 import {
   assertZdrPolicy,
   modelDetector,
-  withMandatoryDeidentification,
+  withZdrTextPolicy,
   type ContextPii,
   type DeidentifierDetector,
   type ZdrAllowlistEntry,
@@ -351,10 +351,12 @@ export function makeModelRegistry(
     }
   }
   const rawDeidentifierModel =
-    options.models?.deidentifier ??
-    (deidentifier?.kind === "local"
-      ? localModel("deidentifier", deidentifier, options.wrapLocalModel)
-      : undefined);
+    deidentifier?.kind === "openmed_pii"
+      ? undefined
+      : (options.models?.deidentifier ??
+        (deidentifier?.kind === "local"
+          ? localModel("deidentifier", deidentifier, options.wrapLocalModel)
+          : undefined));
   const deidentifierModel =
     rawDeidentifierModel && options.observeModel
       ? withModelObservation(
@@ -366,11 +368,6 @@ export function makeModelRegistry(
       : rawDeidentifierModel;
   const deidentifierDetector =
     deidentifier?.kind === "openmed_pii" ? options.openMedPiiDetector : undefined;
-  if (deidentifier?.kind === "openmed_pii" && !deidentifierDetector) {
-    throw new ZdrPolicyViolationError({
-      message: "O modelo local OpenMed PII não está disponível no servidor da clínica.",
-    });
-  }
   const allowlist =
     options.allowlist?.map((entry) => ({
       ...entry,
@@ -421,7 +418,7 @@ export function makeModelRegistry(
             "Modelo injetado não pode substituir o transporte ZDR: o guardrail de roteamento e a autorização gerenciada seriam ignorados.",
         });
       }
-      if (!deidentifierModel && !deidentifierDetector) {
+      if (provider.requireDeidentification && !deidentifierModel && !deidentifierDetector) {
         throw new ZdrPolicyViolationError({
           message: "Cloud ZDR exige um modelo local de desidentificação configurado.",
         });
@@ -485,7 +482,7 @@ export function makeModelRegistry(
           ),
         }).languageModel(provider.model);
       factories.set(role, (contextPii) =>
-        withMandatoryDeidentification(
+        withZdrTextPolicy(
           options.observeModel
             ? withModelObservation(
                 model,

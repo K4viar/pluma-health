@@ -34,6 +34,7 @@ export type ProviderForm =
       providerId: string;
       apiKeyRef: string;
       zdrAllowlistId: string;
+      requireDeidentification: boolean;
     };
 
 export function emptyProvider(kind: ProviderForm["kind"]): ProviderForm {
@@ -41,7 +42,15 @@ export function emptyProvider(kind: ProviderForm["kind"]): ProviderForm {
     case "local":
       return { kind, baseUrl: "", model: "", apiKey: "", hasApiKey: false, removeKey: false };
     case "cloud_zdr":
-      return { kind, baseUrl: "", model: "", providerId: "", apiKeyRef: "", zdrAllowlistId: "" };
+      return {
+        kind,
+        baseUrl: "",
+        model: "",
+        providerId: "",
+        apiKeyRef: "",
+        zdrAllowlistId: "",
+        requireDeidentification: true,
+      };
     case "nemotron":
     case "openmed_pii":
     case "d1_2b":
@@ -150,7 +159,7 @@ export function validateAiSettings(
       providerId,
       apiKeyRef,
       zdrAllowlistId,
-      requireDeidentification: true,
+      requireDeidentification: provider.requireDeidentification,
     } as const;
     if (role === "scribe") scribe = cloud;
     else if (role === "score_extractor") score_extractor = cloud;
@@ -158,7 +167,7 @@ export function validateAiSettings(
   }
 
   const usesCloud = [scribe, score_router, score_extractor, rx_selector].some(
-    (provider) => provider?.kind === "cloud_zdr",
+    (provider) => provider?.kind === "cloud_zdr" && provider.requireDeidentification,
   );
   if (usesCloud && !deidentifier)
     throw new Error("Cloud ZDR exige um modelo local de desidentificação configurado.");

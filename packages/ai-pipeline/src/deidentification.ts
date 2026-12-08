@@ -33,6 +33,8 @@ export interface ZdrAllowlistEntry {
   readonly providerId: string;
   readonly baseUrl: string;
   readonly models: readonly string[];
+  /** Operator-attested authorization for identifiable clinical text on this exact credential. */
+  readonly directTextCredentialRef?: string;
   /** Operator-attested account guardrail and approved ZDR endpoint slugs. */
   readonly openRouter?: {
     readonly strictZdrVerified: true;
@@ -295,18 +297,20 @@ export function assertZdrPolicy(
 ): void {
   const url = URL.parse(provider.baseUrl);
   if (
-    !provider.requireDeidentification ||
+    typeof provider.requireDeidentification !== "boolean" ||
     url?.protocol !== "https:" ||
     url.username ||
     url.password ||
     url.search ||
     url.hash ||
     !allowlist.some(
-      ({ id, providerId, baseUrl, models }) =>
+      ({ id, providerId, baseUrl, models, directTextCredentialRef }) =>
         id === provider.zdrAllowlistId &&
         providerId === provider.providerId &&
         baseUrl === provider.baseUrl &&
-        models.includes(provider.model),
+        models.includes(provider.model) &&
+        (provider.requireDeidentification ||
+          (Boolean(directTextCredentialRef) && directTextCredentialRef === provider.apiKeyRef)),
     )
   ) {
     throw new ZdrPolicyViolationError({
@@ -333,11 +337,21 @@ export function withMandatoryDeidentification(
   provider: CloudZdrProvider,
   options: MandatoryDeidentificationOptions,
 ) {
+  if (!provider.requireDeidentification) throw missingDeidentifier();
+  return withZdrTextPolicy(model, provider, options);
+}
+
+export function withZdrTextPolicy(
+  model: WrappedModel,
+  provider: CloudZdrProvider,
+  options: MandatoryDeidentificationOptions,
+) {
   assertZdrPolicy(provider, options.allowlist);
   const detector =
     options.deidentifierDetector ??
     (options.deidentifierModel ? modelDetector(options.deidentifierModel) : undefined);
-  if (!detector) throw missingDeidentifier();
+  const requireDeidentification = provider.requireDeidentification;
+  if (requireDeidentification && !detector) throw missingDeidentifier();
   const maps = new WeakMap<object, DeidentificationMap>();
   function restore(params: { responseFormat?: { type: string } }, json = false) {
     const map = maps.get(params);
@@ -379,12 +393,12 @@ export function withMandatoryDeidentification(
       ];
       const texts = [...messages.map(({ text }) => text), ...fixedText];
       if (texts.some((text) => text.search(tokenPattern) !== -1)) throw unsupportedZdrInput();
-      const { replace, map } = await makeRedactor(
-        texts,
-        detector,
-        options.contextPii,
-        params.abortSignal,
-      );
+      // Direct text is an explicit, separately authorized route, never a fallback.
+      if (requireDeidentification && !detector) throw missingDeidentifier();
+      const { replace, map } =
+        requireDeidentification && detector
+          ? await makeRedactor(texts, detector, options.contextPii, params.abortSignal)
+          : { replace: (text: string) => text, map: [] as DeidentificationMap };
       const prompt = messages.map(({ role, text }) =>
         role === "system"
           ? { role, content: replace(text) }

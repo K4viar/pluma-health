@@ -78,6 +78,7 @@ export function labRefinement(
   const config = aiSettings(repo.context);
   if (
     config.scribe?.kind !== "cloud_zdr" ||
+    !config.scribe.requireDeidentification ||
     !config.deidentifier ||
     config.deidentifier.kind === "cloud_zdr"
   )

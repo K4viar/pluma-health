@@ -13,8 +13,8 @@ disconnects all connected Web and Android clients.
 `apps/web` (served same-origin by the Electron host) and `apps/android` (connecting over HTTPS,
 such as Tailscale) are full-featured thin remote clients with no local database, local processing,
 or client-side Wasm engine. All MedCalc evaluations run on the server's native Lean engine
-(`/api/medcalc/*`). Clinicians can also pair a phone for encounter capture. Cloud ZDR requests
-require the local LLM `deidentifier` role before any cloud transport.
+(`/api/medcalc/*`). Clinicians can also pair a phone for encounter capture. Cloud ZDR uses reversible local pseudonymization by default; direct text requires an explicitly
+authorized route and credential. Local inference does not require a PII model.
 [Monorepo blueprint](docs/architecture/monorepo-blueprint.md)
 
 ## Run the application

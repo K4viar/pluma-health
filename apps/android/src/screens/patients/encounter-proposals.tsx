@@ -254,7 +254,7 @@ export function EncounterProposals({
       {generating && !cancelled && (
         <>
           <Message activity="analyze">
-            Gerando proposta… Se usar Cloud ZDR, a desidentificação local ocorre antes do envio.
+            Gerando proposta… Cloud ZDR segue a política de proteção configurada e autorizada.
           </Message>
           <Action
             secondary

@@ -28,11 +28,11 @@ A validação formal FIPS 140-3 exige um módulo criptográfico validado para o 
   host.
 - O OCR recebe arquivos por conexão direta em loopback. O OCR e os serviços de IA locais
   ignoram o proxy HTTP do ambiente do servidor.
-- Serviços de texto em nuvem exigem rota ZDR autorizada e desidentificação antes do envio.
-  A função `deidentifier` usa um modelo no próprio host para localizar identificadores. O servidor
-  usa marcadores reversíveis no texto enviado e mantém o mapa em memória. Falhas de
-  configuração, desidentificação ou validação impedem o envio. A detecção depende do modelo
-  local e das verificações de identificadores conhecidos.
+- Inferência integralmente local não exige o modelo PII. Serviços externos de texto exigem
+  rota ZDR autorizada. Por padrão, o modelo local `deidentifier` identifica trechos para
+  pseudonimização reversível; o mapa permanece em memória. Falhas impedem o envio, sem
+  fallback para texto direto. Texto direto exige opção explícita e autorização específica
+  do operador vinculada à rota e credencial. Consulte a [política de IA e privacidade](ai-privacy.md).
 - O Google Agenda é opcional e exige consentimento OAuth 2.0 com PKCE. O servidor guarda os
   tokens sob uma chave AES-GCM derivada para essa integração dentro do cofre criptografado. O
   navegador de consentimento pode usar outra sessão de navegador. O retorno só é aceito enquanto
@@ -88,12 +88,12 @@ de sessão fornecidos pelo chamador, modelos alternativos e modificadores de
 roteamento. O modelo no corpo deve corresponder ao modelo aprovado. Somente
 o transporte acrescenta a política de ZDR, o bloqueio de coleta de dados e
 fallbacks, a exigência de parâmetros suportados e a afinidade opaca. A
-desidentificação local continua obrigatória. Um modelo injetado não pode
+pseudonimização local é padrão e obrigatória nas rotas configuradas para essa proteção; texto direto exige autorização adicional vinculada à credencial. Um modelo injetado não pode
 substituir o transporte em nuvem quando a proteção ZDR ou a autorização
 gerenciada se aplicaria. O mesmo contrato se aplica em instalações próprias.
 
 A afinidade usa um identificador HMAC opaco com uma chave aleatória por
-referência de credencial, separado por cofre, profissional, escopo e rota.
+referência de credencial, separado por cofre, profissional, escopo, rota e modo de pseudonimização.
 Nenhum identificador clínico bruto nem a referência da credencial é enviado
 nesse campo. Afinidade não garante acerto de cache nem substitui ZDR.
 

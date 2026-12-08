@@ -189,7 +189,9 @@ test("Login recovery, local deidentifier settings, and Audit use the Brazilian P
   await expect(page).toHaveURL(/\/settings$/u);
   await page.getByRole("button", { name: "Preparar IA", exact: true }).click();
   const providers = page.getByTestId("ai-settings-section");
-  const deidentifier = providers.getByRole("group", { name: "Desidentificação local (Cloud ZDR)" });
+  const deidentifier = providers.getByRole("group", {
+    name: "Pseudonimização local (quando necessária)",
+  });
   await expect(deidentifier).toBeVisible();
   await expect(deidentifier.getByRole("option", { name: "Cloud ZDR" })).toHaveAttribute(
     "disabled",
@@ -207,6 +209,14 @@ test("Login recovery, local deidentifier settings, and Audit use the Brazilian P
   await save.click();
   await expect(providers.getByRole("alert")).toHaveText(
     "Cloud ZDR exige um modelo local de desidentificação configurado.",
+  );
+
+  const protection = scribe.getByLabel("Proteção de texto clínico");
+  await expect(protection).toHaveValue("redact");
+  await protection.selectOption("direct");
+  await save.click();
+  await expect(providers.getByRole("alert")).toContainText(
+    "Provedor, endpoint ou modelo fora da política ZDR",
   );
 
   await scribeProvider.selectOption("disabled");
