@@ -1,0 +1,153 @@
+"""Exercise the selection contract against the real tracked repository inventory."""
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+import unittest
+
+spec = importlib.util.spec_from_file_location("impact", Path(__file__).with_name("ci-impact.py"))
+impact = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(impact)
+FILES = impact.tracked()
+
+
+def plan(*paths, full=False):
+    return impact.plan(paths, FILES, full)
+
+
+def tests(result):
+    return {p for job in result["test_matrix"]["include"] for p in job["files"]}
+
+
+def journeys(result):
+    return {p for job in result["e2e_matrix"]["include"] for p in job["files"]}
+
+
+class ImpactTests(unittest.TestCase):
+    def test_docs_do_not_build_or_install(self):
+        p = plan("README.md", "docs/architecture/monorepo-blueprint.md")
+        self.assertFalse(any(p[key] for key in ("full", "test", "e2e", "lean", "build", "android", "static")))
+
+    def test_worker_is_isolated(self):
+        p = plan("packaging/telemetry/cloudflare/worker.ts")
+        self.assertTrue(p["worker"])
+        self.assertFalse(any(p[key] for key in ("test", "lean", "build", "android", "e2e")))
+
+    def test_agenda_has_affected_web_journeys_not_ocr(self):
+        p = plan("apps/web/src/features/agenda/agenda-list.tsx")
+        self.assertTrue(p["build"] and p["lean"] and p["test"])
+        self.assertFalse(p["standalone"] or p["android"] or p["worker"])
+        self.assertIn("quality/e2e/clinical-agenda-labs-flow.spec.ts", journeys(p))
+        self.assertNotIn("quality/e2e/ocr-lab-extraction.spec.ts", journeys(p))
+        self.assertNotIn("apps/server/bun-test/library.test.ts", tests(p))
+
+    def test_transitive_consumers_and_invariants(self):
+        p = plan("packages/vault-crypto/src/envelopes.ts")
+        self.assertTrue(p["standalone"] and p["e2e"] and p["lean"])
+        self.assertIn("apps/server", p["affected"])
+        self.assertIn("packages/vault-store", p["affected"])
+        self.assertIn("apps/server/bun-test/library.test.ts", tests(p))
+        self.assertIn("formal/invariants/invariants.test.ts", tests(p))
+        self.assertIn("packages/client-runtime/test/encounter-live.test.ts", tests(p))
+
+    def test_isolated_server_route_and_cross_cutting_auth(self):
+        p = plan("apps/server/src/native-schedule-routes.ts")
+        self.assertIn("quality/e2e/clinical-agenda-labs-flow.spec.ts", journeys(p))
+        self.assertNotIn("quality/e2e/ocr-lab-extraction.spec.ts", journeys(p))
+        self.assertIn("formal/invariants/invariants.test.ts", tests(p))
+        self.assertEqual(journeys(plan("apps/server/src/native-auth-routes.ts")), journeys(plan(full=True)))
+        self.assertEqual(journeys(plan("apps/web/src/features/auth/login-page.tsx")), journeys(plan(full=True)))
+        self.assertTrue(plan("packages/contracts/src/realtime/funnel1-defaults.json")["python"])
+
+    def test_lean_evidence_is_not_docs_only(self):
+        p = plan("docs/clinical-references/medcalc/references/README.md")
+        self.assertTrue(p["lean"] and p["test"])
+        self.assertIn("packages/medcalc-core", p["affected"])
+
+    def test_test_only_change(self):
+        p = plan("apps/server/bun-test/library.test.ts")
+        self.assertEqual(tests(p), {"apps/server/bun-test/library.test.ts"})
+        self.assertTrue(p["lean"])
+        self.assertFalse(p["e2e"] or p["build"])
+        self.assertEqual(p["test_matrix"]["include"][0]["parallel"], 1)
+        self.assertFalse(p["test_matrix"]["include"][0]["browser"])
+
+    def test_android_native_change(self):
+        p = plan("apps/android/android/app/src/main/java/br/com/medsuite/peplocal/MainActivity.kt")
+        self.assertTrue(p["android"] and p["test"])
+        self.assertFalse(p["e2e"] or p["standalone"])
+
+    def test_deleted_and_unknown_files_fail_safe(self):
+        p = plan("apps/web/src/features/agenda/deleted.tsx")
+        self.assertTrue(p["e2e"] and p["test"])
+        for path in ("bun.lock", "package.json", "apps/web/package.json", ".github/workflows/ci.yml", "tooling/ci-impact.py", "unclassified.bin"):
+            with self.subTest(path=path):
+                self.assertTrue(plan(path)["full"])
+
+    def test_all_unit_files_and_journeys_selected_once_on_release(self):
+        p = plan("README.md", full=True)
+        actual = [f for job in p["test_matrix"]["include"] for f in job["files"]]
+        self.assertCountEqual(actual, [f for f in FILES if impact.is_unit(f)])
+        expected = [f for f in FILES if f.startswith(impact.E2E) and f.endswith(".spec.ts") and not f.endswith("/auth-setup.spec.ts")]
+        actual = [f for job in p["e2e_matrix"]["include"] for f in job["files"]]
+        self.assertCountEqual(actual, expected)
+        self.assertTrue(all(p[key] for key in ("full", "static", "worker", "python", "lean", "build", "standalone", "android", "test", "e2e")))
+        for job in p["test_matrix"]["include"]:
+            if job["browser"]:
+                self.assertEqual(job["parallel"], 1)
+            else:
+                self.assertFalse(any(impact.is_browser(f) for f in job["files"]))
+        self.assertEqual([job["name"] for job in p["e2e_matrix"]["include"] if job["ocr"]], ["ocr"])
+
+    def test_runtime_documents_and_parity_are_not_plain_docs(self):
+        self.assertTrue(plan("docs/access-local.md")["standalone"])
+        self.assertTrue(plan("docs/architecture/multiplatform-parity.md")["static"])
+
+    def test_android_javascript_and_shared_dependencies_compile(self):
+        self.assertTrue(plan("apps/android/src/ui.tsx")["android"])
+        self.assertTrue(plan("packages/client-runtime/src/index.ts")["android"])
+
+    def test_shared_telemetry_quota_runs_both_implementations(self):
+        p = plan("tooling/telemetry-quota-core.ts")
+        self.assertTrue(p["worker"] and p["test"])
+        self.assertEqual(tests(p), {"tooling/telemetry-relay.test.ts"})
+        self.assertFalse(p["lean"] or p["e2e"])
+
+    def test_gate_requires_exactly_the_planned_jobs(self):
+        workflow = (impact.ROOT / ".github/workflows/ci.yml").read_text()
+        gate = workflow.split("  release-gate:\n", 1)[1]
+        code = textwrap.dedent(gate.split("python3 - <<'PY'\n", 1)[1].rsplit("\n          PY", 1)[0])
+        keys = ("static", "worker", "python", "lean", "build", "test", "e2e", "android")
+        outputs = {key: "true" if key == "test" else "false" for key in keys}
+        needs = {"plan": {"result": "success", "outputs": outputs}, **{key: {"result": "success" if key == "test" else "skipped"} for key in keys}}
+        def status(draft="false"):
+            return subprocess.run([sys.executable, "-B", "-c", code], env={**os.environ, "DRAFT": draft, "NEEDS": json.dumps(needs)}, capture_output=True).returncode
+        self.assertEqual(status(), 0)
+        self.assertNotEqual(status("true"), 0)
+        for failure in ("skipped", "failure", "cancelled"):
+            needs["test"]["result"] = failure
+            self.assertNotEqual(status(), 0)
+        needs["test"]["result"] = "success"
+        del outputs["test"]
+        self.assertNotEqual(status(), 0)
+        outputs["test"] = "true"
+        needs["plan"]["result"] = "failure"
+        self.assertNotEqual(status(), 0)
+
+    def test_standalone_tests_run_against_compiled_binary(self):
+        p = plan("apps/server/bun-test/standalone-telemetry.test.ts")
+        self.assertTrue(p["standalone"] and p["build"] and p["static"])
+        self.assertFalse(p["test"] or p["e2e"])
+
+    def test_ocr_spec_alone(self):
+        p = plan("quality/e2e/ocr-lab-extraction.spec.ts")
+        self.assertTrue(p["e2e"])
+        self.assertFalse(p["test"])
+        self.assertEqual([job["name"] for job in p["e2e_matrix"]["include"] if job["ocr"]], ["ocr"])
+
+
+if __name__ == "__main__":
+    unittest.main()
