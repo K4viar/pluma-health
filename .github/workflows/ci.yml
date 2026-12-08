@@ -6,7 +6,21 @@ on:
   push:
     branches:
       - main
-      - dev
+    tags:
+      - v*
+    paths:
+      - ".github/workflows/ci.yml"
+      - ".bun-version"
+      - "bun.lock"
+      - "package.json"
+      - "formal/medcalc-lean/**"
+      - "packages/medcalc-core/scripts/**"
+      - "packages/medcalc-core/src/**"
+      - "packages/medcalc-core/lean-engine/**"
+      - "packages/contracts/**"
+      - "docs/clinical-references/medcalc/**"
+      - "tooling/lean-build.mjs"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,9 +33,53 @@ env:
   ELAN_VERSION: v4.4.0
 
 jobs:
-  static:
+  plan:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.impact.outputs.full }}
+      static: ${{ steps.impact.outputs.static }}
+      worker: ${{ steps.impact.outputs.worker }}
+      python: ${{ steps.impact.outputs.python }}
+      lean: ${{ steps.impact.outputs.lean }}
+      build: ${{ steps.impact.outputs.build }}
+      standalone: ${{ steps.impact.outputs.standalone }}
+      android: ${{ steps.impact.outputs.android }}
+      test: ${{ steps.impact.outputs.test }}
+      e2e: ${{ steps.impact.outputs.e2e }}
+      test_matrix: ${{ steps.impact.outputs.test_matrix }}
+      e2e_matrix: ${{ steps.impact.outputs.e2e_matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Validate selection policy
+        run: python3 -B tooling/ci-impact-test.py
+      - name: Plan affected checks (release candidates run the complete suite)
+        id: impact
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          DEV_PROFILE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' }}
+          FULL: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/') }}
+          WARM_LEAN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          if [[ "$WARM_LEAN" == true ]]; then
+            python3 -B tooling/ci-impact.py --warm-lean --github-output
+          elif [[ "$FULL" == true ]]; then
+            python3 -B tooling/ci-impact.py --full --github-output
+          else
+            test -n "$BASE_SHA"
+            profile=()
+            if [[ "$DEV_PROFILE" == true ]]; then profile+=(--dev); fi
+            python3 -B tooling/ci-impact.py --base "$BASE_SHA" --github-output "${profile[@]}"
+          fi
+
+  static:
+    needs: plan
+    if: needs.plan.outputs.static == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -42,23 +100,58 @@ jobs:
         run: |
           bun run typecheck
           bun run tools:typecheck
+      - name: Check workspace hygiene
+        run: bun run hygiene
+      - name: Audit dependencies
+        run: bun run security:audit
+
+  worker:
+    needs: plan
+    if: needs.plan.outputs.worker == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
       - name: Test Cloudflare telemetry Worker and durable quotas
         working-directory: packaging/telemetry/cloudflare
         run: |
           bun install --frozen-lockfile
           bun run test
-      - name: Check workspace hygiene
-        run: bun run hygiene
+      - name: Audit Worker dependencies
+        working-directory: packaging/telemetry/cloudflare
+        run: bun audit --audit-level=moderate
+
+  python:
+    needs: plan
+    if: needs.plan.outputs.python == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Verify CPU and CUDA device selection
         run: |
           python3 -B -m unittest discover -s apps/nemotron -p test_inference_device.py
+          python3 -B -m unittest discover -s apps/nemotron -p test_refinement.py
           python3 -B -m unittest discover -s apps/local-ai -p test_pii_sidecar.py
-      - name: Audit dependencies
-        run: bun run security:audit
+      - name: Setup pinned Python runner for WebSocket refinement tests
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: "0.13.4"
+          enable-cache: false
+      - name: Verify refinement queue and WebSocket fallback without GPU or models
+        run: |
+          dependency=$(python3 -c 'import tomllib; d=tomllib.load(open("apps/local-ai/portable/pyproject.toml", "rb")); print(next(p for p in d["project"]["optional-dependencies"]["speech"] if p.startswith("websockets==")))')
+          uv run --no-project --python 3.13.16 --with "$dependency" python -B -m unittest discover -s apps/nemotron -p test_refinement_worker.py
 
   lean:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
+    needs: plan
+    if: needs.plan.outputs.lean == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -69,7 +162,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: formal/medcalc-lean/.lake/build/bin/medcalc_native
-          key: lean-verified-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json', 'formal/medcalc-lean/**/*.lean', 'packages/medcalc-core/scripts/**', 'packages/medcalc-core/lean-engine/**', 'docs/clinical-references/medcalc/**', 'tooling/lean-build.mjs') }}
+          key: lean-verified-noble-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json', 'formal/medcalc-lean/**/*.lean', 'packages/medcalc-core/scripts/**', 'packages/medcalc-core/src/**', 'packages/contracts/**', 'packages/medcalc-core/lean-engine/**', 'docs/clinical-references/medcalc/**', 'tooling/lean-build.mjs', '.bun-version', 'bun.lock', 'package.json') }}
       - name: Setup workspace for Lean verification
         if: steps.verified-lean.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-workspace
@@ -81,9 +174,9 @@ jobs:
           path: |
             ~/.elan
             formal/medcalc-lean/.lake/build
-          key: lean-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json') }}-${{ hashFiles('formal/medcalc-lean/**/*.lean') }}
+          key: lean-noble-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json') }}-${{ hashFiles('formal/medcalc-lean/**/*.lean') }}
           restore-keys: |
-            lean-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json') }}-
+            lean-noble-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json') }}-
       - name: Install elan and the pinned Lean toolchain
         if: steps.verified-lean.outputs.cache-hit != 'true'
         shell: bash
@@ -140,9 +233,9 @@ jobs:
           retention-days: 1
 
   build:
-    needs: lean
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
+    needs: [plan, lean]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.build == 'true' && needs.lean.result == 'success'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -157,12 +250,21 @@ jobs:
       - name: Restore native Lean executable permission
         run: chmod +x formal/medcalc-lean/.lake/build/bin/medcalc_native
       - name: Build standalone server and desktop host
+        if: needs.plan.outputs.standalone == 'true'
+        env:
+          PLUMA_RELEASE_RELAY_URL: https://telemetry.example.invalid
         run: bun run build
+      - name: Build web assets only
+        if: needs.plan.outputs.standalone != 'true'
+        run: bun run --filter @medsuite/web build
       - name: Verify compiled standalone server
+        if: needs.plan.outputs.standalone == 'true'
         env:
           PEP_LOCAL_TEST_STANDALONE_BIN: output/release/pep-local
-        run: bun test apps/server/bun-test/standalone-clinical.test.ts
+          PLUMA_EXPECT_COMPILED_TELEMETRY: "true"
+        run: bun test apps/server/bun-test/standalone-clinical.test.ts apps/server/bun-test/standalone-telemetry.test.ts
       - name: Upload built web assets
+        if: needs.plan.outputs.e2e == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: web-dist
@@ -172,45 +274,46 @@ jobs:
           retention-days: 1
 
   test:
-    needs: lean
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    needs: [plan, lean]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.test == 'true' && (needs.lean.result == 'success' || needs.lean.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
+      matrix: ${{ fromJSON(needs.plan.outputs.test_matrix) }}
+    name: test (${{ matrix.name }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
       - name: Download native Lean engine
+        if: matrix.lean
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: medcalc-native
           path: formal/medcalc-lean/.lake/build/bin
       - name: Restore native Lean executable permission
+        if: matrix.lean
         run: chmod +x formal/medcalc-lean/.lake/build/bin/medcalc_native
       - uses: ./.github/actions/setup-chromium
-      - name: Run unit, integration, and invariant tests (shard ${{ matrix.shard }}/3)
-        run: >-
-          bun test --parallel=2 --shard=${{ matrix.shard }}/3
-          --path-ignore-patterns quality/e2e
-          --path-ignore-patterns .worktrees
-          --path-ignore-patterns output
-          --path-ignore-patterns "**/dist"
-          --path-ignore-patterns "**/standalone-clinical.test.ts"
+        if: matrix.browser
+      - name: Run selected tests (integration and browser workloads isolated)
+        env:
+          FILES: ${{ toJSON(matrix.files) }}
+          PARALLEL: ${{ matrix.parallel }}
+        run: |
+          python3 -B tooling/ci-run-selection.py bun-test
 
   e2e:
-    needs: [lean, build]
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
+    needs: [plan, lean, build]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.e2e == 'true' && needs.lean.result == 'success' && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
+      matrix: ${{ fromJSON(needs.plan.outputs.e2e_matrix) }}
+    name: e2e (${{ matrix.name }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -230,19 +333,20 @@ jobs:
           path: apps/web/dist
       - uses: ./.github/actions/setup-chromium
       - name: Cache OCR runtime for browser tests
+        if: matrix.ocr
         id: ocr-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/pluma-e2e-ocr
           key: e2e-ocr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/local-ai/ocr-requirements.txt', 'apps/local-ai/ocr_sidecar.py', 'apps/local-ai/install.py') }}
       - name: Setup uv for OCR install
-        if: steps.ocr-cache.outputs.cache-hit != 'true'
+        if: matrix.ocr && steps.ocr-cache.outputs.cache-hit != 'true'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
           version: "0.13.4"
           enable-cache: false
       - name: Install pinned OCR runtime
-        if: steps.ocr-cache.outputs.cache-hit != 'true'
+        if: matrix.ocr && steps.ocr-cache.outputs.cache-hit != 'true'
         env:
           UV_LINK_MODE: copy
           UV_PYTHON_PREFERENCE: only-managed
@@ -250,36 +354,75 @@ jobs:
           UV_PYTHON_INSTALL_DIR="$HOME/.cache/pluma-e2e-ocr/python" \
           PEP_LOCAL_LOCAL_AI_DIR="$HOME/.cache/pluma-e2e-ocr/local-ai" \
           uv run --no-project --python 3.13.16 apps/local-ai/install.py --ocr-only
-      - name: Run browser journeys and smoke probes (shard ${{ matrix.shard }}/4)
+      - name: Run selected browser journeys
         env:
           PEP_LOCAL_E2E_STATIC: "1"
+          PEP_LOCAL_E2E_SKIP_OCR: ${{ matrix.ocr && '0' || '1' }}
+          FILES: ${{ toJSON(matrix.files) }}
+          OCR: ${{ matrix.ocr }}
         run: |
-          PEP_LOCAL_LOCAL_AI_DIR="$HOME/.cache/pluma-e2e-ocr/local-ai" \
-          bun run test:e2e -- --shard=${{ matrix.shard }}/4
+          if [[ "$OCR" == true ]]; then export PEP_LOCAL_LOCAL_AI_DIR="$HOME/.cache/pluma-e2e-ocr/local-ai"; fi
+          python3 -B tooling/ci-run-selection.py e2e
+
+  android:
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Select JDK 17 and install declared Android SDK packages
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/java"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          python3 -B tooling/ci-run-selection.py android-sdk
+      - name: Cache Gradle dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/**/*.gradle', 'apps/android/android/gradle.properties', 'apps/android/android/gradle/wrapper/gradle-wrapper.properties', 'bun.lock') }}
+      - name: Compile Android and run JVM unit tests
+        working-directory: apps/android/android
+        env:
+          FULL: ${{ needs.plan.outputs.full }}
+        run: |
+          abis=x86_64
+          if [[ "$FULL" == true ]]; then abis=x86_64,arm64-v8a; fi
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:createBundleReleaseJsAndAssets -PreactNativeArchitectures="$abis" --max-workers=2 --console=plain
 
   release-gate:
-    needs: [static, lean, test, build, e2e]
+    name: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'dev-gate' || 'release-gate' }}
+    needs: [plan, static, worker, python, lean, test, build, e2e, android]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      # A skipped required job counts as passing on GitHub.
-      - name: Keep the release gate blocked while the pull request is a draft
-        if: github.event_name == 'pull_request' && github.event.pull_request.draft
-        run: |
-          echo "::notice::Mark the pull request ready for review to run the release gate."
-          exit 1
-      - name: Require all CI jobs to succeed
+      # A skipped required job counts as passing on GitHub; the gate itself never skips.
+      - name: Require successful plan and every selected job; reject accidental skips
         env:
-          STATIC_RESULT: ${{ needs.static.result }}
-          LEAN_RESULT: ${{ needs.lean.result }}
-          TEST_RESULT: ${{ needs.test.result }}
-          BUILD_RESULT: ${{ needs.build.result }}
-          E2E_RESULT: ${{ needs.e2e.result }}
+          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          for status in "$STATIC_RESULT" "$LEAN_RESULT" "$TEST_RESULT" "$BUILD_RESULT" "$E2E_RESULT"; do
-            if [[ "$status" != "success" ]]; then
-              echo "CI gate failed (static=$STATIC_RESULT, lean=$LEAN_RESULT, test=$TEST_RESULT, build=$BUILD_RESULT, e2e=$E2E_RESULT)" >&2
-              exit 1
-            fi
-          done
+          python3 - <<'PY'
+          import json, os
+          n = json.loads(os.environ["NEEDS"])
+          if os.environ["DRAFT"] == "true" or n["plan"]["result"] != "success":
+              raise SystemExit("CI gate blocked: draft or unsuccessful impact plan")
+          plan = n["plan"]["outputs"]
+          for job, value in n.items():
+              if job == "plan":
+                  continue
+              selected = plan.get(job)
+              expected = {"true": "success", "false": "skipped"}.get(selected)
+              if expected is None or value["result"] != expected:
+                  raise SystemExit(f"CI gate blocked: {job} selected={selected}, result={value['result']}, expected={expected}")
+              print(f"{job}: {value['result']} (selected={selected})")
+          PY
