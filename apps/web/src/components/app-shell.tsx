@@ -312,7 +312,8 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, [mobileNavOpen]);
 
-  const canLockVault = variant.kind === "clinical" && roleHasPermission(role, "settings:manage");
+  const canManageVault = variant.kind === "clinical" && roleHasPermission(role, "settings:manage");
+  const canLockVault = canManageVault && vaultStatusQuery.data?.managed !== true;
   const canUseAssistant = clinical && roleHasPermission(role, "clinical:write");
 
   const connected = variant.kind === "native" || ws.status === "connected";
@@ -405,7 +406,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
             nativeActions={variant.kind === "native" ? variant.actions : undefined}
             headerSlots={headerSlots ?? integratedSlots}
             canUseAssistant={canUseAssistant}
-            canMintToken={canLockVault}
+            canMintToken={canManageVault}
             helpOpen={helpOpen}
             inactivityMinutes={inactivityMinutes}
             lockingSession={lockingSession}

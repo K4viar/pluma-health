@@ -4,6 +4,7 @@ import { ScoreProposalCard } from "../medcalc/extraction";
 import { AudioStreamId } from "../primitives/ids";
 import { PrescriptionProposal } from "../rx/proposal";
 import { UuidString, DateTimeString, NonEmptyString } from "../schema";
+import { DeviceTranscriptTurn } from "../ai/device-execution";
 import { AudioStreamConfig, LiveTranscriptEvent } from "./audio-stream";
 import { YjsPresenceState, YjsSyncFrame } from "./yjs-sync";
 
@@ -113,7 +114,23 @@ export const EncounterClientControl = Schema.Union([
     streamId,
     fromSequence: sequence,
   }),
-  Schema.Struct({ ...version1, type: Schema.Literal("audio.stop"), streamId }),
+  Schema.Struct({
+    ...version1,
+    type: Schema.Literal("audio.device-frame"),
+    streamId,
+    sequence,
+    pcm: Schema.NonEmptyString.check(Schema.isMaxLength(21336)),
+    turns: Schema.Array(DeviceTranscriptTurn).check(Schema.isMaxLength(128)),
+  }),
+  Schema.Struct({
+    ...version1,
+    type: Schema.Literal("audio.stop"),
+    streamId,
+    deviceTurns: Schema.optionalKey(
+      Schema.Array(DeviceTranscriptTurn).check(Schema.isMaxLength(128)),
+    ),
+  }),
+  Schema.Struct({ ...version1, type: Schema.Literal("audio.device-abort"), streamId }),
   Schema.Struct({ ...version1, type: Schema.Literal("ping") }),
 ]);
 

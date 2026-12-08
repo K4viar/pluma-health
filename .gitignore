@@ -28,3 +28,10 @@ data
 *.pepvault-*
 *.pepdelta
 *.partial
+
+# Local diagnostic state (never commit installation identifiers or activity).
+.pluma-telemetry/
+
+!.env.relay.example
+
+!.env.cloud.example

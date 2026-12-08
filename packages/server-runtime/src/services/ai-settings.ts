@@ -3,6 +3,7 @@ import {
   ModelRegistry,
   makePrefixAdmission,
   type ModelRegistryOptions,
+  type DecisionModel,
 } from "@medsuite/ai-pipeline";
 import {
   AiRole,
@@ -184,6 +185,11 @@ export function publicSettings(config: ClinicianAiSettings): typeof PublicClinic
 }
 
 export type PublicAiSettings = ReturnType<typeof publicSettings>;
+// A request-local override supplied only by the authenticated foreground broker.
+export const DeviceModelOverrides = Context.Reference<{
+  decision?: DecisionModel;
+}>("@medsuite/DeviceModelOverrides", { defaultValue: () => ({}) });
+
 const ActiveModelRegistry = Context.Reference<
   Context.Service.Shape<typeof ModelRegistry> | undefined
 >("@medsuite/ActiveModelRegistry", { defaultValue: () => undefined });
@@ -286,7 +292,11 @@ export function makeAiSettingsLayer(
             })
           : undefined;
       if (admission) yield* Effect.addFinalizer(() => Effect.sync(() => admission.close()));
-      const make = (input: ClinicianAiSettings, cacheScope?: PromptCacheScope) => {
+      const make = (
+        input: ClinicianAiSettings,
+        cacheScope?: PromptCacheScope,
+        overrides?: typeof DeviceModelOverrides.Service,
+      ) => {
         for (const role of AiRole.literals) {
           const provider = input[role];
           if (provider?.kind === "local") localEndpoint(provider.baseUrl);
@@ -326,6 +336,13 @@ export function makeAiSettingsLayer(
                     }
                   : undefined,
             }),
+          ...(overrides?.decision && {
+            decisionModels: {
+              ...resolvedOptions.decisionModels,
+              score_router: overrides.decision,
+              rx_selector: overrides.decision,
+            },
+          }),
         });
       };
 
@@ -432,16 +449,22 @@ export function makeAiSettingsLayer(
               return saveSettings(context, input);
             }),
           withSettings: (config, program, cacheScope) =>
-            Effect.try({
-              try: () =>
-                make(localAiOptions?.managedResources?.overlay(config) ?? config, cacheScope),
-              catch: (error) =>
-                error instanceof ZdrPolicyViolationError
-                  ? error
-                  : new ZdrPolicyViolationError({ message: "Configuração de IA inválida." }),
-            }).pipe(
-              Effect.flatMap((registry) =>
-                Effect.provideService(program, ActiveModelRegistry, registry),
+            Effect.flatMap(DeviceModelOverrides, (overrides) =>
+              Effect.try({
+                try: () =>
+                  make(
+                    localAiOptions?.managedResources?.overlay(config) ?? config,
+                    cacheScope,
+                    overrides,
+                  ),
+                catch: (error) =>
+                  error instanceof ZdrPolicyViolationError
+                    ? error
+                    : new ZdrPolicyViolationError({ message: "Configuração de IA inválida." }),
+              }).pipe(
+                Effect.flatMap((registry) =>
+                  Effect.provideService(program, ActiveModelRegistry, registry),
+                ),
               ),
             ),
         }),

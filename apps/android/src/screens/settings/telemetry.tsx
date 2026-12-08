@@ -1,0 +1,117 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TelemetryPreferences } from "@medsuite/contracts/settings";
+import type { ScreenProps } from "../../navigation";
+import { Action, Message, Section, SwitchRow } from "../../ui";
+import { Load } from "../controls";
+const key = ["settings", "telemetry"] as const;
+const choices: readonly [keyof TelemetryPreferences, string][] = [
+  ["localDiagnostics", "Diagnósticos locais"],
+  ["usage", "Estatísticas de utilização"],
+  ["performance", "Desempenho e IA"],
+  ["errors", "Erros técnicos"],
+];
+export function TelemetrySettings({ hub }: ScreenProps) {
+  const cache = useQueryClient();
+  const status = useQuery({
+    queryKey: key,
+    queryFn: hub.settings.getTelemetryStatus,
+    refetchInterval: 15_000,
+  });
+  const update = useMutation({
+    mutationFn: hub.settings.updateTelemetryPreferences,
+    onSuccess: (data) => cache.setQueryData(key, data),
+  });
+  return (
+    <Load query={status}>
+      {(data) => (
+        <>
+          <Section title="Compartilhamento opcional">
+            <Message>
+              As preferências se aplicam ao servidor da clínica. Nenhum conteúdo clínico é enviado
+              pela telemetria. Os dados externos destinam-se a diagnósticos privados do mantenedor
+              ou ao destino configurado.
+            </Message>
+            {choices.map(([name, label]) => (
+              <SwitchRow
+                key={name}
+                label={label}
+                value={data.preferences[name] ?? false}
+                disabled={update.isPending}
+                onValueChange={(value) => update.mutate({ ...data.preferences, [name]: value })}
+              />
+            ))}
+            <Message>
+              PostHog: {data.configured ? "configurado" : "não configurado"} · OTLP:{" "}
+              {data.otlpConfigured ? "configurado" : "não configurado"}
+            </Message>
+            <Action
+              label="Desativar compartilhamento externo"
+              onPress={() =>
+                update.mutate({
+                  ...data.preferences,
+                  usage: false,
+                  performance: false,
+                  errors: false,
+                })
+              }
+              disabled={update.isPending}
+            />
+            {update.isError && <Message>Não foi possível salvar as preferências.</Message>}
+          </Section>
+          {data.preferences.localDiagnostics && (
+            <Section title="Diagnósticos desta sessão">
+              {data.resources && (
+                <Message>
+                  CPU do servidor: {data.resources.cpuPercent}% · Memória:{" "}
+                  {Math.round(data.resources.rssBytes / 1048576)} MiB
+                </Message>
+              )}
+              {data.gpu && (
+                <>
+                  {data.gpu.totalMib !== null && data.gpu.freeMib !== null && (
+                    <Message>
+                      VRAM: {data.gpu.totalMib - data.gpu.freeMib} / {data.gpu.totalMib} MiB em uso
+                    </Message>
+                  )}
+                  <Message>
+                    Trocas: {data.gpu.swaps} · Descarregamentos: {data.gpu.evictions}
+                  </Message>
+                  {data.gpu.slots.map((slot) => (
+                    <Message key={slot.component}>
+                      {slot.component}: {slot.loaded ? "carregado" : "inativo"} · Reserva estimada:{" "}
+                      {slot.reservedMib} MiB
+                    </Message>
+                  ))}
+                </>
+              )}
+              {data.processes.map((item) => (
+                <Message key={item.component}>
+                  {item.component}: {item.processCount} processo(s) ·{" "}
+                  {Math.round(item.rssBytes / 1048576)} MiB · CPU aproximada: {item.cpuPercent}%
+                  {item.gpuMemoryMib !== null && " · VRAM medida: " + item.gpuMemoryMib + " MiB"}
+                </Message>
+              ))}
+              <Message>
+                Fila externa: {data.queued} · Descartados: {data.dropped}
+              </Message>
+              {!data.historyWritable && (
+                <Message>Não foi possível persistir ou apagar o histórico local.</Message>
+              )}
+              {data.history.map((day) => (
+                <Message key={day.day}>
+                  {day.day}: {day.operations.reduce((sum, item) => sum + item.count, 0)} operações ·
+                  Pico de RAM: {Math.round(day.peakRssBytes / 1048576)} MiB
+                </Message>
+              ))}
+              {data.operations.map((item) => (
+                <Message key={item.feature}>
+                  {item.feature}: {item.count} operações · {item.failures} falhas · {item.meanMs} ms
+                </Message>
+              ))}
+            </Section>
+          )}
+        </>
+      )}
+    </Load>
+  );
+}

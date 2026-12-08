@@ -1,0 +1,29 @@
+[Unit]
+Description=Pluma Health private telemetry relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pluma-telemetry
+Group=pluma-telemetry
+EnvironmentFile=/etc/pluma/relay.env
+StateDirectory=pluma-telemetry
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/pluma-telemetry
+ExecStart=/usr/local/bin/pluma-telemetry-relay
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

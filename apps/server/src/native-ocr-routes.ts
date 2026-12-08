@@ -35,7 +35,11 @@ export function registerNativeOcrRoutes(
   access: NativeRouteAccess,
   run: NativeClinicalRunner,
 ) {
-  const extract = async (c: Context, input: typeof OcrUploadInput.Type) => {
+  const extract = async (
+    c: Context,
+    input: typeof OcrUploadInput.Type,
+    deviceReport?: typeof OcrExtractionResult.Type,
+  ) => {
     const bytes = Buffer.from(input.contentBase64, "base64");
     try {
       if (
@@ -44,6 +48,27 @@ export function registerNativeOcrRoutes(
         bytes.toString("base64") !== input.contentBase64
       )
         throw new AppError("Arquivo inválido ou maior que 10 MB.");
+      if (deviceReport) {
+        const validMagic =
+          input.mediaType === "application/pdf"
+            ? bytes.subarray(0, 5).toString() === "%PDF-"
+            : input.mediaType === "image/png"
+              ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+              : input.mediaType === "image/jpeg"
+                ? bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
+                : bytes.subarray(0, 4).toString() === "RIFF" &&
+                  bytes.subarray(8, 12).toString() === "WEBP";
+        if (!validMagic || Buffer.byteLength(JSON.stringify(deviceReport)) > 2 * 1024 * 1024)
+          throw new AppError("Formato do laudo ou do texto reconhecido inválido.");
+        if (deviceReport.pages.every(({ text }) => !text.trim()))
+          throw new AppError("Nenhum texto foi reconhecido.");
+        if (
+          deviceReport.pages.some((page, index) => page.page !== index + 1) ||
+          (input.mediaType !== "application/pdf" && deviceReport.pages.length !== 1)
+        )
+          throw new AppError("Páginas de OCR inválidas.");
+        return deviceReport;
+      }
       const result = await runtime.runPromiseExit(
         Effect.flatMap(NativeOcr, (ocr) => ocr.extract(bytes, input.mediaType)),
         { signal: c.req.raw.signal },
@@ -76,7 +101,7 @@ export function registerNativeOcrRoutes(
     const before = await run(c, "clinical:write", (repo) =>
       labReviewScope(repo.context, headers, patientId, consultationId),
     );
-    const report = await extract(c, input);
+    const report = await extract(c, input, input.deviceOcrReport);
     if (c.req.raw.signal.aborted) throw new AppError("Leitura cancelada.");
     const program = input.refineLabels
       ? await run(c, "clinical:write", (repo) => {
@@ -100,6 +125,7 @@ export function registerNativeOcrRoutes(
         before,
         input,
         refined?.value,
+        input.deviceOcrReport ? "device" : undefined,
       ),
     );
     return c.json(Schema.encodeSync(LabExtractionProposal)(proposal));

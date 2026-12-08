@@ -117,6 +117,7 @@ export function makeOcrLayer(options: LocalAiRuntimeOptions) {
               ),
             catch: unavailable,
           });
+          options.observeProcess?.("ocr", child);
           const ready = Promise.withResolvers<number>();
           void (async () => {
             let pending = "";

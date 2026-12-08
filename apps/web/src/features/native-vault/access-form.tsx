@@ -195,6 +195,15 @@ export function VaultAccessForm({
   status: UninitializedStatus | LockedStatus;
   onRecoveryKeyIssued?: (recoveryKey: string) => void;
 }) {
+  if (status.managed)
+    return (
+      <Gate title="Ambiente hospedado indisponível">
+        <p>
+          O desbloqueio deste cofre é administrado pelo serviço. Aguarde a recuperação do ambiente
+          ou contate o suporte.
+        </p>
+      </Gate>
+    );
   if (status.state === "uninitialized") {
     return (
       <VaultOnboardingForm

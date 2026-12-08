@@ -292,6 +292,7 @@ export class PortableProcesses {
         },
       },
     );
+    this.host.observeProcess?.("strata", child);
     void Bun.write(join(configDir, "terminal-error.log"), child.stderr).catch(() => {});
     const worker = {
       child,
@@ -396,6 +397,7 @@ export class PortableProcesses {
         windowsHide: true,
       },
     );
+    this.host.observeProcess?.("d1_2b", child);
     const base = `http://${bind}:${port}`;
     try {
       await awaitHealth({ child, base, key: files.runtime, secret }, signal, Date.now() + 45_000);

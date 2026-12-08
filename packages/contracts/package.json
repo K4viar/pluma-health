@@ -61,6 +61,7 @@
     "./ai/scribe": "./src/ai/scribe.ts",
     "./ai/semantic-fields": "./src/ai/semantic-fields.ts",
     "./ai/deidentification": "./src/ai/deidentification.ts",
+    "./ai/device-execution": "./src/ai/device-execution.ts",
     "./ai/ocr": "./src/ai/ocr.ts",
     "./ai/assistant": "./src/ai/assistant.ts",
     "./medcalc/http": "./src/medcalc/http.ts",

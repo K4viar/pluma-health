@@ -28,6 +28,107 @@ import {
 
 export type InjectedModel = Parameters<typeof wrapLanguageModel>[0]["model"];
 
+export type ModelObservation = {
+  readonly role: AiRole;
+  readonly backend: "local" | "cloud" | "injected";
+  readonly durationMs: number;
+  readonly success: boolean;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+};
+
+export function withModelObservation(
+  model: InjectedModel,
+  role: AiRole,
+  backend: ModelObservation["backend"],
+  observe: (observation: ModelObservation) => void,
+): InjectedModel {
+  const start = () => {
+    const began = performance.now();
+    let recorded = false;
+    return (
+      success: boolean,
+      usage?: {
+        inputTokens: { total: number | undefined };
+        outputTokens: { total: number | undefined };
+      },
+    ) => {
+      if (recorded) return;
+      recorded = true;
+      try {
+        observe({
+          role,
+          backend,
+          durationMs: performance.now() - began,
+          success,
+          ...(usage?.inputTokens.total !== undefined && { inputTokens: usage.inputTokens.total }),
+          ...(usage?.outputTokens.total !== undefined && {
+            outputTokens: usage.outputTokens.total,
+          }),
+        });
+      } catch {
+        /* Observability must not affect model execution. */
+      }
+    };
+  };
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: "v4",
+      async wrapGenerate({ doGenerate }) {
+        const done = start();
+        try {
+          const result = await doGenerate();
+          done(true, result.usage);
+          return result;
+        } catch (error) {
+          done(false);
+          throw error;
+        }
+      },
+      async wrapStream({ doStream }) {
+        const done = start();
+        try {
+          const result = await doStream();
+          const reader = result.stream.getReader();
+          let failed = false;
+          const stream = new ReadableStream<
+            NonNullable<Awaited<ReturnType<typeof reader.read>>["value"]>
+          >({
+            async pull(controller) {
+              try {
+                const chunk = await reader.read();
+                if (chunk.done) {
+                  done(false);
+                  controller.close();
+                } else {
+                  if (chunk.value.type === "error") failed = true;
+                  if (chunk.value.type === "finish") done(!failed, chunk.value.usage);
+                  controller.enqueue(chunk.value);
+                }
+              } catch (error) {
+                done(false);
+                controller.error(error);
+              }
+            },
+            async cancel(reason) {
+              try {
+                await reader.cancel(reason);
+              } finally {
+                done(false);
+              }
+            },
+          });
+          return { ...result, stream };
+        } catch (error) {
+          done(false);
+          throw error;
+        }
+      },
+    },
+  });
+}
+
 export function withModelLease(
   model: InjectedModel,
   runWithLease: <T>(signal: AbortSignal | undefined, work: () => PromiseLike<T>) => Promise<T>,
@@ -127,6 +228,8 @@ export interface ModelRegistryOptions {
   readonly decisionModels?: Partial<Record<DecisionRole, DecisionModel>>;
   readonly openMedPiiDetector?: DeidentifierDetector;
   readonly d1DecisionModel?: DecisionModel;
+  readonly authorizeCloudRequest?: (role: AiRole, body: unknown, model: string) => string;
+  readonly observeModel?: (observation: ModelObservation) => void;
   readonly wrapLocalModel?: (
     role: AiRole,
     model: InjectedModel,
@@ -241,11 +344,20 @@ export function makeModelRegistry(
       });
     }
   }
-  const deidentifierModel =
+  const rawDeidentifierModel =
     options.models?.deidentifier ??
     (deidentifier?.kind === "local"
       ? localModel("deidentifier", deidentifier, options.wrapLocalModel)
       : undefined);
+  const deidentifierModel =
+    rawDeidentifierModel && options.observeModel
+      ? withModelObservation(
+          rawDeidentifierModel,
+          "deidentifier",
+          options.models?.deidentifier ? "injected" : "local",
+          options.observeModel,
+        )
+      : rawDeidentifierModel;
   const deidentifierDetector =
     deidentifier?.kind === "openmed_pii" ? options.openMedPiiDetector : undefined;
   if (deidentifier?.kind === "openmed_pii" && !deidentifierDetector) {
@@ -320,8 +432,12 @@ export function makeModelRegistry(
                   message: "Destino fora do endpoint ZDR autorizado.",
                 });
               }
+              const body = options.authorizeCloudRequest?.(role, init?.body, provider.model);
+              const headers = new Headers(init?.headers);
+              if (body !== undefined) headers.delete("content-length");
               return fetch(input, {
                 ...init,
+                ...(body !== undefined && { body, headers }),
                 redirect: "error",
                 timeout: encounterProposalTimeoutSeconds * 1000,
               });
@@ -330,15 +446,26 @@ export function makeModelRegistry(
           ),
         }).languageModel(provider.model);
       factories.set(role, (contextPii) =>
-        withMandatoryDeidentification(model, provider, {
-          allowlist,
-          ...(deidentifierDetector
-            ? { deidentifierDetector }
-            : deidentifierModel
-              ? { deidentifierModel }
-              : {}),
-          ...(contextPii && { contextPii }),
-        }),
+        withMandatoryDeidentification(
+          options.observeModel
+            ? withModelObservation(
+                model,
+                role,
+                injected ? "injected" : "cloud",
+                options.observeModel,
+              )
+            : model,
+          provider,
+          {
+            allowlist,
+            ...(deidentifierDetector
+              ? { deidentifierDetector }
+              : deidentifierModel
+                ? { deidentifierModel }
+                : {}),
+            ...(contextPii && { contextPii }),
+          },
+        ),
       );
     } else if (injected || configured?.kind === "local") {
       const model =
@@ -352,7 +479,12 @@ export function makeModelRegistry(
               options.experimentalIncrementalEvidencePrefix === true,
             )
           : undefined);
-      if (model) factories.set(role, () => model);
+      if (model) {
+        const observed = options.observeModel
+          ? withModelObservation(model, role, injected ? "injected" : "local", options.observeModel)
+          : model;
+        factories.set(role, () => observed);
+      }
     }
   }
 

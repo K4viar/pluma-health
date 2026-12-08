@@ -44,6 +44,7 @@ export function registerNativeVaultRoutes(
   runtime: NativeRuntime,
   access: NativeRouteAccess,
   security: ReturnType<typeof registerNativeRequestSecurity>,
+  managed = false,
 ) {
   const { execute, actor } = access;
   const { secureCookie, isLoopbackClient, resolveClientIp } = security;
@@ -55,9 +56,9 @@ export function registerNativeVaultRoutes(
       }),
     );
     if (status.state !== "restoring" && !isLoopbackClient(c) && !status.exposeProfilesOnLan) {
-      return c.json({ ...status, publicProfiles: [] });
+      return c.json({ ...status, ...(managed && { managed: true }), publicProfiles: [] });
     }
-    return c.json(status);
+    return c.json({ ...status, ...(managed && { managed: true }) });
   });
 
   app.post("/api/vault/create", async (c) => {

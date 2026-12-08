@@ -28,6 +28,14 @@ on:
       - "packaging/**"
       - "apps/server/package.json"
       - "apps/server/src/server.ts"
+      - "apps/server/src/telemetry/**"
+      - "apps/server/src/device-*.ts"
+      - "apps/server/bun-test/device-*.test.ts"
+      - "packages/contracts/src/ai/device-execution.ts"
+      - "packages/server-runtime/src/services/nemotron-transcription.ts"
+      - "quality/e2e-bridge/**"
+      - "apps/server/bun-test/analytics.test.ts"
+      - "tooling/telemetry-relay*.ts"
       - "apps/server/src/native-maintenance.ts"
       - "quality/e2e-desktop/**"
       - "quality/e2e/helpers.ts"
@@ -80,6 +88,10 @@ jobs:
           restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bun-version') }}-
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      - name: Verify portable telemetry privacy
+        env:
+          PLUMA_TELEMETRY_ENABLED: "false"
+        run: bun test apps/server/bun-test/analytics.test.ts tooling/telemetry-relay.test.ts
       - name: Cache the native Lean executable
         id: lean-engine
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -151,6 +163,8 @@ jobs:
         if: steps.lean-engine.outputs.cache-hit != 'true'
         working-directory: formal/medcalc-lean
         run: lake build medcalc_native
+      - name: Verify device execution contracts and speech transport
+        run: bun test apps/server/bun-test/device-execution-worker.test.ts apps/server/bun-test/device-transcription.test.ts apps/server/bun-test/device-nemotron-protocol.test.ts apps/server/bun-test/device-delegation.test.ts apps/server/bun-test/device-clinical-integration.test.ts
       - name: Build standalone server and desktop host
         run: bun run build
       - name: Install Electron display dependencies

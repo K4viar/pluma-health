@@ -19,6 +19,7 @@
     "@medsuite/ui": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
+    "@tesseract.js-data/por": "1.0.0",
     "@tiptap/extension-collaboration": "catalog:",
     "@tiptap/extension-list": "catalog:",
     "@tiptap/extension-table": "catalog:",
@@ -30,6 +31,7 @@
     "pdfjs-dist": "6.5.438",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "tesseract.js": "7.0.0",
     "yjs": "catalog:"
   },
   "devDependencies": {

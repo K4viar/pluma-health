@@ -28,9 +28,24 @@ const { values } = parseArgs({
     outfile: { type: "string" },
     "lean-bin": { type: "string" },
     "skip-web": { type: "boolean" },
+    "telemetry-relay-url": { type: "string" },
   },
   strict: true,
 });
+const telemetryRelayUrl =
+  values["telemetry-relay-url"] ?? process.env.PLUMA_RELEASE_RELAY_URL ?? "";
+if (telemetryRelayUrl) {
+  const url = new URL(telemetryRelayUrl);
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  )
+    throw new Error("Telemetry relay must be a public HTTPS origin");
+}
 const hostTarget =
   "bun-" + (process.platform === "win32" ? "windows" : process.platform) + "-" + process.arch;
 const target = values.target ?? hostTarget;
@@ -121,6 +136,7 @@ const allowed = new Set([
   ".woff2",
   ".ttf",
   ".bcmap",
+  ".gz",
   ".pfb",
   ".md",
   ".json",
@@ -168,6 +184,7 @@ try {
       "--target=" + target,
       "--outfile=" + outfile,
       "--metafile=" + metadata,
+      "--define=PLUMA_RELEASE_RELAY_URL=" + JSON.stringify(telemetryRelayUrl),
       "--no-compile-autoload-dotenv",
       "--no-compile-autoload-bunfig",
       "--no-compile-autoload-tsconfig",

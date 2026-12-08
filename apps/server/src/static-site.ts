@@ -18,6 +18,7 @@ const types: Record<string, string> = {
   ".woff2": "font/woff2",
   ".ttf": "font/ttf",
   ".bcmap": "application/octet-stream",
+  ".gz": "application/gzip",
   ".pfb": "application/octet-stream",
   ".md": "text/plain; charset=utf-8",
   ".json": "application/json; charset=utf-8",
@@ -34,7 +35,7 @@ function assetType(path: string) {
   return types[extname(path)] ?? (licenseFiles.has(basename(path)) ? types[".md"] : undefined);
 }
 
-export async function registerStaticSite(app: Hono): Promise<void> {
+export async function registerStaticSite(app: Hono, publicOrigin?: string): Promise<void> {
   const assets = new Map<string, { file: Blob; type: string }>();
   const manifest = Bun.embeddedFiles.find(
     (file) => "name" in file && file.name === "pep-assets-manifest.json",
@@ -95,7 +96,7 @@ export async function registerStaticSite(app: Hono): Promise<void> {
       return c.json({ ok: false, error: "Rota não encontrada." }, 404);
     const asset = assets.get(path) ?? (!extname(path) ? assets.get("/index.html") : undefined);
     if (!asset) return c.text("Interface indisponível. Execute a compilação da aplicação.", 503);
-    const url = new URL(c.req.url),
+    const url = new URL(publicOrigin ?? c.req.url),
       socket = (url.protocol === "https:" ? "wss://" : "ws://") + url.host;
     return new Response(asset.file, {
       headers: {
@@ -104,7 +105,9 @@ export async function registerStaticSite(app: Hono): Promise<void> {
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
         "Content-Security-Policy":
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' " +
+          "default-src 'self'; script-src 'self'" +
+          (path === "/ocr/worker.min.js" ? " 'wasm-unsafe-eval'" : "") +
+          "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' " +
           socket +
           " wss://127.0.0.1:65156; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
       },
