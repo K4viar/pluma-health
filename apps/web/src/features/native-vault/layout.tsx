@@ -1,3 +1,4 @@
+import { GoogleSignIn } from "../auth/google-sign-in";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
 import type { NativeUserSession } from "@medsuite/contracts/native-auth";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
@@ -265,11 +266,12 @@ export function NativeVaultLayout() {
         variant={{
           kind: "native",
           signOut,
-          actions: roleHasPermission(user.role, "settings:manage") ? (
-            <Button variant="secondary" disabled={lock.isPending} onClick={() => lock.mutate()}>
-              Trancar cofre
-            </Button>
-          ) : null,
+          actions:
+            roleHasPermission(user.role, "settings:manage") && status.data?.managed !== true ? (
+              <Button variant="secondary" disabled={lock.isPending} onClick={() => lock.mutate()}>
+                Trancar cofre
+              </Button>
+            ) : null,
         }}
       />
       {lock.error ? (
@@ -429,6 +431,7 @@ function NativeLoginForm() {
             : "Selecionar perfil"
       }
     >
+      <GoogleSignIn />
       <div className="grid gap-4">
         {profilesQuery.isPending ? (
           <LoadingNotice kind="load">Carregando perfis...</LoadingNotice>

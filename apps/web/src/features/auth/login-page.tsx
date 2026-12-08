@@ -1,3 +1,4 @@
+import { GoogleSignIn } from "./google-sign-in";
 import type { Role } from "@medsuite/contracts/permissions";
 import { Avatar } from "@medsuite/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -104,6 +105,7 @@ export function LoginPage() {
             : "Selecionar perfil"
       }
     >
+      <GoogleSignIn />
       <div className="grid gap-4">
         {profilesQuery.isPending ? (
           <LoadingNotice kind="load">Carregando acesso local...</LoadingNotice>

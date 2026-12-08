@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { stopChild } from "../local-ai-backends";
 import { runProgram } from "./artifacts";
 import type { ResourceFiles, ResourceHost } from "./installation";
+import { inklingProfile } from "./inkling-profile";
+import { SharedStartup } from "./shared-startup";
 
 const bind = "127.0.0.1";
 const strataPort = 16483;
@@ -75,7 +77,8 @@ async function awaitHealth(
 }
 
 export class PortableProcesses {
-  private strata: Promise<Worker> | undefined;
+  private strata: SharedStartup<Worker> | undefined;
+  private stoppingStrata: Promise<void> | undefined;
   private readonly secret = crypto.randomUUID();
   private readonly owner = new AbortController();
   private strataKey: string | undefined;
@@ -92,18 +95,35 @@ export class PortableProcesses {
   }
 
   async stopStrata() {
-    const worker = await this.strata?.catch(() => undefined);
+    if (this.stoppingStrata) {
+      await this.stoppingStrata;
+      return;
+    }
+    const startup = this.strata;
     this.strata = undefined;
     this.strataKey = undefined;
-    if (!worker || worker.child.exitCode !== null) return;
-    const response = await fetch(worker.base + "/unload?wait=1", {
-      method: "POST",
-      headers: { Authorization: "Bearer " + worker.secret },
-      proxy: false,
-      signal: AbortSignal.timeout(3_000),
-    }).catch(() => undefined);
-    await response?.body?.cancel();
-    await Effect.runPromise(stopChild(worker.child, true));
+    startup?.controller.abort();
+    const stop = (async () => {
+      const worker = await startup?.result.catch(() => undefined);
+      if (!worker || worker.child.exitCode !== null) return;
+      const response = await fetch(worker.base + "/unload?wait=1", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + worker.secret },
+        proxy: false,
+        signal: AbortSignal.timeout(3_000),
+      }).catch(() => undefined);
+      try {
+        await response?.body?.cancel();
+      } finally {
+        await Effect.runPromise(stopChild(worker.child, true));
+      }
+    })();
+    this.stoppingStrata = stop;
+    try {
+      await stop;
+    } finally {
+      if (this.stoppingStrata === stop) this.stoppingStrata = undefined;
+    }
   }
 
   async close() {
@@ -111,28 +131,51 @@ export class PortableProcesses {
     await this.stopStrata();
   }
 
-  async ensureStrata(files: ResourceFiles, request?: AbortSignal) {
+  async ensureStrata(files: ResourceFiles, request?: AbortSignal): Promise<Worker> {
     const signal = request ? AbortSignal.any([request, this.owner.signal]) : this.owner.signal;
-    if (this.strata && this.strataKey === files.runtime) {
-      const worker = await this.strata;
-      if (worker.child.exitCode === null) return worker;
-    }
-    if (this.strata) await this.stopStrata();
-    this.strataKey = files.runtime;
-    const started = this.launchStrata(files, signal);
-    this.strata = started;
-    try {
-      return await started;
-    } catch (error) {
-      if (this.strata === started) {
-        this.strata = undefined;
-        this.strataKey = undefined;
+    while (true) {
+      signal.throwIfAborted();
+      if (this.stoppingStrata) {
+        // eslint-disable-next-line no-await-in-loop -- Recheck ownership after each worker lifecycle transition.
+        await this.stoppingStrata;
+        continue;
       }
-      throw error;
+      const current = this.strata;
+      if (current && this.strataKey === files.runtime) {
+        // eslint-disable-next-line no-await-in-loop -- Recheck ownership after each worker lifecycle transition.
+        const worker = await current.wait(signal);
+        signal.throwIfAborted();
+        if (this.strata !== current) throw new Error("O motor local foi interrompido.");
+        if (worker.child.exitCode === null) return worker;
+        // eslint-disable-next-line no-await-in-loop -- Recheck ownership after each worker lifecycle transition.
+        if (this.strata === current) await this.stopStrata();
+        continue;
+      }
+      if (current) {
+        // eslint-disable-next-line no-await-in-loop -- Recheck ownership after each worker lifecycle transition.
+        await this.stopStrata();
+        continue;
+      }
+      this.strataKey = files.runtime;
+      const started = new SharedStartup((startupSignal) => this.launchStrata(files, startupSignal));
+      this.strata = started;
+      void started.result.catch(() => {
+        if (this.strata === started) {
+          this.strata = undefined;
+          this.strataKey = undefined;
+        }
+      });
+      // eslint-disable-next-line no-await-in-loop -- Recheck ownership after each worker lifecycle transition.
+      const worker = await started.wait(signal);
+      signal.throwIfAborted();
+      if (this.strata !== started) throw new Error("O motor local foi interrompido.");
+      if (worker.child.exitCode === null) return worker;
     }
   }
 
   private async launchStrata(files: ResourceFiles, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const runtimeProfile = inklingProfile(process.env);
     const port = await reservePort(strataPort);
     const configDir = join(this.host.configDirectory, "strata");
     const privateData = join(files.runtime, "data");
@@ -183,14 +226,26 @@ export class PortableProcesses {
         gpu: "0",
         model_name: inkling,
         arch: "inkling2_loop",
-        parallel: 1,
+        parallel: runtimeProfile.parallel,
+        max_queue: runtimeProfile.maxQueue,
+        queue_timeout: runtimeProfile.queueTimeout,
         lazy_load: false,
         open_browser: false,
         reasoning_effort: "none",
-        args: ["--native", model, "--max-context", "4096", "--kv", "fp8", "--draft", "off"],
+        args: [
+          "--native",
+          model,
+          "--max-context",
+          String(runtimeProfile.maxContext),
+          "--kv",
+          "fp8",
+          "--draft",
+          "off",
+        ],
       }),
       { mode: 0o600 },
     );
+    signal.throwIfAborted();
     const child = Bun.spawn(
       [
         python,
@@ -237,6 +292,7 @@ export class PortableProcesses {
         },
       },
     );
+    this.host.observeProcess?.("strata", child);
     void Bun.write(join(configDir, "terminal-error.log"), child.stderr).catch(() => {});
     const worker = {
       child,
@@ -341,6 +397,7 @@ export class PortableProcesses {
         windowsHide: true,
       },
     );
+    this.host.observeProcess?.("d1_2b", child);
     const base = `http://${bind}:${port}`;
     try {
       await awaitHealth({ child, base, key: files.runtime, secret }, signal, Date.now() + 45_000);

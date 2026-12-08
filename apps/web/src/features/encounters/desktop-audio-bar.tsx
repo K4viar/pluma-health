@@ -21,6 +21,8 @@ import {
   useRemoteMicStopHandler,
   useSyncedElapsedSeconds,
 } from "../../lib/active-encounter-sync";
+import { useNativeExecution } from "../../lib/native-execution";
+import { withNativeAudio } from "../../lib/native-audio";
 import { requestMicrophone } from "../../lib/request-microphone";
 import { createBrowserPcmRecorder, PcmFrameAccumulator } from "../mobile-capture/pcm-recorder";
 import { MobileCapturePairing } from "../patient-detail/encounter-live";
@@ -179,6 +181,9 @@ export function DesktopAudioBar({
   const hasConsent = consentDocuments.some((document) => document.id === consentId);
   const [deviceError, setDeviceError] = useState("");
   const [hasMicrophone, setHasMicrophone] = useState<boolean | null>(null);
+  const { status: nativeStatus } = useNativeExecution();
+  const [useNative, setUseNative] = useState(false);
+  const nativeSelection = useRef(false);
   const sources = useRef<CaptureSources>({ microphone: "", display: false });
   const sessionQuery = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const canMintToken = Boolean(
@@ -198,21 +203,24 @@ export function DesktopAudioBar({
 
   useEffect(() => {
     if (!client) return undefined;
-    const current = clientRuntime.makeVoiceCapture(client, {
-      openMicrophone: (input) => {
-        const selection = sources.current;
-        const recorder =
-          selection.display || selection.microphone
-            ? openDesktopRecorder(input, selection)
-            : createBrowserPcmRecorder(input);
-        return recorder.catch((cause: unknown) => {
-          setDeviceError(
-            "Não foi possível acessar o microfone. Confira as permissões ou conecte um celular.",
-          );
-          throw cause;
-        });
+    const current = clientRuntime.makeVoiceCapture(
+      withNativeAudio(client, () => nativeSelection.current),
+      {
+        openMicrophone: (input) => {
+          const selection = sources.current;
+          const recorder =
+            selection.display || selection.microphone
+              ? openDesktopRecorder(input, selection)
+              : createBrowserPcmRecorder(input);
+          return recorder.catch((cause: unknown) => {
+            setDeviceError(
+              "Não foi possível acessar o microfone. Confira as permissões ou conecte um celular.",
+            );
+            throw cause;
+          });
+        },
       },
-    });
+    );
     setCapture(current);
     return () => {
       void current.stop().finally(() => current.dispose());
@@ -370,6 +378,17 @@ export function DesktopAudioBar({
           )}
         </div>
       )}
+      {nativeStatus.data?.enabled && nativeStatus.data.capabilities.transcription && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            disabled={phase !== "idle"}
+            checked={useNative}
+            onChange={(event) => setUseNative(event.target.checked)}
+          />
+          Transcrever neste computador (Nemotron). O áudio ainda será enviado ao cofre para revisão.
+        </label>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
@@ -388,6 +407,7 @@ export function DesktopAudioBar({
             else {
               setDeviceError("");
               sources.current = { microphone: device, display: share };
+              nativeSelection.current = useNative;
               if (archiveFormat === "temporary") void capture?.start();
               else if (hasConsent && attested && retentionValid) {
                 const format = archiveFormat;

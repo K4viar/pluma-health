@@ -114,6 +114,17 @@ export function VaultSecurityPanel() {
   const currentTimeout = unlockedStatus?.inactivityTimeoutMinutes ?? null;
   const exposeProfilesOnLan = unlockedStatus?.exposeProfilesOnLan ?? false;
 
+  if (statusQuery.data?.managed)
+    return (
+      <Panel>
+        <h2 className="text-lg font-semibold">Segurança do cofre hospedado</h2>
+        <p className="mt-1 text-sm text-clinical-muted">
+          O serviço administra a custódia e a abertura do cofre criptografado. Você pode bloquear
+          sua sessão individual sem interromper o acesso de outros profissionais.
+        </p>
+      </Panel>
+    );
+
   return (
     <Panel>
       <div className="flex flex-wrap items-start justify-between gap-3">

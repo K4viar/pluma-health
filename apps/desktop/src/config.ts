@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { Schema } from "effect";
 
 export interface DesktopServerConfig {
+  readonly remoteUrl?: string | undefined;
   readonly vaultPath?: string | undefined;
   readonly host?: string | undefined;
   readonly port?: number | undefined;
@@ -66,6 +67,7 @@ const NonEmptyConfigString = Schema.String.check(
 );
 
 const DesktopConfigFileSchema = Schema.Struct({
+  remoteUrl: Schema.optional(NonEmptyConfigString),
   vaultPath: Schema.optional(NonEmptyConfigString),
   host: Schema.optional(NonEmptyConfigString),
   port: Schema.optional(
@@ -109,7 +111,14 @@ function validateDesktopConfig(config: DesktopServerConfig): DesktopServerConfig
       ? validateNonEmptyPath(config.localAiDirectory, "Pasta de IA local")
       : undefined;
 
+  const remoteUrl =
+    config.remoteUrl === undefined
+      ? undefined
+      : validateHttpOrigin(config.remoteUrl, "Servidor remoto");
+  if (remoteUrl && !remoteUrl.startsWith("https://"))
+    throw new Error("Servidor remoto precisa usar HTTPS.");
   return {
+    ...(remoteUrl ? { remoteUrl } : {}),
     ...(vaultPath !== undefined ? { vaultPath } : {}),
     ...(host !== undefined ? { host } : {}),
     ...(port !== undefined ? { port } : {}),
@@ -127,6 +136,7 @@ export function parseDesktopCliArgs(args: readonly string[]): DesktopServerConfi
     args: [...args],
     options: {
       vault: { type: "string" },
+      "remote-url": { type: "string" },
       host: { type: "string" },
       port: { type: "string" },
       "public-url": { type: "string" },
@@ -159,6 +169,7 @@ export function parseDesktopCliArgs(args: readonly string[]): DesktopServerConfi
   }
 
   return validateDesktopConfig({
+    ...(values["remote-url"] !== undefined ? { remoteUrl: values["remote-url"] } : {}),
     ...(values.vault !== undefined ? { vaultPath: values.vault } : {}),
     ...(values.host !== undefined ? { host: values.host } : {}),
     ...(parsedPort !== undefined ? { port: parsedPort } : {}),
@@ -214,6 +225,7 @@ export function resolveDesktopConfig(input: {
 }
 
 export function buildServerCliArgs(config: DesktopServerConfig): string[] {
+  if (config.remoteUrl) throw new Error("Modo remoto não inicia servidor embutido.");
   const args: string[] = [];
   if (config.vaultPath !== undefined) args.push("--vault", config.vaultPath);
   if (config.host !== undefined) args.push("--host", config.host);

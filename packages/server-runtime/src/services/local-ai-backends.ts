@@ -8,6 +8,7 @@ import {
   type InjectedModel,
 } from "@medsuite/ai-pipeline";
 import { PiiCategory } from "@medsuite/contracts/ai/deidentification";
+import type { TelemetryProcess } from "@medsuite/contracts/settings";
 import type { LocalProvider } from "@medsuite/contracts/ai/provider-config";
 import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
 import { Context, Effect, Schema } from "effect";
@@ -69,7 +70,17 @@ const OpenMedResponse = Schema.Struct({
 const decodeReady = Schema.decodeUnknownResult(Schema.fromJsonString(OpenMedReady));
 const decodeResponse = Schema.decodeUnknownSync(OpenMedResponse, { onExcessProperty: "error" });
 
+export type ObserveLocalProcess = (
+  component: TelemetryProcess,
+  child: {
+    readonly pid: number;
+    readonly exitCode: number | null;
+    readonly exited: Promise<number>;
+  },
+) => void;
+
 export interface LocalAiRuntimeOptions {
+  readonly observeProcess?: ObserveLocalProcess;
   readonly localAiDirectory?: string;
   readonly openMedInstallation?: {
     readonly python: string;
@@ -79,6 +90,8 @@ export interface LocalAiRuntimeOptions {
   };
   readonly nemotronDirectory?: string;
   readonly llamaServerBinary?: string;
+  readonly resolveDecisionInstallation?: () =>
+    { binary: string; model: string; cwd: string } | undefined;
   readonly idleUnloadMs?: number;
   readonly ocrPython?: string;
   readonly resolveOcr?: () => OcrInstallation | undefined;
@@ -236,6 +249,7 @@ export function makeOpenMedPiiBackend(
           },
         });
 
+        options.observeProcess?.("openmed_pii", child);
         const ready = Promise.withResolvers<typeof OpenMedReady.Type>();
         void (async () => {
           let pending = "";
@@ -321,15 +335,22 @@ export function makeD1DecisionBackend(
 ): Effect.Effect<DecisionModel | undefined> {
   return Effect.gen(function* () {
     const localAiDir = options.localAiDirectory ?? defaultLocalAiDirectory();
-    const modelPath = join(localAiDir, "models", "d1-2b", "d1-2B-Q8_0.gguf");
-    const binary = findLlamaServerBinary(localAiDir, options.llamaServerBinary);
-    if (!binary || !existsSync(modelPath)) return undefined;
+    const resolveInstallation =
+      options.resolveDecisionInstallation ??
+      (() => {
+        const model = join(localAiDir, "models", "d1-2b", "d1-2B-Q8_0.gguf");
+        const binary = findLlamaServerBinary(localAiDir, options.llamaServerBinary);
+        return binary && existsSync(model) ? { binary, model, cwd: localAiDir } : undefined;
+      });
+    if (!options.resolveDecisionInstallation && !resolveInstallation()) return undefined;
 
     let active:
       | {
           readonly child: Bun.Subprocess<"pipe", "ignore", "ignore">;
           readonly port: number;
           readonly client: DecisionModel;
+          readonly model: string;
+          readonly binary: string;
         }
       | undefined;
 
@@ -342,7 +363,21 @@ export function makeD1DecisionBackend(
 
     const load = () =>
       Effect.gen(function* () {
-        if (active && active.child.exitCode === null) return;
+        const installation = resolveInstallation();
+        if (!installation)
+          return yield* Effect.fail(
+            new AiPipelineError({ message: "Modelo local de decisão indisponível." }),
+          );
+        const { binary, model: modelPath, cwd } = installation;
+        if (
+          active &&
+          active.child.exitCode === null &&
+          active.model === modelPath &&
+          active.binary === binary
+        )
+          return undefined;
+        yield* unload();
+        const secret = crypto.randomUUID();
         const port = yield* Effect.promise(() => reserveEphemeralPort());
         const binDir = dirname(binary);
         const ldPath = process.env.LD_LIBRARY_PATH
@@ -371,12 +406,14 @@ export function makeD1DecisionBackend(
             String(port),
           ],
           {
-            cwd: localAiDir,
+            cwd,
             stdin: "pipe",
             stdout: "ignore",
             stderr: "ignore",
             env: {
               PATH: process.env.PATH,
+              SYSTEMROOT: process.env.SYSTEMROOT,
+              LLAMA_API_KEY: secret,
               HOME: process.env.HOME,
               CUDA_VISIBLE_DEVICES: process.env.CUDA_VISIBLE_DEVICES,
               LD_LIBRARY_PATH: ldPath,
@@ -384,6 +421,7 @@ export function makeD1DecisionBackend(
           },
         );
 
+        options.observeProcess?.("d1_2b", child);
         const waitReady = Effect.tryPromise({
           try: async (signal) => {
             const deadline = Date.now() + 45_000;
@@ -396,6 +434,7 @@ export function makeD1DecisionBackend(
                 // eslint-disable-next-line no-await-in-loop -- Readiness polling checks the previous result before retrying the child process.
                 const res = await fetch(`http://127.0.0.1:${port}/health`, {
                   proxy: false,
+                  headers: { Authorization: "Bearer " + secret },
                   redirect: "error",
                   signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]),
                 });
@@ -415,12 +454,17 @@ export function makeD1DecisionBackend(
             }),
         });
 
-        yield* waitReady.pipe(Effect.onError(() => stopChild(child)));
+        yield* waitReady.pipe(
+          Effect.onError(() => stopChild(child)),
+          Effect.onInterrupt(() => stopChild(child)),
+        );
         const client = createLlamaSystemOneDecisionModel(`http://127.0.0.1:${port}`, {
           batchSize: 16,
           timeoutMs: 30_000,
+          headers: { Authorization: "Bearer " + secret },
         });
-        active = { child, port, client };
+        active = { child, port, client, model: modelPath, binary };
+        return undefined;
       });
 
     yield* scheduler.register({
@@ -438,7 +482,13 @@ export function makeD1DecisionBackend(
           .withLease(
             "d1_2b",
             Effect.gen(function* () {
-              if (!active) {
+              const installation = resolveInstallation();
+              if (
+                !active ||
+                !installation ||
+                active.model !== installation.model ||
+                active.binary !== installation.binary
+              ) {
                 return yield* new AiPipelineError({
                   message: "Modelo local de decisão d1-2B indisponível.",
                 });

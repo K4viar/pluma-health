@@ -50,7 +50,9 @@ import {
   ResolveAcousticUncertaintyInput,
 } from "@medsuite/contracts/realtime/encounter-api";
 import { AcceptedScoreFactSchema, TranscriptFinalSchema } from "@medsuite/clinical-facts/record";
-import { AiSettingsService } from "@medsuite/server-runtime/ai-settings";
+import { makeDeviceDelegationBroker } from "./device-delegation";
+import { DeviceDelegatedOutput } from "@medsuite/contracts/ai/device-execution";
+import { AiSettingsService, DeviceModelOverrides } from "@medsuite/server-runtime/ai-settings";
 import { EncounterAiService } from "@medsuite/server-runtime/encounter-ai";
 import { EncounterCollaboration } from "@medsuite/server-runtime/encounter-collaboration";
 import { EncounterFocusService } from "@medsuite/server-runtime/encounter-focus";
@@ -64,6 +66,8 @@ const id = (c: Context, param = "encounterId") =>
 const body = async <A>(c: Context, schema: Schema.Decoder<A>) =>
   Schema.decodeUnknownSync(schema, { onExcessProperty: "error" })(await c.req.json());
 
+const delegationId = (c: Context) => id(c, "delegationId");
+
 export function registerNativeEncounterRoutes(
   app: Hono,
   input: {
@@ -72,6 +76,27 @@ export function registerNativeEncounterRoutes(
     session: (headers: Headers) => Promise<VaultSession | null>;
   },
 ) {
+  const delegation = makeDeviceDelegationBroker();
+  const owner = async (c: Context, actor: NativeActor) => {
+    const session = await input.session(c.req.raw.headers);
+    if (!session || session.user.id !== actor.id)
+      throw new AppError("Autenticação necessária.", 401);
+    return { sessionId: session.sessionId, actorId: actor.id, encounterId: id(c) };
+  };
+  app.get("/api/encounters/:encounterId/device-delegation/:delegationId", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    c.header("Cache-Control", "no-store");
+    return c.json(await delegation.poll(delegationId(c), await owner(c, actor), c.req.raw.signal));
+  });
+  app.post("/api/encounters/:encounterId/device-delegation/:delegationId", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    const reply = await body(
+      c,
+      Schema.Struct({ taskId: UuidString, result: Schema.NullOr(DeviceDelegatedOutput) }),
+    );
+    delegation.reply(delegationId(c), await owner(c, actor), reply.taskId, reply.result);
+    return c.json({ ok: true });
+  });
   type EncounterWork<A, E> = Effect.Effect<
     A,
     E,
@@ -82,9 +107,29 @@ export function registerNativeEncounterRoutes(
     | NativeClinicalService
   >;
   const execute = async <A, E>(c: Context, work: EncounterWork<A, E>) => {
-    const result = await input.runtime.runPromiseExit(work, { signal: c.req.raw.signal });
-    if (Exit.isFailure(result)) throw Cause.squash(result.cause);
-    return result.value;
+    const requested = c.req.query("deviceRequest");
+    const isProposal =
+      c.req.method === "POST" &&
+      /^\/api\/encounters\/[^/]+\/(?:scores|rx)\/propose$/u.test(c.req.path);
+    const job =
+      requested && isProposal
+        ? delegation.open(
+            Schema.decodeUnknownSync(UuidString)(requested),
+            await owner(c, await input.actor(c, "clinical:write")),
+            c.req.raw.signal,
+          )
+        : undefined;
+    if (job) c.header("X-Pluma-Device-Delegation", "attached");
+    try {
+      const result = await input.runtime.runPromiseExit(
+        job ? Effect.provideService(work, DeviceModelOverrides, job.overrides) : work,
+        { signal: c.req.raw.signal },
+      );
+      if (Exit.isFailure(result)) throw Cause.squash(result.cause);
+      return result.value;
+    } finally {
+      job?.finish();
+    }
   };
   const run = async <A, I, E>(
     c: Context,
@@ -95,7 +140,13 @@ export function registerNativeEncounterRoutes(
     const result = await execute(c, work);
     return new Response(JSON.stringify(Schema.encodeSync(schema)(result)), {
       status,
-      headers: { "content-type": "application/json; charset=utf-8" },
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        ...(c.req.query("deviceRequest") &&
+          /^\/api\/encounters\/[^/]+\/(?:scores|rx)\/propose$/u.test(c.req.path) && {
+            "X-Pluma-Device-Delegation": "attached",
+          }),
+      },
     });
   };
   const proposalInput = async <A>(c: Context, schema: Schema.Decoder<A>) => {

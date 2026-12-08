@@ -99,6 +99,7 @@ export function proposeLabs(
   before: ReturnType<typeof labReviewScope>,
   original: typeof OcrUploadInput.Type,
   aliases?: Parameters<typeof extractReportLabs>[2],
+  recognition?: "device",
 ): typeof LabExtractionProposal.Type {
   const current = labReviewScope(context, headers, patientId, consultationId);
   context.expected(current.sessionId, before.sessionId);
@@ -109,7 +110,8 @@ export function proposeLabs(
   );
   const pending = {
     ...current,
-    original,
+    original: { mediaType: original.mediaType, contentBase64: original.contentBase64 },
+    ...(recognition && { recognition }),
     approvalRequired: true as const,
     patientId,
     consultationId,
@@ -145,6 +147,7 @@ export function proposeLabs(
     rows,
     revision: current.revision,
     approvalRequired: true,
+    ...(recognition && { recognition }),
     report,
   };
 }
@@ -207,6 +210,7 @@ export function approveLabs(
       unit,
       measuredAt: collectionDate,
       ocrSource: {
+        ...(pending.recognition && { recognition: pending.recognition }),
         proposalId,
         rawLabel: source.rawLabel,
         evidence: source.evidence,

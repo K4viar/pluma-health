@@ -55,6 +55,7 @@ Read the matching doc before changing code in that area:
 
 | Area | Read first |
 | --- | --- |
+| Hosted synthetic staging & workspace operations | [cloud-hosting.md](docs/architecture/cloud-hosting.md) |
 | Monorepo layout & dependency boundaries | [monorepo-blueprint.md](docs/architecture/monorepo-blueprint.md) |
 | Web routes, modals, shortcuts, Omni & gates | [app-ui-graph.md](docs/architecture/app-ui-graph.md) |
 | Autonomous state and UI verification | [autonomous-verification.md](docs/architecture/autonomous-verification.md) |
@@ -104,6 +105,23 @@ Read the matching doc before changing code in that area:
   the LLM de-identifier on trusted local endpoints. Cloud Zero Data Retention (ZDR) requires an
   allowlisted endpoint and reversible de-identification through `wrapLanguageModel`. Fail closed
   if the local de-identifier or cloud route cannot meet policy.
+
+## AI harness efficiency
+
+- Optimize execution before changing the model's task: prefer stable exact-token prefixes,
+  provider-authorized KV/prompt cache reuse, model residency, deduplicated identical in-flight
+  work and request-local deterministic processing. Preserve clinician-authored prompts verbatim,
+  including free-form instructions and saved prompt bodies. Never silently summarize, compress,
+  rewrite or truncate them for cacheability.
+- Context pruning, prompt compression, reduced reasoning, changed prompt/schema semantics and
+  generative-output reuse can change clinical results. Keep them explicit experiments until
+  validated; do not treat them as lossless harness changes. Preserve source provenance,
+  permission checks, clinical revisions and clinician approval.
+- Measure provider-reported cache reads/writes, input and output tokens, latency and clinical
+  regressions. Missing cache telemetry is unknown, not a miss or a hit. Prefix similarity is
+  not proof of a cache hit. Only use provider caching that is compatible with the authorized
+  ZDR route; never bypass local de-identification, or share patient-specific state across
+  unauthorized patients, users, tenants or vault sessions.
 
 ## Clinical safety
 

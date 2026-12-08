@@ -266,81 +266,99 @@ export function VaultSecurity({ hub }: ScreenProps) {
   return (
     <Load query={q}>
       {(s) =>
-        s.state === "unlocked" && (
-          <Section title="Segurança do cofre">
+        s.managed ? (
+          <Section title="Segurança do cofre hospedado">
             <Message>
-              {s.inactivityTimeoutMinutes
-                ? "Bloqueio após " + s.inactivityTimeoutMinutes + " minutos."
-                : "Bloqueio por inatividade desativado."}
+              O serviço administra o cofre. Bloqueie sua sessão individual para encerrar o acesso.
             </Message>
-            {([5, 15, 30, null] as const).map((v) => (
+          </Section>
+        ) : (
+          s.state === "unlocked" && (
+            <Section title="Segurança do cofre">
+              <Message>
+                {s.inactivityTimeoutMinutes
+                  ? "Bloqueio após " + s.inactivityTimeoutMinutes + " minutos."
+                  : "Bloqueio por inatividade desativado."}
+              </Message>
+              {([5, 15, 30, null] as const).map((v) => (
+                <Save
+                  key={String(v)}
+                  label={v ? "Bloquear após " + v + " min" : "Desativar bloqueio por inatividade"}
+                  disabled={s.inactivityTimeoutMinutes === v}
+                  confirm="Alterar a política de bloqueio do hub?"
+                  run={() => hub.vault.setSecuritySettings({ inactivityTimeoutMinutes: v })}
+                />
+              ))}
               <Save
-                key={String(v)}
-                label={v ? "Bloquear após " + v + " min" : "Desativar bloqueio por inatividade"}
-                disabled={s.inactivityTimeoutMinutes === v}
-                confirm="Alterar a política de bloqueio do hub?"
-                run={() => hub.vault.setSecuritySettings({ inactivityTimeoutMinutes: v })}
-              />
-            ))}
-            <Save
-              label={s.exposeProfilesOnLan ? "Ocultar perfis na rede" : "Exibir perfis na rede"}
-              confirm="Alterar a visibilidade da lista de perfis na rede da clínica?"
-              run={() =>
-                hub.vault.setSecuritySettings({ exposeProfilesOnLan: !s.exposeProfilesOnLan })
-              }
-            />
-            <Field label="Senha mestra atual" secureTextEntry value={pass} onChangeText={setPass} />
-            {s.methods.osKeyringAvailable && (
-              <Save
-                label={
-                  s.methods.osKeyring
-                    ? "Desativar desbloqueio pelo sistema do hub"
-                    : "Ativar desbloqueio pelo sistema do hub"
-                }
-                disabled={!pass}
-                confirm="Alterar o desbloqueio pelo sistema do hub?"
+                label={s.exposeProfilesOnLan ? "Ocultar perfis na rede" : "Exibir perfis na rede"}
+                confirm="Alterar a visibilidade da lista de perfis na rede da clínica?"
                 run={() =>
-                  hub.vault.setOsUnlock({ currentPassword: pass, enabled: !s.methods.osKeyring })
+                  hub.vault.setSecuritySettings({ exposeProfilesOnLan: !s.exposeProfilesOnLan })
                 }
+              />
+              <Field
+                label="Senha mestra atual"
+                secureTextEntry
+                value={pass}
+                onChangeText={setPass}
+              />
+              {s.methods.osKeyringAvailable && (
+                <Save
+                  label={
+                    s.methods.osKeyring
+                      ? "Desativar desbloqueio pelo sistema do hub"
+                      : "Ativar desbloqueio pelo sistema do hub"
+                  }
+                  disabled={!pass}
+                  confirm="Alterar o desbloqueio pelo sistema do hub?"
+                  run={() =>
+                    hub.vault.setOsUnlock({ currentPassword: pass, enabled: !s.methods.osKeyring })
+                  }
+                  done={clear}
+                />
+              )}
+              <Field
+                label="Nova senha mestra"
+                value={next}
+                onChangeText={setNext}
+                secureTextEntry
+              />
+              <Field
+                label="Confirme a senha mestra"
+                value={repeat}
+                onChangeText={setRepeat}
+                secureTextEntry
+              />
+              <Save
+                label="Alterar senha mestra"
+                disabled={!pass || next.length < 12 || next !== repeat}
+                confirm="Confirmar a alteração da senha mestra do cofre?"
+                run={() => hub.vault.recovery({ currentPassword: pass, newPassword: next })}
                 done={clear}
               />
-            )}
-            <Field label="Nova senha mestra" value={next} onChangeText={setNext} secureTextEntry />
-            <Field
-              label="Confirme a senha mestra"
-              value={repeat}
-              onChangeText={setRepeat}
-              secureTextEntry
-            />
-            <Save
-              label="Alterar senha mestra"
-              disabled={!pass || next.length < 12 || next !== repeat}
-              confirm="Confirmar a alteração da senha mestra do cofre?"
-              run={() => hub.vault.recovery({ currentPassword: pass, newPassword: next })}
-              done={clear}
-            />
-            <Save
-              label="Gerar nova chave de recuperação"
-              disabled={!pass}
-              confirm="A chave anterior será invalidada. Guarde a nova chave em local seguro."
-              run={() => hub.vault.regenerateRecoveryKey(pass)}
-              done={(r) => {
-                setRecovery(r.recoveryKey);
-                clear();
-              }}
-            />
-            {!!recovery && (
-              <>
-                <Message>{recovery}</Message>
-                <Action label="Já guardei a chave" onPress={() => setRecovery("")} />
-              </>
-            )}
-            <Save
-              label="Bloquear cofre da clínica"
-              confirm="Todos os dispositivos deixarão de acessar o prontuário até que o cofre seja desbloqueado."
-              run={() => hub.vault.lock()}
-            />
-          </Section>
+              <Save
+                label="Gerar nova chave de recuperação"
+                disabled={!pass}
+                confirm="A chave anterior será invalidada. Guarde a nova chave em local seguro."
+                run={() => hub.vault.regenerateRecoveryKey(pass)}
+                done={(r) => {
+                  setRecovery(r.recoveryKey);
+                  clear();
+                }}
+              />
+              {!!recovery && (
+                <>
+                  <Message>{recovery}</Message>
+                  <Action label="Já guardei a chave" onPress={() => setRecovery("")} />
+                </>
+              )}
+              <Save
+                label="Bloquear cofre da clínica"
+                confirm="Todos os dispositivos deixarão de acessar o prontuário até que o cofre seja desbloqueado."
+                run={() => hub.vault.lock()}
+              />
+            </Section>
+          )
         )
       }
     </Load>

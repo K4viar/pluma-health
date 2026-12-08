@@ -1,0 +1,15 @@
+# Use a named tunnel and configure Cloudflare Access before starting it.
+# Replace placeholders in a private copy; never commit credentials.
+tunnel: REPLACE_WITH_TUNNEL_UUID
+credentials-file: /absolute/private/path/REPLACE_WITH_TUNNEL_UUID.json
+ingress:
+  - hostname: staging.plumahealth.com.br
+    service: http://127.0.0.1:18787
+    originRequest:
+      httpHostHeader: staging.plumahealth.com.br
+      access:
+        required: true
+        teamName: REPLACE_WITH_ACCESS_TEAM_NAME
+        audTag:
+          - REPLACE_WITH_ACCESS_APPLICATION_AUDIENCE
+  - service: http_status:404

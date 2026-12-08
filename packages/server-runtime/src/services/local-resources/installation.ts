@@ -1,3 +1,4 @@
+import type { ObserveLocalProcess } from "../local-ai-backends";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, realpath, stat, statfs } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -20,6 +21,7 @@ export interface ResourceFiles {
 }
 
 export interface ResourceHost {
+  observeProcess?: ObserveLocalProcess;
   configDirectory: string;
   defaultDirectory: string;
   uv: string;

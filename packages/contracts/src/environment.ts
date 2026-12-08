@@ -2,6 +2,9 @@ import { Schema, SchemaGetter, Struct } from "effect";
 
 import { NonEmptyString, UrlString } from "./schema";
 
+export const deploymentModeSchema = Schema.Literals(["local", "self-hosted", "hosted-staging"]);
+export type DeploymentMode = typeof deploymentModeSchema.Type;
+
 const PepPlatformOsSchema = Schema.Literals(["windows", "linux", "darwin", "unknown"]);
 const PepPlatformArchSchema = Schema.Literals(["x64", "arm64", "other"]);
 const PepAccessProviderSchema = Schema.Literals(["loopback", "lan", "tailscale", "manual"]);
@@ -17,6 +20,7 @@ const PepServerStatusSchema = Schema.Literals([
 ]);
 
 const PepEnvironmentSchema = Schema.Struct({
+  deploymentMode: Schema.optional(deploymentModeSchema),
   environmentId: NonEmptyString,
   label: NonEmptyString,
   serverVersion: NonEmptyString,
@@ -34,6 +38,7 @@ const PepEnvironmentSchema = Schema.Struct({
     restore: Schema.Boolean,
     localAi: Schema.Boolean,
     desktopShell: Schema.Boolean,
+    googleSignIn: Schema.optional(Schema.Boolean),
   }),
 });
 

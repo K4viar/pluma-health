@@ -10,6 +10,9 @@ import { ocrMediaTypes, type LabExtractionProposal } from "@medsuite/contracts/a
 import { DotSquare } from "@medsuite/ui";
 import { Button, Field, Input } from "../../components/ui/primitives";
 import { clinicalApi } from "../../lib/api/client";
+import { getEnvironment } from "../../lib/api/settings";
+import { readNativeOcr, useNativeExecution } from "../../lib/native-execution";
+import { readDeviceOcr, supportsDeviceOcr } from "../../lib/device-ocr";
 import { queryKeys } from "../../lib/api";
 import { readOcrUpload } from "../../lib/ocr-upload";
 import { useAbortableRequest } from "../../lib/use-abortable-request";
@@ -54,6 +57,7 @@ function LabImportDialog({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const [recognition, setRecognition] = useState<"native" | "device" | "server">();
   const [refineLabels, setRefineLabels] = useState(false);
   const [reading, setReading] = useState(false);
   const [fileName, setFileName] = useState("");
@@ -67,6 +71,27 @@ function LabImportDialog({
     retry: false,
   });
 
+  const environment = useQuery({
+    queryKey: queryKeys.environment,
+    queryFn: ({ signal }) => getEnvironment(signal),
+  });
+  const { bridge, status: nativeStatus } = useNativeExecution();
+  const nativeAvailable = nativeStatus.data?.enabled === true && nativeStatus.data.capabilities.ocr;
+  const authorizeNative = useMutation({
+    mutationFn: () => bridge?.enable() ?? Promise.resolve(undefined),
+    onSuccess: async (state) => {
+      await nativeStatus.refetch();
+      if (state?.enabled && state.capabilities.ocr) setRecognition("native");
+    },
+  });
+  const deviceAvailable = supportsDeviceOcr();
+  const route =
+    recognition ??
+    (nativeAvailable
+      ? "native"
+      : deviceAvailable && environment.data?.environment.deploymentMode === "hosted-staging"
+        ? "device"
+        : "server");
   const ocrStatus = setup.data?.services.find((service) => service.id === "ocr");
   const approval = proposal ? labApproval(rows, proposal.revision) : null;
   const save = useMutation({
@@ -97,10 +122,17 @@ function LabImportDialog({
       setRows([]);
       save.reset();
       const input = await readOcrUpload(file, signal);
+      const deviceOcrReport =
+        route === "native"
+          ? await readNativeOcr(input, signal)
+          : route === "device"
+            ? await readDeviceOcr(file, input.mediaType, signal)
+            : undefined;
       const result = await clinicalApi.extractLabs(
         patientId,
         {
           ...input,
+          ...(deviceOcrReport && { deviceOcrReport }),
           ...(consultationId && { consultationId }),
           ...(refineLabels && { refineLabels }),
         },
@@ -131,6 +163,56 @@ function LabImportDialog({
     <LibraryDialog title="Importar laudo (PDF ou foto)" onClose={close} busy={save.isPending}>
       <div className="grid gap-4">
         <label className="grid gap-1.5 text-sm font-medium">
+          Local do reconhecimento
+          <select
+            className="rounded-lg border border-clinical-border p-2"
+            value={route}
+            disabled={reading || save.isPending}
+            onChange={(event) =>
+              setRecognition(
+                event.currentTarget.value === "native"
+                  ? "native"
+                  : event.currentTarget.value === "device"
+                    ? "device"
+                    : "server",
+              )
+            }
+          >
+            {bridge && (
+              <option value="native" disabled={!nativeAvailable}>
+                Neste computador (OCR nativo)
+              </option>
+            )}
+            <option value="device" disabled={!deviceAvailable}>
+              Neste dispositivo (OCR)
+            </option>
+            <option value="server">No servidor da clínica (OCR)</option>
+          </select>
+        </label>
+        {bridge && !nativeStatus.data?.enabled && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={authorizeNative.isPending || reading || save.isPending}
+            onClick={() => authorizeNative.mutate()}
+          >
+            Autorizar OCR nativo neste computador
+          </Button>
+        )}
+        {bridge && nativeStatus.data?.enabled && !nativeAvailable && (
+          <p className="text-sm text-clinical-muted">
+            OCR nativo não instalado ou inativo. Use o OCR do navegador ou instale o modelo no
+            aplicativo local.
+          </p>
+        )}
+        {route !== "server" && (
+          <p className="text-sm text-clinical-muted">
+            O reconhecimento usa o processador deste dispositivo. O texto e o laudo original são
+            enviados ao servidor da clínica para conferência e arquivamento. Se a leitura falhar,
+            selecione outro modo manualmente.
+          </p>
+        )}
+        <label className="grid gap-1.5 text-sm font-medium">
           <span>Arquivo do laudo</span>
           <input
             type="file"
@@ -150,26 +232,28 @@ function LabImportDialog({
             {fileName || "Selecionar PDF ou foto"}
           </span>
         </label>
-        <p className="text-sm text-clinical-muted">
-          {ocrStatus && (
-            <>
-              OCR local:{" "}
-              {ocrStatus.state === "connected"
-                ? "disponível"
-                : (ocrStatus.detail ?? ocrStatus.providerLabel)}
-              .{" "}
-            </>
-          )}
-          A leitura precisa do OCR no computador da clínica. Confira a instalação e ativação em{" "}
-          <Link
-            to="/settings"
-            search={{ section: "resources", resource: "ocr" }}
-            className="font-medium underline"
-          >
-            Recursos locais → Leitura de laudos
-          </Link>
-          .
-        </p>
+        {route === "server" && (
+          <p className="text-sm text-clinical-muted">
+            {ocrStatus && (
+              <>
+                OCR local:{" "}
+                {ocrStatus.state === "connected"
+                  ? "disponível"
+                  : (ocrStatus.detail ?? ocrStatus.providerLabel)}
+                .{" "}
+              </>
+            )}
+            A leitura precisa do OCR no computador da clínica. Confira a instalação e ativação em{" "}
+            <Link
+              to="/settings"
+              search={{ section: "resources", resource: "ocr" }}
+              className="font-medium underline"
+            >
+              Recursos locais → Leitura de laudos
+            </Link>
+            .
+          </p>
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -182,7 +266,11 @@ function LabImportDialog({
         {reading && (
           <output className="flex items-center gap-2.5 rounded-lg border border-clinical-border bg-clinical-surface-subtle px-3 py-2 text-sm text-clinical-text">
             <DotSquare animation="read" size={24} decorative className="text-clinical-primary" />
-            <span>Reconhecendo o texto no computador da clínica…</span>
+            <span>
+              {route !== "server"
+                ? "Reconhecendo o texto neste dispositivo…"
+                : "Reconhecendo o texto no computador da clínica…"}
+            </span>
           </output>
         )}
         {proposal && (
@@ -202,6 +290,12 @@ function LabImportDialog({
             </section>
             <section className="grid min-w-0 gap-3">
               <h3 className="font-semibold">Resultados para conferência</h3>
+              {proposal.recognition === "device" && (
+                <p>
+                  OCR deste dispositivo. Confira cada resultado no laudo original antes de
+                  confirmar.
+                </p>
+              )}
               <p>Ao confirmar, o laudo original será arquivado com os exames selecionados.</p>
               {!rows.length && (
                 <p>Nenhum exame compatível foi reconhecido. Confira o texto do laudo.</p>

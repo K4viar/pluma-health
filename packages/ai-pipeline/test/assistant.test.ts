@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { CloudZdrProvider } from "@medsuite/contracts/ai/provider-config";
 import { MockLanguageModelV4 } from "ai/test";
-import { Cause, Effect, Exit, Layer } from "effect";
+import { Cause, Effect, Exit, Layer, Schema } from "effect";
 import { AiPipelineError } from "../src/model-output";
 import {
   ClinicalAssistantPipeline,
@@ -51,7 +51,12 @@ const input: AssistantResponseInput = {
   attachments: [],
 };
 
-function layer(model: InjectedModel, deidentifier?: InjectedModel) {
+function layer(
+  model: InjectedModel,
+  deidentifier?: InjectedModel,
+  continuation = false,
+  stableContext = false,
+) {
   const config = deidentifier ? { scribe: provider } : {};
   return ClinicalAssistantPipelineLive.pipe(
     Layer.provide(
@@ -59,6 +64,8 @@ function layer(model: InjectedModel, deidentifier?: InjectedModel) {
         ModelRegistry,
         makeModelRegistry(config, {
           allowlist,
+          experimentalDocumentContinuation: continuation,
+          experimentalStableAssistantContext: stableContext,
           models: { scribe: model, ...(deidentifier && { deidentifier }) },
         }),
       ),
@@ -300,6 +307,91 @@ test("document quick action emits only the reviewed document and its allowed ref
   expect(calls).toBe(2);
 });
 
+test("document drafting and review transmit repeated evidence once while preserving history and source identities", async () => {
+  const excerpt = "Laudo sintético: Hemoglobina 12,3 g/dL.\n".repeat(150);
+  const attachment = { id: "attachment-id", name: "Laudo.txt", mimeType: "text/plain", excerpt };
+  const updated = { ...attachment, id: "new-version", excerpt: "Hemoglobina 13,4 g/dL." };
+  const historical = { ...source, sourceId: "historical-only", excerpt: "Dado antigo, não atual." };
+  const draft = { text: "Documento para revisar.", sourceNumbers: [1] };
+  const final = { text: "Documento revisado.", sourceNumbers: [1] };
+  const model = new MockLanguageModelV4({
+    doGenerate: [generated(JSON.stringify(draft)), generated(JSON.stringify(final))],
+  });
+  const result = await Effect.runPromise(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.respond({
+        ...input,
+        quickAction: "documents",
+        sources: [source, { ...source, sourceId: "second", excerpt }],
+        history: [
+          {
+            role: "user",
+            content: "Reveja o laudo antigo.",
+            attachments: [attachment],
+            createdAt: "2026-11-01T12:00:00Z",
+          },
+          { role: "assistant", content: "Resposta anterior [1].", citations: [source, historical] },
+          { role: "user", content: "Reveja a nova versão.", attachments: [updated, attachment] },
+        ],
+        attachments: [attachment, { ...attachment, name: "Cópia.txt" }, updated],
+      }),
+    ).pipe(Effect.provide(layer(model))),
+  );
+  expect(result).toEqual({ content: final.text, citations: [source] });
+  const attachmentRef = Schema.Struct({ nome: Schema.String, texto: Schema.String });
+  const requestSchema = Schema.Struct({
+    textos: Schema.Record(Schema.String, Schema.String),
+    contextoLocal: Schema.Struct({
+      fontes: Schema.Array(Schema.Struct({ numero: Schema.Number, texto: Schema.String })),
+    }),
+    historico: Schema.Array(
+      Schema.Struct({
+        content: Schema.String,
+        data: Schema.optionalKey(Schema.String),
+        anexos: Schema.optionalKey(Schema.Array(attachmentRef)),
+        referenciasHistoricas: Schema.optionalKey(
+          Schema.Array(
+            Schema.Struct({
+              trecho: Schema.optionalKey(Schema.String),
+              texto: Schema.optionalKey(Schema.String),
+            }),
+          ),
+        ),
+      }),
+    ),
+    anexos: Schema.Array(attachmentRef),
+    etapa: Schema.String,
+    rascunho: Schema.optionalKey(
+      Schema.Struct({ text: Schema.String, sourceNumbers: Schema.Array(Schema.Number) }),
+    ),
+  });
+  const requests = model.doGenerateCalls.map(({ prompt }) => {
+    const message = prompt.findLast((item) => item.role === "user");
+    const text = message?.content.find((part) => part.type === "text")?.text;
+    expect(text).toBeDefined();
+    expect(text!.split(JSON.stringify(excerpt).slice(1, -1))).toHaveLength(2);
+    expect(text).not.toContain("attachment-id");
+    expect(text).not.toContain("historical-only");
+    return Schema.decodeUnknownSync(requestSchema)(JSON.parse(text!));
+  });
+  for (const request of requests) {
+    const ref = request.anexos[0]!.texto;
+    expect(request.textos[ref]).toBe(excerpt);
+    expect(request.anexos[1]).toEqual({ nome: "Cópia.txt", texto: ref });
+    expect(request.textos[request.anexos[2]!.texto]).toBe(updated.excerpt);
+    expect(request.contextoLocal.fontes[1]).toMatchObject({ numero: 2, texto: ref });
+    expect(request.historico[0]).toMatchObject({
+      content: "Reveja o laudo antigo.",
+      data: "2026-11-01T12:00:00Z",
+      anexos: [{ nome: "Laudo.txt", texto: ref }],
+    });
+    expect(request.historico[1]?.referenciasHistoricas?.[1]?.trecho).toBe(historical.excerpt);
+  }
+  expect(requests[0]?.etapa).toBe("rascunho");
+  expect(requests[1]?.etapa).toBe("revisao");
+  expect(requests[1]?.rascunho).toEqual(draft);
+});
+
 test("empty revised documents and aborted document actions fail as typed AiPipelineError instead of defects", async () => {
   const emptyModel = new MockLanguageModelV4({
     doGenerate: [
@@ -345,4 +437,120 @@ test("empty revised documents and aborted document actions fail as typed AiPipel
       expect(found.success.message).toBe("Geração interrompida.");
     }
   }
+});
+
+test("experimental document continuation preserves original request and still requires a reviewed result", async () => {
+  const draft = { text: "Informação não autorizada.", sourceNumbers: [1, 2] };
+  const reviewed = { text: "Afastamento autorizado.", sourceNumbers: [1] };
+  const prompt = "  Redija apenas o atestado.\nNão divulgue diagnóstico.  ";
+  const file = {
+    id: "file-1",
+    name: "laudo.txt",
+    mimeType: "text/plain",
+    excerpt: "Laudo clínico. 🩺\n".repeat(500),
+  };
+  const model = new MockLanguageModelV4({
+    doGenerate: [generated(JSON.stringify(draft)), generated(JSON.stringify(reviewed))],
+  });
+  const deltas: string[] = [];
+  const result = await Effect.runPromise(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.streamRespond(
+        { ...input, quickAction: "documents", content: prompt, attachments: [file] },
+        (delta) => deltas.push(delta),
+      ),
+    ).pipe(Effect.provide(layer(model, undefined, true))),
+  );
+  expect(result).toEqual({ content: reviewed.text, citations: [source] });
+  expect(deltas).toEqual([reviewed.text]);
+  const [first, second] = model.doGenerateCalls;
+  expect(second?.prompt.slice(0, 2)).toEqual(first?.prompt);
+  expect(second?.responseFormat).toEqual(first?.responseFormat);
+  expect(second?.maxOutputTokens).toEqual(first?.maxOutputTokens);
+  const user = first?.prompt[1];
+  expect(user?.role).toBe("user");
+  if (user?.role !== "user") throw new Error("Missing original user message");
+  const content = user.content[0];
+  if (content?.type !== "text") throw new Error("Missing original evidence");
+  const envelope = JSON.parse(content.text);
+  expect(envelope.solicitacao).toBe(prompt);
+  expect(envelope.textos.T1).toBe(file.excerpt);
+  expect(second?.prompt[2]).toMatchObject({
+    role: "assistant",
+    content: [{ type: "text", text: JSON.stringify(draft) }],
+  });
+  expect(second?.prompt[3]).toMatchObject({
+    role: "user",
+    content: [{ type: "text", text: '{"etapa":"revisao"}' }],
+  });
+});
+
+test("cloud ZDR never activates experimental continuation", async () => {
+  const redactor = new MockLanguageModelV4({
+    doGenerate: generated('{"entities":[{"text":"Ana Pessoa","category":"name"}]}'),
+  });
+  const model = new MockLanguageModelV4({
+    doGenerate: [
+      generated('{"text":"Rascunho.","sourceNumbers":[1]}'),
+      generated('{"text":"Revisado.","sourceNumbers":[1]}'),
+    ],
+  });
+  const result = await Effect.runPromise(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.respond({ ...input, quickAction: "documents" }),
+    ).pipe(Effect.provide(layer(model, redactor, true))),
+  );
+  expect(result.content).toBe("Revisado.");
+  expect(model.doGenerateCalls[1]?.prompt).toHaveLength(2);
+  expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).not.toContain("Ana Pessoa");
+});
+
+test("stable assistant layout preserves exact physician dialogue, source indices and current attachment bytes", async () => {
+  const model = new MockLanguageModelV4({
+    doGenerate: [generated("Resultado [Fonte 1]."), generated("Revisado [Fonte 1].")],
+  });
+  const file = {
+    id: "file",
+    name: "anexo.txt",
+    mimeType: "text/plain",
+    excerpt: "Registro fictício 🩺\n".repeat(400),
+  };
+  const original = "  Solicitação livre, sem reescrever.\n ";
+  const followup = "  Outra solicitação, preserve espaços.  ";
+  const serviceLayer = layer(model, undefined, false, true);
+  const result = await Effect.runPromise(
+    Effect.flatMap(ClinicalAssistantPipeline, (s) =>
+      s.respond({ ...input, attachments: [file], content: original }),
+    ).pipe(Effect.provide(serviceLayer)),
+  );
+  await Effect.runPromise(
+    Effect.flatMap(ClinicalAssistantPipeline, (s) =>
+      s.respond({
+        ...input,
+        attachments: [file],
+        content: followup,
+        history: [
+          { role: "user", content: original },
+          { role: "assistant", content: result.content },
+        ],
+      }),
+    ).pipe(Effect.provide(serviceLayer)),
+  );
+  const [first, second] = model.doGenerateCalls;
+  expect(second?.prompt.slice(0, 3)).toEqual(first?.prompt);
+  expect(second?.prompt[4]).toMatchObject({
+    role: "user",
+    content: [{ type: "text", text: followup }],
+  });
+  const evidence = first?.prompt[1];
+  if (evidence?.role !== "user" || evidence.content[0]?.type !== "text")
+    throw new Error("Missing evidence");
+  const payload = JSON.parse(evidence.content[0].text);
+  expect(payload.anexos[0].trecho).toBe(file.excerpt);
+  expect(payload.contextoLocal.fontes[0]).toEqual({
+    numero: 1,
+    tipo: source.sourceKind,
+    titulo: source.title,
+    trecho: source.excerpt,
+  });
 });

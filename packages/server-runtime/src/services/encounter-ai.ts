@@ -524,7 +524,13 @@ const makeEncounterAi = Effect.gen(function* () {
       const input = yield* clinical.perform(actor, (repo) =>
         collect(repo, id, rooms.readDraftText, scribeOptions),
       );
-      const output = yield* settings.withSettings(input.config, run(input));
+      const output = yield* settings.withSettings(input.config, run(input), {
+        vaultId: input.vaultId,
+        actorId: actor.id,
+        kind: "encounter",
+        subjectId: input.encounterId,
+        patientId: input.patientId,
+      });
       const latest = yield* clinical.perform(actor, (repo) => {
         encounterContext(repo, id, true);
         if (vaultAccessId(repo.context.vault) !== input.vaultId)

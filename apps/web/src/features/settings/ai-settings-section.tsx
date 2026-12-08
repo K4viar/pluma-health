@@ -26,6 +26,7 @@ import {
   type ProviderForm,
 } from "@medsuite/client-runtime/ai-settings-form";
 import { CalculatorDiscoverySettings } from "./calculator-discovery";
+import { NativeExecutionPanel } from "./native-execution-panel";
 import { AiSetupGuide } from "./ai-setup-guide";
 
 const textRoles = ["scribe", "score_extractor", "rx_selector"] as const;
@@ -38,6 +39,7 @@ export function AiSettingsSection() {
   });
   return (
     <>
+      <NativeExecutionPanel />
       <Panel>
         <div data-testid="ai-settings-section">
           <SectionHeader title="Provedores de IA" />

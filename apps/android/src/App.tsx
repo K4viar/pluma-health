@@ -54,6 +54,12 @@ async function revokeHubAccess(hub: Hub, scope: "session" | "vault") {
 
 async function readGate(hub: Hub): Promise<Gate> {
   const status = await hub.vault.status();
+  if (status.managed && status.state !== "unlocked")
+    return {
+      kind: "offline",
+      message:
+        "O serviço está recuperando o cofre hospedado. Tente novamente ou contate o suporte.",
+    };
   if (status.state === "uninitialized" || status.state === "restoring")
     return { kind: status.state };
   if (status.state === "locked") return { kind: "locked", status };

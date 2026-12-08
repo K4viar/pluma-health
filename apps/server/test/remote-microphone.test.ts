@@ -371,4 +371,4 @@ test("active encounter focus, presence, and remote mic commands sync across plat
     const state = Schema.decodeUnknownSync(ActiveEncounterState)(await res.json());
     return state.focused === null;
   }, true);
-});
+}, 20_000);

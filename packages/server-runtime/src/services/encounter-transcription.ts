@@ -6,6 +6,7 @@ import {
 import type { TranscriptFinal } from "@medsuite/clinical-facts/record";
 import type { ClinicianAiSettings, LocalProvider } from "@medsuite/contracts/ai/provider-config";
 import { Effect, Layer, Stream } from "effect";
+import type { ObserveLocalProcess } from "./local-ai-backends";
 import { GpuScheduler } from "./gpu-scheduler";
 import { type DiarizedSpeakers, whisperBackend } from "./local-transcription";
 import {
@@ -16,6 +17,7 @@ import {
 } from "./nemotron-transcription";
 
 export interface LiveAudioOptions extends NemotronInstallationOptions {
+  readonly observeProcess?: ObserveLocalProcess;
   readonly managedAiSettings?: (config: ClinicianAiSettings) => ClinicianAiSettings;
   readonly sidecarPath?: string;
   readonly resolveNemotronVramMib?: (
@@ -41,6 +43,8 @@ export function makeTranscriptionLayer(options: LiveAudioOptions = {}) {
             options.sidecarPath,
             scheduler._tag === "Some" ? scheduler.value : undefined,
             options.resolveNemotronVramMib,
+            undefined,
+            options.observeProcess,
           )
         : undefined;
       return transcriptionEngineLayer({

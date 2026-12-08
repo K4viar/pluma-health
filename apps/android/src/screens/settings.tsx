@@ -11,6 +11,7 @@ import { AI } from "./settings/ai";
 import { Backups } from "./settings/backups";
 import { Integrations } from "./settings/integrations";
 import { Pairing, Preferences, Trash } from "./settings/preferences";
+import { TelemetrySettings } from "./settings/telemetry";
 import { ScheduleSettings, Services } from "./settings/schedule";
 const pages = [
   ["profile", "Meu perfil", "settings:read", Profile, "users"],
@@ -23,6 +24,7 @@ const pages = [
   ["trash", "Lixeira", "clinical:write", Trash, "trash-2"],
   ["team", "Usuários e sessões", "users:manage", Team, "users"],
   ["vault", "Segurança do cofre", "settings:manage", VaultSecurity, "shield"],
+  ["telemetry", "Privacidade e diagnósticos", "settings:manage", TelemetrySettings, "shield"],
   ["backups", "Backup e restauração", "settings:manage", Backups, "database-backup"],
   ["pairing", "Pareamento", "settings:manage", Pairing, "link-2"],
 ] as const satisfies ReadonlyArray<
@@ -30,7 +32,7 @@ const pages = [
 >;
 type PageId = (typeof pages)[number][0];
 const groups: ReadonlyArray<{ title: string; ids: readonly PageId[] }> = [
-  { title: "Geral, segurança e IA", ids: ["profile", "clinic", "vault", "ai"] },
+  { title: "Geral, segurança e IA", ids: ["profile", "clinic", "vault", "ai", "telemetry"] },
   { title: "Agenda e disponibilidade", ids: ["schedule", "services"] },
   {
     title: "Equipe, dispositivos e integrações",
