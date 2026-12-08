@@ -403,6 +403,7 @@ export function Assistant({
                     icon="send"
                     label={send.isPending ? "Gerando resposta…" : "Enviar"}
                     loading={send.isPending}
+                    activity="respond"
                     disabled={!question.trim() || send.isPending}
                     onPress={() => {
                       if (!selected || controller.current) return;

@@ -182,7 +182,7 @@ function ClinicalHistory({
           />
         ))}
       </ScrollView>
-      {other.isPending && <Message>Carregando demais registros…</Message>}
+      {other.isPending && <Message activity="search">Carregando demais registros…</Message>}
       {other.error && (
         <>
           <Message error>{other.error.message}</Message>
@@ -309,7 +309,7 @@ function RevisionsPanel({
           />
         ))}
       </ScrollView>
-      {history.isPending && <Message>Carregando revisões…</Message>}
+      {history.isPending && <Message activity="load">Carregando revisões…</Message>}
       {history.error && <Message error>{history.error.message}</Message>}
       {history.data?.revisions.length === 0 && <Message>Nenhuma revisão disponível.</Message>}
       {history.data?.revisions.map((item) => (
@@ -460,7 +460,7 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
             />
           </>
         ) : (
-          <Message>Carregando prontuário…</Message>
+          <Message activity="search">Carregando prontuário…</Message>
         )}
       </Screen>
     );
@@ -554,7 +554,9 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
         </ActionRow>
         {patient.notes ? <Banner tone="warning">{patient.notes}</Banner> : null}
         {safety.isPending ? (
-          <Message muted>Carregando informações de segurança…</Message>
+          <Message muted activity="load">
+            Carregando informações de segurança…
+          </Message>
         ) : safety.isError ? (
           <Banner tone="danger">
             Segurança clínica indisponível. Não prescreva até recarregar os alertas.
@@ -647,7 +649,9 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
       {tab === "timeline" && (
         <ClinicalHistory props={props} consultations={consultations} inspect={inspect} />
       )}
-      {tab === "consultation" && records.isPending && <Message>Carregando atendimento…</Message>}
+      {tab === "consultation" && records.isPending && (
+        <Message activity="load">Carregando atendimento…</Message>
+      )}
       {tab === "consultation" && records.isSuccess && (
         <>
           {consultations.length > 0 && (

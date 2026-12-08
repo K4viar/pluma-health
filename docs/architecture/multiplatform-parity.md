@@ -41,6 +41,13 @@ Ao retornar ao primeiro plano, o Android oculta o prontuário e seus diálogos a
 revalidar o acesso. No emulador, o diálogo de exportação e seu texto ficaram ocultos
 enquanto a resposta estava pendente. A confirmação do acesso restaurou o rascunho.
 
+Os indicadores de atividade Oxyn usam Canvas 2D na Web/Electron e Canvas nativo no Android,
+sem WebView ou callbacks JavaScript por quadro no cliente nativo. As famílias de pontos,
+anéis, ondas e anéis de voz preservam o texto de estado e os controles existentes; o Android
+limita a frequência de pintura e suspende os indicadores fora da tela, durante a ocultação
+clínica e quando o sistema solicita movimento reduzido. A geometria e os ciclos do port devem
+acompanhar as cenas Web; transições entre variantes no Android não são pixel a pixel equivalentes.
+
 A equivalência de temas e tokens não garante paridade de composição nem de comportamento.
 A revisão visual deve comparar a Web responsiva e o Android executados com o mesmo contexto
 clínico sintético, nos temas claro e escuro, incluindo navegação, diálogos, formulários,

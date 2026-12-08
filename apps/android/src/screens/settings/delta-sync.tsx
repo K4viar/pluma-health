@@ -141,7 +141,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
         ) : null}
 
         {preflightJobId && !preflight ? (
-          <Message muted>
+          <Message muted activity={preflightJobQuery.data?.job.error ? undefined : "assemble"}>
             {preflightJobQuery.data?.job.error ?? "Validando integridade e assinatura do delta…"}
           </Message>
         ) : null}
@@ -303,6 +303,7 @@ function AndroidConflictResolver({
                 size="sm"
                 label="Confirmar resolução"
                 loading={resolveMutation.isPending}
+                activity="transfer"
                 disabled={
                   !selectedHead ||
                   reason.trim().length < 3 ||

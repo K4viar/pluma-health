@@ -321,6 +321,7 @@ function Editor({
                 : "Importar PDF ou arquivo de texto"
             }
             loading={Boolean(fileImport.busy)}
+            activity="read"
             disabled={Boolean(fileImport.busy)}
             onPress={() => {
               if (body.trim())

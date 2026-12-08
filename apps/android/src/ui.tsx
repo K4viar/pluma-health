@@ -1,5 +1,4 @@
 import {
-  createContext,
   useContext,
   useEffect,
   useRef,
@@ -9,7 +8,6 @@ import {
   type ComponentRef,
 } from "react";
 import {
-  ActivityIndicator,
   Animated,
   Keyboard,
   Modal,
@@ -37,6 +35,9 @@ import {
   useReducedMotion,
 } from "./motion";
 import { useTheme } from "./theme";
+import { ActivityIcon, type ActivityKind } from "./activity";
+import { ClinicalVisibility } from "./clinical-visibility";
+export { ClinicalVisibility } from "./clinical-visibility";
 
 export type BadgeTone =
   "slate" | "green" | "amber" | "red" | "blue" | "accent" | "primary" | "sage" | "periwinkle";
@@ -136,11 +137,13 @@ export function Badge({
   tone = "slate",
   icon,
   dot,
+  activity,
 }: {
   children: ReactNode;
   tone?: BadgeTone;
   icon?: IconName;
   dot?: boolean;
+  activity?: ActivityKind | undefined;
 }) {
   const { colors } = useTheme();
   const map: Record<BadgeTone, { bg: string; fg: string; border?: string; dot?: string }> = {
@@ -191,7 +194,11 @@ export function Badge({
         },
       ]}
     >
-      {dot ? <View style={[styles.badgeDot, { backgroundColor: spec.dot ?? spec.fg }]} /> : null}
+      {activity ? (
+        <ActivityIcon kind={activity} size={14} color={spec.fg} />
+      ) : dot ? (
+        <View style={[styles.badgeDot, { backgroundColor: spec.dot ?? spec.fg }]} />
+      ) : null}
       {icon ? <Icon name={icon} size={12} color={spec.fg} /> : null}
       <Text style={[styles.badgeText, { color: spec.fg }]}>{children}</Text>
     </View>
@@ -268,8 +275,6 @@ export function Screen({
     </ScrollView>
   );
 }
-
-export const ClinicalVisibility = createContext(true);
 
 export function Dialog({
   title,
@@ -559,6 +564,7 @@ export function Action({
   size = "md",
   icon,
   loading,
+  activity = "process",
   fullWidth,
   style,
 }: {
@@ -570,6 +576,7 @@ export function Action({
   size?: ButtonSize | undefined;
   icon?: IconName | undefined;
   loading?: boolean | undefined;
+  activity?: ActivityKind | undefined;
   fullWidth?: boolean | undefined;
   style?: StyleProp<ViewStyle> | undefined;
 }) {
@@ -647,7 +654,7 @@ export function Action({
       ]}
     >
       {loading ? (
-        <ActivityIndicator size="small" color={spec.fg} />
+        <ActivityIcon kind={activity} size={sizeSpec.icon + 2} color={spec.fg} />
       ) : icon ? (
         <Icon name={icon} size={sizeSpec.icon} color={spec.fg} />
       ) : null}
@@ -943,16 +950,18 @@ export function Message({
   muted,
   mono,
   strong,
+  activity,
 }: {
   children: ReactNode;
   error?: boolean | undefined;
   muted?: boolean | undefined;
   mono?: boolean | undefined;
   strong?: boolean | undefined;
+  activity?: ActivityKind | undefined;
 }) {
   const { colors } = useTheme();
   if (error) return <Banner tone="danger">{children}</Banner>;
-  return (
+  const text = (
     <Text
       selectable
       style={[
@@ -966,6 +975,17 @@ export function Message({
     >
       {children}
     </Text>
+  );
+  return activity ? (
+    <View
+      accessibilityLiveRegion="polite"
+      style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+    >
+      <ActivityIcon kind={activity} color={muted ? colors.muted : colors.primary} />
+      <View style={{ flex: 1, minWidth: 0 }}>{text}</View>
+    </View>
+  ) : (
+    text
   );
 }
 

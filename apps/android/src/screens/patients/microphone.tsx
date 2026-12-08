@@ -2,9 +2,10 @@ import { idleVoiceCaptureAtom } from "@medsuite/client-runtime";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { Animated, StyleSheet, Text, View, useAnimatedValue } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { Icon } from "../../icons";
-import { ScalePressable, motionEasings, useReducedMotion } from "../../motion";
+import { ScalePressable } from "../../motion";
+import { ActivityIcon } from "../../activity";
 import type { ScreenProps } from "../../navigation";
 import { useTheme } from "../../theme";
 import { Action, ActionRow, Badge, Banner, EmptyState, Message, Screen, Section } from "../../ui";
@@ -12,51 +13,6 @@ import { Row } from "../controls";
 import { useEncounterLink } from "./capture";
 import { formatDuration, useSyncedDuration } from "./remote-mic-bar";
 import { VoiceLevelMeter } from "./voice-meter";
-
-function MicrophonePulseRing({ active, color }: { active: boolean; color: string }) {
-  const reduced = useReducedMotion();
-  const pulse = useAnimatedValue(0);
-
-  useEffect(() => {
-    if (!active || reduced) {
-      pulse.setValue(0);
-      return undefined;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 900,
-          easing: motionEasings.standard,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0,
-          duration: 900,
-          easing: motionEasings.standard,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [active, reduced, pulse]);
-
-  if (!active) return null;
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[
-        styles.pulseRing,
-        {
-          backgroundColor: color,
-          opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.32, 0.08] }),
-          transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.24] }) }],
-        },
-      ]}
-    />
-  );
-}
 
 export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
   const { colors } = useTheme();
@@ -160,6 +116,15 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
     );
   }
 
+  const livePhase = localBusy
+    ? voiceState.phase
+    : remoteActive
+      ? (link.remoteRecorder?.recordingPhase ?? "recording")
+      : "idle";
+  const activeLevel =
+    voiceState.phase === "recording"
+      ? voiceState.audioLevel
+      : (link.remoteRecorder?.audioLevel ?? 0);
   const displayedSeconds = localBusy ? voiceState.elapsed : remoteElapsed;
   const durationText = formatDuration(displayedSeconds);
 
@@ -259,7 +224,9 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
 
       {activeQuery.isPending && !boundEncounter ? (
         <Section>
-          <Message muted>Verificando consultas abertas…</Message>
+          <Message muted activity="ping">
+            Verificando consultas abertas…
+          </Message>
         </Section>
       ) : null}
 
@@ -267,7 +234,11 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
         <>
           <Section title={boundEncounter.patientName} icon="clipboard-list">
             <View style={styles.badgeRow}>
-              <Badge dot tone={link.connection === "connected" ? "green" : "amber"}>
+              <Badge
+                dot
+                activity={link.connection === "connected" ? undefined : "ping"}
+                tone={link.connection === "connected" ? "green" : "amber"}
+              >
                 {link.connection === "connected" ? "Sincronizado" : "Conectando…"}
               </Badge>
               <Badge tone={isFollowingFocused ? "green" : "blue"}>{sourceLabel}</Badge>
@@ -302,10 +273,21 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
           <Section title="Captura ao vivo" icon="mic">
             <View style={styles.micStage}>
               <View style={styles.micOrbSlot}>
-                <MicrophonePulseRing
-                  active={voiceState.phase === "recording"}
-                  color={colors.danger}
-                />
+                {livePhase !== "idle" ? (
+                  <ActivityIcon
+                    kind={
+                      livePhase === "starting"
+                        ? "listen"
+                        : livePhase === "stopping"
+                          ? "voice-transfer"
+                          : "voice"
+                    }
+                    size={128}
+                    level={activeLevel}
+                    color={livePhase === "recording" ? colors.danger : colors.warning}
+                    style={styles.pulseRing}
+                  />
+                ) : null}
                 <ScalePressable
                   scaleTo={0.94}
                   disabled={buttonDisabled}
@@ -495,16 +477,13 @@ const styles = StyleSheet.create({
   badgeRow: { flexDirection: "row", flexWrap: "wrap", gap: 5 },
   micStage: { alignItems: "center", gap: 7, paddingVertical: 6 },
   micOrbSlot: {
-    width: 96,
-    height: 96,
+    width: 128,
+    height: 128,
     alignItems: "center",
     justifyContent: "center",
   },
   pulseRing: {
     position: "absolute",
-    width: 92,
-    height: 92,
-    borderRadius: 46,
   },
   micButton: {
     width: 78,

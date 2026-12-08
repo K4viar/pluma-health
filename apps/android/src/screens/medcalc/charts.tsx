@@ -59,7 +59,7 @@ export function InstrumentChart({
           change={setDisplay}
         />
       )}
-      {query.isPending && <Message>Carregando curva…</Message>}
+      {query.isPending && <Message activity="load">Carregando curva…</Message>}
       {query.error && (
         <>
           <Message error>{query.error.message}</Message>

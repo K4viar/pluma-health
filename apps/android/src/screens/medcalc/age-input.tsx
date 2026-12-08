@@ -205,6 +205,7 @@ export function GrowthAgeInput({
           <Action
             label="Preencher idade pelo motor clínico"
             loading={evaluation.isPending}
+            activity="assemble"
             disabled={!birthDate || !referenceDate || !Option.isSome(parsedPopulation)}
             onPress={() => evaluation.mutate()}
           />

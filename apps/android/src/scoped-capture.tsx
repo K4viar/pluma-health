@@ -62,7 +62,11 @@ export function ScopedCapture({
         >
           <Section title="Atendimento vinculado pelo QR" icon="link-2">
             <Message>{hub.origin}</Message>
-            <Badge dot tone={connected ? "green" : connection === "auth-error" ? "red" : "amber"}>
+            <Badge
+              dot
+              activity={connected || connection === "auth-error" ? undefined : "ping"}
+              tone={connected ? "green" : connection === "auth-error" ? "red" : "amber"}
+            >
               {connected
                 ? "Conectado"
                 : connection === "auth-error"
@@ -98,11 +102,16 @@ export function ScopedCapture({
                   }}
                 />
                 {audio.phase === "starting" && (
-                  <Message>
+                  <Message activity="wave-ping">
                     Preparando microfone e motor de transcrição. Aguarde para falar.
                   </Message>
                 )}
-                {audio.phase === "recording" && <Message>Motor pronto · Gravando</Message>}
+                {audio.phase === "recording" && (
+                  <Message activity="wave">Motor pronto · Gravando</Message>
+                )}
+                {audio.phase === "stopping" && (
+                  <Message activity="wave-upload">Finalizando gravação…</Message>
+                )}
                 {audio.phase === "recording" && (
                   <Message>
                     {audio.elapsed} segundos · {audio.queued} quadros aguardando envio

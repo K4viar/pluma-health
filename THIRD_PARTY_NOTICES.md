@@ -13,7 +13,8 @@ dependencies and the following bundled materials retain their respective terms.
   [React Native MIT notice](licenses/React-Native-MIT.txt).
 - Android drawable icons derived from Lucide retain the
   [Lucide ISC and Feather MIT notices](licenses/Lucide.txt).
-- Web Canvas 2D activity indicators in `packages/ui/src/primitives/oxyn/` are adapted from
+- Canvas 2D activity indicators in `packages/ui/src/primitives/oxyn/` and the native Android
+  Canvas port (`OxynActivityView.kt`) are adapted from
   [oxyn](https://oxyn.space) (`lokidotdev/oxyn-frontend`) under the
   [MIT License](licenses/Oxyn-MIT.txt).
 

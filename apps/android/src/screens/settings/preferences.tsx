@@ -263,6 +263,7 @@ export function Pairing({ hub }: ScreenProps) {
           variant="secondary"
           label="Testar rotas salvas"
           loading={probe.isPending}
+          activity="ping"
           onPress={() => probe.mutate()}
         />
         {probe.error ? <Message error>{probe.error.message}</Message> : null}

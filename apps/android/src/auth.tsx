@@ -146,6 +146,7 @@ export function Login({
             icon="key-round"
             label="Validar token"
             loading={submit.pending}
+            activity="vault"
             disabled={submit.pending || token.trim().length < 24}
             onPress={() =>
               void submit.run(async () => {
@@ -251,6 +252,7 @@ export function Login({
             icon="lock-keyhole"
             label={pin ? "Desbloquear sessão" : "Entrar"}
             loading={submit.pending}
+            activity="vault"
             disabled={submit.pending || !secret || (!profile && !identifier.trim())}
             onPress={() => void submit.run(signIn)}
           />
@@ -337,6 +339,7 @@ export function Unlock({
             icon="shield"
             label="Desbloquear com cofre do sistema"
             loading={submit.pending}
+            activity="vault"
             disabled={submit.pending}
             onPress={() =>
               void submit.run(async () => {
@@ -372,6 +375,7 @@ export function Unlock({
           icon={recover ? "key-round" : "lock-keyhole"}
           label={recover ? "Recuperar e redefinir senha" : "Abrir cofre"}
           loading={submit.pending}
+          activity="vault"
           disabled={submit.pending || !password || (recover && (!key || password.length < 12))}
           onPress={() =>
             void submit.run(async () => {
@@ -445,6 +449,7 @@ export function Setup({
             icon="check"
             label="Concluir e abrir prontuário"
             loading={submit.pending}
+            activity="vault"
             disabled={!saved || submit.pending}
             onPress={() => void submit.run(refresh)}
           />
@@ -529,6 +534,7 @@ export function Setup({
           icon={createVault ? "shield" : "user-plus"}
           label={createVault ? "Criar cofre e gerar chave" : "Criar administrador"}
           loading={submit.pending}
+          activity="vault"
           disabled={
             submit.pending ||
             name.trim().length < 2 ||

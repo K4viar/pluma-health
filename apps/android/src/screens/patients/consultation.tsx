@@ -437,7 +437,7 @@ export function ConsultationPanel({
         </Section>
       )}
       {selected?.status === "in_progress" && canWrite && draft.isPending && (
-        <Message>Carregando rascunho pessoal…</Message>
+        <Message activity="load">Carregando rascunho pessoal…</Message>
       )}
       {selected?.status === "in_progress" && draft.error && (
         <>
