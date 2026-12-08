@@ -11,9 +11,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
+import android.view.Choreographer
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.animation.PathInterpolator
@@ -80,20 +78,24 @@ private object OxynNoise {
     }
 }
 
-// A shared, main-thread clock coalesces paints from all visible indicators into one frame.
-// No callbacks are scheduled once the active set becomes empty.
+// One callback for every display vsync, shared by all visible indicators.
+// The system selects the actual refresh rate; no fixed timer or per-view callbacks.
 private object OxynFrameClock {
-    private const val FRAME_MS = 33L
-    private val handler = Handler(Looper.getMainLooper())
     private val active = LinkedHashSet<OxynActivityView>()
+    private val choreographer by lazy { Choreographer.getInstance() }
     private var scheduled = false
-    private val frame = object : Runnable {
-        override fun run() {
+    private val frame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
             scheduled = false
             val iterator = active.iterator()
             while (iterator.hasNext()) {
                 val view = iterator.next()
-                if (view.canAnimate()) view.postInvalidateOnAnimation() else iterator.remove()
+                if (view.canAnimate()) {
+                    view.advanceFrame(frameTimeNanos)
+                } else {
+                    view.pauseFrameTime()
+                    iterator.remove()
+                }
             }
             schedule()
         }
@@ -101,7 +103,7 @@ private object OxynFrameClock {
     private fun schedule() {
         if (!scheduled && active.isNotEmpty()) {
             scheduled = true
-            handler.postDelayed(frame, FRAME_MS)
+            choreographer.postFrameCallback(frame)
         }
     }
     fun register(view: OxynActivityView) {
@@ -110,8 +112,9 @@ private object OxynFrameClock {
     }
     fun unregister(view: OxynActivityView) {
         active.remove(view)
+        view.pauseFrameTime()
         if (active.isEmpty() && scheduled) {
-            handler.removeCallbacks(frame)
+            choreographer.removeFrameCallback(frame)
             scheduled = false
         }
     }
@@ -129,7 +132,7 @@ class OxynActivityView(context: Context) : View(context) {
     private var level = .5
     private var shownLevel = .5
     private var elapsed = 0.0
-    private var lastDraw = 0L
+    private val frameTime = OxynAnimationTime()
     private var scrollObserver: ViewTreeObserver? = null
     private val scrollListener = ViewTreeObserver.OnScrollChangedListener { if (canAnimate()) invalidate() }
     private var cosines = DoubleArray(0)
@@ -140,7 +143,7 @@ class OxynActivityView(context: Context) : View(context) {
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS; isClickable = false }
     fun updateKind(value: String?) {
         val next = value ?: "load"
-        if (kind != next) { kind = next; elapsed = 0.0; lastDraw = 0; invalidate() }
+        if (kind != next) { kind = next; elapsed = 0.0; frameTime.pause(); invalidate() }
     }
     fun updateTint(value: String?) {
         val next = try { Color.parseColor(value ?: "#144d46") } catch (_: IllegalArgumentException) { Color.rgb(20, 77, 70) }
@@ -153,7 +156,7 @@ class OxynActivityView(context: Context) : View(context) {
     fun updatePaused(value: Boolean) {
         if (paused != value) {
             paused = value
-            lastDraw = 0
+            frameTime.pause()
             if (paused) OxynFrameClock.unregister(this)
             invalidate()
         }
@@ -164,34 +167,37 @@ class OxynActivityView(context: Context) : View(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         scrollObserver = viewTreeObserver.also { it.addOnScrollChangedListener(scrollListener) }
-        lastDraw = 0; invalidate()
+        frameTime.pause(); invalidate()
     }
     override fun onDetachedFromWindow() {
         scrollObserver?.let { if (it.isAlive) it.removeOnScrollChangedListener(scrollListener) }
-        scrollObserver = null; lastDraw = 0
+        scrollObserver = null
         OxynFrameClock.unregister(this)
         super.onDetachedFromWindow()
     }
     override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility); lastDraw = 0
+        super.onWindowVisibilityChanged(visibility); frameTime.pause()
         if (visibility == VISIBLE) invalidate() else OxynFrameClock.unregister(this)
     }
     override fun onVisibilityAggregated(isVisible: Boolean) {
-        super.onVisibilityAggregated(isVisible); lastDraw = 0
+        super.onVisibilityAggregated(isVisible); frameTime.pause()
         if (isVisible) invalidate() else OxynFrameClock.unregister(this)
+    }
+    internal fun pauseFrameTime() { frameTime.pause() }
+    internal fun advanceFrame(frameTimeNanos: Long) {
+        val dt = frameTime.advance(frameTimeNanos)
+        elapsed += dt
+        shownLevel += (level - shownLevel) * (1 - exp(-dt / .075))
+        // A high-refresh preference is a vote, not a forced display mode. Android can
+        // lower it for power, thermal or user settings; older releases use actual vsync.
+        if (Build.VERSION.SDK_INT >= 35) setRequestedFrameRate(REQUESTED_FRAME_RATE_CATEGORY_HIGH)
+        invalidate()
     }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val pixels = min(width, height).toFloat()
         if (pixels <= 0) return
         val active = canAnimate()
-        val now = SystemClock.uptimeMillis()
-        if (active && lastDraw != 0L) {
-            val dt = ((now - lastDraw) / 1000.0).coerceIn(0.0, .1)
-            elapsed += dt
-            shownLevel += (level - shownLevel) * (1 - exp(-dt / .075))
-        }
-        lastDraw = if (active) now else 0L
         val size = pixels / density.toDouble()
         val t = if (motionAllowed()) elapsed else .65
         canvas.save()
@@ -206,7 +212,7 @@ class OxynActivityView(context: Context) : View(context) {
             else -> drawDots(canvas, size, t, false)
         }
         canvas.restore()
-        // Native UI thread, bounded to about 30 FPS; no JS frame callbacks or bridge traffic.
+        // Native vsync; no JS frame callbacks or bridge traffic.
         if (active) OxynFrameClock.register(this) else OxynFrameClock.unregister(this)
     }
     private fun alpha(value: Double) { brush.alpha = (Color.alpha(tint) * clamp(value)).roundToInt() }

@@ -44,8 +44,11 @@ enquanto a resposta estava pendente. A confirmação do acesso restaurou o rascu
 Os indicadores de atividade Oxyn usam Canvas 2D na Web/Electron e Canvas nativo no Android,
 sem WebView ou callbacks JavaScript por quadro no cliente nativo. As famílias de pontos,
 anéis, ondas e anéis de voz preservam o texto de estado e os controles existentes; o Android
-limita a frequência de pintura e suspende os indicadores fora da tela, durante a ocultação
-clínica e quando o sistema solicita movimento reduzido. A geometria e os ciclos do port devem
+sincroniza todas as pinturas com o vsync efetivo do dispositivo (com preferência por alta
+taxa de atualização a partir da API 35), sem impor uma taxa fixa. Na Web, requestAnimationFrame
+segue o refresh do navegador. A fase usa tempo monotônico, inclusive quando quadros são perdidos;
+ambas as plataformas suspendem indicadores fora da tela ou com movimento reduzido, e o Android
+também durante a ocultação clínica. A geometria e os ciclos do port devem
 acompanhar as cenas Web; transições entre variantes no Android não são pixel a pixel equivalentes.
 
 A equivalência de temas e tokens não garante paridade de composição nem de comportamento.

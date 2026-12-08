@@ -3,7 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, HTMLAttributes } from "react";
 import { resolveCssColor } from "./color";
-import { BLEND_SETTLE, SETTLE, START_SETTLE, STOP_SETTLE, glide, snap, stepGlide } from "./glide";
+import {
+  BLEND_SETTLE,
+  SETTLE,
+  START_SETTLE,
+  STOP_SETTLE,
+  glide,
+  snap,
+  stepGlide,
+  frameDeltaSeconds,
+} from "./glide";
 import type { Glide } from "./glide";
 
 /** The glided value of every target, plus the canvas `size` and the pause `rate` (0 paused, 1 running). */
@@ -132,7 +141,7 @@ export function LoaderCanvas<S extends LoaderCanvasSettings, K extends string, L
     };
     let shownSize = -1;
     let frame = 0;
-    let last = 0;
+    let last: number | null = null;
     let onScreen = typeof IntersectionObserver === "undefined";
     const visible = () => onScreen && document.visibilityState === "visible";
 
@@ -218,7 +227,7 @@ export function LoaderCanvas<S extends LoaderCanvasSettings, K extends string, L
     };
 
     const tick = (now: number) => {
-      const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      const dt = frameDeltaSeconds(last, now);
       last = now;
       let moving = false;
       const times: Partial<Record<string, number>> = latest.current.settle ?? {};
@@ -262,7 +271,7 @@ export function LoaderCanvas<S extends LoaderCanvasSettings, K extends string, L
         return;
       }
       if (frame) return;
-      last = 0;
+      last = null;
       frame = requestAnimationFrame(tick);
     };
 
