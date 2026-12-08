@@ -441,7 +441,16 @@ export function makeModelRegistry(
           fetch: Object.assign(
             (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
               const url = new URL(input instanceof Request ? input.url : input);
-              if (url.origin !== origin) {
+              if (
+                url.origin !== origin ||
+                (routeTransform &&
+                  (url.pathname !== "/api/v1/chat/completions" ||
+                    url.search ||
+                    url.hash ||
+                    url.username ||
+                    url.password ||
+                    init?.method !== "POST"))
+              ) {
                 throw new ZdrPolicyViolationError({
                   message: "Destino fora do endpoint ZDR autorizado.",
                 });
@@ -454,6 +463,10 @@ export function makeModelRegistry(
                 provider.model,
                 routeTransform,
               );
+              if (options.authorizeCloudRequest && typeof body !== "string")
+                throw new ZdrPolicyViolationError({
+                  message: "Autorização ZDR gerenciada inválida.",
+                });
               if (body === undefined && routeTransform) {
                 if (typeof init?.body !== "string")
                   throw new ZdrPolicyViolationError({ message: "Solicitação ZDR inválida." });

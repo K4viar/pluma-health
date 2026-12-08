@@ -36,6 +36,7 @@ export interface ZdrAllowlistEntry {
   /** Operator-attested account guardrail and approved ZDR endpoint slugs. */
   readonly openRouter?: {
     readonly strictZdrVerified: true;
+    readonly approvedCredentialRef: string;
     readonly providers: readonly string[];
   };
 }

@@ -135,6 +135,7 @@ const ZdrAllowlist = Schema.Array(
     openRouter: Schema.optionalKey(
       Schema.Struct({
         strictZdrVerified: Schema.Literal(true),
+        approvedCredentialRef: Schema.NonEmptyString,
         providers: Schema.NonEmptyArray(Schema.NonEmptyString),
       }),
     ),

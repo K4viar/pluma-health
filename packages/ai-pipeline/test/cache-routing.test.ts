@@ -23,7 +23,11 @@ const approved: ZdrAllowlistEntry = {
   providerId: provider.providerId,
   baseUrl: provider.baseUrl,
   models: [provider.model],
-  openRouter: { strictZdrVerified: true, providers: ["approved-endpoint"] },
+  openRouter: {
+    strictZdrVerified: true,
+    approvedCredentialRef: "TEST",
+    providers: ["approved/endpoint"],
+  },
 };
 const local: LocalProvider = {
   kind: "local",
@@ -50,18 +54,19 @@ const body = {
   max_tokens: 3200,
 };
 
+const cloudBody = { ...body, model: provider.model };
 test("OpenRouter affinity is metadata only and strict routing is mandatory", () => {
   const id = "a".repeat(64);
   const transform = openRouterZdrTransform(provider, [approved], id)!;
-  const result = transform(body);
-  expect(result).toEqual({
-    ...body,
+  expect(transform(cloudBody)).toEqual({
+    ...cloudBody,
     session_id: id,
     provider: {
-      only: ["approved-endpoint"],
+      only: ["approved/endpoint"],
       allow_fallbacks: false,
       zdr: true,
       data_collection: "deny",
+      require_parameters: true,
     },
   });
   const { openRouter: _approval, ...unapproved } = approved;
@@ -73,30 +78,84 @@ test("OpenRouter affinity is metadata only and strict routing is mandatory", () 
   expect(() =>
     openRouterZdrTransform({ ...provider, baseUrl: "https://openrouter.ai/other" }, [approved], id),
   ).toThrow("ZDR estrito");
-  const bypass = transform({
-    ...body,
-    plugins: [{ id: "web" }],
-    models: ["other-model"],
-    route: "fallback",
-    transforms: ["middle-out"],
-    web_search_options: { search_context_size: "high" },
-    session_id: "caller-supplied",
-  });
-  expect(bypass).toEqual({
-    ...body,
-    session_id: id,
-    provider: {
-      only: ["approved-endpoint"],
-      allow_fallbacks: false,
-      zdr: true,
-      data_collection: "deny",
+  expect(() =>
+    openRouterZdrTransform({ ...provider, apiKeyRef: "UNVERIFIED" }, [approved], id),
+  ).toThrow("ZDR estrito");
+  expect(() =>
+    openRouterZdrTransform(
+      provider,
+      [{ ...approved, models: [provider.model, "other/model"] }],
+      id,
+    ),
+  ).toThrow("ZDR estrito");
+  expect(() =>
+    openRouterZdrTransform(
+      provider,
+      [{ ...approved, openRouter: { ...approved.openRouter!, providers: ["wildcard"] } }],
+      id,
+    ),
+  ).toThrow("ZDR estrito");
+  expect(() => openRouterZdrTransform(provider, [approved, approved], id)).toThrow("ZDR estrito");
+  for (const model of [
+    "model/example:online",
+    "model/example:floor",
+    "model/example@preset/clinical",
+    "@preset/clinical",
+    "openrouter/auto",
+    "openrouter/free",
+    "model/example:free",
+  ]) {
+    expect(() =>
+      openRouterZdrTransform({ ...provider, model }, [{ ...approved, models: [model] }], id),
+    ).toThrow("ZDR estrito");
+  }
+  for (const extra of [
+    { plugins: [{ id: "web" }] },
+    { models: ["other/model"] },
+    { route: "fallback" },
+    { transforms: ["middle-out"] },
+    { web_search_options: { search_context_size: "high" } },
+    { session_id: "caller-supplied" },
+    { provider: { zdr: false } },
+    { preset: "unsafe" },
+    { store: true },
+    { unknown_future_field: true },
+    { tools: [] },
+    { tool_choice: "auto" },
+    { parallel_tool_calls: false },
+    { model: "other/model" },
+    { messages: [{ role: "tool", content: "tool output" }] },
+    { messages: [{ role: "assistant", content: "text", tool_calls: [] }] },
+    {
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "data", cache_control: { type: "ephemeral" } }],
+        },
+      ],
     },
-  });
-  const noSession = openRouterZdrTransform(provider, [approved])!({
-    ...body,
-    session_id: "caller-supplied",
-  });
-  expect("session_id" in noSession).toBe(false);
+    {
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: "result", schema: {}, plugin: "web" },
+      },
+    },
+    { stream_options: { include_usage: true, other: true } },
+  ])
+    expect(() => transform({ ...cloudBody, ...extra })).toThrow("contrato ZDR");
+  const noSession = openRouterZdrTransform(provider, [approved])!;
+  expect("session_id" in noSession(cloudBody)).toBe(false);
+  expect(() => noSession({ ...cloudBody, session_id: "caller-supplied" })).toThrow("contrato ZDR");
+  const valid = {
+    ...cloudBody,
+    stream: true,
+    stream_options: { include_usage: true },
+    response_format: {
+      type: "json_schema",
+      json_schema: { name: "response", strict: true, schema: { type: "object" } },
+    },
+  };
+  expect(transform(valid)).toMatchObject(valid);
 });
 
 test("Strata prefix boundary counts Unicode code points and ignores delimiters inside evidence", () => {

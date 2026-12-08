@@ -599,7 +599,11 @@ test("injected cloud models cannot bypass the ZDR route transform or managed aut
       providerId: "openrouter",
       baseUrl: openRouterProvider.baseUrl,
       models: ["model/example"],
-      openRouter: { strictZdrVerified: true as const, providers: ["approved-endpoint"] },
+      openRouter: {
+        strictZdrVerified: true as const,
+        approvedCredentialRef: "TEST",
+        providers: ["approved/endpoint"],
+      },
     },
   ];
   const cloud = responses({});

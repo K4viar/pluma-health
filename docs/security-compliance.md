@@ -62,19 +62,40 @@ O transporte local Strata/Inkling pode solicitar um checkpoint de prefixo em mem
 reconhecer o endpoint loopback e o modelo configurado. O checkpoint não substitui o texto
 clínico nem a instrução do médico e não reutiliza respostas clínicas.
 
-Para OpenRouter, a entrada autorizada na allowlist deve conter `openRouter` com
-`strictZdrVerified: true` e `providers` (lista não vazia de identificadores dos endpoints
-aprovados). Essa declaração é uma atestação do operador, não uma verificação remota automática:
-confirme o guardrail ZDR estrito, a desativação de armazenamento de prompts, do Temporary
-Output Storage e de retenção para segurança, e a compatibilidade de cada endpoint antes de
-autorizar o envio. A requisição exige ZDR, proíbe coleta de dados e fallback para outros
-provedores, e o transformador de roteamento remove campos que poderiam reabilitar plugins,
-busca na web ou roteamento alternativo. A desidentificação local continua obrigatória.
-Um modelo injetado não pode substituir o transporte em nuvem quando o guardrail ZDR ou a
-autorização gerenciada se aplicaria: o registro rejeita essa configuração em vez de enviar
-sem as proteções. A afinidade de roteamento usa um identificador HMAC opaco, derivado de uma chave
-aleatória do processo e separado por cofre, profissional, escopo e rota. Nenhum identificador
-clínico bruto é enviado nesse campo. Afinidade não garante acerto de cache nem substitui ZDR.
+Para OpenRouter, cada entrada em `MEDSUITE_ZDR_ALLOWLIST` autoriza exatamente um
+modelo sem sufixos de roteamento ou presets. O bloco `openRouter` exige
+`strictZdrVerified: true`, `approvedCredentialRef` (igual ao `apiKeyRef` da
+credencial efetivamente configurada) e `providers` com os slugs completos dos
+endpoints específicos, incluindo a variante ou região após a barra. Slugs
+genéricos de provedor são rejeitados porque podem abranger múltiplos endpoints.
+Se um endpoint não tiver um slug específico, não o habilite nesta rota.
+Não invente um sufixo. Revise a lista oficial atual
+(https://openrouter.ai/api/v1/endpoints/zdr) e copie o slug da página do modelo.
+
+Antes de atestar `strictZdrVerified`, o operador deve conferir, na conta,
+organização e guardrail da chave correspondente: ZDR estrito (sem Safety
+Retention), armazenamento de prompts/respostas e Temporary Output Storage
+desativados, nenhum plugin ou preset padrão, nenhuma compressão automática
+do contexto e termos de tratamento adequados para dados de saúde. Confira
+também os limites de contexto e suporte a saídas estruturadas de cada endpoint.
+Não habilite o modelo se qualquer condição não puder ser confirmada. A
+atestação não é verificação remota automática. Revise-a ao trocar a chave,
+alterar configurações ou mudar a política de um endpoint.
+
+O transporte aceita exclusivamente o contrato de chat textual permitido,
+rejeita campos desconhecidos e ferramentas, plugins, presets, identificadores
+de sessão fornecidos pelo chamador, modelos alternativos e modificadores de
+roteamento. O modelo no corpo deve corresponder ao modelo aprovado. Somente
+o transporte acrescenta a política de ZDR, o bloqueio de coleta de dados e
+fallbacks, a exigência de parâmetros suportados e a afinidade opaca. A
+desidentificação local continua obrigatória. Um modelo injetado não pode
+substituir o transporte em nuvem quando a proteção ZDR ou a autorização
+gerenciada se aplicaria. O mesmo contrato se aplica em instalações próprias.
+
+A afinidade usa um identificador HMAC opaco com uma chave aleatória por
+referência de credencial, separado por cofre, profissional, escopo e rota.
+Nenhum identificador clínico bruto nem a referência da credencial é enviado
+nesse campo. Afinidade não garante acerto de cache nem substitui ZDR.
 
 O checkpoint explícito local fica desativado por padrão. O operador pode habilitar
 `PEP_LOCAL_INKLING_PREFIX_CACHE=1` apenas no runtime gerenciado e com escopo clínico
