@@ -303,8 +303,11 @@ invariants.
 
 Use a draft pull request while pushing intermediate commits. On a draft, the required
 `release-gate` stops before checkout and displays a notice. Mark the pull request **Ready for
-review** to run the full gate on the current revision. Each later push to a ready pull request
-starts a new run and cancels the previous run if it is still in progress.
+review** to run the impact-selected gate on the current merge revision. PRs targeting `dev` use a faster development profile (`dev-gate`); promotion PRs targeting `main` recompute impact with the protected `release-gate`. Each later push to a ready
+pull request starts a new run and cancels the previous run if it is still in progress. Direct pushes
+to `dev` do not duplicate PR checks. Release branches, version tags and manual dispatches run the
+complete Linux CI suite. See [CI impact policy](ci-impact-policy.md) for scope, release requirements,
+cache warming and the conservative fallback rules.
 
 ## Run the native smoke check in GitHub Actions
 
