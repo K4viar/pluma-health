@@ -49,6 +49,8 @@ import {
 } from "./native-local-certificate";
 import type { NativeClinicalRunner } from "./native-clinical-routes";
 import { readRemoteSigningConfiguration, type VidaasConfiguration } from "./native-vidaas-config";
+import { archiveSigningEvidence } from "./native-signing-evidence";
+import { unsignedDocumentFooter } from "@medsuite/contracts/settings";
 
 type Prepared = Awaited<ReturnType<typeof prepareClinicalPdf>>;
 function authority(r: NativeClinicalRepository, c: Context, config: VidaasConfiguration | null) {
@@ -138,11 +140,20 @@ function sourceLines(
   kind: SigningSourceKind,
   id: string,
   owner: Owner,
+  letterheadId?: string,
 ) {
   const entity = r.context.require(kind, id).entity;
   const patient = r.context.patient(entity.patientId);
+  const settings = r.administration.settings();
+  const letterhead = letterheadId ? r.letterheads.get(letterheadId) : undefined;
+  const clinic = letterhead ?? settings;
+  const footer = letterhead?.footerText ?? settings.documentFooter;
+  const finish = (lines: string[]) =>
+    footer && footer !== unsignedDocumentFooter ? [...lines, "", footer] : lines;
   const header = [
-    "Pluma Health",
+    clinic.clinicName || "Pluma Health",
+    ...(letterhead?.headerSubtitle ? [letterhead.headerSubtitle] : []),
+    ...[clinic.clinicAddress, clinic.clinicPhone].filter(Boolean),
     "Paciente: " + patient.fullName,
     "CPF: " + patient.documentId,
     "Nascimento: " + patient.dateOfBirth,
@@ -157,10 +168,10 @@ function sourceLines(
         "Documento com formatação especial: utilize o PDF externo e revise todas as páginas.",
         400,
       );
-    return [...header, entity.title, "", richTextToPlainText(entity.contentJson)];
+    return finish([...header, entity.title, "", richTextToPlainText(entity.contentJson)]);
   }
   if ("medications" in entity)
-    return [
+    return finish([
       ...header,
       "Prescrição",
       "",
@@ -175,9 +186,9 @@ function sourceLines(
         "",
       ]),
       entity.notes,
-    ];
+    ]);
   if ("requestedExams" in entity)
-    return [
+    return finish([
       ...header,
       "Solicitação de exames",
       "",
@@ -185,8 +196,8 @@ function sourceLines(
       "",
       "Indicação clínica: " + entity.clinicalIndication,
       entity.notes,
-    ];
-  return [
+    ]);
+  return finish([
     ...header,
     "Atestado médico",
     "Tipo: " +
@@ -202,14 +213,16 @@ function sourceLines(
     entity.body,
     ...(entity.startDate ? ["Data inicial: " + entity.startDate] : []),
     ...(entity.durationDays !== null ? ["Duração (dias): " + entity.durationDays] : []),
-  ];
+  ]);
 }
+const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const configurationHash = (config: VidaasConfiguration | null) => {
   const oauth = config?.birdid ?? config?.safeid;
+  const trust = config?.trust;
   return createHash("sha256")
     .update(
-      JSON.stringify(
-        oauth
+      JSON.stringify({
+        oauth: oauth
           ? {
               provider: oauth.provider ?? "birdid",
               clientId: oauth.clientId,
@@ -217,7 +230,10 @@ const configurationHash = (config: VidaasConfiguration | null) => {
               callbackUri: oauth.callbackUri,
             }
           : null,
-      ),
+        trust: trust
+          ? [trust.roots.map(digest), trust.intermediates.map(digest), trust.crls.map(digest)]
+          : null,
+      }),
     )
     .digest("hex");
 };
@@ -289,10 +305,9 @@ export function registerNativeVidaasRoutes(
     },
   },
 ) {
-  const getConfig = (mode: ClinicalSigningProvider = "vidaas") => {
-    const config = readConfig(mode === "birdid" || mode === "safeid" ? mode : "vidaas");
+  const getConfig = (mode: ClinicalSigningProvider = "vidaas", primary = readConfig("vidaas")) => {
     if (mode === "birdid" || mode === "safeid") {
-      const primary = readConfig("vidaas");
+      const config = readConfig(mode);
       return config?.[mode]
         ? {
             ...config,
@@ -300,7 +315,7 @@ export function registerNativeVidaasRoutes(
           }
         : null;
     }
-    return config?.birdid || config?.safeid ? null : config;
+    return primary?.birdid || primary?.safeid ? null : primary;
   };
   const attempts = new Map<string, Attempt>();
   const remove = (attempt: Attempt) => {
@@ -372,9 +387,10 @@ export function registerNativeVidaasRoutes(
     return attempt;
   };
   app.get("/api/vidaas/status", async (c) => {
-    const config = getConfig();
-    const bird = getConfig("birdid");
-    const safe = getConfig("safeid");
+    const primary = readConfig("vidaas");
+    const config = getConfig("vidaas", primary);
+    const bird = getConfig("birdid", primary);
+    const safe = getConfig("safeid", primary);
     return c.json(
       await run(c, "clinical:write", (r) => {
         const owner = authority(r, c, config);
@@ -466,7 +482,7 @@ export function registerNativeVidaasRoutes(
         snapshot: currentSnapshot,
         lines:
           input.pdfBase64 === undefined
-            ? sourceLines(r, input.kind, input.sourceId, currentOwner)
+            ? sourceLines(r, input.kind, input.sourceId, currentOwner, input.letterheadId)
             : undefined,
       };
     });
@@ -498,11 +514,13 @@ export function registerNativeVidaasRoutes(
     )
       throw new AppError("Informe o CPF do titular e o CRM no cadastro local.", 403);
     if (!cpf) throw new AppError("Identidade indisponível.", 403);
-    if (
-      attempts.size >= 8 ||
-      [...attempts.values()].some((a) => a.owner.sessionId === owner.sessionId)
-    )
-      throw new AppError("Conclua ou cancele a assinatura anterior.", 409);
+    const previous = [...attempts.values()].find((a) => sessionKey(a.owner) === sessionKey(owner));
+    if (previous) {
+      if (previous.phase !== "prepared" && previous.phase !== "authorized")
+        throw new AppError("Conclua ou cancele a assinatura anterior.", 409);
+      remove(previous);
+    }
+    if (attempts.size >= 8) throw new AppError("Conclua ou cancele a assinatura anterior.", 409);
     let bytes: Buffer | undefined;
     const id = randomUUID(),
       expires = Date.now() + 5 * 60_000;
@@ -675,8 +693,8 @@ export function registerNativeVidaasRoutes(
           notes: "",
           resultText: "",
         };
-        const evidence = Buffer.from(
-          JSON.stringify({
+        const archived = archiveSigningEvidence(
+          {
             version: 1,
             provider: a.mode,
             policyOid: result.policyOid,
@@ -694,68 +712,65 @@ export function registerNativeVidaasRoutes(
             crm: current.crm,
             professionalRegistration:
               isRemote(a.mode) && a.owner.binding ? "operator-configured" : "self-declared",
-            ...result.evidence,
-          }),
-          "utf8",
-        );
-        try {
-          const archived = r.documents.createArchive({
-            ...common,
-            documentType: "other",
-            title: "Evidência de validação de assinatura ICP-Brasil",
-            fileName: "evidencia-assinatura.txt",
-            mimeType: "text/plain",
-            sizeBytes: evidence.length,
-            contentBase64: evidence.toString("base64"),
-          });
-          const detached = detachedCms
-            ? r.documents.createArchive({
-                ...common,
-                documentType: "other",
-                title: "Assinatura digital destacada (CAdES)",
-                fileName: "documento-assinado.p7s",
-                mimeType: "application/pkcs7-signature",
-                sizeBytes: detachedCms.length,
-                contentBase64: detachedCms.toString("base64"),
-              })
-            : null;
-          const document = r.documents.createArchive(
-            {
+          },
+          result.evidence,
+          (fileName, title, bytes) =>
+            r.documents.createArchive({
               ...common,
-              documentType: "pdf",
-              title: detached
-                ? "Documento clínico com assinatura destacada"
-                : "Documento clínico assinado ICP-Brasil",
-              fileName: "documento-assinado.pdf",
-              mimeType: "application/pdf",
-              sizeBytes: signedPdf.length,
-              contentBase64: signedPdf.toString("base64"),
-            },
-            {
-              provider: a.mode,
-              policyOid: result.policyOid,
-              sourceKind: a.kind,
-              sourceOrigin: a.sourceOrigin,
-              sourceId: a.sourceId,
-              sourceHead: a.snapshot.head,
-              patientHead: a.snapshot.patientHead,
-              sha256: pdfHash,
-              ...(detached ? { detachedSignatureDocumentId: detached.id } : {}),
-              contentSha256: result.contentSha256,
-              certificateSha256: result.certificateSha256,
-              evidenceDocumentId: archived.id,
-              signerUserId: current.userId,
-              verifiedAt: result.verifiedAt,
-            },
-          );
-          return {
-            documentId: document.id,
+              documentType: "other",
+              title,
+              fileName,
+              mimeType: "text/plain",
+              sizeBytes: bytes.length,
+              contentBase64: bytes.toString("base64"),
+            }).id,
+        );
+        const detached = detachedCms
+          ? r.documents.createArchive({
+              ...common,
+              documentType: "other",
+              title: "Assinatura digital destacada (CAdES)",
+              fileName: "documento-assinado.p7s",
+              mimeType: "application/pkcs7-signature",
+              sizeBytes: detachedCms.length,
+              contentBase64: detachedCms.toString("base64"),
+            })
+          : null;
+        const document = r.documents.createArchive(
+          {
+            ...common,
+            documentType: "pdf",
+            title: detached
+              ? "Documento clínico com assinatura destacada"
+              : "Documento clínico assinado ICP-Brasil",
+            fileName: "documento-assinado.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: signedPdf.length,
+            contentBase64: signedPdf.toString("base64"),
+          },
+          {
+            provider: a.mode,
+            policyOid: result.policyOid,
+            sourceKind: a.kind,
+            sourceOrigin: a.sourceOrigin,
+            sourceId: a.sourceId,
+            sourceHead: a.snapshot.head,
+            patientHead: a.snapshot.patientHead,
             sha256: pdfHash,
             ...(detached ? { detachedSignatureDocumentId: detached.id } : {}),
-          };
-        } finally {
-          evidence.fill(0);
-        }
+            contentSha256: result.contentSha256,
+            certificateSha256: result.certificateSha256,
+            evidenceDocumentId: archived.documentId,
+            ...(archived.partIds.length ? { evidencePartDocumentIds: archived.partIds } : {}),
+            signerUserId: current.userId,
+            verifiedAt: result.verifiedAt,
+          },
+        );
+        return {
+          documentId: document.id,
+          sha256: pdfHash,
+          ...(detached ? { detachedSignatureDocumentId: detached.id } : {}),
+        };
       }),
       201,
     );

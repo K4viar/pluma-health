@@ -31,6 +31,9 @@ export const updateSettingsInputSchema = Schema.Struct({
   documentFooter: Schema.optional(Schema.String.check(Schema.isMaxLength(1000))),
 }).mapFields(Struct.map(Schema.mutableKey));
 
+export const unsignedDocumentFooter =
+  "Assinatura simbólica do MVP. Este documento não usa ICP-Brasil e deve ser conferido pelo profissional.";
+
 export const appSettingsSchema = Schema.Struct({
   clinicName: Schema.String,
   physicianName: Schema.String,

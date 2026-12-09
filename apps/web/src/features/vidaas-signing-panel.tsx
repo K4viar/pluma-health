@@ -61,11 +61,13 @@ export function VidaasSigningPanel({
   sourceId,
   updatedAt,
   patientId,
+  letterheadId,
 }: {
   kind: SigningSourceKind;
   sourceId: string;
   updatedAt: string;
   patientId: string;
+  letterheadId?: string | undefined;
 }) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<State>({ stage: "new" });
@@ -170,6 +172,7 @@ export function VidaasSigningPanel({
               kind,
               sourceId,
               expectedUpdatedAt: updatedAt,
+              ...(letterheadId ? { letterheadId } : {}),
               ...(externalPdf && file ? { pdfBase64: await fileToBase64(file) } : {}),
             },
           },
@@ -182,9 +185,13 @@ export function VidaasSigningPanel({
         throw new Error("Operação indisponível.");
       const path = "api/vidaas/attempts/:id";
       if (action === "cancel") {
-        await requestSigning(Schema.Struct({ cancelled: Schema.Boolean }), path, "$delete", {
-          param: { id: state.id },
-        });
+        try {
+          await requestSigning(Schema.Struct({ cancelled: Schema.Boolean }), path, "$delete", {
+            param: { id: state.id },
+          });
+        } catch (error) {
+          if (!(error instanceof TransportError && error.status === 404)) throw error;
+        }
         return { stage: "new" };
       }
       if (action === "local" && state.stage === "prepared" && reviewed && !remote) {
@@ -526,18 +533,7 @@ export function VidaasSigningPanel({
               <Button
                 variant="secondary"
                 disabled={task.isPending}
-                onClick={() => {
-                  // A denied/expired authorization may already have been removed by the server.
-                  void requestSigning(
-                    Schema.Struct({ cancelled: Schema.Boolean }),
-                    "api/vidaas/attempts/:id",
-                    "$delete",
-                    { param: { id: state.id } },
-                  ).catch(() => undefined);
-                  setState({ stage: "new" });
-                  setReviewed(false);
-                  task.reset();
-                }}
+                onClick={() => task.mutate("cancel")}
               >
                 Reiniciar
               </Button>
@@ -600,18 +596,8 @@ export function VidaasSigningPanel({
             variant="secondary"
             disabled={task.isPending}
             onClick={() => {
-              if (state.stage === "prepared" || state.stage === "authorized") {
-                void requestSigning(
-                  Schema.Struct({ cancelled: Schema.Boolean }),
-                  "api/vidaas/attempts/:id",
-                  "$delete",
-                  { param: { id: state.id } },
-                ).catch(() => undefined);
-              }
-              setState({ stage: "new" });
-              setReviewed(false);
-              setFile(null);
-              task.reset();
+              if (state.stage === "prepared" || state.stage === "authorized") task.mutate("cancel");
+              else task.reset();
             }}
           >
             Reiniciar

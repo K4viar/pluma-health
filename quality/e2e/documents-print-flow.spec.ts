@@ -123,8 +123,15 @@ test("documents, exam requests, certificates, and print previews remain usable",
   );
   const syntheticAttempt = "3e21e6c0-498f-43d8-86f8-4241f370e1b0";
   let approvedQr = false;
+  let deniedQr = false;
+  let cancelGate: Promise<void> | undefined;
   const mockSigning = async (route: import("@playwright/test").Route) => {
     const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "DELETE" && cancelGate) {
+      await cancelGate;
+      await route.fulfill({ status: 404, json: { error: "Operação expirada." } });
+      return;
+    }
     const json = path.endsWith("/finish")
       ? { documentId: syntheticAttempt, sha256: "a".repeat(64) }
       : path.endsWith("/prepare")
@@ -132,7 +139,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
         : path.endsWith("/begin")
           ? { kind: "qr", payload: "synthetic:authorization:do-not-scan" }
           : path.endsWith("/poll")
-            ? { status: approvedQr ? "authorized" : "pending" }
+            ? { status: deniedQr ? "denied" : approvedQr ? "authorized" : "pending" }
             : { cancelled: true };
     await route.fulfill({ json });
   };
@@ -153,6 +160,25 @@ test("documents, exam requests, certificates, and print previews remain usable",
   await expect(signing.getByRole("button", { name: "Assinar e arquivar PDF" })).toBeEnabled();
   await signing.getByRole("button", { name: "Cancelar" }).click();
   await expect(prepare).toBeVisible();
+  // Recovery must wait for cancellation, including an already removed attempt.
+  deniedQr = true;
+  await prepare.click();
+  await signing.getByRole("checkbox", { name: /Conferi todas as páginas/ }).check();
+  await signing.getByRole("button", { name: "Solicitar autorização VIDaaS" }).click();
+  const restart = signing.getByRole("button", { name: "Reiniciar" });
+  await expect(restart).toBeEnabled();
+  const cancellation = Promise.withResolvers<void>();
+  cancelGate = cancellation.promise;
+  try {
+    await restart.click();
+    await expect(restart).toBeDisabled();
+    await expect(prepare).toHaveCount(0);
+  } finally {
+    cancellation.resolve();
+  }
+  await expect(prepare).toBeVisible();
+  deniedQr = false;
+  cancelGate = undefined;
   // UI completion is mocked here; the separate HTTP integration tests verify real cryptographic archival.
   await prepare.click();
   await signing.getByRole("checkbox", { name: /Conferi todas as páginas/ }).check();

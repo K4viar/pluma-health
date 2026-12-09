@@ -23,13 +23,8 @@ export function validateDocumentPayload(input: {
   sizeBytes: number;
   contentBase64: string;
 }): void {
-  const base64Pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u;
   if (!Object.hasOwn(patientDocumentFileFormats, input.mimeType.toLowerCase())) {
     throw new AppError("Tipo de arquivo não suportado", 400);
-  }
-
-  if (input.contentBase64.length % 4 !== 0 || !base64Pattern.test(input.contentBase64)) {
-    throw new AppError("Conteúdo do documento deve ser base64 válido", 400);
   }
 
   const padding = input.contentBase64.endsWith("==")
@@ -37,7 +32,12 @@ export function validateDocumentPayload(input: {
     : input.contentBase64.endsWith("=")
       ? 1
       : 0;
-  const decodedSize = (input.contentBase64.length / 4) * 3 - padding;
+  const length = input.contentBase64.length;
+  // Scan the alphabet once; repeated regex groups can fail on valid multi-megabyte files.
+  if (length % 4 !== 0 || /[^A-Za-z0-9+/]/u.test(input.contentBase64.slice(0, length - padding))) {
+    throw new AppError("Conteúdo do documento deve ser base64 válido", 400);
+  }
+  const decodedSize = (length / 4) * 3 - padding;
   if (decodedSize !== input.sizeBytes) {
     throw new AppError("Tamanho do documento não confere com o conteúdo enviado", 400);
   }

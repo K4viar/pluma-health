@@ -1,6 +1,10 @@
 import { auditEventSchema, auditEventListQuerySchema } from "@medsuite/contracts/audit";
 import type { AuditEvent, AuditEntityType } from "@medsuite/contracts/audit";
-import { appSettingsSchema, updateSettingsInputSchema } from "@medsuite/contracts/settings";
+import {
+  appSettingsSchema,
+  updateSettingsInputSchema,
+  unsignedDocumentFooter,
+} from "@medsuite/contracts/settings";
 import { dashboardOutputSchema } from "@medsuite/contracts/dashboard";
 import { appointmentWindowSchema } from "@medsuite/contracts/appointment";
 import { consultationTemplateSchema } from "@medsuite/contracts/clinical-summary";
@@ -68,8 +72,7 @@ export class NativeAdministration {
         crmUf: "",
         clinicAddress: "",
         clinicPhone: "",
-        documentFooter:
-          "Assinatura simbólica do MVP. Este documento não usa ICP-Brasil e deve ser conferido pelo profissional.",
+        documentFooter: unsignedDocumentFooter,
       })
     );
   }

@@ -274,3 +274,23 @@ test.skipIf(!Bun.which("pdfsig") || !process.env.PLUMA_TEST_PYHANKO_PYTHON)(
     }
   },
 );
+
+test("static signing refuses view/print optional-content layers in both PDF formats", async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage().drawText("Synthetic clinical document");
+  const ctx = doc.context;
+  const layer = ctx.register(
+    ctx.obj({
+      Type: "OCG",
+      Name: "Print only",
+      Usage: {
+        View: { ViewState: "OFF" },
+        Print: { PrintState: "ON" },
+      },
+    }),
+  );
+  doc.catalog.set(PDFName.of("OCProperties"), ctx.obj({ OCGs: [layer], D: { OFF: [layer] } }));
+  const pdf = await doc.save();
+  await expect(prepareClinicalPdf(pdf, "Synthetic", at)).rejects.toThrow();
+  await expect(prepareDetachedClinicalPdf(pdf)).rejects.toThrow();
+});

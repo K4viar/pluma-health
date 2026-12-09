@@ -10,6 +10,7 @@ export const patientDocumentFileFormats = {
   "image/webp": [],
   "text/csv": [".csv"],
   "text/plain": [".txt"],
+  "application/pkcs7-signature": [".p7s"],
 } as const;
 
 export const maxPatientDocumentBytes = 10 * 1024 * 1024;
@@ -126,6 +127,9 @@ export const SignedClinicalPdf = Schema.Struct({
   contentSha256: hexDigest,
   certificateSha256: hexDigest,
   evidenceDocumentId: idSchema,
+  evidencePartDocumentIds: Schema.optionalKey(
+    Schema.Array(idSchema).check(Schema.isMinLength(2), Schema.isMaxLength(100)),
+  ),
   signerUserId: Schema.String,
   verifiedAt: isoDateTimeSchema,
 });
@@ -146,6 +150,7 @@ export const prepareClinicalSigningInput = Schema.Struct({
   kind: signingSourceKind,
   sourceId: idSchema,
   expectedUpdatedAt: isoDateTimeSchema,
+  letterheadId: Schema.optionalKey(idSchema),
   pdfBase64: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(14 * 1024 * 1024)),
   ),

@@ -33,6 +33,7 @@ import { NativeBackupService } from "@medsuite/server-runtime/native-backup";
 import { WebSocketConnectionsService } from "@medsuite/server-runtime/websocket-connections";
 import { ManagedResources } from "@medsuite/server-runtime/local-resources";
 import { createNativeApp } from "./native-app";
+import { cleanupAbandonedA1Imports } from "./native-local-certificate";
 import { startBunListener } from "./bun-listener";
 import { registerStaticSite } from "./static-site";
 import {
@@ -155,6 +156,7 @@ function serverModelOptions() {
   };
 }
 export async function startNativeApplication(options: NativeServerOptions) {
+  cleanupAbandonedA1Imports();
   const deploymentMode = options.deploymentMode ?? (options.publicUrl ? "self-hosted" : "local");
   if (deploymentMode === "hosted-staging" && options.desktopShell)
     throw new Error("O ambiente hospedado não pode iniciar como servidor desktop.");

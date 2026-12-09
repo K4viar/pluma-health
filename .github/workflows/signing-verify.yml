@@ -21,6 +21,20 @@ on:
       - "apps/android/src/screens/patients/printing.tsx"
       - "apps/server/bun-test/native-http-helpers.ts"
       - "apps/server/src/native-app.ts"
+      - "apps/server/src/server.ts"
+      - "apps/server/bun-test/native-signing-evidence.test.ts"
+      - "packages/server-runtime/src/auth/local-auth.ts"
+      - "packages/server-runtime/src/native-clinical/documents.ts"
+      - "packages/server-runtime/src/native-clinical/administration.ts"
+      - "packages/server-runtime/src/native-clinical/encounter-documents.ts"
+      - "packages/server-runtime/src/services/native-clinical.ts"
+      - "packages/clinical-domain/src/payload.ts"
+      - "packages/clinical-domain/test/payload.test.ts"
+      - "packages/clinical-facts/src/record.ts"
+      - "packages/projections/src/integrity.ts"
+      - "packages/vault-store/**"
+      - "packages/contracts/src/settings.ts"
+      - "packages/contracts/src/clinical/encounter-documents.ts"
       - "packages/shared/src/qr-svg.ts"
       - "formal/medcalc-lean/**"
       - "packages/contracts/src/clinical/patient-document.ts"
@@ -79,7 +93,7 @@ jobs:
           test -x "$PLUMA_TEST_SOFTHSM_TOOL"
           test -x "$PLUMA_TEST_PKCS11_TOOL"
           test -f "$PLUMA_TEST_SOFTHSM_MODULE"
-          bun test apps/server/bun-test/native-birdid.test.ts packages/vault-crypto/bun-test/trusted-timestamp.test.ts apps/server/bun-test/native-local-certificate.test.ts apps/server/bun-test/native-vidaas.test.ts packages/vault-crypto/bun-test/birdid.test.ts packages/vault-crypto/bun-test/vidaas.test.ts packages/vault-crypto/bun-test/pades.test.ts apps/web/src/lib/qr-svg.test.ts
+          bun test packages/clinical-domain/test/payload.test.ts apps/server/bun-test/native-signing-evidence.test.ts apps/server/bun-test/native-birdid.test.ts packages/vault-crypto/bun-test/trusted-timestamp.test.ts apps/server/bun-test/native-local-certificate.test.ts apps/server/bun-test/native-vidaas.test.ts packages/vault-crypto/bun-test/birdid.test.ts packages/vault-crypto/bun-test/vidaas.test.ts packages/vault-crypto/bun-test/pades.test.ts apps/web/src/lib/qr-svg.test.ts
 
   windows-native:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft

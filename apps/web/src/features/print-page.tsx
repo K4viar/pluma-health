@@ -161,6 +161,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
           sourceId={id}
           updatedAt={prescription.data.prescription.updatedAt}
           patientId={patientId}
+          letterheadId={letterheadId ?? undefined}
         />
       )}
       {kind === "examRequest" && examRequest.data && (
@@ -170,6 +171,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
           sourceId={id}
           updatedAt={examRequest.data.examRequest.updatedAt}
           patientId={patientId}
+          letterheadId={letterheadId ?? undefined}
         />
       )}
       {kind === "certificate" && certificate.data && (
@@ -179,6 +181,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
           sourceId={id}
           updatedAt={certificate.data.medicalCertificate.updatedAt}
           patientId={patientId}
+          letterheadId={letterheadId ?? undefined}
         />
       )}
       {sharing && shareableDocs.length > 0 ? (

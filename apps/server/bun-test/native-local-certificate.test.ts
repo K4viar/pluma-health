@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { createPrivateKey, verify, X509Certificate } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync, existsSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { unlockA1, unlockPkcs11 } from "../src/native-local-certificate";
+import { cleanupAbandonedA1Imports, unlockA1, unlockPkcs11 } from "../src/native-local-certificate";
 import fixture from "./fixtures/synthetic-pades.json";
 
 test("A1 imports an encrypted synthetic PKCS12 through stdin password and signs only once", async () => {
@@ -193,3 +193,24 @@ test.skipIf(!tokenTool || !hsmTool || !hsmModule)(
   },
   30000,
 );
+
+test("startup removes abandoned A1 imports, not active imports or unrelated files", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pluma-a1-cleanup-test-"));
+  try {
+    const abandoned = join(dir, "pluma-a1-import-ABC123");
+    const active = join(dir, "pluma-a1-import-" + process.pid + "-ABC123");
+    const unrelated = join(dir, "unrelated");
+    for (const path of [abandoned, active, unrelated]) {
+      mkdirSync(path);
+      writeFileSync(join(path, "certificate.p12"), "synthetic");
+    }
+    const old = new Date(Date.now() - 48 * 60 * 60_000);
+    utimesSync(abandoned, old, old);
+    cleanupAbandonedA1Imports(dir);
+    expect(existsSync(abandoned)).toBe(false);
+    expect(existsSync(join(active, "certificate.p12"))).toBe(true);
+    expect(existsSync(join(unrelated, "certificate.p12"))).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

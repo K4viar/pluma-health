@@ -1,3 +1,4 @@
+import { unsignedDocumentFooter } from "../settings";
 import { Schema, Struct } from "effect";
 import { withFieldDefault } from "../schema";
 import { idSchema, isoDateTimeSchema, jsonValueSchema } from "../shared";
@@ -102,8 +103,7 @@ export const createLetterheadInputSchema = Schema.Struct({
   headerSubtitle: withFieldDefault(Schema.String.check(Schema.isMaxLength(300)), () => ""),
   footerText: withFieldDefault(
     Schema.String.check(Schema.isMaxLength(1000)),
-    () =>
-      "Assinatura simbólica do MVP. Este documento não usa ICP-Brasil e deve ser conferido pelo profissional.",
+    () => unsignedDocumentFooter,
   ),
   logoDataUrl: withFieldDefault(
     Schema.NullOr(Schema.String.check(Schema.isMaxLength(2 * 1024 * 1024))),

@@ -42,6 +42,10 @@ function validateStatic(doc: PDFDocument) {
     "DSS",
     "Perms",
     "Collection",
+    "OCProperties",
+    "OCG",
+    "OCMD",
+    "OC",
     "Names",
     "AF",
   ]);
@@ -51,6 +55,7 @@ function validateStatic(doc: PDFDocument) {
     if (value instanceof PDFRef || seen.has(value)) return;
     seen.add(value);
     if (value instanceof PDFInvalidObject) invalid();
+    if (value instanceof PDFName && ["OCG", "OCMD"].includes(value.decodeText())) invalid();
     if (value instanceof PDFStream) visit(value.dict, depth + 1);
     else if (value instanceof PDFArray) {
       for (let i = 0; i < value.size(); i++) visit(value.get(i), depth + 1);

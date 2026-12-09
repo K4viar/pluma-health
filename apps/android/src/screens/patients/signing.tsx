@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Linking, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
+import { TransportError } from "@medsuite/contracts/errors";
 import {
   clinicalSigningStatus,
   clinicalSigningPrepared,
@@ -127,7 +128,13 @@ export function ClinicalSigning({
       }
       if (!attempt) throw new Error("Operação indisponível.");
       if (action === "cancel") {
-        await hub.request(path, Schema.Struct({ cancelled: Schema.Boolean }), { method: "DELETE" });
+        try {
+          await hub.request(path, Schema.Struct({ cancelled: Schema.Boolean }), {
+            method: "DELETE",
+          });
+        } catch (error) {
+          if (!(error instanceof TransportError && error.status === 404)) throw error;
+        }
         setAttempt(null);
         return;
       }
@@ -312,13 +319,8 @@ export function ClinicalSigning({
             label="Reiniciar"
             disabled={busy}
             onPress={() => {
-              if (attempt)
-                void hub
-                  .request(path, Schema.Struct({ cancelled: Schema.Boolean }), { method: "DELETE" })
-                  .catch(() => undefined);
-              setAttempt(null);
-              setCredential("");
-              task.reset();
+              if (attempt) task.mutate("cancel");
+              else task.reset();
             }}
           />
         </>

@@ -1,6 +1,15 @@
 import { createHash, createPrivateKey, createPublicKey, sign, X509Certificate } from "node:crypto";
 import { isAbsolute, join } from "node:path";
-import { statSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import {
+  statSync,
+  lstatSync,
+  readdirSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  unlinkSync,
+  rmdirSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { icpCertificateCpf } from "@medsuite/vault-crypto/pades-cms";
 
@@ -139,6 +148,50 @@ export async function unlockA1(
     output?.fill(0);
   }
 }
+/** Remove only our abandoned, user-owned import files. Never touch a live process's import. */
+export function cleanupAbandonedA1Imports(directory = tmpdir(), now = Date.now()) {
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const match = /^pluma-a1-import-(?:(\d+)-)?[A-Za-z0-9]{6}$/u.exec(name);
+    if (!match) continue;
+    const path = join(directory, name);
+    try {
+      const info = lstatSync(path);
+      if (!info.isDirectory() || (process.getuid && info.uid !== process.getuid())) continue;
+      if (match[1]) {
+        const pid = Number(match[1]);
+        if (!Number.isSafeInteger(pid) || pid <= 0) continue;
+        try {
+          process.kill(pid, 0);
+          continue;
+        } catch (error) {
+          if (!(error && typeof error === "object" && "code" in error && error.code === "ESRCH"))
+            continue;
+        }
+      } else if (now - info.mtimeMs < 24 * 60 * 60_000) {
+        // Older builds did not include a PID. Allow their imports to finish first.
+        continue;
+      }
+      const entries = readdirSync(path);
+      if (entries.length && (entries.length !== 1 || entries[0] !== "certificate.p12")) continue;
+      if (entries.length) {
+        const certificate = join(path, "certificate.p12");
+        const stat = lstatSync(certificate);
+        if (!stat.isFile() || (process.getuid && stat.uid !== process.getuid())) continue;
+        unlinkSync(certificate);
+      }
+      rmdirSync(path);
+    } catch {
+      // A concurrent cleanup or permission error must not prevent startup.
+    }
+  }
+}
+
 /** One-use import of a physician-selected PKCS#12 container. Never accept a path from the client. */
 export async function unlockA1File(password: string, encoded: string, executable = opensslPath()) {
   if (!file(executable) || !encoded.length || encoded.length > 1398104) return invalid();
@@ -147,7 +200,7 @@ export async function unlockA1File(password: string, encoded: string, executable
   try {
     if (!bytes.length || bytes.length > 1024 * 1024 || bytes.toString("base64") !== encoded)
       return invalid();
-    dir = mkdtempSync(join(tmpdir(), "pluma-a1-import-"));
+    dir = mkdtempSync(join(tmpdir(), "pluma-a1-import-" + process.pid + "-"));
     const path = join(dir, "certificate.p12");
     writeFileSync(path, bytes, { mode: 0o600, flag: "wx" });
     return await unlockA1(password, executable, path);

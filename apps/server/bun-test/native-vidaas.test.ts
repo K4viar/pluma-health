@@ -34,9 +34,13 @@ test.each(["operator", "self-enrollment", "qr"])(
       crls: [Buffer.from(fixture.fresh, "base64")],
     };
     let discoveries = 0;
+    let primaryReads = 0;
     let config: VidaasConfiguration | null = null;
     const api = await createNativeHttpFixture(undefined, undefined, {
-      configuration: () => config,
+      configuration: (provider) => {
+        if (provider === "vidaas") primaryReads++;
+        return config;
+      },
       crm: "CRM-SP 12345",
       localSigningAdapter: {
         available: () => false,
@@ -63,6 +67,7 @@ test.each(["operator", "self-enrollment", "qr"])(
       });
       let calls = 0,
         challenge = "";
+      let onSign: (() => Promise<void>) | undefined;
       const info = {
         subjectIdentification: { identificationType: "CPF", identificationKey: "12345678909" },
         certificateInformation: {
@@ -117,22 +122,21 @@ test.each(["operator", "self-enrollment", "qr"])(
           Buffer.from(req.contentDigest, "base64"),
         ]);
         const raw = privateEncrypt({ key, padding: constants.RSA_PKCS1_PADDING }, digestInfo);
-        return Promise.resolve(
-          Response.json({
-            data: {
-              ...info,
-              executionStatus: { currentStatus: "COMPLETED_WITH_SUCCESS" },
-              signatures: [
-                {
-                  signatureId: "synthetic-signature",
-                  contentId: req.contentId,
-                  contentDigest: req.contentDigest,
-                  signedContent: raw.toString("base64"),
-                },
-              ],
-            },
-          }),
-        );
+        const response = Response.json({
+          data: {
+            ...info,
+            executionStatus: { currentStatus: "COMPLETED_WITH_SUCCESS" },
+            signatures: [
+              {
+                signatureId: "synthetic-signature",
+                contentId: req.contentId,
+                contentDigest: req.contentDigest,
+                signedContent: raw.toString("base64"),
+              },
+            ],
+          },
+        });
+        return onSign ? onSign().then(() => response) : Promise.resolve(response);
       };
       let polls = 0,
         clears = 0,
@@ -195,11 +199,23 @@ test.each(["operator", "self-enrollment", "qr"])(
             }
           : {}),
       };
+      primaryReads = 0;
       expect(await (await api.send("/api/vidaas/status")).json()).toMatchObject({
         available: true,
         vidaasRequiresCpf: selfEnrollment,
         bound: false,
       });
+      expect(primaryReads).toBe(1);
+      expect(
+        (
+          await api.send("/api/settings", "PATCH", {
+            clinicName: "Synthetic Clinic",
+            clinicAddress: "Synthetic Address",
+            clinicPhone: "555-0100",
+            documentFooter: "Synthetic Footer",
+          })
+        ).status,
+      ).toBe(200);
       const started = await (
         await api.send("/api/consultations/start", "POST", { patientId: patient.id })
       ).json();
@@ -271,9 +287,73 @@ test.each(["operator", "self-enrollment", "qr"])(
         expect((await api.send(cancelledPath + "/poll", "POST", {})).status).toBe(404);
         expect(clears).toBe(2);
       }
+      const abandoned = await prepare();
+      expect(abandoned.status).toBe(201);
+      const abandonedPath = "/api/vidaas/attempts/" + (await abandoned.json()).attemptId;
+      if (!selfEnrollment) {
+        config = { ...config, trust: { ...trust, crls: [Buffer.from(fixture.revoked, "base64")] } };
+        expect((await api.send(abandonedPath + "/preview")).status).toBe(409);
+        config = { ...config, trust };
+      }
+      if (!selfEnrollment) {
+        // A provider may complete the cryptographic signature after offline trust is replaced.
+        const signingStarted = Promise.withResolvers<void>();
+        const resume = Promise.withResolvers<void>();
+        onSign = () => {
+          signingStarted.resolve();
+          return resume.promise;
+        };
+        expect((await api.send(abandonedPath + "/begin", "POST", { reviewed: true })).status).toBe(
+          200,
+        );
+        const pending = api.send(abandonedPath + "/finish", "POST", {
+          credentialId: "synthetic-credential",
+        });
+        try {
+          await Promise.race([
+            signingStarted.promise,
+            pending.then(() => {
+              throw new Error("Signature completed before the mock gate.");
+            }),
+          ]);
+          expect((await prepare()).status).toBe(409);
+          config = {
+            ...config,
+            trust: { ...trust, crls: [Buffer.from(fixture.revoked, "base64")] },
+          };
+        } finally {
+          resume.resolve();
+        }
+        expect((await pending).status).toBe(409);
+        expect(
+          (await (await api.send("/api/patient-documents?patientId=" + patient.id)).json())
+            .patientDocuments,
+        ).toHaveLength(0);
+        config = { ...config, trust };
+        calls = 0;
+        onSign = undefined;
+      }
       const response = await prepare();
       expect(response.status).toBe(201);
       const attempt = "/api/vidaas/attempts/" + (await response.json()).attemptId;
+      expect((await api.send(abandonedPath + "/preview")).status).toBe(404);
+      if (Bun.which("pdftotext")) {
+        const preview = await api.send(attempt + "/preview");
+        const decoded = Bun.spawnSync(["pdftotext", "-", "-"], {
+          stdin: new Uint8Array(await preview.arrayBuffer()),
+        });
+        expect(decoded.exitCode).toBe(0);
+        const text = decoded.stdout.toString();
+        for (const expected of [
+          "Synthetic Clinic",
+          "Synthetic Address",
+          "555-0100",
+          "Synthetic Footer",
+          "CRM-SP 12345",
+        ]) {
+          expect(text).toContain(expected);
+        }
+      }
       expect((await api.send(attempt + "/preview", "GET", undefined, "")).status).toBe(401);
       expect((await api.send(attempt + "/preview")).status).toBe(200);
       expect((await api.send(attempt + "/begin", "POST", { reviewed: false })).status).toBe(400);
