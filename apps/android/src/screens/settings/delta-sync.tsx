@@ -65,7 +65,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
 
   return (
     <Section
-      title="Sincronização entre cofres (.pepdelta)"
+      title="Sincronização entre cofres (arquivo .pepdelta)"
       description="Exporte ou importe deltas assinados entre computadores do mesmo cofre."
       icon="database-backup"
     >
@@ -97,7 +97,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
               onChangeText={setThroughSeq}
             />
             <Save
-              label="Exportar arquivo .pepdelta"
+              label="Exportar arquivo de sincronização (.pepdelta)"
               disabled={status.latestDeviceSeq === 0}
               run={() => {
                 const from = fromSeq.trim() ? Number(fromSeq.trim()) : undefined;
@@ -120,10 +120,10 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
         )}
       </Load>
 
-      <Section subtle title="Importar .pepdelta">
+      <Section subtle title="Importar arquivo de sincronização (.pepdelta)">
         {!preflightJobId ? (
           <Save
-            label="Escolher e validar arquivo .pepdelta"
+            label="Escolher e validar arquivo de sincronização (.pepdelta)"
             run={async () => {
               const uploaded = await hub.deltaFiles.upload();
               const job = await hub.delta.preflight({
@@ -163,7 +163,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
             />
             <Save
               label="Aplicar sincronização"
-              confirm="Aplicar este arquivo .pepdelta no cofre do servidor?"
+              confirm="Aplicar este arquivo de sincronização (.pepdelta) no cofre do servidor?"
               disabled={confirmation !== "APLICAR"}
               run={() =>
                 hub.delta.apply({
