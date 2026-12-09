@@ -219,7 +219,12 @@ test("Login recovery, local deidentifier settings, and Audit use the Brazilian P
   await expect(deidentifier.getByLabel("URL do provedor")).toHaveValue(localUrl);
   await expect(deidentifier.getByLabel("Modelo")).toHaveValue("test-deidentifier");
 
-  await openMainNavigation(page, "Auditoria");
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  const paletteSearch = page.getByRole("combobox", {
+    name: "Buscar páginas, pacientes e ações",
+  });
+  await paletteSearch.fill("Auditoria");
+  await page.getByRole("option", { name: "Auditoria", exact: true }).click();
   await expect(page).toHaveURL(/\/audit$/u);
   const recentEvents = page.locator("section").filter({
     has: page.getByRole("heading", { name: "Eventos recentes" }),
@@ -390,6 +395,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   await expect(appointment.getByRole("button", { name: "Atender", exact: true })).toBeVisible();
 
   await openMainNavigation(page, "Configurações");
+  await page.getByRole("button", { name: "Equipe e pareamento", exact: true }).click();
   const users = page.locator("section").filter({
     has: page.getByRole("heading", { name: "Usuários e sessões" }),
   });

@@ -35,9 +35,7 @@ function EncounterEditor({
   props: PatientPanelProps;
   encounter: Consultation;
   draft: EncounterDraft | null;
-  // A consulta em andamento é organizada em abas (editor | propostas), não em
-  // pilha: o editor e a aprovação de propostas não competem pela mesma tela.
-  section: "editor" | "proposals";
+  section: "editor" | "proposals" | "documents";
 }) {
   const { hub, patient, open, canWrite } = props;
   const queries = useQueryClient();
@@ -88,6 +86,7 @@ function EncounterEditor({
   const busy = save.isPending || protect.isPending || discard.isPending;
   const editable = canWrite && !busy;
   const connected = link.connection === "connected";
+  if (section === "documents") return null;
   if (section === "proposals") {
     if (!canWrite) return <Message>Propostas de IA exigem permissão de escrita clínica.</Message>;
     if (!connected || !link.client)
@@ -406,23 +405,15 @@ export function ConsultationPanel({
   const queries = useQueryClient();
   const [reason, setReason] = useState("");
   const [reopening, setReopening] = useState(false);
-  // Condutas em abas, não em pilha: editor e aprovação de propostas ficam em
-  // abas separadas; documentos do atendimento são a terceira aba.
-  const [section, setSection] = useState<"editor" | "proposals" | "documents" | "summary">(
-    "editor",
-  );
-  // A aba acompanha a consulta selecionada (resumo quando concluída, editor nos
-  // demais casos) e continua trocável pelo clínico. O ajuste acontece durante a
-  // renderização, quando a consulta ou o status dela muda, em vez de um efeito
-  // com setState síncrono.
-  const [sectionScope, setSectionScope] = useState(
-    () => `${selected?.id ?? ""}:${selected?.status ?? ""}`,
-  );
   const scope = `${selected?.id ?? ""}:${selected?.status ?? ""}`;
-  if (sectionScope !== scope) {
-    setSectionScope(scope);
-    setSection(selected?.status === "completed" ? "summary" : "editor");
-  }
+  const defaultSection = selected?.status === "completed" ? "summary" : "editor";
+  const [sectionSelection, setSectionSelection] = useState<{
+    scope: string;
+    tab: "editor" | "proposals" | "documents" | "summary";
+  }>({ scope, tab: defaultSection });
+  const section = sectionSelection.scope === scope ? sectionSelection.tab : defaultSection;
+  const selectSection = (tab: "editor" | "proposals" | "documents" | "summary") =>
+    setSectionSelection({ scope, tab });
   const draft = useQuery({
     queryKey: ["chart", patient.id, "draft", selected?.id],
     enabled: canWrite && selected?.status === "in_progress",
@@ -486,19 +477,18 @@ export function ConsultationPanel({
               { id: "documents", label: "Documentos" },
             ]}
             value={section === "summary" ? "editor" : section}
-            onChange={setSection}
+            onChange={selectSection}
+          />
+          <EncounterEditor
+            key={selected.id}
+            props={props}
+            encounter={selected}
+            draft={draft.data?.draft ?? null}
+            section={section === "summary" ? "editor" : section}
           />
           {section === "documents" ? (
             <EncounterDocuments props={props} encounter={selected} />
-          ) : (
-            <EncounterEditor
-              key={selected.id}
-              props={props}
-              encounter={selected}
-              draft={draft.data?.draft ?? null}
-              section={section === "proposals" ? "proposals" : "editor"}
-            />
-          )}
+          ) : null}
         </>
       )}
       {selected?.status === "completed" && (
@@ -510,7 +500,7 @@ export function ConsultationPanel({
               { id: "documents", label: "Documentos" },
             ]}
             value={section === "documents" ? "documents" : "summary"}
-            onChange={setSection}
+            onChange={selectSection}
           />
           {section === "documents" ? (
             <EncounterDocuments props={props} encounter={selected} />

@@ -13,6 +13,7 @@ export function AgendaFilters({
   view,
   selectedDate,
   dateFilter,
+  hasDate,
   days,
   clinician,
   professionals,
@@ -24,6 +25,7 @@ export function AgendaFilters({
   view: AgendaView;
   selectedDate: string;
   dateFilter: string | null;
+  hasDate: boolean;
   days: string[];
   clinician: string;
   professionals: readonly ScheduleProfessional[] | undefined;
@@ -47,7 +49,7 @@ export function AgendaFilters({
               onClick={() => {
                 setView(option);
                 if (option === "Lista") updateSearch({ date: null });
-                else if (!dateFilter) updateSearch({ date: selectedDate });
+                else if (!hasDate) updateSearch({ date: selectedDate });
               }}
             >
               {option}

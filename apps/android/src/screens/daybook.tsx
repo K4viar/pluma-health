@@ -153,10 +153,9 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
           const next = todayAppointments.find(
             (item) => item.status === "in_progress" || item.status === "scheduled",
           );
-          const visibleAppointments = todayAppointments.filter(
-            (item) =>
-              item.id !== next?.id &&
-              (!activeFilter?.statuses || activeFilter.statuses.includes(item.status)),
+          const remainingAppointments = todayAppointments.filter((item) => item.id !== next?.id);
+          const visibleAppointments = remainingAppointments.filter(
+            (item) => !activeFilter?.statuses || activeFilter.statuses.includes(item.status),
           );
           const renderAppointment = (appointment: (typeof todayAppointments)[number]) => {
             const isNext = appointment.id === next?.id;
@@ -264,14 +263,39 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                   title="Próximo atendimento"
                   description="Inicie ou retome a consulta."
                   icon="calendar-clock"
+                  action={
+                    remainingAppointments.length === 0 ? (
+                      <Action
+                        size="sm"
+                        variant="secondary"
+                        label="Ver agenda"
+                        onPress={() => open({ name: "agenda" })}
+                      />
+                    ) : undefined
+                  }
                 >
                   <View style={styles.listStack}>{renderAppointment(next)}</View>
                 </Section>
               ) : (
-                <Section title="Próximo atendimento" icon="calendar-clock">
+                <Section
+                  title="Próximo atendimento"
+                  icon="calendar-clock"
+                  action={
+                    remainingAppointments.length === 0 ? (
+                      <Action
+                        size="sm"
+                        variant="secondary"
+                        label="Ver agenda"
+                        onPress={() => open({ name: "agenda" })}
+                      />
+                    ) : undefined
+                  }
+                >
                   <EmptyState
-                    icon="circle-check"
-                    title="Fila do dia concluída"
+                    icon={todayAppointments.length ? "circle-check" : "calendar-days"}
+                    title={
+                      todayAppointments.length ? "Fila do dia concluída" : "Agenda de hoje livre"
+                    }
                     action={
                       canWrite ? (
                         <Action
@@ -283,53 +307,59 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                       ) : undefined
                     }
                   >
-                    Nenhum atendimento aguardando ou em andamento hoje.
+                    {todayAppointments.length
+                      ? "Nenhum atendimento aguardando ou em andamento hoje."
+                      : "Nenhum atendimento agendado para hoje."}
                   </EmptyState>
                 </Section>
               )}
 
-              <Section
-                title="Fila do dia"
-                description="Restante dos atendimentos de hoje."
-                icon="calendar-days"
-                action={
-                  <Action
-                    size="sm"
-                    variant="secondary"
-                    label="Ver agenda"
-                    onPress={() => open({ name: "agenda" })}
-                  />
-                }
-              >
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.filterRow}
+              {remainingAppointments.length > 0 ? (
+                <Section
+                  title="Fila do dia"
+                  description="Restante dos atendimentos de hoje."
+                  icon="calendar-days"
+                  action={
+                    <Action
+                      size="sm"
+                      variant="secondary"
+                      label="Ver agenda"
+                      onPress={() => open({ name: "agenda" })}
+                    />
+                  }
                 >
-                  {queueFilters.map((filter) => {
-                    const count = todayAppointments.filter(
-                      (item) => !filter.statuses || filter.statuses.includes(item.status),
-                    ).length;
-                    return (
-                      <FilterChip
-                        key={filter.id}
-                        label={filter.label}
-                        count={count}
-                        active={queueFilter === filter.id}
-                        onPress={() => setQueueFilter(filter.id)}
-                      />
-                    );
-                  })}
-                </ScrollView>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.filterRow}
+                  >
+                    {queueFilters.map((filter) => {
+                      const count = remainingAppointments.filter(
+                        (item) => !filter.statuses || filter.statuses.includes(item.status),
+                      ).length;
+                      return (
+                        <FilterChip
+                          key={filter.id}
+                          label={filter.label}
+                          count={count}
+                          active={queueFilter === filter.id}
+                          onPress={() => setQueueFilter(filter.id)}
+                        />
+                      );
+                    })}
+                  </ScrollView>
 
-                {visibleAppointments.length > 0 ? (
-                  <View style={styles.listStack}>{visibleAppointments.map(renderAppointment)}</View>
-                ) : todayAppointments.length > 0 ? (
-                  <EmptyState icon="calendar-days" title="Nenhum agendamento neste filtro">
-                    Altere o filtro acima para ver outros horários do dia.
-                  </EmptyState>
-                ) : null}
-              </Section>
+                  {visibleAppointments.length > 0 ? (
+                    <View style={styles.listStack}>
+                      {visibleAppointments.map(renderAppointment)}
+                    </View>
+                  ) : (
+                    <EmptyState icon="calendar-days" title="Nenhum agendamento neste filtro">
+                      Altere o filtro acima para ver outros horários do dia.
+                    </EmptyState>
+                  )}
+                </Section>
+              ) : null}
             </>
           );
         }}

@@ -43,16 +43,6 @@
   --ease-spring: cubic-bezier(0.2, 0, 0, 1);
   --font-size-ui: 14px;
   --leading-ui: 1.5;
-  --font-size-body: 16px;
-  --leading-body: 1.6;
-  --font-size-title: 28px;
-  --leading-title: 1.08;
-  --tracking-title: -0.03em;
-  --font-weight-title: 400;
-  --font-size-section: 22px;
-  --leading-section: 1.15;
-  --tracking-section: -0.03em;
-  --font-weight-section: 400;
   --layout-page-gutter: 24px;
   --font-sans: "Inter";
   --font-serif: "Newsreader";
@@ -69,7 +59,6 @@
       --color-clinical-border: #e0dacb;
       --color-clinical-border-strong: #cbc3b0;
       --color-clinical-text: #17302a;
-      --color-clinical-body: #2d3d38;
       --color-clinical-muted: #5a6761;
       --color-clinical-primary: #134e40;
       --color-clinical-primary-hover: #0c3b30;
@@ -84,11 +73,7 @@
       --color-clinical-danger-surface: #fbf1f2;
       --color-clinical-info: #1d6f8a;
       --color-clinical-info-surface: #eff6f8;
-      --color-clinical-release: #574b84;
-      --color-clinical-release-surface: #ece7f5;
-      --color-clinical-focus: #a87a2e;
       --shadow-soft: 0 1px 2px rgba(23, 48, 42, 0.05);
-      --shadow-elevated: 0 8px 24px rgba(23, 48, 42, 0.08);
     }
     @variant dark {
       --color-clinical-bg: #0f1a15;
@@ -98,7 +83,6 @@
       --color-clinical-border: #26332c;
       --color-clinical-border-strong: #38473d;
       --color-clinical-text: #f0efe7;
-      --color-clinical-body: #d5dbd3;
       --color-clinical-muted: #9aa89e;
       --color-clinical-primary: #5ac4ac;
       --color-clinical-primary-hover: #7dd4c0;
@@ -113,11 +97,7 @@
       --color-clinical-danger-surface: #271316;
       --color-clinical-info: #63b7d1;
       --color-clinical-info-surface: #0e222a;
-      --color-clinical-release: #c9bfe9;
-      --color-clinical-release-surface: #241e33;
-      --color-clinical-focus: #d9a75c;
       --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.28);
-      --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.4);
     }
   }
 }

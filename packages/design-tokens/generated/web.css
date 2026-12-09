@@ -6,7 +6,6 @@
   --color-clinical-border: var(--clinical-border);
   --color-clinical-border-strong: var(--clinical-border-strong);
   --color-clinical-text: var(--clinical-text);
-  --color-clinical-body: var(--clinical-body);
   --color-clinical-muted: var(--clinical-muted);
   --color-clinical-primary: var(--clinical-primary);
   --color-clinical-primary-hover: var(--clinical-primary-hover);
@@ -21,9 +20,6 @@
   --color-clinical-danger-surface: var(--clinical-danger-surface);
   --color-clinical-info: var(--clinical-info);
   --color-clinical-info-surface: var(--clinical-info-surface);
-  --color-clinical-release: var(--clinical-release);
-  --color-clinical-release-surface: var(--clinical-release-surface);
-  --color-clinical-focus: var(--clinical-focus);
 }
 
 @theme {
@@ -85,16 +81,6 @@
   --clinical-print-text: #17302a;
   --font-size-ui: 0.875rem;
   --leading-ui: 1.5;
-  --font-size-body: 1rem;
-  --leading-body: 1.6;
-  --font-size-title: clamp(1.75rem, 1.25rem + 2vw, 2.5rem);
-  --leading-title: 1.08;
-  --tracking-title: -0.03em;
-  --font-weight-title: 400;
-  --font-size-section: clamp(1.375rem, 1.125rem + 1vw, 1.75rem);
-  --leading-section: 1.15;
-  --tracking-section: -0.03em;
-  --font-weight-section: 400;
   --layout-page-gutter: 1.5rem;
 }
 
@@ -107,7 +93,6 @@
   --clinical-border: #e0dacb;
   --clinical-border-strong: #cbc3b0;
   --clinical-text: #17302a;
-  --clinical-body: #2d3d38;
   --clinical-muted: #5a6761;
   --clinical-primary: #134e40;
   --clinical-primary-hover: #0c3b30;
@@ -122,11 +107,7 @@
   --clinical-danger-surface: #fbf1f2;
   --clinical-info: #1d6f8a;
   --clinical-info-surface: #eff6f8;
-  --clinical-release: #574b84;
-  --clinical-release-surface: #ece7f5;
-  --clinical-focus: #a87a2e;
   --clinical-shadow-soft: 0 1px 2px rgba(23, 48, 42, 0.05);
-  --clinical-shadow-elevated: 0 8px 24px rgba(23, 48, 42, 0.08);
   --clinical-grain-opacity: 0.032;
 }
 
@@ -139,7 +120,6 @@
   --clinical-border: #26332c;
   --clinical-border-strong: #38473d;
   --clinical-text: #f0efe7;
-  --clinical-body: #d5dbd3;
   --clinical-muted: #9aa89e;
   --clinical-primary: #5ac4ac;
   --clinical-primary-hover: #7dd4c0;
@@ -154,11 +134,7 @@
   --clinical-danger-surface: #271316;
   --clinical-info: #63b7d1;
   --clinical-info-surface: #0e222a;
-  --clinical-release: #c9bfe9;
-  --clinical-release-surface: #241e33;
-  --clinical-focus: #d9a75c;
   --clinical-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --clinical-shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.4);
   --clinical-grain-opacity: 0.038;
 }
 
@@ -170,7 +146,6 @@
     --clinical-surface: #fffdf8;
     --clinical-border: #e0dacb;
     --clinical-text: #17302a;
-    --clinical-body: #2d3d38;
     --clinical-muted: #5a6761;
   }
 }

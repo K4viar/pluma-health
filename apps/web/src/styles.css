@@ -132,11 +132,6 @@
     animation: app-toast-enter var(--motion-duration-normal) var(--ease-enter);
   }
 
-  .app-dock {
-    transform-origin: bottom right;
-    animation: app-dock-enter var(--motion-duration-normal) var(--ease-enter);
-  }
-
   .app-tab-panel:not([hidden]),
   #patient-tab-panel > *,
   details[open] > :not(summary) {
@@ -159,17 +154,6 @@
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation: none;
-  }
-
-  ::view-transition-group(.app-dock-morph) {
-    animation-duration: var(--motion-duration-normal);
-    animation-timing-function: var(--ease-enter);
-  }
-
-  ::view-transition-old(.app-dock-morph),
-  ::view-transition-new(.app-dock-morph) {
-    animation-duration: var(--motion-duration-fast);
-    animation-timing-function: var(--ease-standard);
   }
 }
 
@@ -242,18 +226,6 @@
   }
 }
 
-@keyframes app-dock-enter {
-  from {
-    opacity: 0.01;
-    transform: translateY(12px) scale(0.96);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 @keyframes app-surface-enter {
   from {
     opacity: 0.01;
@@ -311,6 +283,8 @@ body {
   min-height: 100vh;
   background: var(--clinical-bg);
   color: var(--clinical-text);
+  font-size: var(--font-size-ui);
+  line-height: var(--leading-ui);
 }
 
 body::before {

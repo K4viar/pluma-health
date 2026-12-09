@@ -489,7 +489,7 @@ const nativePatientRoute = createRoute({
 const nativeSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/vault/settings",
-  component: () => <Navigate to="/settings" replace />,
+  component: () => <Navigate to="/settings" search={{ section: "vault" }} replace />,
 });
 const routeTree = rootRoute.addChildren([
   nativeRoute.addChildren([nativeIndexRoute, nativePatientsRoute, nativePatientRoute]),

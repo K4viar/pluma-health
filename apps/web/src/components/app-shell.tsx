@@ -36,7 +36,6 @@ import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { WebSocketProvider, useWebSocketStatus } from "../features/websocket";
-import { AssistantDockProvider } from "../features/assistant/assistant-dock-context";
 import {
   clearPrivateClientState,
   pausePrivateAccess,
@@ -147,14 +146,7 @@ export function AppShell(props: AppShellProps) {
   return (
     <PerformanceModeProvider>
       <ToastProvider>
-        {/*
-          O provider permanece porque o workspace do atendimento ainda consome
-          o contexto do dock; o AssistantDock flutuante não é mais montado —
-          o assistente continua via /chat.
-        */}
-        <AssistantDockProvider>
-          <Shell {...props} />
-        </AssistantDockProvider>
+        <Shell {...props} />
       </ToastProvider>
     </PerformanceModeProvider>
   );
@@ -391,11 +383,11 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
             </Button>
             {clinical ? (
               <Button
-                className="shrink-0 md:hidden"
+                className="shrink-0"
                 size="icon"
                 variant="ghost"
                 aria-label="Buscar"
-                title="Buscar (Ctrl+K)"
+                title={`Buscar (${searchShortcut})`}
                 onClick={openPalette}
               >
                 <Search size={18} />
@@ -804,7 +796,7 @@ function MedCalcLayout({ role }: { role: Role }) {
   return (
     <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
       <header className="no-print sticky top-0 z-10 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 py-1.5">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 py-1.5">
           <Link
             to="/"
             className="btn-tactile inline-flex min-h-9 items-center gap-2 rounded-md text-sm font-medium text-clinical-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
@@ -814,6 +806,15 @@ function MedCalcLayout({ role }: { role: Role }) {
             </span>
             Voltar ao prontuário
           </Link>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Buscar"
+            title={`Buscar (${searchShortcut})`}
+            onClick={openPalette}
+          >
+            <Search size={17} />
+          </Button>
         </div>
       </header>
       <main className="px-[var(--layout-page-gutter)] py-3 md:py-3.5">

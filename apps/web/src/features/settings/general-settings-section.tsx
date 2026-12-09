@@ -151,11 +151,6 @@ function EditorSettingsPanel() {
   );
 }
 
-/**
- * Mundo diário ("Perfil"): aparência, editor, sessão ativa, perfil/PIN/senha,
- * assinatura digital, acesso local e agenda do Google. Nada de administração
- * aqui: cofre, backups, equipe, documentos e pareamento vivem em Administração.
- */
 export function GeneralSettingsSection({
   canBindCalendar,
   canMintToken,

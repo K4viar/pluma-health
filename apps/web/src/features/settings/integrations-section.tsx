@@ -5,10 +5,6 @@ import { getSession, queryKeys } from "../../lib/api";
 import { ApiKeysPanel } from "./api-keys-panel";
 import { McpPanel } from "./mcp-panel";
 
-/**
- * Administração: chaves de API e MCP. A agenda do Google é pessoal e diária,
- * por isso `CalendarPanel` vive em Perfil (`GeneralSettingsSection`).
- */
 export function IntegrationsSection() {
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const role = session.data?.user?.role ?? "viewer";

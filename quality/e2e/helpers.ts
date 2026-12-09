@@ -118,17 +118,7 @@ export async function createPatientAndOpen(
 
 export async function openMainNavigation(
   page: Page,
-  destination:
-    | "Painel"
-    | "Agenda"
-    | "Atendimentos"
-    | "Pacientes"
-    | "Assistente Clínico"
-    | "Biblioteca"
-    | "MedCalc"
-    | "Pendências"
-    | "Auditoria"
-    | "Configurações",
+  destination: "Painel" | "Agenda" | "Pacientes" | "Biblioteca" | "MedCalc" | "Configurações",
 ) {
   const link = page.getByRole("link", { name: destination, exact: true });
   const menu = page.getByRole("button", { name: "Abrir navegação" });
@@ -140,6 +130,16 @@ export async function openMainNavigation(
 }
 
 export async function expectNoSeriousAccessibilityViolations(page: Page, legacyMode = false) {
+  await page.evaluate(async () => {
+    const finite = document
+      .getAnimations()
+      .filter(
+        (animation) =>
+          animation.playState === "running" &&
+          animation.effect?.getComputedTiming().iterations !== Infinity,
+      );
+    await Promise.allSettled(finite.map((animation) => animation.finished));
+  });
   const { default: AxeBuilder } = await import("@axe-core/playwright");
   const results = await new AxeBuilder({ page })
     .setLegacyMode(legacyMode)

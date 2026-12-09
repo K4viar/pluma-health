@@ -324,12 +324,9 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     page.context().setDefaultNavigationTimeout(10_000);
     await setupFirstAdmin(page, { origin, axeLegacyMode: true });
     await signInAsAdmin(page, origin);
-    const status = page
-      .locator("section")
-      .filter({ has: page.getByRole("heading", { name: "Estado local" }) });
-    await status.getByText("Detalhes técnicos", { exact: true }).click();
-    await expect(status.getByText("Pluma Health Desktop", { exact: true })).toBeVisible();
-    await expect(status.getByText("Conectado", { exact: true })).toBeVisible();
+    await page.getByTestId("header-status-dot").click();
+    await expect(page.getByText("Conexão em tempo real")).toBeVisible();
+    await expect(page.getByText("Conectado", { exact: true })).toBeVisible();
 
     await page.goto(origin + "/settings?section=telemetry");
     await expect(page.getByRole("heading", { name: "Histórico local (30 dias)" })).toBeVisible();

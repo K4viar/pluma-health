@@ -95,7 +95,6 @@ function useMicrophoneState(onMicrophoneRoute: boolean, enabled = true) {
   return { visualState, mic, focused, recorderLabel };
 }
 
-/** Single header status tone: connection wins when offline; a live recording also turns the dot red. */
 type StatusTone = "connected" | "pending" | "offline" | "recording";
 
 function aggregateTone(connection: ConnectionTone, micState: MicrophoneVisualState): StatusTone {
@@ -366,16 +365,23 @@ function StatusDotControl({
   onOpenQr: () => void;
 }) {
   const ws = useWebSocketStatus();
-  const { visualState: micVisualState } = useMicrophoneState(onMicrophoneRoute, showMicrophone);
+  const { visualState: micVisualState, mic } = useMicrophoneState(
+    onMicrophoneRoute,
+    showMicrophone,
+  );
   const connection = connectionTone(ws.status, nativeMode);
   const micState: MicrophoneVisualState = showMicrophone ? micVisualState : "idle";
   const tone = aggregateTone(connection, micState);
   const statusLabel =
     tone === "recording"
       ? "Gravando"
-      : nativeMode
-        ? "Cofre aberto"
-        : webSocketStatusLabel(ws.status);
+      : micState === "transitioning"
+        ? mic?.recordingPhase === "stopping"
+          ? "Salvando áudio"
+          : "Preparando microfone"
+        : nativeMode
+          ? "Cofre aberto"
+          : webSocketStatusLabel(ws.status);
 
   const dotClass = {
     connected: "bg-clinical-success",
@@ -391,7 +397,7 @@ function StatusDotControl({
       testId="header-status-dot"
       align="end"
       className="w-[min(22rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-11 max-sm:w-auto"
-      triggerClassName="grid size-8 place-items-center md:size-7"
+      triggerClassName="grid size-8 cursor-pointer place-items-center hover:bg-clinical-surface-subtle md:size-7"
       trigger={
         <span
           className="relative grid size-8 place-items-center md:size-7"

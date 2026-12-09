@@ -170,6 +170,7 @@ export function AgendaPage({
         view={view}
         selectedDate={selectedDate}
         dateFilter={dayFilter}
+        hasDate={Boolean(date)}
         days={days}
         clinician={clinician}
         professionals={professionals.data}

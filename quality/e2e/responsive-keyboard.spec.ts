@@ -138,8 +138,6 @@ async function exerciseResponsiveFlow(page: Page, width: 390 | 768 | 1440): Prom
         }),
       )
       .toBe(true);
-    await expect(
-      page.getByRole("heading", { name: "Paciente Responsivo E2E" }),
-    ).not.toBeInViewport();
+    await expect(page.getByRole("heading", { name: "Paciente Responsivo E2E" })).toBeVisible();
   }
 }

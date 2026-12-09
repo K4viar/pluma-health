@@ -25,7 +25,7 @@ flowchart TD
 
   SessionGate -->|"unauthenticated -> /login"| PublicRoutes["Public Auth Routes:\n/login · /setup · /pairing"]
   SessionGate -->|"authenticated"| WsProv["WebSocketProvider (WS /ws)"]
-  WsProv -->|"/calculators/*"| MedCalcLayout["MedCalcLayout\n[Voltar ao prontuário] [Tema]"]
+  WsProv -->|"/calculators/*"| MedCalcLayout["MedCalcLayout\n[Voltar ao prontuário] [Buscar] [Tema]"]
   WsProv -->|"all other routes"| AppShell["AppShell (Sidebar + Top Header + Outlet)"]
 
   AppShell --> Dash["/ (DashboardPage)"]
@@ -84,7 +84,7 @@ flowchart LR
   LiveEnc --> NoteEd["ConsultationPanel + ClinicalEditor (Yjs + Tiptap)\n[Modelos] [Toolbar + Ditado + SOAP] [Salvar] [Descartar]"]
   LiveEnc --> Transcripts["EncounterTranscripts\n[Parear celular QR] [Abrir captura] [Falante]"]
   LiveEnc --> AiSide["EncounterAiSidebar (colapsada por padrão;\nabre com proposta pendente ou ação explícita)\n[Scribe] [Escores] [Prescrições]"]
-  LiveEnc --> Conducts["Condutas vinculadas (abas internas;\nsó a ativa montada)\nLabs · Sinais · Receitas · Exames · Atestados"]
+  LiveEnc --> Conducts["Condutas vinculadas\nLabs · Sinais · Receitas · Exames · Atestados"]
   LiveEnc --> CompleteBar["Concluir atendimento\n[Revisar e concluir] -> [Confirmar conclusão]"]
 
   Transcripts -->|"/capture/:id?captureToken=..."| MobileCapture["MobileCapturePage\n16 kHz PCM + Yjs QuickNotes"]
@@ -96,7 +96,7 @@ flowchart LR
 
 | Route | Auth / Gate | Component & File | Purpose / Redirect |
 | --- | --- | --- | --- |
-| `/` | Vault + Session | `DashboardPage` (`apps/web/src/features/dashboard-page.tsx`) | Today's agenda only (next appointment + today's queue), appointment scheduling/rescheduling/linking. Patient search lives in Ctrl+K / `/patients`; connection state lives in the header status pill |
+| `/` | Vault + Session | `DashboardPage` (`apps/web/src/features/dashboard-page.tsx`) | Today's agenda only (next appointment + today's queue), appointment scheduling/rescheduling/linking. Patient search lives in Ctrl+K / `/patients`; connection state lives in the header status dot |
 | `/agenda` | Vault + Session | `AgendaPage` (`apps/web/src/features/agenda-page.tsx`) | Multi-day agenda, single view selector (`Lista` default | `Dia` | `Semana` | `Mês`, `?date=YYYY-MM-DD&status=...&new=1`); `Lista` shows upcoming appointments, or that day's when `?date=` is present. Smart 15-min slot suggestions, conflict warnings, waitlist drawer |
 | `/encounters` | Vault + Session | `EncountersPage` (`apps/web/src/features/encounters/encounters-page.tsx`) | Global encounters list by month, status, accent-insensitive search, quick creation (`?new=1`), rename, soft-delete trash/restore |
 | `/library` | Vault + Session | `LibraryHubPage` (`apps/web/src/features/library/library-hub-page.tsx`) | Clinical Library tabs: Document Templates (26+ built-in + custom, favorites/default), Saved Prompts (incl. Assistant Memories), Knowledge Base (local BM25), Letterheads. Rx protocols live only in the patient chart's `Receitas` tab (`Biblioteca de prescrições`) |
@@ -181,8 +181,7 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 | Button / Control | Gate / Condition | Leads to / Effect |
 | --- | --- | --- |
 | `+ Novo` quick-create dropdown | Permissions per target (`clinical:write` / `patients:write`) | Opens `/encounters?new=1`, `/patients?new=1`, or `/agenda?new=1` |
-| `Ctrl+K` / `Cmd+K` (entrada de busca; no mobile há também o botão `Buscar` no header) | Clinical shell | Opens global `CommandPalette` (pages, live patient search, permitted quick actions, theme, performance mode, help) |
-| `Buscar` (ícone de lupa no header, só viewport `< md`) | Clinical shell | Opens global `CommandPalette` (same as `Ctrl+K`) |
+| `Ctrl+K` / `Cmd+K` and header `Buscar` icon button | Clinical shell & MedCalc | Opens global `CommandPalette` (pages, live patient search, permitted quick actions, theme, performance mode, help) |
 | Sidebar / Mobile Drawer links: `Painel` (`/`), `Agenda` (`/agenda`), `Pacientes` (`/patients`), `MedCalc` (`/calculators`), `Biblioteca` (`/library`), `Configurações` (`/settings`) | Clinical shell (`Pacientes`: `records:read`; `Configurações`: `settings:read`) | Client-side route navigation (closes mobile drawer); collapsible desktop rail (`Recolher barra lateral` / `Expandir barra lateral`). Removed links (`/encounters`, `/chat`, `/microphone`, `/pending`, `/audit`) remain as routes, reachable via `Ctrl+K` (CommandPalette pages) |
 | Native sidebar links: `Pacientes` (`/vault/patients`), `Calculadoras` (`/calculators`), `Cofre` (`/vault/settings` → `/settings`), `Painel clínico` (`/`) | Native vault shell | Client-side route navigation |
 | Dot único de estado (verde/âmbar/vermelho) no header | Clinical shell | Opens status popover with connection, microphone and session/vault details (reconnect, QR connect, open linked encounter, microphone mode); red while offline or recording, amber while connecting/transitioning |
@@ -266,9 +265,9 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 | Button / Control | Component | Gate / Condition | Leads to / Effect |
 | --- | --- | --- | --- |
 | `Iniciar atendimento` | `ClosedEncounterWorkspace` | `clinical:write`, no active encounter | `POST /api/consultations/start` starts the evolution with the selected template or uses the `isDefault` template when the request omits a choice. |
-| Dock `Transcrição` / `Propostas IA` / `Condutas rápidas` | `ActiveEncounterWorkspace` | Active encounter | Default is editor + `Transcrição`; `Propostas IA` starts collapsed and auto-opens only when a new AI proposal arrives (or on explicit toggle). |
-| Condutas `Sinais` / `Labs` / `Receitas` / `Exames` / `Atestados` | `ActiveEncounterWorkspace` | `recordsState === "ready"` | Internal tabs: only the active conduct panel is mounted. Form drafts (`vitals`, `prescription`, `examRequest`, `medicalCertificate`) persist encrypted server-side and restore on return; the manual Labs form is ephemeral — switching conducts with an unsaved Labs entry asks for confirmation before discarding it. |
-| `Assistente Clínico` | `ActiveEncounterWorkspace` | `clinical:write` | Navigates to `/chat` with `?patientId&consultationId` (the floating `AssistantDock` was removed; proposals can no longer be applied straight into the note from the workspace). |
+| Dock `Transcrição` / `Propostas IA` / `Condutas rápidas` | `ActiveEncounterWorkspace` | Active encounter | Default is editor + `Transcrição`; `Propostas IA` starts hidden and auto-opens when a new AI proposal arrives (or on explicit selection). |
+| Condutas `Sinais` / `Labs` / `Receitas` / `Exames` / `Atestados` | `ActiveEncounterWorkspace` | `recordsState === "ready"` | Internal tabs: only the active conduct is visible while inactive panels stay mounted with `hidden`, preserving `useClinicalFormDraft` autosave timers, `useBlocker` navigation guards, and ephemeral `Labs` / OCR import state across conduct switches. |
+| `Assistente Clínico` | `ActiveEncounterWorkspace` | `clinical:write` | Navigates to `/chat` with `?patientId&consultationId` (confirms before interrupting active desktop audio recording; `/chat` links back to the consultation and preserves the consultation context when creating a thread). |
 | `Informações` → gestação, amamentação, creatinina instável e terapia renal substitutiva | `ConsultationPanel` | `clinical:write` | Saves the reviewed status for this encounter through `PATCH /api/consultations/:id`. The Rx engine reads the signed clinical record on proposal and approval. |
 | `Reabrir com auditoria` → `Reabrir` / `Cancelar` | `ClosedEncounterWorkspace` | `clinical:write`, reason >= 3 chars | `POST /api/consultations/:id/reopen` |
 | `Aplicar modelo de evolução` or `Aplicar modelo` | `ClinicalTemplatePicker` in the evolution and additional document editors | `clinical:write`, editor ready | Loads rich content from `GET /api/library/templates` and resolves placeholders with the current consultation context. Choose `Inserir no cursor` or `Substituir`. Replacing a nonempty document requires confirmation. |
@@ -430,7 +429,7 @@ consultation starts with that model when the clinician leaves the choice at its 
 | Role | Granted Permissions | Visible / Enabled UI Capabilities |
 | --- | --- | --- |
 | `admin` | `records:read`, `patients:write`, `clinical:write`, `audit:read`, `settings:read`, `settings:manage`, `users:manage` | Full clinical & administrative access: Audit, Users/Sessions, Backups/Restore, Vault Lock & Security, Document Header, Pairing Tokens, AI Providers, API Keys/MCP |
-| `clinician` | `records:read`, `patients:write`, `clinical:write`, `settings:read` | Full clinical chart, Omni, Encounters, Export, MedCalc, own Profile/PIN/Password, Google Calendar. No Audit, Users, Backups, Vault Lock, Pairing, or AI provider settings |
+| `clinician` | `records:read`, `patients:write`, `clinical:write`, `settings:read` | Full clinical chart, Omni, Encounters, AI proposals, AI provider settings (`/settings?section=ai`), Export, MedCalc, own Profile/PIN/Password, Google Calendar. No Audit, Users, Backups, Vault Lock, Pairing, or API Keys/MCP |
 | `viewer` | `records:read`, `settings:read` | Read-only chart, timeline, revisions, print, MedCalc, own Profile/PIN/Password. Cannot start/edit encounters, use Omni, emit docs, export, or manage settings |
 | `captureToken` (short-lived) | Encounter-scoped audio + Yjs note + live transcript only | Standalone `/capture/$encounterId?captureToken=...`. Cannot commit chart, approve proposals, or view other patients |
 

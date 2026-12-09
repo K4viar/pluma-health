@@ -93,10 +93,6 @@ function buildApplicationMenu(origin: string): Menu {
     {
       label: "Pluma Health",
       submenu: [
-        // Operação do servidor embutido fica num submenu discreto: o menu
-        // principal mostra só o essencial do aplicativo (revogar execução
-        // local, remover dados, sair). O desligamento limpo do servidor ao
-        // fechar a janela não depende do menu (ver `before-quit`).
         {
           label: "Servidor local",
           submenu: [
@@ -306,8 +302,6 @@ function createMainWindow(
     minWidth: Math.min(minimumWindowSize.width, bounds.width),
     minHeight: Math.min(minimumWindowSize.height, bounds.height),
     show: false,
-    // Cor de fundo da janela alinhada aos tokens de design (Fase 0):
-    // papel #f6f3ea no claro, fundo #0f1a15 no escuro.
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f1a15" : "#f6f3ea",
     title: "Pluma Health",
     webPreferences: {

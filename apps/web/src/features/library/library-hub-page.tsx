@@ -149,7 +149,12 @@ export function LibraryHubPage() {
           ) : null}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {sections.map(({ id, title, icon: Icon }) => {
-              const count = summary.data?.[id];
+              const count =
+                id === "prompts"
+                  ? summary.data
+                    ? summary.data.prompts + summary.data.memories
+                    : undefined
+                  : summary.data?.[id];
               const currentDefault =
                 id === "templates"
                   ? summary.data?.defaultTemplate

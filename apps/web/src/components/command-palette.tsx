@@ -96,10 +96,6 @@ export const quickCreate: readonly NavigationTarget[] = [
   },
 ];
 
-/**
- * Navegação principal da sidebar: só o caminho diário. As demais rotas
- * continuam existindo e seguem alcançáveis pela paleta (Ctrl+K).
- */
 export const sidebarLinks: readonly NavigationTarget[] = [
   { label: "Painel", to: "/", icon: House },
   { label: "Agenda", to: "/agenda", icon: CalendarDays },

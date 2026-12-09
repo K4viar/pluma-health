@@ -152,10 +152,6 @@ const navigationGroups: ReadonlyArray<{ label: string; items: readonly NavDestin
 
 const allDestinations = navigationGroups.flatMap((group) => group.items);
 
-// Barra inferior mínima do fluxo móvel: Painel, Agenda e Pacientes.
-// Consultas (Atendimentos) e MedCalc saíram da barra e vivem no menu lateral
-// (grupos "Principal" e "Clínica & IA"), na busca global e no criar rápido;
-// o Painel também leva direto ao próximo atendimento. Rotas preservadas.
 const bottomTabs: ReadonlyArray<{
   name: "home" | "agenda" | "patients";
   label: string;
