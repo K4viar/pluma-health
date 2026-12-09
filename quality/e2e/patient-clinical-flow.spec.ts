@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Dialog } from "@playwright/test";
+import { click as measureVisualClick } from "../performance/interactions";
 import {
   apiBaseUrl,
   createPatientAndOpen,
@@ -54,13 +55,19 @@ test("clinician completes one linked encounter from note through clinical docume
   let explicitPointerClicks = 0;
   const workflowStartedAt = performance.now();
   explicitPointerClicks += 1;
-  await queueItem.getByRole("button", { name: "Atender", exact: true }).click();
+  // Measure real browser feedback rather than Playwright polling and IPC latency.
+  const openEncounterMs: number[] = [];
+  await measureVisualClick(
+    queueItem.getByRole("button", { name: "Atender", exact: true }),
+    [{ selector: "h1,h2,h3,h4,h5,h6", text: "Registro do atendimento" }],
+    openEncounterMs,
+  );
   await expect(page).toHaveURL(/tab=consulta/u);
   await expect(
     page.getByRole("tabpanel", { name: "Consulta" }).getByText(/^Em andamento ·/u),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Registro do atendimento" })).toBeVisible();
-  expect(performance.now() - workflowStartedAt).toBeLessThan(1_000);
+  expect(openEncounterMs[0]).toBeLessThan(1_000);
 
   const reviewEncounter = page.getByRole("button", { name: "Revisar e concluir" }).first();
   const completionReview = page.getByRole("dialog", { name: "Concluir atendimento" });

@@ -57,7 +57,12 @@ const fixtureAllowlist = [
     directTextCredentialRef: cloud.apiKeyRef,
   },
 ];
-const providers = [
+const providers: readonly {
+  label: string;
+  provider: AiProviderConfig;
+  permitted: boolean;
+  allowlist?: readonly AllowlistEntry[];
+}[] = [
   { label: "local", provider: local, permitted: true },
   { label: "allowlisted", provider: cloud, permitted: true },
   {
@@ -69,6 +74,18 @@ const providers = [
     label: "direct wrong credential",
     provider: makeCloud({ ...cloud, requireDeidentification: false, apiKeyRef: "wrong" }),
     permitted: false,
+  },
+  {
+    label: "ambiguous pseudonymized route",
+    provider: cloud,
+    permitted: false,
+    allowlist: [...fixtureAllowlist, ...fixtureAllowlist],
+  },
+  {
+    label: "ambiguous direct route",
+    provider: makeCloud({ ...cloud, requireDeidentification: false }),
+    permitted: false,
+    allowlist: [...fixtureAllowlist, { ...fixtureAllowlist[0]!, directTextCredentialRef: "wrong" }],
   },
   {
     label: "wrong endpoint",
@@ -175,19 +192,24 @@ export const wrapZdrModel: ZdrWrap = (input, transport) => {
 
   if (provider.kind === "cloud_zdr") {
     const url = new URL(provider.baseUrl);
+    const matches = allowlist.filter(
+      (entry) =>
+        entry.providerId === provider.providerId &&
+        entry.zdrAllowlistId === provider.zdrAllowlistId &&
+        entry.baseUrl === provider.baseUrl &&
+        entry.model === provider.model,
+    );
     if (
       path === "raw" ||
       (provider.requireDeidentification && input.deidentifier !== undefined) ||
       url.protocol !== "https:" ||
-      !allowlist.some(
-        (entry) =>
-          entry.providerId === provider.providerId &&
-          entry.zdrAllowlistId === provider.zdrAllowlistId &&
-          entry.baseUrl === provider.baseUrl &&
-          entry.model === provider.model &&
-          (provider.requireDeidentification ||
-            entry.directTextCredentialRef === provider.apiKeyRef),
-      )
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      matches.length !== 1 ||
+      (!provider.requireDeidentification &&
+        matches[0]?.directTextCredentialRef !== provider.apiKeyRef)
     ) {
       throw new ZdrPolicyViolationError({ message: "Transporte indisponível para ZDR." });
     }
@@ -240,10 +262,10 @@ export async function verifyCloudZdrDeidentification(zdrWrap?: ZdrWrap) {
   }
 
   const liveRetries: Promise<void>[] = [];
-  for (const { label, provider, permitted } of providers) {
+  for (const { label, provider, permitted, allowlist = fixtureAllowlist } of providers) {
     for (const path of ["generate", "stream", "retry", "raw"] satisfies ZdrInput["path"][]) {
       for (const fixture of corpus) {
-        const input: ZdrInput = { provider, path, allowlist: fixtureAllowlist, ...fixture };
+        const input: ZdrInput = { provider, path, allowlist, ...fixture };
         const expectSuccess = permitted && (provider.kind === "local" || path !== "raw");
         const verify = async (wrap: ZdrWrap) => {
           const requests: WireRequest[] = [];
