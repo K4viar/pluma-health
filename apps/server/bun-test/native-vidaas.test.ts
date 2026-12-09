@@ -9,7 +9,8 @@ import {
 } from "node:crypto";
 import { Effect, Schema } from "effect";
 import { join } from "node:path";
-import { readdirSync } from "node:fs";
+import { readdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { NativeBackupService } from "@medsuite/server-runtime/native-backup";
 import { NativeJobsService } from "@medsuite/server-runtime/native-jobs";
 import { NativeActorSchema } from "@medsuite/contracts/native-patient";
@@ -18,254 +19,428 @@ import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
 import { validateNativeGraph } from "@medsuite/projections/integrity";
 import { extractClinicalPdfSignature } from "@medsuite/vault-crypto/clinical-pdf";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
-import type { VidaasConfiguration } from "../src/native-vidaas-config";
+import { readVidaasConfiguration, type VidaasConfiguration } from "../src/native-vidaas-config";
+import { unlockA1, unlockA1File } from "../src/native-local-certificate";
 import fixture from "./fixtures/synthetic-pades.json";
 
-test("VIDaaS API binds approved revision, requires review and archives an immutable PDF and validation evidence", async () => {
-  let config: VidaasConfiguration | null = null;
-  const api = await createNativeHttpFixture(undefined, undefined, {
-    configuration: () => config,
-    crm: "CRM-SP 12345",
-  });
-  try {
-    const patient = await api.patient();
-    const session = await (await api.send("/api/session")).json();
-    const vaultId = await api.runtime.runPromise(
-      Effect.flatMap(VaultLifecycleService, (s) => s.withVault((v) => Effect.succeed(v.vaultId))),
-    );
-    const cert = new X509Certificate(Buffer.from(fixture.leaf, "base64"));
-    const key = createPrivateKey({
-      key: Buffer.from(fixture.testPrivateKey, "base64"),
-      format: "der",
-      type: "pkcs8",
-    });
-    let calls = 0,
-      challenge = "";
-    const info = {
-      subjectIdentification: { identificationType: "CPF", identificationKey: "12345678909" },
-      certificateInformation: { encodedX509: cert.toString(), fingerprint256: cert.fingerprint256 },
+test.each(["operator", "self-enrollment", "qr"])(
+  "VIDaaS (%s) binds approved revision, requires review and archives an immutable PDF and validation evidence",
+  async (mode) => {
+    const qr = mode === "qr";
+    const selfEnrollment = mode !== "operator";
+    const trust = {
+      roots: [Buffer.from(fixture.root, "base64")],
+      intermediates: [],
+      crls: [Buffer.from(fixture.fresh, "base64")],
     };
-    const fetcher = (url: URL, init: RequestInit) => {
-      calls++;
-      if (url.pathname.endsWith("/authentications")) {
-        challenge = url.searchParams.get("secret_data") ?? "";
+    let discoveries = 0;
+    let config: VidaasConfiguration | null = null;
+    const api = await createNativeHttpFixture(undefined, undefined, {
+      configuration: () => config,
+      crm: "CRM-SP 12345",
+      localSigningAdapter: {
+        available: () => false,
+        list: () => Promise.resolve([]),
+        sign: () => Promise.reject(new Error("unexpected local signing")),
+        trust: (leaf) => {
+          discoveries++;
+          expect(Buffer.from(leaf).toString("base64")).toBe(fixture.leaf);
+          return Promise.resolve(trust);
+        },
+      },
+    });
+    try {
+      const patient = await api.patient();
+      const session = await (await api.send("/api/session")).json();
+      const vaultId = await api.runtime.runPromise(
+        Effect.flatMap(VaultLifecycleService, (s) => s.withVault((v) => Effect.succeed(v.vaultId))),
+      );
+      const cert = new X509Certificate(Buffer.from(fixture.leaf, "base64"));
+      const key = createPrivateKey({
+        key: Buffer.from(fixture.testPrivateKey, "base64"),
+        format: "der",
+        type: "pkcs8",
+      });
+      let calls = 0,
+        challenge = "";
+      const info = {
+        subjectIdentification: { identificationType: "CPF", identificationKey: "12345678909" },
+        certificateInformation: {
+          encodedX509: cert.toString(),
+          fingerprint256: cert.fingerprint256,
+        },
+      };
+      const fetcher = (url: URL, init: RequestInit) => {
+        calls++;
+        if (url.pathname.endsWith("/authentications")) {
+          challenge = url.searchParams.get("secret_data") ?? "";
+          return Promise.resolve(
+            Response.json({
+              data: {
+                clearances: [
+                  {
+                    productName: "VIDaaS",
+                    providerName: "Valid",
+                    clearanceId: "synthetic",
+                    clearanceEndpoint:
+                      "https://services.integraicp.com.br/test/icp/v3/clearances/synthetic",
+                  },
+                ],
+              },
+            }),
+          );
+        }
+        if (url.pathname.endsWith("/credentials/synthetic-credential")) {
+          expect(
+            createHash("sha256")
+              .update(url.searchParams.get("secret_data") ?? "")
+              .digest("base64url"),
+          ).toBe(challenge);
+          return Promise.resolve(
+            Response.json({
+              data: {
+                ...info,
+                credentialId: "synthetic-credential",
+                executionStatus: { currentStatus: "PENDING_SIGNATURE" },
+              },
+            }),
+          );
+        }
+        if (typeof init.body !== "string") throw new Error("Missing provider body");
+        const body = JSON.parse(init.body);
+        const req = body.requests[0];
+        expect(req.signaturePolicy).toBe("RAW");
+        expect(init.body).not.toContain("SYNTHETIC_SIGNING_TEST");
+        expect(init.body).not.toContain(patient.id);
+        const digestInfo = Buffer.concat([
+          Buffer.from("3031300d060960864801650304020105000420", "hex"),
+          Buffer.from(req.contentDigest, "base64"),
+        ]);
+        const raw = privateEncrypt({ key, padding: constants.RSA_PKCS1_PADDING }, digestInfo);
         return Promise.resolve(
           Response.json({
             data: {
-              clearances: [
+              ...info,
+              executionStatus: { currentStatus: "COMPLETED_WITH_SUCCESS" },
+              signatures: [
                 {
-                  productName: "VIDaaS",
-                  providerName: "Valid",
-                  clearanceId: "synthetic",
-                  clearanceEndpoint:
-                    "https://services.integraicp.com.br/test/icp/v3/clearances/synthetic",
+                  signatureId: "synthetic-signature",
+                  contentId: req.contentId,
+                  contentDigest: req.contentDigest,
+                  signedContent: raw.toString("base64"),
                 },
               ],
             },
           }),
         );
-      }
-      if (url.pathname.endsWith("/credentials/synthetic-credential")) {
-        expect(
-          createHash("sha256")
-            .update(url.searchParams.get("secret_data") ?? "")
-            .digest("base64url"),
-        ).toBe(challenge);
-        return Promise.resolve(
-          Response.json({
-            data: {
-              ...info,
-              credentialId: "synthetic-credential",
-              executionStatus: { currentStatus: "PENDING_SIGNATURE" },
-            },
-          }),
-        );
-      }
-      if (typeof init.body !== "string") throw new Error("Missing provider body");
-      const body = JSON.parse(init.body);
-      const req = body.requests[0];
-      expect(req.signaturePolicy).toBe("RAW");
-      expect(init.body).not.toContain("SYNTHETIC_SIGNING_TEST");
-      expect(init.body).not.toContain(patient.id);
-      const digestInfo = Buffer.concat([
-        Buffer.from("3031300d060960864801650304020105000420", "hex"),
-        Buffer.from(req.contentDigest, "base64"),
-      ]);
-      const raw = privateEncrypt({ key, padding: constants.RSA_PKCS1_PADDING }, digestInfo);
-      return Promise.resolve(
-        Response.json({
-          data: {
-            ...info,
-            executionStatus: { currentStatus: "COMPLETED_WITH_SUCCESS" },
-            signatures: [
-              {
-                signatureId: "synthetic-signature",
-                contentId: req.contentId,
-                contentDigest: req.contentDigest,
-                signedContent: raw.toString("base64"),
+      };
+      let polls = 0,
+        clears = 0,
+        qrSigns = 0;
+      let qrStatus: "pending" | "authorized" | "denied" = "pending";
+      config = {
+        channel: "test",
+        callbackUri: "https://example.invalid/callback",
+        physicians: selfEnrollment
+          ? []
+          : [{ vaultId, userId: session.user.id, cpf: "12345678909", crm: "CRM-SP 12345" }],
+        ...(selfEnrollment ? { selfEnrollment: true } : { trust }),
+        fetcher,
+        ...(qr
+          ? {
+              createAttempt: (cpf: string) => {
+                expect(cpf).toBe("12345678909");
+                let authorized = false,
+                  cleared = false;
+                return {
+                  beginAuthorization: async () => ({
+                    kind: "qr" as const,
+                    payload: "synthetic:authorization:do-not-scan",
+                  }),
+                  pollAuthorization: async () => {
+                    if (cleared) throw new Error("cleared");
+                    polls++;
+                    authorized = qrStatus === "authorized";
+                    return qrStatus;
+                  },
+                  authorize: async (credential?: string) => {
+                    expect(credential).toBeUndefined();
+                    if (!authorized || cleared) throw new Error("not authorized");
+                    return {
+                      certificate: cert.raw,
+                      signDigest: async (digest: Uint8Array) => {
+                        if (cleared) throw new Error("cleared");
+                        qrSigns++;
+                        expect(digest).toHaveLength(32);
+                        const digestInfo = Buffer.concat([
+                          Buffer.from("3031300d060960864801650304020105000420", "hex"),
+                          digest,
+                        ]);
+                        return {
+                          signature: privateEncrypt(
+                            { key, padding: constants.RSA_PKCS1_PADDING },
+                            digestInfo,
+                          ),
+                          signatureId: "synthetic-qr-signature",
+                        };
+                      },
+                    };
+                  },
+                  clear: () => {
+                    if (!cleared) clears++;
+                    cleared = true;
+                  },
+                };
               },
-            ],
-          },
-        }),
+            }
+          : {}),
+      };
+      expect(await (await api.send("/api/vidaas/status")).json()).toMatchObject({
+        available: true,
+        vidaasRequiresCpf: selfEnrollment,
+        bound: false,
+      });
+      const started = await (
+        await api.send("/api/consultations/start", "POST", { patientId: patient.id })
+      ).json();
+      const endpoint = "/api/encounters/" + started.consultation.id + "/documents";
+      const draft = (
+        await (
+          await api.send(endpoint, "POST", {
+            title: "Synthetic report",
+            contentJson: {
+              type: "doc",
+              content: [
+                { type: "paragraph", content: [{ type: "text", text: "SYNTHETIC_SIGNING_TEST" }] },
+              ],
+            },
+          })
+        ).json()
+      ).document;
+      const input = {
+        kind: "encounterDocument",
+        sourceId: draft.id,
+        expectedUpdatedAt: draft.updatedAt,
+      };
+      expect((await api.send("/api/vidaas/prepare", "POST", input)).status).toBe(403);
+      const approvedResponse = await api.send(endpoint + "/" + draft.id, "PATCH", {
+        expectedUpdatedAt: draft.updatedAt,
+        approval: { action: "certify", reason: "Revisão clínica final" },
+      });
+      expect(approvedResponse.status).toBe(200);
+      const approved = (await approvedResponse.json()).document;
+      const approvedInput = { ...input, expectedUpdatedAt: approved.updatedAt };
+      if (selfEnrollment) {
+        expect((await api.send("/api/vidaas/prepare", "POST", approvedInput)).status).toBe(503);
+        config = { ...config, selfEnrollment: false };
+        expect((await (await api.send("/api/vidaas/status")).json()).available).toBe(false);
+        expect(
+          (await api.send("/api/vidaas/prepare", "POST", { ...approvedInput, cpf: "12345678909" }))
+            .status,
+        ).toBe(503);
+        config = { ...config, selfEnrollment: true };
+      }
+      const prepare = () =>
+        api.send("/api/vidaas/prepare", "POST", {
+          ...approvedInput,
+          ...(selfEnrollment ? { cpf: "12345678909" } : {}),
+        });
+      if (qr) {
+        // Denial releases the attempt without binding the account or signing.
+        const denied = await prepare();
+        const deniedPath = "/api/vidaas/attempts/" + (await denied.json()).attemptId;
+        expect((await api.send(deniedPath + "/begin", "POST", { reviewed: true })).status).toBe(
+          200,
+        );
+        qrStatus = "denied";
+        expect(await (await api.send(deniedPath + "/poll", "POST", {})).json()).toEqual({
+          status: "denied",
+        });
+        expect((await api.send(deniedPath + "/finish", "POST", {})).status).toBe(404);
+        expect(qrSigns).toBe(0);
+        expect(clears).toBe(1);
+        expect((await (await api.send("/api/vidaas/status")).json()).bound).toBe(false);
+        // Explicit cancellation clears the provider and invalidates subsequent polling.
+        qrStatus = "pending";
+        const cancelled = await prepare();
+        const cancelledPath = "/api/vidaas/attempts/" + (await cancelled.json()).attemptId;
+        expect((await api.send(cancelledPath + "/begin", "POST", { reviewed: true })).status).toBe(
+          200,
+        );
+        expect((await api.send(cancelledPath, "DELETE")).status).toBe(200);
+        expect((await api.send(cancelledPath + "/poll", "POST", {})).status).toBe(404);
+        expect(clears).toBe(2);
+      }
+      const response = await prepare();
+      expect(response.status).toBe(201);
+      const attempt = "/api/vidaas/attempts/" + (await response.json()).attemptId;
+      expect((await api.send(attempt + "/preview", "GET", undefined, "")).status).toBe(401);
+      expect((await api.send(attempt + "/preview")).status).toBe(200);
+      expect((await api.send(attempt + "/begin", "POST", { reviewed: false })).status).toBe(400);
+      expect(calls).toBe(0);
+      const began = await api.send(attempt + "/begin", "POST", { reviewed: true });
+      expect(began.status).toBe(200);
+      expect(await began.json()).toMatchObject(
+        qr ? { kind: "qr", payload: "synthetic:authorization:do-not-scan" } : { kind: "redirect" },
       );
-    };
-    config = {
-      channel: "test",
-      callbackUri: "https://example.invalid/callback",
-      physicians: [{ vaultId, userId: session.user.id, cpf: "12345678909", crm: "CRM-SP 12345" }],
-      trust: {
-        roots: [Buffer.from(fixture.root, "base64")],
-        intermediates: [],
-        crls: [Buffer.from(fixture.fresh, "base64")],
-      },
-      fetcher,
-    };
-    expect((await (await api.send("/api/vidaas/status")).json()).available).toBe(true);
-    const started = await (
-      await api.send("/api/consultations/start", "POST", { patientId: patient.id })
-    ).json();
-    const endpoint = "/api/encounters/" + started.consultation.id + "/documents";
-    const draft = (
-      await (
-        await api.send(endpoint, "POST", {
-          title: "Synthetic report",
-          contentJson: {
-            type: "doc",
-            content: [
-              { type: "paragraph", content: [{ type: "text", text: "SYNTHETIC_SIGNING_TEST" }] },
-            ],
-          },
-        })
-      ).json()
-    ).document;
-    const input = {
-      kind: "encounterDocument",
-      sourceId: draft.id,
-      expectedUpdatedAt: draft.updatedAt,
-    };
-    expect((await api.send("/api/vidaas/prepare", "POST", input)).status).toBe(403);
-    const approvedResponse = await api.send(endpoint + "/" + draft.id, "PATCH", {
-      expectedUpdatedAt: draft.updatedAt,
-      approval: { action: "certify", reason: "Revisão clínica final" },
-    });
-    expect(approvedResponse.status).toBe(200);
-    const approved = (await approvedResponse.json()).document;
-    const prepare = () =>
-      api.send("/api/vidaas/prepare", "POST", { ...input, expectedUpdatedAt: approved.updatedAt });
-    const response = await prepare();
-    expect(response.status).toBe(201);
-    const attempt = "/api/vidaas/attempts/" + (await response.json()).attemptId;
-    expect((await api.send(attempt + "/preview", "GET", undefined, "")).status).toBe(401);
-    expect((await api.send(attempt + "/preview")).status).toBe(200);
-    expect((await api.send(attempt + "/begin", "POST", { reviewed: false })).status).toBe(400);
-    expect(calls).toBe(0);
-    expect((await api.send(attempt + "/begin", "POST", { reviewed: true })).status).toBe(200);
-    expect((await api.send(attempt + "/begin", "POST", { reviewed: true })).status).toBe(409);
-    const signed = await api.send(attempt + "/finish", "POST", {
-      credentialId: "synthetic-credential",
-    });
-    expect(signed.status).toBe(201);
-    const result = await signed.json();
-    expect(calls).toBe(3);
-    const file = await api.send("/api/patient-documents/" + result.documentId + "/file");
-    expect(file.status).toBe(200);
-    const fileBytes = Buffer.from(await file.arrayBuffer());
-    const extracted = await extractClinicalPdfSignature(fileBytes);
-    expect(extracted.sha256).toBe(result.sha256);
-    expect(
-      (await api.send(attempt + "/finish", "POST", { credentialId: "synthetic-credential" }))
-        .status,
-    ).toBe(404);
-    expect((await prepare()).status).toBe(409);
-    const docs = (await (await api.send("/api/patient-documents?patientId=" + patient.id)).json())
-      .patientDocuments;
-    expect(docs).toHaveLength(2);
-    const archived = docs.find((d: { id: string }) => d.id === result.documentId);
-    expect(archived.signedPdf.sha256).toBe(result.sha256);
-    expect(archived.signedPdf.sourceOrigin).toBe("clinical_record");
-    expect(docs.some((d: { id: string }) => d.id === archived.signedPdf.evidenceDocumentId)).toBe(
-      true,
-    );
-    await api.runtime.runPromise(
-      Effect.flatMap(VaultLifecycleService, (s) =>
-        s.withVault((v) => Effect.sync(() => validateNativeGraph(v))),
-      ),
-    );
-    const archiveDir = join(api.directory, "signed-clinical");
-    expect(
-      (
-        await api.send("/api/vault/backup-policy", "PATCH", {
-          enabled: true,
-          intervalMinutes: 60,
-          intervalEnabled: false,
-          afterConsultation: true,
-          directory: archiveDir,
-          mirrorDirectories: [],
-          clinicalArchive: { transcripts: false, drafts: false, scheduling: false },
-        })
-      ).status,
-    ).toBe(200);
-    const queued = await api.runtime.runPromise(
-      Effect.flatMap(NativeBackupService, (s) => s.scheduled),
-    );
-    if (!queued) throw new Error("Missing clinical archive job");
-    const job = await api.runtime.runPromise(
-      Effect.flatMap(NativeJobsService, (s) =>
-        s.await(Schema.decodeUnknownSync(NativeActorSchema)(session.user), queued.id),
-      ),
-    );
-    expect(job.status).toBe("succeeded");
-    const manifest = readdirSync(archiveDir).find((name) => name.endsWith(".pepclinical"));
-    if (!manifest) throw new Error("Missing archive manifest");
-    const blobs = new Map<string, Buffer[]>();
-    await verifyClinicalArchive(join(archiveDir, manifest), nativeSyntheticPassphrase, {
-      blob: (id, chunk) => {
-        const chunks = blobs.get(id) ?? [];
-        chunks.push(Buffer.from(chunk));
-        blobs.set(id, chunks);
-      },
-    });
-    expect(Buffer.concat(blobs.get(result.documentId) ?? []).equals(fileBytes)).toBe(true);
-    expect(blobs.has(archived.signedPdf.evidenceDocumentId)).toBe(true);
-    const amended = await api.send(endpoint + "/" + draft.id, "PATCH", {
-      expectedUpdatedAt: approved.updatedAt,
-      approval: { action: "amend", reason: "Synthetic amendment" },
-      contentJson: {
-        type: "doc",
-        content: [
-          { type: "paragraph", content: [{ type: "text", text: "Synthetic amended content" }] },
-        ],
-      },
-    });
-    expect(amended.status).toBe(200);
-    const revised = (await amended.json()).document;
-    const revisedPrepare = await api.send("/api/vidaas/prepare", "POST", {
-      ...input,
-      expectedUpdatedAt: revised.updatedAt,
-    });
-    expect(revisedPrepare.status).toBe(201);
-    const staleAttempt = "/api/vidaas/attempts/" + (await revisedPrepare.json()).attemptId;
-    expect(
-      (
-        await api.send(endpoint + "/" + draft.id, "PATCH", {
-          expectedUpdatedAt: revised.updatedAt,
-          approval: { action: "amend", reason: "Second synthetic amendment" },
-          contentJson: {
-            type: "doc",
-            content: [
-              { type: "paragraph", content: [{ type: "text", text: "Synthetic revised again" }] },
-            ],
-          },
-        })
-      ).status,
-    ).toBe(200);
-    expect((await api.send(staleAttempt + "/begin", "POST", { reviewed: true })).status).toBe(409);
-    expect(calls).toBe(3);
-    expect((await api.send(staleAttempt, "DELETE")).status).toBe(200);
-  } finally {
-    await api.close();
-  }
-}, 30000);
+      expect((await api.send(attempt + "/begin", "POST", { reviewed: true })).status).toBe(409);
+      if (qr) {
+        expect((await api.send(attempt + "/poll", "POST", {}, "")).status).toBe(401);
+        expect((await api.send(attempt + "/finish", "POST", {})).status).toBe(409);
+        expect(await (await api.send(attempt + "/poll", "POST", {})).json()).toEqual({
+          status: "pending",
+        });
+        qrStatus = "authorized";
+        expect(await (await api.send(attempt + "/poll", "POST", {})).json()).toEqual({
+          status: "pending",
+        });
+        expect(polls).toBe(2);
+        await Bun.sleep(2100);
+        expect(await (await api.send(attempt + "/poll", "POST", {})).json()).toEqual({
+          status: "authorized",
+        });
+        expect(
+          (await api.send(attempt + "/finish", "POST", { credentialId: "injected" })).status,
+        ).toBe(409);
+        expect(qrSigns).toBe(0);
+      }
+      const signed = await api.send(
+        attempt + "/finish",
+        "POST",
+        qr ? {} : { credentialId: "synthetic-credential" },
+      );
+      expect(signed.status).toBe(201);
+      const result = await signed.json();
+      expect(calls).toBe(qr ? 0 : 3);
+      expect(discoveries).toBe(selfEnrollment ? 1 : 0);
+      if (qr) {
+        expect(qrSigns).toBe(1);
+        expect(clears).toBe(3);
+      }
+      expect(await (await api.send("/api/vidaas/status")).json()).toMatchObject({
+        available: true,
+        vidaasRequiresCpf: false,
+        bound: true,
+      });
+      const file = await api.send("/api/patient-documents/" + result.documentId + "/file");
+      expect(file.status).toBe(200);
+      const fileBytes = Buffer.from(await file.arrayBuffer());
+      const extracted = await extractClinicalPdfSignature(fileBytes);
+      expect(extracted.sha256).toBe(result.sha256);
+      expect(
+        (await api.send(attempt + "/finish", "POST", { credentialId: "synthetic-credential" }))
+          .status,
+      ).toBe(404);
+      expect((await prepare()).status).toBe(409);
+      const docs = (await (await api.send("/api/patient-documents?patientId=" + patient.id)).json())
+        .patientDocuments;
+      expect(docs).toHaveLength(2);
+      const archived = docs.find((d: { id: string }) => d.id === result.documentId);
+      expect(archived.signedPdf.sha256).toBe(result.sha256);
+      expect(archived.signedPdf.sourceOrigin).toBe("clinical_record");
+      expect(docs.some((d: { id: string }) => d.id === archived.signedPdf.evidenceDocumentId)).toBe(
+        true,
+      );
+      const evidenceResponse = await api.send(
+        "/api/patient-documents/" + archived.signedPdf.evidenceDocumentId + "/file",
+      );
+      expect(evidenceResponse.status).toBe(200);
+      expect(JSON.parse(await evidenceResponse.text()).professionalRegistration).toBe(
+        selfEnrollment ? "self-declared" : "operator-configured",
+      );
+      await api.runtime.runPromise(
+        Effect.flatMap(VaultLifecycleService, (s) =>
+          s.withVault((v) => Effect.sync(() => validateNativeGraph(v))),
+        ),
+      );
+      const archiveDir = join(api.directory, "signed-clinical");
+      expect(
+        (
+          await api.send("/api/vault/backup-policy", "PATCH", {
+            enabled: true,
+            intervalMinutes: 60,
+            intervalEnabled: false,
+            afterConsultation: true,
+            directory: archiveDir,
+            mirrorDirectories: [],
+            clinicalArchive: { transcripts: false, drafts: false, scheduling: false },
+          })
+        ).status,
+      ).toBe(200);
+      const queued = await api.runtime.runPromise(
+        Effect.flatMap(NativeBackupService, (s) => s.scheduled),
+      );
+      if (!queued) throw new Error("Missing clinical archive job");
+      const job = await api.runtime.runPromise(
+        Effect.flatMap(NativeJobsService, (s) =>
+          s.await(Schema.decodeUnknownSync(NativeActorSchema)(session.user), queued.id),
+        ),
+      );
+      expect(job.status).toBe("succeeded");
+      const manifest = readdirSync(archiveDir).find((name) => name.endsWith(".pepclinical"));
+      if (!manifest) throw new Error("Missing archive manifest");
+      const blobs = new Map<string, Buffer[]>();
+      await verifyClinicalArchive(join(archiveDir, manifest), nativeSyntheticPassphrase, {
+        blob: (id, chunk) => {
+          const chunks = blobs.get(id) ?? [];
+          chunks.push(Buffer.from(chunk));
+          blobs.set(id, chunks);
+        },
+      });
+      expect(Buffer.concat(blobs.get(result.documentId) ?? []).equals(fileBytes)).toBe(true);
+      expect(blobs.has(archived.signedPdf.evidenceDocumentId)).toBe(true);
+      const amended = await api.send(endpoint + "/" + draft.id, "PATCH", {
+        expectedUpdatedAt: approved.updatedAt,
+        approval: { action: "amend", reason: "Synthetic amendment" },
+        contentJson: {
+          type: "doc",
+          content: [
+            { type: "paragraph", content: [{ type: "text", text: "Synthetic amended content" }] },
+          ],
+        },
+      });
+      expect(amended.status).toBe(200);
+      const revised = (await amended.json()).document;
+      expect(
+        (
+          await api.send("/api/vidaas/prepare", "POST", {
+            ...input,
+            expectedUpdatedAt: revised.updatedAt,
+            cpf: "12345678901",
+          })
+        ).status,
+      ).toBe(503);
+      const revisedPrepare = await api.send("/api/vidaas/prepare", "POST", {
+        ...input,
+        expectedUpdatedAt: revised.updatedAt,
+      });
+      expect(revisedPrepare.status).toBe(201);
+      const staleAttempt = "/api/vidaas/attempts/" + (await revisedPrepare.json()).attemptId;
+      expect(
+        (
+          await api.send(endpoint + "/" + draft.id, "PATCH", {
+            expectedUpdatedAt: revised.updatedAt,
+            approval: { action: "amend", reason: "Second synthetic amendment" },
+            contentJson: {
+              type: "doc",
+              content: [
+                { type: "paragraph", content: [{ type: "text", text: "Synthetic revised again" }] },
+              ],
+            },
+          })
+        ).status,
+      ).toBe(200);
+      expect((await api.send(staleAttempt + "/begin", "POST", { reviewed: true })).status).toBe(
+        409,
+      );
+      expect(calls).toBe(qr ? 0 : 3);
+      expect((await api.send(staleAttempt, "DELETE")).status).toBe(200);
+    } finally {
+      await api.close();
+    }
+  },
+  30000,
+);
 
 test("local certificate signing enrolls once without a commercial integration channel", async () => {
   const certificate = Buffer.from(fixture.leaf, "base64");
@@ -300,16 +475,34 @@ test("local certificate signing enrolls once without a commercial integration ch
         return Promise.resolve(sign("sha256", attrs, key));
       },
       trust: () => Promise.resolve(trust),
+      a1: { available: () => true, unlock: unlockA1, unlockFile: unlockA1File },
     },
   });
   try {
     expect(await (await api.send("/api/vidaas/status")).json()).toMatchObject({
       available: false,
       windows: true,
+      a1: true,
       serpro: true,
       bound: false,
     });
-    const listed = await (await api.send("/api/vidaas/certificates")).json();
+    const proxiedStatus = await fetch(api.origin + "/api/vidaas/status", {
+      headers: { Cookie: api.cookie, Origin: api.origin, "X-Forwarded-For": "192.0.2.10" },
+    });
+    expect(await proxiedStatus.json()).toMatchObject({
+      windows: false,
+      a1: false,
+      pkcs11: false,
+      serpro: false,
+    });
+    expect((await api.send("/api/vidaas/certificates", "POST", {})).status).toBe(403);
+    const unrelated = await (
+      await api.send("/api/vidaas/certificates", "POST", { cpf: "12345678901" })
+    ).json();
+    expect(unrelated.certificates).toEqual([]);
+    const listed = await (
+      await api.send("/api/vidaas/certificates", "POST", { cpf: "12345678909" })
+    ).json();
     expect(listed.certificates).toHaveLength(1);
     expect(listed.certificates[0].fingerprint).toBe(fingerprint);
     expect(listed.certificates[0].certificate).toBeUndefined();
@@ -407,30 +600,48 @@ test("local certificate signing enrolls once without a commercial integration ch
         })
       ).status,
     ).toBe(403);
+    const executable = Bun.which("openssl");
+    if (!executable) throw new Error("OpenSSL required for synthetic A1 signing");
+    const keyPath = join(api.directory, "synthetic-a1-key.pem"),
+      certPath = join(api.directory, "synthetic-a1-cert.pem"),
+      p12Path = join(api.directory, "synthetic-a1.p12");
+    writeFileSync(keyPath, key.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
+    writeFileSync(certPath, cert.toString());
+    const generated = Bun.spawnSync([
+      executable,
+      "pkcs12",
+      "-export",
+      "-inkey",
+      keyPath,
+      "-in",
+      certPath,
+      "-out",
+      p12Path,
+      "-passout",
+      "pass:synthetic-only",
+    ]);
+    expect(generated.exitCode).toBe(0);
+    const pkcs12Base64 = readFileSync(p12Path).toString("base64");
     const next = await api.send("/api/vidaas/prepare", "POST", {
       ...input,
+      provider: "a1",
       expectedUpdatedAt: amended.updatedAt,
     });
     expect(next.status).toBe(201);
     const nextPath = "/api/vidaas/attempts/" + (await next.json()).attemptId;
-    expect(
-      (
-        await api.send(nextPath + "/finish-local", "POST", {
-          provider: "windows",
-          reviewed: true,
-          fingerprint,
-        })
-      ).status,
-    ).toBe(201);
-    expect(
-      (
-        await api.send(nextPath + "/finish-local", "POST", {
-          provider: "windows",
-          reviewed: true,
-          fingerprint,
-        })
-      ).status,
-    ).toBe(404);
+    const payload = { provider: "a1", reviewed: true, password: "synthetic-only", pkcs12Base64 };
+    const resultA1 = await api.send(nextPath + "/finish-local", "POST", payload);
+    expect(resultA1.status).toBe(201);
+    const documentA1 = await resultA1.json();
+    const pdfA1 = await extractClinicalPdfSignature(
+      new Uint8Array(
+        await (
+          await api.send("/api/patient-documents/" + documentA1.documentId + "/file")
+        ).arrayBuffer(),
+      ),
+    );
+    expect(pdfA1.sha256).toBe(documentA1.sha256);
+    expect((await api.send(nextPath + "/finish-local", "POST", payload)).status).toBe(404);
     await api.runtime.runPromise(
       Effect.flatMap(VaultLifecycleService, (s) =>
         s.withVault((v) => Effect.sync(() => validateNativeGraph(v))),
@@ -440,3 +651,34 @@ test("local certificate signing enrolls once without a commercial integration ch
     await api.close();
   }
 }, 30000);
+
+test("VIDaaS commissioning config permits explicit self-enrollment and automatic trust, rejects partial trust and duplicate identities", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pluma-vidaas-config-"));
+  try {
+    const file = join(dir, "config.json");
+    const base = { channel: "test", callbackUri: "https://example.invalid/vidaas" };
+    const read = (value: unknown) => {
+      writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
+      return readVidaasConfiguration(file);
+    };
+    expect(read(base)).toBeNull();
+    expect(read({ ...base, selfEnrollment: true })).toEqual({
+      ...base,
+      selfEnrollment: true,
+      physicians: [],
+    });
+    expect(read({ ...base, selfEnrollment: true, roots: [] })).toBeNull();
+    expect(
+      read({ ...base, selfEnrollment: true, callbackUri: "http://example.invalid" }),
+    ).toBeNull();
+    const identity = { vaultId: "test", userId: "user-1", cpf: "12345678909", crm: "CRM-SP 12345" };
+    expect(read({ ...base, physicians: [identity] })).toEqual({
+      ...base,
+      selfEnrollment: false,
+      physicians: [identity],
+    });
+    expect(read({ ...base, physicians: [identity, { ...identity, userId: "user-2" }] })).toBeNull();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

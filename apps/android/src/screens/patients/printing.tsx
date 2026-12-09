@@ -9,6 +9,7 @@ import type { Route, ScreenProps } from "../../navigation";
 import { Action, ActionRow, Message, Screen, Section } from "../../ui";
 import { printColors } from "@medsuite/design-tokens";
 import { nativeCapturePrint } from "./capture";
+import { ClinicalSigning } from "./signing";
 import { categoryLabels, summaryFields } from "./overview";
 
 type Kind = Extract<Route, { name: "print" }>["kind"];
@@ -26,6 +27,7 @@ async function documentContent(hub: Hub, kind: Kind, id: string) {
     return {
       patientId: item.patientId,
       date: item.createdAt,
+      updatedAt: item.updatedAt,
       signature: item.signatureDigital,
       sections: [
         ...item.medications.map(
@@ -41,6 +43,7 @@ async function documentContent(hub: Hub, kind: Kind, id: string) {
     return {
       patientId: item.patientId,
       date: item.createdAt,
+      updatedAt: item.updatedAt,
       signature: item.signatureDigital,
       sections: [
         item.requestedExams.join("\n"),
@@ -54,6 +57,7 @@ async function documentContent(hub: Hub, kind: Kind, id: string) {
     return {
       patientId: item.patientId,
       date: item.createdAt,
+      updatedAt: item.updatedAt,
       signature: item.signatureDigital,
       sections: [
         item.body,
@@ -69,6 +73,7 @@ async function documentContent(hub: Hub, kind: Kind, id: string) {
   return {
     patientId: id,
     date: clinicalSummary.updatedAt,
+    updatedAt: clinicalSummary.updatedAt,
     signature: "",
     sections: [
       ...summaryFields.map(
@@ -103,7 +108,7 @@ export function PrintScreen({
       const { patient } = await hub.patients.getPatient(content.patientId);
       if (patient.id !== content.patientId)
         throw new Error("O documento pertence a outro prontuário.");
-      return [
+      const text = [
         title,
         patient.fullName,
         `Nascimento: ${patient.dateOfBirth}`,
@@ -113,6 +118,7 @@ export function PrintScreen({
       ]
         .filter(Boolean)
         .join("\n\n");
+      return { text, updatedAt: content.updatedAt, patientId: content.patientId };
     },
   });
   const print = useMutation({
@@ -154,21 +160,21 @@ export function PrintScreen({
             }}
           >
             <Text selectable style={{ color: printColors.text, fontSize: 13, lineHeight: 20 }}>
-              {model.data}
+              {model.data.text}
             </Text>
           </View>
           <ActionRow>
             <Action
               icon="send"
-              label="Compartilhar com paciente"
+              label="Compartilhar texto sem assinatura"
               disabled={share.isPending}
               onPress={() => {
                 showAlert(
-                  "Compartilhar documento assinado?",
-                  "O documento sairá do cofre criptografado em formato legível para envio ao paciente. Confira o destinatário.",
+                  "Compartilhar texto do documento?",
+                  "O texto não contém assinatura digital ICP-Brasil. Confira o destinatário.",
                   [
                     { text: "Cancelar", style: "cancel" },
-                    { text: "Compartilhar", onPress: () => share.mutate(model.data) },
+                    { text: "Compartilhar", onPress: () => share.mutate(model.data.text) },
                   ],
                 );
               }}
@@ -176,15 +182,15 @@ export function PrintScreen({
             <Action
               icon="printer"
               variant="secondary"
-              label="Imprimir ou salvar PDF"
+              label="Imprimir ou salvar PDF sem assinatura"
               disabled={print.isPending}
               onPress={() => {
                 showAlert(
                   "Imprimir documento clínico?",
-                  "A impressão ou o PDF conterá dados do paciente. Confira o destino.",
+                  "Esta cópia não contém assinatura digital ICP-Brasil. Confira o destino.",
                   [
                     { text: "Cancelar", style: "cancel" },
-                    { text: "Continuar", onPress: () => print.mutate(model.data) },
+                    { text: "Continuar", onPress: () => print.mutate(model.data.text) },
                   ],
                 );
               }}
@@ -201,7 +207,7 @@ export function PrintScreen({
                 "O texto copiado ficará temporariamente na área de transferência deste aparelho.",
                 [
                   { text: "Cancelar", style: "cancel" },
-                  { text: "Copiar", onPress: () => copy.mutate(model.data) },
+                  { text: "Copiar", onPress: () => copy.mutate(model.data.text) },
                 ],
               );
             }}
@@ -211,6 +217,19 @@ export function PrintScreen({
           {copy.error && <Message error>{copy.error.message}</Message>}
         </Section>
       )}
+      {allowed &&
+        model.isSuccess &&
+        kind !== "chartSummary" &&
+        roleHasPermission(user.role, "clinical:write") && (
+          <ClinicalSigning
+            key={id + model.data.updatedAt}
+            hub={hub}
+            kind={kind === "certificate" ? "medicalCertificate" : kind}
+            id={id}
+            updatedAt={model.data.updatedAt}
+            patientId={model.data.patientId}
+          />
+        )}
     </Screen>
   );
 }

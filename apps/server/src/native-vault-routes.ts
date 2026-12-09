@@ -45,6 +45,7 @@ export function registerNativeVaultRoutes(
   access: NativeRouteAccess,
   security: ReturnType<typeof registerNativeRequestSecurity>,
   managed = false,
+  clearSigning: () => void = () => {},
 ) {
   const { execute, actor } = access;
   const { secureCookie, isLoopbackClient, resolveClientIp } = security;
@@ -191,6 +192,7 @@ export function registerNativeVaultRoutes(
         );
       }),
     );
+    clearSigning();
     await runtime.runPromise(
       Effect.gen(function* () {
         yield* (yield* WebSocketConnectionsService).closeAll(1008, "Cofre bloqueado");

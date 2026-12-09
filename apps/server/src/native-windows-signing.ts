@@ -5,6 +5,8 @@ import { icpCertificateCpf } from "@medsuite/vault-crypto/pades-cms";
 
 const script = String.raw`
 $ErrorActionPreference = 'Stop'
+# Use Windows PowerShell modules, not incompatible PowerShell 7 modules inherited from a parent process.
+$env:PSModulePath = "$PSHOME\Modules"
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $request = [Console]::In.ReadLine() | ConvertFrom-Json

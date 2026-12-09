@@ -49,7 +49,9 @@ export interface CreateNativeAppInput {
   readonly deploymentMode?: DeploymentMode;
   readonly managedUnlock?: boolean;
   readonly analytics?: Analytics;
-  readonly vidaasConfiguration?: () => VidaasConfiguration | null;
+  readonly vidaasConfiguration?: (
+    provider?: "vidaas" | "birdid" | "safeid",
+  ) => VidaasConfiguration | null;
   readonly localSigningAdapter?: LocalSigningAdapter;
   readonly baseUrl: string;
   readonly webOrigin: string;
@@ -125,8 +127,16 @@ export function createNativeApp(input: CreateNativeAppInput) {
   if (googleLogin)
     registerNativeGoogleAuth(app, googleLogin, input.baseUrl, access, security.resolveClientIp);
   registerNativeEnvironmentRoutes(app, input, actor, Boolean(googleLogin));
-  registerNativeVaultRoutes(app, input.runtime, access, security, input.managedUnlock);
-  registerNativeAuthRoutes(app, input.runtime, access, security);
+  const clearSigning = (sessionIds?: readonly string[]) => clearSigningRoutes(sessionIds);
+  registerNativeVaultRoutes(
+    app,
+    input.runtime,
+    access,
+    security,
+    input.managedUnlock,
+    clearSigning,
+  );
+  registerNativeAuthRoutes(app, input.runtime, access, security, clearSigning);
   registerNativePatientRoutes(app, access);
 
   registerNativePairingRoutes(app, {
@@ -176,6 +186,8 @@ export function createNativeApp(input: CreateNativeAppInput) {
   registerNativeUserRoutes(app, {
     runtime: input.runtime,
     syncProfiles,
+    clearSigning: (ids) => clearSigningRoutes(ids),
+    clearUserSigning: (id) => clearSigningRoutes(undefined, id),
     access: (c, work) =>
       withVault((vault) => work(vault, authorize(vault, c.req.raw.headers, "users:manage"))),
   });
@@ -202,11 +214,11 @@ export function createNativeApp(input: CreateNativeAppInput) {
   };
   registerNativeAssistantRoutes(app, { runtime: input.runtime, actor });
   registerNativeClinicalRoutes(app, runClinical);
-  registerNativeVidaasRoutes(
+  const clearSigningRoutes = registerNativeVidaasRoutes(
     app,
     runClinical,
     input.vidaasConfiguration,
-    security.isLoopbackClient,
+    security.isDirectLocalSigningClient,
     input.localSigningAdapter,
   );
   registerNativeOcrRoutes(app, input.runtime, access, runClinical);

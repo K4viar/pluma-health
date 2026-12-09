@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Pluma Health | Autorização de certificado</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 32rem;
+        margin: 8vh auto;
+        padding: 1.25rem;
+      }
+      input,
+      button {
+        font: inherit;
+        box-sizing: border-box;
+        padding: 0.65rem;
+        width: 100%;
+        margin: 0.5rem 0;
+      }
+      input {
+        min-width: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Autorização de certificado</h1>
+      <p id="status" role="status">
+        Não foi possível receber a autorização. Volte à Pluma e reinicie a assinatura.
+      </p>
+      <div id="credential-panel" hidden>
+        <label for="credential">Identificador de credencial</label>
+        <input id="credential" type="text" readonly autocomplete="off" spellcheck="false" />
+        <button id="copy" type="button">Copiar identificador</button>
+        <p>
+          Volte à Pluma e cole o identificador no campo de assinatura. Nunca informe sua senha ou
+          PIN.
+        </p>
+      </div>
+    </main>
+    <script type="module" src="./callback.js"></script>
+  </body>
+</html>

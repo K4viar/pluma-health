@@ -14,6 +14,7 @@ import {
 } from "pkijs";
 
 const sha256Oid = "2.16.840.1.101.3.4.2.1";
+const strongDigests = new Set([sha256Oid, "2.16.840.1.101.3.4.2.2", "2.16.840.1.101.3.4.2.3"]);
 const sha1Oid = "1.3.14.3.2.26";
 const timestampOid = "1.3.6.1.5.5.7.3.8";
 const tstInfoOid = "1.2.840.113549.1.9.16.1.4";
@@ -120,6 +121,7 @@ export async function verifyTimestampResponse(
     return invalid();
   if (
     token.signerInfos.length !== 1 ||
+    !strongDigests.has(token.signerInfos[0]!.digestAlgorithm.algorithmId) ||
     token.encapContentInfo.eContentType !== tstInfoOid ||
     !(token.encapContentInfo.eContent instanceof asn1.OctetString)
   )
