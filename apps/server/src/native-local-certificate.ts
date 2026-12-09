@@ -198,9 +198,6 @@ async function certificateFromArgs(args: string[]) {
   icpCertificateCpf(certificate);
   return certificate;
 }
-export async function readPkcs11Certificate() {
-  return certificateFromArgs(await pkcs11Args());
-}
 export async function unlockPkcs11(pin: string) {
   if (!pin.length || pin.length > 256 || /[\r\n\0]/u.test(pin)) return invalid();
   const args = await pkcs11Args();

@@ -117,7 +117,7 @@ const birdSchema = Schema.Struct({
   selfEnrollment: Schema.Literal(true),
 });
 /** Independent operator-owned credentials; never bundled in distributed builds. */
-export function readBirdIdConfiguration(
+function readBirdIdConfiguration(
   path = process.env.PLUMA_BIRDID_CONFIG,
   provider: "birdid" | "safeid" = "birdid",
 ): VidaasConfiguration | null {

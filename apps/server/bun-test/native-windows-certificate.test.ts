@@ -29,7 +29,11 @@ test.skipIf(process.platform !== "win32" || process.env.PLUMA_TEST_WINDOWS_STORE
           "-NoProfile",
           "-NonInteractive",
           "-EncodedCommand",
-          Buffer.from(script, "utf16le").toString("base64"),
+          Buffer.from(
+            String.raw`$ErrorActionPreference='Stop'; $env:PSModulePath="$PSHOME\Modules"; Import-Module Microsoft.PowerShell.Security; ` +
+              script,
+            "utf16le",
+          ).toString("base64"),
         ],
         { env: { ...process.env, ...env } },
       );
