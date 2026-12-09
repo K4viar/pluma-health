@@ -119,6 +119,12 @@ test("Bird ID requires one reviewed document per authorization and logout clears
       expect(response.status).toBe(201);
       return "/api/vidaas/attempts/" + (await response.json()).attemptId;
     };
+    const rotated = await prepare();
+    const original = config.birdid!;
+    config.birdid = { ...original, clientSecret: "synthetic-next" };
+    expect((await api.send(rotated + "/begin", "POST", { reviewed: true })).status).toBe(409);
+    expect(tokens).toBe(0);
+    config.birdid = original;
     const first = await prepare();
     const response = await api.send(first + "/begin", "POST", {
       reviewed: true,

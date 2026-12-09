@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Context, Hono } from "hono";
 import { Schema } from "effect";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
@@ -226,7 +226,6 @@ const configurationHash = (config: VidaasConfiguration | null) => {
           ? {
               provider: oauth.provider ?? "birdid",
               clientId: oauth.clientId,
-              clientSecret: oauth.clientSecret,
               callbackUri: oauth.callbackUri,
             }
           : null,
@@ -237,6 +236,20 @@ const configurationHash = (config: VidaasConfiguration | null) => {
     )
     .digest("hex");
 };
+// OAuth credentials are compared directly in memory, never included in a password hash.
+function oauthSecret(config: VidaasConfiguration | null): Buffer | null {
+  const oauth = config?.birdid ?? config?.safeid;
+  return oauth ? Buffer.from(oauth.clientSecret, "utf8") : null;
+}
+function sameOAuthSecret(config: VidaasConfiguration | null, previous: Buffer | null): boolean {
+  const current = oauthSecret(config);
+  try {
+    if (!current || !previous) return current === previous;
+    return current.length === previous.length && timingSafeEqual(current, previous);
+  } finally {
+    current?.fill(0);
+  }
+}
 type Snapshot = ReturnType<typeof source>;
 type Owner = ReturnType<typeof authority>;
 const isRemote = (mode: ClinicalSigningProvider) =>
@@ -271,6 +284,7 @@ type Attempt = {
   callback: string;
   factory: VidaasConfiguration["createAttempt"];
   configurationHash: string;
+  oauthSecret: Buffer | null;
   mode: ClinicalSigningProvider;
   cpf: string;
   original: Buffer | null;
@@ -324,6 +338,8 @@ export function registerNativeVidaasRoutes(
     attempt.provider?.clear();
     attempt.prepared?.clear();
     attempt.original?.fill(0);
+    attempt.oauthSecret?.fill(0);
+    attempt.oauthSecret = null;
   };
   const check = (
     r: NativeClinicalRepository,
@@ -349,6 +365,7 @@ export function registerNativeVidaasRoutes(
         config.callbackUri !== attempt.callback ||
         config.createAttempt !== attempt.factory ||
         configurationHash(config) !== attempt.configurationHash ||
+        !sameOAuthSecret(config, attempt.oauthSecret) ||
         !cloudEligible(current) ||
         current.reservedCpfs.has(attempt.cpf) ||
         Boolean(current.binding) !== Boolean(original.binding) ||
@@ -545,6 +562,7 @@ export function registerNativeVidaasRoutes(
       callback: config?.callbackUri ?? "",
       factory: config?.createAttempt,
       configurationHash: configurationHash(config),
+      oauthSecret: oauthSecret(config),
       mode,
       cpf,
       original: null,
