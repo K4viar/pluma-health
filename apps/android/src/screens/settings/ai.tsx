@@ -106,6 +106,7 @@ function Provider({
         <Message>
           Texto direto pode conter dados identificáveis. Use apenas com autorização específica do
           operador para esta rota e credencial.
+          {role === "scribe" ? " Esta configuração também se aplica ao Assistente Clínico." : null}
         </Message>
       )}
       {value.kind === "cloud_zdr" &&

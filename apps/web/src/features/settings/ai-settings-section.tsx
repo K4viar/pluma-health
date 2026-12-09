@@ -345,6 +345,9 @@ function ProviderFields({
           <p className="text-xs text-clinical-muted">
             Texto direto pode conter dados identificáveis. Exige autorização específica do servidor
             para a credencial e rota, além de avaliação da necessidade e dos termos de tratamento.
+            {role === "scribe" && !value.requireDeidentification
+              ? " Esta configuração também se aplica ao Assistente Clínico."
+              : null}
           </p>
         </>
       ) : null}
