@@ -19,7 +19,6 @@ const idParam = optionalSearchField(Schema.String.check(Schema.isBetweenCodePoin
 const toggleParam = optionalSearchField(Schema.Literals([0, 1, "0", "1"]));
 
 const agendaSearchSchema = Schema.Struct({
-  scope: optionalSearchField(Schema.Literals(["upcoming", "day", "all"])),
   date: optionalSearchField(calendarDateSchema),
   status: optionalSearchField(
     Schema.Literals(["scheduled", "in_progress", "completed", "cancelled", "no_show"]),

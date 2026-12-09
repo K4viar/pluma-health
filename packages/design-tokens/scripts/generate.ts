@@ -1,6 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { motion, palette, printColors, radius, spacing, themes, typography } from "../src";
+import {
+  layout,
+  motion,
+  palette,
+  printColors,
+  radius,
+  spacing,
+  themes,
+  typeScale,
+  typography,
+} from "../src";
 
 const destinations = join(import.meta.dirname, "../generated");
 const check = process.argv.includes("--check");
@@ -31,6 +41,13 @@ function scale(length: (px: number) => string) {
 const fontSans = [typography.sans, ...typography.webFallback].join(", ");
 const fontSerif = [typography.serif, ...typography.serifFallback].join(", ");
 const fontMono = [typography.mono, ...typography.monoFallback].join(", ");
+
+function typeVariables(size: (px: number) => string): string[] {
+  return [
+    `--font-size-ui: ${size(typeScale.ui.sizePx)};`,
+    `--leading-ui: ${typeScale.ui.lineHeight};`,
+  ];
+}
 
 const colors = Object.entries(palette).flatMap(([name, values]) =>
   variables(`color-${name}-`, values),
@@ -66,6 +83,8 @@ const web = [
     `  ${fontMono};`,
     `--clinical-print-bg: ${printColors.bg};`,
     `--clinical-print-text: ${printColors.text};`,
+    ...typeVariables((px) => `${px / 16}rem`),
+    `--layout-page-gutter: ${layout.pageGutter / 16}rem;`,
   ]),
   "",
   ...webAppearances,
@@ -86,6 +105,8 @@ const native = [
   ...block("@theme", [
     ...colors,
     ...scale((value) => `${value}px`),
+    ...typeVariables((px) => `${px}px`),
+    `--layout-page-gutter: ${layout.pageGutter}px;`,
     `--font-sans: "${typography.sans}";`,
     `--font-serif: "${typography.serif}";`,
     `--font-mono: ${typography.mono};`,
@@ -113,5 +134,17 @@ for (const [filename, contents] of [
     renameSync(next, path);
   } finally {
     rmSync(next, { force: true });
+  }
+}
+
+const desktopMainPath = join(import.meta.dirname, "../../../apps/desktop/src/main.ts");
+if (existsSync(desktopMainPath)) {
+  const desktopMain = readFileSync(desktopMainPath, "utf8");
+  const expectedBackground = `backgroundColor: nativeTheme.shouldUseDarkColors ? "${themes.dark.colors.bg}" : "${themes.light.colors.bg}"`;
+  if (!desktopMain.includes(expectedBackground)) {
+    process.stderr.write(
+      `apps/desktop/src/main.ts backgroundColor diverge dos tokens (${themes.dark.colors.bg} / ${themes.light.colors.bg}).\n`,
+    );
+    process.exitCode = 1;
   }
 }

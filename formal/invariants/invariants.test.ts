@@ -41,8 +41,8 @@ test("all finite models and live contract checks hold", async () => {
     },
     {
       "de-identification schema cases": 7,
-      "transport cases": 352,
-      "live transport cases": 352,
+      "transport cases": 528,
+      "live transport cases": 528,
       "deidentifier failure cases": 4,
       "live deidentifier failure cases": 4,
     },

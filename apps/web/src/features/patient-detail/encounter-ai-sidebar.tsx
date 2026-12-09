@@ -244,7 +244,7 @@ export function EncounterAiSidebar({
                         : "Avaliando protocolos de prescrição…"}
                   </span>
                   <span className="text-xs text-clinical-muted">
-                    Se usar Cloud ZDR, a desidentificação local ocorre antes do envio.
+                    Cloud ZDR segue a política de proteção configurada e autorizada.
                   </span>
                 </output>
               </div>

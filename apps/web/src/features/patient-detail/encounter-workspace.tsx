@@ -45,7 +45,6 @@ import {
   Textarea,
 } from "../../components/ui/primitives";
 import { improveDocumentWithAssistant } from "../../lib/api/assistant";
-import { useAssistantDock } from "../assistant/assistant-dock-context";
 import type {
   listCertificates,
   listConsultations,
@@ -61,7 +60,7 @@ import {
   queryKeys,
   reopenConsultation,
 } from "../../lib/api";
-import { useBlocker } from "@tanstack/react-router";
+import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { ClinicalEditor } from "../../components/clinical-editor";
 import { ConfirmDialog, useConfirmDialog } from "../../components/confirm-dialog";
 import {
@@ -293,7 +292,7 @@ function ActiveEncounterWorkspace({
 > & { active: Consultation }) {
   const live = useEncounterLive(active.id, patient.id);
   useReportActiveEncounter(active.id, live.client?.doc.clientID ?? null, canWrite);
-  const assistantDock = useAssistantDock();
+  const navigate = useNavigate();
   const audioReview = useEncounterAudioReview(
     active.id,
     canWrite,
@@ -307,8 +306,16 @@ function ActiveEncounterWorkspace({
   const [tab, setTab] = useState<WorkspaceTab>({
     kind: informationOnOpen ? "information" : "evolution",
   });
-  const [dock, setDock] = useState<"ai" | "transcript" | "conduct" | null>("transcript");
+  const [dock, setDock] = useState<"ai" | "transcript" | "conduct">("transcript");
   const [conduct, setConduct] = useState<Conduct>("Sinais");
+  const [desktopRecording, setDesktopRecording] = useState(false);
+  const seenProposalIds = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const fresh = Object.keys(live.proposals).filter((id) => !seenProposalIds.current.has(id));
+    if (fresh.length === 0) return;
+    seenProposalIds.current = new Set([...seenProposalIds.current, ...fresh]);
+    setDock("ai");
+  }, [live.proposals]);
   useImperativeHandle(calculatorActionsRef, () => ({
     calculate: async (calculatorId, signal) => {
       if (!canWrite || !noteActions.current)
@@ -514,16 +521,24 @@ function ActiveEncounterWorkspace({
               size="sm"
               variant="secondary"
               className="shrink-0 whitespace-nowrap"
-              onClick={() =>
-                assistantDock.open({
-                  patientId: patient.id,
-                  consultationId: active.id,
-                  title: active.title,
-                  onApplyProposal: (text) => {
-                    noteActions.current?.append([text]);
-                  },
-                })
-              }
+              onClick={async () => {
+                if (!(await allowTabChange())) return;
+                if (
+                  desktopRecording &&
+                  !(await confirm({
+                    title: "Interromper gravação e abrir Assistente Clínico?",
+                    description:
+                      "Abrir o Assistente Clínico sai desta tela e encerra a gravação de áudio neste computador.",
+                    confirmLabel: "Interromper e abrir",
+                    tone: "danger",
+                  }))
+                )
+                  return;
+                void navigate({
+                  to: "/chat",
+                  search: { patientId: patient.id, consultationId: active.id },
+                });
+              }}
             >
               <MessageSquare size={14} /> Assistente Clínico
             </Button>
@@ -742,6 +757,7 @@ function ActiveEncounterWorkspace({
                 suggestTranscription={suggestTranscription}
                 remoteMicrophones={live.remoteMicrophones}
                 remoteRecorder={live.remoteRecorder}
+                onRecordingChange={setDesktopRecording}
               />
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -777,7 +793,7 @@ function ActiveEncounterWorkspace({
                 key={id}
                 variant={dock === id ? "secondary" : "ghost"}
                 aria-pressed={dock === id}
-                onClick={() => setDock(dock === id ? null : id)}
+                onClick={() => setDock(id)}
               >
                 {label}
               </Button>
@@ -1667,7 +1683,7 @@ function ClosedEncounterWorkspace({
         <SignedDocumentsHandoverBar
           patientName={patient.fullName}
           documents={latestSignedDocs}
-          title={`Documentos assinados · ${latestCompleted.title}`}
+          title={`Documentos emitidos · ${latestCompleted.title}`}
           onOpenPrint={() => setPrintingEncounter(latestCompleted)}
         />
       ) : null}
@@ -1728,7 +1744,7 @@ function ClosedEncounterWorkspace({
                   <SignedDocumentsHandoverBar
                     patientName={patient.fullName}
                     documents={encounterSignedDocs}
-                    title="Documentos assinados deste atendimento"
+                    title="Documentos emitidos neste atendimento"
                     onOpenPrint={() => setPrintingEncounter(consultation)}
                   />
                 ) : null}

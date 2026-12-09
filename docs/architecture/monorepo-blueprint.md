@@ -108,7 +108,7 @@ Windows, Linux, and macOS), `before-quit`, or `SIGINT`/`SIGTERM`, Electron close
 `SIGTERM` so the embedded server drains HTTP, closes all WebSockets with code `1001`, disposes
 `medcalc_native` and local AI sidecars, and closes SQLite WAL cleanly.
 
-`Bun.serve()` owns WebSockets. Hono owns PEP and MedCalc REST, OpenAPI and MCP. Hono checks
+`Bun.serve()` owns WebSockets. Hono owns Pluma and MedCalc REST, OpenAPI and MCP. Hono checks
 host, origin and session, decodes ingress with Effect Schema and encodes public responses.
 Effect services in `server-runtime` enforce role, patient and encounter access and own
 the vault lifecycle. The server exposes `capabilities.desktopShell` on `GET /api/environment` and
@@ -229,9 +229,10 @@ and restores known tokens only in authorized outputs. The mapping stays in memor
 on the trusted host.
 
 For cloud text generation, the Vercel AI SDK `wrapLanguageModel` boundary checks the HTTPS
-provider, endpoint and model against the operator's ZDR allowlist and requires de-identification
-before generation, streaming and retries. Failure to configure, run or validate the local
-de-identifier, or to verify the cloud route, refuses the request before transport. There is
+provider, endpoint and model against the operator's ZDR allowlist. Reversible pseudonymization
+is the default for generation, streaming and retries. Direct text requires an explicit role
+setting and an additional operator authorization for the exact credential and route. Required
+redaction failures or invalid cloud routes refuse the request before transport. There is
 no automatic Cloud ZDR fallback. The operator supplies the allowed provider, endpoint and model
 tuples in `MEDSUITE_ZDR_ALLOWLIST` and resolves cloud credentials through `MEDSUITE_ZDR_KEY_<REF>`.
 

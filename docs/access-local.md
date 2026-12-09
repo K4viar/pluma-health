@@ -214,12 +214,13 @@ retorna as contagens dos dois funis, das resoluções e o tempo médio de revis�
 O cofre local mantém esses agregados por atendimento. Para conferir o fluxo com dados sintéticos
 e um LLM local configurado, execute `bun run verify:audio-review --ai-url URL --ai-model MODELO`.
 
-Para habilitar uma função de texto em Cloud ZDR, configure também o `deidentifier` com um LLM
-compatível com a API da OpenAI em um endereço de loopback do host (ou `OpenMed PII`). O operador
-cadastra a rota HTTPS, o modelo e a credencial ZDR no servidor. Se o desidentificador ou a rota
-falhar nas validações, o servidor recusa o envio. Se o OpenMed configurado estiver desativado, o
-servidor pede a reativação antes do envio por Cloud ZDR. A seleção local de escores e prescrições
-pelo Liquid continua disponível. [Segurança e escopo](security-compliance.md)
+Para habilitar Cloud ZDR, o operador cadastra a rota HTTPS, modelo e credencial no servidor.
+O modo padrão exige um `deidentifier` local (LLM loopback ou OpenMed PII). O modo texto direto
+exige seleção explícita por função e autorização adicional do operador na lista de rotas.
+Se a pseudonimização exigida ou a rota falhar, o servidor recusa o envio, sem fallback.
+Inferência local não exige OpenMed; a exportação pseudonimizada e revisão de rótulos de
+exames na nuvem mantêm seus requisitos de proteção.
+[Política de IA e privacidade](ai-privacy.md) · [Segurança e escopo](security-compliance.md)
 
 ## Google Agenda
 

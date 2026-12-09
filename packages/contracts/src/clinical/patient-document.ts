@@ -10,6 +10,7 @@ export const patientDocumentFileFormats = {
   "image/webp": [],
   "text/csv": [".csv"],
   "text/plain": [".txt"],
+  "application/pkcs7-signature": [".p7s"],
 } as const;
 
 export const maxPatientDocumentBytes = 10 * 1024 * 1024;
@@ -110,7 +111,7 @@ export type SigningSourceKind = typeof signingSourceKind.Type;
 const hexDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
 const revisionDigest = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
 export const SignedClinicalPdf = Schema.Struct({
-  provider: Schema.Literals(["vidaas", "windows", "serpro"]),
+  provider: Schema.Literals(["vidaas", "birdid", "safeid", "windows", "serpro", "a1", "pkcs11"]),
   policyOid: Schema.Literals([
     "2.16.76.1.7.1.11.1.3",
     "2.16.76.1.7.1.1.2.2",
@@ -126,10 +127,21 @@ export const SignedClinicalPdf = Schema.Struct({
   contentSha256: hexDigest,
   certificateSha256: hexDigest,
   evidenceDocumentId: idSchema,
+  evidencePartDocumentIds: Schema.optionalKey(
+    Schema.Array(idSchema).check(Schema.isMinLength(2), Schema.isMaxLength(100)),
+  ),
   signerUserId: Schema.String,
   verifiedAt: isoDateTimeSchema,
 });
-export const clinicalSigningProvider = Schema.Literals(["vidaas", "windows", "serpro"]);
+export const clinicalSigningProvider = Schema.Literals([
+  "vidaas",
+  "birdid",
+  "safeid",
+  "windows",
+  "serpro",
+  "a1",
+  "pkcs11",
+]);
 export type ClinicalSigningProvider = typeof clinicalSigningProvider.Type;
 export const prepareClinicalSigningInput = Schema.Struct({
   provider: Schema.optionalKey(clinicalSigningProvider),
@@ -138,14 +150,22 @@ export const prepareClinicalSigningInput = Schema.Struct({
   kind: signingSourceKind,
   sourceId: idSchema,
   expectedUpdatedAt: isoDateTimeSchema,
+  letterheadId: Schema.optionalKey(idSchema),
   pdfBase64: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(14 * 1024 * 1024)),
   ),
 });
 export const clinicalSigningStatus = Schema.Struct({
   available: Schema.Boolean,
+  vidaasRequiresCpf: Schema.optionalKey(Schema.Boolean),
+  birdid: Schema.optionalKey(Schema.Boolean),
+  birdidRequiresCpf: Schema.optionalKey(Schema.Boolean),
+  safeid: Schema.optionalKey(Schema.Boolean),
+  safeidRequiresCpf: Schema.optionalKey(Schema.Boolean),
   windows: Schema.optionalKey(Schema.Boolean),
   serpro: Schema.optionalKey(Schema.Boolean),
+  a1: Schema.optionalKey(Schema.Boolean),
+  pkcs11: Schema.optionalKey(Schema.Boolean),
   bound: Schema.optionalKey(Schema.Boolean),
 });
 export const clinicalSigningCertificates = Schema.Struct({
@@ -162,7 +182,24 @@ export const clinicalSigningPrepared = Schema.Struct({
   attemptId: idSchema,
   expiresAt: isoDateTimeSchema,
 });
-export const clinicalSigningAuthorization = Schema.Struct({ authorizationUrl: Schema.String });
+export const clinicalSigningAuthorization = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("redirect"),
+    authorizationUrl: Schema.String,
+    credentialFormat: Schema.optionalKey(Schema.Literal("oauth")),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("qr"),
+    payload: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+  }),
+]);
+export type ClinicalSigningAuthorization = typeof clinicalSigningAuthorization.Type;
+export const clinicalSigningPoll = Schema.Struct({
+  status: Schema.Literals(["pending", "authorized", "denied"]),
+});
+export const clinicalSigningPreview = Schema.Struct({
+  pdfBase64: Schema.String.check(Schema.isMaxLength(14 * 1024 * 1024)),
+});
 export const clinicalSigningCompleted = Schema.Struct({
   documentId: idSchema,
   sha256: hexDigest,

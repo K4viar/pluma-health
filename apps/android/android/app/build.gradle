@@ -8,6 +8,10 @@ react {
     codegenDir = file("../../node_modules/@react-native/codegen")
     cliFile = file("../../node_modules/react-native/cli.js")
     autolinkLibrariesWithApp()
+    // Offline debug builds for emulator smoke tests retain the normal HTTPS policy.
+    if (project.hasProperty("plumaBundledDebug")) {
+        debuggableVariants = []
+    }
 }
 
 tasks.withType(com.facebook.react.tasks.BundleHermesCTask).configureEach {
@@ -30,6 +34,16 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "0.0.1-alpha"
+    }
+    // Explicit disposable test-only source set. Never changes release trust or package identity.
+    if (project.hasProperty("plumaSyntheticTlsDir")) {
+        def fixture = file(project.property("plumaSyntheticTlsDir"))
+        if (!new File(fixture, "AndroidManifest.xml").isFile()) {
+            throw new GradleException("Synthetic TLS fixture manifest missing")
+        }
+        sourceSets.debug.manifest.srcFile(new File(fixture, "AndroidManifest.xml"))
+        sourceSets.debug.res.srcDir(new File(fixture, "res"))
+        buildTypes.debug.applicationIdSuffix = ".synthetic"
     }
     if (System.getenv("PEP_ANDROID_KEYSTORE")) {
         signingConfigs {

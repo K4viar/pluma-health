@@ -90,7 +90,7 @@ Read the matching doc before changing code in that area:
   `tooling/check-comments.mjs`, which forbids `@ts-ignore`/`@ts-nocheck` and requires a `-- <reason>`
   justification on every lint or `@ts-expect-error` suppression directive.
 - `Bun.serve()` owns native WebSockets for 16 kHz PCM, Yjs, presence and events. Hono owns
-  HTTP, including PEP REST and MedCalc REST, OpenAPI and MCP. The browser uses React,
+  HTTP, including Pluma REST and MedCalc REST, OpenAPI and MCP. The browser uses React,
   plain Vite, TanStack Router/Query, Tailwind CSS and Shadcn/ui. Tiptap uses
   `@tiptap/extension-collaboration` for Yjs editing.
 - Use `@medsuite/*` workspace packages and run `bun run check:boundaries` after boundary changes.
@@ -103,8 +103,10 @@ Read the matching doc before changing code in that area:
 - Use the Vercel AI SDK (`ai`, `@ai-sdk/openai-compatible`). Configure
   `stt`, `deidentifier`, `scribe`, `score_router` and `rx_selector` independently. Keep STT and
   the LLM de-identifier on trusted local endpoints. Cloud Zero Data Retention (ZDR) requires an
-  allowlisted endpoint and reversible de-identification through `wrapLanguageModel`. Fail closed
-  if the local de-identifier or cloud route cannot meet policy.
+  allowlisted endpoint and the textual policy boundary through `wrapLanguageModel`. Local
+  pseudonymization is the default; direct text requires explicit per-role selection and an
+  operator-attested authorization bound to the exact route and credential. Fail closed when
+  required pseudonymization or route validation fails; never switch to direct text on error.
 
 ## AI harness efficiency
 
@@ -120,7 +122,7 @@ Read the matching doc before changing code in that area:
 - Measure provider-reported cache reads/writes, input and output tokens, latency and clinical
   regressions. Missing cache telemetry is unknown, not a miss or a hit. Prefix similarity is
   not proof of a cache hit. Only use provider caching that is compatible with the authorized
-  ZDR route; never bypass local de-identification, or share patient-specific state across
+  ZDR route; never bypass required local pseudonymization, or share patient-specific state across
   unauthorized patients, users, tenants or vault sessions.
 
 ## Clinical safety

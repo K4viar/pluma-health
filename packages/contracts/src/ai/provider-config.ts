@@ -13,7 +13,7 @@ export type AiRole = Schema.Schema.Type<typeof AiRole>;
 
 export const aiRoleLabels = {
   stt: "Transcrição de áudio",
-  deidentifier: "Desidentificação local (Cloud ZDR)",
+  deidentifier: "Pseudonimização local (quando necessária)",
   scribe: "Rascunho Scribe (anamnese)",
   score_router: "Seleção de escores",
   score_extractor: "Extração de campos de escores",
@@ -66,7 +66,7 @@ export const CloudZdrProvider = Schema.Struct({
   baseUrl: UrlString,
   model: NonEmptyString,
   apiKeyRef: NonEmptyString,
-  requireDeidentification: Schema.Literal(true),
+  requireDeidentification: Schema.Boolean,
   zdrAllowlistId: NonEmptyString,
 });
 export type CloudZdrProvider = Schema.Schema.Type<typeof CloudZdrProvider>;
@@ -90,7 +90,7 @@ export type RouterProvider = Schema.Schema.Type<typeof RouterProvider>;
 
 export const AiRoleRegistryConfig = Schema.Struct({
   stt: SttProvider,
-  deidentifier: DeidentifierProvider,
+  deidentifier: Schema.optionalKey(DeidentifierProvider),
   scribe: AiProviderConfig,
   score_router: RouterProvider,
   score_extractor: Schema.optionalKey(AiProviderConfig),

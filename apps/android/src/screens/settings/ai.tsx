@@ -91,6 +91,24 @@ function Provider({
           )}
         </>
       )}
+      {value.kind === "cloud_zdr" && (
+        <SelectField
+          label="Proteção de texto clínico"
+          options={[
+            ["redact", "Pseudonimização local (padrão)"],
+            ["direct", "Texto direto (autorização do operador)"],
+          ]}
+          value={value.requireDeidentification ? "redact" : "direct"}
+          onChange={(mode) => change({ ...value, requireDeidentification: mode !== "direct" })}
+        />
+      )}
+      {value.kind === "cloud_zdr" && !value.requireDeidentification && (
+        <Message>
+          Texto direto pode conter dados identificáveis. Use apenas com autorização específica do
+          operador para esta rota e credencial.
+          {role === "scribe" ? " Esta configuração também se aplica ao Assistente Clínico." : null}
+        </Message>
+      )}
       {value.kind === "cloud_zdr" &&
         (
           [

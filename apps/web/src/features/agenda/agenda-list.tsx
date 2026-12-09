@@ -21,11 +21,11 @@ import {
 import type { listAppointments } from "../../lib/api";
 import { AppointmentActions, type useAppointmentActions } from "./appointment-actions";
 import { formatAppointmentDate, formatAppointmentTime } from "./appointment-editor";
-import { dateHeader, type AgendaScope } from "./calendar-dates";
+import { dateHeader } from "./calendar-dates";
 import { agendaPageSize as pageSize } from "./schedule-queries";
 
 export function AgendaList({
-  scope,
+  dayFilter,
   selectedDate,
   total,
   appointmentsQuery,
@@ -37,7 +37,7 @@ export function AgendaList({
   offset,
   setOffset,
 }: {
-  scope: AgendaScope;
+  dayFilter: string | null;
   selectedDate: string;
   total: number;
   appointmentsQuery: UseQueryResult<Awaited<ReturnType<typeof listAppointments>>>;
@@ -52,19 +52,15 @@ export function AgendaList({
   const googleBlocks = blocks.filter(
     (block) =>
       block.external &&
-      (scope === "day"
-        ? googleBlockOnDay(block, selectedDate)
-        : scope !== "upcoming" || Date.parse(block.external.endsAt) > +civilDate(selectedDate)),
+      (dayFilter
+        ? googleBlockOnDay(block, dayFilter)
+        : Date.parse(block.external.endsAt) > +civilDate(selectedDate)),
   );
   return (
     <Panel>
       <SectionHeader
         title={
-          scope === "day"
-            ? `Horários em ${dateHeader.format(civilDate(selectedDate))}`
-            : scope === "upcoming"
-              ? "Próximos horários"
-              : "Todos os horários"
+          dayFilter ? `Horários em ${dateHeader.format(civilDate(dayFilter))}` : "Próximos horários"
         }
         description={`${total} agendamento(s) encontrado(s).`}
       />

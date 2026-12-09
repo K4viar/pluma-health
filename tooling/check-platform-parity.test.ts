@@ -25,7 +25,8 @@ test("the parity inventory requires nested routes and clinical sections on both 
       'const patientTabs = [{id: "notes"}, {id: "results"}];',
     [web + "features/library/library-hub-page.tsx"]:
       'const sections = [{id: "templates"}] as const;',
-    [web + "features/settings/settings-page.tsx"]: 'const settingsSections = [{id: "backups"}];',
+    [web + "features/settings/settings-page.tsx"]:
+      'const dailySections = [{id: "backups"}]; const adminSections = [{id: "backups"}];',
     [android + "navigation.ts"]: 'type Route = {name: "chart" | "reviews"} | {name: "settings"};',
     [android + "App.tsx"]: 'type Gate = {kind: "login"} | {kind: "ready"};',
     [android + "screens/patients/chart.tsx"]:

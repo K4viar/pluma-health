@@ -1,7 +1,8 @@
 import type { TrashEntityType } from "@medsuite/contracts/clinical/workspace-ops";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArchiveRestore, Trash2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ArchiveRestore } from "lucide-react";
 import { useState } from "react";
 import {
   Badge,
@@ -27,45 +28,16 @@ const types = [
   ["pendingItem", "Pendências"],
 ] as const satisfies readonly (readonly [TrashEntityType, string])[];
 
-export function TrashDataSection({ view }: { view?: "overview" | "trash" } = {}) {
-  const showTrash = view
-    ? view === "trash"
-    : window.location.pathname === "/settings/trash" ||
-      new URLSearchParams(window.location.search).get("section") === "trash";
-  return showTrash ? (
-    <TrashList />
-  ) : (
-    <Panel>
-      <SectionHeader title="Gestão de dados" />
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-clinical-border p-4">
-        <div className="flex items-start gap-3">
-          <Trash2 size={20} className="mt-1 text-clinical-muted" />
-          <div>
-            <h3 className="font-semibold">Lixeira da organização</h3>
-            <p className="mt-1 text-sm text-clinical-muted">
-              Consulte itens removidos e restaure registros com histórico de auditoria.
-            </p>
-          </div>
-        </div>
-        <a
-          className="rounded-md px-3 py-2 text-sm font-semibold text-clinical-primary underline focus-visible:outline-2"
-          href="/settings/trash"
-        >
-          Abrir lixeira
-        </a>
-      </div>
-    </Panel>
-  );
-}
-
-function TrashList() {
+export function TrashDataSection() {
   const [search, setSearch] = useState("");
   const [type, setType] = useState<TrashEntityType>();
   const [feedback, setFeedback] = useState("");
   const term = useDebouncedValue(search.trim(), 230);
   const client = useQueryClient();
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
-  const canWrite = roleHasPermission(session.data?.user?.role ?? "viewer", "clinical:write");
+  const role = session.data?.user?.role ?? "viewer";
+  const canWrite = roleHasPermission(role, "clinical:write");
+  const canManage = roleHasPermission(role, "settings:manage");
   const trash = useQuery({
     queryKey: workspaceKey("trash", type ?? null, term),
     queryFn: () => workspaceApi.listTrash({ ...(type ? { entityType: type } : {}), search: term }),
@@ -92,9 +64,15 @@ function TrashList() {
       <SectionHeader
         title="Lixeira da organização"
         action={
-          <a href="/settings?section=data" className="text-sm text-clinical-primary underline">
-            Gestão de dados
-          </a>
+          canManage ? (
+            <Link
+              to="/settings"
+              search={{ section: "data" }}
+              className="text-sm text-clinical-primary underline"
+            >
+              Backup e dados
+            </Link>
+          ) : undefined
         }
       />
       {session.isSuccess && !canWrite ? (

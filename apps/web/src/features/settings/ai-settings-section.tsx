@@ -9,7 +9,6 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   ActivityIcon,
-  Badge,
   Button,
   Field,
   Input,
@@ -230,7 +229,7 @@ function ProviderFields({
         <p className="text-xs text-clinical-muted">
           {value.kind === "openmed_pii"
             ? "OpenMed PII roda localmente na CPU (FP32), sem disputar VRAM com o modelo de geração. Instale, teste e ative em Recursos locais antes de salvar."
-            : "Um modelo pequeno roda no servidor da clínica e remove identificadores pessoais antes de cada requisição ao Cloud ZDR."}
+            : "Um modelo pequeno roda no servidor da clínica e remove identificadores pessoais antes das requisições que exigem pseudonimização."}
         </p>
       ) : null}
       {(role === "score_router" || role === "rx_selector") && value.kind === "d1_2b" ? (
@@ -332,7 +331,24 @@ function ProviderFields({
               onChange={(event) => onChange({ ...value, zdrAllowlistId: event.target.value })}
             />
           </Field>
-          <Badge tone="blue">Desidentificação reversível obrigatória ativa</Badge>
+          <Field label="Proteção de texto clínico">
+            <Select
+              value={value.requireDeidentification ? "redact" : "direct"}
+              onChange={(event) =>
+                onChange({ ...value, requireDeidentification: event.target.value !== "direct" })
+              }
+            >
+              <option value="redact">Pseudonimização local (padrão)</option>
+              <option value="direct">Texto direto (autorização do operador)</option>
+            </Select>
+          </Field>
+          <p className="text-xs text-clinical-muted">
+            Texto direto pode conter dados identificáveis. Exige autorização específica do servidor
+            para a credencial e rota, além de avaliação da necessidade e dos termos de tratamento.
+            {role === "scribe" && !value.requireDeidentification
+              ? " Esta configuração também se aplica ao Assistente Clínico."
+              : null}
+          </p>
         </>
       ) : null}
     </fieldset>

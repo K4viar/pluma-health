@@ -63,12 +63,12 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
     const phone = await phoneContext.newPage();
     await installSyntheticMicrophone(phone);
     await expect(
-      desktop.getByTestId("header-microphone-status").locator("[data-mic-state='idle']"),
+      desktop.getByTestId("header-status-dot").locator("[data-mic-state='idle']"),
     ).toBeVisible();
 
     await phone.goto("/login");
     await signIn(phone, clinician);
-    await phone.getByTestId("header-microphone-status").click();
+    await phone.getByTestId("header-status-dot").click();
     await phone.getByTestId("header-open-microphone-mode").click();
     await expect(phone).toHaveURL(/\/microphone$/u);
     await expect(phone.getByText("Aguardando consulta aberta")).toBeVisible();
@@ -100,7 +100,7 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
     await expect(remoteStrip).toBeVisible();
     await expect(remoteStrip).toContainText("Celular pronto como microfone");
     await expect(
-      desktop.getByTestId("header-microphone-status").locator("[data-mic-state='connected']"),
+      desktop.getByTestId("header-status-dot").locator("[data-mic-state='connected']"),
     ).toBeVisible();
 
     await createPatientAndOpen(desktop, {
@@ -132,7 +132,7 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
       "Gravando pelo celular",
     );
     await expect(
-      desktop.getByTestId("header-microphone-status").locator("[data-mic-state='recording']"),
+      desktop.getByTestId("header-status-dot").locator("[data-mic-state='recording']"),
     ).toBeVisible();
     await expect(phone.getByTestId("microphone-status")).toContainText(
       "Gravando e sincronizando ao vivo",

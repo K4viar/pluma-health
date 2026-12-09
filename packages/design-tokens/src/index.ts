@@ -47,41 +47,41 @@ type Theme = { colors: Record<ThemeColor, HexColor>; softShadow: string; grainOp
 export const themes = {
   light: {
     colors: {
-      bg: "#f5f3ee",
-      surface: "#ffffff",
-      "surface-subtle": "#efede7",
-      "surface-elevated": "#fdfcfa",
-      border: "#e5e2d9",
-      "border-strong": "#d2cec3",
-      text: "#1c1e1d",
-      muted: "#626764",
-      primary: "#144d46",
-      "primary-hover": "#0e3b35",
-      "primary-foreground": "#fdfcfa",
+      bg: "#f6f3ea",
+      surface: "#fffdf8",
+      "surface-subtle": "#eee9dc",
+      "surface-elevated": "#ffffff",
+      border: "#e0dacb",
+      "border-strong": "#cbc3b0",
+      text: "#17302a",
+      muted: "#5a6761",
+      primary: "#134e40",
+      "primary-hover": "#0c3b30",
+      "primary-foreground": "#fffdf8",
       accent: "#5b63c2",
       "accent-surface": "#f2f3fb",
       success: "#157a5b",
-      "success-surface": "#f1f7f4",
-      warning: "#a46610",
-      "warning-surface": "#faf6ec",
+      "success-surface": "#e2ebe2",
+      warning: "#6f4a12",
+      "warning-surface": "#f6ead2",
       danger: "#b62d38",
       "danger-surface": "#fbf1f2",
       info: "#1d6f8a",
       "info-surface": "#eff6f8",
     },
-    softShadow: "0 1px 2px rgba(28, 30, 29, 0.04)",
+    softShadow: "0 1px 2px rgba(23, 48, 42, 0.05)",
     grainOpacity: 0.032,
   },
   dark: {
     colors: {
-      bg: "#0b0c0c",
-      surface: "#111312",
-      "surface-subtle": "#161918",
-      "surface-elevated": "#1b1f1e",
-      border: "#212624",
-      "border-strong": "#303835",
-      text: "#eeede8",
-      muted: "#959a96",
+      bg: "#0f1a15",
+      surface: "#16211b",
+      "surface-subtle": "#1a2820",
+      "surface-elevated": "#1e2d25",
+      border: "#26332c",
+      "border-strong": "#38473d",
+      text: "#f0efe7",
+      muted: "#9aa89e",
       primary: "#5ac4ac",
       "primary-hover": "#7dd4c0",
       "primary-foreground": "#08241e",
@@ -119,6 +119,12 @@ export const radius = {
   "2xl": 14,
   "3xl": 16,
   "4xl": 20,
+  card: 20,
+  "card-lg": 24,
+} as const;
+
+export const layout = {
+  pageGutter: 24,
 } as const;
 
 export const typography = {
@@ -135,6 +141,10 @@ export const typography = {
   ],
   serifFallback: ["Georgia", '"Times New Roman"', "serif"],
   monoFallback: ["ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "monospace"],
+} as const;
+
+export const typeScale = {
+  ui: { sizePx: 14, lineHeight: 1.5 },
 } as const;
 
 export const motion = {

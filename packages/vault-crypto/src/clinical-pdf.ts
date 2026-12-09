@@ -42,6 +42,10 @@ function validateStatic(doc: PDFDocument) {
     "DSS",
     "Perms",
     "Collection",
+    "OCProperties",
+    "OCG",
+    "OCMD",
+    "OC",
     "Names",
     "AF",
   ]);
@@ -51,6 +55,7 @@ function validateStatic(doc: PDFDocument) {
     if (value instanceof PDFRef || seen.has(value)) return;
     seen.add(value);
     if (value instanceof PDFInvalidObject) invalid();
+    if (value instanceof PDFName && ["OCG", "OCMD"].includes(value.decodeText())) invalid();
     if (value instanceof PDFStream) visit(value.dict, depth + 1);
     else if (value instanceof PDFArray) {
       for (let i = 0; i < value.size(); i++) visit(value.get(i), depth + 1);
@@ -116,11 +121,18 @@ export async function prepareClinicalPdf(input: Uint8Array, signerName: string, 
   const marker = "Pluma" + randomBytes(8).toString("hex");
   const range = ctx.obj([0, name(marker), name(marker), name(marker)]);
   const contents = PDFHexString.of("0".repeat(reserved * 2));
+  // ITI VALIDAR requires explicit modification detection. Clinical output is immutable,
+  // so use P=1 and the indirect references recommended by its developer guide.
+  const transform = ctx.register(ctx.obj({ Type: "TransformParams", P: 1, V: "1.2" }));
+  const reference = ctx.register(
+    ctx.obj({ Type: "SigRef", TransformMethod: "DocMDP", TransformParams: transform }),
+  );
   const dictionary = ctx.obj({
     Type: "Sig",
     Filter: "PBAD_PAdES",
     SubFilter: "PBAD.PAdES",
     ByteRange: range,
+    Reference: [reference],
     Contents: contents,
     M: PDFString.fromDate(at),
     Name: PDFHexString.fromText(signerName),

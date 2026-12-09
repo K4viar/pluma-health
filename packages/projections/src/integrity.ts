@@ -142,6 +142,21 @@ function referenceValidator(vault: Vault) {
       if (document.signedPdf) {
         const signature = document.signedPdf;
         const evidence = getClinicalRecord(vault, "patientDocument", signature.evidenceDocumentId);
+        const partIds = signature.evidencePartDocumentIds ?? [];
+        if (
+          new Set([signature.evidenceDocumentId, ...partIds]).size !== partIds.length + 1 ||
+          partIds.some((id) => {
+            const part = getClinicalRecord(vault, "patientDocument", id);
+            return (
+              !part ||
+              part.deleted ||
+              part.entity.patientId !== document.patientId ||
+              part.entity.consultationId !== document.consultationId ||
+              part.entity.mimeType !== "text/plain"
+            );
+          })
+        )
+          throw new AppError("Partes da evidência de assinatura inválidas.", 400);
         const source = getClinicalRecord(vault, signature.sourceKind, signature.sourceId);
         const detached = signature.detachedSignatureDocumentId
           ? getClinicalRecord(vault, "patientDocument", signature.detachedSignatureDocumentId)
@@ -174,6 +189,20 @@ function referenceValidator(vault: Vault) {
             .some((fact) => fact.contentHash === signature.sourceHead)
         )
           throw new AppError("Evidência de assinatura inválida no arquivo.", 400);
+        if (partIds.length) {
+          const manifest = vault.readBlob(signature.evidenceDocumentId, 8192);
+          try {
+            const expected = JSON.stringify({
+              version: 2,
+              format: "utf8-json-parts",
+              parts: partIds,
+            });
+            if (manifest.toString("utf8") !== expected)
+              throw new AppError("Manifesto da evidência de assinatura inválido.", 400);
+          } finally {
+            manifest.fill(0);
+          }
+        }
       }
       if (document.audioArchive || document.archiveGovernance)
         throw new AppError("Metadados de áudio inesperados.", 400);

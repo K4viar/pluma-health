@@ -7,6 +7,8 @@ import {
   clinicalSigningStatus,
   clinicalSigningPrepared,
   clinicalSigningAuthorization,
+  clinicalSigningPoll,
+  type ClinicalSigningAuthorization,
   clinicalSigningCompleted,
   clinicalSigningCertificates,
   clinicalSigningHash,
@@ -19,9 +21,10 @@ import { getActiveApiBaseUrl } from "../lib/api/client";
 import { queryKeys } from "../lib/api";
 import { Button, Field, LoadingNotice, Select } from "../components/ui/primitives";
 import { signSerproHash } from "./serpro-local-signer";
+import { encodeQrMatrix, qrMatrixToSvgPath } from "../lib/qr-svg";
 import { fileToBase64 } from "./patient-detail/helpers";
 
-async function request<S extends Schema.Decoder<unknown>>(
+export async function requestSigning<S extends Schema.Decoder<unknown>>(
   schema: S,
   path: string,
   method: RpcMethod,
@@ -46,18 +49,25 @@ async function request<S extends Schema.Decoder<unknown>>(
 type State =
   | { stage: "new" }
   | { stage: "prepared"; id: string; expiresAt: string }
-  | { stage: "authorized"; id: string; expiresAt: string; url: string }
+  | {
+      stage: "authorized";
+      id: string;
+      expiresAt: string;
+      authorization: ClinicalSigningAuthorization;
+    }
   | { stage: "complete"; documentId: string; sha256: string; detachedSignatureDocumentId?: string };
 export function VidaasSigningPanel({
   kind,
   sourceId,
   updatedAt,
   patientId,
+  letterheadId,
 }: {
   kind: SigningSourceKind;
   sourceId: string;
   updatedAt: string;
   patientId: string;
+  letterheadId?: string | undefined;
 }) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<State>({ stage: "new" });
@@ -68,21 +78,80 @@ export function VidaasSigningPanel({
   const [selectedProvider, setSelectedProvider] = useState<ClinicalSigningProvider | null>(null);
   const [cpf, setCpf] = useState("");
   const [fingerprint, setFingerprint] = useState("");
+  const [password, setPassword] = useState("");
+  const [a1File, setA1File] = useState<File | null>(null);
 
   const status = useQuery({
     queryKey: [...queryKeys.patientDocuments(patientId), "vidaas-status", sourceId],
-    queryFn: () => request(clinicalSigningStatus, "api/vidaas/status", "$get"),
+    queryFn: () => requestSigning(clinicalSigningStatus, "api/vidaas/status", "$get"),
     retry: false,
     staleTime: 0,
   });
   const provider =
     selectedProvider ??
-    (status.data?.windows ? "windows" : status.data?.serpro ? "serpro" : "vidaas");
+    (status.data?.available
+      ? "vidaas"
+      : status.data?.birdid
+        ? "birdid"
+        : status.data?.safeid
+          ? "safeid"
+          : status.data?.windows
+            ? "windows"
+            : status.data?.a1
+              ? "a1"
+              : status.data?.pkcs11
+                ? "pkcs11"
+                : "serpro");
+  const remote = provider === "vidaas" || provider === "birdid" || provider === "safeid";
+  const requiresCpf =
+    provider === "vidaas"
+      ? status.data?.vidaasRequiresCpf
+      : provider === "birdid"
+        ? status.data?.birdidRequiresCpf
+        : provider === "safeid"
+          ? status.data?.safeidRequiresCpf
+          : !status.data?.bound;
+  const certificateCpf = cpf.replace(/\D/gu, "");
   const certificates = useQuery({
-    queryKey: [...queryKeys.patientDocuments(patientId), "signing-certificates"],
-    queryFn: () => request(clinicalSigningCertificates, "api/vidaas/certificates", "$get"),
-    enabled: provider === "windows" && Boolean(status.data?.windows),
+    queryKey: [
+      ...queryKeys.patientDocuments(patientId),
+      "signing-certificates",
+      status.data?.bound ? "bound" : certificateCpf,
+    ],
+    queryFn: () =>
+      requestSigning(clinicalSigningCertificates, "api/vidaas/certificates", "$post", {
+        json: requiresCpf ? { cpf: certificateCpf } : {},
+      }),
+    enabled:
+      provider === "windows" &&
+      Boolean(status.data?.windows) &&
+      (!requiresCpf || certificateCpf.length === 11),
     retry: false,
+    gcTime: 0,
+  });
+  const installed = certificates.data?.certificates ?? [];
+  const selectedFingerprint = installed.some((cert) => cert.fingerprint === fingerprint)
+    ? fingerprint
+    : installed.length === 1
+      ? installed[0]!.fingerprint
+      : "";
+  const qrAttempt =
+    state.stage === "authorized" && state.authorization.kind === "qr" ? state.id : null;
+  const authorizationPoll = useQuery({
+    queryKey: [...queryKeys.patientDocuments(patientId), "signing-authorization", qrAttempt],
+    queryFn: () =>
+      requestSigning(clinicalSigningPoll, "api/vidaas/attempts/:id/poll", "$post", {
+        param: { id: qrAttempt! },
+        json: {},
+      }),
+    enabled: qrAttempt !== null,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchInterval: (query) =>
+      query.state.status === "error" || (query.state.data && query.state.data.status !== "pending")
+        ? false
+        : 2500,
   });
   const task = useMutation({
     mutationFn: async (
@@ -92,46 +161,65 @@ export function VidaasSigningPanel({
         if (externalPdf && !file) throw new Error("Selecione o PDF externo.");
         if (file && file.size > 9 * 1024 * 1024)
           throw new Error("Selecione um PDF estático de até 9 MiB.");
-        const result = await request(clinicalSigningPrepared, "api/vidaas/prepare", "$post", {
-          json: {
-            provider,
-            ...(provider !== "vidaas" && !status.data?.bound
-              ? { cpf: cpf.replace(/\D/gu, "") }
-              : {}),
-            kind,
-            sourceId,
-            expectedUpdatedAt: updatedAt,
-            ...(externalPdf && file ? { pdfBase64: await fileToBase64(file) } : {}),
+        const result = await requestSigning(
+          clinicalSigningPrepared,
+          "api/vidaas/prepare",
+          "$post",
+          {
+            json: {
+              provider,
+              ...(requiresCpf ? { cpf: cpf.replace(/\D/gu, "") } : {}),
+              kind,
+              sourceId,
+              expectedUpdatedAt: updatedAt,
+              ...(letterheadId ? { letterheadId } : {}),
+              ...(externalPdf && file ? { pdfBase64: await fileToBase64(file) } : {}),
+            },
           },
-        });
+        );
+        setSelectedProvider(provider);
+        if (provider === "windows") setFingerprint(selectedFingerprint);
         return { stage: "prepared", id: result.attemptId, expiresAt: result.expiresAt };
       }
       if (state.stage === "new" || state.stage === "complete")
         throw new Error("Operação indisponível.");
       const path = "api/vidaas/attempts/:id";
       if (action === "cancel") {
-        await request(Schema.Struct({ cancelled: Schema.Boolean }), path, "$delete", {
-          param: { id: state.id },
-        });
+        try {
+          await requestSigning(Schema.Struct({ cancelled: Schema.Boolean }), path, "$delete", {
+            param: { id: state.id },
+          });
+        } catch (error) {
+          if (!(error instanceof TransportError && error.status === 404)) throw error;
+        }
         return { stage: "new" };
       }
-      if (action === "local" && state.stage === "prepared" && reviewed && provider !== "vidaas") {
+      if (action === "local" && state.stage === "prepared" && reviewed && !remote) {
         let input: RpcRequestInput;
         if (provider === "windows")
           input = {
             param: { id: state.id },
             json: { provider: "windows", reviewed: true, fingerprint },
           };
+        else if (provider === "a1") {
+          if (!a1File || a1File.size > 1024 * 1024 || !a1File.size)
+            throw new Error("Selecione um certificado .p12 ou .pfx de até 1 MiB.");
+          input = {
+            param: { id: state.id },
+            json: { provider, reviewed: true, password, pkcs12Base64: await fileToBase64(a1File) },
+          };
+        } else if (provider === "pkcs11")
+          input = { param: { id: state.id }, json: { provider, reviewed: true, password } };
         else {
           const algorithm = /Linux/u.test(navigator.userAgent) ? "sha512" : "sha256";
-          const hash = await request(clinicalSigningHash, path + "/serpro-hash", "$post", {
+          const hash = await requestSigning(clinicalSigningHash, path + "/serpro-hash", "$post", {
             param: { id: state.id },
             json: { reviewed: true, algorithm },
           });
           const cmsBase64 = await signSerproHash(hash.digest, algorithm);
           input = { param: { id: state.id }, json: { provider: "serpro", cmsBase64 } };
         }
-        const result = await request(
+        const result = await requestSigning(
           clinicalSigningCompleted,
           path + "/finish-local",
           "$post",
@@ -140,21 +228,28 @@ export function VidaasSigningPanel({
         return { stage: "complete", ...result };
       }
       if (action === "begin" && state.stage === "prepared" && reviewed) {
-        const result = await request(clinicalSigningAuthorization, path + "/begin", "$post", {
-          param: { id: state.id },
-          json: { reviewed: true },
-        });
+        const result = await requestSigning(
+          clinicalSigningAuthorization,
+          path + "/begin",
+          "$post",
+          {
+            param: { id: state.id },
+            json: {
+              reviewed: true,
+            },
+          },
+        );
         return {
           stage: "authorized",
           id: state.id,
           expiresAt: state.expiresAt,
-          url: result.authorizationUrl,
+          authorization: result,
         };
       }
       if (action === "finish" && state.stage === "authorized") {
-        const result = await request(clinicalSigningCompleted, path + "/finish", "$post", {
+        const result = await requestSigning(clinicalSigningCompleted, path + "/finish", "$post", {
           param: { id: state.id },
-          json: { credentialId: credential.trim() },
+          json: state.authorization.kind !== "redirect" ? {} : { credentialId: credential.trim() },
         });
         return { stage: "complete", ...result };
       }
@@ -162,7 +257,10 @@ export function VidaasSigningPanel({
     },
     onSuccess: async (next) => {
       setState(next);
+      await status.refetch();
       setCredential("");
+      setPassword("");
+      setA1File(null);
       setFile(null);
       setReviewed(false);
       if (next.stage === "complete")
@@ -170,21 +268,33 @@ export function VidaasSigningPanel({
     },
     onError: () => {
       setCredential("");
+      setPassword("");
+      setA1File(null);
     },
   });
-  if (!status.data?.available && !status.data?.windows && !status.data?.serpro) return null;
+  if (
+    !status.data?.available &&
+    !status.data?.birdid &&
+    !status.data?.safeid &&
+    !status.data?.windows &&
+    !status.data?.serpro &&
+    !status.data?.a1 &&
+    !status.data?.pkcs11
+  )
+    return null;
   return (
     <section className="no-print my-3 grid gap-3 rounded-lg border border-clinical-border p-3 text-sm text-clinical-text">
       <h3 className="font-semibold">Assinatura digital · ICP-Brasil</h3>
       {state.stage === "new" && (
         <>
           <p>
-            O PDF é gerado a partir da versão aprovada do prontuário. Revise todas as páginas antes
-            de autorizar. Apenas o resumo criptográfico é enviado ao provedor.
+            Revise o PDF, autorize no seu certificado e baixe o arquivo assinado. O conteúdo clínico
+            não é enviado ao provedor.
           </p>
           <Field label="Método de assinatura">
             <Select
               value={provider}
+              disabled={task.isPending}
               onChange={(e) =>
                 setSelectedProvider(
                   Schema.decodeUnknownSync(clinicalSigningProvider)(e.target.value),
@@ -196,20 +306,29 @@ export function VidaasSigningPanel({
                   Certificado do Windows (VIDaaS Connect, A1/A3) — PDF
                 </option>
               )}
+              {status.data?.a1 && <option value="a1">Certificado A1 local (PKCS#12) — PDF</option>}
+              {status.data?.pkcs11 && (
+                <option value="pkcs11">Token A3 local (PKCS#11) — PDF</option>
+              )}
               {status.data?.serpro && (
                 <option value="serpro">Assinador SERPRO — PDF + assinatura .p7s</option>
               )}
               {status.data?.available && <option value="vidaas">VIDaaS em nuvem — PDF</option>}
+              {status.data?.birdid && <option value="birdid">Bird ID em nuvem — PDF</option>}
+              {status.data?.safeid && <option value="safeid">SafeID em nuvem — PDF</option>}
             </Select>
           </Field>
-          {provider !== "vidaas" && !status.data?.bound && (
+          {requiresCpf && (
             <Field label="Seu CPF (primeira assinatura)">
               <input
                 className="rounded border border-clinical-border p-2"
                 inputMode="numeric"
                 autoComplete="off"
                 value={cpf}
-                onChange={(e) => setCpf(e.target.value)}
+                onChange={(e) => {
+                  setCpf(e.target.value);
+                  setFingerprint("");
+                }}
                 maxLength={14}
               />
               <p className="text-xs text-clinical-muted">
@@ -221,7 +340,10 @@ export function VidaasSigningPanel({
           {provider === "windows" && (
             <>
               <Field label="Certificado instalado">
-                <Select value={fingerprint} onChange={(e) => setFingerprint(e.target.value)}>
+                <Select
+                  value={selectedFingerprint}
+                  onChange={(e) => setFingerprint(e.target.value)}
+                >
                   <option value="">Selecione</option>
                   {certificates.data?.certificates.map((cert) => (
                     <option key={cert.fingerprint} value={cert.fingerprint}>
@@ -230,7 +352,11 @@ export function VidaasSigningPanel({
                   ))}
                 </Select>
               </Field>
-              <Button variant="secondary" onClick={() => void certificates.refetch()}>
+              <Button
+                variant="secondary"
+                disabled={requiresCpf && certificateCpf.length !== 11}
+                onClick={() => void certificates.refetch()}
+              >
                 Atualizar certificados
               </Button>
               <a
@@ -275,10 +401,8 @@ export function VidaasSigningPanel({
             disabled={
               (externalPdf && !file) ||
               task.isPending ||
-              (provider === "windows" && !fingerprint) ||
-              (provider !== "vidaas" &&
-                !status.data?.bound &&
-                cpf.replace(/\D/gu, "").length !== 11)
+              (provider === "windows" && !selectedFingerprint) ||
+              (requiresCpf && cpf.replace(/\D/gu, "").length !== 11)
             }
             onClick={() => task.mutate("prepare")}
           >
@@ -306,23 +430,63 @@ export function VidaasSigningPanel({
               assinatura deste arquivo.
             </span>
           </label>
+          {provider === "a1" && (
+            <Field label="Arquivo do certificado A1 (.p12 ou .pfx)">
+              <input
+                type="file"
+                accept=".p12,.pfx,application/x-pkcs12"
+                disabled={task.isPending}
+                onChange={(e) => setA1File(e.target.files?.[0] ?? null)}
+              />
+              <p className="text-xs text-clinical-muted">
+                O arquivo e a senha são usados apenas para esta assinatura no computador local.
+              </p>
+            </Field>
+          )}
+          {(provider === "a1" || provider === "pkcs11") && (
+            <Field label={provider === "a1" ? "Senha do certificado A1" : "PIN do token A3"}>
+              <input
+                type="password"
+                autoComplete="off"
+                maxLength={256}
+                className="rounded border border-clinical-border p-2"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={task.isPending}
+              />
+            </Field>
+          )}
           <Button
-            disabled={!reviewed || task.isPending}
-            onClick={() => task.mutate(provider === "vidaas" ? "begin" : "local")}
+            disabled={
+              !reviewed ||
+              task.isPending ||
+              ((provider === "a1" || provider === "pkcs11") && !password) ||
+              (provider === "a1" && (!a1File || !a1File.size || a1File.size > 1024 * 1024))
+            }
+            onClick={() => task.mutate(remote ? "begin" : "local")}
           >
-            {provider === "vidaas"
-              ? "Solicitar autorização VIDaaS"
+            {remote
+              ? provider === "vidaas"
+                ? "Solicitar autorização VIDaaS"
+                : provider === "safeid"
+                  ? "Solicitar autorização SafeID"
+                  : "Solicitar autorização Bird ID"
               : "Assinar com certificado local"}
           </Button>
         </>
       )}
-      {state.stage === "authorized" && (
+      {state.stage === "authorized" && state.authorization.kind === "redirect" && (
         <>
-          <a className="underline" href={state.url} target="_blank" rel="noopener noreferrer">
-            Abrir autorização oficial VIDaaS
+          <a
+            className="underline"
+            href={state.authorization.authorizationUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Abrir autorização oficial do certificado
           </a>
           <p>
-            Autorize no VIDaaS e cole o identificador de credencial retornado pelo callback
+            Autorize no provedor e cole o identificador de credencial retornado pelo callback
             cadastrado. Não informe senha ou PIN.
           </p>
           <Field label="Identificador de credencial">
@@ -335,11 +499,46 @@ export function VidaasSigningPanel({
             />
           </Field>
           <Button
-            disabled={!/^[A-Za-z0-9_-]{1,200}$/u.test(credential.trim()) || task.isPending}
+            disabled={
+              !/^(?:[A-Za-z0-9_-]{1,200}|[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{1,200})$/u.test(
+                credential.trim(),
+              ) || task.isPending
+            }
             onClick={() => task.mutate("finish")}
           >
             Assinar e arquivar PDF
           </Button>
+        </>
+      )}
+      {state.stage === "authorized" && state.authorization.kind === "qr" && (
+        <>
+          {!authorizationPoll.error &&
+            (!authorizationPoll.data || authorizationPoll.data.status === "pending") && (
+              <>
+                <SigningQr payload={state.authorization.payload} />
+                <output>Aguardando autorização no aplicativo do certificado.</output>
+              </>
+            )}
+          {authorizationPoll.data?.status === "authorized" && (
+            <>
+              <output>Autorização recebida. Confirme a assinatura do PDF revisado.</output>
+              <Button disabled={task.isPending} onClick={() => task.mutate("finish")}>
+                Assinar e arquivar PDF
+              </Button>
+            </>
+          )}
+          {(authorizationPoll.error || authorizationPoll.data?.status === "denied") && (
+            <>
+              <p role="alert">Autorização recusada, expirada ou indisponível.</p>
+              <Button
+                variant="secondary"
+                disabled={task.isPending}
+                onClick={() => task.mutate("cancel")}
+              >
+                Reiniciar
+              </Button>
+            </>
+          )}
         </>
       )}
       {(state.stage === "prepared" || state.stage === "authorized") && (
@@ -397,18 +596,8 @@ export function VidaasSigningPanel({
             variant="secondary"
             disabled={task.isPending}
             onClick={() => {
-              if (state.stage === "prepared" || state.stage === "authorized") {
-                void request(
-                  Schema.Struct({ cancelled: Schema.Boolean }),
-                  "api/vidaas/attempts/:id",
-                  "$delete",
-                  { param: { id: state.id } },
-                ).catch(() => undefined);
-              }
-              setState({ stage: "new" });
-              setReviewed(false);
-              setFile(null);
-              task.reset();
+              if (state.stage === "prepared" || state.stage === "authorized") task.mutate("cancel");
+              else task.reset();
             }}
           >
             Reiniciar
@@ -416,5 +605,27 @@ export function VidaasSigningPanel({
         </div>
       )}
     </section>
+  );
+}
+
+function SigningQr({ payload }: { payload: string }) {
+  const qr = qrMatrixToSvgPath(encodeQrMatrix(payload));
+  return (
+    <div className="grid justify-items-center gap-2 rounded-lg border border-clinical-border p-3">
+      <div className="max-w-full rounded-lg bg-white p-2 text-black">
+        {/* eslint-disable jsx-a11y/prefer-tag-over-role -- Inline QR geometry needs an accessible image label. */}
+        <svg
+          role="img"
+          aria-label="QR Code de autorização do certificado"
+          viewBox={`0 0 ${qr.size} ${qr.size}`}
+          shapeRendering="crispEdges"
+          className="size-48 max-w-full"
+        >
+          <rect width={qr.size} height={qr.size} fill="#fff" />
+          <path d={qr.path} fill="#000" />
+        </svg>
+      </div>
+      <p className="text-center">Escaneie com o aplicativo do seu certificado digital.</p>
+    </div>
   );
 }

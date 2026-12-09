@@ -57,11 +57,11 @@ flowchart LR
   Header["Sticky PatientHeader"]
   Header -->|"[Voltar ao painel e agenda]"| Dash["/"]
   Header -->|"[Atender / Retomar]\nPOST /api/consultations/start"| TabConsulta["?tab=consulta"]
-  Header -->|"[Emitir receita]"| TabReceitas["?tab=receitas"]
-  Header -->|"[Agendar retorno]"| ReturnDlg["ReturnAppointmentDialog\nPOST /api/appointments"]
+  Header -->|"••• Mais ações: [Agendar consulta]"| AgendaNew["/agenda?new=1&patientId=:id"]
+  Header -->|"••• Mais ações: [Agendar retorno]"| ReturnDlg["ReturnAppointmentDialog\nPOST /api/appointments"]
   Header -->|"[Omni] ou Ctrl+K"| OmniDlg["OmniDialog (local parser)"]
-  Header -->|"[Exportar]"| ExportDlg["ExportPatientDialog\nPOST /api/exports/patients/:id/chart"]
-  Header -->|"[Imprimir/PDF]"| PrintSummary["/print/patients/:id/summary (_blank)"]
+  Header -->|"••• Mais ações: [Exportar]"| ExportDlg["ExportPatientDialog\nPOST /api/exports/patients/:id/chart"]
+  Header -->|"••• Mais ações: [Imprimir/PDF]"| PrintSummary["/print/patients/:id/summary (_blank)"]
   Header -->|"[Adicionar segurança]"| SafetyQuick["SafetyQuickAdd\nPOST /api/patient-safety"]
 
   OmniDlg -->|"pa ... / fr ..."| ApiVitals["POST /api/vital-signs"]
@@ -83,7 +83,7 @@ flowchart LR
 
   LiveEnc --> NoteEd["ConsultationPanel + ClinicalEditor (Yjs + Tiptap)\n[Modelos] [Toolbar + Ditado + SOAP] [Salvar] [Descartar]"]
   LiveEnc --> Transcripts["EncounterTranscripts\n[Parear celular QR] [Abrir captura] [Falante]"]
-  LiveEnc --> AiSide["EncounterAiSidebar\n[Scribe] [Escores] [Prescrições]"]
+  LiveEnc --> AiSide["EncounterAiSidebar (colapsada por padrão;\nabre com proposta pendente ou ação explícita)\n[Scribe] [Escores] [Prescrições]"]
   LiveEnc --> Conducts["Condutas vinculadas\nLabs · Sinais · Receitas · Exames · Atestados"]
   LiveEnc --> CompleteBar["Concluir atendimento\n[Revisar e concluir] -> [Confirmar conclusão]"]
 
@@ -96,10 +96,10 @@ flowchart LR
 
 | Route | Auth / Gate | Component & File | Purpose / Redirect |
 | --- | --- | --- | --- |
-| `/` | Vault + Session | `DashboardPage` (`apps/web/src/features/dashboard-page.tsx`) | Today's agenda, stats, appointment scheduling/rescheduling/linking, global patient search, local runtime status |
-| `/agenda` | Vault + Session | `AgendaPage` (`apps/web/src/features/agenda-page.tsx`) | Multi-day agenda (`Lista \| Dia \| Semana \| Mês`, `?scope=upcoming\|day\|all&date=YYYY-MM-DD&status=...&new=1`), smart 15-min slot suggestions, conflict warnings, waitlist drawer |
+| `/` | Vault + Session | `DashboardPage` (`apps/web/src/features/dashboard-page.tsx`) | Today's agenda only (next appointment + today's queue), appointment scheduling/rescheduling/linking. Patient search lives in Ctrl+K / `/patients`; connection state lives in the header status dot |
+| `/agenda` | Vault + Session | `AgendaPage` (`apps/web/src/features/agenda-page.tsx`) | Multi-day agenda, single view selector (`Lista` default | `Dia` | `Semana` | `Mês`, `?date=YYYY-MM-DD&status=...&new=1`); `Lista` shows upcoming appointments, or that day's when `?date=` is present. Smart 15-min slot suggestions, conflict warnings, waitlist drawer |
 | `/encounters` | Vault + Session | `EncountersPage` (`apps/web/src/features/encounters/encounters-page.tsx`) | Global encounters list by month, status, accent-insensitive search, quick creation (`?new=1`), rename, soft-delete trash/restore |
-| `/library` | Vault + Session | `LibraryHubPage` (`apps/web/src/features/library/library-hub-page.tsx`) | Clinical Library tabs: Document Templates (26+ built-in + custom, favorites/default), Saved Prompts, Assistant Memories, Knowledge Base (local BM25), Letterheads |
+| `/library` | Vault + Session | `LibraryHubPage` (`apps/web/src/features/library/library-hub-page.tsx`) | Clinical Library tabs: Document Templates (26+ built-in + custom, favorites/default), Saved Prompts (incl. Assistant Memories), Knowledge Base (local BM25), Letterheads. Rx protocols are available for standalone consultation and in the patient chart's `Receitas` tab (`Biblioteca de prescrições`) |
 | `/library/prompts` | Vault + Session | `LibraryPromptsPage` (`apps/web/src/features/library/prompts-section.tsx`) | Direct route to Saved Prompts with deep link to prefill `/chat?promptId=...` |
 | `/chat` | Vault + Session + `clinical:write` | `AssistantPage` (`apps/web/src/features/assistant/assistant-page.tsx`) | Conversational Clinical Assistant (`?threadId&promptId&patientId&consultationId&new=1`), cancelable SSE streaming, local citations, mandatory Cloud ZDR de-identification |
 | `/chat/list` | Vault + Session + `clinical:write` | `AssistantHistoryPage` (`apps/web/src/features/assistant/assistant-page.tsx`) | Searchable list of clinician's encrypted assistant conversations, rename, trash, and restore |
@@ -114,7 +114,7 @@ flowchart LR
 | `/calculators/$calculatorId` | Vault + Session | `MedCalcCalculatorPage` (`apps/web/src/features/medcalc/medcalc-calculator-page.tsx`) | Lazy-loaded calculator or multi-tool suite (`?tool=...`) evaluated via `/api/medcalc/*` + documentation + quick search |
 | `/calculator/$id` | Redirect | `legacyCalculatorRoute` (`apps/web/src/router.tsx`) | Redirects (`replace: true`) to `/calculators/$calculatorId` preserving search/hash/state |
 | `/audit` | Vault + Session + `audit:read` | `AuditPage` (`apps/web/src/features/audit-page.tsx`) | Last 100 operational audit events (admin only; others see restricted notice) |
-| `/settings` | Vault + Session + `settings:read` | `SettingsPage` (`apps/web/src/features/settings-page.tsx`) | Sub-navigated settings (`?section=general\|telemetry\|schedule\|services\|notifications\|team\|data\|trash\|integrations`): profile/PIN/password, vault security, AI roles, schedule/blocks/holidays/locations, services, notifications, users, backups/restore, trash, API keys/MCP/Google Calendar |
+| `/settings` | Vault + Session + `settings:read` | `SettingsPage` (`apps/web/src/features/settings-page.tsx`) | Dois mundos com sub-navegação (`?section=...`): **Perfil e agenda** — `general` (perfil/PIN/senha, aparência, editor, acesso local, Google Agenda, diagnóstico de assinatura e validade do certificado local), `schedule` (agenda/bloqueios/feriados/locais), `services`, `notifications`, `trash`; **Administração** (só `settings:manage`, exceto `ai`, que exige `clinical:write` — o mesmo gate das rotas `/api/settings/ai` no servidor) — `vault` (segurança do cofre), `data` (backups/restore, delta), `team` (usuários, pareamento), `telemetry`, `resources`, `ai` (funções de IA), `integrations` (chaves de API/MCP), `documents` (cabeçalho de documentos). Sem `settings:manage`, uma seção de Administração mostra um aviso de acesso restrito (exceto `ai`, aberta a quem tem `clinical:write`). |
 | `/settings/trash` | Vault + Session + `settings:read` | `SettingsPage` (`apps/web/src/features/settings-page.tsx`) | Direct URL for auditable organization trash and restoration |
 | `/capture/$encounterId` | `captureToken` OR Session | `MobileCapturePage` (`apps/web/src/features/mobile-capture/mobile-capture-page.tsx`) | Phone/tab 16 kHz PCM audio capture, collaborative Yjs quick notes, live transcript |
 | `/print/prescriptions/$id` | Vault + Session | `PrintPage kind="prescription"` (`apps/web/src/features/print-page.tsx`) | Print/PDF layout for a prescription |
@@ -180,11 +180,12 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 
 | Button / Control | Gate / Condition | Leads to / Effect |
 | --- | --- | --- |
-| `+ Novo` quick-create dropdown | Permissions per target (`clinical:write` / `patients:write`) | Opens `/encounters?new=1`, `/patients?new=1`, `/agenda?new=1`, `/library?new=document-template`, `/library?new=knowledge-base`, or `/chat?new=1` |
-| `Buscar…` (`Ctrl+K` / `Cmd+K` outside chart & calculator detail) | Clinical shell | Opens global `CommandPalette` (pages, live patient search, permitted quick actions, theme, performance mode, help) |
-| Sidebar / Mobile Drawer links: `Painel` (`/`), `Agenda` (`/agenda`), `Atendimentos` (`/encounters`), `Pacientes` (`/patients`), `Assistente Clínico` (`/chat`), `Biblioteca` (`/library`), `Calculadoras` (`/calculators`), `Pendências` (`/pending`), `Auditoria` (`/audit`), `Configurações` (`/settings`) | Clinical shell (`Pacientes`: `records:read`; `Assistente Clínico`: `clinical:write`; `Auditoria`: `audit:read`; `Configurações`: `settings:read`) | Client-side route navigation (closes mobile drawer); collapsible desktop rail (`Recolher barra lateral` / `Expandir barra lateral`) |
+| `+ Novo` quick-create dropdown | Permissions per target (`clinical:write` / `patients:write`) | Opens `/encounters?new=1`, `/patients?new=1`, or `/agenda?new=1` |
+| `Ctrl+K` / `Cmd+K` and header `Buscar` icon button | Clinical shell & MedCalc | Opens global `CommandPalette` (pages, live patient search, permitted quick actions, theme, performance mode, help) |
+| Sidebar / Mobile Drawer links: `Painel` (`/`), `Agenda` (`/agenda`), `Pacientes` (`/patients`), `MedCalc` (`/calculators`), `Biblioteca` (`/library`), `Configurações` (`/settings`) | Clinical shell (`Pacientes`: `records:read`; `Configurações`: `settings:read`) | Client-side route navigation (closes mobile drawer); collapsible desktop rail (`Recolher barra lateral` / `Expandir barra lateral`). Removed links (`/encounters`, `/chat`, `/microphone`, `/pending`, `/audit`) remain as routes, reachable via `Ctrl+K` (CommandPalette pages) |
 | Native sidebar links: `Pacientes` (`/vault/patients`), `Calculadoras` (`/calculators`), `Cofre` (`/vault/settings` → `/settings`), `Painel clínico` (`/`) | Native vault shell | Client-side route navigation |
-| `Assistente Clínico` header toggle | Clinical shell + `clinical:write` | Toggles floating `AssistantDock` (`open` / `shrunken` / `closed`) scoped to global or current encounter |
+| Dot único de estado (verde/âmbar/vermelho) no header | Clinical shell | Opens status popover with connection, microphone and session/vault details (reconnect, QR connect, open linked encounter, microphone mode); red while offline or recording, amber while connecting/transitioning |
+| `Assistente Clínico` | Clinical shell + `clinical:write` | Via `/chat` (paleta `Ctrl+K` or direct route); the floating `AssistantDock` was removed from the shell. AI provider status lives in Settings → `Preparar IA` (`/settings?section=ai`) |
 | `Avisos` (`AlertsPopover`) bell button | Clinical shell | Lists unread/recent alerts, marks single or all read (`clinical:write`), plays optional opt-in Web Audio chime, links to `/settings?section=notifications` |
 | User profile menu (sidebar footer) | Clinical & native shell | Switches theme (`Claro`/`Escuro`/`Sistema`), toggles performance mode, opens help, locks session, or locks vault (`settings:manage`) |
 | `Abrir navegação` / `Fechar navegação` | Viewport `< md` | Opens / closes `MobileNavigation` dialog |
@@ -199,7 +200,7 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 | --- | --- | --- |
 | `Buscar paciente` (`/`) | All roles | Navigates to `/patients` |
 | `Ver agenda completa` (`/`) / `Voltar ao painel do dia` (`/agenda`) | All roles | Switches between today's dashboard and multi-day `/agenda` |
-| `Próximos` / `Por data` (+ `Data` + `Hoje`) / `Todos` / `Status` (`/agenda`) | All roles | Updates `/agenda` search params. Agenda and dashboard queries pass the browser's local day boundaries as UTC instants. The end boundary is exclusive. |
+| `Lista` / `Dia` / `Semana` / `Mês` (seletor único, `Lista` padrão) / `Status` (`/agenda`) | All roles | Switches the agenda view; `Dia`/`Semana`/`Mês` navigate by period (`Data` + `Hoje`); `Lista` shows upcoming appointments, or the `?date=` day with `Ver próximos` to clear it. Updates `/agenda` search params. Agenda and dashboard queries pass the browser's local day boundaries as UTC instants. The end boundary is exclusive. |
 | `Atender` / `Retomar` (agenda row) | `clinical:write` & linked `patientId` & `scheduled\|in_progress` | `POST /api/consultations/start`, prefetches patient & safety → `/patients/$patientId?tab=consulta` |
 | `Vincular paciente` / `Remarcar` (agenda row) → `Salvar alteração` / `Cancelar` | `clinical:write` (`!patientId` or `scheduled`) | Opens inline `AppointmentEditor` (`PATCH /api/appointments/:id`) to link a registered patient and/or change date, duration, reason, notes |
 | `Faltou` / `Cancelar` (agenda row) | `clinical:write` & `scheduled` | Opens inline reason form (`>= 3 chars`): `Confirmar` → `PATCH /api/appointments/:id` (`no_show` / `cancelled`); `Voltar` closes |
@@ -208,8 +209,7 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 | `Agendar` | `clinical:write` & patient bound | `POST /api/appointments` (idempotent `requestId`), invalidates `dashboard` and `appointments` |
 | `Anterior` / `Próxima` (`/agenda`) | Offset pagination (30/page) | Paginates `GET /api/appointments` |
 | Google Calendar busy block / conflict marker | All roles with schedule access | `GET /api/schedule/blocks` provides read-only busy intervals in list and calendar views. Editors use `POST /api/schedule/conflicts` before submitting an appointment. |
-| Patient row (`Busca global de pacientes`, shortcut `/`) | All roles | Navigates to `/patients/$patientId` (`resumo`) |
-| `Tentar novamente` | Dashboard, agenda, or search error | Refetches failed query |
+| `Tentar novamente` | Dashboard or agenda error | Refetches failed query |
 
 ### 5.5 Patients Page (`/patients`, `patients-page.tsx`)
 
@@ -229,11 +229,12 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 | --- | --- | --- |
 | `Voltar ao painel e agenda` | All roles | Navigates to `/` |
 | `Atender` / `Retomar` | `clinical:write` | `POST /api/consultations/start` (`appointmentId: null`) → `?tab=consulta` |
-| `Emitir receita` | `clinical:write` & `safetyState === "ready"` | Switches to `?tab=receitas` |
-| `Agendar retorno` | `clinical:write` | Opens `ReturnAppointmentDialog`: `Confirmar retorno` (`POST /api/appointments`) / `Cancelar`; success shows `Ver agenda.` (`/agenda?scope=day&date=YYYY-MM-DD`) |
 | `Omni` (`Ctrl+K`) | `clinical:write` & `safetyState === "ready"` | Opens `OmniDialog` (Section 4): `Confirmar criação` / `Cancelar` / `Fechar Omni` |
-| `Exportar` | `clinical:write && records:read` | Opens `ExportPatientDialog`: requires purpose (>= 5 chars), checkbox, and `EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA` → `Baixar JSON legível` (`POST /api/exports/patients/:id/chart`). Includes active encounter documents linked to the exported patient and consultations. |
-| `Imprimir/PDF` | All roles | Opens `/print/patients/$patientId/summary` in new tab (`_blank`) |
+| `••• Mais ações` → `Agendar consulta` | `clinical:write`, no prior consultation | Navigates to `/agenda?new=1&patientId=:id` |
+| `••• Mais ações` → `Agendar retorno` | `clinical:write` | Opens `ReturnAppointmentDialog`: `Confirmar retorno` (`POST /api/appointments`) / `Cancelar`; success shows `Ver agenda.` (`/agenda?date=YYYY-MM-DD`) |
+| `••• Mais ações` → `Exportar` | `clinical:write && records:read` | Opens `ExportPatientDialog`: requires purpose (>= 5 chars), checkbox, and `EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA` → `Baixar JSON legível` (`POST /api/exports/patients/:id/chart`). Includes active encounter documents linked to the exported patient and consultations. |
+| `••• Mais ações` → `Imprimir/PDF` | All roles | Opens `/print/patients/$patientId/summary` in new tab (`_blank`) |
+| `Receitas` tab (`Alt+P`) | All roles (write needs `clinical:write`) | Receives prescriptions; the header no longer has an `Emitir receita` button. |
 | `Adicionar segurança` → `Salvar` / `Fechar` | `clinical:write` & `safetyState === "ready"` | Inline `SafetyQuickAdd` → `POST /api/patient-safety` |
 | 8 Tab buttons (`Resumo`, `Linha do tempo`, `Consulta`, `Receitas`, `Exames`, `Atestados`, `Revisões`, `Cadastro`) | All roles | Updates `?tab=...` (`replace: true`), supports Arrow/Home/End keys |
 
@@ -264,6 +265,9 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 | Button / Control | Component | Gate / Condition | Leads to / Effect |
 | --- | --- | --- | --- |
 | `Iniciar atendimento` | `ClosedEncounterWorkspace` | `clinical:write`, no active encounter | `POST /api/consultations/start` starts the evolution with the selected template or uses the `isDefault` template when the request omits a choice. |
+| Dock `Transcrição` / `Propostas IA` / `Condutas rápidas` | `ActiveEncounterWorkspace` | Active encounter | Default is editor + `Transcrição`; `Propostas IA` starts hidden and auto-opens when a new AI proposal arrives (or on explicit selection). |
+| Condutas `Sinais` / `Labs` / `Receitas` / `Exames` / `Atestados` | `ActiveEncounterWorkspace` | `recordsState === "ready"` | Internal tabs: only the active conduct is visible while inactive panels stay mounted with `hidden`, preserving `useClinicalFormDraft` autosave timers, `useBlocker` navigation guards, and ephemeral `Labs` / OCR import state across conduct switches. |
+| `Assistente Clínico` | `ActiveEncounterWorkspace` | `clinical:write` | Navigates to `/chat` with `?patientId&consultationId` (confirms before interrupting active desktop audio recording; `/chat` links back to the consultation and preserves the consultation context when creating a thread). |
 | `Informações` → gestação, amamentação, creatinina instável e terapia renal substitutiva | `ConsultationPanel` | `clinical:write` | Saves the reviewed status for this encounter through `PATCH /api/consultations/:id`. The Rx engine reads the signed clinical record on proposal and approval. |
 | `Reabrir com auditoria` → `Reabrir` / `Cancelar` | `ClosedEncounterWorkspace` | `clinical:write`, reason >= 3 chars | `POST /api/consultations/:id/reopen` |
 | `Aplicar modelo de evolução` or `Aplicar modelo` | `ClinicalTemplatePicker` in the evolution and additional document editors | `clinical:write`, editor ready | Loads rich content from `GET /api/library/templates` and resolves placeholders with the current consultation context. Choose `Inserir no cursor` or `Substituir`. Replacing a nonempty document requires confirmation. |
@@ -293,7 +297,7 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 
 | Button / Control | Component | Gate / Condition | Leads to / Effect |
 | --- | --- | --- | --- |
-| `Biblioteca de prescrições` → `Cenário`, `Especialidade`, `Buscar fármaco` | `RxLibrary` | `records:read` | `GET /api/prescriptions/catalog` → consultation sections, source pages and item-level audit |
+| `Biblioteca de prescrições` → `Cenário`, `Especialidade`, `Buscar fármaco` | `RxLibrary` | `records:read` | `GET /api/prescriptions/catalog` → consultation sections, source pages and item-level audit. Contextual prescription entry point; standalone consultation remains in `/library` |
 | `Conferência pediátrica` → `Conferir cálculo` | `RxLibrary` | `clinical:write` | `GET /api/prescriptions/pediatric-weight` refreshes the linked patient's weight after vital-sign changes. A manual weight remains selected until `Usar peso do prontuário`. Changing the weight used clears the previous result. `POST /api/prescriptions/pediatric-check` checks the entered source parameters and limits |
 | Frequent med chips & `Duplicar última` | `PrescriptionPanel` | `clinical:write` | Populates active medication or copies latest prescription |
 | Local medication reference buttons | `PrescriptionPanel` | `clinical:write`, query >= 2 chars | `POST /api/clinical-references/medications/search` → fills dose/route/frequency/instructions |
@@ -354,33 +358,35 @@ immediately along with the rest of the application and shows `Conexão protegida
 | `Salvar perfil` | `MyProfilePanel` | All roles | `PATCH /api/auth/profile` |
 | `Ativar meu PIN` / `Alterar meu PIN` / `Remover PIN` | `MyPinPanel` | All roles (current password required) | `POST /api/auth/pin` / `DELETE /api/auth/pin` |
 | `Alterar senha` | `MyPasswordPanel` | All roles | `POST /api/auth/change-password` (pauses & resumes WS supervisor via `renewSession`, revokes other sessions) |
-| `Trancar cofre agora` | `VaultSecurityPanel` | `settings:manage` (`admin`) | Clears private state + `POST /api/vault/lock` |
+| `Trancar cofre agora` | `VaultSecurityPanel` (`/settings?section=vault`, Administração) | `settings:manage` (`admin`) | Clears private state + `POST /api/vault/lock` |
 | `Ativar auto-desbloqueio` / `Desativar auto-desbloqueio` | `VaultSecurityPanel` | `settings:manage` + master password | `POST /api/vault/os-unlock` |
 | `Tempo de inatividade` `<select>` | `VaultSecurityPanel` | `settings:manage` | `PATCH /api/vault/security` (`inactivityTimeoutMinutes`: `null \| 5 \| 15 \| 30`) |
 | `Exibir lista de perfis clicáveis na LAN` checkbox | `VaultSecurityPanel` | `settings:manage` | `PATCH /api/vault/security` (`exposeProfilesOnLan`) |
 | `Gerar nova chave de recuperação` → `Copiar`, `Imprimir` | `VaultSecurityPanel` | `settings:manage` + master password | `POST /api/vault/recovery-key/regenerate` |
 | `Trocar senha mestra` | `VaultSecurityPanel` | `settings:manage` | `POST /api/vault/recovery` (re-wraps same VMK) |
-| `Preparar IA` | Settings (`/settings?section=ai`) | `clinical:write` | Links to the Strata download and local-resource installation guide. `Verificar IA neste computador` reads `GET /api/settings/ai/setup` for model names at the two known loopback endpoints and the presence of local model files. `Preencher funções de texto sem provedor` fills empty text roles. A test link opens a new Assistant chat after saving. |
+| `Preparar IA` | Settings (`/settings?section=ai`, Administração) | `clinical:write` na IU e no servidor (as rotas `/api/settings/ai` autorizam `clinical:write`) | Links to the Strata download and local-resource installation guide. `Verificar IA neste computador` reads `GET /api/settings/ai/setup` for model names at the two known loopback endpoints and the presence of local model files. `Preencher funções de texto sem provedor` fills empty text roles. A test link opens a new Assistant chat after saving. |
 | `Recursos locais` | Settings (`/settings?section=resources`) | `settings:manage`, loopback on a supported Desktop platform | Lists platform-compatible resources. `GET /api/settings/local-resources` supplies volume free space, estimated requirements, readiness and job progress. `POST /api/settings/local-resources` saves the data folder, toggles a tested resource, or starts one install, test, update, rollback, reinstall or removal operation at a time. |
 | `Privacidade e diagnósticos` | Settings (`/settings?section=telemetry`) | `settings:manage` | `GET /api/settings/telemetry` reads technical session aggregates and exporter status; `PATCH /api/settings/telemetry` changes independent local, usage, performance and error preferences, including revocation of external sharing. |
 | `IA neste computador` | Remote Electron Settings | Native origin-scoped execution grant | Lists sanitized fixed-catalog resources; install, test, update and activation require native confirmation. Foreground native decision preference can be selected; hosted deidentification stays on the server. Revocation stops workers. |
-| `Salvar provedores de IA` | `AiSettingsSection` | `clinical:write` | `PUT /api/settings/ai` saves the six role settings (`stt`, `deidentifier`, `scribe`, `score_router`, `score_extractor`, `rx_selector`). `NVIDIA Nemotron` is available under `Transcrição de áudio`, `OpenMed PII Português` under `Desidentificação local`, `Liquid d1-2B Q8_0` under `Seleção de escores` and `Seleção de prescrições`, and `Cloud ZDR` for Scribe, scores, and prescriptions. |
+| `Salvar provedores de IA` | `AiSettingsSection` (`/settings?section=ai`, Administração) | `clinical:write` na IU e no servidor (a rota `PUT /api/settings/ai` autoriza `clinical:write`) | `PUT /api/settings/ai` saves the six role settings (`stt`, `deidentifier`, `scribe`, `score_router`, `score_extractor`, `rx_selector`). `NVIDIA Nemotron` is available under `Transcrição de áudio`, `OpenMed PII Português` under `Desidentificação local`, `Liquid d1-2B Q8_0` under `Seleção de escores` and `Seleção de prescrições`, and `Cloud ZDR` for Scribe, scores, and prescriptions. |
 | `Copiar link` / `Testar conexão` | `SettingsPage` (`EndpointRow`) | All roles | Copies endpoint URL / probes `GET <url>/healthz` |
-| `Salvar configurações` | `DocumentSettingsForm` | `settings:manage` | `PATCH /api/settings` (clinic header & document footer) |
+| `Salvar configurações` | `DocumentSettingsForm` (`/settings?section=documents`, Administração) | `settings:manage` | `PATCH /api/settings` (clinic header & document footer) |
 | `Criar usuário` | `UsersPanel` | `users:manage` (`admin`) | `POST /api/users` |
 | Role `<select>` per user | `UsersPanel` | `users:manage`, `user.id !== ownId` | `PATCH /api/users/:id` |
 | `Gerenciar sessões` / `Ocultar sessões` → `Revogar sessão` | `UsersPanel` | `users:manage` | `GET /api/users/:id/sessions` → `DELETE /api/users/sessions/:id` |
 | `Redefinir senha` → `Confirmar redefinição` / `Cancelar` | `UsersPanel` | `users:manage`, `user.id !== ownId`, reason >= 5 chars | `POST /api/users/:id/reset-password` (revokes sessions & clears PIN lock) |
-| `Criar cópia criptografada` | `NativeBackupPanel` | `settings:manage` | `POST /api/vault/snapshots` (queues background job) |
+| `Criar cópia criptografada` | `NativeBackupPanel` (`/settings?section=data`, Administração) | `settings:manage` | `POST /api/vault/snapshots` (queues background job) |
 | `Descartar minhas prévias pendentes` | `NativeBackupPanel` | `settings:manage` | `DELETE /api/vault/restore/transient` |
 | `Baixar .pepvault` / `Baixar cópia anterior preservada` | `NativeBackupPanel` (`JobRow`) | `settings:manage`, succeeded snapshot/restore job | Downloads `GET /api/vault/snapshots/:id/file` |
 | `Enviar arquivo criptografado` → `Validar cópia antes de restaurar` → `Restaurar cópia validada` | `NativeBackupPanel` | `settings:manage` (upload <= 64 MiB or local path, passphrase >= 12, confirmation `RESTAURAR`) | `POST /api/vault/restore/uploads` → `POST /api/vault/restore/preflight` → `POST /api/vault/restore/apply` |
 | `Salvar rotina de cópias` | `BackupPolicyForm` | `settings:manage` | `PATCH /api/vault/backup-policy` (5–10080 min) |
-| `Gerar token` / `Gerar novo token` / `Copiar` / `Revogar` | `PairingPanel` | `settings:manage` | `POST /api/pairing-tokens` / `DELETE /api/pairing-tokens/:id` |
-| `Conectar Google Agenda` → `Autorizar no Google` | `CalendarPanel` | `clinical:write` and configured hub | `POST /api/integrations/google-calendar/connect` issues the consent link. Google returns to `GET /api/integrations/google-calendar/callback`. Electron opens consent in the system browser. |
-| `Direção da sincronização` / `Calendário` → `Salvar calendário` | `CalendarPanel` | `clinical:write` with a valid grant | `GET /api/integrations/google-calendar/calendars` lists eligible calendars. `PUT /api/integrations/google-calendar` validates and saves direction and calendar. |
-| `Sincronizar agora` | `CalendarPanel` | `clinical:write` with a selected calendar | `POST /api/integrations/google-calendar/sync` queues a job. `GET /api/integrations/google-calendar` reports status, the last sync time, and sanitized errors. |
-| `Cancelar autorização` / `Desconectar Google Agenda` | `CalendarPanel` | `clinical:write` with pending consent or a grant | `POST /api/integrations/google-calendar/disconnect` cancels consent, removes local credentials and imported busy blocks, and requests provider revocation. |
+| `Gerar token` / `Gerar novo token` / `Copiar` / `Revogar` | `PairingPanel` (`/settings?section=team`, Administração) | `settings:manage` | `POST /api/pairing-tokens` / `DELETE /api/pairing-tokens/:id` |
+| `Servidor local` (submenu: endereço do servidor, copiar endereço, recarregar) | Electron application menu (`apps/desktop/src/main.ts`, `buildApplicationMenu`) | Local operator (window-local, no permission gate) | Server operation lives in a discreet submenu, off the main menu path; reload only restarts the renderer view. Closing the window still shuts down the embedded server cleanly (`before-quit` → `stopEmbeddedServer`). Window background follows the design tokens (`#f6f3ea` light / `#0f1a15` dark). |
+| `Desativar execução de IA local` | Electron application menu (`apps/desktop/src/main.ts`) | Remote execution grant active | Revokes the native device-execution grant; stays on the main menu path so consent revocation is one click away. |
+| `Conectar Google Agenda` → `Autorizar no Google` | `CalendarPanel` (`/settings`, Perfil) | `clinical:write` and configured hub | `POST /api/integrations/google-calendar/connect` issues the consent link. Google returns to `GET /api/integrations/google-calendar/callback`. Electron opens consent in the system browser. |
+| `Direção da sincronização` / `Calendário` → `Salvar calendário` | `CalendarPanel` (`/settings`, Perfil) | `clinical:write` with a valid grant | `GET /api/integrations/google-calendar/calendars` lists eligible calendars. `PUT /api/integrations/google-calendar` validates and saves direction and calendar. |
+| `Sincronizar agora` | `CalendarPanel` (`/settings`, Perfil) | `clinical:write` with a selected calendar | `POST /api/integrations/google-calendar/sync` queues a job. `GET /api/integrations/google-calendar` reports status, the last sync time, and sanitized errors. |
+| `Cancelar autorização` / `Desconectar Google Agenda` | `CalendarPanel` (`/settings`, Perfil) | `clinical:write` with pending consent or a grant | `POST /api/integrations/google-calendar/disconnect` cancels consent, removes local credentials and imported busy blocks, and requests provider revocation. |
 | `Segurança e lacunas de conformidade` / `Configuração LAN/Tailscale` | `SettingsPage` | All roles | Opens `/docs/security-compliance.md` and `/docs/access-local.md` (`_blank`) |
 
 ### 5.11 Native Vault Isolated Workspace (`/vault/*`, `native-vault/*`)
@@ -398,8 +404,6 @@ immediately along with the rest of the application and shows `Conexão protegida
 | Shortcut / Macro | Active Scope | Effect | Conflict / Caveat |
 | --- | --- | --- | --- |
 | `Ctrl+L` / `Cmd+L` | Anywhere in clinical `AppShell` | Locks session (`POST /api/auth/lock-session` → `/login`) | Keeps vault unlocked; ignores Alt/Shift combos |
-| `/` | `/` (`DashboardPage`), outside inputs | Focuses global patient search input | Disabled when focus is in input/textarea/select/contenteditable |
-| `/` | Editable `ClinicalEditor` | Opens quick commands for headings, lists, tables, dividers, SOAP, and available clinical variables | Type to filter. Use arrow keys to highlight, `Enter` or `Tab` to insert, and `Esc` to close. |
 | `Ctrl+K` / `Cmd+K` | Global clinical shell / `/patients/$patientId` / `/calculators/$calculatorId` | Opens global `CommandPalette` anywhere in the shell, **Omni** on `/patients/$patientId` (`clinical:write`), or MedCalc `CalculatorQuickSearch` on `/calculators/$calculatorId` | Context-specific: patient chart and calculator detail keep their dedicated quick dialogs |
 | `Ctrl+S` / `Cmd+S` | Active consultation or open additional document (`clinical:write`) | Saves the mounted evolution or additional document | The active editor's save conditions apply. |
 | `Alt+N` | `/patients/$patientId` | Switches to `?tab=consulta` | Does not auto-start encounter if none is active |
@@ -424,13 +428,13 @@ consultation starts with that model when the clinician leaves the choice at its 
 
 | Role | Granted Permissions | Visible / Enabled UI Capabilities |
 | --- | --- | --- |
-| `admin` | `records:read`, `patients:write`, `clinical:write`, `audit:read`, `settings:read`, `settings:manage`, `users:manage` | Full clinical & administrative access: Audit, Users/Sessions, Backups/Restore, Vault Lock & Security, Document Header, Pairing Tokens |
-| `clinician` | `records:read`, `patients:write`, `clinical:write`, `settings:read` | Full clinical chart, Omni, Encounters, AI proposals, AI Settings, Export, MedCalc, own Profile/PIN/Password. No Audit, Users, Backups, Vault Lock, or Pairing |
+| `admin` | `records:read`, `patients:write`, `clinical:write`, `audit:read`, `settings:read`, `settings:manage`, `users:manage` | Full clinical & administrative access: Audit, Users/Sessions, Backups/Restore, Vault Lock & Security, Document Header, Pairing Tokens, AI Providers, API Keys/MCP |
+| `clinician` | `records:read`, `patients:write`, `clinical:write`, `settings:read` | Full clinical chart, Omni, Encounters, AI proposals, AI provider settings (`/settings?section=ai`), Export, MedCalc, own Profile/PIN/Password, Google Calendar. No Audit, Users, Backups, Vault Lock, Pairing, or API Keys/MCP |
 | `viewer` | `records:read`, `settings:read` | Read-only chart, timeline, revisions, print, MedCalc, own Profile/PIN/Password. Cannot start/edit encounters, use Omni, emit docs, export, or manage settings |
 | `captureToken` (short-lived) | Encounter-scoped audio + Yjs note + live transcript only | Standalone `/capture/$encounterId?captureToken=...`. Cannot commit chart, approve proposals, or view other patients |
 
 Key fail-closed UI guards:
-- **`safetyState !== "ready"`**: Disables `Emitir receita`, `Omni`, and blocks `PrescriptionPanel` + AI Rx approval.
+- **`safetyState !== "ready"`**: Disables `Omni` and blocks `PrescriptionPanel` + AI Rx approval (the header no longer has an `Emitir receita` button; the `Receitas` tab / `Alt+P` is the route).
 - **`recordsState !== "ready"`**: Blocks encounter conduct panels and `Revisar e concluir` in `ActiveEncounterWorkspace`.
 - **Blocking Rx alert (`severity: "blocking"`)**: Forces `blocked: true` in `RxProposalCard` and removes/disables `Aprovar prescrição` (also enforced server-side).
 - **Encrypted auto-drafts**: Active encounters auto-save consultation text (`PATCH /api/consultations/:id/draft`) and form drafts (`vitals`, `prescription`, `examRequest`, `medicalCertificate` via `PATCH /api/consultations/:id/form-drafts/:formType`) with `useBlocker` navigation guards.

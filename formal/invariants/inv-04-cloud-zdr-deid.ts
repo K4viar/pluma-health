@@ -9,7 +9,10 @@ import { Schema, SchemaAST } from "effect";
 import { type Awaitable, InvariantCheck } from "./check";
 
 type Identifier = Omit<DeidentificationMap[number], "token">;
-type AllowlistEntry = Pick<CloudZdrProvider, "providerId" | "zdrAllowlistId" | "baseUrl" | "model">;
+type AllowlistEntry = Pick<
+  CloudZdrProvider,
+  "providerId" | "zdrAllowlistId" | "baseUrl" | "model"
+> & { directTextCredentialRef?: string };
 
 type ZdrInput = {
   provider: AiProviderConfig;
@@ -51,11 +54,39 @@ const fixtureAllowlist = [
     zdrAllowlistId: cloud.zdrAllowlistId,
     baseUrl: cloud.baseUrl,
     model: cloud.model,
+    directTextCredentialRef: cloud.apiKeyRef,
   },
 ];
-const providers = [
+const providers: readonly {
+  label: string;
+  provider: AiProviderConfig;
+  permitted: boolean;
+  allowlist?: readonly AllowlistEntry[];
+}[] = [
   { label: "local", provider: local, permitted: true },
   { label: "allowlisted", provider: cloud, permitted: true },
+  {
+    label: "direct authorized",
+    provider: makeCloud({ ...cloud, requireDeidentification: false }),
+    permitted: true,
+  },
+  {
+    label: "direct wrong credential",
+    provider: makeCloud({ ...cloud, requireDeidentification: false, apiKeyRef: "wrong" }),
+    permitted: false,
+  },
+  {
+    label: "ambiguous pseudonymized route",
+    provider: cloud,
+    permitted: false,
+    allowlist: [...fixtureAllowlist, ...fixtureAllowlist],
+  },
+  {
+    label: "ambiguous direct route",
+    provider: makeCloud({ ...cloud, requireDeidentification: false }),
+    permitted: false,
+    allowlist: [...fixtureAllowlist, { ...fixtureAllowlist[0]!, directTextCredentialRef: "wrong" }],
+  },
   {
     label: "wrong endpoint",
     provider: makeCloud({ ...cloud, baseUrl: "https://zdr.example.invalid/other" }),
@@ -161,22 +192,29 @@ export const wrapZdrModel: ZdrWrap = (input, transport) => {
 
   if (provider.kind === "cloud_zdr") {
     const url = new URL(provider.baseUrl);
+    const matches = allowlist.filter(
+      (entry) =>
+        entry.providerId === provider.providerId &&
+        entry.zdrAllowlistId === provider.zdrAllowlistId &&
+        entry.baseUrl === provider.baseUrl &&
+        entry.model === provider.model,
+    );
     if (
       path === "raw" ||
-      input.deidentifier !== undefined ||
+      (provider.requireDeidentification && input.deidentifier !== undefined) ||
       url.protocol !== "https:" ||
-      !allowlist.some(
-        (entry) =>
-          entry.providerId === provider.providerId &&
-          entry.zdrAllowlistId === provider.zdrAllowlistId &&
-          entry.baseUrl === provider.baseUrl &&
-          entry.model === provider.model,
-      )
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      matches.length !== 1 ||
+      (!provider.requireDeidentification &&
+        matches[0]?.directTextCredentialRef !== provider.apiKeyRef)
     ) {
       throw new ZdrPolicyViolationError({ message: "Transporte indisponível para ZDR." });
     }
     let nextToken = 0;
-    for (const identifier of identifiers) {
+    for (const identifier of provider.requireDeidentification ? identifiers : []) {
       let token: string;
       do {
         token = `[[pep:${nextToken++}]]`;
@@ -207,9 +245,9 @@ export async function verifyCloudZdrDeidentification(zdrWrap?: ZdrWrap) {
   const check = new InvariantCheck("INV-04");
   const flagSchema = CloudZdrProvider.fields.requireDeidentification.ast;
   check.require(
-    SchemaAST.isLiteral(flagSchema) && flagSchema.literal === true,
+    SchemaAST.isBoolean(flagSchema),
     flagSchema,
-    "Cloud flag must be a true literal",
+    "Cloud flag must be an explicit boolean",
   );
   const { requireDeidentification, ...withoutFlag } = cloud;
   for (const flag of [requireDeidentification, undefined, false, null, "true", 1, {}]) {
@@ -217,17 +255,17 @@ export async function verifyCloudZdrDeidentification(zdrWrap?: ZdrWrap) {
       flag === undefined ? withoutFlag : { ...cloud, requireDeidentification: flag };
     check.count("de-identification schema cases");
     check.require(
-      isCloudProvider(candidate) === (flag === true),
+      isCloudProvider(candidate) === (typeof flag === "boolean"),
       candidate,
-      "Cloud config must require literal true",
+      "Cloud config must require an explicit boolean",
     );
   }
 
   const liveRetries: Promise<void>[] = [];
-  for (const { label, provider, permitted } of providers) {
+  for (const { label, provider, permitted, allowlist = fixtureAllowlist } of providers) {
     for (const path of ["generate", "stream", "retry", "raw"] satisfies ZdrInput["path"][]) {
       for (const fixture of corpus) {
-        const input: ZdrInput = { provider, path, allowlist: fixtureAllowlist, ...fixture };
+        const input: ZdrInput = { provider, path, allowlist, ...fixture };
         const expectSuccess = permitted && (provider.kind === "local" || path !== "raw");
         const verify = async (wrap: ZdrWrap) => {
           const requests: WireRequest[] = [];
@@ -272,7 +310,7 @@ export async function verifyCloudZdrDeidentification(zdrWrap?: ZdrWrap) {
               example,
               "Transport destination changed",
             );
-            if (provider.kind === "cloud_zdr") {
+            if (provider.kind === "cloud_zdr" && provider.requireDeidentification) {
               const normalized = JSON.stringify(JSON.parse(request.body));
               for (const { originalValue } of fixture.identifiers) {
                 const jsonToken = JSON.stringify(originalValue).slice(1, -1);
@@ -289,6 +327,12 @@ export async function verifyCloudZdrDeidentification(zdrWrap?: ZdrWrap) {
                   `Non-identifying clinical text changed: ${text}`,
                 );
               }
+            } else {
+              check.require(
+                decodeWire(request.body).prompt === fixture.prompt,
+                example,
+                "Direct/local route changed the original prompt",
+              );
             }
           }
           check.require(

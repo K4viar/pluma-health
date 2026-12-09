@@ -11,7 +11,8 @@
     "./ids": "./src/ids.ts",
     "./agenda-calendar": "./src/agenda-calendar.ts",
     "./patient-display": "./src/patient-display.ts",
-    "./local-storage": "./src/local-storage.ts"
+    "./local-storage": "./src/local-storage.ts",
+    "./qr-svg": "./src/qr-svg.ts"
   },
   "scripts": {
     "typecheck": "bun check"

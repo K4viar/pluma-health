@@ -5,7 +5,7 @@ import {
   scorePipelineLayer,
   ScribeService,
   ScribeServiceLive,
-  withMandatoryDeidentification,
+  withZdrTextPolicy,
 } from "@medsuite/ai-pipeline";
 import { TranscriptTurnId } from "@medsuite/contracts";
 import { createNativeLeanEngineAdapter } from "@medsuite/medcalc-core/lean/native";
@@ -156,14 +156,21 @@ const liveInvariantAdapters = {
     const model =
       provider.kind === "local"
         ? transportModel
-        : withMandatoryDeidentification(transportModel, provider, {
+        : withZdrTextPolicy(transportModel, provider, {
             ...(deidentifier !== "missing" && { deidentifierModel }),
             allowlist: allowlist.map(
-              ({ providerId, zdrAllowlistId, baseUrl, model: modelLocal }) => ({
+              ({
+                providerId,
+                zdrAllowlistId,
+                baseUrl,
+                model: modelLocal,
+                directTextCredentialRef,
+              }) => ({
                 id: zdrAllowlistId,
                 providerId,
                 baseUrl,
                 models: [modelLocal],
+                ...(directTextCredentialRef && { directTextCredentialRef }),
               }),
             ),
             contextPii: {

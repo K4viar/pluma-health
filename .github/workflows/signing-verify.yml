@@ -1,0 +1,113 @@
+name: Synthetic certificate interoperability
+on:
+  pull_request:
+    paths:
+      - "apps/server/src/native-*signing*"
+      - "apps/server/src/native-*vidaas*"
+      - "apps/server/src/native-local-certificate.ts"
+      - "apps/server/src/native-request-security.ts"
+      - "apps/web/src/features/print-page.tsx"
+      - "apps/web/src/features/encounters/patient-document-share.tsx"
+      - "apps/server/src/native-auth-routes.ts"
+      - "apps/server/src/native-vault-routes.ts"
+      - "apps/server/bun-test/native-*certificate*"
+      - "apps/server/bun-test/native-*vidaas*"
+      - "apps/server/bun-test/native-birdid.test.ts"
+      - "apps/server/src/native-user-routes.ts"
+      - "packages/vault-crypto/**"
+      - "apps/web/src/features/vidaas-signing-panel.tsx"
+      - "apps/web/src/features/settings/signing-diagnostics-panel.tsx"
+      - "apps/android/src/screens/patients/signing.tsx"
+      - "apps/android/src/screens/patients/printing.tsx"
+      - "apps/server/bun-test/native-http-helpers.ts"
+      - "apps/server/src/native-app.ts"
+      - "apps/server/src/server.ts"
+      - "apps/server/bun-test/native-signing-evidence.test.ts"
+      - "packages/server-runtime/src/auth/local-auth.ts"
+      - "packages/server-runtime/src/native-clinical/documents.ts"
+      - "packages/server-runtime/src/native-clinical/administration.ts"
+      - "packages/server-runtime/src/native-clinical/encounter-documents.ts"
+      - "packages/server-runtime/src/services/native-clinical.ts"
+      - "packages/clinical-domain/src/payload.ts"
+      - "packages/clinical-domain/test/payload.test.ts"
+      - "packages/clinical-facts/src/record.ts"
+      - "packages/projections/src/integrity.ts"
+      - "packages/vault-store/**"
+      - "packages/contracts/src/settings.ts"
+      - "packages/contracts/src/clinical/encounter-documents.ts"
+      - "packages/shared/src/qr-svg.ts"
+      - "formal/medcalc-lean/**"
+      - "packages/contracts/src/clinical/patient-document.ts"
+      - ".github/workflows/signing-verify.yml"
+      - ".bun-version"
+      - "bun.lock"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: signing-verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  synthetic:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Restore native Lean engine from existing CI cache
+        id: lean-native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: formal/medcalc-lean/.lake/build/bin/medcalc_native
+          key: lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json', 'formal/medcalc-lean/**/*.lean') }}
+      - name: Build pinned Lean engine on cache miss
+        if: steps.lean-native.outputs.cache-hit != 'true'
+        working-directory: formal/medcalc-lean
+        shell: bash
+        run: |
+          stage=$(mktemp -d)
+          archive="$stage/elan.tar.gz"
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.4.0/elan-x86_64-unknown-linux-gnu.tar.gz -o "$archive"
+          echo "0e8250aa2be86c7af929ade68db617af9edc8b9ccf6eaf5ece228250d0d032e2  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$stage"
+          "$stage/elan-init" -y --no-modify-path --default-toolchain none
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lake" build medcalc_native
+      - name: Verify native test dependency
+        run: chmod +x formal/medcalc-lean/.lake/build/bin/medcalc_native && test -x formal/medcalc-lean/.lake/build/bin/medcalc_native
+      - name: Install independent virtual token tools
+        run: sudo apt-get update && sudo apt-get install -y opensc softhsm2 openssl poppler-utils
+      - name: Install independent PDF verifier
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pluma-pyhanko"
+          "$RUNNER_TEMP/pluma-pyhanko/bin/pip" install pyhanko==0.38.2
+      - name: Exercise real local crypto and mocked remote signing
+        run: |
+          export PLUMA_TEST_PYHANKO_PYTHON="$RUNNER_TEMP/pluma-pyhanko/bin/python"
+          export PLUMA_TEST_SOFTHSM_TOOL=$(command -v softhsm2-util)
+          export PLUMA_TEST_PKCS11_TOOL=$(command -v pkcs11-tool)
+          export PLUMA_TEST_SOFTHSM_MODULE=/usr/lib/softhsm/libsofthsm2.so
+          test -x "$PLUMA_TEST_SOFTHSM_TOOL"
+          test -x "$PLUMA_TEST_PKCS11_TOOL"
+          test -f "$PLUMA_TEST_SOFTHSM_MODULE"
+          bun test packages/clinical-domain/test/payload.test.ts apps/server/bun-test/native-signing-evidence.test.ts apps/server/bun-test/native-birdid.test.ts packages/vault-crypto/bun-test/trusted-timestamp.test.ts apps/server/bun-test/native-local-certificate.test.ts apps/server/bun-test/native-vidaas.test.ts packages/vault-crypto/bun-test/birdid.test.ts packages/vault-crypto/bun-test/vidaas.test.ts packages/vault-crypto/bun-test/pades.test.ts apps/web/src/lib/qr-svg.test.ts
+
+  windows-native:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Verify native Windows certificate store with synthetic key
+        shell: pwsh
+        env:
+          PLUMA_TEST_WINDOWS_STORE: "1"
+        run: |
+          $env:Path = "C:\Program Files\Git\usr\bin;" + $env:Path
+          bun test apps/server/bun-test/native-windows-certificate.test.ts

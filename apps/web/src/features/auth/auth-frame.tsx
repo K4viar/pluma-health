@@ -23,7 +23,7 @@ export function AuthFrame({
             </span>
           </div>
           <span className="font-mono text-[10px] tracking-[0.12em] text-clinical-muted uppercase">
-            PEP Local
+            Cofre Local
           </span>
         </div>
         <Panel className="p-4 sm:p-5">

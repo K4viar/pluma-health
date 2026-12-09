@@ -133,17 +133,17 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
         {shareableDocs.length > 0 ? (
           <Button variant="secondary" onClick={() => setSharing(true)}>
             <Share2 size={16} />
-            Compartilhar com paciente
+            Compartilhar cópia sem assinatura
           </Button>
         ) : null}
         <Button onClick={() => window.print()}>
           <Printer size={16} />
-          Imprimir/PDF
+          Imprimir/PDF sem assinatura
         </Button>
       </div>
       <p className="no-print mb-4 text-xs text-clinical-muted">
-        O PDF gerado ainda não tem assinatura ICP-Brasil. Para assinatura externa, salve o PDF,
-        utilize o{" "}
+        A impressão desta prévia não contém assinatura ICP-Brasil. Baixe o PDF assinado na seção de
+        assinatura digital ou no prontuário. Para assinatura externa, salve o PDF, utilize o{" "}
         <a
           href="https://assinar-com.vidaas.com.br/"
           target="_blank"
@@ -161,6 +161,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
           sourceId={id}
           updatedAt={prescription.data.prescription.updatedAt}
           patientId={patientId}
+          letterheadId={letterheadId ?? undefined}
         />
       )}
       {kind === "examRequest" && examRequest.data && (
@@ -170,6 +171,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
           sourceId={id}
           updatedAt={examRequest.data.examRequest.updatedAt}
           patientId={patientId}
+          letterheadId={letterheadId ?? undefined}
         />
       )}
       {kind === "certificate" && certificate.data && (
@@ -179,6 +181,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
           sourceId={id}
           updatedAt={certificate.data.medicalCertificate.updatedAt}
           patientId={patientId}
+          letterheadId={letterheadId ?? undefined}
         />
       )}
       {sharing && shareableDocs.length > 0 ? (

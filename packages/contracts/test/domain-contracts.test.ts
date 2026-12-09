@@ -490,8 +490,9 @@ test("AI roles, cloud de-identification, scribe conflicts, tri-state scores and 
   };
   roundTrip(AiRoleRegistryConfig, roles);
   const { deidentifier: _, ...withoutDeidentifier } = roles;
-  rejects(AiRoleRegistryConfig, withoutDeidentifier);
-  for (const value of [false, undefined, "true", 1, null]) {
+  roundTrip(AiRoleRegistryConfig, { ...withoutDeidentifier, scribe: local });
+  roundTrip(CloudZdrProvider, { ...cloud, requireDeidentification: false });
+  for (const value of [undefined, "true", 1, null]) {
     rejects(CloudZdrProvider, { ...cloud, requireDeidentification: value });
   }
   roundTrip(ScribeDraftProposal, {
@@ -616,7 +617,7 @@ test("JSON Schema exports object inputs and Standard Schema enforces the origina
     type: "object",
     additionalProperties: false,
     required: expect.arrayContaining(["requireDeidentification"]),
-    properties: { requireDeidentification: { enum: [true] } },
+    properties: { requireDeidentification: { type: "boolean" } },
   });
   expect(toJsonSchema(ScribeDraftProposal, { target: "jsonSchema2020-12" })).toMatchObject({
     $schema: "https://json-schema.org/draft/2020-12/schema",

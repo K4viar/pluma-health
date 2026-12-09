@@ -1,18 +1,18 @@
+import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { SigningDiagnosticsPanel } from "./signing-diagnostics-panel";
 import type { UserSession } from "@medsuite/contracts/auth";
-import type { AppSettings } from "@medsuite/contracts/settings";
 import { ThemeToggle, useTheme } from "@medsuite/medcalc-ui";
 import { usePerformanceMode } from "@medsuite/ui";
 import { useId, useState } from "react";
 import { ClinicalMacrosDialog } from "../../components/clinical-editor-macros-dialog";
-import { Button, Field, LoadingNotice, Panel, Select } from "../../components/ui/primitives";
+import { Button, Field, Panel, Select } from "../../components/ui/primitives";
 import type { getEnvironment, getSettingsStatus } from "../../lib/api";
 import { useClinicalMacros, useEditorPreferences } from "../../lib/editor-preferences";
 import { NativeBackupPanel } from "../native-backup-panel";
-import { DocumentSettingsForm } from "./document-settings-form";
+import { CalendarPanel } from "./calendar-integration-panel";
 import { EndpointSettings, NetworkSettings } from "./local-access-settings";
-import { PairingPanel } from "./pairing-panel";
 import { SecuritySection } from "./security-section";
-import { UsersPanel, settingsRoles } from "./users-panel";
+import { settingsRoles } from "./users-panel";
 
 function AppearanceSettingsPanel() {
   const { theme } = useTheme();
@@ -154,19 +154,17 @@ function EditorSettingsPanel() {
 }
 
 export function GeneralSettingsSection({
-  canManageUsers,
+  canBindCalendar,
+  canMintToken,
   connected,
   environment,
-  manage,
-  settings,
   status,
   user,
 }: {
-  canManageUsers: boolean;
+  canBindCalendar: boolean;
+  canMintToken: boolean;
   connected: boolean;
   environment: Awaited<ReturnType<typeof getEnvironment>> | undefined;
-  manage: boolean;
-  settings: AppSettings | undefined;
   status: Awaited<ReturnType<typeof getSettingsStatus>> | undefined;
   user: UserSession | null | undefined;
 }) {
@@ -210,13 +208,15 @@ export function GeneralSettingsSection({
         </Panel>
         <NetworkSettings status={status} />
       </div>
-      {user ? <SecuritySection key={user.id} user={user} canManageVault={manage} /> : null}
+      {user ? <SecuritySection key={user.id} user={user} /> : null}
       <Panel>
         <h2 className="text-sm font-semibold md:text-base">Assinatura digital ICP-Brasil</h2>
         <div className="mt-2 grid gap-2 text-xs">
+          {user && roleHasPermission(user.role, "clinical:write") && <SigningDiagnosticsPanel />}
           <p>
-            Use o certificado pessoal sem cadastrar a Pluma na certificadora. Na primeira assinatura
-            local, informe seu CPF e vincule o certificado ao cadastro. Configure seu CRM no perfil.
+            Configure seu CRM no perfil. Na primeira assinatura, informe seu CPF se solicitado. O
+            vínculo só é criado após verificar o certificado. O VIDaaS em nuvem exige um canal
+            habilitado pela Valid; os assinadores locais não exigem esse canal.
           </p>
           <a
             className="underline"
@@ -249,17 +249,8 @@ export function GeneralSettingsSection({
           </p>
         </div>
       </Panel>
-      <EndpointSettings environment={environment} canMintToken={manage} />
-      {settings ? (
-        <DocumentSettingsForm initial={settings} editable={manage} />
-      ) : (
-        <Panel>
-          <LoadingNotice kind="load">Carregando cabeçalho de documentos...</LoadingNotice>
-        </Panel>
-      )}
-      <UsersPanel ownId={canManageUsers ? user?.id : undefined} />
-      <BackupSettings manage={manage} />
-      {manage ? <PairingPanel /> : null}
+      <EndpointSettings environment={environment} canMintToken={canMintToken} />
+      <CalendarPanel canBind={canBindCalendar} />
       <Panel>
         <h2 className="text-lg font-semibold">Documentação</h2>
         <div className="mt-3 flex flex-wrap gap-4 text-sm">

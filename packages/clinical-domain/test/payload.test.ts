@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderRichTextToHtml } from "../src/payload";
+import { renderRichTextToHtml, validateDocumentPayload } from "../src/payload";
 
 test("renders rules, inline code, table headers and task lists", () => {
   expect(
@@ -115,4 +115,31 @@ test("clinical typography uses allowlisted styles and pending fields escape thei
   ).toBe(
     '<span style="font-size:18px;font-family:Georgia;color:#1d4ed8">Olá</span>Seguro<span>[Campo pendente: &lt;dados&gt;]</span>',
   );
+});
+
+test("document payload validates large base64 without relaxing the upload limit or padding", () => {
+  const sizeBytes = 10 * 1024 * 1024;
+  const contentBase64 = Buffer.alloc(sizeBytes).toString("base64");
+  expect(() =>
+    validateDocumentPayload({ mimeType: "text/plain", sizeBytes, contentBase64 }),
+  ).not.toThrow();
+  expect(() =>
+    validateDocumentPayload({
+      mimeType: "text/plain",
+      sizeBytes: sizeBytes + 1,
+      contentBase64: Buffer.alloc(sizeBytes + 1).toString("base64"),
+    }),
+  ).toThrow();
+  for (const invalid of ["A=AA", "A===", "AAAA=", "AA\nA", "AA-A"]) {
+    expect(() =>
+      validateDocumentPayload({ mimeType: "text/plain", sizeBytes: 3, contentBase64: invalid }),
+    ).toThrow();
+  }
+  expect(() =>
+    validateDocumentPayload({
+      mimeType: "application/pkcs7-signature",
+      sizeBytes: 3,
+      contentBase64: "AQID",
+    }),
+  ).not.toThrow();
 });

@@ -15,7 +15,7 @@ const cloud = {
   requireDeidentification: true,
 } as const;
 
-test("sends independent providers and always enables reversible de-identification for cloud", () => {
+test("sends independent providers with reversible de-identification by default", () => {
   const settings = validateAiSettings({
     stt: {
       kind: "local",
@@ -131,4 +131,12 @@ test("rejects cloud speech recognition, cloud deidentifier, missing local deiden
       },
     }),
   ).toThrow("endereço local");
+});
+
+test("direct text selection does not require a detector and preserves the explicit flag", () => {
+  const selected = { ...cloud, apiKeyRef: "SCRIBE", requireDeidentification: false };
+  expect(validateAiSettings({ scribe: selected })).toEqual({ scribe: selected });
+  expect(providerForm({ ...cloud, requireDeidentification: false })).toMatchObject({
+    requireDeidentification: false,
+  });
 });

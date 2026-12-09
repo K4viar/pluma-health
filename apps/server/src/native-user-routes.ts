@@ -35,10 +35,13 @@ export function registerNativeUserRoutes(
     access: Access;
     runtime: NativeRuntime;
     syncProfiles: () => Promise<void>;
+    clearSigning?: (ids: readonly string[]) => void;
+    clearUserSigning?: (userId: string) => void;
   },
 ): void {
-  const closeSessions = (ids: readonly string[], reason: string) =>
-    input.runtime.runPromise(
+  const closeSessions = (ids: readonly string[], reason: string) => {
+    input.clearSigning?.(ids);
+    return input.runtime.runPromise(
       Effect.gen(function* () {
         const connections = yield* WebSocketConnectionsService;
         for (const id of ids) {
@@ -50,6 +53,7 @@ export function registerNativeUserRoutes(
         }
       }),
     );
+  };
 
   app.get("/api/users", async (c) =>
     c.json({
@@ -70,6 +74,7 @@ export function registerNativeUserRoutes(
     const user = await input.access(c, (vault, actor) =>
       updateLocalUserRole(vault, actor, id, data.role),
     );
+    input.clearUserSigning?.(id);
     await input.syncProfiles();
     await input.runtime.runPromise(
       Effect.gen(function* () {
