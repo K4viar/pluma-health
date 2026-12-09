@@ -88,3 +88,31 @@ Offline Android smoke: `./gradlew :app:assembleDebug -PplumaBundledDebug -Preact
 [VIDaaS Connect documentation](https://validcertificadora.com.br/blogs/central-de-ajuda/como-instalar-e-usar-o-vidaas-connect) assigns the setup QR to the official Windows middleware. The Pluma Windows adapter enumerates eligible certificates from the current user's store after the physician pairs the certificate. Live enumeration and authorization, including any additional phone prompt, must be verified with an eligible certificate. There is no documented free route here to generate a VIDaaS per-document QR inside Pluma, and the mock QR is not a production integration. Do not copy vendor sessions, embed credentials, or treat the freely accessible manual signer as an API.
 
 After a verified embedded signature, the existing vault record is the single source for downloading, sharing as a PDF, and opening for print. Native sharing rechecks the hash and the active session; on incompatible clients, download and share the original PDF. Never send a print-to-PDF copy as a signed file. The separate SERPRO PDF and detached signature remain downloadable as two files and are not offered as a verified standalone PDF. No auto-send to the patient.
+
+### Acceptance test with the official Windows middleware
+
+Use an isolated Windows desktop, an empty Pluma vault, and a physician-owned
+CFM test or live certificate with the holder present. Use only a fictitious
+patient and clinical document, clearly labeled as a test. Do not use the
+holder's production vault, copy private keys, or hand over passwords or PINs.
+
+1. Obtain the Windows installer from Valid's official page. Verify its publisher
+   before installing on a clinic workstation. An unsigned installer can be
+   inspected in a disposable offline VM, but that is not production approval.
+2. In Connect, choose **Instalar certificado**. The certificate holder completes
+   its QR authorization on their phone. Back in Pluma, choose **Certificado do
+   Windows**, refresh the certificate list and confirm the intended certificate.
+   Record whether the signing request asks for a second phone approval or whether
+   the paired session works without one. Do not change the holder's token policy
+   or reuse a provider authorization outside the documented flow.
+3. Review the exact prepared PDF, authorize once, and confirm the resulting
+   artifact appears in the correct clinical revision with evidence. Restart the
+   app and open the archived PDF again; confirm the download and the file
+   offered to the system share action have the same SHA-256 as the archive.
+4. Submit only that fictitious signed document to ITI VALIDAR. Require an
+   approved signature and matching identity. Repeat after declining authorization,
+   with the Connect session expired, and after editing the clinical revision.
+   The blocked cases must not create or offer a signed artifact.
+5. Record OS, Connect version, approval prompts, case results and ITI outcome.
+   Live acceptance does not prove a free API for emitting a per-document QR
+   inside Pluma. Do not turn on cloud routes to make this test pass.
