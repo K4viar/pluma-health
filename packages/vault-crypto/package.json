@@ -6,6 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./vidaas": "./src/vidaas.ts",
+    "./birdid": "./src/birdid.ts",
+    "./remote-signing": "./src/remote-signing.ts",
     "./clinical-pdf": "./src/clinical-pdf.ts",
     "./pades-cms": "./src/pades-cms.ts",
     "./icp-trust": "./src/icp-trust.ts"

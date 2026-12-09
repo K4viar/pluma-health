@@ -31,7 +31,11 @@
       "project": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
     },
     "apps/server": {
-      "entry": ["{test,bun-test}/*.test.ts", "bun-test/fixtures/transport.ts"],
+      "entry": [
+        "{test,bun-test}/*.test.ts",
+        "bun-test/fixtures/transport.ts",
+        "bun-test/android-signing-fixture.ts"
+      ],
       "project": ["src/**/*.ts", "{test,bun-test}/**/*.ts"]
     },
     "apps/web": {

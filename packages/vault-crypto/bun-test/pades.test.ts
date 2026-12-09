@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { createPrivateKey, sign, X509Certificate } from "node:crypto";
-import { PDFDocument } from "pdf-lib";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PDFDocument, PDFDict, PDFName, PDFArray, PDFNumber, PDFRef } from "pdf-lib";
 import * as asn1 from "asn1js";
 import { ContentInfo, SignedData, SignedAndUnsignedAttributes } from "pkijs";
 import { discoverIcpTrust } from "../src/icp-trust";
@@ -33,6 +36,22 @@ test("builds and verifies a complete AD-RB PDF with certified identity and fresh
   const extracted = await extractClinicalPdfSignature(pdf);
   expect(extracted.content).toEqual(prepared.content);
   expect(extracted.cms).toEqual(result.cms);
+  const signedDocument = await PDFDocument.load(pdf, { updateMetadata: false });
+  const n = PDFName.of;
+  const signature = signedDocument.catalog
+    .lookup(n("AcroForm"), PDFDict)
+    .lookup(n("Fields"), PDFArray)
+    .lookup(0, PDFDict)
+    .lookup(n("V"), PDFDict);
+  const references = signature.lookup(n("Reference"), PDFArray);
+  expect(references.get(0)).toBeInstanceOf(PDFRef);
+  const reference = references.lookup(0, PDFDict);
+  expect(reference.lookup(n("TransformMethod"), PDFName).decodeText()).toBe("DocMDP");
+  expect(reference.get(n("TransformParams"))).toBeInstanceOf(PDFRef);
+  expect(reference.lookup(n("TransformParams"), PDFDict).lookup(n("P"), PDFNumber).asNumber()).toBe(
+    1,
+  );
+
   expect(result.policyOid).toBe("2.16.76.1.7.1.11.1.3");
   expect(result.evidence.crls).toHaveLength(1);
   await expect(
@@ -159,3 +178,99 @@ test("every detached signing attempt has distinct reviewed bytes, even for the s
   first.clear();
   second.clear();
 });
+
+// OpenSSL is a second CMS verifier, not a substitute for ITI policy validation.
+test.skipIf(!Bun.which("openssl"))(
+  "OpenSSL independently verifies embedded synthetic CMS and rejects tampered content",
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pluma-cms-"));
+    try {
+      const doc = await PDFDocument.create();
+      doc.addPage().drawText("Synthetic verification");
+      const prepared = await prepareClinicalPdf(await doc.save(), "Synthetic test", at);
+      const signed = await createPadesCms(
+        prepared.content,
+        leaf,
+        "12345678909",
+        trust,
+        rawSign,
+        at,
+      );
+      const extracted = await extractClinicalPdfSignature(prepared.embed(signed.cms));
+      const cms = join(dir, "signature.der"),
+        content = join(dir, "content.bin"),
+        ca = join(dir, "root.pem");
+      writeFileSync(cms, extracted.cms);
+      writeFileSync(content, extracted.content);
+      writeFileSync(ca, new X509Certificate(root).toString());
+      const args = [
+        "openssl",
+        "cms",
+        "-verify",
+        "-binary",
+        "-inform",
+        "DER",
+        "-in",
+        cms,
+        "-content",
+        content,
+        "-CAfile",
+        ca,
+        "-purpose",
+        "any",
+        "-attime",
+        String(Math.floor(at.getTime() / 1000)),
+        "-out",
+        join(dir, "verified.bin"),
+      ];
+      expect(Bun.spawnSync(args).exitCode).toBe(0);
+      writeFileSync(content, Buffer.concat([extracted.content, Buffer.from("tampered")]));
+      expect(Bun.spawnSync(args).exitCode).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(!Bun.which("pdfsig") || !process.env.PLUMA_TEST_PYHANKO_PYTHON)(
+  "independent PDF parsers validate the synthetic signature",
+  async () => {
+    const directory = mkdtempSync(join(tmpdir(), "pluma-pdf-crosscheck-"));
+    try {
+      const doc = await PDFDocument.create();
+      doc.addPage().drawText("Synthetic interoperability document");
+      const prepared = await prepareClinicalPdf(await doc.save(), "Synthetic", at);
+      const signed = await createPadesCms(
+        prepared.content,
+        leaf,
+        "12345678909",
+        trust,
+        rawSign,
+        at,
+      );
+      const pdf = join(directory, "test.pdf"),
+        ca = join(directory, "root.der"),
+        crl = join(directory, "crl.der");
+      writeFileSync(pdf, prepared.embed(signed.cms));
+      writeFileSync(ca, root);
+      writeFileSync(crl, trust.crls[0]!);
+      const poppler = Bun.spawnSync(["pdfsig", "-nocert", pdf], {
+        env: { ...process.env, LC_ALL: "C" },
+      });
+      expect(poppler.stdout.toString()).toContain("Signature #1:");
+      expect(poppler.stdout.toString()).toContain("Total document signed");
+      const py = Bun.spawnSync([
+        process.env.PLUMA_TEST_PYHANKO_PYTHON!,
+        join(import.meta.dir, "verify-synthetic-pdf.py"),
+        pdf,
+        ca,
+        crl,
+        at.toISOString(),
+      ]);
+      if (py.exitCode !== 0) throw new Error(py.stdout.toString() + py.stderr.toString());
+      expect(py.exitCode).toBe(0);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);

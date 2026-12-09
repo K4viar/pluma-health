@@ -110,7 +110,14 @@ o peso registrado do paciente e calcula no servidor com os parâmetros digitados
 conferência está aberta, uma nova medição atualiza o peso do prontuário. O profissional pode
 informar outro peso e voltar ao peso registrado. Mudar o peso usado exige nova conferência. A emissão
 manual e a aprovação de propostas passam pelo mesmo bloqueio de interações no host. A
-assinatura local continua simbólica e o registro de provedores externos inicia vazio.
+assinatura de emissão continua simbólica. O fluxo separado de assinatura ICP-Brasil de PDF
+é experimental. Web/Electron e Android oferecem autorização remota VIDaaS/Bird ID/SafeID mediante
+configuração do operador. Android permite salvar e revisar os bytes preparados e baixar o PDF
+assinado; a execução em dispositivo físico ainda está pendente. Os assinadores locais são restritos
+a Web/Electron em loopback e dependem do sistema operacional.
+O fluxo QR de autorização remota foi exercitado com um provedor sintético, sem habilitar um
+transporte direto VIDaaS PSC em produção.
+A interoperabilidade com certificados reais e a validação independente permanecem pendentes.
 
 A verificação Web cobre navegação por teclado, tema escuro e viewport estreito em Chromium.
 A execução visual da biblioteca e da conferência pediátrica no Electron empacotado e no

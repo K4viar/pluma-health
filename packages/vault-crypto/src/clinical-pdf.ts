@@ -116,11 +116,18 @@ export async function prepareClinicalPdf(input: Uint8Array, signerName: string, 
   const marker = "Pluma" + randomBytes(8).toString("hex");
   const range = ctx.obj([0, name(marker), name(marker), name(marker)]);
   const contents = PDFHexString.of("0".repeat(reserved * 2));
+  // ITI VALIDAR requires explicit modification detection. Clinical output is immutable,
+  // so use P=1 and the indirect references recommended by its developer guide.
+  const transform = ctx.register(ctx.obj({ Type: "TransformParams", P: 1, V: "1.2" }));
+  const reference = ctx.register(
+    ctx.obj({ Type: "SigRef", TransformMethod: "DocMDP", TransformParams: transform }),
+  );
   const dictionary = ctx.obj({
     Type: "Sig",
     Filter: "PBAD_PAdES",
     SubFilter: "PBAD.PAdES",
     ByteRange: range,
+    Reference: [reference],
     Contents: contents,
     M: PDFString.fromDate(at),
     Name: PDFHexString.fromText(signerName),

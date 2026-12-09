@@ -40,13 +40,36 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
   const origins = new Set([publicUrl.origin, webUrl.origin]);
   const hosts = new Set([publicUrl.host]);
   const loopback = ["127.0.0.1", "localhost", "[::1]"];
+  const localOrigins = new Set<string>();
+  const localHosts = new Set<string>();
+  // A reverse proxy or tunnel can make a remote peer appear to be loopback.
+  // Local-only signing also requires the direct local host/origin, not a forwarded request.
+  const isDirectLocalSigningClient = (c: Context) => {
+    const origin = c.req.header("origin");
+    return (
+      isLoopbackClient(c) &&
+      localHosts.has(c.req.header("host") ?? "") &&
+      (!origin || localOrigins.has(origin)) &&
+      ![
+        "forwarded",
+        "x-forwarded-for",
+        "x-forwarded-host",
+        "x-forwarded-proto",
+        "cf-connecting-ip",
+      ].some((header) => c.req.header(header) !== undefined)
+    );
+  };
   const isLoopbackClient = (c: Context) =>
     loopback.includes(publicUrl.hostname) && isLoopbackAddress(resolveClientIp(c));
   for (const url of [publicUrl, webUrl]) {
     if (!loopback.includes(url.hostname)) continue;
     for (const name of loopback) {
       const value = name + (url.port ? ":" + url.port : "");
-      if (url === publicUrl) hosts.add(value);
+      if (url === publicUrl) {
+        hosts.add(value);
+        localHosts.add(value);
+      }
+      localOrigins.add(url.protocol + "//" + value);
       origins.add(url.protocol + "//" + value);
     }
   }
@@ -122,5 +145,5 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
     })(c, next),
   );
 
-  return { secureCookie, origins, isLoopbackClient, resolveClientIp };
+  return { secureCookie, origins, isLoopbackClient, isDirectLocalSigningClient, resolveClientIp };
 }

@@ -49,8 +49,9 @@ A validação formal FIPS 140-3 exige um módulo criptográfico validado para o 
 - O endereço de captura por QR contém um token temporário de uma só consulta. Compartilhe-o
   apenas com o dispositivo de captura autorizado.
 
-As assinaturas de prescrição são metadados simbólicos. A impressão e o PDF não conferem assinatura
-legal. O aplicativo não reivindica conformidade com LGPD, SBIS, CFM, ICP-Brasil ou ANVISA, validade
+A emissão de prescrição continua registrando metadados simbólicos; a impressão/PDF por si só
+não confere assinatura digital. Há um fluxo experimental separado para assinar o PDF com ICP-Brasil,
+com revisão explícita e verificação local; consulte [os limites e requisitos de ativação](architecture/vidaas-signing.md). O aplicativo não reivindica conformidade com LGPD, SBIS, CFM, ICP-Brasil ou ANVISA, validade
 legal de documentos ou certificação como dispositivo médico.
 
 Siga as instruções de [acesso local e recuperação](access-local.md) para configurar a rede, guardar
