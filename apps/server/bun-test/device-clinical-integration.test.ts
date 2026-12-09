@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { consultationOutputSchema } from "@medsuite/contracts/consultation";
 import { AudioStreamId } from "@medsuite/contracts/primitives/ids";
+import { EncounterCaptureSession } from "@medsuite/contracts/realtime/encounter-api";
 import { EncounterAudioService } from "@medsuite/server-runtime/encounter-audio";
 import { EncounterCollaboration } from "@medsuite/server-runtime/encounter-collaboration";
 import { readVaultSession } from "@medsuite/server-runtime/native-auth";
@@ -72,6 +73,41 @@ test("device recognition is persisted through the authorized clinical audio pipe
         encounterId: consultation.id,
       }),
     ]);
+
+    const capture = Schema.decodeUnknownSync(EncounterCaptureSession)(
+      await (
+        await api.send("/api/encounters/" + consultation.id + "/capture-session", "POST", {})
+      ).json(),
+    );
+    const secondStream = AudioStreamId.make(crypto.randomUUID());
+    await run((audio) => audio.start(access, secondStream, config));
+    const informed = await api.send("/api/consultations/" + consultation.id, "PATCH", {
+      expectedUpdatedAt: consultation.updatedAt,
+      aiPreference: "informed",
+    });
+    expect(informed.status).toBe(200);
+    const identity = () =>
+      api.runtime.runPromise(
+        Effect.flatMap(EncounterCollaboration, (service) =>
+          service.captureIdentity(capture.token, consultation.id),
+        ),
+      );
+    // Recording that the patient was informed keeps AI allowed, so the paired phone stays connected.
+    expect((await identity()).scope.vaultId).toBe(scope.vaultId);
+    const declined = await api.send("/api/consultations/" + consultation.id, "PATCH", {
+      expectedUpdatedAt: Schema.decodeUnknownSync(consultationOutputSchema)(await informed.json())
+        .consultation.updatedAt,
+      aiPreference: "declined",
+    });
+    expect(declined.status).toBe(200);
+    await expect(identity()).rejects.toThrow("Este atendimento está no modo sem IA.");
+    await expect(
+      run((audio) => audio.append(access, { ...frame, streamId: secondStream }, [turn])),
+    ).rejects.toThrow("Este atendimento está no modo sem IA.");
+    await expect(run((audio) => audio.resume(access, secondStream, 0))).rejects.toThrow();
+    expect(
+      await (await api.send("/api/encounters/" + consultation.id + "/transcripts")).json(),
+    ).toHaveLength(1);
   } finally {
     await api.close();
   }

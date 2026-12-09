@@ -1,4 +1,4 @@
-import { plainTextRun } from "@medsuite/shared/rich-text";
+import { plainTextRun, readClinicalTemplateField } from "@medsuite/shared/rich-text";
 import {
   createRelativePositionFromTypeIndex,
   relativePositionToJSON,
@@ -74,6 +74,23 @@ function textNode(text: string, attributes: Record<string, unknown> = {}) {
   const node = new XmlText();
   if (text) node.insert(0, text, attributes);
   return node;
+}
+
+function replaceAiFields(parent: XmlFragment) {
+  parent.toArray().forEach((node, index) => {
+    if (!(node instanceof XmlElement)) return;
+    if (node.nodeName !== "clinicalTemplateField") {
+      replaceAiFields(node);
+      return;
+    }
+    const field = readClinicalTemplateField({ type: node.nodeName, attrs: node.getAttributes() });
+    parent.delete(index, 1);
+    parent.insert(index, [textNode((field?.label || "Campo") + ": ")]);
+  });
+}
+
+export function convertNoteAiFieldsToText(fragment: XmlFragment) {
+  fragment.doc?.transact(() => replaceAiFields(fragment), editorOrigin);
 }
 
 export function noteText(node: XmlFragment | XmlText): string {

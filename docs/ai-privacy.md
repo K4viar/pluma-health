@@ -76,6 +76,22 @@ deverão ser definidas em contrato antes da operação. O site comercial trata
 dados de conta e cobrança, não prontuários. Solicitações relativas a prontuários
 locais devem ser encaminhadas ao respectivo controlador.
 
+### Atendimento sem IA
+
+Na evolução, registre a escolha em **Uso de IA**. **Atender sem IA** e
+**Paciente recusou o uso de IA** desativam as propostas, a transcrição, o
+assistente contextual e a leitura de laudos vinculados a essa consulta. A
+digitação, os registros, a prescrição e os pedidos continuam disponíveis. A
+escolha não altera consultas futuras e não apaga registros anteriores.
+A troca impede novos inícios de captura e recusa novos quadros de áudio
+enviados ao servidor. Não apaga dados já registrados ou processados.
+
+Quando houver uso relevante, registre a informação ao paciente e descreva
+em **Como a IA apoiou a decisão médica** somente o que efetivamente ocorreu.
+A escolha é escrita no prontuário com o histórico do atendimento. Não é um
+termo de autorização para gravar ou arquivar áudio, não revoga dados já
+processados, nem controla ferramentas usadas fora daquela consulta.
+
 ### Orientações práticas para o consultório
 
 Exemplo de informação ao paciente, a adaptar à configuração efetiva:

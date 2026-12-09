@@ -47,6 +47,7 @@ import { EncounterEvents } from "./encounter-events";
 import { roomKey, stableId, vaultAccessId } from "./encounter-identity";
 import { NativeClinicalService, type NativeClinicalRepository } from "./native-clinical";
 import { persistProposalReview, type ProposalAudioReview } from "./proposal-audio-review";
+import { requireEncounterAi } from "../native-clinical/encounters";
 
 export function encounterContext(repo: NativeClinicalRepository, id: string, write = false) {
   if (write) repo.context.writePermission();
@@ -205,6 +206,7 @@ function encounterEvidence(
   };
   const vital = chart.vitals.findLast((entry) => entry.consultationId === encounter.id);
   const noteRevision = {
+    aiChoiceAt: encounter.aiPreferenceRecordedAt ?? null,
     updatedAt: encounter.updatedAt,
     draftFactId: draftRecord?.revision.factId ?? null,
     collaborativeDigest: noteDigest(collaborativeNote),
@@ -486,13 +488,16 @@ const makeEncounterAi = Effect.gen(function* () {
     });
   };
   const lookup = (repo: NativeClinicalRepository, encounterId: string, proposalId: ProposalId) => {
+    const { encounter } = encounterContext(repo, encounterId, true);
+    requireEncounterAi(encounter);
     const saved = proposals.get(proposalId);
     if (
       !saved ||
       saved.expiresAt <= Date.now() ||
       saved.actorId !== repo.context.actor.id ||
       saved.vaultId !== vaultAccessId(repo.context.vault) ||
-      saved.proposal.encounterId !== encounterId
+      saved.proposal.encounterId !== encounterId ||
+      saved.noteRevision.aiChoiceAt !== (encounter.aiPreferenceRecordedAt ?? null)
     )
       throw new AppError("Proposta indisponível. Gere uma nova proposta.", 404);
     return saved;
@@ -521,9 +526,14 @@ const makeEncounterAi = Effect.gen(function* () {
     scribeOptions?: typeof ScribeProposalInput.Type,
   ) =>
     Effect.gen(function* () {
-      const input = yield* clinical.perform(actor, (repo) =>
-        collect(repo, id, rooms.readDraftText, scribeOptions),
-      );
+      const { input, choiceAt } = yield* clinical.perform(actor, (repo) => {
+        const { encounter } = encounterContext(repo, id, true);
+        requireEncounterAi(encounter);
+        return {
+          input: collect(repo, id, rooms.readDraftText, scribeOptions),
+          choiceAt: encounter.aiPreferenceRecordedAt,
+        };
+      });
       const output = yield* settings.withSettings(input.config, run(input), {
         vaultId: input.vaultId,
         actorId: actor.id,
@@ -532,7 +542,10 @@ const makeEncounterAi = Effect.gen(function* () {
         patientId: input.patientId,
       });
       const latest = yield* clinical.perform(actor, (repo) => {
-        encounterContext(repo, id, true);
+        const { encounter } = encounterContext(repo, id, true);
+        requireEncounterAi(encounter);
+        if (encounter.aiPreferenceRecordedAt !== choiceAt)
+          throw new AppError("A escolha de uso da IA mudou. Gere uma nova proposta.", 409);
         if (vaultAccessId(repo.context.vault) !== input.vaultId)
           throw new AppError("O cofre ativo mudou.", 409);
         if (reviews) {

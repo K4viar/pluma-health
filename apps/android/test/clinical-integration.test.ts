@@ -8,7 +8,7 @@ import { labApproval, reviewRows } from "@medsuite/client-runtime/lab-review";
 import { expect, test } from "bun:test";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Schema } from "effect";
-import { XmlElement, XmlText } from "yjs";
+import { Doc, XmlElement, XmlText } from "yjs";
 import {
   encounterForm,
   reconcileEncounter,
@@ -21,7 +21,11 @@ import { PrescriptionSafetyBlockedError } from "@medsuite/client-runtime/rpc";
 import { assistantThreadSchema } from "@medsuite/contracts/ai/assistant";
 import { WebSocketConnectionsService } from "../../../packages/server-runtime/src/services/websocket-connections";
 import { watchWorkspaceAccess } from "../src/workspace-access";
-import { appendNoteBlock, noteText } from "../src/screens/patients/note-edit";
+import {
+  appendNoteBlock,
+  convertNoteAiFieldsToText,
+  noteText,
+} from "../src/screens/patients/note-edit";
 import { rxReviewAvailability } from "../src/screens/patients/rx-review";
 import { createAndroidFixture, eventually } from "./hub-fixture";
 import { patientFilePicker, snapshotSelectors } from "./native-modules";
@@ -97,6 +101,33 @@ test.each([1001, 401, 423])(
   },
   20_000,
 );
+
+test("Android converts pending AI fields without replacing surrounding text", () => {
+  const doc = new Doc();
+  try {
+    const fragment = doc.getXmlFragment("default");
+    const paragraph = new XmlElement("paragraph");
+    const field = new XmlElement("clinicalTemplateField");
+    field.setAttribute("id", crypto.randomUUID());
+    field.setAttribute("label", "Exame físico");
+    field.setAttribute("instruction", "Preenchimento sintético");
+    const prefix = new XmlText();
+    prefix.insert(0, "Texto preservado. ", { bold: {} });
+    const suffix = new XmlText();
+    suffix.insert(0, "Sufixo preservado.");
+    paragraph.insert(0, [prefix, field, suffix]);
+    fragment.insert(0, [paragraph]);
+
+    convertNoteAiFieldsToText(fragment);
+
+    expect(paragraph.toArray()[0]).toBe(prefix);
+    expect(paragraph.toArray()[2]).toBe(suffix);
+    expect(paragraph.get(1)).toBeInstanceOf(XmlText);
+    expect(noteText(paragraph)).toBe("Texto preservado. Exame físico: Sufixo preservado.");
+  } finally {
+    doc.destroy();
+  }
+});
 
 test("Android encounter notes synchronize across peers and the private draft survives reconnect", async () => {
   const fixture = await createAndroidFixture();

@@ -2,6 +2,7 @@ import { countClinicalTemplateFields } from "@medsuite/shared/rich-text";
 import { clinicDate } from "@medsuite/clinical-domain/clinic-calendar";
 import { Schema } from "effect";
 import {
+  consultationAllowsAi,
   startConsultationInputSchema,
   updateConsultationInputSchema,
   completeConsultationInputSchema,
@@ -15,6 +16,10 @@ import { newId } from "@medsuite/shared/ids";
 import { renderRichTextToHtml, withRenderedHtml } from "@medsuite/clinical-domain/payload";
 import { NativeLibrary } from "./library";
 import type { ClinicalContext } from "./context";
+export function requireEncounterAi(encounter: Consultation) {
+  if (!consultationAllowsAi(encounter.aiPreference))
+    throw new AppError("Este atendimento está no modo sem IA.", 409);
+}
 export class NativeEncounters {
   constructor(private readonly context: ClinicalContext) {}
   list(patientId: string, status?: string) {
@@ -139,6 +144,9 @@ export class NativeEncounters {
       throw new AppError("Confirme a revisão clínica para a nova data do atendimento.", 409);
     }
     const richTextContentJson = data.richTextContentJson ?? current.richTextContentJson;
+    const changedAiPreference =
+      data.aiPreference !== undefined && data.aiPreference !== current.aiPreference;
+    const updatedAt = this.context.now(current.updatedAt);
     const result = this.context.save(
       "consultation",
       id,
@@ -150,6 +158,13 @@ export class NativeEncounters {
         ...((currentReview || data.clinicalReview) && {
           clinicalReview: { ...currentReview, ...data.clinicalReview },
         }),
+        ...(changedAiPreference && {
+          aiPreference: data.aiPreference,
+          aiPreferenceRecordedAt: updatedAt,
+        }),
+        ...(data.aiDecisionSupportNote !== undefined && {
+          aiDecisionSupportNote: data.aiDecisionSupportNote.trim(),
+        }),
         reasonForEncounter: data.reasonForEncounter ?? current.reasonForEncounter,
         assessment: data.assessment ?? current.assessment,
         plan: data.plan ?? current.plan,
@@ -158,10 +173,17 @@ export class NativeEncounters {
         modality: data.modality ?? current.modality,
         backgroundContext: data.backgroundContext ?? current.backgroundContext,
         templateId: data.templateId === undefined ? current.templateId : data.templateId,
-        updatedAt: this.context.now(current.updatedAt),
+        updatedAt,
       },
       data,
-      { reason: "Atualização de atendimento", type: "ConsultationUpdated.v1" },
+      {
+        reason: changedAiPreference
+          ? "Escolha sobre IA registrada no atendimento"
+          : data.aiDecisionSupportNote !== undefined
+            ? "Apoio de IA à decisão registrado no atendimento"
+            : "Atualização de atendimento",
+        type: "ConsultationUpdated.v1",
+      },
     );
     if (data.expectedDraftRevision !== undefined) this.removeDraft(id, data.expectedDraftRevision);
     return result;

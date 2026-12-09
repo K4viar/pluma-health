@@ -48,6 +48,81 @@ const medication = {
   quantity: "quantidade sintética",
 };
 
+test("encounter AI choice is encrypted, revisioned and does not stop manual care", async () => {
+  const api = await ready();
+  const patient = await api.patient();
+  const start = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+  const { consultation: initial } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await start.json(),
+  );
+  const endpoint = "/api/consultations/" + initial.id;
+  const patch = async (expectedUpdatedAt: string, body: Record<string, unknown>) =>
+    api.send(endpoint, "PATCH", { expectedUpdatedAt, ...body });
+  const informed = await patch(initial.updatedAt, {
+    aiPreference: "informed",
+    aiDecisionSupportNote: "SYNTHETIC_AI_SUPPORT_NOTE",
+  });
+  expect(informed.status).toBe(200);
+  const { consultation: informedRecord } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await informed.json(),
+  );
+  const declined = await patch(informedRecord.updatedAt, { aiPreference: "declined" });
+  expect(declined.status).toBe(200);
+  const { consultation: declinedRecord } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await declined.json(),
+  );
+  expect(declinedRecord.aiPreference).toBe("declined");
+  expect(declinedRecord.aiPreferenceRecordedAt).toBe(declinedRecord.updatedAt);
+  expect(declinedRecord.aiDecisionSupportNote).toBe("SYNTHETIC_AI_SUPPORT_NOTE");
+  expect((await patch(informedRecord.updatedAt, { aiPreference: "informed" })).status).toBe(409);
+  const encounter = "/api/encounters/" + initial.id;
+  for (const path of ["capture-session", "scribe/propose", "scores/propose", "rx/propose"]) {
+    // eslint-disable-next-line no-await-in-loop -- Routes share the same isolated saved encounter.
+    const result = await api.send(encounter + "/" + path, "POST", {});
+    expect(result.status).toBe(409);
+    // eslint-disable-next-line no-await-in-loop -- Check the guard, not an unrelated provider or validation failure.
+    expect(await result.text()).toContain("Este atendimento está no modo sem IA.");
+  }
+  const assistant = await api.send("/api/assistant/improve-document", "POST", {
+    consultationId: initial.id,
+    documentTitle: "Teste",
+    currentText: "Texto fictício",
+    instruction: "Revisar",
+  });
+  expect(assistant.status).toBe(409);
+  expect(await assistant.text()).toContain("Este atendimento está no modo sem IA.");
+  const ocr = await api.send("/api/patients/" + patient.id + "/labs/extract-from-file", "POST", {
+    consultationId: initial.id,
+    contentBase64: "JVBERg==",
+    mediaType: "application/pdf",
+  });
+  expect(ocr.status).toBe(409);
+  expect(await ocr.text()).toContain("Este atendimento está no modo sem IA.");
+  const saved = await patch(declinedRecord.updatedAt, {
+    reasonForEncounter: "Motivo fictício",
+    assessment: "Avaliação manual",
+    plan: "Conduta manual",
+  });
+  const { consultation: reviewed } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await saved.json(),
+  );
+  const completed = await api.send(endpoint + "/complete", "POST", {
+    expectedUpdatedAt: reviewed.updatedAt,
+  });
+  expect(completed.status).toBe(200);
+  const { consultation: persisted } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await (await api.send(endpoint)).json(),
+  );
+  expect(persisted).toMatchObject({
+    status: "completed",
+    aiPreference: "declined",
+    aiDecisionSupportNote: "SYNTHETIC_AI_SUPPORT_NOTE",
+  });
+  expect(
+    readFileSync(join(api.directory, "clinic.pepvault")).includes("SYNTHETIC_AI_SUPPORT_NOTE"),
+  ).toBe(false);
+});
+
 test("native HTTP completes linked clinical journey, encrypted documents, revisions and appointment scheduling", async () => {
   const api = await ready(),
     patient = await api.patient();

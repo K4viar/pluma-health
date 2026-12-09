@@ -1,3 +1,4 @@
+import { requireEncounterAi } from "../native-clinical/encounters";
 import {
   AiPipelineError,
   reconcileDiarization,
@@ -117,7 +118,8 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
       work: Parameters<typeof clinical.perform<A>>[1],
     ) =>
       clinical.perform(actor, (repo) => {
-        const { patient } = encounterContext(repo, scope.encounterId, true);
+        const { encounter, patient } = encounterContext(repo, scope.encounterId, true);
+        requireEncounterAi(encounter);
         if (
           patient.id !== scope.patientId ||
           vaultAccessId(repo.context.vault) !== scope.vaultId ||
@@ -562,13 +564,15 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
         gate.withPermits(1)(
           Effect.gen(function* () {
             const recording = yield* owned(frame.streamId, access);
+            yield* authorize(access, () => undefined).pipe(
+              Effect.tapError(() => clear(frame.streamId, recording).pipe(Effect.ignore)),
+            );
             const nemotron = recording.provider.kind === "nemotron";
             if (Boolean(recording.deviceTurns) !== (turns !== undefined))
               return yield* Effect.fail(new AppError("Modo de transcrição incompatível.", 409));
             if (recording.deviceTurns && recording.fiber.pollUnsafe())
               return yield* Effect.fail(new AppError("Transcrição de dispositivo encerrada.", 409));
             if (turns) {
-              yield* authorize(access, () => undefined);
               const duration = (recording.bytes + frame.pcm.byteLength) / 32;
               if (
                 turns.some(
@@ -607,6 +611,9 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
         gate.withPermits(1)(
           Effect.gen(function* () {
             const recording = yield* owned(id, access);
+            yield* authorize(access, () => undefined).pipe(
+              Effect.tapError(() => clear(id, recording).pipe(Effect.ignore)),
+            );
             if (recording.phase !== "recording")
               return yield* Effect.fail(new AppError("Fluxo já finalizado.", 409));
             return yield* audio.resumeStream(id, sequence);
