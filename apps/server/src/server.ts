@@ -450,7 +450,7 @@ export async function runServerCli(): Promise<void> {
     }
   if (values.help) {
     process.stdout.write(
-      "pluma-health [--deployment local|self-hosted|hosted-staging] [--vault clinic.pepvault] [--host 127.0.0.1] [--port 8787] [--public-url ORIGEM] [--web-origin ORIGEM] [--checkpoint MINIMO.pepcheckpoint] [--snapshot-directory PASTA] [--nemotron-directory PASTA] [--local-ai-directory PASTA] [--desktop-shell] [--no-open] [--shutdown-on-stdin-close]\nSenhas são fornecidas pela interface, nunca por argumentos ou arquivos .env.\n",
+      "pep-local [--deployment local|self-hosted|hosted-staging] [--vault clinic.pepvault] [--host 127.0.0.1] [--port 8787] [--public-url ORIGEM] [--web-origin ORIGEM] [--checkpoint MINIMO.pepcheckpoint] [--snapshot-directory PASTA] [--nemotron-directory PASTA] [--local-ai-directory PASTA] [--desktop-shell] [--no-open] [--shutdown-on-stdin-close]\nSenhas são fornecidas pela interface, nunca por argumentos ou arquivos .env.\n",
     );
     return;
   }
