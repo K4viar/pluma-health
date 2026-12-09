@@ -8,7 +8,6 @@ import {
   CalendarDays,
   ClipboardList,
   FileClock,
-  FilePlus2,
   Gauge,
   HelpCircle,
   House,
@@ -60,7 +59,7 @@ export const navigationGroups: { label: string; links: readonly NavigationTarget
         permission: "clinical:write",
       },
       { label: "Biblioteca", to: "/library", icon: BookOpen },
-      { label: "Calculadoras", to: "/calculators", icon: Calculator },
+      { label: "MedCalc", to: "/calculators", icon: Calculator },
     ],
   },
   {
@@ -95,27 +94,19 @@ export const quickCreate: readonly NavigationTarget[] = [
     icon: CalendarDays,
     permission: "clinical:write",
   },
-  {
-    label: "Modelo de documento",
-    to: "/library",
-    search: { new: "document-template" },
-    icon: FilePlus2,
-    permission: "clinical:write",
-  },
-  {
-    label: "Base de conhecimento",
-    to: "/library",
-    search: { new: "knowledge-base" },
-    icon: BookOpen,
-    permission: "clinical:write",
-  },
-  {
-    label: "Chat no Assistente",
-    to: "/chat",
-    search: { new: "1" },
-    icon: MessageSquare,
-    permission: "clinical:write",
-  },
+];
+
+/**
+ * Navegação principal da sidebar: só o caminho diário. As demais rotas
+ * continuam existindo e seguem alcançáveis pela paleta (Ctrl+K).
+ */
+export const sidebarLinks: readonly NavigationTarget[] = [
+  { label: "Painel", to: "/", icon: House },
+  { label: "Agenda", to: "/agenda", icon: CalendarDays },
+  { label: "Pacientes", to: "/patients", icon: Users, permission: "records:read" },
+  { label: "MedCalc", to: "/calculators", icon: Calculator },
+  { label: "Biblioteca", to: "/library", icon: BookOpen },
+  { label: "Configurações", to: "/settings", icon: Settings, permission: "settings:read" },
 ];
 
 export function canSeeTarget(role: Role, target: NavigationTarget) {
@@ -160,9 +151,6 @@ const createLabels: Readonly<Record<string, string>> = {
   Atendimento: "Novo atendimento",
   Paciente: "Novo paciente",
   Agendamento: "Novo agendamento",
-  "Modelo de documento": "Novo modelo de documento",
-  "Base de conhecimento": "Nova base de conhecimento",
-  "Chat no Assistente": "Nova conversa no Assistente",
 };
 
 function normalize(value: string) {

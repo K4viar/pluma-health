@@ -113,7 +113,6 @@ const agendaRoute = createRoute({
     return (
       <RouteSuspense>
         <AgendaPage
-          scope={search.scope ?? (search.date ? "day" : "upcoming")}
           date={search.date}
           status={search.status}
           newAppointment={search.new === 1}

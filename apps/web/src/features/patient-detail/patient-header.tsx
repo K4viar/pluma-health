@@ -1,6 +1,6 @@
-import { useToast } from "@medsuite/ui";
+import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, useToast } from "@medsuite/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { CalculatorDateTimeInput } from "@medsuite/medcalc-ui/components/calculator";
 import {
   patientSafetyEntrySchema,
@@ -15,7 +15,7 @@ import {
   ClipboardList,
   Command,
   Download,
-  Pill,
+  MoreHorizontal,
   Printer,
   X,
 } from "lucide-react";
@@ -45,7 +45,6 @@ export function PatientHeader({
   patient,
   safetyEntries,
   safetyState,
-  onOpenPrescriptions,
   onAttend,
   attendPending,
   hasActiveEncounter,
@@ -58,7 +57,6 @@ export function PatientHeader({
   patient: Patient;
   safetyEntries: PatientSafetyEntry[];
   safetyState: "loading" | "error" | "ready";
-  onOpenPrescriptions: () => void;
   onAttend: () => void;
   attendPending: boolean;
   hasActiveEncounter: boolean;
@@ -67,6 +65,7 @@ export function PatientHeader({
   onOpenOmni: () => void;
 }) {
   const { toast } = useToast();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [appointmentMessage, setAppointmentMessage] = useState("");
   const [scheduledReturnDate, setScheduledReturnDate] = useState<string | null>(null);
@@ -156,7 +155,6 @@ export function PatientHeader({
             <>
               <Button
                 size="sm"
-                variant="secondary"
                 className="shrink-0 whitespace-nowrap"
                 disabled={attendPending}
                 onClick={onAttend}
@@ -173,39 +171,6 @@ export function PatientHeader({
                 variant="secondary"
                 className="shrink-0 whitespace-nowrap"
                 disabled={safetyState !== "ready"}
-                onClick={onOpenPrescriptions}
-              >
-                <Pill size={14} />
-                Emitir receita
-              </Button>
-              {canScheduleFirstConsultation && (
-                <Link
-                  to="/agenda"
-                  search={{ new: 1, patientId: patient.id }}
-                  className="btn-tactile btn-surface-press inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary md:min-h-7"
-                >
-                  <CalendarPlus size={14} aria-hidden="true" />
-                  Agendar consulta
-                </Link>
-              )}
-              <Button
-                size="sm"
-                variant="secondary"
-                className="shrink-0 whitespace-nowrap"
-                disabled={appointmentMutation.isPending}
-                onClick={() => {
-                  setReturnStartsAt(localDateTimeInput(nextReturnStartAt()));
-                  setReturnDialogOpen(true);
-                }}
-              >
-                <CalendarPlus size={14} />
-                Agendar retorno
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                className="shrink-0 whitespace-nowrap"
-                disabled={safetyState !== "ready"}
                 onClick={onOpenOmni}
               >
                 <Command size={14} />
@@ -213,38 +178,63 @@ export function PatientHeader({
               </Button>
             </>
           ) : null}
-          {canExport ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              className="shrink-0 whitespace-nowrap"
-              onClick={() => setExportDialogOpen(true)}
-            >
-              <Download size={14} />
-              Exportar
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            variant="secondary"
-            className="shrink-0 whitespace-nowrap"
-            onClick={() => window.open(`/print/patients/${patient.id}/summary`, "_blank")}
+          <DropdownMenu
+            align="end"
+            label="Mais ações"
+            triggerClassName="btn-tactile btn-surface-press inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle md:min-h-7"
+            trigger={
+              <>
+                <MoreHorizontal size={14} aria-hidden="true" />
+                <span className="sr-only">Mais ações</span>
+              </>
+            }
           >
-            <Printer size={14} />
-            Imprimir/PDF
-          </Button>
+            {canWrite ? (
+              <>
+                {canScheduleFirstConsultation ? (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      void navigate({
+                        to: "/agenda",
+                        search: { new: 1, patientId: patient.id },
+                      })
+                    }
+                  >
+                    <CalendarPlus size={14} aria-hidden="true" />
+                    Agendar consulta
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem
+                  disabled={appointmentMutation.isPending}
+                  onClick={() => {
+                    setReturnStartsAt(localDateTimeInput(nextReturnStartAt()));
+                    setReturnDialogOpen(true);
+                  }}
+                >
+                  <CalendarPlus size={14} aria-hidden="true" />
+                  Agendar retorno
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            ) : null}
+            {canExport ? (
+              <DropdownMenuItem onClick={() => setExportDialogOpen(true)}>
+                <Download size={14} aria-hidden="true" />
+                Exportar
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem
+              onClick={() => window.open(`/print/patients/${patient.id}/summary`, "_blank")}
+            >
+              <Printer size={14} aria-hidden="true" />
+              Imprimir/PDF
+            </DropdownMenuItem>
+          </DropdownMenu>
         </div>
         {appointmentMessage ? (
           <output className="block mt-2 text-sm text-clinical-success-ink">
             {appointmentMessage}{" "}
-            <Link
-              to="/agenda"
-              search={
-                scheduledReturnDate
-                  ? { scope: "day", date: scheduledReturnDate }
-                  : { scope: "upcoming" }
-              }
-            >
+            <Link to="/agenda" search={scheduledReturnDate ? { date: scheduledReturnDate } : {}}>
               Ver agenda.
             </Link>
           </output>

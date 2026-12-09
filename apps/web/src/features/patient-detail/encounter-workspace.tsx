@@ -45,7 +45,6 @@ import {
   Textarea,
 } from "../../components/ui/primitives";
 import { improveDocumentWithAssistant } from "../../lib/api/assistant";
-import { useAssistantDock } from "../assistant/assistant-dock-context";
 import type {
   listCertificates,
   listConsultations,
@@ -61,7 +60,7 @@ import {
   queryKeys,
   reopenConsultation,
 } from "../../lib/api";
-import { useBlocker } from "@tanstack/react-router";
+import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { ClinicalEditor } from "../../components/clinical-editor";
 import { ConfirmDialog, useConfirmDialog } from "../../components/confirm-dialog";
 import {
@@ -293,7 +292,7 @@ function ActiveEncounterWorkspace({
 > & { active: Consultation }) {
   const live = useEncounterLive(active.id, patient.id);
   useReportActiveEncounter(active.id, live.client?.doc.clientID ?? null, canWrite);
-  const assistantDock = useAssistantDock();
+  const navigate = useNavigate();
   const audioReview = useEncounterAudioReview(
     active.id,
     canWrite,
@@ -309,6 +308,32 @@ function ActiveEncounterWorkspace({
   });
   const [dock, setDock] = useState<"ai" | "transcript" | "conduct" | null>("transcript");
   const [conduct, setConduct] = useState<Conduct>("Sinais");
+  const [labsDirty, setLabsDirty] = useState(false);
+  // O formulário manual de Labs é efêmero (sem rascunho persistido): trocar de
+  // conduta desmonta o painel e descarta a entrada. Confirma antes de sair de
+  // Labs com algo não salvo, em vez de perder o dado em silêncio.
+  function requestConduct(next: Conduct) {
+    if (
+      next !== "Labs" &&
+      conduct === "Labs" &&
+      labsDirty &&
+      !window.confirm(
+        "Há um resultado de laboratório não salvo. Trocar de conduta descarta essa entrada. Continuar?",
+      )
+    )
+      return;
+    setConduct(next);
+  }
+  // A sidebar de IA nasce colapsada (o padrão é editor + transcrição) e só se
+  // abre sozinha quando chega uma proposta pendente nova — ou por ação explícita
+  // do clínico no botão "Propostas IA". Propostas já vistas não reabrem a sidebar.
+  const seenProposalIds = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const fresh = Object.keys(live.proposals).filter((id) => !seenProposalIds.current.has(id));
+    if (fresh.length === 0) return;
+    seenProposalIds.current = new Set([...seenProposalIds.current, ...fresh]);
+    setDock("ai");
+  }, [live.proposals]);
   useImperativeHandle(calculatorActionsRef, () => ({
     calculate: async (calculatorId, signal) => {
       if (!canWrite || !noteActions.current)
@@ -349,7 +374,7 @@ function ActiveEncounterWorkspace({
     rxDraftNonce.current += 1;
     setIncomingRxDraft({ ...application, nonce: rxDraftNonce.current });
     setDock("conduct");
-    setConduct("Receitas");
+    requestConduct("Receitas");
   };
   const [confirmingCompletion, setConfirmingCompletion] = useState(reviewOnOpen);
   const [printing, setPrinting] = useState(false);
@@ -515,13 +540,9 @@ function ActiveEncounterWorkspace({
               variant="secondary"
               className="shrink-0 whitespace-nowrap"
               onClick={() =>
-                assistantDock.open({
-                  patientId: patient.id,
-                  consultationId: active.id,
-                  title: active.title,
-                  onApplyProposal: (text) => {
-                    noteActions.current?.append([text]);
-                  },
+                void navigate({
+                  to: "/chat",
+                  search: { patientId: patient.id, consultationId: active.id },
                 })
               }
             >
@@ -833,21 +854,28 @@ function ActiveEncounterWorkspace({
                     key={item}
                     variant={conduct === item ? "secondary" : "ghost"}
                     aria-pressed={conduct === item}
-                    onClick={() => setConduct(item)}
+                    onClick={() => requestConduct(item)}
                   >
                     {item}
                   </Button>
                 ))}
               </div>
-              <div hidden={conduct !== "Labs"}>
+              {/* Abas internas: só a conduta ativa é montada. Rascunhos de
+                  Sinais/Receitas/Exames/Atestados são persistidos no servidor
+                  criptografado (useClinicalFormDraft) e restaurados ao voltar;
+                  o formulário manual de Labs é efêmero, como já era ao sair
+                  da aba Consulta — trocar de conduta com entrada não salva
+                  pede confirmação (ver requestConduct). */}
+              {conduct === "Labs" ? (
                 <LabsPanel
                   patientId={patient.id}
                   consultationId={active.id}
                   canWrite={canWrite}
                   onSaved={refreshers.longitudinal}
+                  onDirtyChange={setLabsDirty}
                 />
-              </div>
-              <div hidden={conduct !== "Sinais"}>
+              ) : null}
+              {conduct === "Sinais" ? (
                 <VitalsPanel
                   canWrite={canWrite}
                   patientId={patient.id}
@@ -856,9 +884,9 @@ function ActiveEncounterWorkspace({
                   onSaved={refreshers.vitals}
                   showHistory={!canWrite}
                 />
-              </div>
-              <div hidden={conduct !== "Receitas"}>
-                {!canWrite || safetyState === "ready" ? (
+              ) : null}
+              {conduct === "Receitas" ? (
+                !canWrite || safetyState === "ready" ? (
                   <PrescriptionPanel
                     canWrite={canWrite}
                     patient={patient}
@@ -887,9 +915,9 @@ function ActiveEncounterWorkspace({
                       </Button>
                     )}
                   </Panel>
-                )}
-              </div>
-              <div hidden={conduct !== "Exames"}>
+                )
+              ) : null}
+              {conduct === "Exames" ? (
                 <ExamRequestPanel
                   canWrite={canWrite}
                   patient={patient}
@@ -900,8 +928,8 @@ function ActiveEncounterWorkspace({
                   showHistory={!canWrite}
                   showDocuments={!canWrite}
                 />
-              </div>
-              <div hidden={conduct !== "Atestados"}>
+              ) : null}
+              {conduct === "Atestados" ? (
                 <CertificatePanel
                   canWrite={canWrite}
                   patient={patient}
@@ -910,7 +938,7 @@ function ActiveEncounterWorkspace({
                   onSaved={refreshers.certificates}
                   showHistory={!canWrite}
                 />
-              </div>
+              ) : null}
             </div>
           ) : (
             <Panel>

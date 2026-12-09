@@ -173,7 +173,7 @@ async function checkNavigation(app: ElectronApplication, page: Page, origin: str
 }
 
 async function evaluateCage(app: ElectronApplication, page: Page, origin: string, file: string) {
-  await openMainNavigation(page, "Calculadoras");
+  await openMainNavigation(page, "MedCalc");
   await page.getByRole("searchbox", { name: "Buscar calculadoras" }).fill("CAGE");
   await page.getByRole("link", { name: "CAGE", exact: true }).click();
   const answers = page.getByRole("button", { name: "Sim", exact: true });

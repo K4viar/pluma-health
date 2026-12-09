@@ -52,7 +52,6 @@ import {
   Section,
   SelectField,
   SegmentedControl,
-  StatCard,
   type BadgeTone,
 } from "../ui";
 import {
@@ -93,7 +92,6 @@ const queueFilters: ReadonlyArray<{
   { id: "waiting", label: "Aguardando", statuses: ["scheduled"] },
   { id: "active", label: "Em atendimento", statuses: ["in_progress"] },
   { id: "done", label: "Concluídos", statuses: ["completed"] },
-  { id: "other", label: "Cancelados", statuses: ["cancelled", "no_show"] },
 ];
 
 const encounterList = Schema.Struct({
@@ -125,7 +123,6 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
   const today = localDay(new Date(nowMs));
   const [queueFilter, setQueueFilter] = useState("all");
   const canWrite = roleHasPermission(user.role, "clinical:write");
-  const canRegister = roleHasPermission(user.role, "patients:write");
   const data = useQuery({
     queryKey: ["dashboard", today],
     queryFn: () => {
@@ -147,59 +144,153 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
   return (
     <Screen
       title="Painel do dia"
-      subtitle={`Agenda, pacientes recentes e atalhos de atendimento. · ${formattedToday}`}
-      action={
-        <Action
-          size="sm"
-          icon="search"
-          label="Pacientes"
-          onPress={() => open({ name: "patients" })}
-        />
-      }
+      subtitle={`Hoje · próximo atendimento e fila do dia. · ${formattedToday}`}
     >
       <Load query={data}>
-        {({ stats, todayAppointments, recentPatients }) => {
+        {({ todayAppointments }) => {
           const activeFilter =
             queueFilters.find((item) => item.id === queueFilter) ?? queueFilters[0];
-          const visibleAppointments = todayAppointments.filter(
-            (item) => !activeFilter?.statuses || activeFilter.statuses.includes(item.status),
-          );
-          const nextId = todayAppointments.find(
+          const next = todayAppointments.find(
             (item) => item.status === "in_progress" || item.status === "scheduled",
-          )?.id;
+          );
+          const visibleAppointments = todayAppointments.filter(
+            (item) =>
+              item.id !== next?.id &&
+              (!activeFilter?.statuses || activeFilter.statuses.includes(item.status)),
+          );
+          const renderAppointment = (appointment: (typeof todayAppointments)[number]) => {
+            const isNext = appointment.id === next?.id;
+            const isLate =
+              appointment.status === "scheduled" &&
+              Date.parse(appointment.startsAt) + 5 * 60_000 < nowMs;
+            const statusMeta = statuses[appointment.status];
+            return (
+              <Pressable
+                key={appointment.id}
+                accessibilityRole="button"
+                onPress={() =>
+                  open(
+                    appointment.patientId
+                      ? { name: "chart", patientId: appointment.patientId }
+                      : { name: "agenda" },
+                  )
+                }
+                style={({ pressed }) => [
+                  styles.appointmentCard,
+                  {
+                    backgroundColor: isNext
+                      ? colors.primaryTintSubtle
+                      : pressed
+                        ? colors.surfaceSubtle
+                        : colors.surface,
+                    borderColor: isNext ? colors.primaryBorder : colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.appointmentTop}>
+                  <View style={styles.timeBadgeRow}>
+                    <Icon name="clock-3" size={14} color={colors.primary} />
+                    <Text style={[styles.timeText, { color: colors.text }]}>
+                      {timeOfDay(appointment.startsAt)}
+                    </Text>
+                    <Text style={[styles.durationText, { color: colors.muted }]}>
+                      · {appointment.durationMinutes} min
+                    </Text>
+                  </View>
+                  <View style={styles.badgeCluster}>
+                    {isNext ? <Badge tone="blue">Próximo</Badge> : null}
+                    {isLate ? <Badge tone="amber">Atrasado</Badge> : null}
+                    <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+                  </View>
+                </View>
+
+                <View style={styles.appointmentBody}>
+                  <Avatar name={appointment.patientName} size={36} />
+                  <View style={styles.appointmentCopy}>
+                    <Text style={[styles.appointmentPatient, { color: colors.text }]}>
+                      {appointment.patientName}
+                    </Text>
+                    <Text
+                      numberOfLines={2}
+                      style={[styles.appointmentReason, { color: colors.muted }]}
+                    >
+                      {appointment.reason || "Sem motivo informado"}
+                    </Text>
+                  </View>
+                </View>
+
+                {canWrite &&
+                appointment.patientId &&
+                (appointment.status === "scheduled" || appointment.status === "in_progress") ? (
+                  <ActionRow>
+                    <Save
+                      size="sm"
+                      icon="clipboard-list"
+                      label={appointment.status === "scheduled" ? "Atender" : "Retomar"}
+                      run={() => {
+                        if (!appointment.patientId) throw new Error("Vincule um paciente.");
+                        return hub.consultations.startConsultation({
+                          appointmentId: appointment.id,
+                          patientId: appointment.patientId,
+                        });
+                      }}
+                      done={(r) =>
+                        open({
+                          name: "chart",
+                          patientId: r.consultation.patientId,
+                          encounterId: r.consultation.id,
+                          initialTab: "consultation",
+                        })
+                      }
+                    />
+                    <Action
+                      size="sm"
+                      variant="secondary"
+                      label="Prontuário"
+                      onPress={() => {
+                        if (appointment.patientId)
+                          open({ name: "chart", patientId: appointment.patientId });
+                      }}
+                    />
+                  </ActionRow>
+                ) : null}
+              </Pressable>
+            );
+          };
           return (
             <>
-              <View style={styles.statGrid}>
-                <StatCard
-                  icon="users"
-                  label="Pacientes"
-                  value={stats.totalPatients}
-                  onPress={() => open({ name: "patients" })}
-                />
-                <StatCard
+              {next ? (
+                <Section
+                  title="Próximo atendimento"
+                  description="Inicie ou retome a consulta."
                   icon="calendar-clock"
-                  label="Hoje"
-                  value={stats.todayAppointments}
-                  onPress={() => open({ name: "agenda" })}
-                />
-                <StatCard
-                  icon="circle-check"
-                  label="Consultas"
-                  value={stats.totalConsultations}
-                  onPress={() => open({ name: "encounters" })}
-                />
-                <StatCard icon="file-text" label="Receitas" value={stats.totalPrescriptions} />
-                <StatCard icon="flask-conical" label="Exames" value={stats.totalExamRequests} />
-                <StatCard
-                  icon="scroll-text"
-                  label="Atestados"
-                  value={stats.totalMedicalCertificates}
-                />
-              </View>
+                >
+                  <View style={styles.listStack}>{renderAppointment(next)}</View>
+                </Section>
+              ) : (
+                <Section title="Próximo atendimento" icon="calendar-clock">
+                  <EmptyState
+                    icon="circle-check"
+                    title="Fila do dia concluída"
+                    action={
+                      canWrite ? (
+                        <Action
+                          size="sm"
+                          icon="calendar-plus"
+                          label="Agendar horário"
+                          onPress={() => open({ name: "agenda", startNew: true })}
+                        />
+                      ) : undefined
+                    }
+                  >
+                    Nenhum atendimento aguardando ou em andamento hoje.
+                  </EmptyState>
+                </Section>
+              )}
 
               <Section
-                title="Agenda de hoje"
-                description="Fluxo principal: iniciar atendimento, concluir e acompanhar a fila."
+                title="Fila do dia"
+                description="Restante dos atendimentos de hoje."
                 icon="calendar-days"
                 action={
                   <Action
@@ -232,177 +323,12 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                 </ScrollView>
 
                 {visibleAppointments.length > 0 ? (
-                  <View style={styles.listStack}>
-                    {visibleAppointments.map((appointment) => {
-                      const isNext = appointment.id === nextId;
-                      const isLate =
-                        appointment.status === "scheduled" &&
-                        Date.parse(appointment.startsAt) + 5 * 60_000 < nowMs;
-                      const statusMeta = statuses[appointment.status];
-                      return (
-                        <Pressable
-                          key={appointment.id}
-                          accessibilityRole="button"
-                          onPress={() =>
-                            open(
-                              appointment.patientId
-                                ? { name: "chart", patientId: appointment.patientId }
-                                : { name: "agenda" },
-                            )
-                          }
-                          style={({ pressed }) => [
-                            styles.appointmentCard,
-                            {
-                              backgroundColor: isNext
-                                ? colors.primaryTintSubtle
-                                : pressed
-                                  ? colors.surfaceSubtle
-                                  : colors.surface,
-                              borderColor: isNext ? colors.primaryBorder : colors.border,
-                            },
-                          ]}
-                        >
-                          <View style={styles.appointmentTop}>
-                            <View style={styles.timeBadgeRow}>
-                              <Icon name="clock-3" size={14} color={colors.primary} />
-                              <Text style={[styles.timeText, { color: colors.text }]}>
-                                {timeOfDay(appointment.startsAt)}
-                              </Text>
-                              <Text style={[styles.durationText, { color: colors.muted }]}>
-                                · {appointment.durationMinutes} min
-                              </Text>
-                            </View>
-                            <View style={styles.badgeCluster}>
-                              {isNext ? <Badge tone="blue">Próximo</Badge> : null}
-                              {isLate ? <Badge tone="amber">Atrasado</Badge> : null}
-                              <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
-                            </View>
-                          </View>
-
-                          <View style={styles.appointmentBody}>
-                            <Avatar name={appointment.patientName} size={36} />
-                            <View style={styles.appointmentCopy}>
-                              <Text style={[styles.appointmentPatient, { color: colors.text }]}>
-                                {appointment.patientName}
-                              </Text>
-                              <Text
-                                numberOfLines={2}
-                                style={[styles.appointmentReason, { color: colors.muted }]}
-                              >
-                                {appointment.reason || "Sem motivo informado"}
-                              </Text>
-                            </View>
-                          </View>
-
-                          {canWrite &&
-                          appointment.patientId &&
-                          (appointment.status === "scheduled" ||
-                            appointment.status === "in_progress") ? (
-                            <ActionRow>
-                              <Save
-                                size="sm"
-                                icon="clipboard-list"
-                                label={appointment.status === "scheduled" ? "Atender" : "Retomar"}
-                                run={() => {
-                                  if (!appointment.patientId)
-                                    throw new Error("Vincule um paciente.");
-                                  return hub.consultations.startConsultation({
-                                    appointmentId: appointment.id,
-                                    patientId: appointment.patientId,
-                                  });
-                                }}
-                                done={(r) =>
-                                  open({
-                                    name: "chart",
-                                    patientId: r.consultation.patientId,
-                                    encounterId: r.consultation.id,
-                                    initialTab: "consultation",
-                                  })
-                                }
-                              />
-                              <Action
-                                size="sm"
-                                variant="secondary"
-                                label="Prontuário"
-                                onPress={() => {
-                                  if (appointment.patientId)
-                                    open({ name: "chart", patientId: appointment.patientId });
-                                }}
-                              />
-                            </ActionRow>
-                          ) : null}
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                ) : (
-                  <EmptyState
-                    icon="calendar-days"
-                    title={
-                      todayAppointments.length
-                        ? "Nenhum agendamento neste filtro"
-                        : "Agenda de hoje livre"
-                    }
-                    action={
-                      canWrite ? (
-                        <Action
-                          size="sm"
-                          icon="calendar-plus"
-                          label="Agendar horário"
-                          onPress={() => open({ name: "agenda", startNew: true })}
-                        />
-                      ) : undefined
-                    }
-                  >
-                    {todayAppointments.length
-                      ? "Altere o filtro acima para ver outros horários do dia."
-                      : "Nenhum atendimento agendado para hoje."}
+                  <View style={styles.listStack}>{visibleAppointments.map(renderAppointment)}</View>
+                ) : todayAppointments.length > 0 ? (
+                  <EmptyState icon="calendar-days" title="Nenhum agendamento neste filtro">
+                    Altere o filtro acima para ver outros horários do dia.
                   </EmptyState>
-                )}
-              </Section>
-
-              <Section
-                title="Pacientes recentes"
-                description="Últimos prontuários acessados ou cadastrados."
-                icon="users"
-                action={
-                  <Action
-                    size="sm"
-                    variant="secondary"
-                    label="Diretório"
-                    onPress={() => open({ name: "patients" })}
-                  />
-                }
-              >
-                {recentPatients.length > 0 ? (
-                  recentPatients.map((patient, index) => (
-                    <Row
-                      key={patient.id}
-                      avatar={patient.fullName}
-                      title={patient.fullName}
-                      detail={`Nascimento ${patient.dateOfBirth}${patient.phone ? ` · ${patient.phone}` : ""}`}
-                      last={index === recentPatients.length - 1}
-                      onPress={() => open({ name: "chart", patientId: patient.id })}
-                    />
-                  ))
-                ) : (
-                  <EmptyState
-                    icon="users"
-                    title="Nenhum paciente cadastrado"
-                    action={
-                      canRegister ? (
-                        <Action
-                          size="sm"
-                          icon="user-plus"
-                          label="Novo paciente"
-                          onPress={() => open({ name: "patients", startNew: true })}
-                        />
-                      ) : undefined
-                    }
-                  >
-                    Cadastre o primeiro paciente para iniciar atendimentos e prescrições.
-                  </EmptyState>
-                )}
+                ) : null}
               </Section>
             </>
           );
@@ -1308,7 +1234,6 @@ export function Encounters({ hub, user, open }: ScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  statGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   filterRow: { flexDirection: "row", gap: 8, paddingVertical: 2 },
   listStack: { gap: 10 },
   appointmentCard: {

@@ -5,11 +5,9 @@ import {
   moveCalendarPeriod,
 } from "@medsuite/shared/agenda-calendar";
 
-export type AgendaScope = "upcoming" | "day" | "all";
 export type AgendaView = "Lista" | "Dia" | "Semana" | "Mês";
 
 export type AgendaSearch = {
-  scope?: AgendaScope;
   date?: string | undefined;
   status?: AppointmentStatus | undefined;
 };

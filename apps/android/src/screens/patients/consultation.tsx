@@ -20,7 +20,7 @@ import {
   saveReviewedEncounter,
 } from "./encounter-note";
 import { richTextToPlainText } from "@medsuite/shared/rich-text";
-import { Action, ActionRow, Badge, Field, Message, Section, SelectField } from "../../ui";
+import { Action, ActionRow, Badge, Field, Message, Section, SelectField, TabBar } from "../../ui";
 import { SharedNote, useEncounterLink } from "./capture";
 import { EncounterProposals } from "./encounter-proposals";
 import { RemoteMicSyncCard, useReportAndroidActiveEncounter } from "./remote-mic-bar";
@@ -30,10 +30,14 @@ function EncounterEditor({
   props,
   encounter,
   draft,
+  section,
 }: {
   props: PatientPanelProps;
   encounter: Consultation;
   draft: EncounterDraft | null;
+  // A consulta em andamento é organizada em abas (editor | propostas), não em
+  // pilha: o editor e a aprovação de propostas não competem pela mesma tela.
+  section: "editor" | "proposals";
 }) {
   const { hub, patient, open, canWrite } = props;
   const queries = useQueryClient();
@@ -84,6 +88,26 @@ function EncounterEditor({
   const busy = save.isPending || protect.isPending || discard.isPending;
   const editable = canWrite && !busy;
   const connected = link.connection === "connected";
+  if (section === "proposals") {
+    if (!canWrite) return <Message>Propostas de IA exigem permissão de escrita clínica.</Message>;
+    if (!connected || !link.client)
+      return <Message>Aguarde a sincronização da evolução para revisar as propostas.</Message>;
+    return (
+      <EncounterProposals
+        key={encounter.id}
+        props={props}
+        encounterId={encounter.id}
+        client={link.client}
+        manualSections={{
+          motivo: form.reasonForEncounter,
+          avaliação: form.assessment,
+          conduta: form.plan,
+        }}
+        recording={link.recording}
+        editable={editable}
+      />
+    );
+  }
   return (
     <>
       <Section title="Atendimento em andamento">
@@ -237,21 +261,6 @@ function EncounterEditor({
           </Message>
         </Section>
       )}
-      {canWrite && connected && link.client && (
-        <EncounterProposals
-          key={encounter.id}
-          props={props}
-          encounterId={encounter.id}
-          client={link.client}
-          manualSections={{
-            motivo: form.reasonForEncounter,
-            avaliação: form.assessment,
-            conduta: form.plan,
-          }}
-          recording={link.recording}
-          editable={editable}
-        />
-      )}
     </>
   );
 }
@@ -397,6 +406,23 @@ export function ConsultationPanel({
   const queries = useQueryClient();
   const [reason, setReason] = useState("");
   const [reopening, setReopening] = useState(false);
+  // Condutas em abas, não em pilha: editor e aprovação de propostas ficam em
+  // abas separadas; documentos do atendimento são a terceira aba.
+  const [section, setSection] = useState<"editor" | "proposals" | "documents" | "summary">(
+    "editor",
+  );
+  // A aba acompanha a consulta selecionada (resumo quando concluída, editor nos
+  // demais casos) e continua trocável pelo clínico. O ajuste acontece durante a
+  // renderização, quando a consulta ou o status dela muda, em vez de um efeito
+  // com setState síncrono.
+  const [sectionScope, setSectionScope] = useState(
+    () => `${selected?.id ?? ""}:${selected?.status ?? ""}`,
+  );
+  const scope = `${selected?.id ?? ""}:${selected?.status ?? ""}`;
+  if (sectionScope !== scope) {
+    setSectionScope(scope);
+    setSection(selected?.status === "completed" ? "summary" : "editor");
+  }
   const draft = useQuery({
     queryKey: ["chart", patient.id, "draft", selected?.id],
     enabled: canWrite && selected?.status === "in_progress",
@@ -451,50 +477,81 @@ export function ConsultationPanel({
         </>
       )}
       {selected?.status === "in_progress" && (!canWrite || draft.isSuccess) && (
-        <EncounterEditor
-          key={selected.id}
-          props={props}
-          encounter={selected}
-          draft={draft.data?.draft ?? null}
-        />
+        <>
+          <TabBar
+            label="Seções do atendimento"
+            tabs={[
+              { id: "editor", label: "Editor" },
+              ...(canWrite ? [{ id: "proposals", label: "Propostas" } as const] : []),
+              { id: "documents", label: "Documentos" },
+            ]}
+            value={section === "summary" ? "editor" : section}
+            onChange={setSection}
+          />
+          {section === "documents" ? (
+            <EncounterDocuments props={props} encounter={selected} />
+          ) : (
+            <EncounterEditor
+              key={selected.id}
+              props={props}
+              encounter={selected}
+              draft={draft.data?.draft ?? null}
+              section={section === "proposals" ? "proposals" : "editor"}
+            />
+          )}
+        </>
       )}
       {selected?.status === "completed" && (
         <>
-          <CompletedSignedDocumentsHandover props={props} encounterId={selected.id} />
-          <Section title="Atendimento concluído">
-            <Message>{selected.title || "Consulta"}</Message>
-            <Message>{selected.reasonForEncounter}</Message>
-            <Message>{selected.assessment}</Message>
-            <Message>{selected.plan}</Message>
-            <Message>{richTextToPlainText(selected.richTextContentJson)}</Message>
-            {canWrite && !encounter && (
-              <Action
-                label={reopening ? "Cancelar" : "Reabrir com auditoria"}
-                secondary
-                disabled={reopen.isPending}
-                onPress={() => setReopening(!reopening)}
-              />
-            )}
-            {canWrite && !encounter && reopening && (
-              <>
-                <Field
-                  label="Motivo da reabertura"
-                  value={reason}
-                  onChangeText={setReason}
-                  editable={!reopen.isPending}
-                />
-                <Action
-                  label="Reabrir atendimento"
-                  disabled={reason.trim().length < 3 || reopen.isPending}
-                  onPress={() => reopen.mutate(selected.id)}
-                />
-                {reopen.error && <Message error>{reopen.error.message}</Message>}
-              </>
-            )}
-          </Section>
+          <TabBar
+            label="Seções do atendimento"
+            tabs={[
+              { id: "summary", label: "Resumo" },
+              { id: "documents", label: "Documentos" },
+            ]}
+            value={section === "documents" ? "documents" : "summary"}
+            onChange={setSection}
+          />
+          {section === "documents" ? (
+            <EncounterDocuments props={props} encounter={selected} />
+          ) : (
+            <>
+              <CompletedSignedDocumentsHandover props={props} encounterId={selected.id} />
+              <Section title="Atendimento concluído">
+                <Message>{selected.title || "Consulta"}</Message>
+                <Message>{selected.reasonForEncounter}</Message>
+                <Message>{selected.assessment}</Message>
+                <Message>{selected.plan}</Message>
+                <Message>{richTextToPlainText(selected.richTextContentJson)}</Message>
+                {canWrite && !encounter && (
+                  <Action
+                    label={reopening ? "Cancelar" : "Reabrir com auditoria"}
+                    secondary
+                    disabled={reopen.isPending}
+                    onPress={() => setReopening(!reopening)}
+                  />
+                )}
+                {canWrite && !encounter && reopening && (
+                  <>
+                    <Field
+                      label="Motivo da reabertura"
+                      value={reason}
+                      onChangeText={setReason}
+                      editable={!reopen.isPending}
+                    />
+                    <Action
+                      label="Reabrir atendimento"
+                      disabled={reason.trim().length < 3 || reopen.isPending}
+                      onPress={() => reopen.mutate(selected.id)}
+                    />
+                    {reopen.error && <Message error>{reopen.error.message}</Message>}
+                  </>
+                )}
+              </Section>
+            </>
+          )}
         </>
       )}
-      {selected && <EncounterDocuments props={props} encounter={selected} />}
     </>
   );
 }

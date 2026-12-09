@@ -1,39 +1,34 @@
+import type { AppointmentStatus } from "@medsuite/contracts/appointment";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { Button, Field, Input, Select } from "../../components/ui/primitives";
+import { Button, Field, Select } from "../../components/ui/primitives";
 import type { ScheduleProfessional } from "../../lib/api/schedule";
 import { appointmentStatuses, isAppointmentStatus } from "./appointment-actions";
 import { todayLocalDate } from "./appointment-editor";
-import {
-  movePeriod,
-  periodLabel,
-  type AgendaScope,
-  type AgendaSearch,
-  type AgendaView,
-} from "./calendar-dates";
+import { movePeriod, periodLabel, type AgendaSearch, type AgendaView } from "./calendar-dates";
 
 const views: readonly AgendaView[] = ["Lista", "Dia", "Semana", "Mês"];
 
 export function AgendaFilters({
-  scope,
   status,
   view,
   selectedDate,
+  dateFilter,
   days,
   clinician,
   professionals,
   updateSearch,
-  setCalendarView,
+  setView,
   setClinician,
 }: {
-  scope: AgendaScope;
   status: AgendaSearch["status"];
   view: AgendaView;
   selectedDate: string;
+  dateFilter: string | null;
   days: string[];
   clinician: string;
   professionals: readonly ScheduleProfessional[] | undefined;
-  updateSearch: (next: AgendaSearch) => void;
-  setCalendarView: (view: AgendaView) => void;
+  updateSearch: (next: { date?: string | null; status?: AppointmentStatus | null }) => void;
+  setView: (view: AgendaView) => void;
   setClinician: (clinician: string) => void;
 }) {
   return (
@@ -50,15 +45,16 @@ export function AgendaFilters({
               aria-pressed={view === option}
               className={`min-h-10 rounded-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary ${view === option ? "bg-clinical-surface text-clinical-primary shadow-sm" : "text-clinical-muted hover:text-clinical-text"}`}
               onClick={() => {
-                setCalendarView(option);
-                if (option !== "Lista" && scope !== "day") updateSearch({ scope: "day" });
+                setView(option);
+                if (option === "Lista") updateSearch({ date: null });
+                else if (!dateFilter) updateSearch({ date: selectedDate });
               }}
             >
               {option}
             </button>
           ))}
         </fieldset>
-        {scope === "day" ? (
+        {view !== "Lista" ? (
           <div className="flex flex-wrap items-center gap-1">
             <Button
               type="button"
@@ -90,40 +86,15 @@ export function AgendaFilters({
         ) : null}
       </div>
       <div className="flex flex-wrap items-end gap-3">
-        {view === "Lista" ? (
-          <fieldset
-            aria-label="Período da agenda"
-            className="min-w-0 border-0 flex flex-wrap gap-1"
-          >
-            {(
-              [
-                { id: "upcoming", title: "Próximos" },
-                { id: "day", title: "Por data" },
-                { id: "all", title: "Todos" },
-              ] satisfies { id: AgendaScope; title: string }[]
-            ).map(({ id, title }) => (
-              <Button
-                key={id}
-                type="button"
-                variant={scope === id ? "primary" : "secondary"}
-                aria-pressed={scope === id}
-                onClick={() => updateSearch({ scope: id })}
-              >
-                {title}
-              </Button>
-            ))}
-          </fieldset>
-        ) : null}
-        {scope === "day" && view === "Lista" ? (
-          <Field label="Data">
-            <Input
-              type="date"
-              value={selectedDate}
-              onChange={(event) => {
-                if (event.target.value) updateSearch({ date: event.target.value });
-              }}
-            />
-          </Field>
+        {view === "Lista" && dateFilter ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-clinical-muted">
+              Mostrando apenas {periodLabel("Dia", dateFilter, [dateFilter])}.
+            </span>
+            <Button type="button" variant="secondary" onClick={() => updateSearch({ date: null })}>
+              Ver próximos
+            </Button>
+          </div>
         ) : null}
         <Field label="Profissionais">
           <Select value={clinician} onChange={(event) => setClinician(event.target.value)}>
@@ -140,7 +111,7 @@ export function AgendaFilters({
             value={status ?? ""}
             onChange={(event) =>
               updateSearch({
-                status: isAppointmentStatus(event.target.value) ? event.target.value : undefined,
+                status: isAppointmentStatus(event.target.value) ? event.target.value : null,
               })
             }
           >

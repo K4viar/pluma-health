@@ -20,12 +20,7 @@ import {
   todayLocalDate,
 } from "./appointment-editor";
 import { AppointmentPopover } from "./appointment-popover";
-import {
-  calendarDays,
-  type AgendaScope,
-  type AgendaSearch,
-  type AgendaView,
-} from "./calendar-dates";
+import { calendarDays, type AgendaView } from "./calendar-dates";
 import { CalendarGrid } from "./calendar-grid";
 import { NewAppointment, type AppointmentSeed } from "./new-appointment";
 import { agendaPageSize as pageSize, listCalendarAppointments } from "./schedule-queries";
@@ -33,13 +28,11 @@ import { ScheduleDialog } from "./schedule-controls";
 import { WaitlistDrawer } from "./waitlist-drawer";
 
 export function AgendaPage({
-  scope,
   date,
   status,
   newAppointment,
   requestedPatientId,
 }: {
-  scope: AgendaScope;
   date?: string | undefined;
   status?: AppointmentStatus | undefined;
   newAppointment?: boolean | undefined;
@@ -47,8 +40,7 @@ export function AgendaPage({
 }) {
   const navigate = useNavigate();
   const selectedDate = date ?? todayLocalDate();
-  const [calendarView, setCalendarView] = useState<AgendaView>("Lista");
-  const view = scope === "day" ? calendarView : "Lista";
+  const [view, setView] = useState<AgendaView>("Lista");
   const [clinician, setClinician] = useState("");
   const [page, setPage] = useState({ key: "", offset: 0 });
   const [seed, setSeed] = useState<AppointmentSeed | null>(null);
@@ -73,15 +65,19 @@ export function AgendaPage({
   const days = calendarDays(view, selectedDate);
   const start = days[0] ?? selectedDate;
   const end = days.at(-1) ?? selectedDate;
+  const dayFilter = view === "Lista" ? (date ?? null) : null;
   const queryInput = {
-    ...(scope === "day"
-      ? {
+    ...(view === "Lista"
+      ? dayFilter
+        ? {
+            startsFrom: appointmentDayWindow(civilDate(dayFilter)).startsFrom,
+            startsBefore: appointmentDayWindow(civilDate(dayFilter)).startsBefore,
+          }
+        : { startsFrom: appointmentDayWindow(new Date()).startsFrom }
+      : {
           startsFrom: appointmentDayWindow(civilDate(start)).startsFrom,
           startsBefore: appointmentDayWindow(civilDate(end)).startsBefore,
-        }
-      : scope === "upcoming"
-        ? { startsFrom: appointmentDayWindow(new Date()).startsFrom }
-        : {}),
+        }),
     ...(status ? { status } : {}),
     ...(clinician ? { clinicianUserId: clinician } : {}),
   };
@@ -119,14 +115,12 @@ export function AgendaPage({
     clinicianUserId: clinician || actor?.id,
   };
 
-  const updateSearch = (next: AgendaSearch) => {
-    const nextScope = next.scope ?? scope;
-    const nextDate = nextScope === "day" ? (next.date ?? selectedDate) : undefined;
-    const nextStatus = "status" in next ? next.status : status;
+  const updateSearch = (next: { date?: string | null; status?: AppointmentStatus | null }) => {
+    const nextDate = next.date === null ? undefined : (next.date ?? date);
+    const nextStatus = next.status === null ? undefined : (next.status ?? status);
     void navigate({
       to: "/agenda",
       search: {
-        scope: nextScope,
         ...(nextDate ? { date: nextDate } : {}),
         ...(nextStatus ? { status: nextStatus } : {}),
       },
@@ -172,15 +166,15 @@ export function AgendaPage({
       </header>
 
       <AgendaFilters
-        scope={scope}
         status={status}
         view={view}
         selectedDate={selectedDate}
+        dateFilter={dayFilter}
         days={days}
         clinician={clinician}
         professionals={professionals.data}
         updateSearch={updateSearch}
-        setCalendarView={setCalendarView}
+        setView={setView}
         setClinician={setClinician}
       />
 
@@ -190,7 +184,7 @@ export function AgendaPage({
         </Panel>
       ) : view === "Lista" ? (
         <AgendaList
-          scope={scope}
+          dayFilter={dayFilter}
           selectedDate={selectedDate}
           total={total}
           appointmentsQuery={appointmentsQuery}

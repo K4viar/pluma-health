@@ -29,7 +29,7 @@ export const palette = {
   },
 } as const satisfies Record<string, Record<number, HexColor>>;
 
-type ClinicalColor = "bg" | "surface" | "border" | "text" | "muted";
+type ClinicalColor = "bg" | "surface" | "border" | "text" | "body" | "muted";
 type SemanticColor = "accent" | "success" | "warning" | "danger" | "info";
 type ThemeColor =
   | ClinicalColor
@@ -40,48 +40,62 @@ type ThemeColor =
   | "border-strong"
   | "primary"
   | "primary-hover"
-  | "primary-foreground";
+  | "primary-foreground"
+  | "release"
+  | "release-surface"
+  | "focus";
 type Appearance = "light" | "dark";
-type Theme = { colors: Record<ThemeColor, HexColor>; softShadow: string; grainOpacity: number };
+type Theme = {
+  colors: Record<ThemeColor, HexColor>;
+  softShadow: string;
+  elevatedShadow: string;
+  grainOpacity: number;
+};
 
 export const themes = {
   light: {
     colors: {
-      bg: "#f5f3ee",
-      surface: "#ffffff",
-      "surface-subtle": "#efede7",
-      "surface-elevated": "#fdfcfa",
-      border: "#e5e2d9",
-      "border-strong": "#d2cec3",
-      text: "#1c1e1d",
-      muted: "#626764",
-      primary: "#144d46",
-      "primary-hover": "#0e3b35",
-      "primary-foreground": "#fdfcfa",
+      bg: "#f6f3ea",
+      surface: "#fffdf8",
+      "surface-subtle": "#eee9dc",
+      "surface-elevated": "#ffffff",
+      border: "#e0dacb",
+      "border-strong": "#cbc3b0",
+      text: "#17302a",
+      body: "#2d3d38",
+      muted: "#5a6761",
+      primary: "#134e40",
+      "primary-hover": "#0c3b30",
+      "primary-foreground": "#fffdf8",
       accent: "#5b63c2",
       "accent-surface": "#f2f3fb",
       success: "#157a5b",
-      "success-surface": "#f1f7f4",
-      warning: "#a46610",
-      "warning-surface": "#faf6ec",
+      "success-surface": "#e2ebe2",
+      warning: "#6f4a12",
+      "warning-surface": "#f6ead2",
       danger: "#b62d38",
       "danger-surface": "#fbf1f2",
       info: "#1d6f8a",
       "info-surface": "#eff6f8",
+      release: "#574b84",
+      "release-surface": "#ece7f5",
+      focus: "#a87a2e",
     },
-    softShadow: "0 1px 2px rgba(28, 30, 29, 0.04)",
+    softShadow: "0 1px 2px rgba(23, 48, 42, 0.05)",
+    elevatedShadow: "0 8px 24px rgba(23, 48, 42, 0.08)",
     grainOpacity: 0.032,
   },
   dark: {
     colors: {
-      bg: "#0b0c0c",
-      surface: "#111312",
-      "surface-subtle": "#161918",
-      "surface-elevated": "#1b1f1e",
-      border: "#212624",
-      "border-strong": "#303835",
-      text: "#eeede8",
-      muted: "#959a96",
+      bg: "#0f1a15",
+      surface: "#16211b",
+      "surface-subtle": "#1a2820",
+      "surface-elevated": "#1e2d25",
+      border: "#26332c",
+      "border-strong": "#38473d",
+      text: "#f0efe7",
+      body: "#d5dbd3",
+      muted: "#9aa89e",
       primary: "#5ac4ac",
       "primary-hover": "#7dd4c0",
       "primary-foreground": "#08241e",
@@ -95,8 +109,12 @@ export const themes = {
       "danger-surface": "#271316",
       info: "#63b7d1",
       "info-surface": "#0e222a",
+      release: "#c9bfe9",
+      "release-surface": "#241e33",
+      focus: "#d9a75c",
     },
     softShadow: "0 1px 2px rgba(0, 0, 0, 0.28)",
+    elevatedShadow: "0 12px 32px rgba(0, 0, 0, 0.4)",
     grainOpacity: 0.038,
   },
 } as const satisfies Record<Appearance, Theme>;
@@ -106,6 +124,7 @@ export const printColors = {
   surface: themes.light.colors.surface,
   border: themes.light.colors.border,
   text: themes.light.colors.text,
+  body: themes.light.colors.body,
   muted: themes.light.colors.muted,
 } as const satisfies Record<ClinicalColor, HexColor>;
 
@@ -119,8 +138,21 @@ export const radius = {
   "2xl": 14,
   "3xl": 16,
   "4xl": 20,
+  card: 20,
+  "card-lg": 24,
 } as const;
 
+export const layout = {
+  pageGutter: 24,
+} as const;
+
+// Font decision (Fase 0, verificado no commercial em main 81c4229b):
+// o site commercial usa stacks de sistema em public/style.css (serifada
+// "Iowan Old Style"/Palatino/Georgia; sans system-ui) e não tem @font-face —
+// os woff2 em public/fonts/ servem só os replays de demo do app. O app já
+// auto-hospeda Inter/Newsreader/IBM Plex Mono em apps/web/src/fonts.css
+// (offline, sem CDN), e as três famílias são SIL OFL 1.1, então os tokens
+// mantêm os nomes das fontes empacotadas em vez de adotar os stacks do site.
 export const typography = {
   sans: "Inter",
   serif: "Newsreader",
@@ -135,6 +167,29 @@ export const typography = {
   ],
   serifFallback: ["Georgia", '"Times New Roman"', "serif"],
   monoFallback: ["ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "monospace"],
+} as const;
+
+// UI base 14px (era 13px nos componentes), corpo de texto 16px/1.6.
+// Títulos usam a pilha serifada em peso 400 com clamp na web; no nativo
+// vale sizePx (o piso do clamp), sem clamp. Não há terceiro tamanho de
+// texto além de ui/body/título/seção.
+export const typeScale = {
+  ui: { sizePx: 14, lineHeight: 1.5 },
+  body: { sizePx: 16, lineHeight: 1.6 },
+  title: {
+    sizePx: 28,
+    fluid: "clamp(1.75rem, 1.25rem + 2vw, 2.5rem)",
+    lineHeight: 1.08,
+    letterSpacing: "-0.03em",
+    weight: 400,
+  },
+  section: {
+    sizePx: 22,
+    fluid: "clamp(1.375rem, 1.125rem + 1vw, 1.75rem)",
+    lineHeight: 1.15,
+    letterSpacing: "-0.03em",
+    weight: 400,
+  },
 } as const;
 
 export const motion = {

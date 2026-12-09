@@ -87,11 +87,10 @@ test("MedCalc Hub finds and favorites CAGE, evaluates via native Lean API, and d
   });
 
   await signInAsAdmin(page);
-  const localStatus = page.locator("section").filter({
-    has: page.getByRole("heading", { name: "Estado local" }),
-  });
-  await expect(localStatus.getByText("Conectado", { exact: true })).toBeVisible();
-  await expect(localStatus.getByText("connected", { exact: true })).toHaveCount(0);
+  await page.getByTestId("header-status-dot").click();
+  await expect(page.getByText("Conexão em tempo real")).toBeVisible();
+  await expect(page.getByText("Conectado", { exact: true })).toBeVisible();
+  await expect(page.getByText("connected", { exact: true })).toHaveCount(0);
 
   const root = page.locator("html");
   await expect(
@@ -103,7 +102,7 @@ test("MedCalc Hub finds and favorites CAGE, evaluates via native Lean API, and d
   await appearance.getByRole("button", { name: "Escuro", exact: true }).click();
   await expect(root).toHaveClass(/\bdark\b/u);
 
-  await openMainNavigation(page, "Calculadoras");
+  await openMainNavigation(page, "MedCalc");
   await expect(page).toHaveURL(/\/calculators$/u);
   await expect(
     page.locator("header").getByRole("button", { name: "Escuro", exact: true }),
@@ -161,7 +160,7 @@ test("MedCalc Hub finds and favorites CAGE, evaluates via native Lean API, and d
   await expect(root).not.toHaveClass(/\bdark\b/u);
   expect(consoleErrors, "Browser console errors").toEqual([]);
 
-  await openMainNavigation(page, "Calculadoras");
+  await openMainNavigation(page, "MedCalc");
   await expect(page).toHaveURL(/\/calculators$/u);
 
   await context.setOffline(true);
@@ -439,7 +438,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   await page.getByRole("tab", { name: "Receitas", exact: true }).click();
   await expect(page.getByRole("article").filter({ hasText: "amoxicilina" })).toBeVisible();
 
-  await openMainNavigation(page, "Calculadoras");
+  await openMainNavigation(page, "MedCalc");
   await expect(page.getByRole("heading", { name: "MedCalc Hub" })).toBeVisible();
   await page.getByRole("link", { name: "CAGE", exact: true }).click();
   await expect(page).toHaveURL(/\/calculators\/cage$/u);

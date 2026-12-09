@@ -30,6 +30,8 @@
   --radius-2xl: 14px;
   --radius-3xl: 16px;
   --radius-4xl: 20px;
+  --radius-card: 20px;
+  --radius-card-lg: 24px;
   --default-transition-duration: 120ms;
   --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
   --motion-duration-fast: 100ms;
@@ -39,6 +41,19 @@
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ease-spring: cubic-bezier(0.2, 0, 0, 1);
+  --font-size-ui: 14px;
+  --leading-ui: 1.5;
+  --font-size-body: 16px;
+  --leading-body: 1.6;
+  --font-size-title: 28px;
+  --leading-title: 1.08;
+  --tracking-title: -0.03em;
+  --font-weight-title: 400;
+  --font-size-section: 22px;
+  --leading-section: 1.15;
+  --tracking-section: -0.03em;
+  --font-weight-section: 400;
+  --layout-page-gutter: 24px;
   --font-sans: "Inter";
   --font-serif: "Newsreader";
   --font-mono: "IBM Plex Mono";
@@ -47,38 +62,44 @@
 @layer theme {
   :root {
     @variant light {
-      --color-clinical-bg: #f5f3ee;
-      --color-clinical-surface: #ffffff;
-      --color-clinical-surface-subtle: #efede7;
-      --color-clinical-surface-elevated: #fdfcfa;
-      --color-clinical-border: #e5e2d9;
-      --color-clinical-border-strong: #d2cec3;
-      --color-clinical-text: #1c1e1d;
-      --color-clinical-muted: #626764;
-      --color-clinical-primary: #144d46;
-      --color-clinical-primary-hover: #0e3b35;
-      --color-clinical-primary-foreground: #fdfcfa;
+      --color-clinical-bg: #f6f3ea;
+      --color-clinical-surface: #fffdf8;
+      --color-clinical-surface-subtle: #eee9dc;
+      --color-clinical-surface-elevated: #ffffff;
+      --color-clinical-border: #e0dacb;
+      --color-clinical-border-strong: #cbc3b0;
+      --color-clinical-text: #17302a;
+      --color-clinical-body: #2d3d38;
+      --color-clinical-muted: #5a6761;
+      --color-clinical-primary: #134e40;
+      --color-clinical-primary-hover: #0c3b30;
+      --color-clinical-primary-foreground: #fffdf8;
       --color-clinical-accent: #5b63c2;
       --color-clinical-accent-surface: #f2f3fb;
       --color-clinical-success: #157a5b;
-      --color-clinical-success-surface: #f1f7f4;
-      --color-clinical-warning: #a46610;
-      --color-clinical-warning-surface: #faf6ec;
+      --color-clinical-success-surface: #e2ebe2;
+      --color-clinical-warning: #6f4a12;
+      --color-clinical-warning-surface: #f6ead2;
       --color-clinical-danger: #b62d38;
       --color-clinical-danger-surface: #fbf1f2;
       --color-clinical-info: #1d6f8a;
       --color-clinical-info-surface: #eff6f8;
-      --shadow-soft: 0 1px 2px rgba(28, 30, 29, 0.04);
+      --color-clinical-release: #574b84;
+      --color-clinical-release-surface: #ece7f5;
+      --color-clinical-focus: #a87a2e;
+      --shadow-soft: 0 1px 2px rgba(23, 48, 42, 0.05);
+      --shadow-elevated: 0 8px 24px rgba(23, 48, 42, 0.08);
     }
     @variant dark {
-      --color-clinical-bg: #0b0c0c;
-      --color-clinical-surface: #111312;
-      --color-clinical-surface-subtle: #161918;
-      --color-clinical-surface-elevated: #1b1f1e;
-      --color-clinical-border: #212624;
-      --color-clinical-border-strong: #303835;
-      --color-clinical-text: #eeede8;
-      --color-clinical-muted: #959a96;
+      --color-clinical-bg: #0f1a15;
+      --color-clinical-surface: #16211b;
+      --color-clinical-surface-subtle: #1a2820;
+      --color-clinical-surface-elevated: #1e2d25;
+      --color-clinical-border: #26332c;
+      --color-clinical-border-strong: #38473d;
+      --color-clinical-text: #f0efe7;
+      --color-clinical-body: #d5dbd3;
+      --color-clinical-muted: #9aa89e;
       --color-clinical-primary: #5ac4ac;
       --color-clinical-primary-hover: #7dd4c0;
       --color-clinical-primary-foreground: #08241e;
@@ -92,7 +113,11 @@
       --color-clinical-danger-surface: #271316;
       --color-clinical-info: #63b7d1;
       --color-clinical-info-surface: #0e222a;
+      --color-clinical-release: #c9bfe9;
+      --color-clinical-release-surface: #241e33;
+      --color-clinical-focus: #d9a75c;
       --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.28);
+      --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.4);
     }
   }
 }

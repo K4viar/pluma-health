@@ -125,7 +125,7 @@ export async function openMainNavigation(
     | "Pacientes"
     | "Assistente Clínico"
     | "Biblioteca"
-    | "Calculadoras"
+    | "MedCalc"
     | "Pendências"
     | "Auditoria"
     | "Configurações",

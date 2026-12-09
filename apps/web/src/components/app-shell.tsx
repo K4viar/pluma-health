@@ -36,7 +36,7 @@ import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { WebSocketProvider, useWebSocketStatus } from "../features/websocket";
-import { AssistantDock, AssistantDockProvider } from "../features/assistant/assistant-dock-context";
+import { AssistantDockProvider } from "../features/assistant/assistant-dock-context";
 import {
   clearPrivateClientState,
   pausePrivateAccess,
@@ -47,12 +47,13 @@ import { getSession, lockSession, queryKeys } from "../lib/api";
 import { nativeVault } from "../lib/api/native-vault";
 import { nativeKeys, vaultStatusKey } from "../lib/native-private-state";
 import { HeaderStatusBar } from "./header-status-bar";
-import { Button, Kbd } from "./ui/primitives";
+import { Button } from "./ui/primitives";
 import {
   canSeeTarget,
   CommandPalette,
   navigationGroups,
   quickCreate,
+  sidebarLinks,
   targetHref,
   useCommandPaletteShortcut,
 } from "./command-palette";
@@ -146,6 +147,11 @@ export function AppShell(props: AppShellProps) {
   return (
     <PerformanceModeProvider>
       <ToastProvider>
+        {/*
+          O provider permanece porque o workspace do atendimento ainda consome
+          o contexto do dock; o AssistantDock flutuante não é mais montado —
+          o assistente continua via /chat.
+        */}
         <AssistantDockProvider>
           <Shell {...props} />
         </AssistantDockProvider>
@@ -163,8 +169,6 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   const integratedSlots = useContext(AppShellSlots);
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const mobileMenuTrigger = useRef<HTMLButtonElement>(null);
-  const paletteFromMobile = useRef(false);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const clinical = variant.kind === "clinical";
   useCommandPaletteShortcut(clinical ? location.pathname : null, openPalette);
@@ -173,12 +177,6 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   );
   const showHelp = useCallback(() => setHelpOpen(true), []);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-
-  useEffect(() => {
-    if (paletteOpen || !paletteFromMobile.current) return;
-    paletteFromMobile.current = false;
-    mobileMenuTrigger.current?.focus();
-  }, [paletteOpen]);
 
   const vaultStatusQuery = useQuery({
     queryKey: vaultStatusKey(access),
@@ -334,11 +332,6 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       native={!clinical}
       collapsed={compact}
       onNavigate={onNavigate}
-      onSearch={() => {
-        paletteFromMobile.current = Boolean(onNavigate);
-        onNavigate?.();
-        openPalette();
-      }}
       onHelp={() => {
         onNavigate?.();
         showHelp();
@@ -351,7 +344,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   );
 
   return (
-    <div className="min-h-screen bg-clinical-bg text-clinical-text">
+    <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
       <aside
         className={`no-print fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden border-r border-clinical-border bg-clinical-bg transition-[width] duration-[var(--motion-duration-normal)] ease-standard md:flex ${collapsed ? "w-14" : "w-56"}`}
       >
@@ -382,11 +375,10 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       >
         <header
           id="app-header"
-          className="no-print sticky top-0 z-10 flex h-11 items-center justify-between gap-2 border-b border-clinical-border bg-clinical-bg/92 px-3 backdrop-blur-sm md:gap-2.5 md:px-4"
+          className="no-print sticky top-0 z-10 flex h-11 items-center justify-between gap-2 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm md:gap-2.5"
         >
           <div className="flex min-w-0 items-center gap-1.5">
             <Button
-              ref={mobileMenuTrigger}
               className="shrink-0 md:hidden"
               size="icon"
               variant="ghost"
@@ -397,7 +389,19 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
             >
               <Menu size={18} />
             </Button>
-            <p className="truncate text-[13px] font-medium tracking-[-0.01em] text-clinical-text">
+            {clinical ? (
+              <Button
+                className="shrink-0 md:hidden"
+                size="icon"
+                variant="ghost"
+                aria-label="Buscar"
+                title="Buscar (Ctrl+K)"
+                onClick={openPalette}
+              >
+                <Search size={18} />
+              </Button>
+            ) : null}
+            <p className="truncate text-[length:var(--font-size-ui)] font-medium tracking-[-0.01em] text-clinical-text">
               {contextLabel ?? "Pluma Health"}
             </p>
           </div>
@@ -415,7 +419,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
             onLockSession={triggerSessionLock}
           />
         </header>
-        <main className="px-3 py-2.5 md:px-4 md:py-3">
+        <main className="px-[var(--layout-page-gutter)] py-2.5 md:py-3">
           <div key={routeStageKey(location.pathname)} className="app-route-enter">
             <Outlet />
           </div>
@@ -430,7 +434,6 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       {clinical && paletteOpen ? (
         <CommandPalette role={role} onClose={() => setPaletteOpen(false)} onHelp={showHelp} />
       ) : null}
-      {canUseAssistant ? <AssistantDock /> : null}
     </div>
   );
 }
@@ -470,7 +473,6 @@ function SidebarContents({
   native,
   collapsed,
   onNavigate,
-  onSearch,
   onHelp,
   onLockSession,
   onLockVault,
@@ -482,7 +484,6 @@ function SidebarContents({
   native: boolean;
   collapsed: boolean;
   onNavigate?: (() => void) | undefined;
-  onSearch: () => void;
   onHelp: () => void;
   onLockSession: () => void;
   onLockVault?: (() => void) | undefined;
@@ -492,7 +493,9 @@ function SidebarContents({
   const navigate = useNavigate();
   const performance = usePerformanceMode();
   const items = quickCreate.filter((item) => canSeeTarget(role, item));
-  const groups = native ? [{ label: "Cofre", links: nativeLinks }] : navigationGroups;
+  const groups = native
+    ? [{ label: "Cofre", links: nativeLinks }]
+    : [{ label: "", links: sidebarLinks }];
 
   return (
     <>
@@ -516,7 +519,7 @@ function SidebarContents({
                   )}
                 </>
               }
-              triggerClassName={`btn-primary btn-tactile flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md text-[13px] font-medium md:min-h-8 ${collapsed ? "justify-center" : "px-3"}`}
+              triggerClassName={`btn-primary btn-tactile flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md text-[length:var(--font-size-ui)] font-medium md:min-h-8 ${collapsed ? "justify-center" : "px-3"}`}
             >
               {items.map((item) => (
                 <DropdownMenuItem
@@ -531,22 +534,6 @@ function SidebarContents({
               ))}
             </DropdownMenu>
           ) : null}
-          <Button
-            variant="secondary"
-            size={collapsed ? "icon" : "md"}
-            className={collapsed ? "mx-auto" : "w-full justify-start bg-clinical-surface"}
-            aria-label={collapsed ? "Buscar" : undefined}
-            title={`Buscar (${searchShortcut})`}
-            onClick={onSearch}
-          >
-            <Search aria-hidden="true" size={15} className="text-clinical-muted" />
-            {collapsed ? null : (
-              <>
-                <span className="text-clinical-muted">Buscar…</span>
-                <Kbd className="ml-auto">{searchShortcut}</Kbd>
-              </>
-            )}
-          </Button>
         </div>
       )}
 
@@ -555,14 +542,16 @@ function SidebarContents({
         aria-label="Navegação principal"
       >
         {groups.map(({ label, links }) => (
-          <div key={label} className="grid gap-0.5">
-            {collapsed ? (
-              <span className="mx-2 mb-1 border-t border-clinical-border" />
-            ) : (
-              <p className="px-2 pt-1.5 pb-0.5 font-mono text-[10px] font-medium tracking-[0.12em] text-clinical-muted uppercase">
-                {label}
-              </p>
-            )}
+          <div key={label || "principal"} className="grid gap-0.5">
+            {label ? (
+              collapsed ? (
+                <span className="mx-2 mb-1 border-t border-clinical-border" />
+              ) : (
+                <p className="px-2 pt-1.5 pb-0.5 font-mono text-[10px] font-medium tracking-[0.12em] text-clinical-muted uppercase">
+                  {label}
+                </p>
+              )
+            ) : null}
             {links
               .filter((link) => canSeeTarget(role, link))
               .map(({ to, label: labelLocal, icon: Icon }) => (
@@ -574,7 +563,7 @@ function SidebarContents({
                     collapsed ? (to === "/" && !native ? "Painel" : labelLocal) : undefined
                   }
                   title={collapsed ? labelLocal : undefined}
-                  className={`flex min-h-9 items-center gap-2 rounded-md border border-transparent text-[13px] font-medium text-clinical-muted transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle hover:text-clinical-text active:scale-[0.985] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary md:min-h-8 [&.active]:border-clinical-border [&.active]:bg-clinical-surface [&.active]:text-clinical-primary [&.active]:soft-shadow ${collapsed ? "justify-center" : "px-2"}`}
+                  className={`flex min-h-9 items-center gap-2 rounded-md border border-transparent text-[length:var(--font-size-ui)] font-medium text-clinical-muted transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle hover:text-clinical-text active:scale-[0.985] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary md:min-h-8 [&.active]:border-clinical-border [&.active]:bg-clinical-surface [&.active]:text-clinical-primary [&.active]:soft-shadow ${collapsed ? "justify-center" : "px-2"}`}
                   onClick={onNavigate}
                 >
                   <Icon size={15} aria-hidden="true" className="shrink-0" />
@@ -722,7 +711,6 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
             `${lockShortcut} bloqueia a sessão atual`,
             `${shortcutModifier}S salva a evolução ou documento adicional aberto`,
             `${searchShortcut} abre a busca global, o Omni no prontuário ou a busca de calculadoras`,
-            "/ foca a busca no painel",
             "Esc fecha painéis abertos",
             "Alt+N inicia uma nova consulta",
             "Alt+P abre receitas",
@@ -814,9 +802,9 @@ function MedCalcLayout({ role }: { role: Role }) {
   useCommandPaletteShortcut(pathname, openPalette);
 
   return (
-    <div className="min-h-screen bg-clinical-bg text-clinical-text">
-      <header className="no-print sticky top-0 z-10 border-b border-clinical-border bg-clinical-bg/92 px-3 backdrop-blur-sm md:px-4">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 py-1.5">
+    <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
+      <header className="no-print sticky top-0 z-10 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 py-1.5">
           <Link
             to="/"
             className="btn-tactile inline-flex min-h-9 items-center gap-2 rounded-md text-sm font-medium text-clinical-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
@@ -826,20 +814,9 @@ function MedCalcLayout({ role }: { role: Role }) {
             </span>
             Voltar ao prontuário
           </Link>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Buscar"
-              title={`Buscar (${searchShortcut})`}
-              onClick={openPalette}
-            >
-              <Search size={17} />
-            </Button>
-          </div>
         </div>
       </header>
-      <main className="px-3 py-3 md:px-4 md:py-3.5">
+      <main className="px-[var(--layout-page-gutter)] py-3 md:py-3.5">
         <div key={routeStageKey(pathname)} className="app-route-enter">
           <Outlet />
         </div>

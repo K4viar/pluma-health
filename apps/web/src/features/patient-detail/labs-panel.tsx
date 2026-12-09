@@ -9,7 +9,7 @@ import {
 import { useAccessScope } from "../../lib/access-scope";
 import { LabImport } from "./lab-import";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Badge,
   Button,
@@ -87,11 +87,14 @@ export function LabsPanel({
   consultationId = null,
   canWrite,
   onSaved,
+  onDirtyChange,
 }: {
   patientId: string;
   consultationId?: string | null;
   canWrite: boolean;
   onSaved: () => Promise<void>;
+  /** Chamado quando o formulário manual (efêmero) passa a ter — ou deixa de ter — entrada não salva. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { epoch } = useAccessScope();
   const queryClient = useQueryClient();
@@ -135,6 +138,15 @@ export function LabsPanel({
         }
       : null;
   const hasChanges = changes !== null && Object.keys(changes).length > 0;
+  // O formulário manual não tem rascunho persistido: qualquer entrada (ou
+  // correção em andamento) se perde se o painel desmontar. A data/hora sozinha
+  // não conta — sem analito/valor não há nada a salvar.
+  const manualDirty =
+    form.analyte.trim() !== "" || form.value.trim() !== "" || form.unit.trim() !== "";
+  const dirty = manualDirty || hasChanges;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const updateCorrection = (patch: Partial<LabForm & { reason: string }>) => {
     setCorrection((current) => (current ? { ...current, ...patch } : current));
