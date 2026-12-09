@@ -340,7 +340,9 @@ export function PatientDocumentsPanel({
                             ? "Bird ID"
                             : document.signedPdf.provider === "safeid"
                               ? "SafeID"
-                              : "VIDaaS"}{" "}
+                              : document.signedPdf.provider === "externalPdf"
+                                ? "PDF importado e verificado"
+                                : "VIDaaS"}{" "}
                   · Validado em {new Date(document.signedPdf.verifiedAt).toLocaleString("pt-BR")}
                   <br />
                   SHA-256: {document.signedPdf.sha256}

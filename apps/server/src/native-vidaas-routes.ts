@@ -28,11 +28,13 @@ import {
   renderClinicalSourcePdf,
   prepareDetachedClinicalPdf,
   extractClinicalPdfSignature,
+  extractExternalClinicalPdfSignature,
 } from "@medsuite/vault-crypto/clinical-pdf";
 import {
   createPadesCms,
   icpCertificateCpf,
   verifySerproDetached,
+  verifyExternalClinicalPades,
 } from "@medsuite/vault-crypto/pades-cms";
 import { discoverIcpTrust } from "@medsuite/vault-crypto/icp-trust";
 import {
@@ -374,6 +376,7 @@ export function registerNativeVidaasRoutes(
     if (
       !isRemote(attempt.mode) &&
       (!isLocal(c) ||
+        (attempt.mode === "externalPdf" && process.env.PLUMA_EXTERNAL_SIGNING_PREVIEW !== "1") ||
         current.configuredMismatch ||
         !current.crm ||
         current.reservedCpfs.has(attempt.cpf) ||
@@ -427,6 +430,12 @@ export function registerNativeVidaasRoutes(
           ),
           pkcs11: Boolean(
             isLocal(c) && !owner.configuredMismatch && owner.crm && local.pkcs11?.available(),
+          ),
+          externalPdf: Boolean(
+            isLocal(c) &&
+            !owner.configuredMismatch &&
+            owner.crm &&
+            process.env.PLUMA_EXTERNAL_SIGNING_PREVIEW === "1",
           ),
           bound: Boolean(owner.localIdentity),
         };
@@ -486,6 +495,11 @@ export function registerNativeVidaasRoutes(
   app.post("/api/vidaas/prepare", async (c) => {
     const input = Schema.decodeUnknownSync(prepareClinicalSigningInput)(await c.req.json());
     const mode = input.provider ?? "vidaas";
+    if (
+      mode === "externalPdf" &&
+      (process.env.PLUMA_EXTERNAL_SIGNING_PREVIEW !== "1" || input.pdfBase64 !== undefined)
+    )
+      throw new AppError("Importação de assinatura externa indisponível para este PDF.", 403);
     const config = getConfig(mode);
     const { owner, snapshot, lines } = await run(c, "clinical:write", (r) => {
       const currentOwner = authority(r, c, config);
@@ -536,7 +550,7 @@ export function registerNativeVidaasRoutes(
     if (attempts.size >= 8) throw new AppError("Conclua ou cancele a assinatura anterior.", 409);
     let bytes: Buffer | undefined;
     const id = randomUUID(),
-      expires = Date.now() + 5 * 60_000;
+      expires = Date.now() + (mode === "externalPdf" ? 15 : 5) * 60_000;
     const timer = setTimeout(() => {
       const pending = attempts.get(id);
       if (pending) remove(pending);
@@ -573,7 +587,7 @@ export function registerNativeVidaasRoutes(
         if (bytes.toString("base64") !== input.pdfBase64) throw new AppError("PDF inválido.", 400);
       }
       attempt.prepared =
-        mode === "serpro"
+        mode === "serpro" || mode === "externalPdf"
           ? await prepareDetachedClinicalPdf(bytes)
           : await prepareClinicalPdf(bytes, owner.name);
       if (mode === "serpro") attempt.original = attempt.prepared.pdf;
@@ -855,6 +869,50 @@ export function registerNativeVidaasRoutes(
       throw new AppError("Autorização indisponível.", 409);
     a.phase = "authorized";
     return c.json({ digest: createHash(input.algorithm).update(a.original).digest("base64") });
+  });
+  app.post("/api/vidaas/attempts/:id/import-signed", async (c) => {
+    const a = find(c);
+    if (
+      a.mode !== "externalPdf" ||
+      process.env.PLUMA_EXTERNAL_SIGNING_PREVIEW !== "1" ||
+      a.phase !== "prepared" ||
+      !a.prepared
+    )
+      throw new AppError("Importação de assinatura indisponível.", 409);
+    await run(c, "clinical:write", (r) => check(r, c, a, getConfig(a.mode)));
+    const { reviewed, pdfBase64 } = Schema.decodeUnknownSync(
+      Schema.Struct({
+        reviewed: Schema.Literal(true),
+        pdfBase64: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(14 * 1024 * 1024)),
+      }),
+      { onExcessProperty: "error" },
+    )(await c.req.json());
+    if (!reviewed || a.phase !== "prepared" || !a.prepared)
+      throw new AppError("Revise o PDF antes de importar.", 409);
+    a.phase = "signing";
+    const pdf = Buffer.from(pdfBase64, "base64");
+    let extracted: Awaited<ReturnType<typeof extractExternalClinicalPdfSignature>> | undefined;
+    try {
+      if (pdf.toString("base64") !== pdfBase64) throw new Error("Invalid PDF encoding");
+      extracted = await extractExternalClinicalPdfSignature(a.prepared.pdf, pdf);
+      const result = await verifyExternalClinicalPades(
+        extracted.content,
+        extracted.cms,
+        a.cpf,
+        local.trust,
+      );
+      return await archiveSigned(c, a, pdf, extracted.sha256, { ...result, signatureId: a.id });
+    } catch {
+      throw new AppError(
+        "PDF não arquivado: a versão, o perfil da assinatura, o certificado ou a LCR não puderam ser confirmados.",
+        409,
+      );
+    } finally {
+      pdf.fill(0);
+      extracted?.content.fill(0);
+      extracted?.cms.fill(0);
+      remove(a);
+    }
   });
   app.post("/api/vidaas/attempts/:id/finish-local", async (c) => {
     const a = find(c);

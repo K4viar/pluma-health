@@ -92,6 +92,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
         vidaasRequiresCpf: true,
         windows: false,
         serpro: false,
+        externalPdf: true,
         bound: false,
       },
       headers: {
@@ -125,6 +126,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
   let approvedQr = false;
   let deniedQr = false;
   let completedSignatures = 0;
+  let importedSignature: { reviewed: boolean; pdfBase64: string } | undefined;
   let cancelGate: Promise<void> | undefined;
   const mockSigning = async (route: import("@playwright/test").Route) => {
     const path = new URL(route.request().url()).pathname;
@@ -134,15 +136,17 @@ test("documents, exam requests, certificates, and print previews remain usable",
       await route.fulfill({ status: 404, json: { error: "Operação expirada." } });
       return;
     }
-    const json = path.endsWith("/finish")
-      ? { documentId: syntheticAttempt, sha256: "a".repeat(64) }
-      : path.endsWith("/prepare")
-        ? { attemptId: syntheticAttempt, expiresAt: new Date(Date.now() + 300000).toISOString() }
-        : path.endsWith("/begin")
-          ? { kind: "qr", payload: "synthetic:authorization:do-not-scan" }
-          : path.endsWith("/poll")
-            ? { status: deniedQr ? "denied" : approvedQr ? "authorized" : "pending" }
-            : { cancelled: true };
+    if (path.endsWith("/import-signed")) importedSignature = route.request().postDataJSON();
+    const json =
+      path.endsWith("/finish") || path.endsWith("/import-signed")
+        ? { documentId: syntheticAttempt, sha256: "a".repeat(64) }
+        : path.endsWith("/prepare")
+          ? { attemptId: syntheticAttempt, expiresAt: new Date(Date.now() + 300000).toISOString() }
+          : path.endsWith("/begin")
+            ? { kind: "qr", payload: "synthetic:authorization:do-not-scan" }
+            : path.endsWith("/poll")
+              ? { status: deniedQr ? "denied" : approvedQr ? "authorized" : "pending" }
+              : { cancelled: true };
     await route.fulfill({ json });
   };
   await page.context().route("**/api/vidaas/prepare", mockSigning);
@@ -195,10 +199,33 @@ test("documents, exam requests, certificates, and print previews remain usable",
     "href",
     new RegExp("/api/patient-documents/" + syntheticAttempt + "/file\\?view=signed$"),
   );
-  await expect(signing.getByRole("link", { name: "Baixar PDF" })).toHaveAttribute(
+  await expect(signing.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveAttribute(
     "href",
     new RegExp("/api/patient-documents/" + syntheticAttempt + "/file$"),
   );
+  await certificatePrint.reload();
+  await signing.getByRole("combobox", { name: "Método de assinatura" }).selectOption("externalPdf");
+  await cpf.fill("123.456.789-09");
+  await prepare.click();
+  const importButton = signing.getByRole("button", { name: "Verificar e arquivar PDF" });
+  await expect(importButton).toBeDisabled();
+  await expect(signing.getByRole("link", { name: "Baixar PDF exato para revisão" })).toBeVisible();
+  const syntheticFile = Buffer.from(
+    "mock PDF boundary; actual signatures are exercised by HTTP tests",
+  );
+  await signing.getByLabel("Importar PDF assinado").setInputFiles({
+    name: "ficcao-assinada.pdf",
+    mimeType: "application/pdf",
+    buffer: syntheticFile,
+  });
+  await expect(importButton).toBeDisabled();
+  await signing.getByRole("checkbox", { name: /Conferi todas as páginas/ }).check();
+  await importButton.click();
+  await expect(signing.getByRole("link", { name: "Baixar PDF", exact: true })).toBeVisible();
+  expect(importedSignature).toEqual({
+    reviewed: true,
+    pdfBase64: syntheticFile.toString("base64"),
+  });
   await page.context().unroute("**/api/vidaas/prepare", mockSigning);
   await page.context().unroute("**/api/vidaas/attempts/" + syntheticAttempt + "**", mockSigning);
   await page.context().unroute("**/api/vidaas/status");

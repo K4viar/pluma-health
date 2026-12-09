@@ -111,7 +111,16 @@ export type SigningSourceKind = typeof signingSourceKind.Type;
 const hexDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
 const revisionDigest = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
 export const SignedClinicalPdf = Schema.Struct({
-  provider: Schema.Literals(["vidaas", "birdid", "safeid", "windows", "serpro", "a1", "pkcs11"]),
+  provider: Schema.Literals([
+    "vidaas",
+    "birdid",
+    "safeid",
+    "windows",
+    "serpro",
+    "a1",
+    "pkcs11",
+    "externalPdf",
+  ]),
   policyOid: Schema.Literals([
     "2.16.76.1.7.1.11.1.3",
     "2.16.76.1.7.1.1.2.2",
@@ -141,6 +150,7 @@ export const clinicalSigningProvider = Schema.Literals([
   "serpro",
   "a1",
   "pkcs11",
+  "externalPdf",
 ]);
 export type ClinicalSigningProvider = typeof clinicalSigningProvider.Type;
 export const prepareClinicalSigningInput = Schema.Struct({
@@ -166,6 +176,7 @@ export const clinicalSigningStatus = Schema.Struct({
   serpro: Schema.optionalKey(Schema.Boolean),
   a1: Schema.optionalKey(Schema.Boolean),
   pkcs11: Schema.optionalKey(Schema.Boolean),
+  externalPdf: Schema.optionalKey(Schema.Boolean),
   bound: Schema.optionalKey(Schema.Boolean),
 });
 export const clinicalSigningCertificates = Schema.Struct({

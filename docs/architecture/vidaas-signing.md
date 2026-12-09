@@ -116,3 +116,21 @@ holder's production vault, copy private keys, or hand over passwords or PINs.
 5. Record OS, Connect version, approval prompts, case results and ITI outcome.
    Live acceptance does not prove a free API for emitting a per-document QR
    inside Pluma. Do not turn on cloud routes to make this test pass.
+
+### Experimental import of an externally signed PDF
+
+Set `PLUMA_EXTERNAL_SIGNING_PREVIEW=1` only on a disposable local host. The
+option is off by default. Choose **Assinar fora e importar**, download the
+server-generated revision, sign it externally, and return it within 15 minutes.
+The app never uploads to any signing service itself. Use only synthetic records
+until the chosen external signer and applicable data-handling terms are verified.
+
+The prototype requires the exact prepared bytes, a single classic incremental
+PDF revision with an invisible signature and DocMDP P=1, and PAdES AD-RB 1.3
+with a full signature ByteRange, matching signer CPF, trusted chain and fresh
+revocation evidence. Only the objects needed to attach that one signature may
+change. Rewritten, visibly stamped, or unsupported outputs are rejected. The
+approved revision and session must still be current when the archive is written.
+There is no silent fallback to storing an unverified file as a signed document.
+The actual output from the public VIDaaS signer has not been commissioned; a
+synthetic compatible artifact proves the verifier, not product interoperability.

@@ -73,6 +73,7 @@ export function VidaasSigningPanel({
   const queryClient = useQueryClient();
   const [state, setState] = useState<State>({ stage: "new" });
   const [externalPdf, setExternalPdf] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [credential, setCredential] = useState("");
@@ -102,7 +103,9 @@ export function VidaasSigningPanel({
               ? "a1"
               : status.data?.pkcs11
                 ? "pkcs11"
-                : "serpro");
+                : status.data?.serpro
+                  ? "serpro"
+                  : "externalPdf");
   const remote = provider === "vidaas" || provider === "birdid" || provider === "safeid";
   const requiresCpf =
     provider === "vidaas"
@@ -156,7 +159,7 @@ export function VidaasSigningPanel({
   });
   const task = useMutation({
     mutationFn: async (
-      action: "prepare" | "begin" | "finish" | "cancel" | "local",
+      action: "prepare" | "begin" | "finish" | "cancel" | "local" | "import",
     ): Promise<State> => {
       if (action === "prepare") {
         if (externalPdf && !file) throw new Error("Selecione o PDF externo.");
@@ -174,7 +177,9 @@ export function VidaasSigningPanel({
               sourceId,
               expectedUpdatedAt: updatedAt,
               ...(letterheadId ? { letterheadId } : {}),
-              ...(externalPdf && file ? { pdfBase64: await fileToBase64(file) } : {}),
+              ...(provider !== "externalPdf" && externalPdf && file
+                ? { pdfBase64: await fileToBase64(file) }
+                : {}),
             },
           },
         );
@@ -195,7 +200,32 @@ export function VidaasSigningPanel({
         }
         return { stage: "new" };
       }
-      if (action === "local" && state.stage === "prepared" && reviewed && !remote) {
+      if (
+        action === "import" &&
+        provider === "externalPdf" &&
+        state.stage === "prepared" &&
+        reviewed
+      ) {
+        if (!importFile || !importFile.size || importFile.size > 10 * 1024 * 1024)
+          throw new Error("Selecione um PDF assinado de até 10 MiB.");
+        const result = await requestSigning(
+          clinicalSigningCompleted,
+          path + "/import-signed",
+          "$post",
+          {
+            param: { id: state.id },
+            json: { reviewed: true, pdfBase64: await fileToBase64(importFile) },
+          },
+        );
+        return { stage: "complete", ...result };
+      }
+      if (
+        action === "local" &&
+        state.stage === "prepared" &&
+        reviewed &&
+        !remote &&
+        provider !== "externalPdf"
+      ) {
         let input: RpcRequestInput;
         if (provider === "windows")
           input = {
@@ -264,6 +294,7 @@ export function VidaasSigningPanel({
       setA1File(null);
       setFile(null);
       setReviewed(false);
+      setImportFile(null);
       if (next.stage === "complete")
         await queryClient.invalidateQueries({ queryKey: queryKeys.patientDocuments(patientId) });
     },
@@ -293,7 +324,8 @@ export function VidaasSigningPanel({
     !status.data?.windows &&
     !status.data?.serpro &&
     !status.data?.a1 &&
-    !status.data?.pkcs11
+    !status.data?.pkcs11 &&
+    !status.data?.externalPdf
   )
     return null;
   return (
@@ -326,6 +358,9 @@ export function VidaasSigningPanel({
               )}
               {status.data?.serpro && (
                 <option value="serpro">Assinador SERPRO — PDF + assinatura .p7s</option>
+              )}
+              {status.data?.externalPdf && (
+                <option value="externalPdf">Assinar fora e importar (experimental)</option>
               )}
               {status.data?.available && <option value="vidaas">VIDaaS em nuvem — PDF</option>}
               {status.data?.birdid && <option value="birdid">Bird ID em nuvem — PDF</option>}
@@ -393,19 +428,21 @@ export function VidaasSigningPanel({
               .p7s juntos. O PDF isolado não contém a assinatura.
             </p>
           )}
-          <label className="flex items-start gap-2">
-            <input
-              type="checkbox"
-              checked={externalPdf}
-              disabled={task.isPending}
-              onChange={(e) => {
-                setExternalPdf(e.target.checked);
-                setFile(null);
-              }}
-            />
-            <span>Usar PDF externo (confira a equivalência com a versão aprovada).</span>
-          </label>
-          {externalPdf && (
+          {provider !== "externalPdf" && (
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={externalPdf}
+                disabled={task.isPending}
+                onChange={(e) => {
+                  setExternalPdf(e.target.checked);
+                  setFile(null);
+                }}
+              />
+              <span>Usar PDF externo (confira a equivalência com a versão aprovada).</span>
+            </label>
+          )}
+          {provider !== "externalPdf" && externalPdf && (
             <Field label="PDF externo final">
               <input
                 type="file"
@@ -417,7 +454,7 @@ export function VidaasSigningPanel({
           )}
           <Button
             disabled={
-              (externalPdf && !file) ||
+              (provider !== "externalPdf" && externalPdf && !file) ||
               task.isPending ||
               (provider === "windows" && !selectedFingerprint) ||
               (requiresCpf && cpf.replace(/\D/gu, "").length !== 11)
@@ -476,23 +513,48 @@ export function VidaasSigningPanel({
               />
             </Field>
           )}
-          <Button
-            disabled={
-              !reviewed ||
-              task.isPending ||
-              ((provider === "a1" || provider === "pkcs11") && !password) ||
-              (provider === "a1" && (!a1File || !a1File.size || a1File.size > 1024 * 1024))
-            }
-            onClick={() => task.mutate(remote ? "begin" : "local")}
-          >
-            {remote
-              ? provider === "vidaas"
-                ? "Solicitar autorização VIDaaS"
-                : provider === "safeid"
-                  ? "Solicitar autorização SafeID"
-                  : "Solicitar autorização Bird ID"
-              : "Assinar com certificado local"}
-          </Button>
+          {provider === "externalPdf" && (
+            <>
+              <p>
+                Assine o PDF baixado sem editar, imprimir em PDF ou converter. O resultado só será
+                aceito se o original for preservado e a assinatura ICP-Brasil puder ser verificada.
+                Não envie prontuários a um serviço externo sem autorização adequada.
+              </p>
+              <Field label="Importar PDF assinado">
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  disabled={task.isPending}
+                  onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+                />
+              </Field>
+              <Button
+                disabled={!reviewed || !importFile || task.isPending}
+                onClick={() => task.mutate("import")}
+              >
+                Verificar e arquivar PDF
+              </Button>
+            </>
+          )}
+          {provider !== "externalPdf" && (
+            <Button
+              disabled={
+                !reviewed ||
+                task.isPending ||
+                ((provider === "a1" || provider === "pkcs11") && !password) ||
+                (provider === "a1" && (!a1File || !a1File.size || a1File.size > 1024 * 1024))
+              }
+              onClick={() => task.mutate(remote ? "begin" : "local")}
+            >
+              {remote
+                ? provider === "vidaas"
+                  ? "Solicitar autorização VIDaaS"
+                  : provider === "safeid"
+                    ? "Solicitar autorização SafeID"
+                    : "Solicitar autorização Bird ID"
+                : "Assinar com certificado local"}
+            </Button>
+          )}
         </>
       )}
       {state.stage === "authorized" && state.authorization.kind === "redirect" && (
