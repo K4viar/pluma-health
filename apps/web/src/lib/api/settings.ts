@@ -10,6 +10,5 @@ export const {
   getAppSettings,
   updateAppSettings,
   getAiSettings,
-  getAiServicesStatus,
   updateAiSettings,
 } = createSettingsOperations(api, clinicalApi);

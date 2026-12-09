@@ -90,14 +90,16 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   });
   const patientUrl = page.url();
 
-  await page.getByRole("link", { name: "Agendar consulta", exact: true }).click();
+  await page.getByRole("button", { name: "Mais ações" }).click();
+  await page.getByRole("menuitem", { name: "Agendar consulta", exact: true }).click();
   const newAppointment = page.getByRole("dialog", { name: "Novo agendamento" });
   await expect(newAppointment.getByLabel("Paciente cadastrado")).toHaveValue(
     "Paciente Agenda Lab E2E",
   );
   await newAppointment.getByRole("button", { name: "Fechar", exact: true }).click();
   await page.goto(patientUrl);
-  await page.getByRole("button", { name: "Agendar retorno" }).click();
+  await page.getByRole("button", { name: "Mais ações" }).click();
+  await page.getByRole("menuitem", { name: "Agendar retorno" }).click();
   const startsAt = page
     .getByRole("dialog", { name: "Confirmar retorno" })
     .getByLabel("Data e hora", { exact: true });
@@ -115,7 +117,7 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await expect(viewAgendaLink).toBeVisible();
   await viewAgendaLink.click();
 
-  await expect(page).toHaveURL(/\/agenda\?.*scope=day/u);
+  await expect(page).toHaveURL(/\/agenda\?.*date=/u);
   await expect(page.getByRole("heading", { name: "Agenda", exact: true })).toBeVisible();
   const appointmentCard = page.getByRole("article", {
     name: "Agendamento de Paciente Agenda Lab E2E",

@@ -207,9 +207,9 @@ const commands = {
   },
   async cliqueDuploEmAcaoAtual(model, { page }) {
     if (model.patient === null) {
-      const assistant = page.getByTestId("header-assistant-status");
-      await assistant.dblclick();
-      await expect(assistant).toBeVisible();
+      const statusDot = page.getByTestId("header-status-dot");
+      await statusDot.dblclick();
+      await expect(statusDot).toBeVisible();
     } else {
       const tab = page.getByRole("tab", { name: "Cadastro", exact: true });
       await tab.dblclick();

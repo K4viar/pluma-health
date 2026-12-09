@@ -1,4 +1,4 @@
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { roleHasPermission, type Permission } from "@medsuite/contracts/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -7,11 +7,14 @@ import {
   BriefcaseMedical,
   CalendarClock,
   DatabaseBackup,
-  Plug,
+  FileText,
+  Lock,
   Package,
-  Settings,
+  Plug,
+  ShieldCheck,
   Sparkles,
   Trash2,
+  UserRound,
   Users,
 } from "lucide-react";
 import {
@@ -21,9 +24,11 @@ import {
   getSettingsStatus,
   queryKeys,
 } from "../../lib/api";
+import { Button, LoadingNotice, Panel } from "../../components/ui/primitives";
 import { useWebSocketStatus } from "../websocket";
 import { GeneralSettingsSection, BackupSettings } from "./general-settings-section";
 import { AiSettingsSection } from "./ai-settings-section";
+import { DocumentSettingsForm } from "./document-settings-form";
 import { LocalResourcesSection } from "./local-resources-section";
 import { IntegrationsSection } from "./integrations-section";
 import { NotificationsSettingsSection } from "./notifications-settings-section";
@@ -33,6 +38,7 @@ import { ServicesSettingsSection } from "./services-settings-section";
 import { TrashDataSection } from "./trash-data-section";
 import { TelemetrySettingsSection } from "./telemetry-settings-section";
 import { UsersPanel } from "./users-panel";
+import { VaultSecurityPanel } from "./vault-security-panel";
 import { nativeVault } from "../../lib/api/native-vault";
 import { useAccessScope } from "../../lib/access-scope";
 import { vaultStatusKey } from "../../lib/native-private-state";
@@ -40,47 +46,94 @@ import { VaultDeltaPanel } from "./vault-delta-panel";
 
 type SettingsSectionId =
   | "general"
-  | "ai"
-  | "telemetry"
-  | "resources"
   | "schedule"
   | "services"
   | "notifications"
-  | "team"
-  | "data"
   | "trash"
-  | "integrations";
+  | "vault"
+  | "data"
+  | "team"
+  | "telemetry"
+  | "resources"
+  | "ai"
+  | "integrations"
+  | "documents";
 
-const settingsSections = [
-  { id: "general", label: "Geral e segurança", icon: Settings },
-  { id: "ai", label: "Preparar IA", icon: Sparkles },
-  { id: "telemetry", label: "Privacidade e diagnósticos", icon: Activity },
-  { id: "resources", label: "Recursos locais", icon: Package },
+const dailySections = [
+  { id: "general", label: "Perfil", icon: UserRound },
   { id: "schedule", label: "Agenda e disponibilidade", icon: CalendarClock },
   { id: "services", label: "Serviços", icon: BriefcaseMedical },
   { id: "notifications", label: "Notificações", icon: Bell },
-  { id: "team", label: "Equipe e sessões", icon: Users },
-  { id: "data", label: "Backup e dados", icon: DatabaseBackup },
   { id: "trash", label: "Lixeira", icon: Trash2 },
-  { id: "integrations", label: "Integrações e API", icon: Plug },
-] as const satisfies readonly { id: SettingsSectionId; label: string; icon: typeof Settings }[];
+] as const satisfies readonly { id: SettingsSectionId; label: string; icon: typeof UserRound }[];
+
+const adminSections = [
+  { id: "vault", label: "Cofre e segurança", icon: Lock, permission: "settings:manage" },
+  { id: "data", label: "Backup e dados", icon: DatabaseBackup, permission: "settings:manage" },
+  { id: "team", label: "Equipe e pareamento", icon: Users, permission: "settings:manage" },
+  {
+    id: "telemetry",
+    label: "Privacidade e diagnósticos",
+    icon: Activity,
+    permission: "settings:manage",
+  },
+  { id: "resources", label: "Recursos locais", icon: Package, permission: "settings:manage" },
+  { id: "ai", label: "Preparar IA", icon: Sparkles, permission: "clinical:write" },
+  { id: "integrations", label: "Integrações e API", icon: Plug, permission: "settings:manage" },
+  { id: "documents", label: "Documentos", icon: FileText, permission: "settings:manage" },
+] as const satisfies readonly {
+  id: SettingsSectionId;
+  label: string;
+  icon: typeof Lock;
+  permission: Permission;
+}[];
+
+const adminSectionPermission = new Map<SettingsSectionId, Permission>(
+  adminSections.map(({ id, permission }) => [id, permission]),
+);
 
 function resolveSettingsSection(raw: string | null): SettingsSectionId {
   switch (raw) {
     case "schedule":
-    case "ai":
-    case "telemetry":
-    case "resources":
     case "services":
     case "notifications":
-    case "team":
-    case "data":
     case "trash":
+    case "vault":
+    case "data":
+    case "team":
+    case "telemetry":
+    case "resources":
+    case "ai":
     case "integrations":
+    case "documents":
       return raw;
     default:
       return "general";
   }
+}
+
+function AdminRestrictedNotice({ onBack }: { onBack: () => void }) {
+  return (
+    <Panel>
+      <div className="grid gap-2.5">
+        <h2 className="text-sm font-semibold md:text-base">Seção restrita ao administrador</h2>
+        <p className="text-sm text-clinical-muted">
+          Cofre, backups, equipe, telemetria, recursos locais, integrações e documentos só podem ser
+          acessados por quem tem a permissão de administração. Seu perfil, sua agenda e suas
+          notificações continuam disponíveis.
+        </p>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="justify-self-start"
+          onClick={onBack}
+        >
+          Voltar ao perfil
+        </Button>
+      </div>
+    </Panel>
+  );
 }
 
 export function SettingsPage() {
@@ -93,10 +146,20 @@ export function SettingsPage() {
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const authenticated = Boolean(session.data?.authenticated);
   const access = useAccessScope();
+  const socket = useWebSocketStatus();
+  const user = session.data?.user;
+  const manage = Boolean(user && roleHasPermission(user.role, "settings:manage"));
+  const canManageUsers = Boolean(user && roleHasPermission(user.role, "users:manage"));
+  const canBindCalendar = Boolean(user && roleHasPermission(user.role, "clinical:write"));
+  const canAccessSection = (id: SettingsSectionId) => {
+    const required = adminSectionPermission.get(id);
+    return !required || Boolean(user && roleHasPermission(user.role, required));
+  };
+  const visibleAdminSections = adminSections.filter(({ id }) => canAccessSection(id));
   const vault = useQuery({
     queryKey: vaultStatusKey(access),
     queryFn: ({ signal }) => nativeVault.status(signal),
-    enabled: authenticated && activeSection === "data",
+    enabled: authenticated && manage && activeSection === "data",
   });
   const status = useQuery({
     queryKey: queryKeys.settingsStatus,
@@ -112,14 +175,9 @@ export function SettingsPage() {
   const settings = useQuery({
     queryKey: queryKeys.appSettings,
     queryFn: getAppSettings,
-    enabled: authenticated && activeSection === "general",
+    enabled: authenticated && manage && activeSection === "documents",
     refetchOnWindowFocus: false,
   });
-  const socket = useWebSocketStatus();
-  const user = session.data?.user;
-  const manage = Boolean(user && roleHasPermission(user.role, "settings:manage"));
-  const canManageUsers = Boolean(user && roleHasPermission(user.role, "users:manage"));
-  const canConfigureAi = Boolean(user && roleHasPermission(user.role, "clinical:write"));
 
   function selectSection(section: SettingsSectionId) {
     void navigate({
@@ -128,89 +186,123 @@ export function SettingsPage() {
     });
   }
 
+  function renderSectionButton({
+    id,
+    label,
+    icon: Icon,
+  }: {
+    id: SettingsSectionId;
+    label: string;
+    icon: typeof UserRound;
+  }) {
+    const active = activeSection === id;
+    return (
+      <button
+        key={id}
+        type="button"
+        aria-current={active ? "page" : undefined}
+        onClick={() => selectSection(id)}
+        className={`flex min-h-9 shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary lg:min-h-9 lg:w-full ${
+          active
+            ? "bg-clinical-primary/10 text-clinical-primary"
+            : "text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text"
+        }`}
+      >
+        <Icon size={15} aria-hidden="true" className="shrink-0" />
+        <span>{label}</span>
+      </button>
+    );
+  }
+
   return (
-    <div className="grid gap-3 md:gap-4">
+    <div className="grid gap-6">
       <header>
         <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
           Configurações
         </h1>
-        <p className="hidden text-xs text-clinical-muted sm:block">
-          Segurança, perfil local, cofre criptografado, agenda, notificações, integrações e rotinas
-          administrativas.
+        <p className="hidden text-sm text-clinical-muted sm:block">
+          Perfil, agenda e notificações para o uso diário. Cofre, backups, equipe, telemetria e
+          integrações ficam em Administração, restrita ao administrador. Preparar IA também fica em
+          Administração, mas pode ser acessada por quem tem escrita clínica.
         </p>
       </header>
-      <div className="grid gap-3 md:gap-4 lg:grid-cols-[210px_minmax(0,1fr)] lg:items-start">
+      <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
         <nav
           aria-label="Seções de configurações"
           className="flex gap-1 overflow-x-auto pb-0.5 lg:sticky lg:top-16 lg:flex-col lg:overflow-visible lg:pb-0"
         >
-          {settingsSections
-            .filter(({ id }) =>
-              id === "resources" || id === "telemetry" ? manage : id !== "ai" || canConfigureAi,
-            )
-            .map(({ id, label, icon: Icon }) => {
-              const active = activeSection === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => selectSection(id)}
-                  className={`flex min-h-8 shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary md:text-[13px] lg:min-h-8 lg:w-full ${
-                    active
-                      ? "bg-clinical-primary/10 text-clinical-primary"
-                      : "text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text"
-                  }`}
-                >
-                  <Icon size={15} aria-hidden="true" className="shrink-0" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
+          <p className="hidden px-2.5 pt-1 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:block">
+            Perfil e agenda
+          </p>
+          {dailySections.map(renderSectionButton)}
+          {visibleAdminSections.length > 0 ? (
+            <>
+              <p className="hidden items-center gap-1.5 px-2.5 pt-4 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:flex">
+                <ShieldCheck size={12} aria-hidden="true" />
+                Administração
+              </p>
+              {visibleAdminSections.map(renderSectionButton)}
+            </>
+          ) : null}
         </nav>
 
-        <div className="grid min-w-0 gap-3 md:gap-4">
-          {activeSection === "general" ? (
-            <GeneralSettingsSection
-              canManageUsers={canManageUsers}
-              connected={socket.status === "connected"}
-              environment={environment.data}
-              manage={manage}
-              settings={settings.data}
-              status={status.data}
-              user={user}
-            />
-          ) : null}
-
-          {activeSection === "ai" && canConfigureAi ? <AiSettingsSection key={user?.id} /> : null}
-          {activeSection === "telemetry" && manage ? <TelemetrySettingsSection /> : null}
-          {activeSection === "resources" && manage ? (
-            <LocalResourcesSection
-              key={new URLSearchParams(location.searchStr).get("resource") ?? "default"}
-            />
-          ) : null}
-
-          {activeSection === "schedule" ? <ScheduleSettingsSection /> : null}
-          {activeSection === "services" ? <ServicesSettingsSection /> : null}
-          {activeSection === "notifications" ? <NotificationsSettingsSection /> : null}
-
-          {activeSection === "team" ? (
+        <div className="grid min-w-0 gap-6">
+          {!canAccessSection(activeSection) ? (
+            <AdminRestrictedNotice onBack={() => selectSection("general")} />
+          ) : (
             <>
-              <UsersPanel ownId={canManageUsers ? user?.id : undefined} />
-              {manage ? <PairingPanel /> : null}
-            </>
-          ) : null}
+              {activeSection === "general" ? (
+                <GeneralSettingsSection
+                  canBindCalendar={canBindCalendar}
+                  canMintToken={manage}
+                  connected={socket.status === "connected"}
+                  environment={environment.data}
+                  status={status.data}
+                  user={user}
+                />
+              ) : null}
 
-          {activeSection === "data" ? (
-            <>
-              <BackupSettings manage={manage} />
-              {manage && vault.data && !vault.data.managed ? <VaultDeltaPanel /> : null}
-              <TrashDataSection view="overview" />
-            </>
-          ) : null}
+              {activeSection === "schedule" ? <ScheduleSettingsSection /> : null}
+              {activeSection === "services" ? <ServicesSettingsSection /> : null}
+              {activeSection === "notifications" ? <NotificationsSettingsSection /> : null}
+              {activeSection === "trash" ? <TrashDataSection /> : null}
 
-          {activeSection === "trash" ? <TrashDataSection view="trash" /> : null}
-          {activeSection === "integrations" ? <IntegrationsSection /> : null}
+              {activeSection === "vault" ? <VaultSecurityPanel /> : null}
+
+              {activeSection === "data" ? (
+                <>
+                  <BackupSettings manage={manage} />
+                  {vault.data && !vault.data.managed ? <VaultDeltaPanel /> : null}
+                </>
+              ) : null}
+
+              {activeSection === "team" ? (
+                <>
+                  <UsersPanel ownId={canManageUsers ? user?.id : undefined} />
+                  <PairingPanel />
+                </>
+              ) : null}
+
+              {activeSection === "telemetry" ? <TelemetrySettingsSection /> : null}
+              {activeSection === "resources" ? (
+                <LocalResourcesSection
+                  key={new URLSearchParams(location.searchStr).get("resource") ?? "default"}
+                />
+              ) : null}
+              {activeSection === "ai" ? <AiSettingsSection key={user?.id} /> : null}
+              {activeSection === "integrations" ? <IntegrationsSection /> : null}
+
+              {activeSection === "documents" ? (
+                settings.data ? (
+                  <DocumentSettingsForm initial={settings.data} editable={manage} />
+                ) : (
+                  <Panel>
+                    <LoadingNotice kind="load">Carregando cabeçalho de documentos...</LoadingNotice>
+                  </Panel>
+                )
+              ) : null}
+            </>
+          )}
         </div>
       </div>
     </div>

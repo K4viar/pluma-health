@@ -15,8 +15,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { roleHasPermission, type Permission, type Role } from "@medsuite/contracts/permissions";
-import type { AiServiceConnectionState } from "@medsuite/contracts/ai/provider-config";
 import { MedCalcCatalog } from "@medsuite/contracts/medcalc/http";
+import { radius } from "@medsuite/design-tokens";
 import type { PepServerEvent } from "@medsuite/contracts/server-event";
 import type { Route, ScreenProps } from "./navigation";
 import { Icon, type IconName } from "./icons";
@@ -153,15 +153,13 @@ const navigationGroups: ReadonlyArray<{ label: string; items: readonly NavDestin
 const allDestinations = navigationGroups.flatMap((group) => group.items);
 
 const bottomTabs: ReadonlyArray<{
-  name: "home" | "agenda" | "patients" | "encounters" | "calculators";
+  name: "home" | "agenda" | "patients";
   label: string;
   icon: IconName;
 }> = [
   { name: "home", label: "Painel", icon: "house" },
   { name: "agenda", label: "Agenda", icon: "calendar-days" },
   { name: "patients", label: "Pacientes", icon: "users" },
-  { name: "encounters", label: "Consultas", icon: "clipboard-list" },
-  { name: "calculators", label: "MedCalc", icon: "calculator" },
 ];
 
 const detailRoutes = new Set<Route["name"]>([
@@ -433,67 +431,6 @@ function MicrophoneHeaderButton({
   );
 }
 
-function aiServiceStateLabel(state: AiServiceConnectionState): string {
-  return {
-    connected: "Conectado",
-    configured: "Cloud ZDR",
-    disconnected: "Offline",
-    unconfigured: "Sem provedor",
-  }[state];
-}
-
-function AiServicesHeaderButton({
-  hub,
-  active,
-  onPress,
-}: {
-  hub: ScreenProps["hub"];
-  active: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  const statusQuery = useQuery({
-    queryKey: ["ai-services-status"],
-    queryFn: () => hub.clinical.getAiServicesStatus(),
-    staleTime: 30_000,
-    retry: false,
-  });
-  const services = statusQuery.data?.services ?? [];
-  const activeCount = services.filter(
-    (item) => item.state === "connected" || item.state === "configured",
-  ).length;
-  const disconnectedCount = services.filter((item) => item.state === "disconnected").length;
-  const dotColor =
-    disconnectedCount > 0 && activeCount === 0
-      ? colors.danger
-      : disconnectedCount > 0
-        ? colors.warning
-        : activeCount > 0
-          ? colors.success
-          : colors.muted;
-  return (
-    <ScalePressable
-      accessibilityRole="button"
-      accessibilityLabel="Serviços de IA"
-      onPress={onPress}
-      style={[
-        styles.micStatusButton,
-        {
-          backgroundColor: active ? colors.surfaceSubtle : colors.surface,
-          borderColor: active ? colors.primary : colors.border,
-        },
-      ]}
-    >
-      <Icon name="sparkles" size={16} color={active ? colors.primary : colors.text} />
-      {statusQuery.isFetching ? (
-        <ActivityIcon kind="ping" color={dotColor} size={12} style={styles.micActivity} />
-      ) : (
-        <View style={[styles.micStatusDot, { backgroundColor: dotColor }]} />
-      )}
-    </ScalePressable>
-  );
-}
-
 function BottomTabButton({
   label,
   icon,
@@ -597,13 +534,11 @@ function ShellBody({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
-  const [aiStatusOpen, setAiStatusOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const closeModals = useCallback(() => {
     setDrawerOpen(false);
     setSearchOpen(false);
     setQuickCreateOpen(false);
-    setAiStatusOpen(false);
     setFilter("");
   }, []);
   const back = useCallback(
@@ -641,7 +576,7 @@ function ShellBody({
 
   useEffect(() => {
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (drawerOpen || searchOpen || quickCreateOpen || aiStatusOpen) {
+      if (drawerOpen || searchOpen || quickCreateOpen) {
         closeModals();
         return true;
       }
@@ -650,7 +585,7 @@ function ShellBody({
       return true;
     });
     return () => listener.remove();
-  }, [history.length, back, drawerOpen, searchOpen, quickCreateOpen, aiStatusOpen, closeModals]);
+  }, [history.length, back, drawerOpen, searchOpen, quickCreateOpen, closeModals]);
 
   const route = history[history.length - 1] ?? { name: "home" };
   const isDetail = detailRoutes.has(route.name) || history.length > 1;
@@ -694,13 +629,6 @@ function ShellBody({
               hub={hub}
               active={route.name === "microphone"}
               onPress={() => open({ name: "microphone" })}
-            />
-          ) : null}
-          {canWriteClinical ? (
-            <AiServicesHeaderButton
-              hub={hub}
-              active={aiStatusOpen}
-              onPress={() => setAiStatusOpen(true)}
             />
           ) : null}
           <IconButton icon="search" label="Busca global" onPress={() => setSearchOpen(true)} />
@@ -829,9 +757,7 @@ function ShellBody({
                         if (
                           item.route.name === "home" ||
                           item.route.name === "agenda" ||
-                          item.route.name === "patients" ||
-                          item.route.name === "encounters" ||
-                          item.route.name === "calculators"
+                          item.route.name === "patients"
                         ) {
                           openTopTab(item.route.name);
                         } else {
@@ -1082,138 +1008,7 @@ function ShellBody({
           ) : null}
         </View>
       </AnimatedSheetModal>
-      {canWriteClinical ? (
-        <AiServicesSheet
-          hub={hub}
-          open={aiStatusOpen}
-          visible={visible}
-          bottomInset={insets.bottom}
-          onClose={closeModals}
-          onOpenAssistant={() => open({ name: "assistant" })}
-          onOpenAiSettings={() => open({ name: "settings", section: "ai" })}
-        />
-      ) : null}
     </View>
-  );
-}
-
-function AiServicesSheet({
-  hub,
-  open,
-  visible,
-  bottomInset,
-  onClose,
-  onOpenAssistant,
-  onOpenAiSettings,
-}: {
-  hub: ScreenProps["hub"];
-  open: boolean;
-  visible: boolean;
-  bottomInset: number;
-  onClose: () => void;
-  onOpenAssistant: () => void;
-  onOpenAiSettings: () => void;
-}) {
-  const { colors } = useTheme();
-  const statusQuery = useQuery({
-    queryKey: ["ai-services-status"],
-    queryFn: () => hub.clinical.getAiServicesStatus(),
-    enabled: open && visible,
-    staleTime: 15_000,
-    retry: false,
-  });
-  const services = statusQuery.data?.services ?? [];
-  const stateColor = (state: AiServiceConnectionState) =>
-    state === "connected"
-      ? colors.success
-      : state === "configured"
-        ? colors.info
-        : state === "disconnected"
-          ? colors.danger
-          : colors.muted;
-
-  return (
-    <AnimatedSheetModal
-      open={open}
-      privacyVisible={visible}
-      backdropColor={colors.backdrop}
-      cardStyle={[
-        styles.sheetCard,
-        {
-          backgroundColor: colors.surfaceElevated,
-          borderColor: colors.border,
-          paddingBottom: 12 + bottomInset,
-        },
-      ]}
-      onClose={onClose}
-    >
-      <View style={[styles.sheetHandle, { backgroundColor: colors.borderStrong }]} />
-      <View style={styles.sheetHeader}>
-        <Text style={[styles.sheetTitle, { color: colors.text }]}>Serviços de IA</Text>
-        <View style={styles.drawerHeaderRight}>
-          <IconButton
-            icon="rotate-ccw"
-            label="Atualizar provedores de IA"
-            onPress={() => void statusQuery.refetch()}
-          />
-          <IconButton icon="x" label="Fechar" onPress={onClose} />
-        </View>
-      </View>
-      <Divider />
-      <ScrollView style={styles.aiSheetScroll} contentContainerStyle={styles.sheetList}>
-        {statusQuery.isPending && !services.length ? (
-          <Text style={[styles.aiServiceSub, { color: colors.muted }]}>
-            Verificando provedores configurados...
-          </Text>
-        ) : (
-          services.map((item, index) => (
-            <View
-              key={item.id}
-              style={[
-                styles.aiServiceRow,
-                index < services.length - 1 && {
-                  borderBottomWidth: 1,
-                  borderBottomColor: colors.border,
-                },
-              ]}
-            >
-              <View style={styles.aiServiceCopy}>
-                <Text numberOfLines={1} style={[styles.aiServiceLabel, { color: colors.text }]}>
-                  {item.label}
-                </Text>
-                <Text numberOfLines={1} style={[styles.aiServiceSub, { color: colors.muted }]}>
-                  {item.providerLabel}
-                  {item.detail ? ` · ${item.detail}` : ""}
-                </Text>
-              </View>
-              <View style={styles.aiServiceState}>
-                <View style={[styles.aiServiceDot, { backgroundColor: stateColor(item.state) }]} />
-                <Text style={[styles.aiServiceStateText, { color: stateColor(item.state) }]}>
-                  {aiServiceStateLabel(item.state)}
-                </Text>
-              </View>
-            </View>
-          ))
-        )}
-      </ScrollView>
-      <Divider />
-      <View style={styles.footerActions}>
-        <Action
-          size="sm"
-          variant="secondary"
-          icon="sparkles"
-          label="Assistente Clínico"
-          onPress={onOpenAssistant}
-        />
-        <Action
-          size="sm"
-          variant="ghost"
-          icon="settings"
-          label="Configurar IA"
-          onPress={onOpenAiSettings}
-        />
-      </View>
-    </AnimatedSheetModal>
   );
 }
 
@@ -1410,8 +1205,8 @@ const styles = StyleSheet.create({
   },
   modalSearchFlex: { flex: 1 },
   sheetCard: {
-    borderTopLeftRadius: 12,
-    borderTopRightRadius: 12,
+    borderTopLeftRadius: radius["card-lg"],
+    borderTopRightRadius: radius["card-lg"],
     borderWidth: 1,
     borderBottomWidth: 0,
     paddingHorizontal: 14,
@@ -1427,18 +1222,4 @@ const styles = StyleSheet.create({
   },
   sheetTitle: { fontSize: 16, fontWeight: "700" },
   sheetList: { gap: 2 },
-  aiSheetScroll: { maxHeight: 420 },
-  aiServiceRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    paddingVertical: 7,
-  },
-  aiServiceCopy: { flex: 1, minWidth: 0, gap: 1 },
-  aiServiceLabel: { fontSize: 13, fontWeight: "600" },
-  aiServiceSub: { fontSize: 11 },
-  aiServiceState: { flexDirection: "row", alignItems: "center", gap: 5 },
-  aiServiceDot: { width: 7, height: 7, borderRadius: 99 },
-  aiServiceStateText: { fontSize: 11, fontWeight: "600" },
 });

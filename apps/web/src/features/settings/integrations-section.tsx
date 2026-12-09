@@ -1,24 +1,27 @@
 import { roleHasPermission } from "@medsuite/contracts/permissions";
 import { useQuery } from "@tanstack/react-query";
+import { Panel } from "../../components/ui/primitives";
 import { getSession, queryKeys } from "../../lib/api";
 import { ApiKeysPanel } from "./api-keys-panel";
-import { CalendarPanel } from "./calendar-integration-panel";
 import { McpPanel } from "./mcp-panel";
 
 export function IntegrationsSection() {
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const role = session.data?.user?.role ?? "viewer";
   const canManage = roleHasPermission(role, "settings:manage");
-  const canBind = roleHasPermission(role, "clinical:write");
+  if (!canManage) {
+    return (
+      <Panel>
+        <p className="text-sm text-clinical-muted">
+          Integrações e API são gerenciadas pelo administrador.
+        </p>
+      </Panel>
+    );
+  }
   return (
     <div className="grid gap-4">
-      {canManage && (
-        <>
-          <ApiKeysPanel />
-          <McpPanel />
-        </>
-      )}
-      <CalendarPanel canBind={canBind} />
+      <ApiKeysPanel />
+      <McpPanel />
     </div>
   );
 }

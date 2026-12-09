@@ -85,14 +85,17 @@ function webRoutes(ast) {
 }
 
 function sections(root, file, variableName, group) {
-  const array = variable(source(root, file), variableName);
-  if (array?.type !== "ArrayExpression" || !array.elements.length)
-    throw new Error("Expected sections array " + variableName + " in " + file);
-  return array.elements.map((entry) => {
-    const id = (entry?.type === "ArrayExpression" ? entry.elements[0] : property(entry, "id"))
-      ?.value;
-    if (typeof id !== "string") throw new Error("Expected literal section in " + file);
-    return group + ":" + id;
+  const names = Array.isArray(variableName) ? variableName : [variableName];
+  return names.flatMap((name) => {
+    const array = variable(source(root, file), name);
+    if (array?.type !== "ArrayExpression" || !array.elements.length)
+      throw new Error("Expected sections array " + name + " in " + file);
+    return array.elements.map((entry) => {
+      const id = (entry?.type === "ArrayExpression" ? entry.elements[0] : property(entry, "id"))
+        ?.value;
+      if (typeof id !== "string") throw new Error("Expected literal section in " + file);
+      return group + ":" + id;
+    });
   });
 }
 
@@ -128,7 +131,7 @@ export function checkPlatformParity(root = process.cwd()) {
       ...sections(
         root,
         web + "features/settings/settings-page.tsx",
-        "settingsSections",
+        ["dailySections", "adminSections"],
         "configuracoes",
       ),
     ],

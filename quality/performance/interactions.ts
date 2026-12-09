@@ -167,8 +167,8 @@ export async function searchAndOpen(
   manifest: ChaoticClinicManifest,
   samples: Samples,
 ) {
-  const input = page.getByRole("textbox", { name: "Buscar paciente", exact: true });
-  await visit(page, origin + "/", input, "Painel");
+  const input = page.getByRole("textbox", { name: "Buscar paciente ou grupo" });
+  await visit(page, origin + "/patients", input, "Pacientes");
   const available = manifest.patients.filter((patient) => patient.encounterIds.active.length === 0);
   if (available.length < sampleCount)
     throw new Error("Faltam pacientes para iniciar consultas distintas.");
@@ -178,7 +178,7 @@ export async function searchAndOpen(
     const selector = 'a[href="' + path + '"]';
     await input.waitFor();
     await input.evaluate((field) => field.scrollIntoView({ block: "center" }));
-    const probe = await observe(input, "input", [{ selector, siblingText: "1 resultado(s)" }]);
+    const probe = await observe(input, "input", [{ selector, text: patient.fullName }]);
     try {
       const [response] = await Promise.all([
         page.waitForResponse(

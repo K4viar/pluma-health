@@ -25,8 +25,13 @@ test("clinician completes one linked encounter from note through clinical docume
   await expect(page.getByText("Alergias: Dipirona")).toBeVisible();
 
   await openMainNavigation(page, "Painel");
-  await page.getByLabel("Buscar paciente").fill("123.456.789-09");
-  await expect(page.getByRole("link", { name: /Paciente Atendimento E2E/u })).toBeVisible();
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  const paletteSearch = page.getByRole("combobox", {
+    name: "Buscar páginas, pacientes e ações",
+  });
+  await paletteSearch.fill("123.456.789-09");
+  await expect(page.getByRole("option", { name: /Paciente Atendimento E2E/u })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.getByLabel("Paciente cadastrado").fill("Paciente Atendimento");
   await page
     .getByRole("button", { name: /Paciente Atendimento E2E/u })
@@ -304,7 +309,8 @@ test("clinician completes one linked encounter from note through clinical docume
   await expect(page.getByRole("heading", { name: "Ibuprofeno", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Hemograma/u })).toBeVisible();
 
-  await page.getByRole("button", { name: "Exportar" }).click();
+  await page.getByRole("button", { name: "Mais ações" }).click();
+  await page.getByRole("menuitem", { name: "Exportar", exact: true }).click();
   const exportDialog = page.getByRole("dialog", {
     name: "Exportar prontuário em texto legível",
   });
@@ -351,8 +357,7 @@ test("switching cached charts discards the old form and retrying Omni records on
   await expect(page.getByLabel("Nome", { exact: true })).toHaveValue("");
   await createPatientAndOpen(page, { name: first, cpf: "390.533.447-05" });
   await page.getByLabel("Nome", { exact: true }).fill("Alergia exclusiva do primeiro paciente");
-  await page.getByRole("button", { name: "Abrir navegação" }).press("Enter");
-  await page.getByRole("button", { name: /^Buscar/u }).press("Enter");
+  await page.getByRole("button", { name: "Buscar", exact: true }).press("Enter");
   const search = page.getByRole("combobox", { name: "Buscar páginas, pacientes e ações" });
   await search.fill(second);
   await expect(page.getByRole("option", { name: second })).toBeVisible();

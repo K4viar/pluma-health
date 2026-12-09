@@ -109,7 +109,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
     <section
-      className={`soft-shadow min-w-0 rounded-lg border border-clinical-border bg-clinical-surface p-3 ${className}`}
+      className={`soft-shadow min-w-0 rounded-card border border-clinical-border bg-clinical-surface p-3 ${className}`}
     >
       {children}
     </section>

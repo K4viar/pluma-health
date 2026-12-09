@@ -12,8 +12,6 @@ import { Link } from "@tanstack/react-router";
 import {
   ArrowUp,
   BookOpen,
-  Check,
-  ChevronRight,
   Clipboard,
   FileText,
   HeartPulse,
@@ -26,7 +24,6 @@ import {
   X,
 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { useConfirmDialog } from "../../components/confirm-dialog";
 import { useAccessScope } from "../../lib/access-scope";
 import { getAiSettings, queryKeys } from "../../lib/api";
 import { AiSetupLink } from "../settings/ai-setup-link";
@@ -45,7 +42,6 @@ export interface AssistantChatScope {
   prefillPrompt?: string | undefined;
   promptId?: string | undefined;
   title?: string | undefined;
-  onApplyProposal?: (text: string) => void;
 }
 
 const actions = [
@@ -72,14 +68,7 @@ export const assistantThreadKeys = (epoch: number) =>
 const threadKey = (epoch: number, id: string | undefined) =>
   ["private", epoch, "assistantThread", id] as const;
 
-function Message({
-  message,
-  onApply,
-}: {
-  message: AssistantMessage;
-  onApply?: ((text: string) => void) | undefined;
-}) {
-  const { confirm, dialog } = useConfirmDialog();
+function Message({ message }: { message: AssistantMessage }) {
   const { toast } = useToast();
   const [copyStatus, setCopyStatus] = useState("");
   const user = message.role === "user";
@@ -141,28 +130,8 @@ function Message({
         >
           <Clipboard size={14} /> Copiar
         </button>
-        {onApply && !user && message.quickAction === "documents" && (
-          <button
-            type="button"
-            className={button}
-            onClick={async () => {
-              const approved = await confirm({
-                title: "Aplicar proposta ao documento?",
-                description: "Confirme se revisou o texto antes de aplicá-lo ao prontuário.",
-                confirmLabel: "Aplicar",
-                tone: "primary",
-              });
-              if (!approved) return;
-              onApply(message.content);
-              toast({ title: "Proposta aplicada ao documento.", tone: "success" });
-            }}
-          >
-            <Check size={14} /> Aplicar proposta
-          </button>
-        )}
         <output className="text-xs">{copyStatus}</output>
       </div>
-      {dialog}
     </article>
   );
 }
@@ -196,14 +165,10 @@ export function AssistantChatPanel({
   threadId: selected,
   scope,
   onThreadCreated,
-  onShrink,
-  onClose,
 }: {
   threadId?: string | undefined;
   scope?: AssistantChatScope;
   onThreadCreated?: (id: string) => void;
-  onShrink?: () => void;
-  onClose?: () => void;
 }) {
   const { epoch } = useAccessScope();
   const client = useQueryClient();
@@ -417,31 +382,9 @@ export function AssistantChatPanel({
           <Paperclip size={16} />
           <span className="hidden lg:inline">Arquivos</span>
         </button>
-        <Link to="/chat/list" className={button} onClick={onClose}>
+        <Link to="/chat/list" className={button}>
           Todos os chats
         </Link>
-        {onShrink && (
-          <button
-            type="button"
-            className={button}
-            title="Recolher"
-            aria-label="Recolher"
-            onClick={onShrink}
-          >
-            <ChevronRight size={18} />
-          </button>
-        )}
-        {onClose && (
-          <button
-            type="button"
-            className={button}
-            title="Fechar"
-            aria-label="Fechar"
-            onClick={onClose}
-          >
-            <X size={18} />
-          </button>
-        )}
       </header>
       {filesOpen && (
         <aside
@@ -513,7 +456,7 @@ export function AssistantChatPanel({
         {(Boolean(thread?.messages.length) || live) && (
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 sm:px-6">
             {thread?.messages.map((message) => (
-              <Message key={message.id} message={message} onApply={scope?.onApplyProposal} />
+              <Message key={message.id} message={message} />
             ))}
             {live && (
               <>

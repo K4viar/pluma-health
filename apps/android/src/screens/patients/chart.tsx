@@ -518,23 +518,13 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
             />
           ) : null}
           {canWrite ? (
-            <>
-              <Action
-                icon="pill"
-                size="sm"
-                secondary
-                label="Emitir receita"
-                onPress={() => setTab("prescriptions")}
-                disabled={!safety.isSuccess}
-              />
-              <Action
-                icon="calendar-plus"
-                size="sm"
-                secondary
-                label="Agendar retorno"
-                onPress={() => setHeaderDialog("return")}
-              />
-            </>
+            <Action
+              icon="calendar-plus"
+              size="sm"
+              secondary
+              label="Agendar retorno"
+              onPress={() => setHeaderDialog("return")}
+            />
           ) : null}
           <Action
             icon="printer"

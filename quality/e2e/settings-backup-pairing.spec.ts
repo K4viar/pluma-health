@@ -16,12 +16,13 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   await expect(page.getByRole("heading", { name: "Configurações" })).toBeVisible();
   await page.getByRole("button", { name: "Testar conexão" }).click();
   await expect(page.getByText("Servidor disponível.")).toBeVisible();
+  await page.getByRole("button", { name: "Documentos", exact: true }).click();
   await page.getByLabel("Médico/profissional").fill("Dra. E2E");
   await page.getByLabel("CRM/UF").fill("CRM-SP 123456");
   await page.getByRole("button", { name: "Salvar configurações" }).click();
   await expect(page.getByText("Configurações salvas.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Equipe e sessões", exact: true }).click();
+  await page.getByRole("button", { name: "Equipe e pareamento", exact: true }).click();
   const usersPanel = page
     .getByRole("heading", { name: "Usuários e sessões" })
     .locator("xpath=ancestor::section");
@@ -123,9 +124,17 @@ async function assertRestrictedAccount(
   await expect(page.getByText(account.roleLabel, { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Auditoria", exact: true })).toHaveCount(0);
   await openMainNavigation(page, "Configurações");
-  await expect(page.getByText("Visualização somente leitura.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Equipe e pareamento", exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("button", { name: "Documentos", exact: true })).toHaveCount(0);
+  await page.goto("/settings?section=team");
   await expect(
-    page.getByText("Somente administradores podem gerenciar perfis e sessões."),
+    page.getByRole("heading", { name: "Seção restrita ao administrador" }),
+  ).toBeVisible();
+  await page.goto("/settings?section=documents");
+  await expect(
+    page.getByRole("heading", { name: "Seção restrita ao administrador" }),
   ).toBeVisible();
   await expectNoSeriousAccessibilityViolations(page);
   await page.getByRole("button", { name: "Bloquear sessão", exact: true }).click();

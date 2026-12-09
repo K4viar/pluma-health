@@ -84,6 +84,16 @@ function ChatWorkspace() {
         className="flex shrink-0 flex-col gap-2 border-b border-clinical-border bg-clinical-bg p-3 md:w-56 md:border-b-0 md:border-r xl:w-64"
       >
         <div className="flex items-center gap-2 md:flex-col md:items-stretch">
+          {patientId && consultationId ? (
+            <Link
+              className={control}
+              to="/patients/$patientId"
+              params={{ patientId }}
+              search={{ tab: "consulta", encounterId: consultationId }}
+            >
+              <ArrowLeft size={16} /> Voltar à consulta
+            </Link>
+          ) : null}
           <Link
             className={control}
             to="/chat"
@@ -132,7 +142,15 @@ function ChatWorkspace() {
           threadId={threadId}
           scope={scope}
           onThreadCreated={(id) =>
-            void navigate({ to: "/chat", search: { threadId: id }, replace: true })
+            void navigate({
+              to: "/chat",
+              search: {
+                threadId: id,
+                ...(patientId ? { patientId } : {}),
+                ...(consultationId ? { consultationId } : {}),
+              },
+              replace: true,
+            })
           }
         />
       </div>

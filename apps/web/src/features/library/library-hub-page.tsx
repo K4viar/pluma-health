@@ -4,7 +4,6 @@ import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import {
   ArrowRight,
   BookOpen,
-  Brain,
   FileText,
   PanelsTopLeft,
   Pill,
@@ -13,12 +12,10 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Button, LoadingNotice } from "../../components/ui/primitives";
-import { listRxCatalog } from "../../lib/api";
 import { listLibrarySummary } from "../../lib/api/library";
 import { KnowledgeSection } from "./knowledge-section";
 import { LetterheadsSection } from "./letterheads-section";
 import { LibraryError, useLibraryAccess, useLibraryKey } from "./library-controls";
-import { MemoriesSection } from "./memories-section";
 import { PromptsSection } from "./prompts-section";
 import { RxProtocolsSection } from "./rx-protocols-section";
 import { TemplatesSection } from "./templates-section";
@@ -51,7 +48,7 @@ const sections = [
   {
     id: "prompts",
     label: "Prompts",
-    title: "Prompts salvos",
+    title: "Prompts e memórias",
     action: "Criar prompt",
     icon: PanelsTopLeft,
     component: PromptsSection,
@@ -64,14 +61,6 @@ const sections = [
     icon: BookOpen,
     component: KnowledgeSection,
   },
-  {
-    id: "memories",
-    label: "Memórias",
-    title: "Memórias do assistente",
-    action: "Nova memória",
-    icon: Brain,
-    component: MemoriesSection,
-  },
 ] as const;
 
 type Section = (typeof sections)[number]["id"];
@@ -80,7 +69,6 @@ export function LibraryHubPage() {
   const { canWrite } = useLibraryAccess();
   const key = useLibraryKey();
   const summary = useQuery({ queryKey: [...key, "summary"], queryFn: listLibrarySummary });
-  const rxCatalog = useQuery({ queryKey: ["rx-catalog"], queryFn: listRxCatalog });
   const router = useRouter();
   const href = useLocation({ select: (location) => location.href });
   const params = new URL(href, window.location.origin);
@@ -179,7 +167,13 @@ export function LibraryHubPage() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {sections.map(({ id, title, icon: Icon }) => {
               const count =
-                id === "protocols" ? rxCatalog.data?.protocols.length : summary.data?.[id];
+                id === "protocols"
+                  ? undefined
+                  : id === "prompts"
+                    ? summary.data
+                      ? summary.data.prompts + summary.data.memories
+                      : undefined
+                    : summary.data?.[id];
               const currentDefault =
                 id === "templates"
                   ? summary.data?.defaultTemplate
@@ -207,9 +201,7 @@ export function LibraryHubPage() {
                     <span className="font-semibold">{title}</span>
                     {count !== undefined ? (
                       <span className="text-sm text-clinical-muted">
-                        {id === "protocols"
-                          ? `${count} protocolos (referência e validados)`
-                          : `${count} ${count === 1 ? "item" : "itens"}`}
+                        {`${count} ${count === 1 ? "item" : "itens"}`}
                       </span>
                     ) : null}
                     {currentDefault ? (
@@ -220,6 +212,9 @@ export function LibraryHubPage() {
               );
             })}
           </div>
+          <p className="text-sm text-clinical-muted">
+            Protocolos Rx também estão disponíveis na aba Receitas do prontuário do paciente.
+          </p>
           <Link
             className="w-fit rounded text-sm text-clinical-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
             to="/library/prompts"

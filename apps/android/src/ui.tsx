@@ -25,7 +25,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, type IconName } from "./icons";
-import { radius, spacing } from "@medsuite/design-tokens";
+import { layout, radius, spacing } from "@medsuite/design-tokens";
 import {
   AnimatedDialogCard,
   AnimatedEntrance,
@@ -449,7 +449,7 @@ export function AuthFrame({
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
@@ -467,7 +467,7 @@ export function AuthFrame({
               backgroundColor: colors.surface,
               borderColor: colors.border,
               shadowColor: colors.shadowColor,
-              elevation: dark ? 0 : 2,
+              elevation: 0,
             },
           ]}
         >
@@ -514,7 +514,7 @@ export function Section({
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const stacked = Boolean(action) && (width < 640 || fontScale > 1.2);
   return (
@@ -525,7 +525,7 @@ export function Section({
           backgroundColor: subtle ? colors.surfaceSubtle : colors.surface,
           borderColor: colors.border,
           shadowColor: colors.shadowColor,
-          elevation: subtle || dark ? 0 : 1,
+          elevation: 0,
         },
         style,
       ]}
@@ -1043,7 +1043,7 @@ export function StatCard({
   value: number | string;
   onPress?: () => void;
 }) {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const body = (
     <>
       <View style={[styles.statIcon, { backgroundColor: colors.primaryTint }]}>
@@ -1059,7 +1059,7 @@ export function StatCard({
       backgroundColor: colors.surface,
       borderColor: colors.border,
       shadowColor: colors.shadowColor,
-      elevation: dark ? 0 : 1,
+      elevation: 0,
     },
   ];
   return onPress ? (
@@ -1389,7 +1389,7 @@ export function Divider() {
 
 const styles = StyleSheet.create({
   screen: {
-    paddingHorizontal: spacing * 3,
+    paddingHorizontal: layout.pageGutter,
     paddingTop: spacing * 3,
     paddingBottom: spacing * 7,
     gap: spacing * 3,
@@ -1456,7 +1456,7 @@ const styles = StyleSheet.create({
     maxWidth: 600,
     maxHeight: "100%",
     borderWidth: 1,
-    borderRadius: radius["2xl"],
+    borderRadius: radius["card-lg"],
     overflow: "hidden",
   },
   dialogHeader: {
@@ -1478,13 +1478,13 @@ const styles = StyleSheet.create({
   },
   authInner: { width: "100%", maxWidth: 420, alignSelf: "center", gap: 12 },
   authCard: {
-    borderRadius: radius["2xl"],
+    borderRadius: radius.card,
     borderWidth: 1,
     padding: 14,
     gap: 12,
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
+    shadowOpacity: 0.02,
+    shadowRadius: 2,
   },
   authHeader: { gap: 8 },
   authIconTile: {
@@ -1501,16 +1501,16 @@ const styles = StyleSheet.create({
   authBody: { gap: 10 },
   authFooter: { gap: 8, alignItems: "center" },
   card: {
-    borderRadius: radius.xl,
+    borderRadius: radius.card,
     borderWidth: 1,
     padding: 12,
     gap: 8,
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
+    shadowOpacity: 0.02,
+    shadowRadius: 2,
   },
   cardSubtle: {
-    borderRadius: radius.xl,
+    borderRadius: radius.card,
     borderWidth: 1,
     padding: 10,
     gap: 8,
@@ -1623,12 +1623,12 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   statCard: {
-    borderRadius: radius.xl,
+    borderRadius: radius.card,
     borderWidth: 1,
     padding: 10,
     gap: 2,
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
+    shadowOpacity: 0.02,
     shadowRadius: 2,
   },
   statIcon: {

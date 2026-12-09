@@ -15,7 +15,7 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
     await signInAsAdmin(page);
 
     await openMainNavigation(page, "Configurações");
-    await page.getByRole("button", { name: "Equipe e sessões", exact: true }).click();
+    await page.getByRole("button", { name: "Equipe e pareamento", exact: true }).click();
     await page.getByTestId("generate-connect-qr").click();
 
     const qrSvg = page.getByTestId("server-connect-qr");
