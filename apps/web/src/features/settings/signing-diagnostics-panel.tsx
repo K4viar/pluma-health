@@ -83,6 +83,10 @@ export function SigningDiagnosticsPanel() {
           ? "Identidade do certificado vinculada ao cadastro."
           : "Identidade ainda não vinculada; a primeira assinatura verificada cria o vínculo."}
       </p>
+      <p className="text-clinical-muted">
+        O certificado confirma o CPF do titular. O CRM informado no perfil não é validado pelo CFM
+        neste aplicativo.
+      </p>
       <ul className="grid gap-2">
         {providers.map((provider) => (
           <li key={provider.name} className="rounded border border-clinical-border p-2">

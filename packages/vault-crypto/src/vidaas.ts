@@ -1,7 +1,5 @@
 import { createHash, randomBytes, randomUUID, X509Certificate } from "node:crypto";
-import { verifyVidaasCms } from "./vidaas-cms";
-import type { PadesTrust } from "./pades-cms";
-import { finishRemotePades, type RemoteSigningAttempt } from "./remote-signing";
+import type { RemoteSigningAttempt } from "./remote-signing";
 
 const origin = "https://services.integraicp.com.br";
 const limit = 1024 * 1024;
@@ -53,7 +51,6 @@ export class VidaasSigningAttempt implements RemoteSigningAttempt {
   readonly #cpf: string;
   readonly #callback: string;
   #verifier = randomBytes(32).toString("base64url");
-  readonly #content: Buffer;
   readonly #contentId = randomUUID();
   readonly #expires = Date.now() + 5 * 60_000;
   readonly #fetch: (url: URL, init: RequestInit) => Promise<Response>;
@@ -64,7 +61,6 @@ export class VidaasSigningAttempt implements RemoteSigningAttempt {
     channel: string;
     physicianCpf: string;
     callbackUri: string;
-    content?: Uint8Array;
     fetcher?: (url: URL, init: RequestInit) => Promise<Response>;
   }) {
     this.#channel = identifier(config.channel);
@@ -74,9 +70,6 @@ export class VidaasSigningAttempt implements RemoteSigningAttempt {
     if (callback.protocol !== "https:" || callback.username || callback.password || callback.hash)
       invalid();
     this.#callback = config.callbackUri;
-    if (config.content && (!config.content.length || config.content.length > 32 * 1024 * 1024))
-      invalid();
-    this.#content = Buffer.from(config.content ?? []);
     this.#fetch = config.fetcher ?? fetch;
   }
 
@@ -117,7 +110,7 @@ export class VidaasSigningAttempt implements RemoteSigningAttempt {
     }
   }
 
-  async begin(): Promise<string> {
+  async beginAuthorization() {
     if (this.#state !== "new" || Date.now() >= this.#expires) return invalid();
     this.#state = "consumed";
     const data = await this.#request(
@@ -157,7 +150,7 @@ export class VidaasSigningAttempt implements RemoteSigningAttempt {
     )
       return invalid();
     this.#state = "pending";
-    return endpoint.href;
+    return { kind: "redirect" as const, authorizationUrl: endpoint.href };
   }
 
   async #credential(credential: string) {
@@ -176,12 +169,7 @@ export class VidaasSigningAttempt implements RemoteSigningAttempt {
     return { credentialId, cert: certificate(data, this.#cpf) };
   }
 
-  async #sign(
-    credentialId: string,
-    cert: X509Certificate,
-    digest: Uint8Array,
-    policy: "CMS" | "RAW",
-  ) {
+  async #sign(credentialId: string, cert: X509Certificate, digest: Uint8Array) {
     if (this.#cleared || Date.now() >= this.#expires || digest.length !== 32) return invalid();
     const response = await this.#request("signatures", undefined, {
       credentialId,
@@ -192,7 +180,7 @@ export class VidaasSigningAttempt implements RemoteSigningAttempt {
           contentId: this.#contentId,
           contentDigest: Buffer.from(digest).toString("base64"),
           contentDescription: "Documento clínico",
-          signaturePolicy: policy,
+          signaturePolicy: "RAW",
         },
       ],
     });
@@ -209,27 +197,6 @@ export class VidaasSigningAttempt implements RemoteSigningAttempt {
     return { signature: binary(signed.signedContent), signatureId: identifier(signed.signatureId) };
   }
 
-  async finish(credential: string, trustedRoots: readonly Uint8Array[]) {
-    try {
-      if (!trustedRoots.length || !this.#content.length) return invalid();
-      const { credentialId, cert } = await this.#credential(credential);
-      const { signature: cms, signatureId } = await this.#sign(
-        credentialId,
-        cert,
-        sha256(this.#content),
-        "CMS",
-      );
-      const verified = await verifyVidaasCms(this.#content, cms, cert.raw, trustedRoots);
-      return { ...verified, cms, signatureId };
-    } finally {
-      this.clear();
-    }
-  }
-
-  async beginAuthorization() {
-    return { kind: "redirect" as const, authorizationUrl: await this.begin() };
-  }
-
   async authorize(credential?: string) {
     if (!credential) return invalid();
     const { credentialId, cert } = await this.#credential(credential);
@@ -239,20 +206,14 @@ export class VidaasSigningAttempt implements RemoteSigningAttempt {
       signDigest: (digest: Uint8Array) => {
         if (used) return invalid();
         used = true;
-        return this.#sign(credentialId, cert, digest, "RAW");
+        return this.#sign(credentialId, cert, digest);
       },
     };
-  }
-
-  finishPades(credential: string, trust: PadesTrust | ((leaf: Uint8Array) => Promise<PadesTrust>)) {
-    if (!this.#content.length) return invalid();
-    return finishRemotePades(this, credential, this.#content, this.#cpf, trust);
   }
 
   clear() {
     this.#cleared = true;
     this.#verifier = "";
     this.#state = "consumed";
-    this.#content.fill(0);
   }
 }
