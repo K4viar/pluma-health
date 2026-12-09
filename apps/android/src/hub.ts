@@ -312,7 +312,9 @@ export function makeHub(
       async save(range: { fromDeviceSeq?: number; throughDeviceSeq?: number } = {}) {
         if (disposed || captureOnly) throw new Error("O contexto de acesso mudou.");
         if (!snapshotPlatform.chooseDelta)
-          throw new Error("Atualize o aplicativo Android para exportar arquivos .pepdelta.");
+          throw new Error(
+            "Atualize o aplicativo Android para exportar arquivos de sincronização (.pepdelta).",
+          );
         const start = epoch;
         const sha256 = await snapshotPlatform.chooseDelta(
           origin,
@@ -325,7 +327,9 @@ export function makeHub(
       async upload() {
         if (disposed || captureOnly) throw new Error("O contexto de acesso mudou.");
         if (!snapshotPlatform.chooseDelta)
-          throw new Error("Atualize o aplicativo Android para importar arquivos .pepdelta.");
+          throw new Error(
+            "Atualize o aplicativo Android para importar arquivos de sincronização (.pepdelta).",
+          );
         const start = epoch;
         const raw = await snapshotPlatform.chooseDelta(origin, null, transferDeadline);
         if (!raw || start !== epoch || disposed) throw new Error("O contexto de acesso mudou.");
