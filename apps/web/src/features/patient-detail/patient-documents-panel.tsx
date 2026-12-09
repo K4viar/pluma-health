@@ -331,7 +331,15 @@ export function PatientDocumentsPanel({
                     ? "SERPRO · assinatura destacada"
                     : document.signedPdf.provider === "windows"
                       ? "Certificado do Windows"
-                      : "VIDaaS"}{" "}
+                      : document.signedPdf.provider === "a1"
+                        ? "Certificado A1 local"
+                        : document.signedPdf.provider === "pkcs11"
+                          ? "Token A3 local"
+                          : document.signedPdf.provider === "birdid"
+                            ? "Bird ID"
+                            : document.signedPdf.provider === "safeid"
+                              ? "SafeID"
+                              : "VIDaaS"}{" "}
                   · Validado em {new Date(document.signedPdf.verifiedAt).toLocaleString("pt-BR")}
                   <br />
                   SHA-256: {document.signedPdf.sha256}

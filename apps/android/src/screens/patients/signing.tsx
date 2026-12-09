@@ -1,0 +1,328 @@
+import { useState } from "react";
+import { Linking, View } from "react-native";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Schema } from "effect";
+import {
+  clinicalSigningStatus,
+  clinicalSigningPrepared,
+  clinicalSigningPreview,
+  clinicalSigningAuthorization,
+  clinicalSigningPoll,
+  clinicalSigningCompleted,
+  type SigningSourceKind,
+  type ClinicalSigningAuthorization,
+} from "@medsuite/contracts/patient-document";
+import { encodeQrMatrix } from "@medsuite/shared/qr-svg";
+import { savePatientFile } from "../../patient-files";
+import { Action, Field, Message, Section } from "../../ui";
+import type { Hub } from "../../hub";
+
+const base = "/api/vidaas";
+type Attempt = { id: string; reviewedFile: boolean; authorization?: ClinicalSigningAuthorization };
+function Qr({ payload }: { payload: string }) {
+  const matrix = encodeQrMatrix(payload),
+    module = Math.max(2, Math.floor(240 / (matrix.length + 8)));
+  const rows = matrix.map((row, y) => ({
+    y,
+    cells: row.map((dark, x) => ({ x, dark })),
+  }));
+  return (
+    <View
+      accessible
+      accessibilityLabel="QR Code de autorização do certificado"
+      accessibilityRole="image"
+      style={{ alignSelf: "center", backgroundColor: "white", padding: module * 4 }}
+    >
+      {rows.map((row) => (
+        <View key={row.y} style={{ flexDirection: "row" }}>
+          {row.cells.map(({ dark, x }) => (
+            <View
+              key={x}
+              style={{ width: module, height: module, backgroundColor: dark ? "black" : "white" }}
+            />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+export function ClinicalSigning({
+  hub,
+  kind,
+  id,
+  updatedAt,
+  patientId,
+}: {
+  hub: Hub;
+  kind: SigningSourceKind;
+  id: string;
+  updatedAt: string;
+  patientId: string;
+}) {
+  const client = useQueryClient();
+  const [cpf, setCpf] = useState("");
+  const [credential, setCredential] = useState("");
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+  const status = useQuery({
+    queryKey: ["remote-signing-status", id],
+    queryFn: () => hub.request(base + "/status", clinicalSigningStatus),
+    retry: false,
+  });
+  const [chosen, setChosen] = useState<"vidaas" | "birdid" | "safeid" | null>(null);
+  const provider =
+    chosen ?? (status.data?.available ? "vidaas" : status.data?.birdid ? "birdid" : "safeid");
+  const requiresCpf =
+    provider === "vidaas"
+      ? status.data?.vidaasRequiresCpf
+      : provider === "birdid"
+        ? status.data?.birdidRequiresCpf
+        : status.data?.safeidRequiresCpf;
+  const path = base + "/attempts/" + attempt?.id;
+  const poll = useQuery({
+    queryKey: ["remote-signing-poll", attempt?.id],
+    enabled: attempt?.authorization?.kind === "qr",
+    queryFn: () => hub.request(path + "/poll", clinicalSigningPoll, { method: "POST", body: {} }),
+    retry: false,
+    gcTime: 0,
+    refetchInterval: (q) =>
+      q.state.status === "error" || (q.state.data && q.state.data.status !== "pending")
+        ? false
+        : 2500,
+  });
+  const task = useMutation({
+    mutationFn: async (action: "prepare" | "review" | "begin" | "finish" | "cancel" | "save") => {
+      if (action === "prepare") {
+        const data = await hub.request(base + "/prepare", clinicalSigningPrepared, {
+          method: "POST",
+          body: {
+            provider,
+            kind,
+            sourceId: id,
+            expectedUpdatedAt: updatedAt,
+            ...(requiresCpf ? { cpf: cpf.replace(/\D/gu, "") } : {}),
+          },
+        });
+        setChosen(provider);
+        setAttempt({ id: data.attemptId, reviewedFile: false });
+        return;
+      }
+      if (action === "save" && result) {
+        const epoch = hub.http.accessEpoch();
+        const { patientDocument } = await hub.documents.getPatientDocument(result);
+        if (patientDocument.patientId !== patientId || !patientDocument.signedPdf)
+          throw new Error("Documento indisponível.");
+        await savePatientFile(
+          hub,
+          {
+            fileName: patientDocument.fileName,
+            mimeType: patientDocument.mimeType,
+            content: patientDocument.contentBase64,
+            base64: true,
+            openWhenSaved: true,
+          },
+          epoch,
+        );
+        return;
+      }
+      if (!attempt) throw new Error("Operação indisponível.");
+      if (action === "cancel") {
+        await hub.request(path, Schema.Struct({ cancelled: Schema.Boolean }), { method: "DELETE" });
+        setAttempt(null);
+        return;
+      }
+      if (action === "review") {
+        const epoch = hub.http.accessEpoch();
+        const data = await hub.request(path + "/preview-json", clinicalSigningPreview);
+        const saved = await savePatientFile(
+          hub,
+          {
+            fileName: "revisar.pdf",
+            mimeType: "application/pdf",
+            content: data.pdfBase64,
+            base64: true,
+            openWhenSaved: true,
+          },
+          epoch,
+        );
+        if (saved) setAttempt({ ...attempt, reviewedFile: true });
+        return;
+      }
+      if (action === "begin" && attempt.reviewedFile) {
+        const authorization = await hub.request(path + "/begin", clinicalSigningAuthorization, {
+          method: "POST",
+          body: {
+            reviewed: true,
+          },
+        });
+        setAttempt({ ...attempt, authorization });
+        return;
+      }
+      if (action === "finish" && attempt.authorization) {
+        const signed = await hub.request(path + "/finish", clinicalSigningCompleted, {
+          method: "POST",
+          body:
+            attempt.authorization.kind !== "redirect" ? {} : { credentialId: credential.trim() },
+        });
+        setResult(signed.documentId);
+        setAttempt(null);
+        await client.invalidateQueries();
+        return;
+      }
+      throw new Error("Operação indisponível.");
+    },
+    onSettled: () => {
+      setCredential("");
+      void status.refetch();
+    },
+  });
+  if (
+    !status.data?.available &&
+    !status.data?.birdid &&
+    !status.data?.safeid &&
+    !attempt &&
+    !result
+  )
+    return null;
+  const availableProviders = (
+    [
+      { id: "vidaas", label: "VIDaaS", available: status.data?.available },
+      { id: "birdid", label: "Bird ID", available: status.data?.birdid },
+      { id: "safeid", label: "SafeID", available: status.data?.safeid },
+    ] as const
+  ).filter((item) => item.available);
+  const busy = task.isPending;
+  return (
+    <Section title="Assinatura digital · ICP-Brasil">
+      {!attempt && !result && (
+        <>
+          <Message>
+            O PDF será preparado no cofre. Revise todas as páginas antes de autorizar.
+          </Message>
+          {availableProviders.length === 1 ? (
+            <Message>Certificado: {availableProviders[0]?.label}</Message>
+          ) : (
+            availableProviders.map((item) => (
+              <Action
+                key={item.id}
+                secondary
+                label={provider === item.id ? item.label + " (selecionado)" : "Usar " + item.label}
+                disabled={busy}
+                onPress={() => setChosen(item.id)}
+              />
+            ))
+          )}
+          {requiresCpf && (
+            <Field
+              label="Seu CPF"
+              value={cpf}
+              onChangeText={setCpf}
+              keyboardType="numeric"
+              maxLength={14}
+            />
+          )}
+          <Action
+            label="Preparar assinatura"
+            disabled={busy || Boolean(requiresCpf && cpf.replace(/\D/gu, "").length !== 11)}
+            onPress={() => task.mutate("prepare")}
+          />
+        </>
+      )}
+      {attempt && !attempt.authorization && (
+        <>
+          <Message>
+            O PDF de revisão contém dados clínicos. Escolha um destino protegido e confira todas as
+            páginas.
+          </Message>
+          <Action
+            label="Salvar e abrir PDF exato para revisão"
+            disabled={busy}
+            onPress={() => task.mutate("review")}
+          />
+          <Action
+            label="Conferi todas as páginas e autorizo a assinatura"
+            disabled={busy || !attempt.reviewedFile}
+            onPress={() => task.mutate("begin")}
+          />
+        </>
+      )}
+      {attempt?.authorization?.kind === "redirect" && (
+        <>
+          <Action
+            label="Abrir autorização oficial"
+            disabled={busy}
+            onPress={() => {
+              if (attempt.authorization?.kind === "redirect")
+                void Linking.openURL(attempt.authorization.authorizationUrl).catch(() => undefined);
+            }}
+          />
+          <Field
+            label="Identificador de credencial"
+            secureTextEntry
+            value={credential}
+            onChangeText={setCredential}
+            autoCapitalize="none"
+          />
+          <Action
+            label="Assinar e arquivar PDF"
+            disabled={
+              busy ||
+              !/^(?:[A-Za-z0-9_-]{1,200}|[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{1,200})$/u.test(
+                credential.trim(),
+              )
+            }
+            onPress={() => task.mutate("finish")}
+          />
+        </>
+      )}
+      {attempt?.authorization?.kind === "qr" && (
+        <>
+          {(!poll.data || poll.data.status === "pending") && !poll.error && (
+            <>
+              <Qr payload={attempt.authorization.payload} />
+              <Message>Escaneie com o aplicativo do certificado em outro dispositivo.</Message>
+            </>
+          )}
+          {poll.data?.status === "authorized" && (
+            <Action
+              label="Assinar e arquivar PDF"
+              disabled={busy}
+              onPress={() => task.mutate("finish")}
+            />
+          )}
+          {(poll.error || poll.data?.status === "denied") && (
+            <Message error>Autorização recusada, expirada ou indisponível.</Message>
+          )}
+        </>
+      )}
+      {attempt && (
+        <Action secondary label="Cancelar" disabled={busy} onPress={() => task.mutate("cancel")} />
+      )}
+      {result && (
+        <>
+          <Message>PDF assinado, verificado e arquivado.</Message>
+          <Action label="Salvar PDF assinado" disabled={busy} onPress={() => task.mutate("save")} />
+        </>
+      )}
+      {task.error && (
+        <>
+          <Message error>{task.error.message}</Message>
+          <Action
+            secondary
+            label="Reiniciar"
+            disabled={busy}
+            onPress={() => {
+              if (attempt)
+                void hub
+                  .request(path, Schema.Struct({ cancelled: Schema.Boolean }), { method: "DELETE" })
+                  .catch(() => undefined);
+              setAttempt(null);
+              setCredential("");
+              task.reset();
+            }}
+          />
+        </>
+      )}
+    </Section>
+  );
+}

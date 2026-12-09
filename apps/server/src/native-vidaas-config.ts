@@ -2,6 +2,8 @@ import { createHash, X509Certificate } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { Schema } from "effect";
+import type { BirdIdConfig } from "@medsuite/vault-crypto/birdid";
+import type { RemoteSigningAttempt } from "@medsuite/vault-crypto/remote-signing";
 import type { PadesTrust } from "@medsuite/vault-crypto/pades-cms";
 
 // ITI AC-Raiz repository, verified 2026-12-05. Excludes expired, revoked, TLS and code-signing roots.
@@ -16,17 +18,20 @@ const rootPins = new Set([
 const configSchema = Schema.Struct({
   channel: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,200}$/u)),
   callbackUri: Schema.String,
-  physicians: Schema.Array(
-    Schema.Struct({
-      vaultId: Schema.String,
-      userId: Schema.String,
-      cpf: Schema.String.check(Schema.isPattern(/^\d{11}$/u)),
-      crm: Schema.String.check(Schema.isMinLength(1)),
-    }),
+  selfEnrollment: Schema.optionalKey(Schema.Boolean),
+  physicians: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        vaultId: Schema.String,
+        userId: Schema.String,
+        cpf: Schema.String.check(Schema.isPattern(/^\d{11}$/u)),
+        crm: Schema.String.check(Schema.isMinLength(1)),
+      }),
+    ),
   ),
-  roots: Schema.Array(Schema.String),
-  intermediates: Schema.Array(Schema.String),
-  crls: Schema.Array(Schema.String),
+  roots: Schema.optionalKey(Schema.Array(Schema.String)),
+  intermediates: Schema.optionalKey(Schema.Array(Schema.String)),
+  crls: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 function boundedRead(file: string, max: number): Buffer {
   if (!isAbsolute(file)) throw new Error("Absolute paths required");
@@ -40,11 +45,16 @@ export interface VidaasConfiguration {
   channel: string;
   callbackUri: string;
   physicians: readonly { vaultId: string; userId: string; cpf: string; crm: string }[];
-  trust: PadesTrust;
+  selfEnrollment?: boolean;
+  trust?: PadesTrust;
   fetcher?: (url: URL, init: RequestInit) => Promise<Response>;
+  createAttempt?: (physicianCpf: string) => RemoteSigningAttempt;
+  birdid?: BirdIdConfig;
+  safeid?: BirdIdConfig;
 }
-export function readVidaasConfiguration(): VidaasConfiguration | null {
-  const path = process.env.PLUMA_VIDAAS_CONFIG;
+export function readVidaasConfiguration(
+  path = process.env.PLUMA_VIDAAS_CONFIG,
+): VidaasConfiguration | null {
   if (!path) return null;
   try {
     const config = Schema.decodeUnknownSync(configSchema)(
@@ -59,34 +69,94 @@ export function readVidaasConfiguration(): VidaasConfiguration | null {
       callback.search
     )
       return null;
+    const physicians = config.physicians ?? [];
     if (
-      !config.roots.length ||
-      config.roots.length > 16 ||
-      config.intermediates.length > 32 ||
-      !config.crls.length ||
-      config.crls.length > 32 ||
-      config.physicians.length > 1000
+      physicians.length > 1000 ||
+      new Set(physicians.map((p) => p.vaultId + ":" + p.userId)).size !== physicians.length ||
+      new Set(physicians.map((p) => p.vaultId + ":" + p.cpf)).size !== physicians.length ||
+      (!config.selfEnrollment && !physicians.length)
     )
       return null;
-    const roots = config.roots.map((file) => new X509Certificate(boundedRead(file, 32768)).raw);
-    if (roots.some((root) => !rootPins.has(createHash("sha256").update(root).digest("hex"))))
-      return null;
-    const intermediates = config.intermediates.map(
-      (file) => new X509Certificate(boundedRead(file, 32768)).raw,
-    );
-    const crls = config.crls.map((file) => boundedRead(file, 16 * 1024 * 1024));
-    if (
-      new Set(config.physicians.map((p) => p.vaultId + ":" + p.userId)).size !==
-      config.physicians.length
-    )
-      return null;
+    let trust: PadesTrust | undefined;
+    if (config.roots || config.intermediates || config.crls) {
+      // A partial or invalid offline trust configuration must not silently fall back to discovery.
+      if (
+        !config.roots?.length ||
+        config.roots.length > 16 ||
+        !config.intermediates ||
+        config.intermediates.length > 32 ||
+        !config.crls?.length ||
+        config.crls.length > 32
+      )
+        return null;
+      const roots = config.roots.map((file) => new X509Certificate(boundedRead(file, 32768)).raw);
+      if (roots.some((root) => !rootPins.has(createHash("sha256").update(root).digest("hex"))))
+        return null;
+      const intermediates = config.intermediates.map(
+        (file) => new X509Certificate(boundedRead(file, 32768)).raw,
+      );
+      const crls = config.crls.map((file) => boundedRead(file, 16 * 1024 * 1024));
+      trust = { roots, intermediates, crls };
+    }
     return {
       channel: config.channel,
       callbackUri: config.callbackUri,
-      physicians: config.physicians,
-      trust: { roots, intermediates, crls },
+      physicians,
+      selfEnrollment: config.selfEnrollment === true,
+      ...(trust ? { trust } : {}),
     };
   } catch {
     return null;
   }
+}
+
+const birdSchema = Schema.Struct({
+  clientId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  clientSecret: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+  callbackUri: Schema.String,
+  selfEnrollment: Schema.Literal(true),
+});
+/** Independent operator-owned credentials; never bundled in distributed builds. */
+export function readBirdIdConfiguration(
+  path = process.env.PLUMA_BIRDID_CONFIG,
+  provider: "birdid" | "safeid" = "birdid",
+): VidaasConfiguration | null {
+  if (!path) return null;
+  try {
+    const config = Schema.decodeUnknownSync(birdSchema)(
+      JSON.parse(boundedRead(path, 16384).toString("utf8")),
+    );
+    const callback = new URL(config.callbackUri);
+    if (
+      callback.protocol !== "https:" ||
+      callback.username ||
+      callback.password ||
+      callback.search ||
+      callback.hash
+    )
+      return null;
+    return {
+      channel: config.clientId,
+      callbackUri: config.callbackUri,
+      physicians: [],
+      selfEnrollment: true,
+      [provider]: {
+        ...(provider === "safeid" ? { provider: "safeid" as const } : {}),
+        clientId: config.clientId,
+        clientSecret: config.clientSecret,
+        callbackUri: config.callbackUri,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+export function readRemoteSigningConfiguration(
+  provider: "vidaas" | "birdid" | "safeid" = "vidaas",
+) {
+  return provider === "safeid"
+    ? readBirdIdConfiguration(process.env.PLUMA_SAFEID_CONFIG ?? "", "safeid")
+    : provider === "birdid"
+      ? readBirdIdConfiguration()
+      : readVidaasConfiguration();
 }
