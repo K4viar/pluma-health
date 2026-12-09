@@ -322,10 +322,16 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
       /['()*]/gu,
       (value) => "%" + value.charCodeAt(0).toString(16).toUpperCase(),
     );
+    const inline =
+      c.req.query("view") === "signed" &&
+      document.mimeType === "application/pdf" &&
+      document.signedPdf !== undefined &&
+      document.signedPdf.provider !== "serpro";
     return new Response(Buffer.from(document.contentBase64, "base64"), {
       headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Disposition": "attachment; filename*=UTF-8''" + filename,
+        "Content-Type": inline ? "application/pdf" : "application/octet-stream",
+        "Content-Disposition":
+          (inline ? "inline" : "attachment") + "; filename*=UTF-8''" + filename,
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
       },

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { requestJson, type RpcMethod, type RpcRequestInput } from "@medsuite/client-runtime/rpc";
@@ -23,6 +23,7 @@ import { Button, Field, LoadingNotice, Select } from "../components/ui/primitive
 import { signSerproHash } from "./serpro-local-signer";
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../lib/qr-svg";
 import { fileToBase64 } from "./patient-detail/helpers";
+import { SignedPdfActions } from "./signed-pdf-actions";
 
 export async function requestSigning<S extends Schema.Decoder<unknown>>(
   schema: S,
@@ -272,6 +273,19 @@ export function VidaasSigningPanel({
       setA1File(null);
     },
   });
+  const automaticAttempt = useRef<string | null>(null);
+  const mutateSigning = task.mutate;
+  const qrApproved = authorizationPoll.data?.status === "authorized";
+  useEffect(() => {
+    if (!qrAttempt) {
+      automaticAttempt.current = null;
+      return;
+    }
+    if (!qrApproved || task.isPending || automaticAttempt.current === qrAttempt) return;
+    automaticAttempt.current = qrAttempt;
+    mutateSigning("finish");
+  }, [qrAttempt, qrApproved, task.isPending, mutateSigning]);
+
   if (
     !status.data?.available &&
     !status.data?.birdid &&
@@ -359,6 +373,10 @@ export function VidaasSigningPanel({
               >
                 Atualizar certificados
               </Button>
+              <p className="text-xs text-clinical-muted">
+                Se usar VIDaaS, escaneie o QR do próprio VIDaaS Connect para vincular o certificado.
+                Depois atualize esta lista e continue no Pluma, sem chave de API.
+              </p>
               <a
                 href="https://validcertificadora.com.br/pages/certificado-em-nuvem"
                 target="_blank"
@@ -428,6 +446,8 @@ export function VidaasSigningPanel({
             <span>
               Conferi todas as páginas, o paciente, os dados clínicos e a versão; autorizo a
               assinatura deste arquivo.
+              {remote &&
+                " Se o provedor mostrar um QR, a autorização no celular conclui a assinatura e salva o PDF."}
             </span>
           </label>
           {provider === "a1" && (
@@ -519,13 +539,8 @@ export function VidaasSigningPanel({
                 <output>Aguardando autorização no aplicativo do certificado.</output>
               </>
             )}
-          {authorizationPoll.data?.status === "authorized" && (
-            <>
-              <output>Autorização recebida. Confirme a assinatura do PDF revisado.</output>
-              <Button disabled={task.isPending} onClick={() => task.mutate("finish")}>
-                Assinar e arquivar PDF
-              </Button>
-            </>
+          {qrApproved && !task.error && (
+            <output>Autorização recebida. Verificando e arquivando o PDF revisado.</output>
           )}
           {(authorizationPoll.error || authorizationPoll.data?.status === "denied") && (
             <>
@@ -562,12 +577,16 @@ export function VidaasSigningPanel({
               ? "PDF e assinatura destacada verificados e arquivados. Entregue os dois arquivos juntos."
               : "PDF assinado, verificado e arquivado com a evidência de validação."}
           </p>
-          <a
-            className="underline"
-            href={getActiveApiBaseUrl() + "/api/patient-documents/" + state.documentId + "/file"}
-          >
-            Baixar PDF
-          </a>
+          {state.detachedSignatureDocumentId ? (
+            <a
+              className="underline"
+              href={getActiveApiBaseUrl() + "/api/patient-documents/" + state.documentId + "/file"}
+            >
+              Baixar PDF
+            </a>
+          ) : (
+            <SignedPdfActions documentId={state.documentId} sha256={state.sha256} />
+          )}
           {state.detachedSignatureDocumentId && (
             <a
               className="underline"
@@ -586,7 +605,9 @@ export function VidaasSigningPanel({
       )}
       {task.isPending && (
         <LoadingNotice kind="process" size={20} className="text-sm text-clinical-text">
-          Processando assinatura…
+          {state.stage === "prepared" && provider === "windows"
+            ? "Aguardando o certificado do Windows. Se o VIDaaS pedir, confirme no celular."
+            : "Processando assinatura…"}
         </LoadingNotice>
       )}
       {task.error && (

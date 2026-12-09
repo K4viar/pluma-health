@@ -407,6 +407,14 @@ test.each(["operator", "self-enrollment", "qr"])(
       const fileBytes = Buffer.from(await file.arrayBuffer());
       const extracted = await extractClinicalPdfSignature(fileBytes);
       expect(extracted.sha256).toBe(result.sha256);
+      const print = await api.send(
+        "/api/patient-documents/" + result.documentId + "/file?view=signed",
+      );
+      expect(print.status).toBe(200);
+      expect(print.headers.get("Content-Type")).toBe("application/pdf");
+      expect(print.headers.get("Content-Disposition")).toStartWith("inline;");
+      expect(print.headers.get("Cache-Control")).toBe("no-store");
+      expect(Buffer.from(await print.arrayBuffer()).equals(fileBytes)).toBe(true);
       expect(
         (await api.send(attempt + "/finish", "POST", { credentialId: "synthetic-credential" }))
           .status,
@@ -422,9 +430,11 @@ test.each(["operator", "self-enrollment", "qr"])(
         true,
       );
       const evidenceResponse = await api.send(
-        "/api/patient-documents/" + archived.signedPdf.evidenceDocumentId + "/file",
+        "/api/patient-documents/" + archived.signedPdf.evidenceDocumentId + "/file?view=signed",
       );
       expect(evidenceResponse.status).toBe(200);
+      expect(evidenceResponse.headers.get("Content-Type")).toBe("application/octet-stream");
+      expect(evidenceResponse.headers.get("Content-Disposition")).toStartWith("attachment;");
       expect(JSON.parse(await evidenceResponse.text()).professionalRegistration).toBe(
         selfEnrollment ? "self-declared" : "operator-configured",
       );

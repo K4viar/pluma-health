@@ -505,7 +505,7 @@ export function SignedDocumentsHandoverBar({
                   rel="noreferrer"
                   className="inline-flex min-h-8 items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle"
                 >
-                  <Printer size={13} /> Imprimir
+                  <Printer size={13} /> Revisar / assinar
                 </a>
               ) : null}
             </div>

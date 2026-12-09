@@ -74,15 +74,15 @@ export function EncounterCompletionReview({
             <span>
               {signedDocuments.length}{" "}
               {signedDocuments.length === 1
-                ? "documento assinado disponível para compartilhar ou imprimir após concluir"
-                : "documentos assinados disponíveis para compartilhar ou imprimir após concluir"}
+                ? "documento disponível para revisão após concluir"
+                : "documentos disponíveis para revisão após concluir"}
             </span>
           </div>
           <ul className="grid gap-1">
             {signedDocuments.map((doc) => (
               <li key={doc.id} className="flex items-center justify-between gap-2">
                 <span className="font-medium">{doc.title}</span>
-                <Badge tone="green">Assinado</Badge>
+                <Badge tone="slate">Registro de emissão</Badge>
               </li>
             ))}
           </ul>

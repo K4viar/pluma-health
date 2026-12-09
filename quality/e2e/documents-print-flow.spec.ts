@@ -124,9 +124,11 @@ test("documents, exam requests, certificates, and print previews remain usable",
   const syntheticAttempt = "3e21e6c0-498f-43d8-86f8-4241f370e1b0";
   let approvedQr = false;
   let deniedQr = false;
+  let completedSignatures = 0;
   let cancelGate: Promise<void> | undefined;
   const mockSigning = async (route: import("@playwright/test").Route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/finish")) completedSignatures += 1;
     if (route.request().method() === "DELETE" && cancelGate) {
       await cancelGate;
       await route.fulfill({ status: 404, json: { error: "Operação expirada." } });
@@ -156,10 +158,9 @@ test("documents, exam requests, certificates, and print previews remain usable",
   expect(await signing.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
     true,
   );
-  approvedQr = true;
-  await expect(signing.getByRole("button", { name: "Assinar e arquivar PDF" })).toBeEnabled();
   await signing.getByRole("button", { name: "Cancelar" }).click();
   await expect(prepare).toBeVisible();
+  expect(completedSignatures).toBe(0);
   // Recovery must wait for cancellation, including an already removed attempt.
   deniedQr = true;
   await prepare.click();
@@ -183,10 +184,17 @@ test("documents, exam requests, certificates, and print previews remain usable",
   await prepare.click();
   await signing.getByRole("checkbox", { name: /Conferi todas as páginas/ }).check();
   await signing.getByRole("button", { name: "Solicitar autorização VIDaaS" }).click();
-  await signing.getByRole("button", { name: "Assinar e arquivar PDF" }).click();
+  approvedQr = true;
   await expect(
     signing.getByText("PDF assinado, verificado e arquivado com a evidência de validação."),
   ).toBeVisible();
+  expect(completedSignatures).toBe(1);
+  await expect(
+    signing.getByRole("link", { name: "Abrir PDF assinado para imprimir" }),
+  ).toHaveAttribute(
+    "href",
+    new RegExp("/api/patient-documents/" + syntheticAttempt + "/file\\?view=signed$"),
+  );
   await expect(signing.getByRole("link", { name: "Baixar PDF" })).toHaveAttribute(
     "href",
     new RegExp("/api/patient-documents/" + syntheticAttempt + "/file$"),
