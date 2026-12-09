@@ -216,27 +216,21 @@ function sourceLines(
   ]);
 }
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-const configurationHash = (config: VidaasConfiguration | null) => {
+const trustHash = (trust: VidaasConfiguration["trust"]) =>
+  trust
+    ? JSON.stringify([
+        trust.roots.map(digest),
+        trust.intermediates.map(digest),
+        trust.crls.map(digest),
+      ])
+    : "";
+// Compare OAuth metadata and credentials directly, independently of certificate-trust hashes.
+function oauthMetadata(config: VidaasConfiguration | null): string {
   const oauth = config?.birdid ?? config?.safeid;
-  const trust = config?.trust;
-  return createHash("sha256")
-    .update(
-      JSON.stringify({
-        oauth: oauth
-          ? {
-              provider: oauth.provider ?? "birdid",
-              clientId: oauth.clientId,
-              callbackUri: oauth.callbackUri,
-            }
-          : null,
-        trust: trust
-          ? [trust.roots.map(digest), trust.intermediates.map(digest), trust.crls.map(digest)]
-          : null,
-      }),
-    )
-    .digest("hex");
-};
-// OAuth credentials are compared directly in memory, never included in a password hash.
+  return oauth
+    ? JSON.stringify([oauth.provider ?? "birdid", oauth.clientId, oauth.callbackUri])
+    : "";
+}
 function oauthSecret(config: VidaasConfiguration | null): Buffer | null {
   const oauth = config?.birdid ?? config?.safeid;
   return oauth ? Buffer.from(oauth.clientSecret, "utf8") : null;
@@ -283,7 +277,8 @@ type Attempt = {
   channel: string;
   callback: string;
   factory: VidaasConfiguration["createAttempt"];
-  configurationHash: string;
+  trustHash: string;
+  oauthMetadata: string;
   oauthSecret: Buffer | null;
   mode: ClinicalSigningProvider;
   cpf: string;
@@ -364,7 +359,8 @@ export function registerNativeVidaasRoutes(
         config.channel !== attempt.channel ||
         config.callbackUri !== attempt.callback ||
         config.createAttempt !== attempt.factory ||
-        configurationHash(config) !== attempt.configurationHash ||
+        trustHash(config.trust) !== attempt.trustHash ||
+        oauthMetadata(config) !== attempt.oauthMetadata ||
         !sameOAuthSecret(config, attempt.oauthSecret) ||
         !cloudEligible(current) ||
         current.reservedCpfs.has(attempt.cpf) ||
@@ -561,7 +557,8 @@ export function registerNativeVidaasRoutes(
       channel: config?.channel ?? "",
       callback: config?.callbackUri ?? "",
       factory: config?.createAttempt,
-      configurationHash: configurationHash(config),
+      trustHash: trustHash(config?.trust),
+      oauthMetadata: oauthMetadata(config),
       oauthSecret: oauthSecret(config),
       mode,
       cpf,

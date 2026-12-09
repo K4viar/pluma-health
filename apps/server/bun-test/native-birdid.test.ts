@@ -121,10 +121,17 @@ test("Bird ID requires one reviewed document per authorization and logout clears
     };
     const rotated = await prepare();
     const original = config.birdid!;
-    config.birdid = { ...original, clientSecret: "synthetic-next" };
-    expect((await api.send(rotated + "/begin", "POST", { reviewed: true })).status).toBe(409);
-    expect(tokens).toBe(0);
-    config.birdid = original;
+    for (const change of [
+      { clientSecret: "synthetic-next" },
+      { clientId: "synthetic-new-client" },
+      { callbackUri: "https://example.invalid/new-callback" },
+      { provider: "safeid" as const },
+    ]) {
+      config.birdid = { ...original, ...change };
+      expect((await api.send(rotated + "/begin", "POST", { reviewed: true })).status).toBe(409);
+      expect(tokens).toBe(0);
+      config.birdid = original;
+    }
     const first = await prepare();
     const response = await api.send(first + "/begin", "POST", {
       reviewed: true,
