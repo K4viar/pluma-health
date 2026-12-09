@@ -9,7 +9,7 @@ import { clinicalApi } from "../../lib/api";
 const resources = [
   ["nemotron", "Nemotron", "Transcrição e separação de vozes"],
   ["d1_2b", "Liquid d1-2B", "Seleção de escores e prescrições"],
-  ["openmed_pii", "OpenMed PII", "Desidentificação local para Cloud ZDR"],
+  ["openmed_pii", "OpenMed PII", "Pseudonimização local quando exigida"],
   ["ocr", "OCR local", "Leitura de laudos"],
 ] as const;
 

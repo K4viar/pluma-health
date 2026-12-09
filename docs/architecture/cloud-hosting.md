@@ -123,7 +123,7 @@ native model binaries.
 
 Native OCR is wired into lab import and scanned library PDF recognition.
 Device-origin results remain untrusted and require clinician review and existing
-server authorization. The redaction operation returns redacted text without the reidentification map. Hosted inference uses the existing independent server deidentifier; duplicate client detection is not performed and the client cannot bypass ZDR. The native Nemotron
+server authorization. The redaction operation returns redacted text without the reidentification map. Hosted inference uses the independent server deidentifier when the authorized route requires pseudonymization; duplicate client detection is not performed. Direct text requires explicit role selection and server authorization for the exact credential. The client cannot bypass ZDR or required pseudonymization. The native Nemotron
 adapter accepts an opaque local session UUID, 16 kHz mono signed 16-bit PCM
 frames of up to 16,000 bytes, ordered frame sequences, poll, finish and cancel.
 Only one session is active; OCR/PII are denied while it holds the worker.

@@ -84,7 +84,7 @@ function rejectRequest(): never {
   });
 }
 
-/** Transport-only metadata, applied after mandatory local de-identification.
+/** Transport-only metadata, applied after the authorized textual privacy policy.
  * Never expose a patient, encounter, clinician or vault ID to a routing service. */
 export function openRouterZdrTransform(
   provider: CloudZdrProvider,

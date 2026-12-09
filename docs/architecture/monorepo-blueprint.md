@@ -229,9 +229,10 @@ and restores known tokens only in authorized outputs. The mapping stays in memor
 on the trusted host.
 
 For cloud text generation, the Vercel AI SDK `wrapLanguageModel` boundary checks the HTTPS
-provider, endpoint and model against the operator's ZDR allowlist and requires de-identification
-before generation, streaming and retries. Failure to configure, run or validate the local
-de-identifier, or to verify the cloud route, refuses the request before transport. There is
+provider, endpoint and model against the operator's ZDR allowlist. Reversible pseudonymization
+is the default for generation, streaming and retries. Direct text requires an explicit role
+setting and an additional operator authorization for the exact credential and route. Required
+redaction failures or invalid cloud routes refuse the request before transport. There is
 no automatic Cloud ZDR fallback. The operator supplies the allowed provider, endpoint and model
 tuples in `MEDSUITE_ZDR_ALLOWLIST` and resolves cloud credentials through `MEDSUITE_ZDR_KEY_<REF>`.
 

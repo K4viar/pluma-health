@@ -146,7 +146,7 @@ test("trusted routing metadata is added after validation and counted in the fina
   }
 });
 
-test("real SDK cloud requests pass local redaction and the strict wire boundary, with or without hosted quotas", async () => {
+test("real SDK cloud requests enforce the selected privacy policy and strict wire boundary, with or without hosted quotas", async () => {
   const provider: CloudZdrProvider = {
     kind: "cloud_zdr",
     providerId: "openrouter",
@@ -162,6 +162,7 @@ test("real SDK cloud requests pass local redaction and the strict wire boundary,
       providerId: provider.providerId,
       baseUrl: provider.baseUrl,
       models: [provider.model],
+      directTextCredentialRef: "TEST",
       openRouter: {
         strictZdrVerified: true as const,
         approvedCredentialRef: "TEST",
@@ -171,7 +172,8 @@ test("real SDK cloud requests pass local redaction and the strict wire boundary,
   ];
   const session = "b".repeat(64);
   const captured: Record<string, unknown>[] = [];
-  const syntheticText = "Resumo para [PII_NAME_1].";
+  let redact = true;
+  let detectorCalls = 0;
   const syntheticUsage = { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 };
   const originalFetch = globalThis.fetch;
   using transport = spyOn(globalThis, "fetch").mockImplementation(
@@ -187,8 +189,10 @@ test("real SDK cloud requests pass local redaction and the strict wire boundary,
           JSON.parse(init.body),
         );
         captured.push(wire);
-        expect(JSON.stringify(wire)).not.toContain("Ana Pessoa");
-        expect(JSON.stringify(wire.messages)).toContain("[PII_NAME_1]");
+        const sent = JSON.stringify(wire.messages);
+        expect(sent).toContain(redact ? "[PII_NAME_1]" : "Ana Pessoa");
+        expect(sent).not.toContain(redact ? "Ana Pessoa" : "[PII_NAME_1]");
+        const syntheticText = redact ? "Resumo para [PII_NAME_1]." : "Resumo para Ana Pessoa.";
         expect(wire.provider).toEqual({
           only: ["synthetic/endpoint"],
           allow_fallbacks: false,
@@ -208,7 +212,10 @@ test("real SDK cloud requests pass local redaction and the strict wire boundary,
               choices: [
                 {
                   index: 0,
-                  delta: { role: "assistant", content: "Resumo para [PII_" },
+                  delta: {
+                    role: "assistant",
+                    content: redact ? "Resumo para [PII_" : "Resumo para Ana ",
+                  },
                   finish_reason: null,
                 },
               ],
@@ -216,7 +223,13 @@ test("real SDK cloud requests pass local redaction and the strict wire boundary,
             {
               id: "test",
               model: provider.model,
-              choices: [{ index: 0, delta: { content: "NAME_1]." }, finish_reason: "stop" }],
+              choices: [
+                {
+                  index: 0,
+                  delta: { content: redact ? "NAME_1]." : "Pessoa." },
+                  finish_reason: "stop",
+                },
+              ],
               usage: syntheticUsage,
             },
           ];
@@ -247,52 +260,122 @@ test("real SDK cloud requests pass local redaction and the strict wire boundary,
       { preconnect() {} },
     ),
   );
-  const usage = makeManagedUsage(":memory:", 2, 81920 * 2);
+  const usage = makeManagedUsage(":memory:", 4, 81920 * 4);
   try {
-    for (const hosted of [false, true]) {
-      const registry = makeModelRegistry(
-        { scribe: provider, deidentifier: { kind: "openmed_pii" } },
-        {
-          allowlist,
-          resolveApiKey: () => "synthetic-test-key",
-          cacheSessionId: () => session,
-          openMedPiiDetector: async (texts) =>
-            texts.some((text) => text.includes("Ana Pessoa"))
-              ? [{ text: "Ana Pessoa", category: "name" as const }]
-              : [],
-          ...(hosted && { authorizeCloudRequest: usage.reserve }),
-        },
-      );
-      const languageModel = await Effect.runPromise(
-        registry.get("scribe", { patientNames: ["Ana Pessoa"] }),
-      );
-      const result = await generateText({
-        model: languageModel,
-        prompt: "Ana Pessoa com tosse.",
-        maxRetries: 0,
-        output: Output.object({
-          schema: jsonSchema<{ text: string }>({
-            type: "object",
-            properties: { text: { type: "string" } },
-            required: ["text"],
-            additionalProperties: false,
+    for (const requireDeidentification of [true, false]) {
+      redact = requireDeidentification;
+      for (const hosted of [false, true]) {
+        const registry = makeModelRegistry(
+          {
+            scribe: { ...provider, requireDeidentification },
+            ...(redact && { deidentifier: { kind: "openmed_pii" } as const }),
+          },
+          {
+            allowlist,
+            resolveApiKey: () => "synthetic-test-key",
+            cacheSessionId: () => session,
+            openMedPiiDetector: async (texts) => {
+              detectorCalls++;
+              if (!redact) throw new Error("Unexpected detector invocation on direct route");
+              return texts.some((text) => text.includes("Ana Pessoa"))
+                ? [{ text: "Ana Pessoa", category: "name" as const }]
+                : [];
+            },
+            ...(hosted && { authorizeCloudRequest: usage.reserve }),
+          },
+        );
+        const languageModel = await Effect.runPromise(
+          registry.get("scribe", { patientNames: ["Ana Pessoa"] }),
+        );
+        const result = await generateText({
+          model: languageModel,
+          prompt: "Ana Pessoa com tosse.",
+          maxRetries: 0,
+          output: Output.object({
+            schema: jsonSchema<{ text: string }>({
+              type: "object",
+              properties: { text: { type: "string" } },
+              required: ["text"],
+              additionalProperties: false,
+            }),
           }),
-        }),
-      });
-      expect(result.output.text).toBe("Resumo para Ana Pessoa.");
-      const streamed = streamText({
-        model: languageModel,
-        prompt: "Ana Pessoa com tosse.",
-        maxRetries: 0,
-      });
-      expect(await streamed.text).toBe("Resumo para Ana Pessoa.");
+        });
+        expect(result.output.text).toBe("Resumo para Ana Pessoa.");
+        const streamed = streamText({
+          model: languageModel,
+          prompt: "Ana Pessoa com tosse.",
+          maxRetries: 0,
+        });
+        expect(await streamed.text).toBe("Resumo para Ana Pessoa.");
+      }
     }
-    expect(transport).toHaveBeenCalledTimes(4);
-    expect(captured).toHaveLength(4);
-    expect(usage.status().reservedTokenUnits).toBe(81920 * 2);
-    expect(captured.filter((body) => body.stream === true)).toHaveLength(2);
-    expect(captured.filter((body) => body.response_format !== undefined)).toHaveLength(2);
+    expect(detectorCalls).toBe(4);
+    expect(transport).toHaveBeenCalledTimes(8);
+    expect(captured).toHaveLength(8);
+    expect(usage.status().reservedTokenUnits).toBe(81920 * 4);
+    expect(captured.filter((body) => body.stream === true)).toHaveLength(4);
+    expect(captured.filter((body) => body.response_format !== undefined)).toHaveLength(4);
   } finally {
     usage.close();
   }
+});
+
+test("generic approved ZDR route sends direct text unchanged to its exact chat endpoint", async () => {
+  const provider: CloudZdrProvider = {
+    kind: "cloud_zdr",
+    providerId: "synthetic",
+    baseUrl: "https://zdr.example.invalid/v1/",
+    model: "synthetic",
+    apiKeyRef: "TEST",
+    zdrAllowlistId: "test",
+    requireDeidentification: false,
+  };
+  const prompt = "Pessoa Sintética: texto literal [PII_NAME_1].";
+  using transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        expect(new URL(input instanceof Request ? input.url : input).href).toBe(
+          "https://zdr.example.invalid/v1/chat/completions",
+        );
+        expect(init?.method).toBe("POST");
+        expect(init?.redirect).toBe("error");
+        if (typeof init?.body !== "string") throw new Error("Expected text body");
+        expect(JSON.parse(init.body)).toMatchObject({
+          model: provider.model,
+          messages: [{ role: "user", content: prompt }],
+        });
+        return Response.json({
+          id: "synthetic",
+          model: provider.model,
+          choices: [
+            { index: 0, message: { role: "assistant", content: prompt }, finish_reason: "stop" },
+          ],
+          usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+        });
+      },
+      { preconnect() {} },
+    ),
+  );
+  const registry = makeModelRegistry(
+    { scribe: provider },
+    {
+      allowlist: [
+        {
+          id: "test",
+          providerId: provider.providerId,
+          baseUrl: provider.baseUrl,
+          models: [provider.model],
+          directTextCredentialRef: "TEST",
+        },
+      ],
+      resolveApiKey: () => "synthetic-key",
+    },
+  );
+  const result = await generateText({
+    model: await Effect.runPromise(registry.get("scribe")),
+    prompt,
+    maxRetries: 0,
+  });
+  expect(result.text).toBe(prompt);
+  expect(transport).toHaveBeenCalledTimes(1);
 });

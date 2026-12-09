@@ -36,5 +36,6 @@ test("opaque cache affinity is stable only inside the same authorized scope and 
     expect(make(variant, route)).not.toBe(id);
   expect(make(scope, { ...route, model: "other-model" })).not.toBe(id);
   expect(make(scope, { ...route, apiKeyRef: "OTHER_KEY" })).not.toBe(id);
+  expect(make(scope, { ...route, requireDeidentification: false })).not.toBe(id);
   expect(makePromptCacheAffinity()(scope, route)).not.toBe(id);
 });

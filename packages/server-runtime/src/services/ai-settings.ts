@@ -312,7 +312,10 @@ export function makeAiSettingsLayer(
           input.deidentifier?.kind === "local" || input.deidentifier?.kind === "openmed_pii";
         if (
           !hasLocalDeidentifier &&
-          AiRole.literals.some((role) => input[role]?.kind === "cloud_zdr")
+          AiRole.literals.some((role) => {
+            const provider = input[role];
+            return provider?.kind === "cloud_zdr" && provider.requireDeidentification;
+          })
         )
           throw new ZdrPolicyViolationError({
             message: "Cloud ZDR exige um modelo local de desidentificação configurado.",

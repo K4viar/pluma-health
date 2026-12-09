@@ -446,7 +446,7 @@ export function Assistant({
   return (
     <Screen
       title="Assistente Clínico"
-      subtitle="Conversas criptografadas com citações locais e desidentificação."
+      subtitle="Conversas criptografadas com citações locais e proteção conforme a rota de IA."
       icon="message-square"
       action={
         <Save

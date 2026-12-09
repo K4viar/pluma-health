@@ -37,6 +37,7 @@ export function makePromptCacheAffinity() {
           provider.baseUrl,
           provider.model,
           provider.zdrAllowlistId,
+          provider.requireDeidentification,
         ]),
       )
       .digest("hex");
