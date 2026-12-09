@@ -87,6 +87,17 @@ Offline Android smoke: `./gradlew :app:assembleDebug -PplumaBundledDebug -Preact
 
 [VIDaaS Connect documentation](https://validcertificadora.com.br/blogs/central-de-ajuda/como-instalar-e-usar-o-vidaas-connect) assigns the setup QR to the official Windows middleware. The Pluma Windows adapter enumerates eligible certificates from the current user's store after the physician pairs the certificate. Live enumeration and authorization, including any additional phone prompt, must be verified with an eligible certificate. There is no documented free route here to generate a VIDaaS per-document QR inside Pluma, and the mock QR is not a production integration. Do not copy vendor sessions, embed credentials, or treat the freely accessible manual signer as an API.
 
+For the no-API workflow, use the official Connect and the Windows certificate store.
+The user opens the exact generated PDF in a separate review tab (download still
+available), then explicitly authorizes the signature in Pluma. External source
+PDFs remain download-only. During signing, Pluma waits for the Windows provider
+and explains that the phone may request approval. The Windows signing request
+uses a bounded extended deadline, rather than the default 15-second client timer.
+Success makes the signed PDF
+available without importing a file or clicking a second completion button. The
+Connect QR authorizes a connection; it is not proof of a per-document phone
+approval. The provider's session settings determine when it reconfirms.
+
 After a verified embedded signature, the existing vault record is the single source for downloading, sharing as a PDF, and opening for print. Native sharing rechecks the hash and the active session; on incompatible clients, download and share the original PDF. Never send a print-to-PDF copy as a signed file. The separate SERPRO PDF and detached signature remain downloadable as two files and are not offered as a verified standalone PDF. No auto-send to the patient.
 
 ### Acceptance test with the official Windows middleware

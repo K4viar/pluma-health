@@ -14,6 +14,7 @@ import type { Page } from "@playwright/test";
 test("documents, exam requests, certificates, and print previews remain usable", async ({
   page,
 }) => {
+  test.setTimeout(70_000);
   await signInAsAdmin(page);
   await createPatientAndOpen(page, {
     name: "Paciente Documentos E2E",
@@ -90,7 +91,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
       json: {
         available: true,
         vidaasRequiresCpf: true,
-        windows: false,
+        windows: true,
         serpro: false,
         externalPdf: true,
         bound: false,
@@ -128,9 +129,15 @@ test("documents, exam requests, certificates, and print previews remain usable",
   let completedSignatures = 0;
   let importedSignature: { reviewed: boolean; pdfBase64: string } | undefined;
   let cancelGate: Promise<void> | undefined;
+  const windowsApproval = Promise.withResolvers<void>();
+  let windowsSubmission: unknown;
   const mockSigning = async (route: import("@playwright/test").Route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/finish")) completedSignatures += 1;
+    if (path.endsWith("/finish-local")) {
+      windowsSubmission = route.request().postDataJSON();
+      await windowsApproval.promise;
+    }
     if (route.request().method() === "DELETE" && cancelGate) {
       await cancelGate;
       await route.fulfill({ status: 404, json: { error: "Operação expirada." } });
@@ -138,7 +145,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
     }
     if (path.endsWith("/import-signed")) importedSignature = route.request().postDataJSON();
     const json =
-      path.endsWith("/finish") || path.endsWith("/import-signed")
+      path.endsWith("/finish") || path.endsWith("/import-signed") || path.endsWith("/finish-local")
         ? { documentId: syntheticAttempt, sha256: "a".repeat(64) }
         : path.endsWith("/prepare")
           ? { attemptId: syntheticAttempt, expiresAt: new Date(Date.now() + 300000).toISOString() }
@@ -226,6 +233,59 @@ test("documents, exam requests, certificates, and print previews remain usable",
     reviewed: true,
     pdfBase64: syntheticFile.toString("base64"),
   });
+  let installed = false;
+  const thumbprint = "b".repeat(64);
+  await page.context().route("**/api/vidaas/certificates", async (route) => {
+    await route.fulfill({
+      json: {
+        certificates: installed
+          ? [
+              {
+                fingerprint: thumbprint,
+                subject: "Certificado sintético",
+                expiresAt: "2099-01-01T00:00:00.000Z",
+              },
+            ]
+          : [],
+      },
+    });
+  });
+  await certificatePrint.reload();
+  await signing.getByRole("combobox", { name: "Método de assinatura" }).selectOption("windows");
+  await cpf.fill("123.456.789-09");
+  await expect(
+    signing.getByText("Nenhum certificado válido encontrado para este CPF."),
+  ).toBeVisible();
+  await expect(prepare).toBeDisabled();
+  installed = true;
+  await signing.getByRole("button", { name: "Atualizar certificados" }).click();
+  await expect(prepare).toBeEnabled();
+  await prepare.click();
+  await expect(
+    signing.getByRole("link", { name: "Abrir PDF exato para revisão (nova aba)" }),
+  ).toHaveAttribute("href", /\/preview\?view=inline$/);
+  const windowsSign = signing.getByRole("button", {
+    name: "Assinar e salvar com certificado do Windows",
+  });
+  await expect(windowsSign).toBeDisabled();
+  await signing.getByRole("checkbox", { name: /Conferi todas as páginas/ }).check();
+  await windowsSign.click();
+  try {
+    await expect(signing.getByText(/Aguardando o certificado do Windows/)).toBeVisible();
+    // A phone confirmation must outlast the ordinary 15-second HTTP request deadline.
+    await new Promise<void>((resolve) => setTimeout(resolve, 16_000));
+    await expect(windowsSign).toBeDisabled();
+    await expect(signing.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
+  } finally {
+    windowsApproval.resolve();
+  }
+  await expect(signing.getByRole("link", { name: "Baixar PDF", exact: true })).toBeVisible();
+  expect(windowsSubmission).toEqual({
+    provider: "windows",
+    fingerprint: thumbprint,
+    reviewed: true,
+  });
+  await page.context().unroute("**/api/vidaas/certificates");
   await page.context().unroute("**/api/vidaas/prepare", mockSigning);
   await page.context().unroute("**/api/vidaas/attempts/" + syntheticAttempt + "**", mockSigning);
   await page.context().unroute("**/api/vidaas/status");

@@ -44,7 +44,7 @@ function invalid(): never {
 export function windowsSigningAvailable() {
   return process.platform === "win32";
 }
-async function invoke(input: unknown) {
+async function invoke(input: unknown, timeoutMs: number) {
   if (!windowsSigningAvailable()) return invalid();
   const root = process.env.SystemRoot;
   if (!root || !isAbsolute(root)) return invalid();
@@ -56,7 +56,7 @@ async function invoke(input: unknown) {
     stderr: "ignore",
     windowsHide: true,
   });
-  const timer = setTimeout(() => child.kill(), 120000);
+  const timer = setTimeout(() => child.kill(), timeoutMs);
   try {
     await child.stdin.write(JSON.stringify(input) + "\n");
     await child.stdin.end();
@@ -87,7 +87,7 @@ const certificateSchema = Schema.Struct({
 });
 export async function listWindowsCertificates() {
   const values = Schema.decodeUnknownSync(Schema.Array(certificateSchema))(
-    await invoke({ action: "list" }),
+    await invoke({ action: "list" }, 8_000),
   );
   return values.flatMap((value) => {
     try {
@@ -112,11 +112,14 @@ export async function signWindowsAttributes(fingerprint: string, attributes: Uin
   const result = Schema.decodeUnknownSync(
     Schema.Struct({ signature: Schema.String.check(Schema.isMaxLength(16384)) }),
   )(
-    await invoke({
-      action: "sign",
-      fingerprint,
-      digest: createHash("sha256").update(attributes).digest("base64"),
-    }),
+    await invoke(
+      {
+        action: "sign",
+        fingerprint,
+        digest: createHash("sha256").update(attributes).digest("base64"),
+      },
+      120_000,
+    ),
   );
   return Buffer.from(result.signature, "base64");
 }

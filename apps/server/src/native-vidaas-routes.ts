@@ -605,12 +605,16 @@ export function registerNativeVidaasRoutes(
     const a = find(c);
     await run(c, "clinical:write", (r) => check(r, c, a, getConfig(a.mode)));
     if (a.phase !== "prepared" || !a.prepared) throw new AppError("Prévia indisponível.", 409);
+    // User-supplied PDFs remain download-only even if the request asks for inline display.
+    const inline = a.sourceOrigin === "clinical_record" && c.req.query("view") === "inline";
     return new Response(Uint8Array.from(a.original ?? a.prepared.pdf), {
       headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Disposition": 'attachment; filename="revisar.pdf"',
+        "Content-Type": inline ? "application/pdf" : "application/octet-stream",
+        "Content-Disposition": (inline ? "inline" : "attachment") + '; filename="revisar.pdf"',
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "X-Frame-Options": "DENY",
       },
     });
   });

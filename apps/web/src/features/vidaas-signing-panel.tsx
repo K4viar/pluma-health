@@ -10,6 +10,7 @@ import {
   clinicalSigningPoll,
   type ClinicalSigningAuthorization,
   clinicalSigningCompleted,
+  localSigningResponseTimeoutSeconds,
   clinicalSigningCertificates,
   clinicalSigningHash,
   clinicalSigningProvider,
@@ -49,7 +50,7 @@ export async function requestSigning<S extends Schema.Decoder<unknown>>(
 }
 type State =
   | { stage: "new" }
-  | { stage: "prepared"; id: string; expiresAt: string }
+  | { stage: "prepared"; id: string; expiresAt: string; generated: boolean }
   | {
       stage: "authorized";
       id: string;
@@ -185,7 +186,12 @@ export function VidaasSigningPanel({
         );
         setSelectedProvider(provider);
         if (provider === "windows") setFingerprint(selectedFingerprint);
-        return { stage: "prepared", id: result.attemptId, expiresAt: result.expiresAt };
+        return {
+          stage: "prepared",
+          id: result.attemptId,
+          expiresAt: result.expiresAt,
+          generated: !externalPdf || provider === "externalPdf",
+        };
       }
       if (state.stage === "new" || state.stage === "complete")
         throw new Error("Operação indisponível.");
@@ -231,6 +237,7 @@ export function VidaasSigningPanel({
           input = {
             param: { id: state.id },
             json: { provider: "windows", reviewed: true, fingerprint },
+            timeoutMs: localSigningResponseTimeoutSeconds * 1000,
           };
         else if (provider === "a1") {
           if (!a1File || a1File.size > 1024 * 1024 || !a1File.size)
@@ -335,7 +342,7 @@ export function VidaasSigningPanel({
         <>
           <p>
             Revise o PDF, autorize no seu certificado e baixe o arquivo assinado. O conteúdo clínico
-            não é enviado ao provedor.
+            não é enviado ao provedor pelo Pluma.
           </p>
           <Field label="Método de assinatura">
             <Select
@@ -403,15 +410,22 @@ export function VidaasSigningPanel({
               </Field>
               <Button
                 variant="secondary"
-                disabled={requiresCpf && certificateCpf.length !== 11}
+                disabled={certificates.isFetching || (requiresCpf && certificateCpf.length !== 11)}
                 onClick={() => void certificates.refetch()}
               >
                 Atualizar certificados
               </Button>
               <p className="text-xs text-clinical-muted">
-                Se usar VIDaaS, escaneie o QR do próprio VIDaaS Connect para vincular o certificado.
-                Depois atualize esta lista e continue no Pluma, sem chave de API.
+                Usa o certificado gratuito do CFM? Abra o VIDaaS Connect e escaneie o QR que ele
+                mostrar. Ao voltar, atualize a lista. Você não precisa de uma chave de API.
               </p>
+              {certificates.isFetching && <output>Buscando certificados no Windows…</output>}
+              {certificates.isError && (
+                <p role="alert">Não foi possível consultar o Windows. Tente atualizar a lista.</p>
+              )}
+              {certificates.isSuccess && !certificates.isFetching && !installed.length && (
+                <output>Nenhum certificado válido encontrado para este CPF.</output>
+              )}
               <a
                 href="https://validcertificadora.com.br/pages/certificado-em-nuvem"
                 target="_blank"
@@ -467,6 +481,18 @@ export function VidaasSigningPanel({
       )}
       {state.stage === "prepared" && (
         <>
+          {state.generated && (
+            <a
+              className="underline"
+              href={
+                getActiveApiBaseUrl() + "/api/vidaas/attempts/" + state.id + "/preview?view=inline"
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Abrir PDF exato para revisão (nova aba)
+            </a>
+          )}
           <a
             className="underline"
             href={getActiveApiBaseUrl() + "/api/vidaas/attempts/" + state.id + "/preview"}
@@ -487,6 +513,12 @@ export function VidaasSigningPanel({
                 " Se o provedor mostrar um QR, a autorização no celular conclui a assinatura e salva o PDF."}
             </span>
           </label>
+          {provider === "windows" && (
+            <p>
+              Se o VIDaaS Connect pedir autorização, confirme no celular. O Pluma verifica e salva o
+              PDF automaticamente. Não feche esta tela durante a assinatura.
+            </p>
+          )}
           {provider === "a1" && (
             <Field label="Arquivo do certificado A1 (.p12 ou .pfx)">
               <input
@@ -552,7 +584,9 @@ export function VidaasSigningPanel({
                   : provider === "safeid"
                     ? "Solicitar autorização SafeID"
                     : "Solicitar autorização Bird ID"
-                : "Assinar com certificado local"}
+                : provider === "windows"
+                  ? "Assinar e salvar com certificado do Windows"
+                  : "Assinar com certificado local"}
             </Button>
           )}
         </>

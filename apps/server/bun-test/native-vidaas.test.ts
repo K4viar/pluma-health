@@ -645,12 +645,35 @@ test("local certificate signing enrolls once without a commercial integration ch
       ).status,
     ).toBe(409);
     expect((await (await api.send("/api/vidaas/status")).json()).bound).toBe(false);
-    const prepared = await api.send("/api/vidaas/prepare", "POST", {
+    const external = await api.send("/api/vidaas/prepare", "POST", {
       ...input,
+      cpf: "12345678909",
+    });
+    expect(external.status).toBe(201);
+    const externalAttempt = "/api/vidaas/attempts/" + (await external.json()).attemptId;
+    const externalPreview = await api.send(externalAttempt + "/preview?view=inline");
+    expect(externalPreview.status).toBe(200);
+    expect(externalPreview.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(externalPreview.headers.get("Content-Disposition")).toContain("attachment");
+    expect((await api.send(externalAttempt, "DELETE")).status).toBe(200);
+    const prepared = await api.send("/api/vidaas/prepare", "POST", {
+      provider: input.provider,
+      kind: input.kind,
+      sourceId: input.sourceId,
+      expectedUpdatedAt: input.expectedUpdatedAt,
       cpf: "12345678909",
     });
     expect(prepared.status).toBe(201);
     const attempt = "/api/vidaas/attempts/" + (await prepared.json()).attemptId;
+    const inlinePreview = await api.send(attempt + "/preview?view=inline");
+    const downloadPreview = await api.send(attempt + "/preview");
+    expect(inlinePreview.status).toBe(200);
+    expect(inlinePreview.headers.get("Content-Type")).toBe("application/pdf");
+    expect(inlinePreview.headers.get("Cache-Control")).toBe("no-store");
+    expect(inlinePreview.headers.get("Content-Disposition")).toContain("inline");
+    expect(downloadPreview.headers.get("Content-Disposition")).toContain("attachment");
+    expect(await inlinePreview.bytes()).toEqual(await downloadPreview.bytes());
+    expect((await fetch(api.origin + attempt + "/preview?view=inline")).status).toBe(401);
     const result = await api.send(attempt + "/finish-local", "POST", {
       provider: "windows",
       reviewed: true,

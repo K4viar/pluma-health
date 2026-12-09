@@ -179,6 +179,8 @@ export const clinicalSigningStatus = Schema.Struct({
   externalPdf: Schema.optionalKey(Schema.Boolean),
   bound: Schema.optionalKey(Schema.Boolean),
 });
+export const localSigningResponseTimeoutSeconds = 175;
+
 export const clinicalSigningCertificates = Schema.Struct({
   certificates: Schema.Array(
     Schema.Struct({
