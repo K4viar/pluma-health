@@ -1667,7 +1667,7 @@ function ClosedEncounterWorkspace({
         <SignedDocumentsHandoverBar
           patientName={patient.fullName}
           documents={latestSignedDocs}
-          title={`Documentos assinados · ${latestCompleted.title}`}
+          title={`Documentos emitidos · ${latestCompleted.title}`}
           onOpenPrint={() => setPrintingEncounter(latestCompleted)}
         />
       ) : null}
@@ -1728,7 +1728,7 @@ function ClosedEncounterWorkspace({
                   <SignedDocumentsHandoverBar
                     patientName={patient.fullName}
                     documents={encounterSignedDocs}
-                    title="Documentos assinados deste atendimento"
+                    title="Documentos emitidos neste atendimento"
                     onOpenPrint={() => setPrintingEncounter(consultation)}
                   />
                 ) : null}

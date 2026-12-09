@@ -84,12 +84,90 @@ test("documents, exam requests, certificates, and print previews remain usable",
     page.locator("p").filter({ hasText: "Declaro comparecimento" }).last(),
   ).toBeVisible();
 
+  // Synthetic provider status: no external authorization or real certificate is used.
+  await page.context().route("**/api/vidaas/status", async (route) => {
+    await route.fulfill({
+      json: {
+        available: true,
+        vidaasRequiresCpf: true,
+        windows: false,
+        serpro: false,
+        bound: false,
+      },
+      headers: {
+        "Access-Control-Allow-Origin": new URL(page.url()).origin,
+        "Access-Control-Allow-Credentials": "true",
+      },
+    });
+  });
   const certificatePrintPromise = page.context().waitForEvent("page");
   await page.getByRole("link", { name: "Abrir prévia de impressão" }).first().click();
   const certificatePrint = await certificatePrintPromise;
   await expectPrintPreview(certificatePrint, "Atestado", "certificate");
   const certificatePath =
     apiBaseUrl + new URL(certificatePrint.url()).pathname.replace("/print/", "/api/");
+  const signing = certificatePrint.locator("section.no-print").filter({
+    has: certificatePrint.getByRole("heading", { name: "Assinatura digital · ICP-Brasil" }),
+  });
+  const cpf = signing.getByLabel("Seu CPF (primeira assinatura)");
+  const prepare = signing.getByRole("button", { name: "Preparar assinatura" });
+  await expect(cpf).toBeVisible();
+  await expect(prepare).toBeDisabled();
+  await cpf.fill("123.456.789-09");
+  await expect(prepare).toBeEnabled();
+  await certificatePrint.setViewportSize({ width: 390, height: 844 });
+  await cpf.focus();
+  await expect(cpf).toBeFocused();
+  expect(await signing.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+    true,
+  );
+  const syntheticAttempt = "3e21e6c0-498f-43d8-86f8-4241f370e1b0";
+  let approvedQr = false;
+  const mockSigning = async (route: import("@playwright/test").Route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path.endsWith("/finish")
+      ? { documentId: syntheticAttempt, sha256: "a".repeat(64) }
+      : path.endsWith("/prepare")
+        ? { attemptId: syntheticAttempt, expiresAt: new Date(Date.now() + 300000).toISOString() }
+        : path.endsWith("/begin")
+          ? { kind: "qr", payload: "synthetic:authorization:do-not-scan" }
+          : path.endsWith("/poll")
+            ? { status: approvedQr ? "authorized" : "pending" }
+            : { cancelled: true };
+    await route.fulfill({ json });
+  };
+  await page.context().route("**/api/vidaas/prepare", mockSigning);
+  await page.context().route("**/api/vidaas/attempts/" + syntheticAttempt + "**", mockSigning);
+  await prepare.click();
+  await signing.getByRole("checkbox", { name: /Conferi todas as páginas/ }).check();
+  await signing.getByRole("button", { name: "Solicitar autorização VIDaaS" }).click();
+  await expect(
+    signing.getByRole("img", { name: "QR Code de autorização do certificado" }),
+  ).toBeVisible();
+  await expect(signing.getByRole("button", { name: "Assinar e arquivar PDF" })).toHaveCount(0);
+  await expect(signing.getByLabel("Identificador de credencial")).toHaveCount(0);
+  expect(await signing.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+    true,
+  );
+  approvedQr = true;
+  await expect(signing.getByRole("button", { name: "Assinar e arquivar PDF" })).toBeEnabled();
+  await signing.getByRole("button", { name: "Cancelar" }).click();
+  await expect(prepare).toBeVisible();
+  // UI completion is mocked here; the separate HTTP integration tests verify real cryptographic archival.
+  await prepare.click();
+  await signing.getByRole("checkbox", { name: /Conferi todas as páginas/ }).check();
+  await signing.getByRole("button", { name: "Solicitar autorização VIDaaS" }).click();
+  await signing.getByRole("button", { name: "Assinar e arquivar PDF" }).click();
+  await expect(
+    signing.getByText("PDF assinado, verificado e arquivado com a evidência de validação."),
+  ).toBeVisible();
+  await expect(signing.getByRole("link", { name: "Baixar PDF" })).toHaveAttribute(
+    "href",
+    new RegExp("/api/patient-documents/" + syntheticAttempt + "/file$"),
+  );
+  await page.context().unroute("**/api/vidaas/prepare", mockSigning);
+  await page.context().unroute("**/api/vidaas/attempts/" + syntheticAttempt + "**", mockSigning);
+  await page.context().unroute("**/api/vidaas/status");
   await certificatePrint.close();
   await expectNoSeriousAccessibilityViolations(page);
   await page.setViewportSize({ width: 390, height: 844 });

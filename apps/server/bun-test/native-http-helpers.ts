@@ -127,6 +127,7 @@ export async function createNativeHttpFixture(
     crm: string;
     localSigningAdapter?: NonNullable<Parameters<typeof createNativeApp>[0]["localSigningAdapter"]>;
   },
+  tls?: { cert: string; key: string; ca: string },
 ) {
   const directory = mkdtempSync(join(tmpdir(), "pep-native-full-http-"));
   const vaultPath = join(directory, "clinic.pepvault");
@@ -140,6 +141,7 @@ export async function createNativeHttpFixture(
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
+    ...(tls ? { tls: { cert: tls.cert, key: tls.key } } : {}),
     fetch: (request, listener) => app.fetch(request, listener),
     websocket: {
       ...websocket,
@@ -166,6 +168,7 @@ export async function createNativeHttpFixture(
   const send = (path: string, method = "GET", body?: unknown, overrideCookie?: string) =>
     fetch(origin + path, {
       method,
+      ...(tls ? { tls: { ca: tls.ca } } : {}),
       headers: {
         Origin: origin,
         "Content-Type": "application/json",

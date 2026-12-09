@@ -48,7 +48,7 @@ function formatPrescriptionShareText(
     `Emitida em: ${formatDateTime(prescription.createdAt)}`,
     meds.join("\n\n"),
     prescription.notes ? `Observações: ${prescription.notes}` : "",
-    `Assinatura: ${prescription.signatureDigital}`,
+    `Registro de emissão (sem assinatura ICP-Brasil): ${prescription.signatureDigital}`,
     settings?.documentFooter ?? "",
   ]
     .filter(Boolean)
@@ -76,7 +76,7 @@ function formatExamRequestShareText(
     examRequest.requestedExams.map((exam, index) => `${index + 1}. ${exam}`).join("\n"),
     `Indicação clínica: ${examRequest.clinicalIndication}`,
     examRequest.notes ? `Observações: ${examRequest.notes}` : "",
-    `Assinatura: ${examRequest.signatureDigital}`,
+    `Registro de emissão (sem assinatura ICP-Brasil): ${examRequest.signatureDigital}`,
     settings?.documentFooter ?? "",
   ]
     .filter(Boolean)
@@ -104,7 +104,7 @@ function formatCertificateShareText(
     certificate.body,
     certificate.startDate ? `Início: ${formatDate(certificate.startDate)}` : "",
     certificate.durationDays !== null ? `Duração: ${certificate.durationDays} dia(s)` : "",
-    `Assinatura: ${certificate.signatureDigital}`,
+    `Registro de emissão (sem assinatura ICP-Brasil): ${certificate.signatureDigital}`,
     settings?.documentFooter ?? "",
   ]
     .filter(Boolean)
@@ -188,7 +188,7 @@ function buildPrintableHtmlBundle(
       (doc) =>
         `<article style="border:1px solid #cbd5e1;border-radius:10px;padding:20px;margin-bottom:20px;page-break-after:always;">
   <h2 style="margin:0 0 8px 0;font-size:18px;color:#0f172a;">${escapeHtml(doc.title)}</h2>
-  <p style="margin:0 0 14px 0;font-size:12px;color:#475569;">Assinado · ${escapeHtml(formatDateTime(doc.signedAt))}</p>
+  <p style="margin:0 0 14px 0;font-size:12px;color:#475569;">Cópia sem assinatura ICP-Brasil · ${escapeHtml(formatDateTime(doc.signedAt))}</p>
   <pre style="margin:0;white-space:pre-wrap;font-family:system-ui,-apple-system,sans-serif;font-size:14px;line-height:1.55;color:#0f172a;">${escapeHtml(doc.plainText)}</pre>
 </article>`,
     )
@@ -197,7 +197,7 @@ function buildPrintableHtmlBundle(
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
-  <title>Documentos assinados - ${escapeHtml(patientName)}</title>
+  <title>Cópias de documentos clínicos - ${escapeHtml(patientName)}</title>
 </head>
 <body style="max-width:780px;margin:24px auto;padding:0 16px;font-family:system-ui,-apple-system,sans-serif;background:#ffffff;color:#0f172a;">
 ${sections}
@@ -283,7 +283,7 @@ export function ShareSignedDocumentsDialog({
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `documentos-assinados-${chosen.length}.html`;
+    anchor.download = `documentos-sem-assinatura-${chosen.length}.html`;
     document.body.append(anchor);
     anchor.click();
     anchor.remove();
@@ -318,7 +318,7 @@ export function ShareSignedDocumentsDialog({
             data-dialog-initial-focus
             className="text-lg font-semibold"
           >
-            Compartilhar documento assinado com o paciente
+            Compartilhar cópias de documentos com o paciente
           </h2>
           <p className="mt-1 text-sm text-clinical-muted">
             Paciente: <strong>{patientName}</strong>
@@ -354,7 +354,7 @@ export function ShareSignedDocumentsDialog({
                 <span className="block text-xs text-clinical-muted">{doc.signatureLabel}</span>
               </span>
             </span>
-            <Badge tone="green">Assinado</Badge>
+            <Badge tone="slate">Sem assinatura ICP-Brasil</Badge>
           </label>
         ))}
       </fieldset>
@@ -369,7 +369,8 @@ export function ShareSignedDocumentsDialog({
         />
         <span>
           Confirmo que conferi o destinatário e autorizo compartilhar este(s) documento(s) em
-          formato legível fora do cofre criptografado.
+          formato legível fora do cofre criptografado. Estas cópias não contêm assinatura
+          ICP-Brasil; baixe os PDFs assinados no prontuário para entregá-los.
         </span>
       </label>
 
@@ -432,7 +433,7 @@ export function SignedDocumentsHandoverBar({
   patientName,
   documents,
   onOpenPrint,
-  title = "Documentos assinados prontos para entrega ao paciente",
+  title = "Documentos emitidos · cópias sem assinatura ICP-Brasil",
 }: {
   patientName: string;
   documents: readonly ShareableSignedDocument[];
@@ -484,7 +485,7 @@ export function SignedDocumentsHandoverBar({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{doc.title}</span>
-                <Badge tone="green">Assinado</Badge>
+                <Badge tone="slate">Sem assinatura ICP-Brasil</Badge>
               </div>
               <p className="truncate text-xs text-clinical-muted">{doc.signatureLabel}</p>
             </div>

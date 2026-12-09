@@ -1,3 +1,7 @@
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { X509Certificate } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import { createTimestampRequest, verifyTimestampResponse } from "../src/trusted-timestamp";
 import fixture from "./fixtures/synthetic-timestamp.json";
@@ -29,3 +33,39 @@ describe("RFC 3161 synthetic authority", () => {
     ).rejects.toThrow();
   });
 });
+
+test.skipIf(!Bun.which("openssl"))(
+  "OpenSSL independently verifies the synthetic RFC3161 receipt",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "pluma-rfc3161-"));
+    try {
+      const ca = join(dir, "root.pem"),
+        req = join(dir, "request.tsq"),
+        res = join(dir, "response.tsr");
+      writeFileSync(ca, new X509Certificate(root).toString());
+      writeFileSync(req, request);
+      writeFileSync(res, response);
+      const args = [
+        "openssl",
+        "ts",
+        "-verify",
+        "-queryfile",
+        req,
+        "-in",
+        res,
+        "-CAfile",
+        ca,
+        "-attime",
+        String(Math.floor(Date.parse("2026-12-05T13:17:09Z") / 1000)),
+      ];
+      const verified = Bun.spawnSync(args);
+      if (verified.exitCode !== 0)
+        throw new Error(verified.stdout.toString() + verified.stderr.toString());
+      expect(verified.stdout.toString()).toContain("Verification: OK");
+      writeFileSync(req, createTimestampRequest(commitment));
+      expect(Bun.spawnSync(args).exitCode).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
