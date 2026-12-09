@@ -3,7 +3,7 @@
     ".": {
       "entry": [
         "quality/e2e/*.spec.ts",
-        "tooling/ai-benchmark/cache-{burst,evolving,queue}.ts",
+        "tooling/ai-benchmark/{cache-burst,cache-evolving,cache-queue,patient-overview}.ts",
         "quality/e2e/{acoustic-review,google-calendar}-server.ts",
         "quality/e2e-desktop/{playwright.config,*.e2e}.ts",
         "quality/e2e-{bridge,cloud}/{playwright.config,*.e2e}.ts",

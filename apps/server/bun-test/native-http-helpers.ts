@@ -1,3 +1,4 @@
+import { isPatientOverviewSummaryPath } from "../src/bun-listener";
 import { Effect, Schema } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -142,7 +143,11 @@ export async function createNativeHttpFixture(
     hostname: "127.0.0.1",
     port: 0,
     ...(tls ? { tls: { cert: tls.cert, key: tls.key } } : {}),
-    fetch: (request, listener) => app.fetch(request, listener),
+    fetch: (request, listener) => {
+      if (request.method === "POST" && isPatientOverviewSummaryPath(new URL(request.url).pathname))
+        listener.timeout(request, 135);
+      return app.fetch(request, listener);
+    },
     websocket: {
       ...websocket,
       maxPayloadLength: 256 * 1024,

@@ -1,30 +1,33 @@
 import type { ReactNode } from "react";
-import { Printer } from "lucide-react";
-import { Button, EmptyState } from "../../components/ui/primitives";
+import { EmptyState } from "../../components/ui/primitives";
+import { SectionAnchor } from "./section-anchor";
 
 type RecordItem = {
   id: string;
   title: string;
   subtitle: string;
   body: ReactNode;
-  printHref?: string;
-  onPrint?: () => void;
 };
 
-const printLabel = "Imprimir registro";
-
 export function RecordList({
+  id,
   title,
   empty,
   items,
 }: {
+  id?: string | undefined;
   title: string;
   empty: string;
   items: RecordItem[];
 }) {
   return (
-    <div className="mt-5">
-      <h3 className="mb-2 text-sm font-semibold uppercase text-clinical-muted">{title}</h3>
+    <SectionAnchor id={id} className="mt-4 border-t border-clinical-border pt-3">
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold text-clinical-text">{title}</h3>
+        <span className="text-xs tabular-nums text-clinical-muted">
+          {items.length} {items.length === 1 ? "registro" : "registros"}
+        </span>
+      </div>
       {items.length > 0 ? (
         <div className="grid gap-3">
           {items.map((item) => (
@@ -33,42 +36,22 @@ export function RecordList({
               className="rounded-md border border-clinical-border bg-clinical-surface-subtle p-3"
             >
               <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h4 className="font-medium text-clinical-text">{item.title}</h4>
+                <div className="min-w-0">
+                  <h4 className="break-words text-sm font-semibold text-clinical-text [overflow-wrap:anywhere]">
+                    {item.title}
+                  </h4>
                   <p className="text-xs text-clinical-muted">{item.subtitle}</p>
                 </div>
-                {item.printHref ? (
-                  <a
-                    className="no-print inline-flex size-9 shrink-0 items-center justify-center rounded-md text-clinical-text transition-[background-color,border-color,color,box-shadow,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary active:scale-[0.98] md:size-8"
-                    href={item.printHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={printLabel}
-                    aria-label={printLabel}
-                  >
-                    <Printer size={15} />
-                  </a>
-                ) : item.onPrint ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="no-print"
-                    onClick={item.onPrint}
-                    title={printLabel}
-                    aria-label={printLabel}
-                  >
-                    <Printer size={15} />
-                  </Button>
-                ) : null}
               </div>
-              <div className="mt-2 text-sm text-clinical-text">{item.body}</div>
+              <div className="mt-2 break-words text-sm text-clinical-text [overflow-wrap:anywhere]">
+                {item.body}
+              </div>
             </article>
           ))}
         </div>
       ) : (
         <EmptyState>{empty}</EmptyState>
       )}
-    </div>
+    </SectionAnchor>
   );
 }

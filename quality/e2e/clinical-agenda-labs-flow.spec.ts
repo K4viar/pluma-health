@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  apiBaseUrl,
   createPatientAndOpen,
   expectNoSeriousAccessibilityViolations,
   openMainNavigation,
@@ -137,9 +138,79 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await appointmentCard.getByRole("link", { name: "Paciente Agenda Lab E2E" }).click();
   await expect(page.getByRole("heading", { name: "Paciente Agenda Lab E2E" })).toBeVisible();
 
-  const labsPanel = page.locator("section", {
-    has: page.getByRole("heading", { name: "Exames laboratoriais", exact: true }),
+  await expect(page.getByRole("heading", { name: "Próximos passos", exact: true })).toBeVisible();
+  await expect(page.getByText("Retorno confirmado", { exact: true })).toBeVisible();
+  await expect(page.getByText("Primeira consulta de teste", { exact: true })).toBeHidden();
+  const patientId = new URL(page.url()).pathname.split("/").at(-1)!;
+  const requestHeaders = { Origin: new URL(page.url()).origin };
+  const seed = async (path: string, data: object) => {
+    const result = await page.request.post(apiBaseUrl + path, { headers: requestHeaders, data });
+    expect(result.status(), await result.text()).toBe(201);
+  };
+  await seed("/api/vital-signs", {
+    patientId,
+    weightKg: 70,
+    heartRateBpm: 68,
+    bloodPressure: "120/80",
+    takenAt: "2026-11-01T12:00:00Z",
   });
+  await seed("/api/vital-signs", { patientId, heartRateBpm: 72, takenAt: "2026-12-01T12:00:00Z" });
+  await seed("/api/patient-safety", {
+    patientId,
+    category: "allergy",
+    label: "Alergia sintética para validação",
+    details: "Registro de teste",
+  });
+  await seed("/api/pending-items", { title: "Pendência não vinculada" });
+  await page.reload();
+  await expect(page.getByText("70 kg", { exact: true })).toBeVisible();
+  await expect(page.getByText("72 bpm", { exact: true })).toBeVisible();
+  await page.getByText("Evolução dos sinais vitais", { exact: true }).click();
+  await page.getByRole("button", { name: "Conferir valores (2)" }).click();
+  await expect(page.getByRole("cell", { name: "68 bpm", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "72 bpm", exact: true })).toBeVisible();
+  await page.getByText("Evolução dos sinais vitais", { exact: true }).click();
+
+  await page.getByRole("button", { name: "Nova pendência", exact: true }).click();
+  const newPending = page.getByRole("dialog", { name: "Nova pendência" });
+  await expect(newPending.getByText("Paciente Agenda Lab E2E")).toBeVisible();
+  await newPending.getByLabel("Título").fill("Conferir exames do retorno");
+  await newPending.getByLabel("Prioridade").selectOption("high");
+  await newPending.getByRole("button", { name: "Criar pendência" }).click();
+  await expect(page.getByText("Conferir exames do retorno", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Pendências", exact: true }).click();
+  await expect(page).toHaveURL(/\/pending\?patientId=/u);
+  await expect(page.getByText("Conferir exames do retorno", { exact: true })).toBeVisible();
+  await expect(page.getByText("Pendência não vinculada", { exact: true })).toBeHidden();
+  await page.getByRole("button", { name: "Concluir", exact: true }).click();
+  await expect(page.getByText("Nenhuma pendência encontrada.")).toBeVisible();
+  await page.getByRole("link", { name: "Paciente Agenda Lab E2E", exact: true }).click();
+  await expect(page.getByText("Nenhuma pendência vinculada.")).toBeVisible();
+
+  const summaryDisclosure = page
+    .locator("summary")
+    .filter({ hasText: "Editar resumo e ver revisões" });
+  await expect(page.getByRole("button", { name: "Salvar resumo", exact: true })).toBeHidden();
+  await summaryDisclosure.focus();
+  await summaryDisclosure.press("Enter");
+  await expect(page.getByRole("button", { name: "Salvar resumo", exact: true })).toBeVisible();
+  await page.getByLabel("História relevante", { exact: true }).fill("História clínica sintética");
+  await summaryDisclosure.press("Enter");
+  await expect(page.getByRole("button", { name: "Salvar resumo", exact: true })).toBeHidden();
+  await summaryDisclosure.press("Enter");
+  await expect(page.getByRole("textbox", { name: "História relevante", exact: true })).toHaveValue(
+    "História clínica sintética",
+  );
+  await page.getByRole("button", { name: "Salvar resumo", exact: true }).click();
+  await expect(page.getByText("Resumo salvo agora.", { exact: true })).toBeVisible();
+  await summaryDisclosure.press("Enter");
+  await expect(
+    page.getByText("História clínica sintética", { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  await page.getByText("Gerenciar exames laboratoriais", { exact: true }).click();
+  const labsPanel = page
+    .getByRole("heading", { name: "Exames laboratoriais", exact: true })
+    .locator("xpath=ancestor::section[1]");
   await labsPanel.getByRole("button", { name: "Creatinina sérica", exact: true }).click();
   await labsPanel.getByLabel("Valor", { exact: true }).fill("1.2");
   await labsPanel.getByRole("button", { name: "Registrar resultado" }).click();
@@ -151,6 +222,47 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await labItem.getByLabel("Motivo da correção").fill("Retificação conforme laudo oficial");
   await labItem.getByRole("button", { name: "Salvar correção" }).click();
   await expect(labsPanel.getByText("1,6 mg/dL")).toBeVisible();
+  await page.getByText("Gerenciar exames laboratoriais", { exact: true }).click();
+  await expect(page.getByRole("button", { name: "Registrar resultado", exact: true })).toBeHidden();
+  await expect(
+    page.getByText("1,6 mg/dL", { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await expect(page.getByText("1,6 mg/dL", { exact: true })).toBeVisible();
+  await expect(page.getByText("História clínica sintética", { exact: true })).toBeVisible();
+  await expect(page.getByText("Retorno confirmado", { exact: true })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("patient-overview-desktop.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  await expectNoSeriousAccessibilityViolations(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => localStorage.setItem("theme", "dark"));
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Resumo clínico", exact: true })).toBeVisible();
+  await expect(
+    page.getByText("História clínica sintética", { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("1,6 mg/dL", { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const nextSteps = await page
+    .getByRole("heading", { name: "Próximos passos", exact: true })
+    .boundingBox();
+  const labsHeading = await page
+    .getByRole("heading", { name: "Resultados laboratoriais", exact: true })
+    .boundingBox();
+  expect(nextSteps!.y).toBeLessThan(labsHeading!.y);
+  await page.screenshot({
+    path: testInfo.outputPath("patient-overview-mobile-dark.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  await expectNoSeriousAccessibilityViolations(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await page.getByRole("tab", { name: "Revisões", exact: true }).click();
   await page

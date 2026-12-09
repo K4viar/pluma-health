@@ -163,7 +163,7 @@ function keysForChangedRecord(
     case "labResult":
       return [patient, keys.patientLabs(patientId), keys.patientLongitudinal(patientId), timeline];
     case "acceptedScore":
-      return [patient];
+      return [patient, keys.patientLongitudinal(patientId), timeline];
     case "transcriptFinal":
       return [patient, keys.encounterTranscripts(event.entityId)];
     default:

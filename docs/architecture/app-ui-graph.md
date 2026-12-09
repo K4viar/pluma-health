@@ -69,7 +69,7 @@ flowchart LR
   OmniDlg -->|"retorno em N dias"| ApiAppt["POST /api/appointments"]
   OmniDlg -.->|"med / exames / atestado (BLOCKED)"| Refused["Recusado: exige revisão estruturada"]
 
-  Tabs["8 Tabs (?tab=...)"] --> TabResumo["resumo\nResumo · Sinais · Segurança · Labs · Escores"]
+  Tabs["8 Tabs (?tab=...)"] --> TabResumo["resumo\nVisão geral · Segurança · Resultados · Próximos passos · Histórico · Cadastro"]
   Tabs --> TabLinha["linha\nTimeline cronológica filtrável"]
   Tabs --> TabConsulta
   Tabs --> TabReceitas["receitas\nPrescriptionPanel -> EmissionReviewDialog"]
@@ -103,7 +103,7 @@ flowchart LR
 | `/library/prompts` | Vault + Session | `LibraryPromptsPage` (`apps/web/src/features/library/prompts-section.tsx`) | Direct route to Saved Prompts with deep link to prefill `/chat?promptId=...` |
 | `/chat` | Vault + Session + `clinical:write` | `AssistantPage` (`apps/web/src/features/assistant/assistant-page.tsx`) | Conversational Clinical Assistant (`?threadId&promptId&patientId&consultationId&new=1`), cancelable SSE streaming, local citations, mandatory Cloud ZDR de-identification |
 | `/chat/list` | Vault + Session + `clinical:write` | `AssistantHistoryPage` (`apps/web/src/features/assistant/assistant-page.tsx`) | Searchable list of clinician's encrypted assistant conversations, rename, trash, and restore |
-| `/pending` | Vault + Session | `PendingPage` (`apps/web/src/features/pending/pending-page.tsx`) | Operational pending center (`Minhas`, `Minha área`, `Todas`), manual & automatic items, status transitions, trash/restore |
+| `/pending?patientId=...` | Vault + Session | `PendingPage` (`apps/web/src/features/pending/pending-page.tsx`) | Operational pending center (`Minhas`, `Minha área`, `Todas`), manual & automatic items, optional exact patient scope, status transitions, trash/restore |
 | `/login` | Vault unlocked (public) | `LoginPage` (`apps/web/src/features/auth-pages.tsx`) | Profile selector (localhost) or identifier+password (LAN), PIN or password sign-in |
 | `/setup` | Vault unlocked (public) | `SetupPage` (`apps/web/src/features/auth-pages.tsx`) | First clinical administrator creation when vault is open with no users |
 | `/pairing` | Vault unlocked (public) | `PairingPage` (`apps/web/src/features/auth-pages.tsx`) | Consume one-time LAN/Tailscale device pairing token |
@@ -238,7 +238,11 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 | `Adicionar segurança` → `Salvar` / `Fechar` | `clinical:write` & `safetyState === "ready"` | Inline `SafetyQuickAdd` → `POST /api/patient-safety` |
 | 8 Tab buttons (`Resumo`, `Linha do tempo`, `Consulta`, `Receitas`, `Exames`, `Atestados`, `Revisões`, `Cadastro`) | All roles | Updates `?tab=...` (`replace: true`), supports Arrow/Home/End keys |
 
-#### Tab `resumo` (`clinical-summary-panel.tsx`, `vitals-panel.tsx`, `safety-panel.tsx`, `labs-panel.tsx`)
+#### Tab `resumo` (`patient-overview.tsx`)
+
+The eight chart tabs use a wrapping responsive navigation with keyboard selection; lengthy noncritical safety lists can be expanded in place without hiding allergies or alerts. Exam sections and document histories have direct links, including cross-tab links from the overview; editing an emitted document returns focus to its editor. Revision selection is searchable and distinguishes unavailable data from empty history. The default tab is a read-first, responsive overview with internal keyboard-accessible section links (collapsed on narrow screens). Summary, follow-up and vital measurements occupy the first block; safety, results, encounters, documents and registration follow. The existing summary, safety, vitals, and lab editors are available in keyboard-accessible disclosures and retain their drafts while collapsed. Recent encounters open their exact record; document previews use existing print/download routes. The latest non-missing vital measurements retain individual timestamps, and laboratory previews preserve distinct analytes and units (including ambiguous same-day readings). Next steps use patient-filtered scheduled appointments and explicitly open pending items, show the last completed plan as recorded, and permit creating a patient-linked task or navigating to the filtered pending center; an exam request is not presumed pending merely because it exists. Data failures are displayed per section, never as empty records. The clinician-recorded summary remains authoritative. An explicit AI overview request uses the configured assistant model, a bounded snapshot of finalized encounters, structured summary, active safety entries, laboratory results and vital measurements. The response carries selected source excerpts, omitted/truncated counts and generation time; it is not persisted as a clinical fact. A process-local HMAC validates the client-held snapshot against the current chart, vault, actor and configured providers before reuse. Changes to the source records hide the previous summary; clinicians may explicitly regenerate. Citations identify the selected evidence but do not verify the model’s interpretation. The UI preserves draft and saved-record state separately, including retry without changing entered measurements. Graphs are available on demand for comparable numeric measurements across dates; no imputation or reference-range classification is performed.
+
+The controls below are available after opening the corresponding disclosure.
 
 | Button / Control | Component | Gate / Condition | Leads to / Effect |
 | --- | --- | --- | --- |

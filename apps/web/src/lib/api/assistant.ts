@@ -4,6 +4,8 @@ import {
   assistantDocumentAssistInputSchema,
   assistantDocumentAssistOutputSchema,
   assistantThreadSchema,
+  patientOverviewResponseSchema,
+  type PatientOverviewSummary,
   createAssistantThreadInputSchema,
   sendAssistantMessageInputSchema,
 } from "@medsuite/contracts/ai/assistant";
@@ -118,6 +120,32 @@ export function sendAssistantMessageStream(
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify(input),
       signal: options.signal,
+    },
+  );
+}
+
+export function generatePatientOverviewSummary(
+  patientId: string,
+  signal: AbortSignal,
+  previous?: PatientOverviewSummary,
+) {
+  return request(
+    "/api/assistant/patients/" + encodeURIComponent(patientId) + "/overview-summary",
+    async (response) => {
+      const result = decode(patientOverviewResponseSchema, await readJson(response));
+      if ("unchanged" in result) {
+        if (!previous || previous.snapshot !== result.snapshot) throw invalidResponse();
+        return previous;
+      }
+      return result;
+    },
+    {
+      method: "POST",
+      signal,
+      ...(previous && {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ knownSnapshot: previous.snapshot }),
+      }),
     },
   );
 }

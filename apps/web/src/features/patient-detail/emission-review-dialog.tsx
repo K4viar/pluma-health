@@ -55,86 +55,97 @@ export function EmissionReviewDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       aria-modal="true"
-      className="m-auto w-[calc(100%-2rem)] border border-clinical-border text-clinical-text backdrop:bg-clinical-bg/75 max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto overscroll-contain rounded-lg bg-clinical-surface-elevated p-5 shadow-xl"
+      className="m-auto w-[calc(100%-2rem)] border border-clinical-border text-clinical-text backdrop:bg-clinical-bg/75 max-h-[calc(100dvh-2rem)] max-w-2xl overflow-hidden rounded-lg bg-clinical-surface-elevated p-0 shadow-xl"
       tabIndex={-1}
     >
-      <h2 id={titleId} tabIndex={-1} data-dialog-initial-focus className="text-xl font-semibold">
-        {title}
-      </h2>
-      <div className="mt-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
-        <strong>Paciente: {patient.fullName}</strong>
-        <p>
-          Nascimento {formatDate(patient.dateOfBirth)} · CPF {formatCpf(patient.documentId)}
-        </p>
-      </div>
-      <div className="mt-4 grid gap-3 text-sm text-clinical-text">{children}</div>
-      {blocked ? (
-        <div className="mt-4 rounded-md border border-clinical-border p-3 text-sm text-clinical-danger-ink">
-          <strong>Emissão bloqueada</strong>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            {alerts.map(({ code, message, reference }) => (
-              <li key={`${code}:${message}`}>
-                {message} <AlertReference reference={reference} message={message} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {!blocked && needsOverride ? (
-        <div className="mt-4 grid gap-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink">
-          <div className="flex items-center gap-2 font-semibold">
-            <AlertTriangle size={18} aria-hidden="true" />
-            Alertas que exigem decisão clínica
+      <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
+        <header className="shrink-0 border-b border-clinical-border p-4 sm:p-5">
+          <h2
+            id={titleId}
+            tabIndex={-1}
+            data-dialog-initial-focus
+            className="text-lg font-semibold outline-clinical-primary"
+          >
+            {title}
+          </h2>
+          <div className="mt-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
+            <strong>Paciente: {patient.fullName}</strong>
+            <p>
+              Nascimento {formatDate(patient.dateOfBirth)} · CPF {formatCpf(patient.documentId)}
+            </p>
           </div>
-          <ul className="list-disc space-y-1 pl-5">
-            {warnings.map((warning) => (
-              <li key={warning}>
-                {warning}{" "}
-                <AlertReference
-                  reference={alerts.find(({ message }) => message === warning)?.reference}
-                  message={warning}
+        </header>
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5">
+          <div className="grid gap-3 text-sm text-clinical-text">{children}</div>
+          {blocked ? (
+            <div className="mt-4 rounded-md border border-clinical-border p-3 text-sm text-clinical-danger-ink">
+              <strong>Emissão bloqueada</strong>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {alerts.map(({ code, message, reference }) => (
+                  <li key={`${code}:${message}`}>
+                    {message} <AlertReference reference={reference} message={message} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {!blocked && needsOverride ? (
+            <div className="mt-4 grid gap-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink">
+              <div className="flex items-center gap-2 font-semibold">
+                <AlertTriangle size={18} aria-hidden="true" />
+                Alertas que exigem decisão clínica
+              </div>
+              <ul className="list-disc space-y-1 pl-5">
+                {warnings.map((warning) => (
+                  <li key={warning}>
+                    {warning}{" "}
+                    <AlertReference
+                      reference={alerts.find(({ message }) => message === warning)?.reference}
+                      message={warning}
+                    />
+                  </li>
+                ))}
+              </ul>
+              <label className="flex items-start gap-2 font-medium">
+                <input
+                  checked={acknowledged}
+                  className="mt-1 size-4"
+                  type="checkbox"
+                  onChange={(event) => onAcknowledged?.(event.target.checked)}
                 />
-              </li>
-            ))}
-          </ul>
-          <label className="flex items-start gap-2 font-medium">
-            <input
-              checked={acknowledged}
-              className="mt-1 size-4"
-              type="checkbox"
-              onChange={(event) => onAcknowledged?.(event.target.checked)}
-            />
-            Revisei os alertas e assumo a decisão clínica de emitir este documento.
-          </label>
-          <Field label="Motivo da decisão clínica">
-            <Textarea
-              value={acknowledgementReason}
-              onChange={(event) => onAcknowledgementReason?.(event.target.value)}
-            />
-          </Field>
+                Revisei os alertas e assumo a decisão clínica de emitir este documento.
+              </label>
+              <Field label="Motivo da decisão clínica">
+                <Textarea
+                  value={acknowledgementReason}
+                  onChange={(event) => onAcknowledgementReason?.(event.target.value)}
+                />
+              </Field>
+            </div>
+          ) : null}
+          {error ? (
+            <p className="mt-4 text-sm text-clinical-danger-ink" role="alert">
+              {error.message}
+            </p>
+          ) : null}
         </div>
-      ) : null}
-      {error ? (
-        <p className="mt-4 text-sm text-clinical-danger-ink" role="alert">
-          {error.message}
-        </p>
-      ) : null}
-      <div className="mt-5 flex flex-wrap justify-end gap-2">
-        <Button variant="secondary" disabled={pending} onClick={onCancel}>
-          Voltar e corrigir
-        </Button>
-        {blocked ? null : (
-          <Button disabled={!canConfirm || pending} onClick={onConfirm}>
-            {pending ? (
-              <>
-                <ActivityIcon kind="process" size={16} className="text-current" />
-                <span>Emitindo...</span>
-              </>
-            ) : (
-              confirmLabel
-            )}
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-clinical-border bg-clinical-surface-elevated p-3 sm:px-5">
+          <Button variant="secondary" disabled={pending} onClick={onCancel}>
+            Voltar e corrigir
           </Button>
-        )}
+          {blocked ? null : (
+            <Button disabled={!canConfirm || pending} onClick={onConfirm}>
+              {pending ? (
+                <>
+                  <ActivityIcon kind="process" size={16} className="text-current" />
+                  <span>Emitindo...</span>
+                </>
+              ) : (
+                confirmLabel
+              )}
+            </Button>
+          )}
+        </div>
       </div>
     </dialog>
   );

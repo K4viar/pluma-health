@@ -20,6 +20,7 @@ import { LoginPage, PairingPage, SetupPage } from "./features/auth-pages";
 import { DashboardPage } from "./features/dashboard-page";
 import {
   parseAgendaSearch,
+  parsePendingSearch,
   parseAssistantSearch,
   parsePatientDetailSearch,
   parsePatientsSearch,
@@ -177,11 +178,15 @@ const assistantHistoryRoute = createRoute({
 const pendingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/pending",
-  component: () => (
-    <RouteSuspense>
-      <PendingPage />
-    </RouteSuspense>
-  ),
+  validateSearch: parsePendingSearch,
+  component: () => {
+    const { patientId } = pendingRoute.useSearch();
+    return (
+      <RouteSuspense>
+        <PendingPage key={patientId ?? "all"} patientId={patientId} />
+      </RouteSuspense>
+    );
+  },
 });
 
 const loginRoute = createRoute({

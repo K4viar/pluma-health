@@ -1,0 +1,136 @@
+import { expect, test, type Locator } from "@playwright/test";
+import { syntheticCpf } from "../../tooling/ai-e2e/scenarios";
+import {
+  createPatientAndOpen,
+  expectNoSeriousAccessibilityViolations,
+  signInAsAdmin,
+} from "./helpers";
+
+for (const theme of ["light", "dark"] as const) {
+  test("clinical form ergonomics at notebook resolution: " + theme, async ({ page }, testInfo) => {
+    test.setTimeout(70_000);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
+    await signInAsAdmin(page);
+    await createPatientAndOpen(page, {
+      name: "Paciente Ergonomia Sintético " + theme,
+      cpf: syntheticCpf(),
+    });
+    await page.getByRole("tab", { name: "Consulta", exact: true }).click();
+    await page.getByRole("button", { name: "Iniciar atendimento", exact: true }).click();
+    const capture = async (name: string) =>
+      page.screenshot({
+        path: testInfo.outputPath(theme + "-" + name + ".png"),
+        animations: "disabled",
+      });
+    const tools = page.getByRole("complementary", { name: "Ferramentas do atendimento" });
+    const conduct = async (name: string) => {
+      await tools.getByRole("button", { name, exact: true }).click();
+    };
+    const tabsTo = async (target: Locator, key: "Tab" | "Shift+Tab") => {
+      for (let count = 0; count <= 20; count++) {
+        // eslint-disable-next-line no-await-in-loop -- Measure consecutive native keyboard focus transitions.
+        if (await target.evaluate((el) => document.activeElement === el)) return count;
+        // eslint-disable-next-line no-await-in-loop -- Measure consecutive native keyboard focus transitions.
+        await page.keyboard.press(key);
+      }
+      return null;
+    };
+    if (theme === "dark") await expect(page.locator("html")).toHaveClass(/\bdark\b/u);
+    else await expect(page.locator("html")).not.toHaveClass(/\bdark\b/u);
+    const reason = page.getByRole("textbox", { name: "Motivo do atendimento", exact: true });
+    const assessment = page.getByRole("textbox", { name: "Avaliação", exact: true });
+    const plan = page.getByRole("textbox", { name: "Conduta", exact: true });
+    await reason.fill("Consulta sintética");
+    await reason.press("Tab");
+    await expect(assessment).toBeFocused();
+    await assessment.fill("Avaliação sintética.");
+    await assessment.press("Tab");
+    await expect(plan).toBeFocused();
+    await plan.fill("Conduta sintética.");
+    await page.getByRole("button", { name: "Salvar atendimento", exact: true }).click();
+    await expect(page.getByText("Salvo no prontuário", { exact: true })).toBeVisible();
+    await plan.fill("Conduta sintética atualizada.");
+    const staleSaved = await page.getByText("Salvo no prontuário", { exact: true }).isVisible();
+    await capture("evolution-edited");
+    await conduct("Receitas");
+    await expect(tools.getByRole("textbox", { name: "Medicamento", exact: true })).toBeVisible();
+    await tools
+      .getByRole("textbox", { name: "Medicamento", exact: true })
+      .fill("Medicamento sintético");
+    await tools.getByRole("button", { name: "Adicionar medicamento", exact: true }).press("Enter");
+    const second = tools.getByRole("textbox", { name: "Medicamento 2", exact: true });
+    await expect(second).toBeVisible();
+    const addFocusKeys = await tabsTo(second, "Shift+Tab");
+    await capture("prescription-second-medication");
+    await tools.getByRole("button", { name: "Remover medicamento 2" }).click();
+    await expect(tools.getByRole("textbox", { name: "Medicamento", exact: true })).toHaveValue(
+      "Medicamento sintético",
+    );
+    await conduct("Exames");
+    const group = tools.getByRole("button", { name: "Check-up", exact: true });
+    await group.press("Enter");
+    const indication = tools.getByRole("textbox", { name: "Indicação clínica", exact: true });
+    const examFocusKeys = await tabsTo(indication, "Tab");
+    await indication.fill("Indicação sintética.");
+    await capture("exam-form");
+    await conduct("Atestados");
+    const type = tools.getByRole("combobox", { name: "Tipo", exact: true });
+    await type.selectOption("medical_leave");
+    await tools.getByRole("textbox", { name: "Texto", exact: true }).fill("Atestado sintético.");
+    await expect(tools.getByText("Afastamento exige data inicial e período.")).toBeVisible();
+    await expect(tools.getByRole("button", { name: "Revisar atestado" })).toBeDisabled();
+    await capture("certificate-validation");
+    await conduct("Sinais");
+    const vitals = tools.locator("[data-conduct-active='true']");
+    const fr = tools.getByRole("spinbutton", { name: "FR (irpm)", exact: true });
+    await fr.fill("2");
+    await expect(tools.getByRole("button", { name: "Salvar sinais", exact: true })).toBeDisabled();
+    const respiratoryError = await tools
+      .getByText("Informe uma frequência respiratória inteira entre 4 e 120 irpm.", { exact: true })
+      .isVisible();
+    await capture("vitals-validation");
+    await fr.fill("16");
+    const patchPattern = "**/api/consultations/*/form-drafts/vitals";
+    await page.route(patchPattern, async (route) => {
+      if (route.request().method() === "PATCH") await route.abort("failed");
+      else await route.continue();
+    });
+    await tools.getByRole("spinbutton", { name: "FC", exact: true }).fill("77");
+    await expect(tools.getByText("Rascunho ainda não protegido", { exact: true })).toBeVisible();
+    await expect(tools.getByRole("spinbutton", { name: "FC", exact: true })).toHaveValue("77");
+    const retry = vitals.getByRole("button", { name: "Tentar proteger novamente", exact: true });
+    const directRetry = await retry.isVisible();
+    await capture("draft-error");
+    await page.unroute(patchPattern);
+    expect(directRetry).toBe(true);
+    await retry.click();
+    await expect(
+      vitals.getByText("Rascunho protegido no servidor criptografado", { exact: true }),
+    ).toBeVisible();
+    await expect(tools.getByRole("spinbutton", { name: "FC", exact: true })).toHaveValue("77");
+    await expect(fr).toHaveValue("16");
+    await capture("draft-recovered");
+    const metrics = {
+      theme,
+      addFocusKeys,
+      examFocusKeys,
+      staleSaved,
+      respiratoryError,
+      directRetry,
+    };
+    console.log("form-ergonomics", JSON.stringify(metrics));
+    await testInfo.attach("form-ergonomics", {
+      body: JSON.stringify(metrics),
+      contentType: "application/json",
+    });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      1366,
+    );
+    await expectNoSeriousAccessibilityViolations(page);
+    expect(addFocusKeys).toBe(0);
+    expect(examFocusKeys).toBe(1);
+    expect(staleSaved).toBe(false);
+    expect(respiratoryError).toBe(true);
+  });
+}

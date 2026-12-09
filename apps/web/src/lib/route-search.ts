@@ -41,11 +41,13 @@ const patientDetailSearchSchema = Schema.Struct({
     ]),
   ),
   encounterId: idParam,
+  record: idParam,
   capture: optionalSearchField(Schema.Literals(["audio", "screen", "qr", "1", 1])),
   info: toggleParam,
   review: toggleParam,
 });
 
+const pendingSearchSchema = Schema.Struct({ patientId: idParam });
 const patientsSearchSchema = Schema.Struct({ new: flagParam });
 const settingsSearchSchema = Schema.Struct({
   resource: Schema.optionalKey(
@@ -70,6 +72,7 @@ function searchParser<A extends object>(
 
 export const parseAgendaSearch = searchParser(agendaSearchSchema);
 export const parsePatientDetailSearch = searchParser(patientDetailSearchSchema);
+export const parsePendingSearch = searchParser(pendingSearchSchema);
 export const parsePatientsSearch = searchParser(patientsSearchSchema);
 export const parseSettingsSearch = searchParser(settingsSearchSchema);
 export const parseAssistantSearch = searchParser(assistantSearchSchema);

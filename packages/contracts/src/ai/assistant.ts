@@ -23,6 +23,29 @@ export const assistantCitationSchema = Schema.Struct({
   excerpt: Schema.String,
 }).mapFields(Struct.map(Schema.mutableKey));
 
+const overviewSnapshot = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
+export const patientOverviewSummarySchema = Schema.Struct({
+  snapshot: overviewSnapshot,
+  generatedAt: isoDateTimeSchema,
+  includedSources: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  omittedSources: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  truncatedSources: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  items: Schema.Array(
+    Schema.Struct({
+      text: Schema.NonEmptyString,
+      citations: Schema.Array(assistantCitationSchema).check(Schema.isMinLength(1)),
+    }),
+  ),
+});
+export type PatientOverviewSummary = typeof patientOverviewSummarySchema.Type;
+export const patientOverviewRequestSchema = Schema.Struct({
+  knownSnapshot: Schema.optional(overviewSnapshot),
+});
+export const patientOverviewResponseSchema = Schema.Union([
+  patientOverviewSummarySchema,
+  Schema.Struct({ unchanged: Schema.Literal(true), snapshot: overviewSnapshot }),
+]);
+
 export const assistantAttachmentSchema = Schema.Struct({
   id: idSchema,
   name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),

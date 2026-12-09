@@ -21,22 +21,19 @@ import {
   startConsultation,
 } from "../../lib/api";
 import { CertificatePanel } from "./certificate-panel";
-import { ClinicalSummaryPanel } from "./clinical-summary-panel";
 import { EncounterWorkspace, type EncounterCalculatorActions } from "./encounter-workspace";
 import { ExamRequestPanel } from "./exam-request-panel";
 import { LabsPanel } from "./labs-panel";
-import { RecordList } from "./record-list";
-import { formatDateTime } from "./helpers";
 import { OmniDialog } from "./omni-dialog";
 import { PatientEditPanel } from "./patient-edit-panel";
 import { PatientExtendedPanel } from "./patient-extended-panel";
 import { PatientHeader } from "./patient-header";
+import { PatientOverview } from "./patient-overview";
 import { PrescriptionPanel } from "./prescription-panel";
+import { SectionAnchor, SectionJump } from "./section-anchor";
 import { PatientRevisionPanel } from "./revision-panel";
-import { SafetyEntriesPanel } from "./safety-panel";
 import { TimelinePanel } from "./timeline-panel";
 import type { Tab } from "./types";
-import { VitalsPanel } from "./vitals-panel";
 
 const patientTabs: Array<{ id: Tab; label: string }> = [
   { id: "resumo", label: "Resumo" },
@@ -69,6 +66,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
         to: "/patients/$patientId",
         params: { patientId },
         search: { tab: nextTab },
+        hash: "",
         replace: true,
       }),
     [navigate, patientId],
@@ -131,22 +129,37 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
   const prescriptionsQuery = useQuery({
     queryKey: queryKeys.prescriptions(patientId),
     queryFn: () => listPrescriptions(patientId),
-    enabled: timelineVisible || encounterVisible || tab === "receitas" || tab === "revisoes",
+    enabled:
+      tab === "resumo" ||
+      timelineVisible ||
+      encounterVisible ||
+      tab === "receitas" ||
+      tab === "revisoes",
   });
   const examsQuery = useQuery({
     queryKey: queryKeys.examRequests(patientId),
     queryFn: () => listExamRequests(patientId),
-    enabled: timelineVisible || encounterVisible || tab === "exames" || tab === "revisoes",
+    enabled:
+      tab === "resumo" ||
+      timelineVisible ||
+      encounterVisible ||
+      tab === "exames" ||
+      tab === "revisoes",
   });
   const documentsQuery = useQuery({
     queryKey: queryKeys.patientDocuments(patientId),
     queryFn: () => listPatientDocuments(patientId),
-    enabled: timelineVisible || encounterVisible || tab === "exames",
+    enabled: tab === "resumo" || timelineVisible || encounterVisible || tab === "exames",
   });
   const certificatesQuery = useQuery({
     queryKey: queryKeys.certificates(patientId),
     queryFn: () => listCertificates(patientId),
-    enabled: timelineVisible || encounterVisible || tab === "atestados" || tab === "revisoes",
+    enabled:
+      tab === "resumo" ||
+      timelineVisible ||
+      encounterVisible ||
+      tab === "atestados" ||
+      tab === "revisoes",
   });
 
   const refreshPatient = useCallback(
@@ -314,6 +327,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
         canExport={canExport}
         patient={patient}
         safetyEntries={patientSafetyEntries}
+        compactSafety={tab === "resumo"}
         safetyState={safetyState}
         onAttend={() => startEncounterMutation.mutate()}
         attendPending={startEncounterMutation.isPending}
@@ -323,7 +337,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
         onOpenOmni={() => setOmniOpen(true)}
       />
       <div
-        className="no-print flex gap-1 overflow-x-auto border-b border-clinical-border"
+        className="no-print grid min-w-0 grid-cols-4 gap-0.5 rounded-md border border-clinical-border bg-clinical-surface p-1 md:flex md:flex-wrap md:gap-1"
         role="tablist"
         aria-label="Seções do prontuário"
       >
@@ -337,10 +351,10 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
             aria-controls="patient-tab-panel"
             tabIndex={tab === id ? 0 : -1}
             className={[
-              "min-h-9 shrink-0 whitespace-nowrap border-b-2 px-2.5 py-1.5 text-xs font-medium transition-[color,border-color] duration-[var(--motion-duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary md:text-[13px]",
+              "min-h-11 min-w-0 rounded-md px-1 py-1.5 text-center text-xs font-medium leading-tight break-words md:min-h-9 md:px-2.5 md:whitespace-nowrap transition-[color,border-color] duration-[var(--motion-duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary md:text-[13px]",
               tab === id
-                ? "border-clinical-primary font-semibold text-clinical-text"
-                : "border-transparent text-clinical-muted hover:text-clinical-text",
+                ? "bg-clinical-surface-subtle font-semibold text-clinical-primary ring-1 ring-inset ring-clinical-primary/35"
+                : "text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text",
             ].join(" ")}
             onClick={() => void selectTab(id)}
             onKeyDown={(event) => selectTabFromKeyboard(event, id)}
@@ -359,85 +373,26 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
         tabIndex={0}
       >
         {tab === "resumo" ? (
-          <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-            {clinicalSummaryQuery.isError ? (
-              <DataState
-                kind="error"
-                message="Não foi possível carregar o resumo clínico."
-                onRetry={() => clinicalSummaryQuery.refetch()}
-              />
-            ) : clinicalSummaryQuery.isPending ? (
-              <DataState kind="loading" message="Carregando resumo clínico..." />
-            ) : (
-              <ClinicalSummaryPanel
-                canWrite={canWrite}
-                patientId={patientId}
-                summary={clinicalSummaryQuery.data.clinicalSummary}
-                onSaved={refreshSummary}
-              />
-            )}
-            {vitalSignsQuery.isError ? (
-              <DataState
-                kind="error"
-                message="Não foi possível carregar os sinais vitais."
-                onRetry={() => vitalSignsQuery.refetch()}
-              />
-            ) : vitalSignsQuery.isPending ? (
-              <DataState kind="loading" message="Carregando sinais vitais..." />
-            ) : (
-              <VitalsPanel
-                canWrite={canWrite}
-                patientId={patientId}
-                vitalSigns={vitalSigns}
-                onSaved={refreshVitals}
-              />
-            )}
-            {patientSafetyQuery.isError ? (
-              <DataState
-                kind="error"
-                message="Segurança clínica indisponível. Não prescreva até recarregar."
-                onRetry={() => patientSafetyQuery.refetch()}
-              />
-            ) : patientSafetyQuery.isPending ? (
-              <DataState kind="loading" message="Carregando segurança clínica..." />
-            ) : (
-              <SafetyEntriesPanel
-                canWrite={canWrite}
-                patientId={patientId}
-                entries={patientSafetyEntries}
-                onSaved={refreshSafety}
-              />
-            )}
-            <LabsPanel patientId={patientId} canWrite={canWrite} onSaved={refreshLongitudinal} />
-            {longitudinalQuery.isError ? (
-              <DataState
-                kind="error"
-                message="Não foi possível carregar os escores aceitos."
-                onRetry={() => longitudinalQuery.refetch()}
-              />
-            ) : longitudinalQuery.isPending ? (
-              <DataState kind="loading" message="Carregando escores aceitos…" />
-            ) : (
-              <Panel>
-                <RecordList
-                  title="Escores clínicos aceitos"
-                  empty="Nenhum escore clínico aceito."
-                  items={longitudinalQuery.data.acceptedScores
-                    .toSorted((a, b) => Date.parse(b.acceptedAt) - Date.parse(a.acceptedAt))
-                    .map((score) => ({
-                      id: score.scoreId,
-                      title: score.calculatorName,
-                      subtitle: formatDateTime(score.acceptedAt),
-                      body: (
-                        <p>
-                          {score.scoreDisplay} · {score.category}
-                        </p>
-                      ),
-                    }))}
-                />
-              </Panel>
-            )}
-          </div>
+          <PatientOverview
+            key={patientId}
+            patient={patient}
+            canWrite={canWrite}
+            summary={clinicalSummaryQuery}
+            safety={patientSafetyQuery}
+            vitals={vitalSignsQuery}
+            longitudinal={longitudinalQuery}
+            consultations={consultationsQuery}
+            exams={examsQuery}
+            prescriptions={prescriptionsQuery}
+            certificates={certificatesQuery}
+            documents={documentsQuery}
+            refreshers={{
+              summary: refreshSummary,
+              safety: refreshSafety,
+              vitals: refreshVitals,
+              longitudinal: refreshLongitudinal,
+            }}
+          />
         ) : null}
         {tab === "linha" ? (
           consultationsQuery.isError || recordsState === "error" || longitudinalQuery.isError ? (
@@ -452,6 +407,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
             <DataState kind="loading" message="Carregando linha do tempo..." />
           ) : (
             <TimelinePanel
+              patientId={patientId}
               labs={longitudinalQuery.data.labs}
               acceptedScores={longitudinalQuery.data.acceptedScores}
               consultations={consultations}
@@ -531,8 +487,27 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
           )
         ) : null}
         {tab === "exames" ? (
-          <div className="grid gap-4">
-            <LabsPanel patientId={patientId} canWrite={canWrite} onSaved={refreshLongitudinal} />
+          <div className="grid min-w-0 gap-3">
+            <nav
+              aria-label="Seções de exames"
+              className="no-print flex flex-wrap items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1"
+            >
+              <SectionJump id="patient-lab-results">Resultados laboratoriais</SectionJump>
+              {examsQuery.isSuccess && documentsQuery.isSuccess ? (
+                <>
+                  <SectionJump id="patient-exam-requests">Solicitar exames</SectionJump>
+                  <SectionJump id="exam-requests-history">
+                    Solicitações anteriores ({examRequests.length})
+                  </SectionJump>
+                  <SectionJump id="patient-documents-history">
+                    Arquivos ({patientDocuments.length})
+                  </SectionJump>
+                </>
+              ) : null}
+            </nav>
+            <SectionAnchor id="patient-lab-results">
+              <LabsPanel patientId={patientId} canWrite={canWrite} onSaved={refreshLongitudinal} />
+            </SectionAnchor>
             {examsQuery.isError || documentsQuery.isError ? (
               <DataState
                 kind="error"
@@ -542,13 +517,15 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
             ) : examsQuery.isPending || documentsQuery.isPending ? (
               <DataState kind="loading" message="Carregando exames e documentos..." />
             ) : (
-              <ExamRequestPanel
-                canWrite={canWrite}
-                patient={patient}
-                examRequests={examRequests}
-                patientDocuments={patientDocuments}
-                onSaved={refreshExamsAndDocuments}
-              />
+              <SectionAnchor id="patient-exam-requests">
+                <ExamRequestPanel
+                  canWrite={canWrite}
+                  patient={patient}
+                  examRequests={examRequests}
+                  patientDocuments={patientDocuments}
+                  onSaved={refreshExamsAndDocuments}
+                />
+              </SectionAnchor>
             )}
           </div>
         ) : null}
@@ -571,18 +548,44 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
           )
         ) : null}
         {tab === "revisoes" ? (
-          <PatientRevisionPanel
-            patientId={patientId}
-            consultations={consultations}
-            prescriptions={prescriptions}
-            examRequests={examRequests}
-            certificates={certificates}
-            safetyEntries={patientSafetyEntries}
-            labs={longitudinalQuery.data?.labs ?? []}
-          />
+          [
+            consultationsQuery,
+            prescriptionsQuery,
+            examsQuery,
+            certificatesQuery,
+            patientSafetyQuery,
+            longitudinalQuery,
+          ].some((query) => query.isError) ? (
+            <DataState
+              kind="error"
+              message="Não foi possível carregar todos os registros para revisão."
+              onRetry={() => refreshAllClinical()}
+            />
+          ) : [
+              consultationsQuery,
+              prescriptionsQuery,
+              examsQuery,
+              certificatesQuery,
+              patientSafetyQuery,
+              longitudinalQuery,
+            ].some((query) => query.isPending) ? (
+            <DataState kind="loading" message="Carregando registros e revisões…" />
+          ) : (
+            <PatientRevisionPanel
+              key={encounterSearch.get("record") ?? patientId}
+              initialRecord={encounterSearch.get("record") ?? undefined}
+              patientId={patientId}
+              consultations={consultations}
+              prescriptions={prescriptions}
+              examRequests={examRequests}
+              certificates={certificates}
+              safetyEntries={patientSafetyEntries}
+              labs={longitudinalQuery.data?.labs ?? []}
+            />
+          )
         ) : null}
         {tab === "cadastro" ? (
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+          <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
             <PatientEditPanel canWrite={canWrite} patient={patient} onSaved={refreshPatient} />
             <PatientExtendedPanel patient={patient} canWrite={canWrite} />
           </div>

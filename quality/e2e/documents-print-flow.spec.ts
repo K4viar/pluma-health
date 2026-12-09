@@ -35,12 +35,14 @@ test("documents, exam requests, certificates, and print previews remain usable",
   await expect(page.getByRole("heading", { name: "Solicitações anteriores" })).toBeVisible();
   await expect(page.getByText("Hemograma")).toBeVisible();
 
+  await page.getByRole("tab", { name: "Resumo", exact: true }).click();
   const examPrintPromise = page.context().waitForEvent("page");
-  await page.getByRole("link", { name: "Abrir prévia de impressão" }).first().click();
+  await page.getByRole("link", { name: /Prévia de impressão.*Hemograma/u }).click();
   const examPrint = await examPrintPromise;
   await expectPrintPreview(examPrint, "Solicitação de exames", "exam");
   const examPath = apiBaseUrl + new URL(examPrint.url()).pathname.replace("/print/", "/api/");
   await examPrint.close();
+  await page.getByRole("tab", { name: "Exames", exact: true }).click();
   const { examRequest } = Schema.decodeUnknownSync(examRequestOutputSchema)(
     await (await page.request.get(examPath)).json(),
   );
@@ -66,6 +68,10 @@ test("documents, exam requests, certificates, and print previews remain usable",
   await page.getByRole("button", { name: "Arquivar documento" }).click();
   await expect(page.getByRole("heading", { name: "Documentos arquivados" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "resultado-e2e" })).toBeVisible();
+  await page.getByRole("tab", { name: "Resumo", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: /Baixar arquivo.*resultado-e2e/u }).click();
+  expect((await download).suggestedFilename()).toBe("resultado-e2e.txt");
   await expectNoSeriousAccessibilityViolations(page);
 
   await page.getByRole("tab", { name: "Atestados" }).click();

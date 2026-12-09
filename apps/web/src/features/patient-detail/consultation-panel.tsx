@@ -1017,7 +1017,7 @@ function EncounterNoteEditor({
             </div>
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 border-t border-clinical-border bg-clinical-surface py-2 lg:sticky lg:bottom-0 lg:z-[4]">
           <Button disabled={!canSave} onClick={() => saveMutation.mutate(false)}>
             {saveMutation.isPending ? (
               <ActivityIcon kind="upload" size={16} className="text-current" />
@@ -1057,7 +1057,10 @@ function EncounterNoteEditor({
                 <ActivityIcon kind="upload" size={16} />
                 <span>Salvando rascunho antes de sair...</span>
               </>
-            ) : saveMutation.isSuccess ? (
+            ) : saveMutation.isSuccess &&
+              !dirty &&
+              draftStatus === "saved" &&
+              !saveMutation.isPending ? (
               "Salvo no prontuário"
             ) : (
               <>

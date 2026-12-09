@@ -2,6 +2,9 @@ import { isOcrExtractionPath } from "./native-ocr-routes";
 import { websocket } from "@hono/bun";
 import type { Hono } from "hono";
 
+export const isPatientOverviewSummaryPath = (path: string) =>
+  /^\/api\/assistant\/patients\/[^/]+\/overview-summary$/u.test(path);
+
 export interface BunListenerOptions {
   app: Pick<Hono, "fetch">;
   hostname: string;
@@ -63,7 +66,11 @@ function listen(options: BunListenerOptions) {
     hostname: options.hostname,
     port: options.port,
     fetch(request, server) {
-      if (request.method === "POST" && isOcrExtractionPath(new URL(request.url).pathname))
+      const path = new URL(request.url).pathname;
+      if (
+        request.method === "POST" &&
+        (isOcrExtractionPath(path) || isPatientOverviewSummaryPath(path))
+      )
         server.timeout(request, 135);
       return options.app.fetch(request, server);
     },

@@ -2,7 +2,7 @@ import { useToast } from "@medsuite/ui";
 import type { CreateExamRequestInput } from "@medsuite/contracts/exam-request";
 import { useMutation } from "@tanstack/react-query";
 import { FilePenLine, FilePlus2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Button,
   Field,
@@ -17,6 +17,7 @@ import { EmissionReviewDialog } from "./emission-review-dialog";
 import { formatDateTime } from "./helpers";
 import { PatientDocumentsPanel } from "./patient-documents-panel";
 import { RecordList } from "./record-list";
+import { focusClinicalSection, SectionJump } from "./section-anchor";
 import type { Patient } from "./types";
 import { clinicalFormDraftLabel, useClinicalFormDraft } from "./use-clinical-form-draft";
 
@@ -42,6 +43,8 @@ export function ExamRequestPanel({
   showDocuments?: boolean;
 }) {
   const { toast } = useToast();
+  const editorHeading = useRef<HTMLDivElement>(null);
+  const examsInput = useRef<HTMLInputElement>(null);
   const [requestId, setRequestId] = useState<string>(() => crypto.randomUUID());
   const [recordConsultationId, setRecordConsultationId] = useState<string | null>(consultationId);
   const [exams, setExams] = useState("");
@@ -167,6 +170,7 @@ export function ExamRequestPanel({
 
   const addExamGroup = (values: string[]) => {
     setExams([...new Set([...requestedExams, ...values])].join(", "));
+    examsInput.current?.focus();
   };
 
   const beginEditing = (examRequest: ExamRequests[number]) => {
@@ -178,7 +182,7 @@ export function ExamRequestPanel({
     setClinicalIndication(examRequest.clinicalIndication);
     setNotes(examRequest.notes);
     setOutsideEncounterReason(examRequest.outsideEncounterReason ?? "");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    focusClinicalSection(editorHeading.current);
   };
 
   if (canWrite && consultationId && !formDraft.ready) {
@@ -193,7 +197,11 @@ export function ExamRequestPanel({
           {formDraft.error ?? "Recuperando rascunho criptografado dos exames..."}
         </p>
         {formDraft.error ? (
-          <Button className="mt-3" variant="secondary" onClick={() => void formDraft.retry()}>
+          <Button
+            className="mt-3"
+            variant="secondary"
+            onClick={() => void formDraft.retry().catch(() => undefined)}
+          >
             Tentar novamente
           </Button>
         ) : null}
@@ -203,10 +211,23 @@ export function ExamRequestPanel({
 
   return (
     <Panel>
-      <SectionHeader
-        title="Exames"
-        description="Selecione os exames, registre a indicação e revise antes de emitir."
-      />
+      <div
+        ref={editorHeading}
+        tabIndex={-1}
+        className="scroll-mt-36 rounded-md focus-visible:outline-2 focus-visible:outline-clinical-primary"
+      >
+        <SectionHeader
+          title="Exames"
+          description="Selecione os exames, registre a indicação e revise antes de emitir."
+          action={
+            showHistory && !consultationId ? (
+              <SectionJump id="exam-requests-history">
+                Ver solicitações anteriores ({examRequests.length})
+              </SectionJump>
+            ) : undefined
+          }
+        />
+      </div>
       {canWrite ? (
         <>
           {editingId ? (
@@ -230,12 +251,16 @@ export function ExamRequestPanel({
               role="alert"
             >
               <p>{formDraft.error}</p>
-              <Button className="mt-2" variant="secondary" onClick={() => void formDraft.retry()}>
+              <Button
+                className="mt-2"
+                variant="secondary"
+                onClick={() => void formDraft.retry().catch(() => undefined)}
+              >
                 Tentar proteger novamente
               </Button>
             </div>
           ) : null}
-          <div className="grid gap-5 xl:grid-cols-[1fr_0.9fr]">
+          <div className="grid gap-3">
             <div className="grid gap-3">
               <div className="flex flex-wrap gap-2">
                 {Object.entries(groups).map(([label, values]) => (
@@ -267,6 +292,7 @@ export function ExamRequestPanel({
               </div>
               <Field label="Exames solicitados">
                 <Input
+                  ref={examsInput}
                   value={exams}
                   placeholder="Hemograma, ECG"
                   required
@@ -281,7 +307,11 @@ export function ExamRequestPanel({
                 />
               </Field>
               <Field label="Notas">
-                <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} />
+                <Textarea
+                  className="min-h-12!"
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                />
               </Field>
               {!recordConsultationId ? (
                 <Field label="Motivo da emissão fora de atendimento">
@@ -337,11 +367,11 @@ export function ExamRequestPanel({
       ) : null}
       {showHistory ? (
         <RecordList
+          id={!consultationId ? "exam-requests-history" : undefined}
           title="Solicitações anteriores"
           empty="Nenhum exame solicitado."
           items={examRequests.map((examRequest) => ({
             id: examRequest.id,
-            printHref: `/print/exam-requests/${examRequest.id}`,
             title: examRequest.requestedExams.join(", "),
             subtitle: formatDateTime(examRequest.createdAt),
             body: (

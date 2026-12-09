@@ -21,6 +21,7 @@ export function createAgendaOperations(api: RpcClientNode) {
   async function listAppointments(
     query: AppointmentWindow & {
       clinicianUserId?: string;
+      patientId?: string;
       date?: string;
       from?: string;
       to?: string;
