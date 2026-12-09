@@ -11,7 +11,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
-import { ScrollView, Share } from "react-native";
+import { ScrollView, Share, View } from "react-native";
 import { useClinicalAlert } from "../../clinical-alert";
 import {
   encounterFields,
@@ -86,180 +86,181 @@ function EncounterEditor({
   const busy = save.isPending || protect.isPending || discard.isPending;
   const editable = canWrite && !busy;
   const connected = link.connection === "connected";
-  if (section === "documents") return null;
-  if (section === "proposals") {
-    if (!canWrite) return <Message>Propostas de IA exigem permissão de escrita clínica.</Message>;
-    if (!connected || !link.client)
-      return <Message>Aguarde a sincronização da evolução para revisar as propostas.</Message>;
-    return (
-      <EncounterProposals
-        key={encounter.id}
-        props={props}
-        encounterId={encounter.id}
-        client={link.client}
-        manualSections={{
-          motivo: form.reasonForEncounter,
-          avaliação: form.assessment,
-          conduta: form.plan,
-        }}
-        recording={link.recording}
-        editable={editable}
-      />
-    );
-  }
   return (
     <>
-      <Section title="Atendimento em andamento">
-        {encounterFields.map(([key, label]) => (
-          <Field
-            key={key}
-            label={label}
-            value={form[key]}
-            multiline={key !== "title" && key !== "consultationDate"}
+      {section === "proposals" &&
+        (!canWrite ? (
+          <Message>Propostas de IA exigem permissão de escrita clínica.</Message>
+        ) : !connected || !link.client ? (
+          <Message>Aguarde a sincronização da evolução para revisar as propostas.</Message>
+        ) : (
+          <EncounterProposals
+            key={encounter.id}
+            props={props}
+            encounterId={encounter.id}
+            client={link.client}
+            manualSections={{
+              motivo: form.reasonForEncounter,
+              avaliação: form.assessment,
+              conduta: form.plan,
+            }}
+            recording={link.recording}
             editable={editable}
-            onChangeText={(value) =>
-              setForm({
-                ...form,
-                [key]: value,
-                ...(key === "consultationDate" &&
-                  value !== form.consultationDate && { clinicalReview: {} }),
-              })
-            }
           />
         ))}
-        {canWrite && needsReview && (
-          <Section title="Revisar versão atual">
-            <Message>Confira os valores registrados com seu rascunho antes de salvar.</Message>
-            {encounterFields
-              .filter(([key]) => form[key] !== encounter[key])
-              .map(([key, label]) => (
-                <Message
-                  key={key}
-                >{`${label} no prontuário: ${encounter[key] || "(em branco)"}`}</Message>
-              ))}
-            {clinicalReviewFields
-              .filter(([key]) => form.clinicalReview[key] !== encounter.clinicalReview?.[key])
-              .map(([key, label]) => (
-                <Message
-                  key={key}
-                >{`${label} no prontuário: ${clinicalReviewOptions.find(([value]) => value === (encounter.clinicalReview?.[key] ?? "unknown"))?.[1]}`}</Message>
-              ))}
-            <Action
-              label="Manter minhas edições e incorporar os demais campos"
-              disabled={!editable}
-              onPress={() => {
-                setForm(reconcileEncounter(form, baseline, encounter));
-                setBaseline(encounter);
-              }}
-            />
-            <Action
-              label="Usar campos do prontuário"
-              secondary
-              disabled={!editable}
-              onPress={() => {
-                setForm(encounterForm(encounter));
-                setBaseline(encounter);
-              }}
-            />
-          </Section>
-        )}
-        {clinicalReviewFields.map(([key, label]) => (
-          <SelectField
-            key={key}
-            label={label}
-            options={clinicalReviewOptions}
-            value={form.clinicalReview[key] ?? "unknown"}
-            disabled={!editable}
-            onChange={(value) =>
-              setForm((current) => ({
-                ...current,
-                clinicalReview: { ...current.clinicalReview, [key]: value },
-              }))
-            }
-          />
-        ))}
-        {link.error && <Message error>{link.error}</Message>}
-        {canWrite && (
-          <>
-            <RemoteMicSyncCard link={link} />
-            <Action
-              label="Abrir captura de áudio"
-              disabled={!editable}
-              onPress={() =>
-                open({ name: "capture", patientId: patient.id, encounterId: encounter.id })
+      <View style={{ display: section === "editor" ? "flex" : "none" }}>
+        <Section title="Atendimento em andamento">
+          {encounterFields.map(([key, label]) => (
+            <Field
+              key={key}
+              label={label}
+              value={form[key]}
+              multiline={key !== "title" && key !== "consultationDate"}
+              editable={editable}
+              onChangeText={(value) =>
+                setForm({
+                  ...form,
+                  [key]: value,
+                  ...(key === "consultationDate" &&
+                    value !== form.consultationDate && { clinicalReview: {} }),
+                })
               }
             />
-            <Action
-              label="Proteger rascunho pessoal"
-              secondary
-              disabled={!editable}
-              onPress={() => protect.mutate()}
-            />
-            {revision !== null && (
+          ))}
+          {canWrite && needsReview && (
+            <Section title="Revisar versão atual">
+              <Message>Confira os valores registrados com seu rascunho antes de salvar.</Message>
+              {encounterFields
+                .filter(([key]) => form[key] !== encounter[key])
+                .map(([key, label]) => (
+                  <Message
+                    key={key}
+                  >{`${label} no prontuário: ${encounter[key] || "(em branco)"}`}</Message>
+                ))}
+              {clinicalReviewFields
+                .filter(([key]) => form.clinicalReview[key] !== encounter.clinicalReview?.[key])
+                .map(([key, label]) => (
+                  <Message
+                    key={key}
+                  >{`${label} no prontuário: ${clinicalReviewOptions.find(([value]) => value === (encounter.clinicalReview?.[key] ?? "unknown"))?.[1]}`}</Message>
+                ))}
               <Action
-                label="Descartar rascunho pessoal"
+                label="Manter minhas edições e incorporar os demais campos"
+                disabled={!editable}
+                onPress={() => {
+                  setForm(reconcileEncounter(form, baseline, encounter));
+                  setBaseline(encounter);
+                }}
+              />
+              <Action
+                label="Usar campos do prontuário"
                 secondary
                 disabled={!editable}
                 onPress={() => {
-                  alert("Descartar rascunho?", "A evolução compartilhada será preservada.", [
-                    { text: "Cancelar", style: "cancel" },
-                    { text: "Descartar", style: "destructive", onPress: () => discard.mutate() },
-                  ]);
+                  setForm(encounterForm(encounter));
+                  setBaseline(encounter);
                 }}
               />
-            )}
-            <Action
-              label="Salvar atendimento"
-              disabled={!editable || !connected || needsReview}
-              onPress={() => save.mutate(false)}
-            />
-            <Action
-              label="Revisar e concluir"
-              secondary
-              disabled={
-                !editable ||
-                !connected ||
-                needsReview ||
-                link.recording ||
-                ![form.reasonForEncounter, form.assessment, form.plan].every((v) => v.trim())
-              }
-              onPress={() =>
-                alert(
-                  "Concluir atendimento?",
-                  `${patient.fullName}\n${form.reasonForEncounter}\n${form.assessment}\n${form.plan}`,
-                  [
-                    { text: "Voltar", style: "cancel" },
-                    { text: "Confirmar conclusão", onPress: () => save.mutate(true) },
-                  ],
-                )
+            </Section>
+          )}
+          {clinicalReviewFields.map(([key, label]) => (
+            <SelectField
+              key={key}
+              label={label}
+              options={clinicalReviewOptions}
+              value={form.clinicalReview[key] ?? "unknown"}
+              disabled={!editable}
+              onChange={(value) =>
+                setForm((current) => ({
+                  ...current,
+                  clinicalReview: { ...current.clinicalReview, [key]: value },
+                }))
               }
             />
-            {(
-              [
-                ["save", save.error],
-                ["protect", protect.error],
-                ["discard", discard.error],
-              ] as const
-            ).map(
-              ([key, failure]) =>
-                failure && (
-                  <Message key={key} error>
-                    {failure.message}
-                  </Message>
-                ),
-            )}
-          </>
-        )}
-      </Section>
-      {link.client && connected ? (
-        <SharedNote client={link.client} editable={editable} />
-      ) : (
-        <Section title="Evolução">
-          <Message>
-            {richTextToPlainText(encounter.richTextContentJson) || "Sem evolução registrada."}
-          </Message>
+          ))}
+          {link.error && <Message error>{link.error}</Message>}
+          {canWrite && (
+            <>
+              <RemoteMicSyncCard link={link} />
+              <Action
+                label="Abrir captura de áudio"
+                disabled={!editable}
+                onPress={() =>
+                  open({ name: "capture", patientId: patient.id, encounterId: encounter.id })
+                }
+              />
+              <Action
+                label="Proteger rascunho pessoal"
+                secondary
+                disabled={!editable}
+                onPress={() => protect.mutate()}
+              />
+              {revision !== null && (
+                <Action
+                  label="Descartar rascunho pessoal"
+                  secondary
+                  disabled={!editable}
+                  onPress={() => {
+                    alert("Descartar rascunho?", "A evolução compartilhada será preservada.", [
+                      { text: "Cancelar", style: "cancel" },
+                      { text: "Descartar", style: "destructive", onPress: () => discard.mutate() },
+                    ]);
+                  }}
+                />
+              )}
+              <Action
+                label="Salvar atendimento"
+                disabled={!editable || !connected || needsReview}
+                onPress={() => save.mutate(false)}
+              />
+              <Action
+                label="Revisar e concluir"
+                secondary
+                disabled={
+                  !editable ||
+                  !connected ||
+                  needsReview ||
+                  link.recording ||
+                  ![form.reasonForEncounter, form.assessment, form.plan].every((v) => v.trim())
+                }
+                onPress={() =>
+                  alert(
+                    "Concluir atendimento?",
+                    `${patient.fullName}\n${form.reasonForEncounter}\n${form.assessment}\n${form.plan}`,
+                    [
+                      { text: "Voltar", style: "cancel" },
+                      { text: "Confirmar conclusão", onPress: () => save.mutate(true) },
+                    ],
+                  )
+                }
+              />
+              {(
+                [
+                  ["save", save.error],
+                  ["protect", protect.error],
+                  ["discard", discard.error],
+                ] as const
+              ).map(
+                ([key, failure]) =>
+                  failure && (
+                    <Message key={key} error>
+                      {failure.message}
+                    </Message>
+                  ),
+              )}
+            </>
+          )}
         </Section>
-      )}
+        {link.client && connected ? (
+          <SharedNote client={link.client} editable={editable} />
+        ) : (
+          <Section title="Evolução">
+            <Message>
+              {richTextToPlainText(encounter.richTextContentJson) || "Sem evolução registrada."}
+            </Message>
+          </Section>
+        )}
+      </View>
     </>
   );
 }

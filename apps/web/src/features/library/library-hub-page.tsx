@@ -1,7 +1,15 @@
 import { DropdownMenu, DropdownMenuItem } from "@medsuite/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
-import { ArrowRight, BookOpen, FileText, PanelsTopLeft, Plus, ScrollText } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  FileText,
+  PanelsTopLeft,
+  Pill,
+  Plus,
+  ScrollText,
+} from "lucide-react";
 import { useState } from "react";
 import { Button, LoadingNotice } from "../../components/ui/primitives";
 import { listLibrarySummary } from "../../lib/api/library";
@@ -9,9 +17,18 @@ import { KnowledgeSection } from "./knowledge-section";
 import { LetterheadsSection } from "./letterheads-section";
 import { LibraryError, useLibraryAccess, useLibraryKey } from "./library-controls";
 import { PromptsSection } from "./prompts-section";
+import { RxProtocolsSection } from "./rx-protocols-section";
 import { TemplatesSection } from "./templates-section";
 
 const sections = [
+  {
+    id: "protocols",
+    label: "Protocolos Rx",
+    title: "Protocolos e anotações de prescrição",
+    action: null,
+    icon: Pill,
+    component: RxProtocolsSection,
+  },
   {
     id: "templates",
     label: "Modelos",
@@ -150,11 +167,13 @@ export function LibraryHubPage() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {sections.map(({ id, title, icon: Icon }) => {
               const count =
-                id === "prompts"
-                  ? summary.data
-                    ? summary.data.prompts + summary.data.memories
-                    : undefined
-                  : summary.data?.[id];
+                id === "protocols"
+                  ? undefined
+                  : id === "prompts"
+                    ? summary.data
+                      ? summary.data.prompts + summary.data.memories
+                      : undefined
+                    : summary.data?.[id];
               const currentDefault =
                 id === "templates"
                   ? summary.data?.defaultTemplate
@@ -194,8 +213,7 @@ export function LibraryHubPage() {
             })}
           </div>
           <p className="text-sm text-clinical-muted">
-            Protocolos Rx ficam na aba Receitas do prontuário do paciente, em “Biblioteca de
-            prescrições”.
+            Protocolos Rx também estão disponíveis na aba Receitas do prontuário do paciente.
           </p>
           <Link
             className="w-fit rounded text-sm text-clinical-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"

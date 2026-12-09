@@ -1,3 +1,5 @@
+import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { SigningDiagnosticsPanel } from "./signing-diagnostics-panel";
 import type { UserSession } from "@medsuite/contracts/auth";
 import { ThemeToggle, useTheme } from "@medsuite/medcalc-ui";
 import { usePerformanceMode } from "@medsuite/ui";
@@ -210,9 +212,11 @@ export function GeneralSettingsSection({
       <Panel>
         <h2 className="text-sm font-semibold md:text-base">Assinatura digital ICP-Brasil</h2>
         <div className="mt-2 grid gap-2 text-xs">
+          {user && roleHasPermission(user.role, "clinical:write") && <SigningDiagnosticsPanel />}
           <p>
-            Use o certificado pessoal sem cadastrar a Pluma na certificadora. Na primeira assinatura
-            local, informe seu CPF e vincule o certificado ao cadastro. Configure seu CRM no perfil.
+            Configure seu CRM no perfil. Na primeira assinatura, informe seu CPF se solicitado. O
+            vínculo só é criado após verificar o certificado. O VIDaaS em nuvem exige um canal
+            habilitado pela Valid; os assinadores locais não exigem esse canal.
           </p>
           <a
             className="underline"

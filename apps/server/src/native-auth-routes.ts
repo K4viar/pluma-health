@@ -44,13 +44,15 @@ export function registerNativeAuthRoutes(
   runtime: NativeRuntime,
   access: NativeRouteAccess,
   security: ReturnType<typeof registerNativeRequestSecurity>,
+  clearSigning: (sessionIds: readonly string[]) => void = () => {},
 ) {
   const { execute, withVault, syncProfiles, requireAuthenticatedSession } = access;
   const { secureCookie, isLoopbackClient, resolveClientIp } = security;
   const failures = new Map<string, { count: number; expiresAt: number }>();
 
-  const closeSessionSockets = (sessionIds: readonly string[], reason: string) =>
-    runtime.runPromise(
+  const closeSessionSockets = (sessionIds: readonly string[], reason: string) => {
+    clearSigning(sessionIds);
+    return runtime.runPromise(
       Effect.gen(function* () {
         const connections = yield* WebSocketConnectionsService;
         for (const sessionId of sessionIds) {
@@ -62,6 +64,7 @@ export function registerNativeAuthRoutes(
         }
       }),
     );
+  };
 
   app.get("/api/setup/status", async (c) =>
     c.json({
