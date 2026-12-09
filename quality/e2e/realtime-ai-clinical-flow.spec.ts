@@ -44,6 +44,7 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     await setupFirstAdmin(desktop);
     await signInAsAdmin(desktop);
     await openMainNavigation(desktop, "Configurações");
+    await desktop.getByRole("button", { name: "Cofre e segurança", exact: true }).click();
     await desktop.getByRole("button", { name: "Trancar cofre", exact: true }).click();
     await desktop
       .getByLabel("Senha mestra do cofre", { exact: true })

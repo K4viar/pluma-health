@@ -127,7 +127,7 @@ async function exerciseResponsiveFlow(page: Page, width: 390 | 768 | 1440): Prom
   await expectNoSeriousAccessibilityViolations(page);
 
   if (width === 390) {
-    await page.getByRole("button", { name: "Emitir receita" }).click();
+    await page.getByRole("tab", { name: "Receitas", exact: true }).click();
     const title = page.getByRole("heading", { name: "Receitas", exact: true });
     await expect(title).toBeInViewport({ ratio: 1 });
     await expect
@@ -138,8 +138,6 @@ async function exerciseResponsiveFlow(page: Page, width: 390 | 768 | 1440): Prom
         }),
       )
       .toBe(true);
-    await expect(
-      page.getByRole("heading", { name: "Paciente Responsivo E2E" }),
-    ).not.toBeInViewport();
+    await expect(page.getByRole("heading", { name: "Paciente Responsivo E2E" })).toBeVisible();
   }
 }

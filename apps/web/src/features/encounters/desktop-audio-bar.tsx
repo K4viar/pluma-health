@@ -152,6 +152,7 @@ export function DesktopAudioBar({
   remoteMicrophones = emptyPeers,
   remoteRecorder,
   patientDocuments,
+  onRecordingChange,
 }: {
   client: EncounterRealtimeClient | undefined;
   connected: boolean;
@@ -160,6 +161,7 @@ export function DesktopAudioBar({
   remoteMicrophones?: readonly RoomPresence[];
   remoteRecorder?: RoomPresence | undefined;
   patientDocuments: readonly PatientDocument[];
+  onRecordingChange?: (recording: boolean) => void;
 }) {
   const [capture, setCapture] = useState<VoiceCapture>();
   const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
@@ -192,6 +194,10 @@ export function DesktopAudioBar({
   const { phase, elapsed, error, warning, audioLevel, audioBars, silenceSeconds } = useAtomValue(
     capture?.state ?? idleVoiceCaptureAtom,
   );
+  useEffect(() => {
+    onRecordingChange?.(phase !== "idle");
+    return () => onRecordingChange?.(false);
+  }, [phase, onRecordingChange]);
   useRemoteMicStopHandler(client, capture);
   const remoteRecordingActive = Boolean(remoteRecorder) && phase === "idle";
   const remoteElapsed = useSyncedElapsedSeconds(

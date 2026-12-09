@@ -113,7 +113,6 @@ const agendaRoute = createRoute({
     return (
       <RouteSuspense>
         <AgendaPage
-          scope={search.scope ?? (search.date ? "day" : "upcoming")}
           date={search.date}
           status={search.status}
           newAppointment={search.new === 1}
@@ -490,7 +489,7 @@ const nativePatientRoute = createRoute({
 const nativeSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/vault/settings",
-  component: () => <Navigate to="/settings" replace />,
+  component: () => <Navigate to="/settings" search={{ section: "vault" }} replace />,
 });
 const routeTree = rootRoute.addChildren([
   nativeRoute.addChildren([nativeIndexRoute, nativePatientsRoute, nativePatientRoute]),

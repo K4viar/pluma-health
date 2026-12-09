@@ -30,6 +30,7 @@ import {
   useLibraryKey,
   useLibraryWrite,
 } from "./library-controls";
+import { MemoriesSection } from "./memories-section";
 
 const starters = [
   {
@@ -191,6 +192,9 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
           onConfirm={() => trashLibraryPrompt(remove.id)}
         />
       ) : null}
+      <div className="border-t border-clinical-border pt-4">
+        <MemoriesSection createOpen={false} closeCreate={() => undefined} />
+      </div>
     </section>
   );
 }

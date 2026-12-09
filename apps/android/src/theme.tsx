@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { useColorScheme } from "react-native";
-import { palette, printColors, radius, spacing, themes } from "@medsuite/design-tokens";
+import { layout, palette, printColors, radius, spacing, themes } from "@medsuite/design-tokens";
 import { platform } from "./hub";
 
 export type ThemePreference = "system" | "light" | "dark";
@@ -87,6 +87,7 @@ export interface ClinicalTheme {
   colors: ThemeColors;
   radius: typeof radius;
   spacing: typeof spacing;
+  layout: typeof layout;
 }
 
 const lightColors = buildColors("light");
@@ -100,6 +101,7 @@ const ThemeContext = createContext<ClinicalTheme>({
   colors: lightColors,
   radius,
   spacing,
+  layout,
 });
 
 function readStoredPreference(): ThemePreference {
@@ -130,6 +132,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       colors: scheme === "dark" ? darkColors : lightColors,
       radius,
       spacing,
+      layout,
     }),
     [scheme, preference],
   );

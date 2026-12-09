@@ -20,7 +20,7 @@ test("authorizes in a browser popup and displays read-only busy blocks in the ag
   await page.addInitScript(() => localStorage.setItem("theme", "dark"));
   await setupFirstAdmin(page, { origin: native.webUrl });
   await signInAsAdmin(page, native.webUrl);
-  await page.goto(native.webUrl + "/settings?section=integrations");
+  await page.goto(native.webUrl + "/settings");
   const connect = page.getByRole("button", { name: "Conectar Google Agenda", exact: true });
   await connect.focus();
   await expect(connect).toBeFocused();
@@ -86,7 +86,7 @@ test("authorizes in a browser popup and displays read-only busy blocks in the ag
   await expect(page.getByText("SYNTHETIC_PRIVATE_GOOGLE_SUMMARY")).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByText("Ocupado · Google Agenda", { exact: true })).toBeVisible();
-  await page.goto(native.webUrl + "/settings?section=integrations");
+  await page.goto(native.webUrl + "/settings");
   await expect(
     page.getByText(/blocos de horários ocupados já enviados continuam no Google Agenda/u),
   ).toBeVisible();

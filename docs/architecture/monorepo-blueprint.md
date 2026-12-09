@@ -108,7 +108,7 @@ Windows, Linux, and macOS), `before-quit`, or `SIGINT`/`SIGTERM`, Electron close
 `SIGTERM` so the embedded server drains HTTP, closes all WebSockets with code `1001`, disposes
 `medcalc_native` and local AI sidecars, and closes SQLite WAL cleanly.
 
-`Bun.serve()` owns WebSockets. Hono owns PEP and MedCalc REST, OpenAPI and MCP. Hono checks
+`Bun.serve()` owns WebSockets. Hono owns Pluma and MedCalc REST, OpenAPI and MCP. Hono checks
 host, origin and session, decodes ingress with Effect Schema and encodes public responses.
 Effect services in `server-runtime` enforce role, patient and encounter access and own
 the vault lifecycle. The server exposes `capabilities.desktopShell` on `GET /api/environment` and

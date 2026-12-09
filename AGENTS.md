@@ -90,7 +90,7 @@ Read the matching doc before changing code in that area:
   `tooling/check-comments.mjs`, which forbids `@ts-ignore`/`@ts-nocheck` and requires a `-- <reason>`
   justification on every lint or `@ts-expect-error` suppression directive.
 - `Bun.serve()` owns native WebSockets for 16 kHz PCM, Yjs, presence and events. Hono owns
-  HTTP, including PEP REST and MedCalc REST, OpenAPI and MCP. The browser uses React,
+  HTTP, including Pluma REST and MedCalc REST, OpenAPI and MCP. The browser uses React,
   plain Vite, TanStack Router/Query, Tailwind CSS and Shadcn/ui. Tiptap uses
   `@tiptap/extension-collaboration` for Yjs editing.
 - Use `@medsuite/*` workspace packages and run `bun run check:boundaries` after boundary changes.

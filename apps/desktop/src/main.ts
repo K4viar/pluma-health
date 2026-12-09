@@ -93,17 +93,22 @@ function buildApplicationMenu(origin: string): Menu {
     {
       label: "Pluma Health",
       submenu: [
-        { label: `Servidor: ${origin}`, enabled: false },
         {
-          label: "Copiar endereço do servidor",
-          click: () => clipboard.writeText(origin),
+          label: "Servidor local",
+          submenu: [
+            { label: `Servidor: ${origin}`, enabled: false },
+            {
+              label: "Copiar endereço do servidor",
+              click: () => clipboard.writeText(origin),
+            },
+            { type: "separator" },
+            { label: "Recarregar", role: "reload" },
+            { label: "Forçar recarregamento", role: "forceReload" },
+          ],
         },
         ...(remoteExecution
           ? [{ label: "Desativar execução de IA local", click: () => remoteExecution?.revoke() }]
           : []),
-        { type: "separator" },
-        { label: "Recarregar", role: "reload" },
-        { label: "Forçar recarregamento", role: "forceReload" },
         { type: "separator" },
         {
           label: "Remover dados locais antes de desinstalar…",
@@ -297,7 +302,7 @@ function createMainWindow(
     minWidth: Math.min(minimumWindowSize.width, bounds.width),
     minHeight: Math.min(minimumWindowSize.height, bounds.height),
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0b0c0c" : "#f5f3ee",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f1a15" : "#f6f3ea",
     title: "Pluma Health",
     webPreferences: {
       ...sandboxedRenderer,

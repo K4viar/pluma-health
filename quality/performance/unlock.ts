@@ -100,20 +100,21 @@ async function enterDashboard(page: Page, manifest: ChaoticClinicManifest) {
   await page.getByLabel("Senha do perfil", { exact: true }).fill(admin.password);
   const submittedAt = performance.now();
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  const patientSearch = page.getByRole("textbox", { name: "Buscar paciente", exact: true });
+  const searchTrigger = page.getByRole("button", { name: "Buscar", exact: true });
   const help = page.getByRole("heading", { name: "Ajuda rápida" });
-  await help.or(patientSearch).first().waitFor();
+  await help.or(searchTrigger).first().waitFor();
   await closeHelpIfOpen(page);
   const patient = manifest.patients[0]!;
-  await patientSearch.click();
+  await searchTrigger.click();
+  const patientSearch = page.getByRole("combobox", {
+    name: "Buscar páginas, pacientes e ações",
+  });
+  await patientSearch.waitFor();
   await page.keyboard.insertText(patient.cpf);
   if ((await patientSearch.inputValue()) !== patient.cpf)
-    throw new Error("O painel não aceitou digitação.");
+    throw new Error("A busca global não aceitou digitação.");
   const signInToUsableDashboardMs = performance.now() - submittedAt;
-  await page
-    .locator('a[href="/patients/' + patient.id + '"]')
-    .first()
-    .waitFor({ state: "visible" });
+  await page.getByRole("option", { name: patient.fullName }).first().waitFor({ state: "visible" });
   return { signInToUsableDashboardMs, signInToPatientResultMs: performance.now() - submittedAt };
 }
 

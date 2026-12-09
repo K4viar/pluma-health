@@ -24,6 +24,7 @@ test("an open workstation adopts a shorter inactivity limit set by another works
     const settings = await admin.newPage();
     await signInAsAdmin(settings);
     await openMainNavigation(settings, "Configurações");
+    await settings.getByRole("button", { name: "Cofre e segurança", exact: true }).click();
     const policy = settings.getByLabel("Tempo de inatividade");
     await expect(policy).toHaveValue("15");
     await policy.selectOption("5");
@@ -298,7 +299,7 @@ test("native browser changes recovery and access secrets through real cofre cont
   try {
     await initialize(page, native.webUrl);
     await page.getByRole("link", { name: "Cofre", exact: true }).click();
-    await expect(page).toHaveURL(native.webUrl + "/settings");
+    await expect(page).toHaveURL(native.webUrl + "/settings?section=vault");
     await expect(page.getByRole("heading", { name: "Configurações", exact: true })).toBeVisible();
     await closeHelpIfOpen(page);
     await page.getByLabel("Senha mestra atual", { exact: true }).fill(recovery);
@@ -315,6 +316,7 @@ test("native browser changes recovery and access secrets through real cofre cont
         })
       ).status(),
     ).toBe(200);
+    await page.getByRole("button", { name: "Perfil", exact: true }).click();
     await page.getByLabel("Senha atual", { exact: true }).fill(recovery);
     await page.getByLabel("Nova senha", { exact: true }).fill(password + "NEW");
     await page.getByLabel("Confirmar nova senha", { exact: true }).fill(password + "NEW");
@@ -334,6 +336,7 @@ test("native browser changes recovery and access secrets through real cofre cont
     await expect(
       page.getByRole("status").filter({ hasText: "Senha do perfil alterada." }),
     ).toBeVisible();
+    await page.getByRole("button", { name: "Cofre e segurança", exact: true }).click();
     await page.getByRole("button", { name: "Trancar cofre", exact: true }).click();
     await page.getByLabel("Senha mestra do cofre", { exact: true }).fill(recovery + "NEW");
     await page.getByRole("button", { name: "Abrir cofre", exact: true }).click();

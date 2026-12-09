@@ -10,13 +10,11 @@ describe("route search parsers", () => {
   });
 
   it("parses valid agenda search parameters and drops invalid fields", () => {
-    expect(parseAgendaSearch({ scope: "day", date: "2026-12-01", status: "scheduled" })).toEqual({
-      scope: "day",
+    expect(parseAgendaSearch({ date: "2026-12-01", status: "scheduled" })).toEqual({
       date: "2026-12-01",
       status: "scheduled",
     });
-    expect(parseAgendaSearch({ scope: "invalid", date: "not-a-date", status: "unknown" })).toEqual({
-      scope: undefined,
+    expect(parseAgendaSearch({ date: "not-a-date", status: "unknown" })).toEqual({
       date: undefined,
       status: undefined,
     });

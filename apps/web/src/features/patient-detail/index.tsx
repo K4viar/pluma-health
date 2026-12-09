@@ -73,18 +73,6 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
       }),
     [navigate, patientId],
   );
-  const openPrescriptions = useCallback(async () => {
-    await selectTab("receitas");
-    const panel = tabPanelRef.current;
-    if (!panel) return;
-    panel.focus({ preventScroll: true });
-    if (window.matchMedia("(width < 64rem)").matches) {
-      const headerHeight = document.getElementById("app-header")?.offsetHeight ?? 0;
-      window.scrollBy({ top: panel.getBoundingClientRect().top - headerHeight - 12 });
-    } else {
-      window.scrollTo({ top: 0 });
-    }
-  }, [selectTab]);
   const selectTabFromKeyboard = useCallback(
     (event: ReactKeyboardEvent<HTMLButtonElement>, currentTab: Tab) => {
       const currentIndex = patientTabs.findIndex((item) => item.id === currentTab);
@@ -327,7 +315,6 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
         patient={patient}
         safetyEntries={patientSafetyEntries}
         safetyState={safetyState}
-        onOpenPrescriptions={openPrescriptions}
         onAttend={() => startEncounterMutation.mutate()}
         attendPending={startEncounterMutation.isPending}
         hasActiveEncounter={Boolean(activeEncounter)}
