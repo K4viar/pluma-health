@@ -318,6 +318,9 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
   });
   app.get("/api/patient-documents/:id/file", async (c) => {
     const document = await run(c, "records:read", (r) => r.documents.archive(id(c)));
+    const expected = c.req.query("sha256");
+    if (expected !== undefined && document.signedPdf?.sha256 !== expected)
+      throw new AppError("O PDF não corresponde ao arquivo assinado solicitado.", 409);
     const filename = encodeURIComponent(document.fileName).replace(
       /['()*]/gu,
       (value) => "%" + value.charCodeAt(0).toString(16).toUpperCase(),

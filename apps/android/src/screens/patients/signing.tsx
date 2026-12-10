@@ -14,7 +14,7 @@ import {
   type ClinicalSigningAuthorization,
 } from "@medsuite/contracts/patient-document";
 import { encodeQrMatrix } from "@medsuite/shared/qr-svg";
-import { choosePatientFile, savePatientFile } from "../../patient-files";
+import { choosePatientFile, savePatientFile, saveArchivedSignedPdf } from "../../patient-files";
 import { Action, Field, Message, Section } from "../../ui";
 import type { Hub } from "../../hub";
 
@@ -65,7 +65,7 @@ export function ClinicalSigning({
   const [aiDisclosed, setAiDisclosed] = useState(false);
   const [credential, setCredential] = useState("");
   const [attempt, setAttempt] = useState<Attempt | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<{ documentId: string; sha256: string } | null>(null);
   const status = useQuery({
     queryKey: ["remote-signing-status", id],
     queryFn: () => hub.request(base + "/status", clinicalSigningStatus),
@@ -122,21 +122,7 @@ export function ClinicalSigning({
         return;
       }
       if (action === "save" && result) {
-        const epoch = hub.http.accessEpoch();
-        const { patientDocument } = await hub.documents.getPatientDocument(result);
-        if (patientDocument.patientId !== patientId || !patientDocument.signedPdf)
-          throw new Error("Documento indisponível.");
-        await savePatientFile(
-          hub,
-          {
-            fileName: patientDocument.fileName,
-            mimeType: patientDocument.mimeType,
-            content: patientDocument.contentBase64,
-            base64: true,
-            openWhenSaved: true,
-          },
-          epoch,
-        );
+        await saveArchivedSignedPdf(hub, patientId, result.documentId, result.sha256, true);
         return;
       }
       if (!attempt) throw new Error("Operação indisponível.");
@@ -177,7 +163,7 @@ export function ClinicalSigning({
           method: "POST",
           body: { reviewed: true, pdfBase64: file.contentBase64 },
         });
-        setResult(signed.documentId);
+        setResult({ documentId: signed.documentId, sha256: signed.sha256 });
         setAttempt(null);
         await client.invalidateQueries();
         return;
@@ -198,7 +184,7 @@ export function ClinicalSigning({
           body:
             attempt.authorization.kind !== "redirect" ? {} : { credentialId: credential.trim() },
         });
-        setResult(signed.documentId);
+        setResult({ documentId: signed.documentId, sha256: signed.sha256 });
         setAttempt(null);
         await client.invalidateQueries();
         return;

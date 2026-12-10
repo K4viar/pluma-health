@@ -365,8 +365,12 @@ export function PatientDocumentsPanel({
                   onSaved={onSaved}
                 />
               )}
-              {document.signedPdf && document.signedPdf.provider !== "serpro" ? (
-                <SignedPdfActions documentId={document.id} sha256={document.signedPdf.sha256} />
+              {document.signedPdf ? (
+                <SignedPdfActions
+                  documentId={document.id}
+                  sha256={document.signedPdf.sha256}
+                  detachedSignatureDocumentId={document.signedPdf.detachedSignatureDocumentId}
+                />
               ) : (
                 <a
                   className="text-sm font-medium text-clinical-primary hover:underline"

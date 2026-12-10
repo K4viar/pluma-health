@@ -1632,6 +1632,16 @@ function encounterPrintItems(
     {
       id: encounter.id,
       title: "Evolução principal",
+      shareable: {
+        id: encounter.id,
+        patientId: patient.id,
+        updatedAt: encounter.updatedAt,
+        kind: "consultation" as const,
+        title: "Evolução principal",
+        signedAt: encounter.updatedAt,
+        signatureLabel: "Registro clínico",
+        plainText: "",
+      },
       body: (
         <section className="grid gap-2 py-4 text-sm">
           <h2 className="text-lg font-semibold">Evolução principal</h2>

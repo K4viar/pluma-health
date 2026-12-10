@@ -163,6 +163,8 @@ function DocumentDownload({
       const { patientDocument: current } = await hub.documents.getPatientDocument(document.id);
       if (current.id !== document.id || current.patientId !== patient.id)
         throw new Error("Este documento não está disponível neste prontuário.");
+      if (document.signedPdf && current.signedPdf?.sha256 !== document.signedPdf.sha256)
+        throw new Error("O PDF assinado não corresponde ao arquivo selecionado.");
       return savePatientFile(
         hub,
         {
@@ -190,8 +192,9 @@ function DocumentDownload({
       <Message>{`${document.title}\n${document.fileName} · ${fileSize(document.sizeBytes)}`}</Message>
       {document.signedPdf && (
         <Message>
-          Envie o PDF original para preservar a assinatura digital. Imprimir gera uma cópia em papel
-          sem validade digital.
+          {document.signedPdf.detachedSignatureDocumentId
+            ? "Assinatura destacada: entregue também o arquivo P7S em Documentos."
+            : "Envie o PDF original para preservar a assinatura digital. Imprimir gera uma cópia em papel sem validade digital."}
         </Message>
       )}
       <Banner tone="warning">
@@ -221,7 +224,7 @@ function DocumentDownload({
         </Message>
       )}
       <Action
-        label="Escolher destino e salvar cópia"
+        label={document.signedPdf ? "Salvar PDF original" : "Escolher destino e salvar cópia"}
         loading={download.isPending}
         activity="download"
         disabled={!acknowledged || download.isPending}

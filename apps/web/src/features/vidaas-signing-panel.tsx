@@ -19,7 +19,8 @@ import {
 } from "@medsuite/contracts/patient-document";
 import { clientRuntime } from "../connection/runtime";
 import { getActiveApiBaseUrl } from "../lib/api/client";
-import { queryKeys } from "../lib/api";
+import { listPatientDocuments, queryKeys } from "../lib/api";
+import { activeSignedDocument } from "@medsuite/client-runtime/operations";
 import { Button, Field, LoadingNotice, Select } from "../components/ui/primitives";
 import { signSerproHash } from "./serpro-local-signer";
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../lib/qr-svg";
@@ -86,6 +87,18 @@ export function VidaasSigningPanel({
   const [password, setPassword] = useState("");
   const [a1File, setA1File] = useState<File | null>(null);
 
+  const archives = useQuery({
+    queryKey: queryKeys.patientDocuments(patientId),
+    queryFn: () => listPatientDocuments(patientId),
+    refetchOnMount: "always",
+  });
+  const archived = activeSignedDocument(
+    archives.data?.patientDocuments ?? [],
+    patientId,
+    kind,
+    sourceId,
+    updatedAt,
+  );
   const status = useQuery({
     queryKey: [...queryKeys.patientDocuments(patientId), "vidaas-status", sourceId],
     queryFn: () => requestSigning(clinicalSigningStatus, "api/vidaas/status", "$get"),
@@ -332,6 +345,25 @@ export function VidaasSigningPanel({
     mutateSigning("finish");
   }, [qrAttempt, qrApproved, task.isPending, mutateSigning]);
 
+  if (state.stage === "new" && archived?.signedPdf)
+    return (
+      <section className="no-print my-3 grid gap-2 text-sm">
+        <h3 className="font-semibold">Documento assinado</h3>
+        <SignedPdfActions
+          documentId={archived.id}
+          sha256={archived.signedPdf.sha256}
+          detachedSignatureDocumentId={archived.signedPdf.detachedSignatureDocumentId}
+        />
+      </section>
+    );
+  if (state.stage === "new" && (!archives.isSuccess || archives.isFetching))
+    return (
+      <p className="text-sm">
+        {archives.isError
+          ? "Não foi possível consultar os PDFs assinados."
+          : "Conferindo PDFs assinados…"}
+      </p>
+    );
   if (
     !status.data?.available &&
     !status.data?.birdid &&
@@ -715,29 +747,11 @@ export function VidaasSigningPanel({
               ? "PDF e assinatura destacada verificados e arquivados. Entregue os dois arquivos juntos."
               : "PDF assinado, verificado e arquivado com a evidência de validação."}
           </p>
-          {state.detachedSignatureDocumentId ? (
-            <a
-              className="underline"
-              href={getActiveApiBaseUrl() + "/api/patient-documents/" + state.documentId + "/file"}
-            >
-              Baixar PDF
-            </a>
-          ) : (
-            <SignedPdfActions documentId={state.documentId} sha256={state.sha256} />
-          )}
-          {state.detachedSignatureDocumentId && (
-            <a
-              className="underline"
-              href={
-                getActiveApiBaseUrl() +
-                "/api/patient-documents/" +
-                state.detachedSignatureDocumentId +
-                "/file"
-              }
-            >
-              Baixar assinatura .p7s
-            </a>
-          )}
+          <SignedPdfActions
+            documentId={state.documentId}
+            sha256={state.sha256}
+            detachedSignatureDocumentId={state.detachedSignatureDocumentId}
+          />
           <p className="break-all text-xs">SHA-256: {state.sha256}</p>
         </>
       )}

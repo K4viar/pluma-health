@@ -37,7 +37,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
   await expect(page.getByText("Hemograma")).toBeVisible();
 
   const examPrintPromise = page.context().waitForEvent("page");
-  await page.getByRole("link", { name: "Abrir prévia de impressão" }).first().click();
+  await page.getByRole("link", { name: "Abrir documento e opções de entrega" }).first().click();
   const examPrint = await examPrintPromise;
   await expectPrintPreview(examPrint, "Solicitação de exames", "exam");
   const examPath = apiBaseUrl + new URL(examPrint.url()).pathname.replace("/print/", "/api/");
@@ -103,7 +103,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
     });
   });
   const certificatePrintPromise = page.context().waitForEvent("page");
-  await page.getByRole("link", { name: "Abrir prévia de impressão" }).first().click();
+  await page.getByRole("link", { name: "Abrir documento e opções de entrega" }).first().click();
   const certificatePrint = await certificatePrintPromise;
   await expectPrintPreview(certificatePrint, "Atestado", "certificate");
   const certificatePath =
@@ -111,6 +111,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
   const signing = certificatePrint.locator("section.no-print").filter({
     has: certificatePrint.getByRole("heading", { name: "Assinatura digital · ICP-Brasil" }),
   });
+  await signing.getByRole("combobox", { name: "Método de assinatura" }).selectOption("vidaas");
   const cpf = signing.getByLabel("Seu CPF (primeira assinatura)");
   const prepare = signing.getByRole("button", { name: "Preparar assinatura" });
   await expect(cpf).toBeVisible();
@@ -201,14 +202,24 @@ test("documents, exam requests, certificates, and print previews remain usable",
   ).toBeVisible();
   expect(completedSignatures).toBe(1);
   await expect(
-    signing.getByRole("link", { name: "Abrir PDF assinado para imprimir" }),
+    signing.getByRole("link", { name: "Imprimir cópia em papel (sem validade digital)" }),
   ).toHaveAttribute(
     "href",
-    new RegExp("/api/patient-documents/" + syntheticAttempt + "/file\\?view=signed$"),
+    new RegExp(
+      "/api/patient-documents/" +
+        syntheticAttempt +
+        "/file\\?sha256=" +
+        "a".repeat(64) +
+        "&view=signed$",
+    ),
   );
-  await expect(signing.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveAttribute(
+  await expect(
+    signing.getByRole("link", { name: "Baixar PDF assinado", exact: true }),
+  ).toHaveAttribute(
     "href",
-    new RegExp("/api/patient-documents/" + syntheticAttempt + "/file$"),
+    new RegExp(
+      "/api/patient-documents/" + syntheticAttempt + "/file\\?sha256=" + "a".repeat(64) + "$",
+    ),
   );
   await certificatePrint.reload();
   await signing.getByRole("combobox", { name: "Método de assinatura" }).selectOption("externalPdf");
@@ -228,7 +239,9 @@ test("documents, exam requests, certificates, and print previews remain usable",
   await expect(importButton).toBeDisabled();
   await signing.getByRole("checkbox", { name: /Conferi todas as páginas/ }).check();
   await importButton.click();
-  await expect(signing.getByRole("link", { name: "Baixar PDF", exact: true })).toBeVisible();
+  await expect(
+    signing.getByRole("link", { name: "Baixar PDF assinado", exact: true }),
+  ).toBeVisible();
   expect(importedSignature).toEqual({
     reviewed: true,
     pdfBase64: syntheticFile.toString("base64"),
@@ -275,11 +288,15 @@ test("documents, exam requests, certificates, and print previews remain usable",
     // A phone confirmation must outlast the ordinary 15-second HTTP request deadline.
     await new Promise<void>((resolve) => setTimeout(resolve, 16_000));
     await expect(windowsSign).toBeDisabled();
-    await expect(signing.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
+    await expect(
+      signing.getByRole("link", { name: "Baixar PDF assinado", exact: true }),
+    ).toHaveCount(0);
   } finally {
     windowsApproval.resolve();
   }
-  await expect(signing.getByRole("link", { name: "Baixar PDF", exact: true })).toBeVisible();
+  await expect(
+    signing.getByRole("link", { name: "Baixar PDF assinado", exact: true }),
+  ).toBeVisible();
   expect(windowsSubmission).toEqual({
     provider: "windows",
     fingerprint: thumbprint,

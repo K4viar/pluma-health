@@ -11,7 +11,7 @@ type RecordItem = {
   onPrint?: () => void;
 };
 
-const printLabel = "Imprimir registro";
+const printLabel = "Abrir documento e opções de entrega";
 
 export function RecordList({
   title,

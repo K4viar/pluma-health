@@ -11,7 +11,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
-import { ScrollView, Share, View } from "react-native";
+import { ScrollView, View } from "react-native";
+import { saveArchivedSignedPdf } from "../../patient-files";
 import { ClinicalSigning } from "./signing";
 import { useClinicalAlert } from "../../clinical-alert";
 import {
@@ -21,7 +22,7 @@ import {
   saveReviewedEncounter,
 } from "./encounter-note";
 import { richTextToPlainText } from "@medsuite/shared/rich-text";
-import { Action, ActionRow, Badge, Field, Message, Section, SelectField, TabBar } from "../../ui";
+import { Action, Field, Message, Section, SelectField, TabBar } from "../../ui";
 import { SharedNote, useEncounterLink } from "./capture";
 import { EncounterProposals } from "./encounter-proposals";
 import { RemoteMicSyncCard, useReportAndroidActiveEncounter } from "./remote-mic-bar";
@@ -567,9 +568,31 @@ function ConsultationCertification({
         item.signedPdf?.sourceKind === "consultation" && item.signedPdf.sourceId === encounter.id,
     ) ?? [];
   const current = signed.find((item) => item.signedPdf?.sourceUpdatedAt === encounter.updatedAt);
+  const alert = useClinicalAlert();
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!current?.signedPdf) throw new Error("PDF assinado indisponível.");
+      return saveArchivedSignedPdf(hub, patient.id, current.id, current.signedPdf.sha256, true);
+    },
+  });
   return (
     <Section title="Certificação da consulta">
-      {current && <Message>Consulta assinada · ICP-Brasil (PAdES)</Message>}
+      {current && (
+        <>
+          <Message>Consulta assinada · ICP-Brasil (PAdES)</Message>
+          <Action
+            label="Salvar PDF assinado para compartilhar"
+            disabled={save.isPending}
+            onPress={() =>
+              alert("Salvar consulta assinada?", "Confira o destino. O PDF sairá do cofre.", [
+                { text: "Cancelar", style: "cancel" },
+                { text: "Salvar", onPress: () => save.mutate() },
+              ])
+            }
+          />
+        </>
+      )}
+      {save.error && <Message error>{save.error.message}</Message>}
       {signed.length > 0 && (
         <Message muted>
           Os PDFs assinados, inclusive versões anteriores, permanecem nos documentos do paciente.
@@ -598,7 +621,6 @@ function CompletedSignedDocumentsHandover({
   encounterId: string;
 }) {
   const { hub, patient, open } = props;
-  const showAlert = useClinicalAlert();
   const prescriptionsQuery = useQuery({
     queryKey: ["chart", patient.id, "prescriptions"],
     queryFn: () => hub.prescriptions.listPrescriptions(patient.id),
@@ -611,122 +633,40 @@ function CompletedSignedDocumentsHandover({
     queryKey: ["chart", patient.id, "certificates"],
     queryFn: () => hub.documents.listCertificates(patient.id),
   });
-  const shareMutation = useMutation({
-    mutationFn: (payload: { title: string; message: string }) => Share.share(payload),
-  });
-
-  const signedItems: {
-    id: string;
-    kind: "prescription" | "examRequest" | "certificate";
-    title: string;
-    signature: string;
-    message: string;
-  }[] = [
+  const items = [
     ...(prescriptionsQuery.data?.prescriptions ?? [])
-      .filter((item) => item.consultationId === encounterId && item.signatureDigital.trim())
+      .filter((item) => item.consultationId === encounterId)
       .map((item, index) => ({
         id: item.id,
         kind: "prescription" as const,
-        title: `Receita ${index + 1}`,
-        signature: item.signatureDigital,
-        message: [
-          "RECEITA MÉDICA",
-          `Paciente: ${patient.fullName}`,
-          ...item.medications.map(
-            (med) =>
-              `${med.medicationName}\nDose: ${med.dosage} | Via: ${med.route} | Frequência: ${med.frequency} | Duração: ${med.duration} | Qtd: ${med.quantity}${med.instructions ? `\n${med.instructions}` : ""}`,
-          ),
-          item.notes ? `Observações: ${item.notes}` : "",
-          `Assinatura: ${item.signatureDigital}`,
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
+        title: "Receita " + (index + 1),
       })),
     ...(examsQuery.data?.examRequests ?? [])
-      .filter((item) => item.consultationId === encounterId && item.signatureDigital.trim())
+      .filter((item) => item.consultationId === encounterId)
       .map((item, index) => ({
         id: item.id,
         kind: "examRequest" as const,
-        title: `Solicitação de exames ${index + 1}`,
-        signature: item.signatureDigital,
-        message: [
-          "SOLICITAÇÃO DE EXAMES",
-          `Paciente: ${patient.fullName}`,
-          item.requestedExams.join("\n"),
-          `Indicação clínica: ${item.clinicalIndication}`,
-          item.notes ? `Observações: ${item.notes}` : "",
-          `Assinatura: ${item.signatureDigital}`,
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
+        title: "Solicitação de exames " + (index + 1),
       })),
     ...(certificatesQuery.data?.medicalCertificates ?? [])
-      .filter((item) => item.consultationId === encounterId && item.signatureDigital.trim())
+      .filter((item) => item.consultationId === encounterId)
       .map((item, index) => ({
         id: item.id,
         kind: "certificate" as const,
-        title: `Atestado ${index + 1}`,
-        signature: item.signatureDigital,
-        message: [
-          "ATESTADO MÉDICO",
-          `Paciente: ${patient.fullName}`,
-          item.body,
-          item.startDate ? `Início: ${item.startDate}` : "",
-          item.durationDays !== null ? `Duração: ${item.durationDays} dia(s)` : "",
-          `Assinatura: ${item.signatureDigital}`,
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
+        title: "Atestado " + (index + 1),
       })),
   ];
-
-  if (!signedItems.length) return null;
-
+  if (!items.length) return null;
   return (
-    <Section
-      title="Documentos assinados · Entregar ao paciente"
-      description="Compartilhe com o paciente ou imprima os documentos emitidos neste atendimento."
-      icon="file-text"
-    >
-      {signedItems.map((item) => (
+    <Section title="Documentos emitidos · Entregar ao paciente" icon="file-text">
+      {items.map((item) => (
         <Section key={item.id} subtle title={item.title}>
-          <Badge tone="green">Assinado</Badge>
-          <Message muted>{item.signature}</Message>
-          <ActionRow>
-            <Action
-              size="sm"
-              icon="send"
-              label="Compartilhar com paciente"
-              disabled={shareMutation.isPending}
-              onPress={() =>
-                showAlert(
-                  "Compartilhar documento assinado?",
-                  "O documento sairá do cofre criptografado em formato legível para envio ao paciente. Confira o destinatário.",
-                  [
-                    { text: "Cancelar", style: "cancel" },
-                    {
-                      text: "Compartilhar",
-                      onPress: () =>
-                        shareMutation.mutate({
-                          title: `${item.title} · ${patient.fullName}`,
-                          message: item.message,
-                        }),
-                    },
-                  ],
-                )
-              }
-            />
-            <Action
-              size="sm"
-              variant="secondary"
-              icon="printer"
-              label="Imprimir / PDF"
-              onPress={() => open({ name: "print", kind: item.kind, id: item.id })}
-            />
-          </ActionRow>
+          <Action
+            label="Abrir documento e opções de entrega"
+            onPress={() => open({ name: "print", kind: item.kind, id: item.id })}
+          />
         </Section>
       ))}
-      {shareMutation.error ? <Message error>{shareMutation.error.message}</Message> : null}
     </Section>
   );
 }

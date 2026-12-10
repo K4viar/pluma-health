@@ -359,7 +359,7 @@ export function ExamRequestPanel({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Abrir prévia de impressão
+                    Abrir documento e opções de entrega
                   </a>
                 </div>
               </div>
