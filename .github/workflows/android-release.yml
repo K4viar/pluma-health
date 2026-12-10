@@ -53,7 +53,7 @@ jobs:
         with:
           name: android-unsigned
           path: unsigned
-      - name: Prepare signing tools and verify previous APK
+      - name: Prepare signing tools
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
@@ -61,30 +61,30 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
           echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
-          curl --fail --silent --show-error --location --proto '=https' --output previous.apk https://github.com/K4viar/pluma-health/releases/download/v0.0.1-alpha/Pluma-Health-0.0.1-alpha-android.apk
-          echo '50204e59d40eb900519137eb0a9df249ad17e6099adb8a00e7d8c1bb016eda2a  previous.apk' | sha256sum -c -
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs previous.apk | grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' > previous-signers.txt
-          test "$(wc -l < previous-signers.txt)" -eq 1
       - name: Sign and verify APK
         env:
-          PEP_ANDROID_KEYSTORE_B64: ${{ secrets.PEP_ANDROID_KEYSTORE_B64 }}
-          PEP_ANDROID_STORE_PASSWORD: ${{ secrets.PEP_ANDROID_STORE_PASSWORD }}
+          PLUMA_ANDROID_CERT_SHA256: ${{ vars.PLUMA_ANDROID_CERT_SHA256 }}
+          PLUMA_ANDROID_KEYSTORE_B64: ${{ secrets.PLUMA_ANDROID_KEYSTORE_B64 }}
+          PLUMA_ANDROID_STORE_PASSWORD: ${{ secrets.PLUMA_ANDROID_STORE_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$PEP_ANDROID_KEYSTORE_B64"
-          test -n "$PEP_ANDROID_STORE_PASSWORD"
+          test -n "$PLUMA_ANDROID_KEYSTORE_B64"
+          test -n "$PLUMA_ANDROID_STORE_PASSWORD"
+          [[ "$PLUMA_ANDROID_CERT_SHA256" =~ ^[a-f0-9]{64}$ ]]
           umask 077
           keydir="$(mktemp -d)"
           trap 'rm -rf "$keydir"' EXIT
-          printf '%s' "$PEP_ANDROID_KEYSTORE_B64" | base64 --decode > "$keydir/release.jks"
-          unset PEP_ANDROID_KEYSTORE_B64
+          printf '%s' "$PLUMA_ANDROID_KEYSTORE_B64" | base64 --decode > "$keydir/release.p12"
+          unset PLUMA_ANDROID_KEYSTORE_B64
           mkdir -p signed
           apk="signed/Pluma-Health-${GITHUB_REF_NAME#v}-android.apk"
-          zipalign -c -P 16 4 unsigned/app-release-unsigned.apk
-          apksigner sign --ks "$keydir/release.jks" --ks-key-alias pep-local-alpha --ks-pass env:PEP_ANDROID_STORE_PASSWORD --key-pass env:PEP_ANDROID_STORE_PASSWORD --out "$apk" unsigned/app-release-unsigned.apk
-          unset PEP_ANDROID_STORE_PASSWORD
+          zipalign -P 16 -f 4 unsigned/app-release-unsigned.apk "$keydir/aligned.apk"
+          apksigner sign --ks "$keydir/release.p12" --ks-key-alias pluma-health-release --ks-pass env:PLUMA_ANDROID_STORE_PASSWORD --key-pass env:PLUMA_ANDROID_STORE_PASSWORD --out "$apk" "$keydir/aligned.apk"
+          unset PLUMA_ANDROID_STORE_PASSWORD
+          zipalign -c -P 16 4 "$apk"
           apksigner verify --print-certs "$apk" | grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' > signed-signers.txt
-          diff -u previous-signers.txt signed-signers.txt
+          test "$(wc -l < signed-signers.txt)" -eq 1
+          test "$(cut -d: -f2 signed-signers.txt | tr -d ' ')" = "$PLUMA_ANDROID_CERT_SHA256"
           rm -f "$apk.idsig"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

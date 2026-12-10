@@ -313,7 +313,7 @@ cache warming and the conservative fallback rules.
 ## Run the native smoke check in GitHub Actions
 
 Once `os-native-verify.yml` is on the default branch, dispatch it against the branch you want to
-test. Choose `windows`, `macos`, `linux`, or `all`.
+test. Windows is the default; `macos`, `macos-intel`, and `linux` remain manual diagnostic targets only.
 
 ```sh
 gh workflow run os-native-verify.yml --ref <branch> -f target=windows
@@ -321,8 +321,7 @@ gh run watch
 gh run view --log-failed
 ```
 
-Select the dispatched run when prompted. The same workflow checks Linux, Windows, and macOS
-on `v*` tags and on ready pull requests to `main` that touch the listed platform-sensitive paths.
+Select the dispatched run when prompted. The workflow automatically checks only Windows on version tags and ready pull requests to `main` that touch platform-sensitive paths. Linux and macOS desktop development and distribution are paused pending signing interoperability. Shared Linux CI and Android builds remain required.
 
 To run the check locally, build with `bun run build` and then run `bun run verify:os-smoke`.
 
