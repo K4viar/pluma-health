@@ -13,6 +13,21 @@ const richTextContentSchema = Schema.StructWithRest(
 
 const consultationStatusSchema = Schema.Literals(["in_progress", "completed"]);
 
+export const consultationAiPreferenceSchema = Schema.Literals(["manual", "declined", "informed"]);
+export type ConsultationAiPreference = typeof consultationAiPreferenceSchema.Type;
+
+export function consultationAllowsAi(preference?: ConsultationAiPreference) {
+  return preference !== "manual" && preference !== "declined";
+}
+
+export const consultationAiPreferenceOptions = [
+  ["manual", "Atender sem IA"],
+  ["declined", "Paciente recusou o uso de IA"],
+  ["informed", "Paciente informado sobre o uso de IA"],
+] as const satisfies ReadonlyArray<readonly [ConsultationAiPreference, string]>;
+
+const aiDecisionSupportNote = Schema.String.check(Schema.isMaxLength(1000));
+
 export const clinicalReviewStatusSchema = Schema.Literals(["unknown", "present", "absent"]);
 const clinicalReview = Schema.optional(
   Schema.Struct({
@@ -30,6 +45,9 @@ export const consultationSchema = Schema.Struct({
   title: Schema.String,
   consultationDate: calendarDateSchema,
   clinicalReview,
+  aiPreference: Schema.optional(consultationAiPreferenceSchema),
+  aiPreferenceRecordedAt: Schema.optional(isoDateTimeSchema),
+  aiDecisionSupportNote: Schema.optional(aiDecisionSupportNote),
   reasonForEncounter: Schema.String,
   assessment: Schema.String,
   plan: Schema.String,
@@ -138,6 +156,8 @@ const consultationUpdate = Schema.Struct({
   consultationDate: Schema.optional(calendarDateSchema),
   clinicalReview,
   clinicalReviewDate: Schema.optional(calendarDateSchema),
+  aiPreference: Schema.optional(consultationAiPreferenceSchema),
+  aiDecisionSupportNote: Schema.optional(aiDecisionSupportNote),
   reasonForEncounter: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
   assessment: Schema.optional(Schema.String.check(Schema.isMaxLength(4000))),
   plan: Schema.optional(Schema.String.check(Schema.isMaxLength(4000))),

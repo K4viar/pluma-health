@@ -24,6 +24,7 @@ export const {
 
 export const {
   listConsultations,
+  getConsultation,
   startConsultation,
   updateConsultation,
   getEncounterDraft,

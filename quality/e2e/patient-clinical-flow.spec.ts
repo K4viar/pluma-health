@@ -146,6 +146,56 @@ test("clinician completes one linked encounter from note through clinical docume
   );
   await editor.getByRole("button", { name: "Ditado por voz" }).press("Enter");
 
+  // Force an actual proposal request to fail, then keep all AI endpoints unavailable.
+  const aiRequests: string[] = [];
+  await page.route(
+    /\/api\/(?:assistant\/|ocr\/|encounters\/[^/]+\/(?:scribe|scores|rx)\/propose|patients\/[^/]+\/labs\/extract-from-file)/u,
+    (route) => {
+      aiRequests.push(route.request().url());
+      return route.fulfill({ status: 503, json: { error: "Motor de IA indisponível no teste." } });
+    },
+  );
+  await page.getByRole("button", { name: "Propostas IA", exact: true }).click();
+  await page.getByRole("button", { name: "Gerar rascunho clínico" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Motor de IA indisponível no teste." }),
+  ).toBeVisible();
+  expect(aiRequests).toHaveLength(1);
+  const aiRequestsBeforeRefusal = aiRequests[0]!;
+  expect(aiRequestsBeforeRefusal).toMatch(/\/scribe\/propose$/u);
+  aiRequests.length = 0;
+  await page.getByText("Uso de IA · Escolha não registrada", { exact: true }).press("Enter");
+  const aiChoice = page.getByLabel("Escolha sobre IA neste atendimento");
+  await aiChoice.selectOption("declined");
+  await expect(
+    page.getByText("Uso de IA · Paciente recusou o uso de IA", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Assistente Clínico" })).toHaveCount(0);
+  await expect(editor.getByRole("button", { name: "Ditado por voz" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Propostas IA" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Iniciar gravação" })).toHaveCount(0);
+  const captureId = new URL(aiRequestsBeforeRefusal).pathname.split("/")[3];
+  const capturePage = await page.context().newPage();
+  try {
+    await capturePage.goto(new URL("/capture/" + captureId, page.url()).toString());
+    await expect(
+      capturePage.getByText("Este atendimento está no modo sem IA. Continue na evolução manual."),
+    ).toBeVisible();
+    await expect(capturePage.getByRole("button", { name: "Iniciar gravação" })).toHaveCount(0);
+  } finally {
+    await capturePage.close();
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("html").evaluate((element) => element.classList.add("dark"));
+  await aiChoice.focus();
+  await expect(aiChoice).toBeFocused();
+  expect(await aiChoice.evaluate((node) => node.getBoundingClientRect().right <= innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ path: test.info().outputPath("manual-care-mobile.png") });
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   const note = editor.locator("[contenteditable=true]");
   await note.focus();
   await note.press("Control+Shift+s");
@@ -354,6 +404,7 @@ test("clinician completes one linked encounter from note through clinical docume
     page.getByRole("heading", { name: "Nenhum atendimento em andamento" }),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Atendimentos concluídos" })).toBeVisible();
+  expect(aiRequests).toEqual([]);
   expect(performance.now() - workflowStartedAt).toBeLessThan(180_000);
   expect(explicitPointerClicks).toBeLessThanOrEqual(10);
   console.log("encounter-ux-metrics", JSON.stringify(uxSamples));

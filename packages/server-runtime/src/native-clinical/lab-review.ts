@@ -1,3 +1,4 @@
+import { requireEncounterAi } from "./encounters";
 import { clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
 import { extractReportLabs, refineLabLabels } from "@medsuite/ai-pipeline";
 import type {
@@ -48,6 +49,7 @@ function chartRevision(context: ClinicalContext, patientId: string, consultation
   const encounter = consultationId ? context.require("consultation", consultationId) : null;
   if (encounter && encounter.entity.status !== "in_progress")
     throw new AppError("O atendimento já foi concluído.", 409);
+  if (encounter) requireEncounterAi(encounter.entity);
   return context.intent({
     vaultId: context.vault.vaultId,
     patient: patient.updatedAt,

@@ -147,6 +147,11 @@ as rotas e seções da Web. A verificação confere o inventário durante mudan�
 | MedCalc                          | `rota:/calculators`, `rota:/calculators/about`, `rota:/calculators/$calculatorId`, `rota:/calculator/$id`                                                                                                                                                                                                           | `rota:calculators`, `rota:calculator`                                                                                                                                                                                                                                                                                                   |
 | Auditoria e configurações        | `rota:/audit`, `rota:/settings`, `rota:/settings/trash`, `configuracoes:general`, `configuracoes:ai`, `configuracoes:resources`, `configuracoes:schedule`, `configuracoes:services`, `configuracoes:notifications`, `configuracoes:team`, `configuracoes:data`, `configuracoes:trash`, `configuracoes:integrations`, `configuracoes:telemetry`, `configuracoes:vault`, `configuracoes:documents` | `rota:audit`, `rota:settings`, `configuracoes:profile`, `configuracoes:clinic`, `configuracoes:schedule`, `configuracoes:services`, `configuracoes:preferences`, `configuracoes:integrations`, `configuracoes:ai`, `configuracoes:trash`, `configuracoes:team`, `configuracoes:vault`, `configuracoes:backups`, `configuracoes:pairing`, `configuracoes:telemetry` |
 
+O modo sem IA e o registro do apoio à decisão ficam armazenados por consulta,
+no hub. O cliente Web compartilhado pelo Electron e o Android permitem alterar
+a escolha e mantêm evolução e documentos disponíveis. A verificação do fluxo
+completo sem IA em navegador não substitui teste físico no Android.
+
 ## Verificação automatizada
 
 - Execute `bun run build` e `bun run test:e2e:desktop` em uma sessão gráfica. Em Linux sem
