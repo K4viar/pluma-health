@@ -1,5 +1,6 @@
 import { roleHasPermission } from "@medsuite/contracts/permissions";
 import { SigningDiagnosticsPanel } from "./signing-diagnostics-panel";
+import { VidaasConnectInstall } from "./vidaas-connect-install";
 import type { UserSession } from "@medsuite/contracts/auth";
 import { ThemeToggle, useTheme } from "@medsuite/medcalc-ui";
 import { usePerformanceMode } from "@medsuite/ui";
@@ -226,14 +227,7 @@ export function GeneralSettingsSection({
           >
             Solicitar certificado gratuito do CFM
           </a>
-          <a
-            className="underline"
-            href="https://validcertificadora.com.br/pages/certificado-em-nuvem"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Instalar VIDaaS Connect (Windows / macOS)
-          </a>
+          <VidaasConnectInstall />
           <a
             className="underline"
             href="https://artefatos-assinador.serpro.gov.br/"

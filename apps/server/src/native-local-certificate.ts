@@ -2,6 +2,7 @@ import { createHash, createPrivateKey, createPublicKey, sign, X509Certificate } 
 import { isAbsolute, join } from "node:path";
 import {
   statSync,
+  readFileSync,
   lstatSync,
   readdirSync,
   mkdtempSync,
@@ -28,8 +29,20 @@ function opensslPath() {
     process.env.PLUMA_A1_OPENSSL ?? (process.platform === "win32" ? undefined : "/usr/bin/openssl")
   );
 }
+function windowsA1Executable() {
+  if (process.platform !== "win32" || !process.env.SystemRoot) return undefined;
+  const path = join(
+    process.env.SystemRoot,
+    "System32",
+    "WindowsPowerShell",
+    "v1.0",
+    "powershell.exe",
+  );
+  return file(path) ? path : undefined;
+}
 export function a1Available() {
-  return file(opensslPath());
+  const configured = opensslPath();
+  return file(configured) || (configured === undefined && Boolean(windowsA1Executable()));
 }
 function pkcs11ModulePath() {
   if (process.env.PLUMA_PKCS11_MODULE !== undefined) return process.env.PLUMA_PKCS11_MODULE;
@@ -92,11 +105,123 @@ async function invoke(args: string[], input: Uint8Array, environment?: Record<st
     for (const chunk of chunks) chunk.fill(0);
   }
 }
+// Import a PFX into an ephemeral .NET collection only. No store installation or private-key export.
+// Both subprocesses receive credentials exclusively over stdin; the second verifies the selected leaf.
+const windowsA1Script = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$request = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$bytes = [Convert]::FromBase64String($request.container)
+$collection = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
+$rsa = $null
+try {
+  $collection.Import($bytes, [string]$request.password, [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+  $leaves = @($collection | Where-Object { $_.HasPrivateKey -and $_.PublicKey.Oid.Value -eq '1.2.840.113549.1.1.1' })
+  if ($leaves.Count -ne 1) { throw 'invalid' }
+  $leaf = $leaves[0]
+  $fingerprint = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($leaf.RawData)).Replace('-','').ToLowerInvariant()
+  if ($request.attributes) {
+    if ($request.fingerprint -ne $fingerprint) { throw 'invalid' }
+    $rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($leaf)
+    if (!$rsa) { throw 'invalid' }
+    $attributes = [Convert]::FromBase64String($request.attributes)
+    $signed = $rsa.SignData($attributes, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    [Console]::Write([Convert]::ToBase64String($signed))
+  } else {
+    $intermediates = @($collection | Where-Object { !$_.HasPrivateKey -and $_.Subject -ne $_.Issuer } | Select-Object -First 8 | ForEach-Object { [Convert]::ToBase64String($_.RawData) })
+    [Console]::Write((ConvertTo-Json -InputObject @{ certificate = [Convert]::ToBase64String($leaf.RawData); intermediates = $intermediates } -Compress))
+  }
+} finally {
+  if ($rsa) { $rsa.Dispose() }
+  foreach ($cert in $collection) { $cert.Dispose() }
+  [Array]::Clear($bytes, 0, $bytes.Length)
+}
+`;
+type A1Signer = {
+  certificate: Buffer;
+  intermediates?: Buffer[];
+  sign: (attributes: Uint8Array) => Promise<Buffer>;
+};
+async function unlockWindowsA1(password: string, encoded: string): Promise<A1Signer> {
+  const executable = windowsA1Executable();
+  if (!executable || !password.length || password.length > 256 || /[\r\n\0]/u.test(password))
+    return invalid();
+  const args = [
+    executable,
+    "-NoProfile",
+    "-NonInteractive",
+    "-EncodedCommand",
+    Buffer.from(windowsA1Script, "utf16le").toString("base64"),
+  ];
+  const call = async (attributes?: Uint8Array, fingerprint?: string) => {
+    const input = Buffer.from(
+      JSON.stringify({
+        password,
+        container: encoded,
+        ...(attributes
+          ? { attributes: Buffer.from(attributes).toString("base64"), fingerprint }
+          : {}),
+      }),
+    );
+    try {
+      return await invoke(args, input);
+    } finally {
+      input.fill(0);
+    }
+  };
+  const output = await call();
+  const result: unknown = JSON.parse(output.toString("utf8"));
+  output.fill(0);
+  if (
+    !result ||
+    typeof result !== "object" ||
+    !("certificate" in result) ||
+    typeof result.certificate !== "string" ||
+    !("intermediates" in result) ||
+    !Array.isArray(result.intermediates) ||
+    result.intermediates.length > 8 ||
+    !result.intermediates.every((item: unknown) => typeof item === "string" && item.length < 45000)
+  )
+    return invalid();
+  const certificate = new X509Certificate(Buffer.from(result.certificate, "base64"));
+  if (certificate.ca || certificate.publicKey.asymmetricKeyType !== "rsa") return invalid();
+  icpCertificateCpf(certificate.raw);
+  const fingerprint = createHash("sha256").update(certificate.raw).digest("hex");
+  const intermediates = result.intermediates.map(
+    (item: string) => new X509Certificate(Buffer.from(item, "base64")).raw,
+  );
+  let used = false;
+  return {
+    certificate: certificate.raw,
+    intermediates,
+    sign: async (attributes) => {
+      if (used) return invalid();
+      used = true;
+      const signature = await call(attributes, fingerprint);
+      try {
+        return Buffer.from(signature.toString("ascii"), "base64");
+      } finally {
+        signature.fill(0);
+      }
+    },
+  };
+}
 export async function unlockA1(
   password: string,
   executable = opensslPath(),
   path = process.env.PLUMA_A1_PKCS12,
-) {
+): Promise<A1Signer> {
+  if (executable === undefined && windowsA1Executable()) {
+    if (!file(path) || statSync(path).size > 1024 * 1024) return invalid();
+    const bytes = readFileSync(path);
+    try {
+      return await unlockWindowsA1(password, bytes.toString("base64"));
+    } finally {
+      bytes.fill(0);
+    }
+  }
   if (
     !file(executable) ||
     !file(path) ||
@@ -194,12 +319,18 @@ export function cleanupAbandonedA1Imports(directory = tmpdir(), now = Date.now()
 
 /** One-use import of a physician-selected PKCS#12 container. Never accept a path from the client. */
 export async function unlockA1File(password: string, encoded: string, executable = opensslPath()) {
-  if (!file(executable) || !encoded.length || encoded.length > 1398104) return invalid();
+  if (
+    (!file(executable) && !(executable === undefined && windowsA1Executable())) ||
+    !encoded.length ||
+    encoded.length > 1398104
+  )
+    return invalid();
   const bytes = Buffer.from(encoded, "base64");
   let dir: string | undefined;
   try {
     if (!bytes.length || bytes.length > 1024 * 1024 || bytes.toString("base64") !== encoded)
       return invalid();
+    if (executable === undefined) return await unlockWindowsA1(password, encoded);
     dir = mkdtempSync(join(tmpdir(), "pluma-a1-import-" + process.pid + "-"));
     const path = join(dir, "certificate.p12");
     writeFileSync(path, bytes, { mode: 0o600, flag: "wx" });

@@ -18,6 +18,8 @@ import {
 import type {
   AudioArchiveGovernanceInput,
   CreatePatientDocumentInput,
+  PatientDocument,
+  SigningSourceKind,
 } from "@medsuite/contracts/patient-document";
 import {
   patientDocumentListOutputSchema,
@@ -103,4 +105,21 @@ export function createDocumentOperations(api: RpcClientNode) {
     getCertificate,
     updateCertificate,
   };
+}
+
+// The archive list is authoritative; compare the exact source revision, never just its ID.
+export function activeSignedDocument(
+  documents: readonly PatientDocument[],
+  patientId: string,
+  kind: SigningSourceKind,
+  sourceId: string,
+  updatedAt: string,
+) {
+  return documents.find(
+    (entry) =>
+      entry.patientId === patientId &&
+      entry.signedPdf?.sourceKind === kind &&
+      entry.signedPdf.sourceId === sourceId &&
+      entry.signedPdf.sourceUpdatedAt === updatedAt,
+  );
 }

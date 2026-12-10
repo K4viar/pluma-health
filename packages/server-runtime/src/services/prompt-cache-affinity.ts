@@ -4,7 +4,7 @@ import type { CloudZdrProvider } from "@medsuite/contracts/ai/provider-config";
 export interface PromptCacheScope {
   readonly vaultId: string;
   readonly actorId: string;
-  readonly kind: "encounter" | "assistant-thread" | "document";
+  readonly kind: "encounter" | "assistant-thread" | "document" | "patient-overview";
   readonly subjectId: string;
   readonly patientId?: string | null | undefined;
 }

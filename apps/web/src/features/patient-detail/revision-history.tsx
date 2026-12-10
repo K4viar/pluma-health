@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ClinicalRevision, RevisionEntityType } from "@medsuite/contracts/revision";
 import { Skeleton } from "@medsuite/ui";
-import { EmptyState } from "../../components/ui/primitives";
+import { Button, EmptyState } from "../../components/ui/primitives";
 import { listClinicalRevisions, queryKeys } from "../../lib/api";
 import { buildRevisionDiff } from "../../lib/revision-diff";
 import { formatDateTime } from "./helpers";
@@ -22,8 +22,18 @@ export function RevisionHistory({
 
   return (
     <div className="mt-5">
-      <h3 className="mb-2 text-sm font-semibold uppercase text-clinical-muted">{title}</h3>
-      {revisions.isLoading ? (
+      <h3 className="mb-2 text-sm font-semibold text-clinical-text">{title}</h3>
+      {revisions.isError ? (
+        <div
+          role="alert"
+          className="grid justify-items-start gap-2 text-sm text-clinical-danger-ink"
+        >
+          Não foi possível carregar o histórico deste registro.
+          <Button variant="secondary" size="sm" onClick={() => void revisions.refetch()}>
+            Tentar novamente
+          </Button>
+        </div>
+      ) : revisions.isLoading ? (
         <div className="grid gap-2">
           <output className="sr-only">Carregando revisões...</output>
           <Skeleton className="h-10 w-full" />
@@ -50,7 +60,7 @@ function RevisionDetails({ revision }: { revision: ClinicalRevision }) {
 
   return (
     <details className="min-w-0 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3">
-      <summary className="cursor-pointer text-sm font-medium text-clinical-text">
+      <summary className="cursor-pointer rounded-sm text-sm font-medium text-clinical-text break-words [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-clinical-primary">
         {formatDateTime(revision.createdAt)} · {revision.reason}
         {revision.conflictStatus === "pending-review" ? " · Aguardando conferência" : null}
       </summary>

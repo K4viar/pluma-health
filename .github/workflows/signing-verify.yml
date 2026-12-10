@@ -13,6 +13,7 @@ on:
       - "apps/server/bun-test/native-*certificate*"
       - "apps/server/bun-test/native-*vidaas*"
       - "apps/server/bun-test/native-birdid.test.ts"
+      - "apps/server/bun-test/native-external-signed-pdf.test.ts"
       - "apps/server/src/native-user-routes.ts"
       - "packages/vault-crypto/**"
       - "apps/web/src/features/vidaas-signing-panel.tsx"
@@ -93,7 +94,7 @@ jobs:
           test -x "$PLUMA_TEST_SOFTHSM_TOOL"
           test -x "$PLUMA_TEST_PKCS11_TOOL"
           test -f "$PLUMA_TEST_SOFTHSM_MODULE"
-          bun test packages/clinical-domain/test/payload.test.ts apps/server/bun-test/native-signing-evidence.test.ts apps/server/bun-test/native-birdid.test.ts packages/vault-crypto/bun-test/trusted-timestamp.test.ts apps/server/bun-test/native-local-certificate.test.ts apps/server/bun-test/native-vidaas.test.ts packages/vault-crypto/bun-test/birdid.test.ts packages/vault-crypto/bun-test/vidaas.test.ts packages/vault-crypto/bun-test/pades.test.ts apps/web/src/lib/qr-svg.test.ts
+          bun test packages/clinical-domain/test/payload.test.ts apps/server/bun-test/native-signing-evidence.test.ts apps/server/bun-test/native-birdid.test.ts packages/vault-crypto/bun-test/trusted-timestamp.test.ts apps/server/bun-test/native-local-certificate.test.ts apps/server/bun-test/native-vidaas.test.ts apps/server/bun-test/native-external-signed-pdf.test.ts packages/vault-crypto/bun-test/birdid.test.ts packages/vault-crypto/bun-test/vidaas.test.ts packages/vault-crypto/bun-test/pades.test.ts apps/web/src/lib/qr-svg.test.ts
 
   windows-native:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft

@@ -3,6 +3,8 @@ import {
   assistantDocumentAssistInputSchema,
   assistantDocumentAssistOutputSchema,
   assistantThreadSchema,
+  patientOverviewRequestSchema,
+  patientOverviewResponseSchema,
   createAssistantThreadInputSchema,
   sendAssistantMessageInputSchema,
   updateAssistantThreadInputSchema,
@@ -75,6 +77,21 @@ export function registerNativeAssistantRoutes(
     await auth(c);
     c.header("Cache-Control", "no-store");
     return c.json(result);
+  });
+
+  app.post("/api/assistant/patients/:id/overview-summary", async (c) => {
+    const actor = await auth(c);
+    const patientId = id(c);
+    const { knownSnapshot } = c.req.raw.body ? await body(c, patientOverviewRequestSchema) : {};
+    const result = await run(
+      c.req.raw.signal,
+      Effect.flatMap(ClinicalAssistantService, (service) =>
+        service.summarizePatient(actor, patientId, c.req.raw.signal, knownSnapshot),
+      ),
+    );
+    await auth(c);
+    c.header("Cache-Control", "no-store");
+    return c.json(Schema.encodeSync(patientOverviewResponseSchema)(result));
   });
 
   app.get(threads, async (c) => {

@@ -6,7 +6,7 @@ import {
 import { Schema } from "effect";
 import { useMutation } from "@tanstack/react-query";
 import { FilePenLine, FilePlus2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Button,
   Field,
@@ -26,6 +26,7 @@ import {
   formatDateTime,
 } from "./helpers";
 import { RecordList } from "./record-list";
+import { focusClinicalSection, SectionJump } from "./section-anchor";
 import type { Patient } from "./types";
 import { clinicalFormDraftLabel, useClinicalFormDraft } from "./use-clinical-form-draft";
 
@@ -52,6 +53,7 @@ export function CertificatePanel({
   showHistory?: boolean;
 }) {
   const { toast } = useToast();
+  const editorHeading = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<CreateMedicalCertificateInput>(() =>
     createEmptyCertificateForm(patient.id, consultationId),
   );
@@ -125,7 +127,7 @@ export function CertificatePanel({
       startDate: certificate.startDate,
       durationDays: certificate.durationDays,
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    focusClinicalSection(editorHeading.current);
   };
 
   if (canWrite && consultationId && !formDraft.ready) {
@@ -140,7 +142,11 @@ export function CertificatePanel({
           {formDraft.error ?? "Recuperando rascunho criptografado do atestado..."}
         </p>
         {formDraft.error ? (
-          <Button className="mt-3" variant="secondary" onClick={() => void formDraft.retry()}>
+          <Button
+            className="mt-3"
+            variant="secondary"
+            onClick={() => void formDraft.retry().catch(() => undefined)}
+          >
             Tentar novamente
           </Button>
         ) : null}
@@ -150,10 +156,23 @@ export function CertificatePanel({
 
   return (
     <Panel>
-      <SectionHeader
-        title="Atestados"
-        description="Revise identidade e conteúdo antes de emitir."
-      />
+      <div
+        ref={editorHeading}
+        tabIndex={-1}
+        className="scroll-mt-36 rounded-md focus-visible:outline-2 focus-visible:outline-clinical-primary"
+      >
+        <SectionHeader
+          title="Atestados"
+          description="Revise identidade e conteúdo antes de emitir."
+          action={
+            showHistory && !consultationId ? (
+              <SectionJump id="certificates-history">
+                Ver atestados anteriores ({certificates.length})
+              </SectionJump>
+            ) : undefined
+          }
+        />
+      </div>
       {canWrite ? (
         <>
           {editingId ? (
@@ -172,12 +191,20 @@ export function CertificatePanel({
               role="alert"
             >
               <p>{formDraft.error}</p>
-              <Button className="mt-2" variant="secondary" onClick={() => void formDraft.retry()}>
+              <Button
+                className="mt-2"
+                variant="secondary"
+                onClick={() => void formDraft.retry().catch(() => undefined)}
+              >
                 Tentar proteger novamente
               </Button>
             </div>
           ) : null}
-          <div className="grid gap-3 xl:grid-cols-[1fr_0.9fr]">
+          <div
+            className={
+              consultationId ? "grid min-w-0 gap-3" : "grid min-w-0 gap-3 xl:grid-cols-[1fr_0.9fr]"
+            }
+          >
             <div className="grid gap-3">
               <Field label="Tipo">
                 <Select
@@ -202,7 +229,7 @@ export function CertificatePanel({
                   onChange={(event) => setForm({ ...form, body: event.target.value })}
                 />
               </Field>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid min-w-0 gap-3 grid-cols-2">
                 <Field label="Data inicial">
                   <Input
                     value={form.startDate ?? ""}
@@ -285,11 +312,11 @@ export function CertificatePanel({
       )}
       {showHistory ? (
         <RecordList
+          id={!consultationId ? "certificates-history" : undefined}
           title="Atestados anteriores"
           empty="Nenhum atestado emitido."
           items={certificates.map((certificate) => ({
             id: certificate.id,
-            printHref: `/print/certificates/${certificate.id}`,
             title: certificateLabel(certificate.certificateType),
             subtitle: formatDateTime(certificate.createdAt),
             body: (
@@ -307,7 +334,7 @@ export function CertificatePanel({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Abrir prévia de impressão
+                    Abrir documento e opções de entrega
                   </a>
                 </div>
               </div>

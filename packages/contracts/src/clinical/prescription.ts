@@ -124,3 +124,6 @@ export type CreatePrescriptionInput = Schema.Schema.Type<typeof createPrescripti
 export type UpdatePrescriptionInput = Schema.Schema.Type<typeof updatePrescriptionInputSchema>;
 export type PrescriptionPreviewInput = Schema.Schema.Type<typeof prescriptionPreviewInputSchema>;
 export type PrescriptionPreviewOutput = Schema.Schema.Type<typeof prescriptionPreviewOutputSchema>;
+
+export const prescriptionDispensationNotice =
+  "O Pluma não integra o SNCR. Para receitas controladas e sujeitas à retenção (inclusive antimicrobianos), utilize o receituário físico regulamentar, assinado e carimbado quando exigido, ou um serviço eletrônico integrado, como a Prescrição Eletrônica do CFM ou o Memed quando habilitado. O registro de emissão não equivale a um PDF assinado ICP-Brasil.";

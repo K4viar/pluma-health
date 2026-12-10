@@ -44,6 +44,7 @@ export function PatientHeader({
   canExport,
   patient,
   safetyEntries,
+  compactSafety = false,
   safetyState,
   onAttend,
   attendPending,
@@ -56,6 +57,7 @@ export function PatientHeader({
   canExport: boolean;
   patient: Patient;
   safetyEntries: PatientSafetyEntry[];
+  compactSafety?: boolean;
   safetyState: "loading" | "error" | "ready";
   onAttend: () => void;
   attendPending: boolean;
@@ -255,11 +257,23 @@ export function PatientHeader({
         <div className="mt-1.5 grid gap-1.5">
           {safetyState === "ready" ? (
             <>
-              <div className="flex max-w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto text-[11px] sm:flex-wrap">
+              <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
                 <SafetyChip tone="red" label="Alergias" entries={activeAllergies} />
                 <SafetyChip tone="amber" label="Alertas" entries={activeAlerts} />
-                <SafetyChip tone="blue" label="Problemas" entries={activeProblems} />
-                <SafetyChip tone="green" label="Medicamentos" entries={activeMedications} />
+                <SafetyChip
+                  tone="blue"
+                  label="Problemas"
+                  entries={activeProblems}
+                  compact
+                  overviewLink={compactSafety}
+                />
+                <SafetyChip
+                  tone="green"
+                  label="Medicamentos"
+                  entries={activeMedications}
+                  compact
+                  overviewLink={compactSafety}
+                />
                 {canWrite && !safetyAddOpen ? (
                   <Button
                     size="sm"
@@ -530,10 +544,14 @@ function SafetyChip({
   tone,
   label,
   entries,
+  compact = false,
+  overviewLink = false,
 }: {
   tone: "red" | "amber" | "blue" | "green";
   label: string;
   entries: PatientSafetyEntry[];
+  compact?: boolean;
+  overviewLink?: boolean;
 }) {
   const color = {
     red: "border-clinical-danger/35 bg-clinical-danger-surface text-clinical-danger-ink",
@@ -542,8 +560,35 @@ function SafetyChip({
     green: "border-clinical-success/35 bg-clinical-success-surface text-clinical-success-ink",
   }[tone];
   const text = entries.length ? entries.map((entry) => entry.label).join(", ") : "sem registro";
+  if (compact && entries.length > 3 && overviewLink)
+    return (
+      <a
+        href="#overview-safety"
+        className={`rounded-md border px-1.5 py-0.5 underline decoration-dotted focus-visible:outline-2 focus-visible:outline-clinical-primary ${color}`}
+      >
+        <strong>{label}:</strong> {entries.length} registros ativos
+      </a>
+    );
+  if (compact && entries.length > 3)
+    return (
+      <details className={`min-w-0 max-w-full rounded-md border px-1.5 py-0.5 ${color}`}>
+        <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-clinical-primary">
+          <strong>{label}:</strong> {entries.length} registros ativos
+        </summary>
+        <ul className="mt-1 grid gap-1 border-t border-current/20 pt-1 text-xs">
+          {entries.map((entry) => (
+            <li key={entry.id} className="break-words [overflow-wrap:anywhere]">
+              {entry.label}
+              {entry.details ? " — " + entry.details : ""}
+            </li>
+          ))}
+        </ul>
+      </details>
+    );
   return (
-    <span className={`shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 ${color}`}>
+    <span
+      className={`min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] rounded-md border px-1.5 py-0.5 ${color}`}
+    >
       <strong>{label}:</strong> {text}
     </span>
   );

@@ -122,7 +122,12 @@ export const workspaceApi = {
     apiFetch(profileResult, `patients/${id}/archive`, "$post", { reason }),
   completeness: () => apiFetch(completeness, "patients-completeness"),
   listPending: (
-    filter: { scope?: PendingScope; search?: string; status?: PendingItem["status"] } = {},
+    filter: {
+      scope?: PendingScope;
+      search?: string;
+      status?: PendingItem["status"];
+      patientId?: string;
+    } = {},
   ) => apiFetch(pendingsResult, "pending-items", "$get", undefined, filter),
   createPending: (input: Partial<CreatePendingItemInput> & Pick<CreatePendingItemInput, "title">) =>
     apiFetch(pendingResult, "pending-items", "$post", input),

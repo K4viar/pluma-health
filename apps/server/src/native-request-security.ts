@@ -128,7 +128,10 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
             : c.req.method === "POST" &&
                 (c.req.path === "/api/patient-documents" ||
                   c.req.path === "/api/vidaas/prepare" ||
-                  /^\/api\/vidaas\/attempts\/[^/]+\/finish-local$/u.test(c.req.path))
+                  c.req.path === "/api/vidaas/smoke-local" ||
+                  /^\/api\/vidaas\/attempts\/[^/]+\/(?:finish-local|import-signed)$/u.test(
+                    c.req.path,
+                  ))
               ? 16 * 1024 * 1024
               : (c.req.method === "POST" || c.req.method === "PATCH") &&
                   c.req.path.startsWith("/api/letterheads")
@@ -145,5 +148,20 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
     })(c, next),
   );
 
-  return { secureCookie, origins, isLoopbackClient, isDirectLocalSigningClient, resolveClientIp };
+  // External import only handles a reviewed PDF, never a native private key or PIN.
+  // Permit authenticated HTTPS hub clients without extending native signing privileges.
+  const isExternalSigningClient = (c: Context) =>
+    isDirectLocalSigningClient(c) ||
+    (secureCookie &&
+      c.req.header("host") === publicUrl.host &&
+      (c.req.header("origin") === publicUrl.origin ||
+        (c.req.method === "GET" && !c.req.header("origin"))));
+  return {
+    secureCookie,
+    origins,
+    isLoopbackClient,
+    isDirectLocalSigningClient,
+    isExternalSigningClient,
+    resolveClientIp,
+  };
 }

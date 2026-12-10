@@ -3,7 +3,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MockLanguageModelV4 } from "ai/test";
 import { Schema } from "effect";
-import { assistantThreadSchema } from "@medsuite/contracts/ai/assistant";
+import {
+  assistantThreadSchema,
+  patientOverviewSummarySchema,
+} from "@medsuite/contracts/ai/assistant";
 import { consultationOutputSchema } from "@medsuite/contracts/consultation";
 import { userListOutputSchema } from "@medsuite/contracts/auth";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
@@ -23,10 +26,31 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
   const privateMessage = "MENSAGEM_CLINICA_SINTETICA_3720";
   const privateReply = "RESPOSTA_CLINICA_SINTETICA_6846";
   let semanticStep = 0;
+  let overviewSource = 1;
+  let overviewCalls = 0;
   const model = new MockLanguageModelV4({
     doGenerate: async ({ prompt, responseFormat }) => {
       if (responseFormat?.type === "json") {
         const promptText = JSON.stringify(prompt);
+        if (promptText.includes("síntese longitudinal breve")) {
+          overviewCalls++;
+          expect(promptText).toContain(ownFinding);
+          expect(promptText).not.toContain(foreignFinding);
+          expect(promptText).not.toContain("Nota manual atual");
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  items: [{ text: ownFinding, sourceNumbers: [overviewSource] }],
+                }),
+              },
+            ],
+            finishReason,
+            usage,
+            warnings: [],
+          };
+        }
         if (promptText.includes("Informe PA e FC")) {
           expect(promptText).toContain("PA: 128/82");
           expect(promptText).toContain("FC: 76 bpm");
@@ -161,6 +185,44 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
         })
       ).status,
     ).toBe(200);
+    for (let index = 0; index < 36; index++) {
+      const lab = await api.send("/api/patients/" + first.id + "/labs", "POST", {
+        analyte: "creatinine",
+        value: 1 + index / 100,
+        unit: "mg/dL",
+      });
+      expect(lab.status).toBe(201);
+    }
+    const overviewPath = "/api/assistant/patients/" + first.id + "/overview-summary";
+    const overview = await api.send(overviewPath, "POST");
+    expect(overview.status).toBe(200);
+    const result = Schema.decodeUnknownSync(patientOverviewSummarySchema)(await overview.json());
+    expect(result.items[0]?.citations[0]?.excerpt).toContain(ownFinding);
+    expect(result.omittedSources).toBeGreaterThanOrEqual(4);
+    expect(overview.headers.get("cache-control")).toBe("no-store");
+    const warm = await api.send(overviewPath, "POST", { knownSnapshot: result.snapshot });
+    expect(warm.status).toBe(200);
+    expect(await warm.json()).toEqual({ unchanged: true, snapshot: result.snapshot });
+    expect(overviewCalls).toBe(1);
+    expect((await api.send(overviewPath, "POST", { knownSnapshot: "not-a-token" })).status).toBe(
+      400,
+    );
+    expect(overviewCalls).toBe(1);
+    const updatedLab = await api.send("/api/patients/" + first.id + "/labs", "POST", {
+      analyte: "glucose",
+      value: 102,
+      unit: "mg/dL",
+    });
+    expect(updatedLab.status).toBe(201);
+    const changed = await api.send(overviewPath, "POST", { knownSnapshot: result.snapshot });
+    expect(changed.status).toBe(200);
+    expect(
+      Schema.decodeUnknownSync(patientOverviewSummarySchema)(await changed.json()).snapshot,
+    ).not.toBe(result.snapshot);
+    expect(overviewCalls).toBe(2);
+    overviewSource = 9999;
+    expect((await api.send(overviewPath, "POST")).ok).toBe(false);
+    overviewSource = 1;
     const created = await api.send(threads, "POST", {
       title: "Conversa clínica sintética",
       consultationId: consultation.id,

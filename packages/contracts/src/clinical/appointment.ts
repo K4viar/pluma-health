@@ -127,6 +127,7 @@ export const appointmentListQuerySchema = paginationQuerySchema
       Schema.Struct({
         ...appointmentWindowFields,
         clinicianUserId: Schema.optional(Schema.NonEmptyString),
+        patientId: Schema.optional(idSchema),
         date: Schema.optional(calendarDateSchema),
         from: Schema.optional(calendarDateSchema),
         to: Schema.optional(calendarDateSchema),

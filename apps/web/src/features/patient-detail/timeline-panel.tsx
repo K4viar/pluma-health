@@ -2,6 +2,7 @@ import type { PatientLongitudinalContext } from "@medsuite/contracts/realtime/en
 import { labAnalyteLabel, labValueLabel } from "@medsuite/client-runtime/lab-review";
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import type {
   listCertificates,
   listConsultations,
@@ -22,6 +23,7 @@ import {
 import { certificateLabel, formatDate, formatDateTime } from "./helpers";
 
 export function TimelinePanel({
+  patientId,
   consultations,
   prescriptions,
   examRequests,
@@ -30,6 +32,7 @@ export function TimelinePanel({
   labs,
   acceptedScores,
 }: {
+  patientId: string;
   consultations: Awaited<ReturnType<typeof listConsultations>>["consultations"];
   prescriptions: Awaited<ReturnType<typeof listPrescriptions>>["prescriptions"];
   examRequests: Awaited<ReturnType<typeof listExamRequests>>["examRequests"];
@@ -48,12 +51,23 @@ export function TimelinePanel({
     type: string;
     searchText: string;
     body: ReactNode;
+    action?: ReactNode;
   }> = [
     ...consultations.map((item) => ({
       id: item.id,
       date: item.consultationDate,
-      title: item.title,
+      title: item.title || "Atendimento",
       type: "Consulta",
+      action: (
+        <Link
+          to="/patients/$patientId"
+          params={{ patientId }}
+          search={{ tab: "consulta", encounterId: item.id }}
+          className="text-xs font-medium text-clinical-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-clinical-primary"
+        >
+          Abrir atendimento
+        </Link>
+      ),
       searchText: `${item.title} ${item.reasonForEncounter} ${item.assessment} ${item.plan}`,
       body: (
         <div
@@ -126,7 +140,10 @@ export function TimelinePanel({
 
   return (
     <Panel>
-      <SectionHeader title="Linha do tempo" description="Tudo do paciente em ordem cronológica." />
+      <SectionHeader
+        title="Linha do tempo"
+        description="Registros clínicos em ordem cronológica, dos mais recentes aos mais antigos."
+      />
       <div className="mb-4 grid gap-3 sm:grid-cols-[12rem_1fr]">
         <Field label="Tipo de registro">
           <Select
@@ -157,6 +174,20 @@ export function TimelinePanel({
           />
         </Field>
       </div>
+      {typeFilter !== "all" || search.trim() ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="mb-2"
+          onClick={() => {
+            setTypeFilter("all");
+            setSearch("");
+            setVisibleLimit(20);
+          }}
+        >
+          Limpar filtros
+        </Button>
+      ) : null}
       {visibleItems.length > 0 ? (
         <div className="grid gap-3">
           <p className="text-xs text-clinical-muted">
@@ -167,14 +198,21 @@ export function TimelinePanel({
               key={`${item.type}-${item.id}`}
               className="rounded-md border border-clinical-border bg-clinical-surface p-3"
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge>{item.type}</Badge>
-                <h3 className="font-medium text-clinical-text">{item.title}</h3>
-                <time className="text-sm text-clinical-muted" dateTime={item.date}>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Badge>{item.type}</Badge>
+                  <h3 className="min-w-0 break-words text-sm font-semibold text-clinical-text [overflow-wrap:anywhere]">
+                    {item.title}
+                  </h3>
+                </div>
+                <time className="text-xs tabular-nums text-clinical-muted" dateTime={item.date}>
                   {item.date.length === 10 ? formatDate(item.date) : formatDateTime(item.date)}
                 </time>
               </div>
-              <div className="mt-2 text-sm text-clinical-text">{item.body}</div>
+              <div className="mt-2 break-words text-sm text-clinical-text [overflow-wrap:anywhere]">
+                {item.body}
+              </div>
+              {item.action ? <div className="mt-2">{item.action}</div> : null}
             </article>
           ))}
           {visibleItems.length < filteredItems.length ? (

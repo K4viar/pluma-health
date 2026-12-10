@@ -130,3 +130,34 @@ export async function savePatientFile(
   checkDeadline(deadline);
   return saved === true;
 }
+
+// The server verifies the archived bytes against signedPdf.sha256 before hydration.
+// Check the returned identity and digest against the independently selected archive.
+export async function saveArchivedSignedPdf(
+  hub: import("./hub").Hub,
+  patientId: string,
+  documentId: string,
+  sha256: string,
+  openWhenSaved = false,
+) {
+  const epoch = hub.http.accessEpoch();
+  const { patientDocument: doc } = await hub.documents.getPatientDocument(documentId);
+  if (
+    doc.id !== documentId ||
+    doc.patientId !== patientId ||
+    doc.signedPdf?.sha256 !== sha256 ||
+    doc.mimeType !== "application/pdf"
+  )
+    throw new Error("Não foi possível confirmar o PDF assinado.");
+  return savePatientFile(
+    hub,
+    {
+      fileName: doc.fileName,
+      mimeType: doc.mimeType,
+      content: doc.contentBase64,
+      base64: true,
+      openWhenSaved,
+    },
+    epoch,
+  );
+}

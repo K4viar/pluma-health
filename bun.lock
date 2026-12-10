@@ -26,7 +26,7 @@
     },
     "apps/android": {
       "name": "@medsuite/android",
-      "version": "0.0.1-alpha",
+      "version": "0.0.2-alpha",
       "dependencies": {
         "@medsuite/client-runtime": "workspace:*",
         "@medsuite/contracts": "workspace:*",
@@ -64,7 +64,7 @@
     },
     "apps/desktop": {
       "name": "@medsuite/desktop",
-      "version": "0.0.1-alpha",
+      "version": "0.0.2-alpha",
       "dependencies": {
         "@medsuite/contracts": "workspace:*",
         "@medsuite/shared": "workspace:*",
@@ -78,7 +78,7 @@
     },
     "apps/server": {
       "name": "@medsuite/server",
-      "version": "0.0.1-alpha",
+      "version": "0.0.2-alpha",
       "dependencies": {
         "@hono/bun": "1.0.1",
         "@medsuite/ai-pipeline": "workspace:*",
@@ -106,7 +106,7 @@
     },
     "apps/web": {
       "name": "@medsuite/web",
-      "version": "0.0.1-alpha",
+      "version": "0.0.2-alpha",
       "dependencies": {
         "@effect/atom-react": "catalog:",
         "@medsuite/client-runtime": "workspace:*",

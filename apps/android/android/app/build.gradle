@@ -32,8 +32,8 @@ android {
         applicationId "br.com.medsuite.peplocal.alpha"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "0.0.1-alpha"
+        versionCode 2
+        versionName "0.0.2-alpha"
     }
     // Explicit disposable test-only source set. Never changes release trust or package identity.
     if (project.hasProperty("plumaSyntheticTlsDir")) {
@@ -45,13 +45,13 @@ android {
         sourceSets.debug.res.srcDir(new File(fixture, "res"))
         buildTypes.debug.applicationIdSuffix = ".synthetic"
     }
-    if (System.getenv("PEP_ANDROID_KEYSTORE")) {
+    if (System.getenv("PLUMA_ANDROID_KEYSTORE")) {
         signingConfigs {
             release {
-                storeFile file(System.getenv("PEP_ANDROID_KEYSTORE"))
-                storePassword System.getenv("PEP_ANDROID_STORE_PASSWORD")
-                keyAlias "pep-local-alpha"
-                keyPassword System.getenv("PEP_ANDROID_STORE_PASSWORD")
+                storeFile file(System.getenv("PLUMA_ANDROID_KEYSTORE"))
+                storePassword System.getenv("PLUMA_ANDROID_STORE_PASSWORD")
+                keyAlias "pluma-health-release"
+                keyPassword System.getenv("PLUMA_ANDROID_STORE_PASSWORD")
             }
         }
         buildTypes.release.signingConfig signingConfigs.release
@@ -60,8 +60,8 @@ android {
 
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     doFirst {
-        if (!System.getenv("PEP_ANDROID_KEYSTORE") || !System.getenv("PEP_ANDROID_STORE_PASSWORD")) {
-            throw new GradleException("A versão de distribuição exige PEP_ANDROID_KEYSTORE e PEP_ANDROID_STORE_PASSWORD.")
+        if (!project.hasProperty("plumaUnsignedRelease") && (!System.getenv("PLUMA_ANDROID_KEYSTORE") || !System.getenv("PLUMA_ANDROID_STORE_PASSWORD"))) {
+            throw new GradleException("A versão de distribuição exige PLUMA_ANDROID_KEYSTORE e PLUMA_ANDROID_STORE_PASSWORD.")
         }
     }
 }

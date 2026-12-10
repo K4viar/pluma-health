@@ -1,3 +1,7 @@
+import { activeSignedDocument } from "@medsuite/client-runtime/operations";
+import { useQuery } from "@tanstack/react-query";
+import { listPatientDocuments, queryKeys } from "../../lib/api";
+import { SignedPdfActions } from "../signed-pdf-actions";
 import type { MedicalCertificate } from "@medsuite/contracts/certificate";
 import type { EncounterDocument } from "@medsuite/contracts/clinical/encounter-documents";
 import type { ExamRequest } from "@medsuite/contracts/exam-request";
@@ -14,7 +18,9 @@ import { copyText } from "../settings/copy-text";
 
 export interface ShareableSignedDocument {
   readonly id: string;
-  readonly kind: "prescription" | "examRequest" | "certificate" | "document";
+  readonly patientId: string;
+  readonly updatedAt: string;
+  readonly kind: "prescription" | "examRequest" | "certificate" | "document" | "consultation";
   readonly title: string;
   readonly signedAt: string;
   readonly signatureLabel: string;
@@ -124,6 +130,8 @@ export function buildSignedEncounterDocuments(input: {
     if (!prescription.signatureDigital.trim()) continue;
     items.push({
       id: prescription.id,
+      patientId: input.patient.id,
+      updatedAt: prescription.updatedAt,
       kind: "prescription",
       title: `Receita ${index + 1}`,
       signedAt: prescription.createdAt,
@@ -136,6 +144,8 @@ export function buildSignedEncounterDocuments(input: {
     if (!examRequest.signatureDigital.trim()) continue;
     items.push({
       id: examRequest.id,
+      patientId: input.patient.id,
+      updatedAt: examRequest.updatedAt,
       kind: "examRequest",
       title: `Solicitação de exames ${index + 1}`,
       signedAt: examRequest.createdAt,
@@ -148,6 +158,8 @@ export function buildSignedEncounterDocuments(input: {
     if (!certificate.signatureDigital.trim()) continue;
     items.push({
       id: certificate.id,
+      patientId: input.patient.id,
+      updatedAt: certificate.updatedAt,
       kind: "certificate",
       title: `Atestado ${index + 1}`,
       signedAt: certificate.createdAt,
@@ -161,6 +173,8 @@ export function buildSignedEncounterDocuments(input: {
     if (!text) continue;
     items.push({
       id: doc.id,
+      patientId: input.patient.id,
+      updatedAt: doc.updatedAt,
       kind: "document",
       title: doc.title,
       signedAt: doc.updatedAt,
@@ -169,6 +183,23 @@ export function buildSignedEncounterDocuments(input: {
     });
   }
   return items;
+}
+
+function archiveFor(
+  doc: ShareableSignedDocument,
+  archives: Awaited<ReturnType<typeof listPatientDocuments>>["patientDocuments"],
+) {
+  return activeSignedDocument(
+    archives,
+    doc.patientId,
+    doc.kind === "certificate"
+      ? "medicalCertificate"
+      : doc.kind === "document"
+        ? "encounterDocument"
+        : doc.kind,
+    doc.id,
+    doc.updatedAt,
+  );
 }
 
 function escapeHtml(value: string): string {
@@ -261,7 +292,26 @@ export function ShareSignedDocumentsDialog({
   const [copied, setCopied] = useState(false);
   useDialogFocus(dialogRef, onClose, true);
 
-  const chosen = documents.filter((doc) => selectedIds.has(doc.id));
+  const patientId = documents[0]?.patientId ?? "";
+  const archives = useQuery({
+    queryKey: queryKeys.patientDocuments(patientId),
+    queryFn: () => listPatientDocuments(patientId),
+    enabled: Boolean(patientId),
+    refetchOnMount: "always",
+  });
+  const verified = archives.isSuccess && !archives.isFetching;
+  const archived = archives.data?.patientDocuments ?? [];
+  const unsigned = documents.filter(
+    (doc) => doc.kind !== "consultation" && !archiveFor(doc, archived),
+  );
+  const chosen = verified ? unsigned.filter((doc) => selectedIds.has(doc.id)) : [];
+  async function confirmUnsigned() {
+    const fresh = await listPatientDocuments(patientId);
+    if (chosen.some((doc) => archiveFor(doc, fresh.patientDocuments))) {
+      await archives.refetch();
+      throw new Error("Há um PDF assinado. Utilize o arquivo original.");
+    }
+  }
   const combinedText = chosen
     .map((doc) => doc.plainText)
     .join("\n\n==============================\n\n");
@@ -271,13 +321,29 @@ export function ShareSignedDocumentsDialog({
   async function handleNativeShare() {
     setError("");
     setFeedback("");
+    try {
+      await confirmUnsigned();
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Não foi possível verificar as assinaturas.",
+      );
+      return;
+    }
     const result = await invokeSystemShare(patientName, chosen, combinedText);
     if (result.status === "shared") setFeedback("Compartilhamento aberto com sucesso.");
     else if (result.status === "error" && result.message) setError(result.message);
   }
 
-  function handleDownload() {
+  async function handleDownload() {
     setError("");
+    try {
+      await confirmUnsigned();
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Não foi possível verificar as assinaturas.",
+      );
+      return;
+    }
     const html = buildPrintableHtmlBundle(patientName, chosen);
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -294,6 +360,7 @@ export function ShareSignedDocumentsDialog({
   async function handleCopy() {
     setError("");
     try {
+      await confirmUnsigned();
       await copyText(combinedText);
       setCopied(true);
       setFeedback("Texto dos documentos copiado para a área de transferência.");
@@ -318,7 +385,7 @@ export function ShareSignedDocumentsDialog({
             data-dialog-initial-focus
             className="text-lg font-semibold"
           >
-            Compartilhar cópias de documentos com o paciente
+            Compartilhar documentos com o paciente
           </h2>
           <p className="mt-1 text-sm text-clinical-muted">
             Paciente: <strong>{patientName}</strong>
@@ -331,32 +398,50 @@ export function ShareSignedDocumentsDialog({
 
       <fieldset className="mt-4 grid gap-2">
         <legend className="mb-1 text-sm font-semibold">Selecione os documentos</legend>
-        {documents.map((doc) => (
-          <label
-            key={doc.id}
-            className="flex items-start justify-between gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-3 text-sm"
-          >
-            <span className="flex items-start gap-2.5">
-              <input
-                type="checkbox"
-                className="mt-1 size-4"
-                checked={selectedIds.has(doc.id)}
-                onChange={(event) => {
-                  const next = new Set(selectedIds);
-                  if (event.target.checked) next.add(doc.id);
-                  else next.delete(doc.id);
-                  setSelectedIds(next);
-                  setCopied(false);
-                }}
-              />
-              <span>
-                <span className="block font-medium text-clinical-text">{doc.title}</span>
-                <span className="block text-xs text-clinical-muted">{doc.signatureLabel}</span>
+        {!verified && (
+          <p role="alert">Confira a disponibilidade dos PDFs assinados antes de compartilhar.</p>
+        )}
+        {verified &&
+          documents.map((doc) => {
+            const archive = archiveFor(doc, archived);
+            return archive?.signedPdf ? (
+              <div key={doc.id} className="grid gap-2 rounded border border-clinical-border p-3">
+                <strong>{doc.title}</strong>
+                <SignedPdfActions
+                  documentId={archive.id}
+                  sha256={archive.signedPdf.sha256}
+                  detachedSignatureDocumentId={archive.signedPdf.detachedSignatureDocumentId}
+                />
+              </div>
+            ) : null;
+          })}
+        {verified &&
+          unsigned.map((doc) => (
+            <label
+              key={doc.id}
+              className="flex items-start justify-between gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-3 text-sm"
+            >
+              <span className="flex items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  className="mt-1 size-4"
+                  checked={selectedIds.has(doc.id)}
+                  onChange={(event) => {
+                    const next = new Set(selectedIds);
+                    if (event.target.checked) next.add(doc.id);
+                    else next.delete(doc.id);
+                    setSelectedIds(next);
+                    setCopied(false);
+                  }}
+                />
+                <span>
+                  <span className="block font-medium text-clinical-text">{doc.title}</span>
+                  <span className="block text-xs text-clinical-muted">{doc.signatureLabel}</span>
+                </span>
               </span>
-            </span>
-            <Badge tone="slate">Sem assinatura ICP-Brasil</Badge>
-          </label>
-        ))}
+              <Badge tone="slate">Sem assinatura ICP-Brasil</Badge>
+            </label>
+          ))}
       </fieldset>
 
       <label className="mt-4 flex items-start gap-2.5 rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-xs text-clinical-warning-ink">
@@ -405,7 +490,7 @@ export function ShareSignedDocumentsDialog({
           variant={nativeShareSupported ? "secondary" : "primary"}
           disabled={!canShare}
           data-testid="share-download-button"
-          onClick={handleDownload}
+          onClick={() => void handleDownload()}
         >
           <Download size={15} /> Baixar para enviar
         </Button>
@@ -421,7 +506,7 @@ export function ShareSignedDocumentsDialog({
         </Button>
         {onPrint ? (
           <Button type="button" variant="ghost" onClick={onPrint}>
-            <Printer size={15} /> Imprimir / PDF
+            <Printer size={15} /> Imprimir cópia em papel (sem validade digital)
           </Button>
         ) : null}
       </div>
@@ -433,7 +518,7 @@ export function SignedDocumentsHandoverBar({
   patientName,
   documents,
   onOpenPrint,
-  title = "Documentos emitidos · cópias sem assinatura ICP-Brasil",
+  title = "Documentos emitidos",
 }: {
   patientName: string;
   documents: readonly ShareableSignedDocument[];
@@ -441,6 +526,14 @@ export function SignedDocumentsHandoverBar({
   title?: string;
 }) {
   const [sharingDocs, setSharingDocs] = useState<readonly ShareableSignedDocument[] | null>(null);
+  const patientId = documents[0]?.patientId ?? "";
+  const archives = useQuery({
+    queryKey: queryKeys.patientDocuments(patientId),
+    queryFn: () => listPatientDocuments(patientId),
+    enabled: Boolean(patientId),
+    refetchOnMount: "always",
+  });
+  const ready = archives.isSuccess && !archives.isFetching;
   if (!documents.length) return null;
 
   return (
@@ -458,6 +551,7 @@ export function SignedDocumentsHandoverBar({
             type="button"
             size="sm"
             data-testid="handover-share-all"
+            disabled={!ready}
             onClick={() => setSharingDocs(documents)}
           >
             <Share2 size={14} /> Compartilhar com paciente
@@ -470,47 +564,65 @@ export function SignedDocumentsHandoverBar({
               data-testid="handover-print-all"
               onClick={onOpenPrint}
             >
-              <Printer size={14} /> Imprimir / Salvar PDF
+              <Printer size={14} /> Imprimir cópia em papel (sem validade digital)
             </Button>
           ) : null}
         </div>
       </div>
 
       <ul className="grid gap-2">
-        {documents.map((doc) => (
-          <li
-            key={doc.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-clinical-border bg-clinical-surface px-3 py-2"
-          >
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{doc.title}</span>
-                <Badge tone="slate">Sem assinatura ICP-Brasil</Badge>
+        {documents.map((doc) => {
+          const archive = ready ? archiveFor(doc, archives.data.patientDocuments) : undefined;
+          return (
+            <li
+              key={doc.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-clinical-border bg-clinical-surface px-3 py-2"
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{doc.title}</span>
+                  <Badge tone="slate">
+                    {archive?.signedPdf
+                      ? "PDF assinado"
+                      : ready
+                        ? "Sem assinatura ICP-Brasil"
+                        : "Conferindo assinatura"}
+                  </Badge>
+                </div>
+                <p className="truncate text-xs text-clinical-muted">{doc.signatureLabel}</p>
               </div>
-              <p className="truncate text-xs text-clinical-muted">{doc.signatureLabel}</p>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => setSharingDocs([doc])}
-              >
-                <Share2 size={13} /> Compartilhar
-              </Button>
-              {doc.printPath ? (
-                <a
-                  href={doc.printPath}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-h-8 items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle"
-                >
-                  <Printer size={13} /> Imprimir
-                </a>
-              ) : null}
-            </div>
-          </li>
-        ))}
+              {archive?.signedPdf ? (
+                <SignedPdfActions
+                  documentId={archive.id}
+                  sha256={archive.signedPdf.sha256}
+                  detachedSignatureDocumentId={archive.signedPdf.detachedSignatureDocumentId}
+                />
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={!ready}
+                    onClick={() => setSharingDocs([doc])}
+                  >
+                    <Share2 size={13} /> Compartilhar
+                  </Button>
+                  {doc.printPath ? (
+                    <a
+                      href={doc.printPath}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex min-h-8 items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle"
+                    >
+                      <Printer size={13} /> Revisar / assinar
+                    </a>
+                  ) : null}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
 
       {sharingDocs ? (

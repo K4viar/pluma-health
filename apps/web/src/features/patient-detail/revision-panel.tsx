@@ -8,12 +8,26 @@ import type {
   listPrescriptions,
 } from "../../lib/api";
 import { useState } from "react";
-import { Field, Panel, Select, SectionHeader } from "../../components/ui/primitives";
+import { Button, Field, Input, Panel, Select, SectionHeader } from "../../components/ui/primitives";
 import { certificateLabel, safetyCategoryLabel } from "./helpers";
 import { labAnalyteLabel, labValueLabel } from "@medsuite/client-runtime/lab-review";
 import { RevisionHistory } from "./revision-history";
 
+const revisionGroupLabels: Partial<Record<RevisionEntityType, string>> = {
+  patient: "Cadastro",
+  clinicalSummary: "Resumo clínico",
+  consultation: "Atendimentos",
+  prescription: "Receitas",
+  examRequest: "Solicitações de exames",
+  medicalCertificate: "Atestados",
+  patientSafetyEntry: "Segurança clínica",
+  labResult: "Resultados laboratoriais",
+};
+
 const noLabs: PatientLongitudinalContext["labs"] = [];
+
+const recordKey = (option: { entityType: RevisionEntityType; entityId: string }) =>
+  `${option.entityType}:${option.entityId}`;
 
 export function PatientRevisionPanel({
   patientId,
@@ -23,6 +37,7 @@ export function PatientRevisionPanel({
   certificates,
   safetyEntries,
   labs = noLabs,
+  initialRecord,
 }: {
   patientId: string;
   consultations: Awaited<ReturnType<typeof listConsultations>>["consultations"];
@@ -31,6 +46,7 @@ export function PatientRevisionPanel({
   certificates: Awaited<ReturnType<typeof listCertificates>>["medicalCertificates"];
   safetyEntries: PatientSafetyEntry[];
   labs?: PatientLongitudinalContext["labs"];
+  initialRecord?: string | undefined;
 }) {
   const summaryOption = {
     entityType: "clinicalSummary" as const,
@@ -76,46 +92,77 @@ export function PatientRevisionPanel({
       label: `Exame laboratorial: ${labAnalyteLabel(item.analyte)} (${labValueLabel(item.value, item.unit)})`,
     })),
   ];
-  const [selected, setSelected] = useState<{
-    entityType: RevisionEntityType;
-    entityId: string;
-    label: string;
-  }>(summaryOption);
-  const active =
-    options.find(
-      (option) =>
-        option.entityType === selected?.entityType && option.entityId === selected.entityId,
-    ) ?? summaryOption;
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState(initialRecord ?? recordKey(summaryOption));
+  const active = options.find((option) => recordKey(option) === selected) ?? summaryOption;
 
+  const normalized = search
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase("pt-BR")
+    .trim();
+  const matching = options.filter((option) =>
+    option.label
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .toLocaleLowerCase("pt-BR")
+      .includes(normalized),
+  );
+  const filtered = matching.includes(active) ? matching : [active, ...matching];
+  const groups = [...new Set(filtered.map((option) => option.entityType))];
   return (
     <Panel>
       <SectionHeader
         title="Revisões clínicas"
         description="Histórico completo de alterações registradas neste prontuário."
       />
-      <Field label="Registro">
-        <Select
-          value={`${active.entityType}:${active.entityId}`}
-          onChange={(event) => {
-            const [entityType, entityId] = event.target.value.split(":");
-            const option = options.find(
-              (item) => item.entityType === entityType && item.entityId === entityId,
-            );
-            if (option) {
-              setSelected(option);
-            }
-          }}
-        >
-          {options.map((option) => (
-            <option
-              key={`${option.entityType}:${option.entityId}`}
-              value={`${option.entityType}:${option.entityId}`}
-            >
-              {option.label}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Field label="Buscar registro">
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Ex.: creatinina, consulta, receita"
+          />
+        </Field>
+        <Field label="Registro">
+          <Select
+            value={`${active.entityType}:${active.entityId}`}
+            onChange={(event) => {
+              const [entityType, entityId] = event.target.value.split(":");
+              const option = options.find(
+                (item) => item.entityType === entityType && item.entityId === entityId,
+              );
+              if (option) {
+                setSelected(recordKey(option));
+              }
+            }}
+          >
+            {groups.map((group) => (
+              <optgroup key={group} label={revisionGroupLabels[group] ?? "Outros registros"}>
+                {filtered
+                  .filter((option) => option.entityType === group)
+                  .map((option) => (
+                    <option key={recordKey(option)} value={recordKey(option)}>
+                      {option.label}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      {normalized ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <p className="text-xs text-clinical-muted">
+            {matching.length
+              ? matching.length + " registros encontrados"
+              : "Nenhum registro corresponde à busca. O registro selecionado permanece visível."}
+          </p>
+          <Button size="sm" variant="ghost" onClick={() => setSearch("")}>
+            Limpar busca
+          </Button>
+        </div>
+      ) : null}
       <RevisionHistory
         entityType={active.entityType}
         entityId={active.entityId}

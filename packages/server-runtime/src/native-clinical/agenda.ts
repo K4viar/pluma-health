@@ -31,6 +31,7 @@ export class NativeAgenda {
       .filter((value) => {
         if (query.clinicianUserId && value.clinicianUserId !== query.clinicianUserId) return false;
         if (query.status && value.status !== query.status) return false;
+        if (query.patientId && value.patientId !== query.patientId) return false;
         const timestamp = Date.parse(value.startsAt);
         if (start && timestamp < start.getTime()) return false;
         if (end && timestamp >= end.getTime()) return false;

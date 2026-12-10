@@ -1,6 +1,6 @@
 {
   "name": "pluma-health",
-  "version": "0.0.1-alpha",
+  "version": "0.0.2-alpha",
   "private": true,
   "license": "SUL-1.0",
   "workspaces": {
@@ -81,6 +81,7 @@
     "recover:admin": "bun apps/server/src/server.ts --recover-admin",
     "security:audit": "bun audit --audit-level=moderate",
     "smoke": "bun tooling/smoke-check.mjs",
+    "signing:live-smoke": "bun tooling/signing-live-smoke.ts",
     "verify:os-smoke": "bun tooling/os-native-smoke.ts",
     "benchmark:ai": "bun tooling/ai-benchmark.ts",
     "verify:ai-e2e": "bun tooling/ai-e2e-suite.ts",

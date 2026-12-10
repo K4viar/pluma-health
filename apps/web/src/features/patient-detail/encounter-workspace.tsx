@@ -1,3 +1,5 @@
+import { Link } from "@tanstack/react-router";
+import { SignedPdfActions } from "../signed-pdf-actions";
 import { VidaasSigningPanel } from "../vidaas-signing-panel";
 import type { RxSuggestionContext } from "@medsuite/client-runtime/rx-library";
 import {
@@ -193,6 +195,7 @@ export function EncounterWorkspace({
           examRequests={examRequests}
           certificates={certificates}
           recordsState={recordsState}
+          patientDocuments={patientDocuments}
           canWrite={canWrite}
           onReopened={refreshers.consultations}
         />
@@ -314,6 +317,7 @@ function ActiveEncounterWorkspace({
   });
   const [dock, setDock] = useState<"ai" | "transcript" | "conduct">("transcript");
   const [conduct, setConduct] = useState<Conduct>("Sinais");
+  const toolsRef = useRef<HTMLElement>(null);
   const aiPreference = useMutation({
     mutationFn: (value: ConsultationAiPreference) =>
       updateConsultation(active.id, { expectedUpdatedAt: active.updatedAt, aiPreference: value }),
@@ -538,7 +542,7 @@ function ActiveEncounterWorkspace({
             </span>
           </div>
         </div>
-        <div className="flex max-w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap">
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
           {aiAllowed && <EncounterAudioReviewControl review={audioReview} />}
           {canWrite && aiAllowed && (
             <Button
@@ -591,11 +595,29 @@ function ActiveEncounterWorkspace({
         </div>
       </header>
 
-      <div className="grid min-w-0 items-start gap-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(19rem,24rem)]">
-        <section className="min-w-0">
-          <div className="flex max-w-full min-w-0 items-center gap-1 rounded-t-lg border border-clinical-border bg-clinical-surface p-1">
+      <div className="sticky top-11 lg:top-36 z-[5] flex flex-wrap gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1 xl:hidden">
+        <a
+          href="#encounter-evolution"
+          className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-medium text-clinical-primary focus-visible:outline-2"
+        >
+          Ir para registro
+        </a>
+        <a
+          href="#encounter-tools"
+          className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-medium text-clinical-primary focus-visible:outline-2"
+        >
+          Ir para ferramentas e condutas
+        </a>
+      </div>
+      <div className="grid min-w-0 items-start gap-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,27rem)]">
+        <section
+          id="encounter-evolution"
+          tabIndex={-1}
+          className="min-w-0 scroll-mt-28 lg:scroll-mt-48 rounded-md focus-visible:outline-2"
+        >
+          <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1 rounded-t-lg border border-clinical-border bg-clinical-surface p-1 sm:flex-nowrap">
             <div
-              className="flex min-w-0 flex-1 flex-nowrap overflow-x-auto sm:flex-wrap"
+              className="flex min-w-0 basis-full flex-wrap sm:flex-1"
               role="tablist"
               tabIndex={-1}
               aria-label="Documentos do atendimento"
@@ -628,12 +650,22 @@ function ActiveEncounterWorkspace({
                   aria-controls={paneId}
                   aria-selected={tabKey(tab) === tabKey(item)}
                   tabIndex={tabKey(tab) === tabKey(item) ? 0 : -1}
-                  className={`shrink-0 max-w-52 truncate whitespace-nowrap rounded-md border-b-2 px-2.5 py-1.5 text-xs font-medium transition-[color,border-color,background-color] duration-[var(--motion-duration-fast)] hover:text-clinical-text focus-visible:outline-2 md:text-[13px] ${tabKey(tab) === tabKey(item) ? "border-clinical-primary text-clinical-text" : "border-transparent text-clinical-muted"}`}
+                  className={`min-h-9 max-w-52 break-words rounded-md border-b-2 px-2 py-1.5 text-left text-xs font-medium leading-tight [overflow-wrap:anywhere] transition-[color,border-color,background-color] duration-[var(--motion-duration-fast)] hover:text-clinical-text focus-visible:outline-2 md:text-[13px] ${tabKey(tab) === tabKey(item) ? "border-clinical-primary text-clinical-text" : "border-transparent text-clinical-muted"}`}
                   onClick={() => {
                     if (tabKey(item) !== tabKey(tab)) void selectTab(item);
                   }}
+                  aria-label={item.label}
                 >
-                  {item.label}
+                  {item.kind === "context" || item.kind === "evolution" ? (
+                    <>
+                      <span className="sm:hidden">
+                        {item.kind === "context" ? "Contexto" : "Evolução"}
+                      </span>
+                      <span className="hidden sm:inline">{item.label}</span>
+                    </>
+                  ) : (
+                    item.label
+                  )}
                 </button>
               ))}
             </div>
@@ -882,26 +914,67 @@ function ActiveEncounterWorkspace({
           </div>
         </section>
 
-        <aside aria-label="Ferramentas do atendimento" className="grid min-w-0 gap-2">
-          <div className="flex flex-wrap gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-1">
-            {(
-              [
-                { id: "ai", label: "Propostas IA" },
-                { id: "transcript", label: "Transcrição" },
-                { id: "conduct", label: "Condutas rápidas" },
-              ] as const
-            )
-              .filter(({ id }) => aiAllowed || id === "conduct")
-              .map(({ id, label }) => (
-                <Button
-                  key={id}
-                  variant={visibleDock === id ? "secondary" : "ghost"}
-                  aria-pressed={visibleDock === id}
-                  onClick={() => setDock(id)}
-                >
-                  {label}
-                </Button>
-              ))}
+        <aside
+          ref={toolsRef}
+          id="encounter-tools"
+          tabIndex={-1}
+          aria-label="Ferramentas do atendimento"
+          className="grid min-w-0 gap-2 scroll-mt-28 lg:scroll-mt-48 rounded-md focus-visible:outline-2"
+        >
+          <a
+            href="#encounter-evolution"
+            className="inline-flex min-h-9 items-center text-xs font-medium text-clinical-primary underline underline-offset-2 focus-visible:outline-2 xl:hidden"
+          >
+            Voltar ao registro do atendimento
+          </a>
+          <div className="grid gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-1 xl:sticky xl:top-36 xl:z-[5]">
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  { id: "ai", label: "Propostas IA" },
+                  { id: "transcript", label: "Transcrição" },
+                  { id: "conduct", label: "Condutas rápidas" },
+                ] as const
+              )
+                .filter(({ id }) => aiAllowed || id === "conduct")
+                .map(({ id, label }) => (
+                  <Button
+                    key={id}
+                    variant={visibleDock === id ? "secondary" : "ghost"}
+                    aria-pressed={visibleDock === id}
+                    onClick={() => setDock(id)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+            </div>
+            {recordsState === "ready" ? (
+              <div
+                className="flex flex-wrap gap-1 border-t border-clinical-border pt-1"
+                aria-label="Tipos de conduta"
+              >
+                {conductTabs.map((item) => (
+                  <Button
+                    key={item}
+                    size="sm"
+                    variant={visibleDock === "conduct" && conduct === item ? "secondary" : "ghost"}
+                    aria-pressed={visibleDock === "conduct" && conduct === item}
+                    onClick={() => {
+                      setConduct(item);
+                      setDock("conduct");
+                      requestAnimationFrame(() => {
+                        const heading = toolsRef.current?.querySelector<HTMLElement>(
+                          "[data-conduct-active='true'] h2",
+                        );
+                        heading?.scrollIntoView({ block: "nearest" });
+                      });
+                    }}
+                  >
+                    {item}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
           </div>
           {aiAllowed && (
             <div hidden={visibleDock !== "transcript"}>
@@ -951,19 +1024,10 @@ function ActiveEncounterWorkspace({
           )}
           {recordsState === "ready" ? (
             <div hidden={visibleDock !== "conduct"}>
-              <div className="mb-2 flex flex-wrap gap-1" aria-label="Tipos de conduta">
-                {conductTabs.map((item) => (
-                  <Button
-                    key={item}
-                    variant={conduct === item ? "secondary" : "ghost"}
-                    aria-pressed={conduct === item}
-                    onClick={() => setConduct(item)}
-                  >
-                    {item}
-                  </Button>
-                ))}
-              </div>
-              <div hidden={conduct !== "Labs"}>
+              <div
+                hidden={conduct !== "Labs"}
+                data-conduct-active={visibleDock === "conduct" && conduct === "Labs"}
+              >
                 <LabsPanel
                   patientId={patient.id}
                   consultationId={active.id}
@@ -972,7 +1036,10 @@ function ActiveEncounterWorkspace({
                   onSaved={refreshers.longitudinal}
                 />
               </div>
-              <div hidden={conduct !== "Sinais"}>
+              <div
+                hidden={conduct !== "Sinais"}
+                data-conduct-active={visibleDock === "conduct" && conduct === "Sinais"}
+              >
                 <VitalsPanel
                   canWrite={canWrite}
                   patientId={patient.id}
@@ -982,7 +1049,10 @@ function ActiveEncounterWorkspace({
                   showHistory={!canWrite}
                 />
               </div>
-              <div hidden={conduct !== "Receitas"}>
+              <div
+                hidden={conduct !== "Receitas"}
+                data-conduct-active={visibleDock === "conduct" && conduct === "Receitas"}
+              >
                 {!canWrite || safetyState === "ready" ? (
                   <PrescriptionPanel
                     canWrite={canWrite}
@@ -1014,7 +1084,10 @@ function ActiveEncounterWorkspace({
                   </Panel>
                 )}
               </div>
-              <div hidden={conduct !== "Exames"}>
+              <div
+                hidden={conduct !== "Exames"}
+                data-conduct-active={visibleDock === "conduct" && conduct === "Exames"}
+              >
                 <ExamRequestPanel
                   canWrite={canWrite}
                   patient={patient}
@@ -1026,7 +1099,10 @@ function ActiveEncounterWorkspace({
                   showDocuments={!canWrite}
                 />
               </div>
-              <div hidden={conduct !== "Atestados"}>
+              <div
+                hidden={conduct !== "Atestados"}
+                data-conduct-active={visibleDock === "conduct" && conduct === "Atestados"}
+              >
                 <CertificatePanel
                   canWrite={canWrite}
                   patient={patient}
@@ -1604,13 +1680,27 @@ function CompletedEncounterPreview({
   examRequests,
   certificates,
   recordsState,
+  patientDocuments,
   canWrite,
   onReopened,
 }: { encounter: Consultation; canWrite: boolean; onReopened: () => Promise<void> } & Pick<
   ComponentProps<typeof EncounterWorkspace>,
-  "patient" | "prescriptions" | "examRequests" | "certificates" | "recordsState"
+  | "patient"
+  | "prescriptions"
+  | "examRequests"
+  | "certificates"
+  | "recordsState"
+  | "patientDocuments"
 >) {
   const [printing, setPrinting] = useState(false);
+  const consultationPdfs = patientDocuments.filter(
+    (document) =>
+      document.signedPdf?.sourceKind === "consultation" &&
+      document.signedPdf.sourceId === encounter.id,
+  );
+  const currentPdf = consultationPdfs.find(
+    (document) => document.signedPdf?.sourceUpdatedAt === encounter.updatedAt,
+  );
   const documents = useQuery({
     queryKey: queryKeys.encounterDocuments(encounter.id),
     queryFn: () => listEncounterDocuments(encounter.id),
@@ -1634,6 +1724,14 @@ function CompletedEncounterPreview({
   );
   return (
     <Panel>
+      <Link
+        to="/patients/$patientId"
+        params={{ patientId: patient.id }}
+        search={{ tab: "consulta" }}
+        className="mb-2 inline-flex min-h-9 items-center text-xs font-medium text-clinical-primary hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
+      >
+        Voltar aos atendimentos
+      </Link>
       <SectionHeader
         title={encounter.title}
         description={`Atendimento concluído · ${formatDate(encounter.consultationDate)}`}
@@ -1643,10 +1741,37 @@ function CompletedEncounterPreview({
             disabled={!documents.isSuccess || recordsState !== "ready"}
             onClick={() => setPrinting(true)}
           >
-            <Printer size={16} /> Assinar e imprimir
+            <Printer size={16} />{" "}
+            {currentPdf ? "Imprimir cópia em papel (sem validade digital)" : "Prévia de impressão"}
           </Button>
         }
       />
+
+      {consultationPdfs.map(
+        (document) =>
+          document.signedPdf && (
+            <div
+              key={document.id}
+              className="my-3 grid gap-2 rounded-lg border border-clinical-border p-3"
+            >
+              <p className="font-semibold">
+                {document.id === currentPdf?.id
+                  ? "Consulta assinada · ICP-Brasil (PAdES)"
+                  : "Versão anterior assinada · ICP-Brasil (PAdES)"}
+              </p>
+              <SignedPdfActions documentId={document.id} sha256={document.signedPdf.sha256} />
+            </div>
+          ),
+      )}
+      {canWrite && recordsState === "ready" && !currentPdf && (
+        <VidaasSigningPanel
+          key={encounter.updatedAt}
+          kind="consultation"
+          sourceId={encounter.id}
+          updatedAt={encounter.updatedAt}
+          patientId={patient.id}
+        />
+      )}
 
       {signedDocuments.length > 0 ? (
         <div className="mb-4">
@@ -1702,6 +1827,16 @@ function encounterPrintItems(
     {
       id: encounter.id,
       title: "Evolução principal",
+      shareable: {
+        id: encounter.id,
+        patientId: patient.id,
+        updatedAt: encounter.updatedAt,
+        kind: "consultation" as const,
+        title: "Evolução principal",
+        signedAt: encounter.updatedAt,
+        signatureLabel: "Registro clínico",
+        plainText: "",
+      },
       body: (
         <section className="grid gap-2 py-4 text-sm">
           <h2 className="text-lg font-semibold">Evolução principal</h2>
@@ -1876,7 +2011,17 @@ function ClosedEncounterWorkspace({
                     onOpenPrint={() => setPrintingEncounter(consultation)}
                   />
                 ) : null}
-                {canWrite && <ReopenEncounterControls id={consultation.id} onSaved={onSaved} />}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    to="/patients/$patientId"
+                    params={{ patientId: patient.id }}
+                    search={{ tab: "consulta", encounterId: consultation.id }}
+                    className="inline-flex min-h-9 items-center text-sm font-medium text-clinical-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                  >
+                    Abrir registro do atendimento
+                  </Link>
+                  {canWrite && <ReopenEncounterControls id={consultation.id} onSaved={onSaved} />}
+                </div>
               </div>
             ),
           };

@@ -1,3 +1,4 @@
+import { prescriptionDispensationNotice } from "@medsuite/contracts/prescription";
 import {
   createMedicalCertificateInputSchema,
   type MedicalCertificate,
@@ -164,6 +165,7 @@ export function PrescriptionsPanel({ hub, patient, encounter, canWrite, open }: 
   const busy = preview.isPending || issue.isPending;
   return (
     <Section title="Receitas">
+      <Message muted>{prescriptionDispensationNotice}</Message>
       <RxLibrary hub={hub} patient={patient} encounter={encounter} canWrite={canWrite} />
       {records.isPending && <Message activity="load">Carregando receitas…</Message>}
       {records.error && <Message error>{records.error.message}</Message>}
@@ -171,7 +173,7 @@ export function PrescriptionsPanel({ hub, patient, encounter, canWrite, open }: 
         <Section key={item.id}>
           <Message>{item.medications.map((med) => med.medicationName).join(", ")}</Message>
           <Action
-            label="Prévia de impressão"
+            label="Abrir documento e opções de entrega"
             secondary
             onPress={() => open({ name: "print", kind: "prescription", id: item.id })}
           />
@@ -405,7 +407,7 @@ export function ExamsPanel({ hub, patient, encounter, canWrite, open }: PatientP
             <Message>{item.requestedExams.join(", ")}</Message>
             <Message>{item.clinicalIndication}</Message>
             <Action
-              label="Prévia de impressão"
+              label="Abrir documento e opções de entrega"
               secondary
               onPress={() => open({ name: "print", kind: "examRequest", id: item.id })}
             />
@@ -555,7 +557,7 @@ export function CertificatesPanel({ hub, patient, encounter, canWrite, open }: P
         <Section key={item.id}>
           <Message>{item.body}</Message>
           <Action
-            label="Prévia de impressão"
+            label="Abrir documento e opções de entrega"
             secondary
             onPress={() => open({ name: "print", kind: "certificate", id: item.id })}
           />

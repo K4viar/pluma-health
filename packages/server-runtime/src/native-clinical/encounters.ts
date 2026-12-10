@@ -36,6 +36,30 @@ export class NativeEncounters {
   get(id: string) {
     return withRenderedHtml(this.context.require("consultation", id).entity);
   }
+  signingSnapshot(id: string) {
+    const record = this.context.require("consultation", id);
+    const encounter = record.entity;
+    if (
+      encounter.status !== "completed" ||
+      !encounter.completedAt ||
+      countClinicalTemplateFields(encounter.richTextContentJson)
+    )
+      throw new AppError("Conclua e revise o atendimento antes de assinar.", 409);
+    if (record.actor.id !== this.context.actor.id)
+      throw new AppError("O médico que concluiu esta versão deve assiná-la.", 403);
+    const prior = this.context
+      .list("patientDocument", encounter.patientId)
+      .map(({ entity }) => entity.signedPdf)
+      .filter((pdf) => pdf?.sourceKind === "consultation" && pdf.sourceId === id)
+      .toSorted((a, b) => b!.verifiedAt.localeCompare(a!.verifiedAt))[0];
+    return {
+      encounter,
+      head: record.revision.head,
+      ...(prior
+        ? { previousSignedPdfSha256: prior.sha256, previousSourceHead: prior.sourceHead }
+        : {}),
+    };
+  }
   start(input: unknown): Consultation {
     this.context.writePermission();
     const data = Schema.decodeUnknownSync(startConsultationInputSchema)(input);
