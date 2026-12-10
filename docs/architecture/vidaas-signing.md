@@ -100,6 +100,25 @@ approval. The provider's session settings determine when it reconfirms.
 
 After a verified embedded signature, the existing vault record is the single source for downloading, sharing as a PDF, and opening for print. Native sharing rechecks the hash and the active session; on incompatible clients, download and share the original PDF. Never send a print-to-PDF copy as a signed file. The separate SERPRO PDF and detached signature remain downloadable as two files and are not offered as a verified standalone PDF. No auto-send to the patient.
 
+### Download from Pluma Desktop
+
+In Settings → Perfil e agenda → Assinatura digital ICP-Brasil, local Windows
+Electron offers **Baixar instalador do VIDaaS Connect**. The fixed vendor URL,
+version 1.5.1, byte count and SHA-256 in `apps/desktop/src/vidaas-connect.ts`
+were checked against the official Valid download on 2026-12-09. The installer
+is unsigned (no Authenticode certificate table). The digest pins the observed
+vendor artifact, but does not establish publisher trust. A native save dialog
+requires user interaction; the download is streamed with a size limit, verified
+before publication, and never overwrites an existing file. Windows internet-origin
+warnings are retained. Pluma reveals the verified file and does not execute it,
+elevate privileges, bypass SmartScreen, or install the vendor software silently.
+The physician must review the source, complete the official installation, pair
+Connect and refresh the certificate list. A changed artifact fails closed; update
+the pinned manifest only after reviewing the new official version. No installer
+is bundled or redistributed by Pluma. Remote clients and macOS use the official
+vendor page, not an installer RPC. Native macOS signing is not yet homologated.
+This path does not require a commercial API or provider credentials.
+
 ### Acceptance test with the official Windows middleware
 
 Use an isolated Windows desktop, an empty Pluma vault, and a physician-owned

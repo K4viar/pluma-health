@@ -115,6 +115,7 @@ assinatura de emissão continua simbólica. O fluxo separado de assinatura ICP-B
 configuração do operador. Android permite salvar e revisar os bytes preparados e baixar o PDF
 assinado; a execução em dispositivo físico ainda está pendente. Os assinadores locais são restritos
 a Web/Electron em loopback e dependem do sistema operacional.
+O Electron local para Windows oferece download verificado do instalador oficial do VIDaaS Connect, sem execução automática do binário sem Authenticode. Clientes remotos e macOS usam o link oficial.
 O fluxo QR de autorização remota foi exercitado com um provedor sintético, sem habilitar um
 transporte direto VIDaaS PSC em produção.
 A interoperabilidade com certificados reais e a validação independente permanecem pendentes.
