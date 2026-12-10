@@ -17,11 +17,12 @@ import { withAsyncCleanup } from "../../lib/async-cleanup";
 import { readRichText, toEditorContent } from "../../lib/rich-text";
 import { listLibraryTemplates, recordLibraryTemplateUse } from "../../lib/api/library";
 import type { UseQueryResult } from "@tanstack/react-query";
-import type {
-  Consultation,
-  EncounterDraft,
-  RichTextContent,
-  SaveEncounterDraftInput,
+import {
+  consultationAllowsAi,
+  type Consultation,
+  type EncounterDraft,
+  type RichTextContent,
+  type SaveEncounterDraftInput,
 } from "@medsuite/contracts/consultation";
 import type { PatientSafetyEntry } from "@medsuite/contracts/patient-safety";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -923,6 +924,7 @@ function EncounterNoteEditor({
               <ClinicalEditor
                 yjsDoc={realtime.doc}
                 editable={canWrite}
+                allowDictation={consultationAllowsAi(encounter.aiPreference)}
                 variables={editorVariables}
                 onReady={handleEditorReady}
                 onChange={(value, remote) => {

@@ -8,7 +8,12 @@ import {
 } from "@medsuite/shared/rich-text";
 import { fillClinicalTemplateField } from "@medsuite/client-runtime/template-sections";
 import { listLibraryTemplates } from "../../lib/api/library";
-import type { Consultation } from "@medsuite/contracts/consultation";
+import {
+  consultationAiPreferenceOptions,
+  consultationAllowsAi,
+  type Consultation,
+  type ConsultationAiPreference,
+} from "@medsuite/contracts/consultation";
 import type { EncounterDocument } from "@medsuite/contracts/clinical/encounter-documents";
 import type { PatientSafetyEntry } from "@medsuite/contracts/patient-safety";
 import { DropdownMenu, DropdownMenuItem, useToast } from "@medsuite/ui";
@@ -59,6 +64,7 @@ import {
   getSession,
   queryKeys,
   reopenConsultation,
+  updateConsultation,
 } from "../../lib/api";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { ClinicalEditor } from "../../components/clinical-editor";
@@ -308,6 +314,23 @@ function ActiveEncounterWorkspace({
   });
   const [dock, setDock] = useState<"ai" | "transcript" | "conduct">("transcript");
   const [conduct, setConduct] = useState<Conduct>("Sinais");
+  const aiPreference = useMutation({
+    mutationFn: (value: ConsultationAiPreference) =>
+      updateConsultation(active.id, { expectedUpdatedAt: active.updatedAt, aiPreference: value }),
+    onSettled: refreshers.consultations,
+  });
+  const aiAllowed =
+    consultationAllowsAi(active.aiPreference) &&
+    (!aiPreference.isPending || consultationAllowsAi(aiPreference.variables));
+  const aiNote = useMutation({
+    mutationFn: (note: string) =>
+      updateConsultation(active.id, {
+        expectedUpdatedAt: active.updatedAt,
+        aiDecisionSupportNote: note,
+      }),
+    onSettled: refreshers.consultations,
+  });
+  const visibleDock = aiAllowed ? dock : "conduct";
   const [desktopRecording, setDesktopRecording] = useState(false);
   const seenProposalIds = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
@@ -318,6 +341,7 @@ function ActiveEncounterWorkspace({
   }, [live.proposals]);
   useImperativeHandle(calculatorActionsRef, () => ({
     calculate: async (calculatorId, signal) => {
+      if (!aiAllowed) throw new Error("Este atendimento está no modo sem IA.");
       if (!canWrite || !noteActions.current)
         throw new Error("Abra a evolução do atendimento e aguarde a sincronização.");
       await noteActions.current.prepareProposals();
@@ -515,8 +539,8 @@ function ActiveEncounterWorkspace({
           </div>
         </div>
         <div className="flex max-w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap">
-          <EncounterAudioReviewControl review={audioReview} />
-          {canWrite && (
+          {aiAllowed && <EncounterAudioReviewControl review={audioReview} />}
+          {canWrite && aiAllowed && (
             <Button
               size="sm"
               variant="secondary"
@@ -650,6 +674,83 @@ function ActiveEncounterWorkspace({
             aria-labelledby={`${paneId}-${tabKey(tab)}`}
             className="grid min-w-0 gap-2 py-2"
           >
+            {tab.kind === "evolution" && (
+              <details className="rounded-lg border border-clinical-border bg-clinical-surface px-3 py-2">
+                <summary className="cursor-pointer text-sm font-medium">
+                  Uso de IA ·{" "}
+                  {consultationAiPreferenceOptions.find(
+                    ([value]) => value === active.aiPreference,
+                  )?.[1] ?? "Escolha não registrada"}
+                </summary>
+                <div className="mt-2 grid gap-2 text-sm">
+                  <p>
+                    Explique ao paciente quando a IA apoiar o cuidado. Recusar não muda o
+                    atendimento: você pode escrever a evolução e emitir receitas e pedidos
+                    normalmente.
+                  </p>
+                  {canWrite && (
+                    <Field label="Escolha sobre IA neste atendimento">
+                      <Select
+                        value={active.aiPreference ?? ""}
+                        disabled={aiPreference.isPending || aiNote.isPending}
+                        onChange={(event) => {
+                          const choice = consultationAiPreferenceOptions.find(
+                            ([value]) => value === event.target.value,
+                          );
+                          if (choice) aiPreference.mutate(choice[0]);
+                        }}
+                      >
+                        <option value="" disabled>
+                          Selecione uma opção
+                        </option>
+                        {consultationAiPreferenceOptions.map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  )}
+                  {(desktopRecording || live.recording) && (
+                    <p>Ao desativar a IA, a captura em andamento será interrompida.</p>
+                  )}
+                  {aiPreference.isError && <p role="alert">{aiPreference.error.message}</p>}
+                  {(active.aiPreference === "informed" || active.aiDecisionSupportNote) &&
+                    (canWrite ? (
+                      <form
+                        key={active.aiDecisionSupportNote ?? ""}
+                        className="grid gap-2"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const note = new FormData(event.currentTarget).get("aiDecisionSupport");
+                          if (typeof note === "string") aiNote.mutate(note);
+                        }}
+                      >
+                        <Field label="Como a IA apoiou a decisão médica">
+                          <Textarea
+                            name="aiDecisionSupport"
+                            defaultValue={active.aiDecisionSupportNote}
+                            maxLength={1000}
+                            placeholder="Preencha somente se a IA apoiou uma decisão clínica."
+                          />
+                        </Field>
+                        <div>
+                          <Button
+                            type="submit"
+                            variant="secondary"
+                            disabled={aiNote.isPending || aiPreference.isPending}
+                          >
+                            Registrar apoio da IA
+                          </Button>
+                        </div>
+                      </form>
+                    ) : (
+                      <p>{active.aiDecisionSupportNote}</p>
+                    ))}
+                  {aiNote.isError && <p role="alert">{aiNote.error.message}</p>}
+                </div>
+              </details>
+            )}
             <ConsultationPanel
               encounter={active}
               patient={patient}
@@ -689,6 +790,7 @@ function ActiveEncounterWorkspace({
               <AdditionalDocument
                 key={canWrite ? document.id : document.updatedAt}
                 consultationId={active.id}
+                aiAllowed={aiAllowed}
                 consultationDate={active.consultationDate}
                 patient={patient}
                 safetyEntries={safetyEntries}
@@ -748,7 +850,7 @@ function ActiveEncounterWorkspace({
                 {documentAction.error.message}
               </p>
             )}
-            {canWrite && (
+            {canWrite && aiAllowed && (
               <DesktopAudioBar
                 client={live.client}
                 connected={connected}
@@ -788,61 +890,67 @@ function ActiveEncounterWorkspace({
                 { id: "transcript", label: "Transcrição" },
                 { id: "conduct", label: "Condutas rápidas" },
               ] as const
-            ).map(({ id, label }) => (
-              <Button
-                key={id}
-                variant={dock === id ? "secondary" : "ghost"}
-                aria-pressed={dock === id}
-                onClick={() => setDock(id)}
-              >
-                {label}
-              </Button>
-            ))}
+            )
+              .filter(({ id }) => aiAllowed || id === "conduct")
+              .map(({ id, label }) => (
+                <Button
+                  key={id}
+                  variant={visibleDock === id ? "secondary" : "ghost"}
+                  aria-pressed={visibleDock === id}
+                  onClick={() => setDock(id)}
+                >
+                  {label}
+                </Button>
+              ))}
           </div>
-          <div hidden={dock !== "transcript"}>
-            <EncounterTranscripts
-              canWrite={canWrite}
-              hidePairing
-              encounterId={active.id}
-              recording={live.recording}
-              remoteMicrophones={live.remoteMicrophones}
-              remoteRecorder={live.remoteRecorder}
-              connected={connected}
-              finals={live.finals}
-              interims={live.interims}
-            />
-          </div>
-          <div hidden={dock !== "ai"}>
-            <EncounterAiSidebar
-              audioReview={audioReview}
-              encounterId={active.id}
-              liveProposals={live.proposals}
-              receiveProposal={live.receiveProposal}
-              canInsert={connected && canWrite}
-              canPrescribe={canWrite && safetyState === "ready" && recordsState === "ready"}
-              isEditorReady={() => Boolean(noteActions.current?.canEdit())}
-              prepareProposals={async () => {
-                if (!noteActions.current) throw new Error("Aguarde o carregamento da evolução.");
-                await noteActions.current.prepareProposals();
-              }}
-              onApplyScribe={async (proposal) => {
-                if (!(await allowTabChange())) return null;
-                const applied = noteActions.current?.applyScribe(proposal) ?? false;
-                if (applied) {
-                  setDocumentDirty(false);
-                  setTab({ kind: "evolution" });
-                }
-                return applied;
-              }}
-              onInsertScore={(summary) => noteActions.current?.insertScore(summary) ?? false}
-              onScoreApproved={refreshers.longitudinal}
-              onPrescriptionApproved={refreshers.prescriptions}
-              clinicalContext={rxSuggestionContext}
-              onApplyRxDraft={applyReferenceRxDraft}
-            />
-          </div>
+          {aiAllowed && (
+            <div hidden={visibleDock !== "transcript"}>
+              <EncounterTranscripts
+                canWrite={canWrite}
+                hidePairing
+                encounterId={active.id}
+                recording={live.recording}
+                remoteMicrophones={live.remoteMicrophones}
+                remoteRecorder={live.remoteRecorder}
+                connected={connected}
+                finals={live.finals}
+                interims={live.interims}
+              />
+            </div>
+          )}
+          {aiAllowed && (
+            <div hidden={visibleDock !== "ai"}>
+              <EncounterAiSidebar
+                audioReview={audioReview}
+                encounterId={active.id}
+                liveProposals={live.proposals}
+                receiveProposal={live.receiveProposal}
+                canInsert={connected && canWrite}
+                canPrescribe={canWrite && safetyState === "ready" && recordsState === "ready"}
+                isEditorReady={() => Boolean(noteActions.current?.canEdit())}
+                prepareProposals={async () => {
+                  if (!noteActions.current) throw new Error("Aguarde o carregamento da evolução.");
+                  await noteActions.current.prepareProposals();
+                }}
+                onApplyScribe={async (proposal) => {
+                  if (!(await allowTabChange())) return null;
+                  const applied = noteActions.current?.applyScribe(proposal) ?? false;
+                  if (applied) {
+                    setDocumentDirty(false);
+                    setTab({ kind: "evolution" });
+                  }
+                  return applied;
+                }}
+                onInsertScore={(summary) => noteActions.current?.insertScore(summary) ?? false}
+                onScoreApproved={refreshers.longitudinal}
+                onPrescriptionApproved={refreshers.prescriptions}
+                clinicalContext={rxSuggestionContext}
+                onApplyRxDraft={applyReferenceRxDraft}
+              />
+            </div>
+          )}
           {recordsState === "ready" ? (
-            <div hidden={dock !== "conduct"}>
+            <div hidden={visibleDock !== "conduct"}>
               <div className="mb-2 flex flex-wrap gap-1" aria-label="Tipos de conduta">
                 {conductTabs.map((item) => (
                   <Button
@@ -859,6 +967,7 @@ function ActiveEncounterWorkspace({
                 <LabsPanel
                   patientId={patient.id}
                   consultationId={active.id}
+                  allowOcr={aiAllowed}
                   canWrite={canWrite}
                   onSaved={refreshers.longitudinal}
                 />
@@ -1057,6 +1166,7 @@ function docFromPlainText(text: string): EncounterDocument["contentJson"] {
 
 function AdditionalDocument({
   consultationId,
+  aiAllowed,
   consultationDate,
   patient,
   safetyEntries,
@@ -1070,6 +1180,7 @@ function AdditionalDocument({
   onTrash,
 }: {
   consultationId: string;
+  aiAllowed: boolean;
   consultationDate: string;
   patient: Patient;
   safetyEntries: readonly PatientSafetyEntry[];
@@ -1111,6 +1222,7 @@ function AdditionalDocument({
       source: EncounterDocument["contentJson"];
       field?: typeof selectedField;
     }) => {
+      if (!aiAllowed) throw new Error("Este atendimento está no modo sem IA.");
       await prepareContext?.();
       return improveDocumentWithAssistant({
         consultationId,
@@ -1268,6 +1380,7 @@ function AdditionalDocument({
       <ClinicalEditor
         value={content}
         editable={canWrite && !save.isPending}
+        allowDictation={aiAllowed}
         variables={editorVariables}
         ariaLabel={snapshot.title}
         onReady={setEditor}
@@ -1337,7 +1450,7 @@ function AdditionalDocument({
               Preencha ou remova os campos IA pendentes antes de aprovar o documento.
             </p>
           )}
-          {(fields.length > 0 || !fieldsOnlyTemplate) && (
+          {aiAllowed && (fields.length > 0 || !fieldsOnlyTemplate) && (
             <Button
               type="button"
               variant="secondary"
@@ -1374,7 +1487,7 @@ function AdditionalDocument({
             patientId={snapshot.patientId}
           />
         )}
-      {canWrite && assistOpen && (fields.length > 0 || !fieldsOnlyTemplate) && (
+      {canWrite && aiAllowed && assistOpen && (fields.length > 0 || !fieldsOnlyTemplate) && (
         <div className="mt-3 grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-3">
           {fields.length ? (
             <Field label="Campo a preencher">
@@ -1736,6 +1849,21 @@ function ClosedEncounterWorkspace({
                   <p>
                     <strong>Avaliação:</strong> {consultation.assessment || "não registrada"}
                   </p>
+                  {consultation.aiPreference && (
+                    <p>
+                      <strong>Uso de IA:</strong>{" "}
+                      {
+                        consultationAiPreferenceOptions.find(
+                          ([value]) => value === consultation.aiPreference,
+                        )?.[1]
+                      }
+                    </p>
+                  )}
+                  {consultation.aiDecisionSupportNote && (
+                    <p>
+                      <strong>Apoio da IA:</strong> {consultation.aiDecisionSupportNote}
+                    </p>
+                  )}
                   <p>
                     <strong>Conduta:</strong> {consultation.plan || "não registrada"}
                   </p>

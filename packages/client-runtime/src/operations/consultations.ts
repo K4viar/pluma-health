@@ -30,6 +30,11 @@ export function createConsultationOperations(api: RpcClientNode) {
     return Schema.decodeUnknownSync(consultationListOutputSchema)(response);
   }
 
+  async function getConsultation(id: string) {
+    const response = await api.api.consultations[":id"].$get({ param: { id } });
+    return Schema.decodeUnknownSync(consultationOutputSchema)(response);
+  }
+
   async function startConsultation(input: StartConsultationInput) {
     const response = await api.api.consultations.start.$post({ json: input });
     return Schema.decodeUnknownSync(consultationOutputSchema)(response);
@@ -116,6 +121,7 @@ export function createConsultationOperations(api: RpcClientNode) {
   return {
     listConsultationTemplates,
     listConsultations,
+    getConsultation,
     startConsultation,
     updateConsultation,
     getEncounterDraft,

@@ -1,3 +1,4 @@
+import { consultationAllowsAi } from "@medsuite/contracts/consultation";
 import { useAtomValue } from "@effect/atom-react";
 import { idleVoiceCaptureAtom, type VoiceCapture } from "@medsuite/client-runtime";
 import type {
@@ -17,6 +18,7 @@ import { useAccessScope } from "../../lib/access-scope";
 import { connectionRegistry, getActiveApiBaseUrl } from "../../lib/api/client";
 import { queryKeys } from "../../lib/api/query-keys";
 import { getSession } from "../../lib/api/session";
+import { getConsultation } from "../../lib/api/clinical";
 import { createCaptureSession } from "./capture-session";
 
 const panel =
@@ -78,9 +80,33 @@ function EncounterCapture({
     enabled: !paired,
   });
   const role = session.data?.user?.role;
-  const canWrite = paired || (role !== undefined && roleHasPermission(role, "clinical:write"));
+  const clinician = role !== undefined && roleHasPermission(role, "clinical:write");
+  const encounter = useQuery({
+    queryKey: ["capture-consultation", encounterId],
+    queryFn: () => getConsultation(encounterId),
+    enabled: !paired && clinician,
+    refetchOnWindowFocus: true,
+  });
+  const manual = !consultationAllowsAi(encounter.data?.consultation.aiPreference);
+  const canWrite = paired || (clinician && encounter.isSuccess && !manual);
+  const canJoin = paired || (role !== undefined && (!clinician || canWrite));
 
-  useEffect(() => capture.mount(), [capture]);
+  useEffect(() => (canJoin ? capture.mount() : undefined), [capture, canJoin]);
+
+  if (manual) {
+    return (
+      <section className={panel} aria-label="Captura móvel">
+        <p>Este atendimento está no modo sem IA. Continue na evolução manual.</p>
+      </section>
+    );
+  }
+  if (encounter.isError) {
+    return (
+      <section className={panel} aria-label="Captura móvel">
+        <p role="alert">{encounter.error.message}</p>
+      </section>
+    );
+  }
 
   if (paired && connection === "auth-error") {
     return (

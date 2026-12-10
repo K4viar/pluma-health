@@ -1,8 +1,12 @@
 import { clinicalReviewFields, clinicalReviewOptions } from "@medsuite/client-runtime/rx-library";
-import type {
-  Consultation,
-  EncounterDraft,
-  RichTextContent,
+import {
+  consultationAiPreferenceOptions,
+  consultationAllowsAi,
+  type Consultation,
+  type ConsultationAiPreference,
+  type EncounterDraft,
+  type RichTextContent,
+  type UpdateConsultationInput,
 } from "@medsuite/contracts/consultation";
 import {
   encounterDocumentKindSchema,
@@ -86,10 +90,35 @@ function EncounterEditor({
   const busy = save.isPending || protect.isPending || discard.isPending;
   const editable = canWrite && !busy;
   const connected = link.connection === "connected";
+  const [aiNote, setAiNote] = useState<string | null>(null);
+  const preference = useMutation({
+    mutationFn: (input: Pick<UpdateConsultationInput, "aiPreference" | "aiDecisionSupportNote">) =>
+      hub.consultations.updateConsultation(encounter.id, {
+        ...input,
+        expectedUpdatedAt: encounter.updatedAt,
+      }),
+    onSuccess: async ({ consultation }) => {
+      setBaseline((current) =>
+        current?.updatedAt === encounter.updatedAt ? consultation : current,
+      );
+      setAiNote(null);
+      await queries.invalidateQueries({ queryKey: ["chart", patient.id, "consultations"] });
+      await queries.invalidateQueries({ queryKey: ["encounters"] });
+    },
+  });
+  const aiAllowed =
+    consultationAllowsAi(encounter.aiPreference) &&
+    (!preference.isPending || consultationAllowsAi(preference.variables?.aiPreference));
+  const aiOptions = [["", "Escolha não registrada"], ...consultationAiPreferenceOptions] as const;
+  function chooseAi(value: "" | ConsultationAiPreference) {
+    if (value !== "") preference.mutate({ aiPreference: value });
+  }
   return (
     <>
       {section === "proposals" &&
-        (!canWrite ? (
+        (!aiAllowed ? (
+          <Message>Atendimento sem IA. Continue na evolução ou nos documentos.</Message>
+        ) : !canWrite ? (
           <Message>Propostas de IA exigem permissão de escrita clínica.</Message>
         ) : !connected || !link.client ? (
           <Message>Aguarde a sincronização da evolução para revisar as propostas.</Message>
@@ -110,6 +139,49 @@ function EncounterEditor({
         ))}
       <View style={{ display: section === "editor" ? "flex" : "none" }}>
         <Section title="Atendimento em andamento">
+          <Section title="Uso de IA">
+            <Message>
+              Explique o apoio de IA ao paciente. A recusa não impede o atendimento manual.
+            </Message>
+            {canWrite ? (
+              <SelectField
+                label="Escolha sobre IA neste atendimento"
+                options={aiOptions}
+                value={encounter.aiPreference ?? ""}
+                disabled={!editable || preference.isPending}
+                onChange={chooseAi}
+              />
+            ) : (
+              <Message>
+                {aiOptions.find(([value]) => value === (encounter.aiPreference ?? ""))?.[1]}
+              </Message>
+            )}
+            {link.recording && (
+              <Message>Ao desativar a IA, a captura em andamento será interrompida.</Message>
+            )}
+            {(encounter.aiPreference === "informed" || encounter.aiDecisionSupportNote) &&
+              (canWrite ? (
+                <>
+                  <Field
+                    label="Como a IA apoiou a decisão médica"
+                    value={aiNote ?? encounter.aiDecisionSupportNote ?? ""}
+                    onChangeText={setAiNote}
+                    multiline
+                    maxLength={1000}
+                    editable={editable && !preference.isPending}
+                  />
+                  <Action
+                    label="Registrar apoio da IA"
+                    secondary
+                    disabled={!editable || preference.isPending || aiNote === null}
+                    onPress={() => preference.mutate({ aiDecisionSupportNote: aiNote ?? "" })}
+                  />
+                </>
+              ) : (
+                <Message>{encounter.aiDecisionSupportNote}</Message>
+              ))}
+            {preference.error && <Message error>{preference.error.message}</Message>}
+          </Section>
           {encounterFields.map(([key, label]) => (
             <Field
               key={key}
@@ -181,14 +253,18 @@ function EncounterEditor({
           {link.error && <Message error>{link.error}</Message>}
           {canWrite && (
             <>
-              <RemoteMicSyncCard link={link} />
-              <Action
-                label="Abrir captura de áudio"
-                disabled={!editable}
-                onPress={() =>
-                  open({ name: "capture", patientId: patient.id, encounterId: encounter.id })
-                }
-              />
+              {aiAllowed && (
+                <>
+                  <RemoteMicSyncCard link={link} />
+                  <Action
+                    label="Abrir captura de áudio"
+                    disabled={!editable}
+                    onPress={() =>
+                      open({ name: "capture", patientId: patient.id, encounterId: encounter.id })
+                    }
+                  />
+                </>
+              )}
               <Action
                 label="Proteger rascunho pessoal"
                 secondary
@@ -252,7 +328,7 @@ function EncounterEditor({
           )}
         </Section>
         {link.client && connected ? (
-          <SharedNote client={link.client} editable={editable} />
+          <SharedNote client={link.client} editable={editable} manual={!aiAllowed} />
         ) : (
           <Section title="Evolução">
             <Message>
@@ -513,6 +589,18 @@ export function ConsultationPanel({
                 <Message>{selected.reasonForEncounter}</Message>
                 <Message>{selected.assessment}</Message>
                 <Message>{selected.plan}</Message>
+                {selected.aiPreference && (
+                  <Message>
+                    {
+                      consultationAiPreferenceOptions.find(
+                        ([value]) => value === selected.aiPreference,
+                      )?.[1]
+                    }
+                  </Message>
+                )}
+                {selected.aiDecisionSupportNote && (
+                  <Message>{`Apoio da IA: ${selected.aiDecisionSupportNote}`}</Message>
+                )}
                 <Message>{richTextToPlainText(selected.richTextContentJson)}</Message>
                 {canWrite && !encounter && (
                   <Action

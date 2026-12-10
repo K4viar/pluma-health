@@ -1,9 +1,9 @@
-import { plainTextRun } from "@medsuite/shared/rich-text";
+import { countClinicalTemplateFields, plainTextRun } from "@medsuite/shared/rich-text";
 import { useClinicalAlert } from "../../clinical-alert";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { XmlFragment } from "yjs";
-import type { EncounterRealtimeClient } from "@medsuite/client-runtime/realtime";
+import { readYjsNote, type EncounterRealtimeClient } from "@medsuite/client-runtime/realtime";
 import {
   Action,
   ActionRow,
@@ -21,6 +21,7 @@ import {
   appendNoteBlock,
   appendNoteTable,
   correctNoteRun,
+  convertNoteAiFieldsToText,
   createNoteHistory,
   createNoteViewStore,
   fillEmptyNoteBlock,
@@ -561,9 +562,11 @@ function BlockEditor({
 export function SharedNote({
   client,
   editable,
+  manual = false,
 }: {
   client: EncounterRealtimeClient;
   editable: boolean;
+  manual?: boolean;
 }) {
   const { colors } = useTheme();
   const fragment = client.doc.getXmlFragment("default");
@@ -615,6 +618,13 @@ export function SharedNote({
             onPress={() => apply(history.redo)}
           />
         </ActionRow>
+      )}
+      {editable && manual && countClinicalTemplateFields(readYjsNote(client.doc)) > 0 && (
+        <Action
+          label="Converter campos IA em texto"
+          secondary
+          onPress={() => apply(() => convertNoteAiFieldsToText(fragment))}
+        />
       )}
       {!blocks.length && (
         <EmptyState icon="file-text" title="A evolução está vazia">
