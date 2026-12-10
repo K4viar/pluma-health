@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*-alpha*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing alpha tag to rebuild (unsigned only)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -16,26 +22,49 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify release source
         shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
           git merge-base --is-ancestor HEAD origin/main
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-workspace
       - name: Verify version and install Android SDK
         run: |
-          test "v$(bun -p 'require("./apps/android/package.json").version')" = "$GITHUB_REF_NAME"
+          test "v$(bun -p 'require("./apps/android/package.json").version')" = "$RELEASE_TAG"
           test -x "$JAVA_HOME_17_X64/bin/java"
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
           echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
           python3 -B tooling/ci-run-selection.py android-sdk
+      - name: Cache Gradle dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/**/*.gradle', 'apps/android/android/gradle.properties', 'apps/android/android/gradle/wrapper/gradle-wrapper.properties', 'bun.lock') }}
       - name: Build unsigned distribution APK
         working-directory: apps/android/android
-        run: ./gradlew :app:assembleRelease -PplumaUnsignedRelease --max-workers=2 --console=plain
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleRelease -PplumaUnsignedRelease --max-workers=2 --console=plain --info 2>&1 | tee "$RUNNER_TEMP/android-build.log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'could not resolve plugin artifact|Could not (GET|HEAD|resolve|download)|Could not find org\.gradle\.toolchains' "$RUNNER_TEMP/android-build.log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 15))"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-unsigned
@@ -45,6 +74,7 @@ jobs:
 
   sign:
     needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: android-release
