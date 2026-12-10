@@ -97,7 +97,7 @@ async function signIncrement(source: Buffer, alteration?: "page" | "xref" | "vis
 
 test("external import archives only a matching whole-document ICP-Brasil signature", async () => {
   const previous = process.env.PLUMA_EXTERNAL_SIGNING_PREVIEW;
-  delete process.env.PLUMA_EXTERNAL_SIGNING_PREVIEW;
+  process.env.PLUMA_EXTERNAL_SIGNING_PREVIEW = "0";
   const api = await createNativeHttpFixture(undefined, undefined, {
     configuration: () => null,
     crm: "CRM-SP 12345",
@@ -139,16 +139,16 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
     });
     expect(approvedResponse.status).toBe(200);
     const approved = (await approvedResponse.json()).document;
-    const prepare = () =>
+    const prepare = (cpf = "12345678909") =>
       api.send("/api/vidaas/prepare", "POST", {
         provider: "externalPdf",
         kind: "encounterDocument",
         sourceId: draft.id,
         expectedUpdatedAt: approved.updatedAt,
-        cpf: "12345678909",
+        cpf,
       });
     expect((await prepare()).status).toBe(403);
-    process.env.PLUMA_EXTERNAL_SIGNING_PREVIEW = "1";
+    delete process.env.PLUMA_EXTERNAL_SIGNING_PREVIEW;
     expect(await (await api.send("/api/vidaas/status")).json()).toMatchObject({
       externalPdf: true,
     });
@@ -156,13 +156,31 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
       headers: { Cookie: api.cookie, Origin: api.origin, "X-Forwarded-For": "192.0.2.10" },
     });
     expect(await proxied.json()).toMatchObject({ externalPdf: false });
-    const attempt = async () => {
-      const response = await prepare();
+    const attempt = async (cpf?: string) => {
+      const response = await prepare(cpf);
       expect(response.status).toBe(201);
       const url = "/api/vidaas/attempts/" + (await response.json()).attemptId;
       const original = Buffer.from(await (await api.send(url + "/preview")).arrayBuffer());
       return { original, url };
     };
+    const unsigned = await attempt();
+    expect(
+      (
+        await api.send(unsigned.url + "/import-signed", "POST", {
+          reviewed: true,
+          pdfBase64: unsigned.original.toString("base64"),
+        })
+      ).status,
+    ).toBe(409);
+    const wrongCpf = await attempt("12345678901");
+    expect(
+      (
+        await api.send(wrongCpf.url + "/import-signed", "POST", {
+          reviewed: true,
+          pdfBase64: (await signIncrement(wrongCpf.original)).toString("base64"),
+        })
+      ).status,
+    ).toBe(409);
     for (const alteration of [
       "page",
       "xref",

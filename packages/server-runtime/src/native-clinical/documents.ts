@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
 import { Context, Effect, Schema } from "effect";
 import {
@@ -430,6 +431,11 @@ export class NativeDocuments {
       document.documentType === "consultation_audio" ? 240 * 1024 * 1024 : undefined,
     );
     try {
+      if (
+        document.signedPdf &&
+        createHash("sha256").update(bytes).digest("hex") !== document.signedPdf.sha256
+      )
+        throw new AppError("Integridade do PDF assinado inválida.", 500);
       return { ...document, contentBase64: bytes.toString("base64") };
     } finally {
       bytes.fill(0);

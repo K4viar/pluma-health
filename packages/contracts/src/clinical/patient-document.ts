@@ -102,6 +102,7 @@ const AudioArchiveMetadata = Schema.Struct({
 });
 
 export const signingSourceKind = Schema.Literals([
+  "consultation",
   "encounterDocument",
   "prescription",
   "examRequest",
@@ -131,7 +132,11 @@ export const SignedClinicalPdf = Schema.Struct({
   sourceKind: signingSourceKind,
   sourceId: idSchema,
   sourceHead: revisionDigest,
+  sourceUpdatedAt: Schema.optionalKey(isoDateTimeSchema),
   patientHead: revisionDigest,
+  previousSignedPdfSha256: Schema.optionalKey(hexDigest),
+  previousSourceHead: Schema.optionalKey(revisionDigest),
+  aiAssistanceDisclosed: Schema.optionalKey(Schema.Boolean),
   sha256: hexDigest,
   contentSha256: hexDigest,
   certificateSha256: hexDigest,
@@ -160,6 +165,8 @@ export const prepareClinicalSigningInput = Schema.Struct({
   kind: signingSourceKind,
   sourceId: idSchema,
   expectedUpdatedAt: isoDateTimeSchema,
+  padesProfile: Schema.optionalKey(Schema.Literals(["pades-etsi", "pbad-pades"])),
+  aiAssistanceDisclosed: Schema.optionalKey(Schema.Boolean),
   letterheadId: Schema.optionalKey(idSchema),
   pdfBase64: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(14 * 1024 * 1024)),

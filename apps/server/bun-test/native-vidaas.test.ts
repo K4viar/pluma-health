@@ -795,3 +795,123 @@ test("VIDaaS commissioning config permits explicit self-enrollment and automatic
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("completed consultation signing binds the revision, retains the prior PDF and discloses reviewed AI", async () => {
+  const certificate = Buffer.from(fixture.leaf, "base64");
+  const fingerprint = createHash("sha256").update(certificate).digest("hex");
+  const key = createPrivateKey({
+    key: Buffer.from(fixture.testPrivateKey, "base64"),
+    format: "der",
+    type: "pkcs8",
+  });
+  const trust = {
+    roots: [Buffer.from(fixture.root, "base64")],
+    intermediates: [],
+    crls: [Buffer.from(fixture.fresh, "base64")],
+  };
+  const api = await createNativeHttpFixture(undefined, undefined, {
+    configuration: () => null,
+    crm: "CRM-SP 12345",
+    localSigningAdapter: {
+      available: () => true,
+      list: async () => [
+        {
+          fingerprint,
+          subject: "Synthetic",
+          expiresAt: new X509Certificate(certificate).validTo,
+          certificate,
+        },
+      ],
+      sign: async (_id, attributes) => sign("sha256", attributes, key),
+      trust: async () => trust,
+    },
+  });
+  try {
+    const patient = await api.patient();
+    const started = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+    expect(started.status).toBe(201);
+    let { consultation } = await started.json();
+    const endpoint = "/api/consultations/" + consultation.id;
+    const prepare = () =>
+      api.send("/api/vidaas/prepare", "POST", {
+        provider: "windows",
+        cpf: "12345678909",
+        kind: "consultation",
+        sourceId: consultation.id,
+        expectedUpdatedAt: consultation.updatedAt,
+        aiAssistanceDisclosed: true,
+        padesProfile: "pades-etsi",
+      });
+    expect((await prepare()).status).toBe(409);
+    const complete = async (assessment: string) => {
+      const saved = await api.send(endpoint, "PATCH", {
+        expectedUpdatedAt: consultation.updatedAt,
+        reasonForEncounter: "Queixa fictícia",
+        assessment,
+        plan: "Conduta fictícia",
+      });
+      expect(saved.status).toBe(200);
+      ({ consultation } = await saved.json());
+      const completed = await api.send(endpoint + "/complete", "POST", {
+        expectedUpdatedAt: consultation.updatedAt,
+      });
+      expect(completed.status).toBe(200);
+      ({ consultation } = await completed.json());
+    };
+    const reopen = async () => {
+      const response = await api.send(endpoint + "/reopen", "POST", {
+        reason: "Correção clínica fictícia",
+      });
+      expect(response.status).toBe(200);
+      ({ consultation } = await response.json());
+    };
+    const preparePath = async () => {
+      const response = await prepare();
+      expect(response.status).toBe(201);
+      return "/api/vidaas/attempts/" + (await response.json()).attemptId;
+    };
+    const finish = (path: string) =>
+      api.send(path + "/finish-local", "POST", {
+        provider: "windows",
+        reviewed: true,
+        fingerprint,
+      });
+    await complete("Avaliação inicial");
+    const first = await finish(await preparePath());
+    expect(first.status).toBe(201);
+    const firstResult = await first.json();
+    const file = async (id: string) =>
+      Buffer.from(await (await api.send("/api/patient-documents/" + id + "/file")).arrayBuffer());
+    const original = await file(firstResult.documentId);
+    expect((await extractClinicalPdfSignature(original)).sha256).toBe(firstResult.sha256);
+    expect((await prepare()).status).toBe(409);
+    await reopen();
+    await complete("Avaliação atualizada");
+    const stale = await preparePath();
+    await reopen();
+    expect((await finish(stale)).status).toBe(409);
+    await complete("Avaliação final corrigida");
+    const next = await finish(await preparePath());
+    expect(next.status).toBe(201);
+    const nextResult = await next.json();
+    const docs = (await (await api.send("/api/patient-documents?patientId=" + patient.id)).json())
+      .patientDocuments;
+    const prior = docs.find((d: { id: string }) => d.id === firstResult.documentId);
+    const addendum = docs.find((d: { id: string }) => d.id === nextResult.documentId);
+    expect(addendum.signedPdf).toMatchObject({
+      sourceKind: "consultation",
+      sourceId: consultation.id,
+      sourceUpdatedAt: consultation.updatedAt,
+      aiAssistanceDisclosed: true,
+      previousSignedPdfSha256: firstResult.sha256,
+      previousSourceHead: prior.signedPdf.sourceHead,
+    });
+    expect(addendum.consultationId).toBe(consultation.id);
+    expect(await file(firstResult.documentId)).toEqual(original);
+    expect((await extractClinicalPdfSignature(await file(nextResult.documentId))).sha256).toBe(
+      nextResult.sha256,
+    );
+  } finally {
+    await api.close();
+  }
+}, 30000);

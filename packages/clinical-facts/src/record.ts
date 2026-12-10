@@ -604,7 +604,16 @@ function validateArchiveGovernance(
       (entity.documentType !== "pdf" ||
         entity.mimeType !== "application/pdf" ||
         entity.signedPdf.signerUserId !== actor.id ||
-        entity.createdByUserId !== actor.id)
+        entity.createdByUserId !== actor.id ||
+        (entity.signedPdf.sourceKind === "consultation" &&
+          (entity.consultationId !== entity.signedPdf.sourceId ||
+            entity.signedPdf.provider === "serpro")) ||
+        Boolean(entity.signedPdf.previousSignedPdfSha256) !==
+          Boolean(entity.signedPdf.previousSourceHead) ||
+        (entity.signedPdf.previousSignedPdfSha256 !== undefined &&
+          (entity.signedPdf.sourceKind !== "consultation" ||
+            entity.signedPdf.previousSourceHead === entity.signedPdf.sourceHead ||
+            entity.signedPdf.previousSignedPdfSha256 === entity.signedPdf.sha256)))
     )
       throw new ClinicalFactError("invalid-fact");
     if (
