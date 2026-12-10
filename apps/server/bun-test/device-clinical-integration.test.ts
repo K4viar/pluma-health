@@ -101,9 +101,12 @@ test("device recognition is persisted through the authorized clinical audio pipe
     });
     expect(declined.status).toBe(200);
     await expect(identity()).rejects.toThrow("Este atendimento está no modo sem IA.");
+    await expect(run((audio) => audio.stop(access, secondStream, []))).rejects.toThrow(
+      "Este atendimento está no modo sem IA.",
+    );
     await expect(
       run((audio) => audio.append(access, { ...frame, streamId: secondStream }, [turn])),
-    ).rejects.toThrow("Este atendimento está no modo sem IA.");
+    ).rejects.toThrow("Fluxo de áudio indisponível.");
     await expect(run((audio) => audio.resume(access, secondStream, 0))).rejects.toThrow();
     expect(
       await (await api.send("/api/encounters/" + consultation.id + "/transcripts")).json(),

@@ -638,6 +638,9 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
           const recording = yield* gate.withPermits(1)(
             Effect.gen(function* () {
               const recordingLocal = yield* owned(id, access);
+              yield* authorize(access, () => undefined).pipe(
+                Effect.tapError(() => clear(id, recordingLocal).pipe(Effect.ignore)),
+              );
               if (recordingLocal.phase !== "recording")
                 return yield* Effect.fail(new AppError("A captura já está sendo finalizada.", 409));
               if (Boolean(recordingLocal.deviceTurns) !== (turns !== undefined))
@@ -645,7 +648,6 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
                   new AppError("Finalização de dispositivo inválida.", 409),
                 );
               if (recordingLocal.deviceTurns && turns) {
-                yield* authorize(access, () => undefined);
                 if (
                   turns.some(
                     (turn) =>
