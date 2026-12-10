@@ -376,7 +376,9 @@ test("clinician completes one linked encounter from note through clinical docume
   ).toBeVisible();
   await page.getByRole("link", { name: "Abrir atendimento de origem" }).click();
   await expect(page).toHaveURL(/encounterId=/u);
-  await expect(page.getByRole("button", { name: "Prévia de impressão", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Prévia de impressão", exact: true }),
+  ).toBeVisible();
   await page.getByRole("tab", { name: "Resumo", exact: true }).click();
   const prescriptionPrintPromise = page.context().waitForEvent("page");
   await page
