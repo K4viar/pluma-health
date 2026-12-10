@@ -14,7 +14,7 @@ import {
   type ClinicalSigningAuthorization,
 } from "@medsuite/contracts/patient-document";
 import { encodeQrMatrix } from "@medsuite/shared/qr-svg";
-import { savePatientFile } from "../../patient-files";
+import { choosePatientFile, savePatientFile, saveArchivedSignedPdf } from "../../patient-files";
 import { Action, Field, Message, Section } from "../../ui";
 import type { Hub } from "../../hub";
 
@@ -62,23 +62,33 @@ export function ClinicalSigning({
 }) {
   const client = useQueryClient();
   const [cpf, setCpf] = useState("");
+  const [aiDisclosed, setAiDisclosed] = useState(false);
   const [credential, setCredential] = useState("");
   const [attempt, setAttempt] = useState<Attempt | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<{ documentId: string; sha256: string } | null>(null);
   const status = useQuery({
     queryKey: ["remote-signing-status", id],
     queryFn: () => hub.request(base + "/status", clinicalSigningStatus),
     retry: false,
   });
-  const [chosen, setChosen] = useState<"vidaas" | "birdid" | "safeid" | null>(null);
+  const [chosen, setChosen] = useState<"vidaas" | "birdid" | "safeid" | "externalPdf" | null>(null);
   const provider =
-    chosen ?? (status.data?.available ? "vidaas" : status.data?.birdid ? "birdid" : "safeid");
+    chosen ??
+    (status.data?.externalPdf
+      ? "externalPdf"
+      : status.data?.available
+        ? "vidaas"
+        : status.data?.birdid
+          ? "birdid"
+          : "safeid");
   const requiresCpf =
-    provider === "vidaas"
-      ? status.data?.vidaasRequiresCpf
-      : provider === "birdid"
-        ? status.data?.birdidRequiresCpf
-        : status.data?.safeidRequiresCpf;
+    provider === "externalPdf"
+      ? !status.data?.bound
+      : provider === "vidaas"
+        ? status.data?.vidaasRequiresCpf
+        : provider === "birdid"
+          ? status.data?.birdidRequiresCpf
+          : status.data?.safeidRequiresCpf;
   const path = base + "/attempts/" + attempt?.id;
   const poll = useQuery({
     queryKey: ["remote-signing-poll", attempt?.id],
@@ -92,7 +102,9 @@ export function ClinicalSigning({
         : 2500,
   });
   const task = useMutation({
-    mutationFn: async (action: "prepare" | "review" | "begin" | "finish" | "cancel" | "save") => {
+    mutationFn: async (
+      action: "prepare" | "review" | "begin" | "finish" | "cancel" | "save" | "import",
+    ) => {
       if (action === "prepare") {
         const data = await hub.request(base + "/prepare", clinicalSigningPrepared, {
           method: "POST",
@@ -101,6 +113,7 @@ export function ClinicalSigning({
             kind,
             sourceId: id,
             expectedUpdatedAt: updatedAt,
+            ...(aiDisclosed ? { aiAssistanceDisclosed: true } : {}),
             ...(requiresCpf ? { cpf: cpf.replace(/\D/gu, "") } : {}),
           },
         });
@@ -109,21 +122,7 @@ export function ClinicalSigning({
         return;
       }
       if (action === "save" && result) {
-        const epoch = hub.http.accessEpoch();
-        const { patientDocument } = await hub.documents.getPatientDocument(result);
-        if (patientDocument.patientId !== patientId || !patientDocument.signedPdf)
-          throw new Error("Documento indisponível.");
-        await savePatientFile(
-          hub,
-          {
-            fileName: patientDocument.fileName,
-            mimeType: patientDocument.mimeType,
-            content: patientDocument.contentBase64,
-            base64: true,
-            openWhenSaved: true,
-          },
-          epoch,
-        );
+        await saveArchivedSignedPdf(hub, patientId, result.documentId, result.sha256, true);
         return;
       }
       if (!attempt) throw new Error("Operação indisponível.");
@@ -155,7 +154,21 @@ export function ClinicalSigning({
         if (saved) setAttempt({ ...attempt, reviewedFile: true });
         return;
       }
-      if (action === "begin" && attempt.reviewedFile) {
+      if (action === "import" && provider === "externalPdf" && attempt.reviewedFile) {
+        const file = await choosePatientFile(hub);
+        if (!file) return;
+        if (file.mimeType !== "application/pdf" || file.accessEpoch !== hub.http.accessEpoch())
+          throw new Error("Selecione o PDF original assinado no contexto de acesso atual.");
+        const signed = await hub.request(path + "/import-signed", clinicalSigningCompleted, {
+          method: "POST",
+          body: { reviewed: true, pdfBase64: file.contentBase64 },
+        });
+        setResult({ documentId: signed.documentId, sha256: signed.sha256 });
+        setAttempt(null);
+        await client.invalidateQueries();
+        return;
+      }
+      if (action === "begin" && attempt.reviewedFile && provider !== "externalPdf") {
         const authorization = await hub.request(path + "/begin", clinicalSigningAuthorization, {
           method: "POST",
           body: {
@@ -171,7 +184,7 @@ export function ClinicalSigning({
           body:
             attempt.authorization.kind !== "redirect" ? {} : { credentialId: credential.trim() },
         });
-        setResult(signed.documentId);
+        setResult({ documentId: signed.documentId, sha256: signed.sha256 });
         setAttempt(null);
         await client.invalidateQueries();
         return;
@@ -187,12 +200,23 @@ export function ClinicalSigning({
     !status.data?.available &&
     !status.data?.birdid &&
     !status.data?.safeid &&
+    !status.data?.externalPdf &&
     !attempt &&
     !result
   )
-    return null;
+    return kind === "consultation" && status.isSuccess ? (
+      <Message muted>
+        Assinatura indisponível neste dispositivo. Utilize o certificado local no computador ou um
+        provedor remoto configurado.
+      </Message>
+    ) : null;
   const availableProviders = (
     [
+      {
+        id: "externalPdf",
+        label: "Assinar fora e reimportar PDF",
+        available: status.data?.externalPdf,
+      },
       { id: "vidaas", label: "VIDaaS", available: status.data?.available },
       { id: "birdid", label: "Bird ID", available: status.data?.birdid },
       { id: "safeid", label: "SafeID", available: status.data?.safeid },
@@ -229,6 +253,12 @@ export function ClinicalSigning({
             />
           )}
           <Action
+            secondary
+            label={aiDisclosed ? "Auxílio de IA revisado: sim" : "Informar auxílio de IA revisado"}
+            disabled={busy}
+            onPress={() => setAiDisclosed(!aiDisclosed)}
+          />
+          <Action
             label="Preparar assinatura"
             disabled={busy || Boolean(requiresCpf && cpf.replace(/\D/gu, "").length !== 11)}
             onPress={() => task.mutate("prepare")}
@@ -246,10 +276,21 @@ export function ClinicalSigning({
             disabled={busy}
             onPress={() => task.mutate("review")}
           />
+          {provider === "externalPdf" && (
+            <Message>
+              Exporte o PDF para um assinador ICP-Brasil compatível (por exemplo, app VIDaaS, se
+              preservar o PDF original). Não edite ou reimprima o arquivo. A compatibilidade do
+              aplicativo externo deve ser confirmada antes de uso clínico.
+            </Message>
+          )}
           <Action
-            label="Conferi todas as páginas e autorizo a assinatura"
+            label={
+              provider === "externalPdf"
+                ? "Conferi as páginas — importar PDF assinado"
+                : "Conferi todas as páginas e autorizo a assinatura"
+            }
             disabled={busy || !attempt.reviewedFile}
-            onPress={() => task.mutate("begin")}
+            onPress={() => task.mutate(provider === "externalPdf" ? "import" : "begin")}
           />
         </>
       )}

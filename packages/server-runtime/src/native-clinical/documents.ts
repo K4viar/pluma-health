@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
 import { Context, Effect, Schema } from "effect";
 import {
@@ -415,7 +416,25 @@ export class NativeDocuments {
   archives(patientId: string) {
     return this.context
       .list("patientDocument", patientId)
-      .map((record) => record.entity)
+      .map((record) => {
+        const document = record.entity;
+        const signature = document.signedPdf;
+        if (!signature || signature.sourceUpdatedAt) return document;
+        // Older archives have the source head but not its timestamp. Resolve only an exact
+        // current-head match, without modifying the immutable archived clinical fact.
+        const source = this.context.find(signature.sourceKind, signature.sourceId);
+        if (
+          !source ||
+          source.deleted ||
+          source.entity.patientId !== patientId ||
+          source.revision.head !== signature.sourceHead
+        )
+          return document;
+        return {
+          ...document,
+          signedPdf: { ...signature, sourceUpdatedAt: source.entity.updatedAt },
+        };
+      })
       .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   archive(id: string) {
@@ -430,6 +449,11 @@ export class NativeDocuments {
       document.documentType === "consultation_audio" ? 240 * 1024 * 1024 : undefined,
     );
     try {
+      if (
+        document.signedPdf &&
+        createHash("sha256").update(bytes).digest("hex") !== document.signedPdf.sha256
+      )
+        throw new AppError("Integridade do PDF assinado inválida.", 500);
       return { ...document, contentBase64: bytes.toString("base64") };
     } finally {
       bytes.fill(0);

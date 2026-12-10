@@ -28,6 +28,7 @@ import {
   resolveDesktopConfig,
 } from "./config";
 import { DesktopServerManager } from "./server-manager";
+import { downloadVerifiedInstaller, vidaasConnectInstaller } from "./vidaas-connect";
 import {
   clampWindowStateToDisplays,
   minimumWindowSize,
@@ -457,6 +458,40 @@ async function bootstrap(): Promise<void> {
     arch: process.arch,
     appVersion: app.getVersion(),
   }));
+
+  let vidaasDownloadActive = false;
+  ipcMain.handle("medsuite:download-vidaas-connect", async (event) => {
+    const window = mainWindow;
+    if (
+      process.platform !== "win32" ||
+      !window ||
+      window.isDestroyed() ||
+      event.sender !== window.webContents ||
+      event.senderFrame !== window.webContents.mainFrame ||
+      !isAllowedSameOriginNavigation(
+        event.senderFrame.url,
+        new URL(devWebUrl ?? serverOrigin).origin,
+      ) ||
+      vidaasDownloadActive
+    )
+      throw new Error("Download disponível somente no Pluma Desktop local para Windows.");
+    vidaasDownloadActive = true;
+    try {
+      const result = await dialog.showSaveDialog(window, {
+        title: "Baixar instalador oficial VIDaaS Connect (sem assinatura Authenticode)",
+        defaultPath: join(app.getPath("downloads"), vidaasConnectInstaller.filename),
+        filters: [{ name: "Instalador Windows", extensions: ["exe"] }],
+      });
+      if (result.canceled || !result.filePath) return "cancelled";
+      if (!result.filePath.toLowerCase().endsWith(".exe"))
+        throw new Error("Selecione um arquivo .exe.");
+      await downloadVerifiedInstaller(result.filePath, vidaasConnectInstaller);
+      shell.showItemInFolder(result.filePath);
+      return "saved";
+    } finally {
+      vidaasDownloadActive = false;
+    }
+  });
 
   Menu.setApplicationMenu(buildApplicationMenu(serverOrigin));
   mainWindow = createMainWindow(devWebUrl ?? serverOrigin, userData);

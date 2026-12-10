@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { createHash, createPrivateKey, X509Certificate, verify } from "node:crypto";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { listWindowsCertificates, signWindowsAttributes } from "../src/native-windows-signing";
+import { unlockA1File } from "../src/native-local-certificate";
 import fixture from "./fixtures/synthetic-pades.json";
 
 // Run only on a disposable Windows runner; never import a synthetic key into an operator store.
@@ -71,6 +72,21 @@ test.skipIf(process.platform !== "win32" || process.env.PLUMA_TEST_WINDOWS_STORE
           "-passout",
           "pass:synthetic-only",
         ]).exitCode,
+      ).toBe(0);
+      const container = readFileSync(pfx).toString("base64");
+      const a1 = await unlockA1File("synthetic-only", container);
+      expect(a1.certificate.equals(cert.raw)).toBe(true);
+      const ephemeralMessage = Buffer.from("Synthetic ephemeral A1 signing");
+      expect(
+        verify("sha256", ephemeralMessage, cert.publicKey, await a1.sign(ephemeralMessage)),
+      ).toBe(true);
+      await expect(a1.sign(ephemeralMessage)).rejects.toThrow();
+      await expect(unlockA1File("incorrect-password", container)).rejects.toThrow();
+      expect(
+        invoke(
+          String.raw`$ErrorActionPreference='Stop'; if(Test-Path ('Cert:\CurrentUser\My\'+$env:PLUMA_TEST_THUMBPRINT)){exit 1}`,
+          { PLUMA_TEST_THUMBPRINT: thumbprint },
+        ).exitCode,
       ).toBe(0);
       imported = true;
       const installed = invoke(

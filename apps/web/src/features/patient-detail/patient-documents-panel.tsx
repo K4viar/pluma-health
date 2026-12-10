@@ -22,6 +22,7 @@ import {
 import { createPatientDocument, updateArchiveGovernance } from "../../lib/api";
 import { fileToBase64, formatFileSize } from "./helpers";
 import { RecordList } from "./record-list";
+import { SignedPdfActions } from "../signed-pdf-actions";
 import { getActiveApiBaseUrl } from "../../lib/api/client";
 
 const acceptedFileTypes = Object.entries(patientDocumentFileFormats)
@@ -339,7 +340,9 @@ export function PatientDocumentsPanel({
                             ? "Bird ID"
                             : document.signedPdf.provider === "safeid"
                               ? "SafeID"
-                              : "VIDaaS"}{" "}
+                              : document.signedPdf.provider === "externalPdf"
+                                ? "PDF importado e verificado"
+                                : "VIDaaS"}{" "}
                   · Validado em {new Date(document.signedPdf.verifiedAt).toLocaleString("pt-BR")}
                   <br />
                   SHA-256: {document.signedPdf.sha256}
@@ -362,18 +365,26 @@ export function PatientDocumentsPanel({
                   onSaved={onSaved}
                 />
               )}
-              <a
-                className="text-sm font-medium text-clinical-primary hover:underline"
-                href={
-                  getActiveApiBaseUrl() +
-                  "/api/patient-documents/" +
-                  encodeURIComponent(document.id) +
-                  "/file"
-                }
-                download={document.fileName}
-              >
-                Baixar arquivo
-              </a>
+              {document.signedPdf ? (
+                <SignedPdfActions
+                  documentId={document.id}
+                  sha256={document.signedPdf.sha256}
+                  detachedSignatureDocumentId={document.signedPdf.detachedSignatureDocumentId}
+                />
+              ) : (
+                <a
+                  className="text-sm font-medium text-clinical-primary hover:underline"
+                  href={
+                    getActiveApiBaseUrl() +
+                    "/api/patient-documents/" +
+                    encodeURIComponent(document.id) +
+                    "/file"
+                  }
+                  download={document.fileName}
+                >
+                  Baixar arquivo
+                </a>
+              )}
             </div>
           ),
         }))}

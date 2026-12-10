@@ -1,7 +1,7 @@
 export { createAgendaOperations } from "./agenda";
 export { createClinicalRecordOperations } from "./clinical-records";
 export { createConsultationOperations } from "./consultations";
-export { createDocumentOperations } from "./documents";
+export { createDocumentOperations, activeSignedDocument } from "./documents";
 export { createExportOperations } from "./exports";
 export { createPairingOperations } from "./pairing";
 export { createPatientOperations } from "./patients";

@@ -1,9 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Schema } from "effect";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   clinicalSigningStatus,
   clinicalSigningCertificates,
+  clinicalSigningPreview,
+  localSigningResponseTimeoutSeconds,
 } from "@medsuite/contracts/patient-document";
 import { requestSigning } from "../vidaas-signing-panel";
+import { fileToBase64 } from "../patient-detail/helpers";
 import { Button } from "../../components/ui/primitives";
 
 export function SigningDiagnosticsPanel() {
@@ -20,6 +25,75 @@ export function SigningDiagnosticsPanel() {
     enabled: status.data?.windows === true && status.data?.bound === true,
     retry: false,
   });
+  const [method, setMethod] = useState<"windows" | "a1" | "pkcs11" | "">("");
+  const [cpf, setCpf] = useState("");
+  const [fingerprint, setFingerprint] = useState("");
+  const [password, setPassword] = useState("");
+  const [pfx, setPfx] = useState<File | null>(null);
+  const selected =
+    method ||
+    (status.data?.windows
+      ? "windows"
+      : status.data?.a1
+        ? "a1"
+        : status.data?.pkcs11
+          ? "pkcs11"
+          : "");
+  const testCerts = useQuery({
+    queryKey: ["signing-smoke-certificates", status.data?.bound ? "bound" : cpf],
+    queryFn: () =>
+      requestSigning(clinicalSigningCertificates, "api/vidaas/certificates", "$post", {
+        json: status.data?.bound ? {} : { cpf },
+      }),
+    enabled:
+      selected === "windows" &&
+      Boolean(status.data?.windows) &&
+      (status.data?.bound === true || /^\d{11}$/u.test(cpf)),
+    retry: false,
+  });
+  const smoke = useMutation({
+    mutationFn: async () => {
+      const payload =
+        selected === "windows"
+          ? { provider: selected, reviewed: true, fingerprint }
+          : selected === "a1" && pfx
+            ? {
+                provider: selected,
+                reviewed: true,
+                password,
+                pkcs12Base64: await fileToBase64(pfx),
+              }
+            : { provider: selected, reviewed: true, password };
+      const result = await requestSigning(
+        Schema.Struct({ ...clinicalSigningPreview.fields, sha256: Schema.String }),
+        "api/vidaas/smoke-local",
+        "$post",
+        {
+          json: { ...(status.data?.bound ? {} : { cpf }), method: payload },
+          timeoutMs: localSigningResponseTimeoutSeconds * 1000,
+        },
+      );
+      const bytes = Uint8Array.from(atob(result.pdfBase64), (c) => c.charCodeAt(0));
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      if (
+        Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(
+          "",
+        ) !== result.sha256
+      )
+        throw new Error("Integridade do PDF inválida.");
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "pluma-teste-assinatura.pdf";
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+    onSettled: () => {
+      setPassword("");
+      setPfx(null);
+    },
+    gcTime: 0,
+  });
   if (!status.data)
     return (
       <p>
@@ -30,24 +104,24 @@ export function SigningDiagnosticsPanel() {
     );
   const providers = [
     {
-      name: "VIDaaS",
+      name: "VIDaaS (nuvem opcional)",
       ready: status.data.available,
       detail: "Canal e configuração de autorização do operador.",
     },
     {
-      name: "Bird ID",
+      name: "Bird ID (nuvem opcional)",
       ready: status.data.birdid,
       detail: "Cadastro próprio da aplicação e callback HTTPS.",
     },
     {
-      name: "SafeID",
+      name: "SafeID (nuvem opcional)",
       ready: status.data.safeid,
       detail: "Cadastro próprio da aplicação e callback HTTPS.",
     },
     {
       name: "A1 local",
       ready: status.data.a1,
-      detail: "Selecione o arquivo .p12/.pfx ao assinar; requer OpenSSL no computador.",
+      detail: "Selecione o arquivo .p12/.pfx ao assinar; usa o Windows nativo ou OpenSSL no host.",
     },
     {
       name: "A3 local",
@@ -55,9 +129,15 @@ export function SigningDiagnosticsPanel() {
       detail: "Middleware PKCS#11, token e certificado configurados no host.",
     },
     {
-      name: "Certificados do Windows",
+      name: "VIDaaS do CFM / Certificados do Windows",
       ready: status.data.windows,
-      detail: "Certificados RSA instalados na conta do sistema.",
+      detail:
+        "Pareie o VIDaaS Connect gratuito ou utilize outro certificado RSA instalado na conta do sistema.",
+    },
+    {
+      name: "Assinar fora e reimportar",
+      ready: status.data.externalPdf,
+      detail: "Use um assinador compatível. O arquivo será verificado antes de arquivar.",
     },
     {
       name: "SERPRO",
@@ -92,7 +172,13 @@ export function SigningDiagnosticsPanel() {
           <li key={provider.name} className="rounded border border-clinical-border p-2">
             <div className="flex flex-wrap justify-between gap-1">
               <strong>{provider.name}</strong>
-              <span>{provider.ready ? "Configurado / elegível" : "Indisponível"}</span>
+              <span>
+                {provider.ready
+                  ? "Disponível / elegível"
+                  : provider.name.includes("opcional")
+                    ? "Opcional — não configurado"
+                    : "Não disponível neste host"}
+              </span>
             </div>
             <p className="text-clinical-muted">{provider.detail}</p>
           </li>
@@ -122,6 +208,109 @@ export function SigningDiagnosticsPanel() {
         Configuração não significa certificado válido. A cadeia, identidade, validade e revogação
         são verificadas a cada assinatura.
       </p>
+      {selected && (
+        <fieldset className="grid gap-2 rounded border border-clinical-border p-3">
+          <legend className="font-semibold">Testar assinatura (documento fictício)</legend>
+          <p>
+            Sem dados de pacientes. Autorize a assinatura de teste e valide o PDF baixado em
+            validar.iti.gov.br.
+          </p>
+          <label>
+            Método
+            <select
+              value={selected}
+              disabled={smoke.isPending}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (value === "windows" || value === "a1" || value === "pkcs11") setMethod(value);
+                setPassword("");
+                setFingerprint("");
+                setPfx(null);
+              }}
+            >
+              {status.data.windows && <option value="windows">VIDaaS Connect / Windows</option>}
+              {status.data.a1 && <option value="a1">A1 (.pfx / .p12)</option>}
+              {status.data.pkcs11 && <option value="pkcs11">A3 (PKCS#11)</option>}
+            </select>
+          </label>
+          {!status.data.bound && (
+            <label>
+              CPF do titular
+              <input
+                inputMode="numeric"
+                maxLength={11}
+                value={cpf}
+                disabled={smoke.isPending}
+                onChange={(e) => {
+                  setCpf(e.target.value.replace(/\D/gu, ""));
+                  setFingerprint("");
+                }}
+              />
+            </label>
+          )}
+          {selected === "windows" ? (
+            <label>
+              Certificado
+              <select
+                value={fingerprint}
+                disabled={smoke.isPending}
+                onChange={(e) => setFingerprint(e.target.value)}
+              >
+                <option value="">Selecione</option>
+                {testCerts.data?.certificates.map((cert) => (
+                  <option key={cert.fingerprint} value={cert.fingerprint}>
+                    {cert.subject}
+                  </option>
+                ))}
+              </select>
+              {testCerts.isError && <span role="alert">{testCerts.error.message}</span>}
+            </label>
+          ) : (
+            <>
+              {selected === "a1" && (
+                <label>
+                  Certificado
+                  <input
+                    type="file"
+                    accept=".pfx,.p12"
+                    disabled={smoke.isPending}
+                    onChange={(e) => setPfx(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+              )}
+              <label>
+                Senha / PIN
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={password}
+                  disabled={smoke.isPending}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+          <Button
+            type="button"
+            disabled={
+              smoke.isPending ||
+              (!status.data.bound && cpf.length !== 11) ||
+              (selected === "windows"
+                ? !fingerprint
+                : !password || (selected === "a1" && (!pfx || pfx.size > 1048576)))
+            }
+            onClick={() => smoke.mutate()}
+          >
+            {smoke.isPending ? "Aguardando assinatura…" : "Autorizar teste e baixar PDF"}
+          </Button>
+          {smoke.isSuccess && (
+            <output>
+              PDF de teste assinado e verificado localmente. Confira também no VALIDAR.
+            </output>
+          )}
+          {smoke.error && <p role="alert">{smoke.error.message}</p>}
+        </fieldset>
+      )}
       <Button
         variant="secondary"
         disabled={status.isFetching || certs.isFetching}

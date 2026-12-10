@@ -286,7 +286,35 @@ export async function verifySerproDetached(
   resolveTrust: (leaf: Uint8Array, certificates: readonly Uint8Array[]) => Promise<PadesTrust>,
   at = new Date(),
 ) {
-  if (at.getTime() >= Date.parse("2029-03-02T00:00:00Z")) return invalid();
+  return verifyDetachedClinicalCms(content, cms, cpf, resolveTrust, at, "cades");
+}
+
+export async function verifyExternalClinicalPades(
+  content: Uint8Array,
+  cms: Uint8Array,
+  cpf: string,
+  resolveTrust: (leaf: Uint8Array, certificates: readonly Uint8Array[]) => Promise<PadesTrust>,
+  at = new Date(),
+) {
+  return verifyDetachedClinicalCms(content, cms, cpf, resolveTrust, at, "pades");
+}
+
+async function verifyDetachedClinicalCms(
+  content: Uint8Array,
+  cms: Uint8Array,
+  cpf: string,
+  resolveTrust: (leaf: Uint8Array, certificates: readonly Uint8Array[]) => Promise<PadesTrust>,
+  at: Date,
+  format: "cades" | "pades",
+) {
+  const now = at.getTime();
+  if (
+    !Number.isFinite(now) ||
+    (format === "cades"
+      ? now >= Date.parse("2029-03-02T00:00:00Z")
+      : now < padesPolicy.validFrom || now >= padesPolicy.validUntil)
+  )
+    return invalid();
   const info = new ContentInfo({ schema: decode(cms) });
   if (info.contentType !== ContentInfo.SIGNED_DATA) return invalid();
   const data = new SignedData({ schema: info.content }),
@@ -317,8 +345,13 @@ export async function verifySerproDetached(
     return invalid();
   const policy = children(attribute(oid.policy)),
     policyOid = oidText(policy[0]);
-  if (policyOid !== "2.16.76.1.7.1.1.2.2" && policyOid !== "2.16.76.1.7.1.1.2.3") return invalid();
-  const expected = cadesPolicies.get(policyOid);
+  if (
+    format === "pades"
+      ? policyOid !== padesPolicy.oid || algorithm !== "sha256"
+      : policyOid !== "2.16.76.1.7.1.1.2.2" && policyOid !== "2.16.76.1.7.1.1.2.3"
+  )
+    return invalid();
+  const expected = format === "pades" ? padesPolicy.internalSha256 : cadesPolicies.get(policyOid);
   const policyHash = children(policy[1]),
     policyAlgorithm = children(policyHash[0]),
     digestValue = policyHash[1];
@@ -355,9 +388,11 @@ export async function verifySerproDetached(
     certificateSha256: hash(cert).toString("hex"),
     contentSha256: hash(content).toString("hex"),
     policyOid:
-      policyOid === "2.16.76.1.7.1.1.2.2"
-        ? ("2.16.76.1.7.1.1.2.2" as const)
-        : ("2.16.76.1.7.1.1.2.3" as const),
+      policyOid === padesPolicy.oid
+        ? padesPolicy.oid
+        : policyOid === "2.16.76.1.7.1.1.2.2"
+          ? ("2.16.76.1.7.1.1.2.2" as const)
+          : ("2.16.76.1.7.1.1.2.3" as const),
     verifiedAt: at.toISOString(),
     evidence: {
       chain: chain.path.map((item) => Buffer.from(item.toSchema().toBER()).toString("base64")),

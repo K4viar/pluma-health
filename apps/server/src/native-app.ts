@@ -220,6 +220,7 @@ export function createNativeApp(input: CreateNativeAppInput) {
     input.vidaasConfiguration,
     security.isDirectLocalSigningClient,
     input.localSigningAdapter,
+    security.isExternalSigningClient,
   );
   registerNativeOcrRoutes(app, input.runtime, access, runClinical);
   registerNativeEncounterDocRoutes(app, runClinical);

@@ -1,3 +1,4 @@
+import { SignedPdfActions } from "../signed-pdf-actions";
 import { VidaasSigningPanel } from "../vidaas-signing-panel";
 import type { RxSuggestionContext } from "@medsuite/client-runtime/rx-library";
 import {
@@ -187,6 +188,7 @@ export function EncounterWorkspace({
           examRequests={examRequests}
           certificates={certificates}
           recordsState={recordsState}
+          patientDocuments={patientDocuments}
           canWrite={canWrite}
           onReopened={refreshers.consultations}
         />
@@ -1491,13 +1493,27 @@ function CompletedEncounterPreview({
   examRequests,
   certificates,
   recordsState,
+  patientDocuments,
   canWrite,
   onReopened,
 }: { encounter: Consultation; canWrite: boolean; onReopened: () => Promise<void> } & Pick<
   ComponentProps<typeof EncounterWorkspace>,
-  "patient" | "prescriptions" | "examRequests" | "certificates" | "recordsState"
+  | "patient"
+  | "prescriptions"
+  | "examRequests"
+  | "certificates"
+  | "recordsState"
+  | "patientDocuments"
 >) {
   const [printing, setPrinting] = useState(false);
+  const consultationPdfs = patientDocuments.filter(
+    (document) =>
+      document.signedPdf?.sourceKind === "consultation" &&
+      document.signedPdf.sourceId === encounter.id,
+  );
+  const currentPdf = consultationPdfs.find(
+    (document) => document.signedPdf?.sourceUpdatedAt === encounter.updatedAt,
+  );
   const documents = useQuery({
     queryKey: queryKeys.encounterDocuments(encounter.id),
     queryFn: () => listEncounterDocuments(encounter.id),
@@ -1530,10 +1546,37 @@ function CompletedEncounterPreview({
             disabled={!documents.isSuccess || recordsState !== "ready"}
             onClick={() => setPrinting(true)}
           >
-            <Printer size={16} /> Assinar e imprimir
+            <Printer size={16} />{" "}
+            {currentPdf ? "Imprimir cópia em papel (sem validade digital)" : "Prévia de impressão"}
           </Button>
         }
       />
+
+      {consultationPdfs.map(
+        (document) =>
+          document.signedPdf && (
+            <div
+              key={document.id}
+              className="my-3 grid gap-2 rounded-lg border border-clinical-border p-3"
+            >
+              <p className="font-semibold">
+                {document.id === currentPdf?.id
+                  ? "Consulta assinada · ICP-Brasil (PAdES)"
+                  : "Versão anterior assinada · ICP-Brasil (PAdES)"}
+              </p>
+              <SignedPdfActions documentId={document.id} sha256={document.signedPdf.sha256} />
+            </div>
+          ),
+      )}
+      {canWrite && recordsState === "ready" && !currentPdf && (
+        <VidaasSigningPanel
+          key={encounter.updatedAt}
+          kind="consultation"
+          sourceId={encounter.id}
+          updatedAt={encounter.updatedAt}
+          patientId={patient.id}
+        />
+      )}
 
       {signedDocuments.length > 0 ? (
         <div className="mb-4">
@@ -1589,6 +1632,16 @@ function encounterPrintItems(
     {
       id: encounter.id,
       title: "Evolução principal",
+      shareable: {
+        id: encounter.id,
+        patientId: patient.id,
+        updatedAt: encounter.updatedAt,
+        kind: "consultation" as const,
+        title: "Evolução principal",
+        signedAt: encounter.updatedAt,
+        signatureLabel: "Registro clínico",
+        plainText: "",
+      },
       body: (
         <section className="grid gap-2 py-4 text-sm">
           <h2 className="text-lg font-semibold">Evolução principal</h2>

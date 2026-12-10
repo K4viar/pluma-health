@@ -18,8 +18,30 @@ try {
     $_.PublicKey.Oid.Value -eq '1.2.840.113549.1.1.1'
   })
   if ($request.action -eq 'list') {
+    if ($request.fingerprint) {
+      $certs = @($certs | Where-Object {
+        [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($_.RawData)).Replace('-','').ToLowerInvariant() -eq $request.fingerprint
+      })
+    }
     $result = @($certs | Select-Object -First 64 | ForEach-Object {
-      @{ certificate = [Convert]::ToBase64String($_.RawData) }
+      $leaf = $_
+      $intermediates = @()
+      if ($request.fingerprint) {
+        $chain = $null
+        try {
+          $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
+          # Discovery only. Pluma independently validates pinned trust and fresh CRLs.
+          $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+          $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(2)
+          $null = $chain.Build($leaf)
+          $intermediates = @($chain.ChainElements | Select-Object -Skip 1 -First 8 | ForEach-Object {
+            if ($_.Certificate.Subject -ne $_.Certificate.Issuer) {
+              [Convert]::ToBase64String($_.Certificate.RawData)
+            }
+          })
+        } catch {} finally { if ($chain) { $chain.Dispose() } }
+      }
+      @{ certificate = [Convert]::ToBase64String($leaf.RawData); intermediates = $intermediates }
     })
     ConvertTo-Json -InputObject $result -Compress
   } else {
@@ -35,16 +57,38 @@ try {
       ConvertTo-Json -InputObject @{signature=[Convert]::ToBase64String($signature)} -Compress
     } finally { if ($rsa) { $rsa.Dispose() } }
   }
+} catch {
+  $code = $_.Exception.HResult
+  $inner = $_.Exception.InnerException
+  if ($inner) { $code = $inner.HResult }
+  $hex = '{0:x8}' -f $code
+  $failure = switch ($hex) {
+    '80090036' { 'cancelled' }
+    '800704c7' { 'cancelled' }
+    '80090010' { 'denied' }
+    '80070005' { 'denied' }
+    default { 'unavailable' }
+  }
+  ConvertTo-Json -InputObject @{failure=$failure} -Compress
 } finally { $store.Dispose() }
 `;
 
-function invalid(): never {
-  throw new Error("Certificado do Windows indisponível ou autorização recusada.");
+export class WindowsSigningError extends Error {}
+function invalid(reason = "unavailable"): never {
+  const message =
+    reason === "cancelled"
+      ? "Autorização cancelada no certificado. Confirme a solicitação no celular e tente novamente."
+      : reason === "denied"
+        ? "Acesso à chave do certificado negado. Confira o VIDaaS Connect e as permissões do certificado."
+        : reason === "timeout"
+          ? "Tempo de autorização esgotado. Confira o VIDaaS Connect e confirme no celular."
+          : "Certificado do Windows indisponível. Confira se o VIDaaS Connect está aberto e pareado, ou se o certificado A1/A3 está instalado.";
+  throw new WindowsSigningError(message);
 }
 export function windowsSigningAvailable() {
   return process.platform === "win32";
 }
-async function invoke(input: unknown) {
+async function invoke(input: unknown, timeoutMs: number) {
   if (!windowsSigningAvailable()) return invalid();
   const root = process.env.SystemRoot;
   if (!root || !isAbsolute(root)) return invalid();
@@ -56,7 +100,11 @@ async function invoke(input: unknown) {
     stderr: "ignore",
     windowsHide: true,
   });
-  const timer = setTimeout(() => child.kill(), 120000);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill();
+  }, timeoutMs);
   try {
     await child.stdin.write(JSON.stringify(input) + "\n");
     await child.stdin.end();
@@ -75,8 +123,18 @@ async function invoke(input: unknown) {
     } finally {
       await reader.cancel().catch(() => undefined);
     }
-    if ((await child.exited) !== 0) return invalid();
-    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    const exitCode = await child.exited;
+    if (timedOut) return invalid("timeout");
+    if (exitCode !== 0) return invalid();
+    const result: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (
+      typeof result === "object" &&
+      result !== null &&
+      "failure" in result &&
+      typeof result.failure === "string"
+    )
+      return invalid(result.failure);
+    return result;
   } finally {
     clearTimeout(timer);
     child.kill();
@@ -84,10 +142,22 @@ async function invoke(input: unknown) {
 }
 const certificateSchema = Schema.Struct({
   certificate: Schema.String.check(Schema.isMaxLength(45000)),
+  intermediates: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(45000))).check(Schema.isMaxLength(8)),
+  ),
 });
-export async function listWindowsCertificates() {
+export async function listWindowsCertificates(fingerprint?: string): Promise<
+  {
+    fingerprint: string;
+    subject: string;
+    expiresAt: string;
+    certificate: Buffer;
+    intermediates?: Buffer[];
+  }[]
+> {
+  if (fingerprint && !/^[a-f0-9]{64}$/u.test(fingerprint)) return invalid();
   const values = Schema.decodeUnknownSync(Schema.Array(certificateSchema))(
-    await invoke({ action: "list" }),
+    await invoke({ action: "list", fingerprint }, fingerprint ? 20_000 : 8_000),
   );
   return values.flatMap((value) => {
     try {
@@ -100,6 +170,7 @@ export async function listWindowsCertificates() {
           subject: cert.subject,
           expiresAt: new Date(cert.validTo).toISOString(),
           certificate: cert.raw,
+          intermediates: (value.intermediates ?? []).map((item) => Buffer.from(item, "base64")),
         },
       ];
     } catch {
@@ -112,11 +183,14 @@ export async function signWindowsAttributes(fingerprint: string, attributes: Uin
   const result = Schema.decodeUnknownSync(
     Schema.Struct({ signature: Schema.String.check(Schema.isMaxLength(16384)) }),
   )(
-    await invoke({
-      action: "sign",
-      fingerprint,
-      digest: createHash("sha256").update(attributes).digest("base64"),
-    }),
+    await invoke(
+      {
+        action: "sign",
+        fingerprint,
+        digest: createHash("sha256").update(attributes).digest("base64"),
+      },
+      120_000,
+    ),
   );
   return Buffer.from(result.signature, "base64");
 }

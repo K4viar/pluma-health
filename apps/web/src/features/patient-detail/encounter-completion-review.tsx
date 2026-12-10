@@ -41,7 +41,8 @@ export function EncounterCompletionReview({
         Concluir atendimento
       </h2>
       <p className="mb-4 mt-1 text-sm text-clinical-muted">
-        Revise o registro e os itens vinculados antes de encerrar.
+        Revise o registro e os itens vinculados antes de encerrar. Após concluir, você poderá
+        certificar a consulta com assinatura digital ICP-Brasil (PAdES).
       </p>
       <ul className="grid gap-2">
         {fields.map(({ label, complete }) => (
@@ -74,15 +75,15 @@ export function EncounterCompletionReview({
             <span>
               {signedDocuments.length}{" "}
               {signedDocuments.length === 1
-                ? "documento assinado disponível para compartilhar ou imprimir após concluir"
-                : "documentos assinados disponíveis para compartilhar ou imprimir após concluir"}
+                ? "documento disponível para revisão após concluir"
+                : "documentos disponíveis para revisão após concluir"}
             </span>
           </div>
           <ul className="grid gap-1">
             {signedDocuments.map((doc) => (
               <li key={doc.id} className="flex items-center justify-between gap-2">
                 <span className="font-medium">{doc.title}</span>
-                <Badge tone="green">Assinado</Badge>
+                <Badge tone="slate">Registro de emissão</Badge>
               </li>
             ))}
           </ul>

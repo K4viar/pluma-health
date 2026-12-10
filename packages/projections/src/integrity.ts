@@ -141,6 +141,24 @@ function referenceValidator(vault: Vault) {
       }
       if (document.signedPdf) {
         const signature = document.signedPdf;
+        if (
+          (signature.sourceKind === "consultation" &&
+            (document.consultationId !== signature.sourceId || signature.provider === "serpro")) ||
+          Boolean(signature.previousSignedPdfSha256) !== Boolean(signature.previousSourceHead) ||
+          (signature.previousSignedPdfSha256 &&
+            (signature.sourceKind !== "consultation" ||
+              signature.previousSourceHead === signature.sourceHead ||
+              !listClinicalRecords(vault, "patientDocument", document.patientId).some(
+                (prior) =>
+                  !prior.deleted &&
+                  prior.entity.id !== document.id &&
+                  prior.entity.signedPdf?.sourceKind === "consultation" &&
+                  prior.entity.signedPdf.sourceId === signature.sourceId &&
+                  prior.entity.signedPdf.sha256 === signature.previousSignedPdfSha256 &&
+                  prior.entity.signedPdf.sourceHead === signature.previousSourceHead,
+              )))
+        )
+          throw new AppError("Histórico de assinatura inválido no arquivo.", 400);
         const evidence = getClinicalRecord(vault, "patientDocument", signature.evidenceDocumentId);
         const partIds = signature.evidencePartDocumentIds ?? [];
         if (

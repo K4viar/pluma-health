@@ -4,6 +4,8 @@ import { Certificate, ContentInfo, SignedData, InfoAccess, CRLDistributionPoints
 import type { PadesTrust } from "./pades-cms";
 import rootCertificates from "./icp-roots.json";
 
+// ITI official root repository: https://www.gov.br/iti/pt-br/assuntos/repositorio/certificados-das-acs-da-icp-brasil
+// v2 is expired; v10 and v11 are SSL/code-signing roots, not added as clinical signing anchors.
 const officialRoots = rootCertificates.map((value) => Buffer.from(value, "base64"));
 // Only public authority repositories, never arbitrary certificate-supplied URLs.
 // HTTP is allowed for signed PKI objects; cryptographic validation remains mandatory.

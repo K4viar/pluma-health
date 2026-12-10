@@ -1,3 +1,6 @@
+import { activeSignedDocument } from "@medsuite/client-runtime/operations";
+import { saveArchivedSignedPdf } from "../../patient-files";
+import { prescriptionDispensationNotice } from "@medsuite/contracts/prescription";
 import { useClinicalAlert } from "../../clinical-alert";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -121,14 +124,61 @@ export function PrintScreen({
       return { text, updatedAt: content.updatedAt, patientId: content.patientId };
     },
   });
+  const archives = useQuery({
+    queryKey: ["chart", model.data?.patientId ?? "", "documents"],
+    queryFn: () => hub.documents.listPatientDocuments(model.data?.patientId ?? ""),
+    enabled: allowed && model.isSuccess && kind !== "chartSummary",
+    refetchOnMount: "always",
+  });
+  const ready = kind === "chartSummary" || (archives.isSuccess && !archives.isFetching);
+  const signed =
+    model.data && kind !== "chartSummary"
+      ? activeSignedDocument(
+          archives.data?.patientDocuments ?? [],
+          model.data.patientId,
+          kind === "certificate" ? "medicalCertificate" : kind,
+          id,
+          model.data.updatedAt,
+        )
+      : undefined;
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!signed?.signedPdf) throw new Error("PDF assinado indisponível.");
+      return saveArchivedSignedPdf(hub, signed.patientId, signed.id, signed.signedPdf.sha256, true);
+    },
+  });
+  const confirmUnsigned = async () => {
+    if (kind === "chartSummary") return;
+    if (!model.data) throw new Error("Documento indisponível.");
+    const current = await hub.documents.listPatientDocuments(model.data.patientId);
+    if (
+      activeSignedDocument(
+        current.patientDocuments,
+        model.data.patientId,
+        kind === "certificate" ? "medicalCertificate" : kind,
+        id,
+        model.data.updatedAt,
+      )
+    ) {
+      await archives.refetch();
+      throw new Error("Há um PDF assinado. Utilize o arquivo original.");
+    }
+  };
   const print = useMutation({
-    mutationFn: (text: string) => nativeCapturePrint.print(title, text),
+    mutationFn: (text: string) =>
+      nativeCapturePrint.print(title, "Cópia em papel sem validade digital ICP-Brasil.\n\n" + text),
   });
   const share = useMutation({
-    mutationFn: (text: string) => Share.share({ title, message: text }),
+    mutationFn: async (text: string) => {
+      await confirmUnsigned();
+      return Share.share({ title, message: text });
+    },
   });
   const copy = useMutation({
-    mutationFn: (text: string) => copyText(text),
+    mutationFn: async (text: string) => {
+      await confirmUnsigned();
+      return copyText(text);
+    },
   });
   useEffect(() => () => nativeCapturePrint.cancelPrint(), []);
   return (
@@ -149,6 +199,7 @@ export function PrintScreen({
       )}
       {allowed && model.isSuccess && (
         <Section title="Prévia para impressão" icon="file-text">
+          {kind === "prescription" && <Message muted>{prescriptionDispensationNotice}</Message>}
           <View
             style={{
               backgroundColor: printColors.bg,
@@ -163,26 +214,54 @@ export function PrintScreen({
               {model.data.text}
             </Text>
           </View>
-          <ActionRow>
-            <Action
-              icon="send"
-              label="Compartilhar texto sem assinatura"
-              disabled={share.isPending}
-              onPress={() => {
-                showAlert(
-                  "Compartilhar texto do documento?",
-                  "O texto não contém assinatura digital ICP-Brasil. Confira o destinatário.",
-                  [
+          {!ready && <Message muted>Conferindo disponibilidade do PDF assinado…</Message>}
+          {archives.error && <Message error>{archives.error.message}</Message>}
+          {ready && signed?.signedPdf && (
+            <>
+              <Message>
+                {signed.signedPdf.detachedSignatureDocumentId
+                  ? "Assinatura destacada: entregue PDF e P7S juntos (disponíveis em Documentos)."
+                  : "PDF assinado · envie o arquivo original para preservar a assinatura."}
+              </Message>
+              <Action
+                label={
+                  signed.signedPdf.detachedSignatureDocumentId
+                    ? "Salvar PDF (entregar junto com P7S)"
+                    : "Salvar PDF assinado para compartilhar"
+                }
+                disabled={save.isPending}
+                onPress={() =>
+                  showAlert("Salvar documento?", "Confira o destino. O arquivo sairá do cofre.", [
                     { text: "Cancelar", style: "cancel" },
-                    { text: "Compartilhar", onPress: () => share.mutate(model.data.text) },
-                  ],
-                );
-              }}
-            />
+                    { text: "Salvar", onPress: () => save.mutate() },
+                  ])
+                }
+              />
+            </>
+          )}
+          {save.error && <Message error>{save.error.message}</Message>}
+          <ActionRow>
+            {ready && !signed && (
+              <Action
+                icon="send"
+                label="Compartilhar texto sem assinatura"
+                disabled={share.isPending}
+                onPress={() => {
+                  showAlert(
+                    "Compartilhar texto do documento?",
+                    "O texto não contém assinatura digital ICP-Brasil. Confira o destinatário.",
+                    [
+                      { text: "Cancelar", style: "cancel" },
+                      { text: "Compartilhar", onPress: () => share.mutate(model.data.text) },
+                    ],
+                  );
+                }}
+              />
+            )}
             <Action
               icon="printer"
               variant="secondary"
-              label="Imprimir ou salvar PDF sem assinatura"
+              label="Imprimir cópia em papel (sem validade digital)"
               disabled={print.isPending}
               onPress={() => {
                 showAlert(
@@ -196,22 +275,24 @@ export function PrintScreen({
               }}
             />
           </ActionRow>
-          <Action
-            size="sm"
-            variant="ghost"
-            label={copy.isSuccess ? "Texto copiado" : "Copiar texto do documento"}
-            disabled={copy.isPending}
-            onPress={() => {
-              showAlert(
-                "Copiar documento clínico?",
-                "O texto copiado ficará temporariamente na área de transferência deste aparelho.",
-                [
-                  { text: "Cancelar", style: "cancel" },
-                  { text: "Copiar", onPress: () => copy.mutate(model.data.text) },
-                ],
-              );
-            }}
-          />
+          {ready && !signed && (
+            <Action
+              size="sm"
+              variant="ghost"
+              label={copy.isSuccess ? "Texto copiado" : "Copiar texto do documento"}
+              disabled={copy.isPending}
+              onPress={() => {
+                showAlert(
+                  "Copiar documento clínico?",
+                  "O texto copiado ficará temporariamente na área de transferência deste aparelho.",
+                  [
+                    { text: "Cancelar", style: "cancel" },
+                    { text: "Copiar", onPress: () => copy.mutate(model.data.text) },
+                  ],
+                );
+              }}
+            />
+          )}
           {print.error && <Message error>{print.error.message}</Message>}
           {share.error && <Message error>{share.error.message}</Message>}
           {copy.error && <Message error>{copy.error.message}</Message>}
@@ -220,6 +301,8 @@ export function PrintScreen({
       {allowed &&
         model.isSuccess &&
         kind !== "chartSummary" &&
+        ready &&
+        !signed &&
         roleHasPermission(user.role, "clinical:write") && (
           <ClinicalSigning
             key={id + model.data.updatedAt}
