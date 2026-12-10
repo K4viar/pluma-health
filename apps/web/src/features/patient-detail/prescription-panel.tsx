@@ -1,3 +1,4 @@
+import { prescriptionDispensationNotice } from "@medsuite/contracts/prescription";
 import type { RxSuggestionContext } from "@medsuite/client-runtime/rx-library";
 import { useToast } from "@medsuite/ui";
 import type { SafetyAlert } from "@medsuite/contracts/rx/proposal";
@@ -339,6 +340,9 @@ export function PrescriptionPanel({
         />
       </div>
 
+      <p className="mb-3 rounded-md border border-clinical-border p-3 text-sm text-clinical-muted">
+        {prescriptionDispensationNotice}
+      </p>
       <RxLibrary
         patientId={patient.id}
         consultationId={consultationId}
@@ -689,7 +693,7 @@ export function PrescriptionPanel({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Abrir prévia de impressão
+                    Abrir documento e opções de entrega
                   </a>
                 </div>
               </div>

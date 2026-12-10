@@ -23,4 +23,8 @@ if (process.argv.includes("--pluma-remote-execution")) {
     isDesktopHost: true,
     platform: process.platform,
     getHostInfo: (): Promise<DesktopHostInfo> => ipcRenderer.invoke("medsuite:get-host-info"),
+    ...(process.platform === "win32" && {
+      downloadVidaasConnect: (): Promise<"saved" | "cancelled"> =>
+        ipcRenderer.invoke("medsuite:download-vidaas-connect"),
+    }),
   });

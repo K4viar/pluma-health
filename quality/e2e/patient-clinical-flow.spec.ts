@@ -379,7 +379,9 @@ test("clinician completes one linked encounter from note through clinical docume
   await expect(page.getByRole("button", { name: "Assinar e imprimir" })).toBeVisible();
   await page.getByRole("tab", { name: "Resumo", exact: true }).click();
   const prescriptionPrintPromise = page.context().waitForEvent("page");
-  await page.getByRole("link", { name: /Prévia de impressão.*Ibuprofeno/u }).click();
+  await page
+    .getByRole("link", { name: /Abrir documento e opções de entrega.*Ibuprofeno/u })
+    .click();
   const prescriptionPrint = await prescriptionPrintPromise;
   await expect(prescriptionPrint.getByRole("heading", { name: "Receita" })).toBeVisible();
   await prescriptionPrint.close();

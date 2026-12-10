@@ -66,7 +66,7 @@ export function PrintPreviewModal({
       `}</style>
       <header className="no-print flex flex-wrap items-center gap-2 border-b border-clinical-border p-4">
         <h2 id="encounter-print-title" className="mr-auto text-lg font-semibold">
-          Assinar e imprimir
+          Prévia de impressão
         </h2>
         <Button variant="secondary" onClick={close}>
           Fechar
@@ -89,7 +89,7 @@ export function PrintPreviewModal({
           }
           onClick={() => window.print()}
         >
-          <Printer size={16} /> Imprimir / Salvar PDF
+          <Printer size={16} /> Imprimir cópia em papel (sem validade digital)
         </Button>
       </header>
       <div className="grid items-start lg:grid-cols-[17rem_minmax(0,1fr)] print:block">
@@ -168,6 +168,9 @@ export function PrintPreviewModal({
                 {...(appSettings.data && { fallback: appSettings.data })}
               />
               <PrintPatientHeader patient={patient} />
+              <p className="hidden print:block text-xs">
+                Cópia em papel sem validade digital ICP-Brasil.
+              </p>
               {body}
               <PrintSignature footer={letterhead?.footerText ?? appSettings.data?.documentFooter} />
             </article>

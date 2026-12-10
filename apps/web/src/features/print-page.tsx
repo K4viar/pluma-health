@@ -1,3 +1,5 @@
+import { activeSignedDocument } from "@medsuite/client-runtime/operations";
+import { SignedPdfActions } from "./signed-pdf-actions";
 import { VidaasSigningPanel } from "./vidaas-signing-panel";
 import type { Letterhead } from "@medsuite/contracts/clinical/encounter-documents";
 import { useLocation } from "@tanstack/react-router";
@@ -14,6 +16,7 @@ import {
   getPatient,
   getPrescription,
   listPatientSafetyEntries,
+  listPatientDocuments,
   queryKeys,
 } from "../lib/api";
 import { Button, EmptyState, LoadingNotice, Panel } from "../components/ui/primitives";
@@ -62,6 +65,12 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
     queryFn: () => getPatient(patientId),
     enabled: Boolean(patientId),
   });
+  const archives = useQuery({
+    queryKey: queryKeys.patientDocuments(patientId),
+    queryFn: () => listPatientDocuments(patientId),
+    enabled: Boolean(patientId) && kind !== "chartSummary",
+    refetchOnMount: "always",
+  });
   const summary = useQuery({
     queryKey: queryKeys.print("summary", patientId),
     queryFn: () => getClinicalSummary(patientId),
@@ -76,6 +85,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
   const appSettings = settings.data;
   const patientData = patient.data?.patient;
   const loading =
+    archives.isLoading ||
     custom.isLoading ||
     settings.isLoading ||
     patient.isLoading ||
@@ -85,6 +95,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
     summary.isLoading ||
     safety.isLoading;
   const failed =
+    archives.isError ||
     custom.isError ||
     settings.isError ||
     patient.isError ||
@@ -119,6 +130,20 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
     return <EmptyState>Documento não encontrado para impressão.</EmptyState>;
   }
 
+  const source =
+    prescription.data?.prescription ??
+    examRequest.data?.examRequest ??
+    certificate.data?.medicalCertificate;
+  const signed =
+    source && kind !== "chartSummary"
+      ? activeSignedDocument(
+          archives.data?.patientDocuments ?? [],
+          patientId,
+          kind === "certificate" ? "medicalCertificate" : kind,
+          id,
+          source.updatedAt,
+        )
+      : undefined;
   const shareableDocs = buildSignedEncounterDocuments({
     patient: patientData,
     prescriptions: prescription.data ? [prescription.data.prescription] : [],
@@ -130,17 +155,24 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
   return (
     <Panel className="print-surface mx-auto max-w-3xl bg-white shadow-none">
       <div className="no-print mb-4 flex flex-wrap justify-end gap-2">
-        {shareableDocs.length > 0 ? (
+        {signed?.signedPdf ? (
+          <SignedPdfActions
+            documentId={signed.id}
+            sha256={signed.signedPdf.sha256}
+            detachedSignatureDocumentId={signed.signedPdf.detachedSignatureDocumentId}
+          />
+        ) : shareableDocs.length > 0 ? (
           <Button variant="secondary" onClick={() => setSharing(true)}>
             <Share2 size={16} />
-            Compartilhar cópia sem assinatura
+            Compartilhar documento
           </Button>
         ) : null}
         <Button onClick={() => window.print()}>
           <Printer size={16} />
-          Imprimir/PDF sem assinatura
+          Imprimir cópia em papel (sem validade digital)
         </Button>
       </div>
+      <p className="hidden print:block text-xs">Cópia em papel sem validade digital ICP-Brasil.</p>
       <p className="no-print mb-4 text-xs text-clinical-muted">
         A impressão desta prévia não contém assinatura ICP-Brasil. Baixe o PDF assinado na seção de
         assinatura digital ou no prontuário. Para assinatura externa, salve o PDF, utilize o{" "}
@@ -154,7 +186,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
         </a>{" "}
         e confira o resultado antes de anexá-lo ao prontuário.
       </p>
-      {kind === "prescription" && prescription.data && (
+      {!signed && kind === "prescription" && prescription.data && (
         <VidaasSigningPanel
           key={prescription.data.prescription.updatedAt}
           kind="prescription"
@@ -164,7 +196,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
           letterheadId={letterheadId ?? undefined}
         />
       )}
-      {kind === "examRequest" && examRequest.data && (
+      {!signed && kind === "examRequest" && examRequest.data && (
         <VidaasSigningPanel
           key={examRequest.data.examRequest.updatedAt}
           kind="examRequest"
@@ -174,7 +206,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
           letterheadId={letterheadId ?? undefined}
         />
       )}
-      {kind === "certificate" && certificate.data && (
+      {!signed && kind === "certificate" && certificate.data && (
         <VidaasSigningPanel
           key={certificate.data.medicalCertificate.updatedAt}
           kind="medicalCertificate"

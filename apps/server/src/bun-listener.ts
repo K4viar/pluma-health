@@ -1,3 +1,4 @@
+import { localSigningResponseTimeoutSeconds } from "@medsuite/contracts/patient-document";
 import { isOcrExtractionPath } from "./native-ocr-routes";
 import { websocket } from "@hono/bun";
 import type { Hono } from "hono";
@@ -66,12 +67,13 @@ function listen(options: BunListenerOptions) {
     hostname: options.hostname,
     port: options.port,
     fetch(request, server) {
-      const path = new URL(request.url).pathname;
-      if (
-        request.method === "POST" &&
-        (isOcrExtractionPath(path) || isPatientOverviewSummaryPath(path))
-      )
-        server.timeout(request, 135);
+      if (request.method === "POST") {
+        const path = new URL(request.url).pathname;
+        if (isOcrExtractionPath(path) || isPatientOverviewSummaryPath(path))
+          server.timeout(request, 135);
+        else if (/^\/api\/vidaas\/attempts\/[0-9a-f-]{36}\/finish-local$/u.test(path))
+          server.timeout(request, localSigningResponseTimeoutSeconds);
+      }
       return options.app.fetch(request, server);
     },
     websocket: {

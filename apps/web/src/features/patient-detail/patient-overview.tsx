@@ -60,14 +60,16 @@ function Muted({ children }: { children: ReactNode }) {
 function ResourceContent<T>({
   query,
   children,
+  errorMessage = "Não foi possível carregar esta seção.",
 }: {
   query: Resource<T>;
   children: (data: T) => ReactNode;
+  errorMessage?: string;
 }) {
   if (query.isError) {
     return (
       <div className="grid gap-1 text-sm text-clinical-danger-ink" role="alert">
-        Não foi possível carregar esta seção.
+        {errorMessage}
         <Button
           size="sm"
           variant="secondary"
@@ -293,7 +295,7 @@ const printLink = (
     className="inline-flex min-h-8 items-center gap-1 rounded-sm text-xs font-medium text-clinical-primary hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
   >
     <Printer size={13} aria-hidden="true" />
-    Prévia de impressão<span className="sr-only">: {title}</span>
+    Abrir documento e opções de entrega<span className="sr-only">: {title}</span>
   </a>
 );
 
@@ -746,7 +748,10 @@ export function PatientOverview({
                 title="Segurança clínica"
                 description="Registros ativos; ausência de registro não significa ausência da condição."
               />
-              <ResourceContent query={safety}>
+              <ResourceContent
+                query={safety}
+                errorMessage="Segurança clínica indisponível. Não prescreva até recarregar."
+              >
                 {({ entries }) => (
                   <>
                     <div className="grid gap-2 sm:grid-cols-2">

@@ -102,6 +102,7 @@ const AudioArchiveMetadata = Schema.Struct({
 });
 
 export const signingSourceKind = Schema.Literals([
+  "consultation",
   "encounterDocument",
   "prescription",
   "examRequest",
@@ -111,7 +112,16 @@ export type SigningSourceKind = typeof signingSourceKind.Type;
 const hexDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
 const revisionDigest = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
 export const SignedClinicalPdf = Schema.Struct({
-  provider: Schema.Literals(["vidaas", "birdid", "safeid", "windows", "serpro", "a1", "pkcs11"]),
+  provider: Schema.Literals([
+    "vidaas",
+    "birdid",
+    "safeid",
+    "windows",
+    "serpro",
+    "a1",
+    "pkcs11",
+    "externalPdf",
+  ]),
   policyOid: Schema.Literals([
     "2.16.76.1.7.1.11.1.3",
     "2.16.76.1.7.1.1.2.2",
@@ -122,7 +132,11 @@ export const SignedClinicalPdf = Schema.Struct({
   sourceKind: signingSourceKind,
   sourceId: idSchema,
   sourceHead: revisionDigest,
+  sourceUpdatedAt: Schema.optionalKey(isoDateTimeSchema),
   patientHead: revisionDigest,
+  previousSignedPdfSha256: Schema.optionalKey(hexDigest),
+  previousSourceHead: Schema.optionalKey(revisionDigest),
+  aiAssistanceDisclosed: Schema.optionalKey(Schema.Boolean),
   sha256: hexDigest,
   contentSha256: hexDigest,
   certificateSha256: hexDigest,
@@ -141,6 +155,7 @@ export const clinicalSigningProvider = Schema.Literals([
   "serpro",
   "a1",
   "pkcs11",
+  "externalPdf",
 ]);
 export type ClinicalSigningProvider = typeof clinicalSigningProvider.Type;
 export const prepareClinicalSigningInput = Schema.Struct({
@@ -150,6 +165,8 @@ export const prepareClinicalSigningInput = Schema.Struct({
   kind: signingSourceKind,
   sourceId: idSchema,
   expectedUpdatedAt: isoDateTimeSchema,
+  padesProfile: Schema.optionalKey(Schema.Literals(["pades-etsi", "pbad-pades"])),
+  aiAssistanceDisclosed: Schema.optionalKey(Schema.Boolean),
   letterheadId: Schema.optionalKey(idSchema),
   pdfBase64: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(14 * 1024 * 1024)),
@@ -166,8 +183,11 @@ export const clinicalSigningStatus = Schema.Struct({
   serpro: Schema.optionalKey(Schema.Boolean),
   a1: Schema.optionalKey(Schema.Boolean),
   pkcs11: Schema.optionalKey(Schema.Boolean),
+  externalPdf: Schema.optionalKey(Schema.Boolean),
   bound: Schema.optionalKey(Schema.Boolean),
 });
+export const localSigningResponseTimeoutSeconds = 175;
+
 export const clinicalSigningCertificates = Schema.Struct({
   certificates: Schema.Array(
     Schema.Struct({

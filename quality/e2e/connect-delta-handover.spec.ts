@@ -117,13 +117,13 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
 
     await page.getByRole("button", { name: "Revisar e concluir" }).first().click();
     const closeDialog = page.getByRole("dialog", { name: "Concluir atendimento" });
-    await expect(closeDialog).toContainText("1 documento assinado disponível");
+    await expect(closeDialog).toContainText("1 documento disponível para revisão após concluir");
     await closeDialog.getByRole("button", { name: "Confirmar conclusão" }).click();
 
     const handover = page.getByTestId("signed-documents-handover").first();
     await expect(handover).toBeVisible();
     await expect(handover).toContainText("Receita 1");
-    await expect(handover).toContainText("Assinado");
+    await expect(handover).toContainText("Sem assinatura ICP-Brasil");
 
     await handover.getByTestId("handover-share-all").click();
     const shareDialog = page.getByTestId("share-signed-documents-dialog");

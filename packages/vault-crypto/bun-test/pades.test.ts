@@ -7,11 +7,16 @@ import { PDFDocument, PDFDict, PDFName, PDFArray, PDFNumber, PDFRef } from "pdf-
 import * as asn1 from "asn1js";
 import { ContentInfo, SignedData, SignedAndUnsignedAttributes } from "pkijs";
 import { discoverIcpTrust } from "../src/icp-trust";
-import { createPadesCms, verifySerproDetached } from "../src/pades-cms";
+import {
+  createPadesCms,
+  verifySerproDetached,
+  verifyExternalClinicalPades,
+} from "../src/pades-cms";
 import {
   extractClinicalPdfSignature,
   prepareClinicalPdf,
   prepareDetachedClinicalPdf,
+  renderClinicalSourcePdfWithLayout,
 } from "../src/clinical-pdf";
 import fixture from "./fixtures/synthetic-pades.json";
 
@@ -27,38 +32,53 @@ at.setTime(at.getTime() + 60000);
 const trust = { roots: [root], intermediates: [], crls: [Buffer.from(fixture.fresh, "base64")] };
 const rawSign = (bytes: Uint8Array) => Promise.resolve(sign("sha256", bytes, key));
 
-test("builds and verifies a complete AD-RB PDF with certified identity and fresh CRL", async () => {
-  const doc = await PDFDocument.create();
-  doc.addPage().drawText("Synthetic clinical document");
-  const prepared = await prepareClinicalPdf(await doc.save(), "Synthetic test", at);
-  const result = await createPadesCms(prepared.content, leaf, "12345678909", trust, rawSign, at);
-  const pdf = prepared.embed(result.cms);
-  const extracted = await extractClinicalPdfSignature(pdf);
-  expect(extracted.content).toEqual(prepared.content);
-  expect(extracted.cms).toEqual(result.cms);
-  const signedDocument = await PDFDocument.load(pdf, { updateMetadata: false });
-  const n = PDFName.of;
-  const signature = signedDocument.catalog
-    .lookup(n("AcroForm"), PDFDict)
-    .lookup(n("Fields"), PDFArray)
-    .lookup(0, PDFDict)
-    .lookup(n("V"), PDFDict);
-  const references = signature.lookup(n("Reference"), PDFArray);
-  expect(references.get(0)).toBeInstanceOf(PDFRef);
-  const reference = references.lookup(0, PDFDict);
-  expect(reference.lookup(n("TransformMethod"), PDFName).decodeText()).toBe("DocMDP");
-  expect(reference.get(n("TransformParams"))).toBeInstanceOf(PDFRef);
-  expect(reference.lookup(n("TransformParams"), PDFDict).lookup(n("P"), PDFNumber).asNumber()).toBe(
-    1,
-  );
+test.each(["pbad-pades", "pades-etsi"] as const)(
+  "builds and verifies a complete AD-RB PDF (%s)",
+  async (profile) => {
+    const doc = await PDFDocument.create();
+    doc.addPage().drawText("Synthetic clinical document");
+    const prepared = await prepareClinicalPdf(await doc.save(), "Synthetic test", at, profile);
+    const result = await createPadesCms(prepared.content, leaf, "12345678909", trust, rawSign, at);
+    const pdf = prepared.embed(result.cms);
+    const extracted = await extractClinicalPdfSignature(pdf);
+    expect(extracted.content).toEqual(prepared.content);
+    expect(extracted.cms).toEqual(result.cms);
+    await verifyExternalClinicalPades(
+      extracted.content,
+      extracted.cms,
+      "12345678909",
+      async () => trust,
+      at,
+    );
+    const tampered = Buffer.from(extracted.content);
+    tampered[10] = tampered[10]! ^ 1;
+    await expect(
+      verifyExternalClinicalPades(tampered, extracted.cms, "12345678909", async () => trust, at),
+    ).rejects.toThrow();
+    const signedDocument = await PDFDocument.load(pdf, { updateMetadata: false });
+    const n = PDFName.of;
+    const signature = signedDocument.catalog
+      .lookup(n("AcroForm"), PDFDict)
+      .lookup(n("Fields"), PDFArray)
+      .lookup(0, PDFDict)
+      .lookup(n("V"), PDFDict);
+    const references = signature.lookup(n("Reference"), PDFArray);
+    expect(references.get(0)).toBeInstanceOf(PDFRef);
+    const reference = references.lookup(0, PDFDict);
+    expect(reference.lookup(n("TransformMethod"), PDFName).decodeText()).toBe("DocMDP");
+    expect(reference.get(n("TransformParams"))).toBeInstanceOf(PDFRef);
+    expect(
+      reference.lookup(n("TransformParams"), PDFDict).lookup(n("P"), PDFNumber).asNumber(),
+    ).toBe(1);
 
-  expect(result.policyOid).toBe("2.16.76.1.7.1.11.1.3");
-  expect(result.evidence.crls).toHaveLength(1);
-  await expect(
-    extractClinicalPdfSignature(Buffer.concat([pdf, Buffer.from("\n%extra")])),
-  ).rejects.toThrow();
-  await expect(prepareClinicalPdf(pdf, "Synthetic test", at)).rejects.toThrow();
-});
+    expect(result.policyOid).toBe("2.16.76.1.7.1.11.1.3");
+    expect(result.evidence.crls).toHaveLength(1);
+    await expect(
+      extractClinicalPdfSignature(Buffer.concat([pdf, Buffer.from("\n%extra")])),
+    ).rejects.toThrow();
+    await expect(prepareClinicalPdf(pdf, "Synthetic test", at)).rejects.toThrow();
+  },
+);
 
 test("rejects wrong CPF, revoked, stale and untrusted certs before raw signing", async () => {
   const content = Buffer.from("test");
@@ -239,36 +259,38 @@ test.skipIf(!Bun.which("pdfsig") || !process.env.PLUMA_TEST_PYHANKO_PYTHON)(
     try {
       const doc = await PDFDocument.create();
       doc.addPage().drawText("Synthetic interoperability document");
-      const prepared = await prepareClinicalPdf(await doc.save(), "Synthetic", at);
-      const signed = await createPadesCms(
-        prepared.content,
-        leaf,
-        "12345678909",
-        trust,
-        rawSign,
-        at,
-      );
-      const pdf = join(directory, "test.pdf"),
-        ca = join(directory, "root.der"),
-        crl = join(directory, "crl.der");
-      writeFileSync(pdf, prepared.embed(signed.cms));
-      writeFileSync(ca, root);
-      writeFileSync(crl, trust.crls[0]!);
-      const poppler = Bun.spawnSync(["pdfsig", "-nocert", pdf], {
-        env: { ...process.env, LC_ALL: "C" },
-      });
-      expect(poppler.stdout.toString()).toContain("Signature #1:");
-      expect(poppler.stdout.toString()).toContain("Total document signed");
-      const py = Bun.spawnSync([
-        process.env.PLUMA_TEST_PYHANKO_PYTHON!,
-        join(import.meta.dir, "verify-synthetic-pdf.py"),
-        pdf,
-        ca,
-        crl,
-        at.toISOString(),
-      ]);
-      if (py.exitCode !== 0) throw new Error(py.stdout.toString() + py.stderr.toString());
-      expect(py.exitCode).toBe(0);
+      for (const profile of ["pbad-pades", "pades-etsi"] as const) {
+        const prepared = await prepareClinicalPdf(await doc.save(), "Synthetic", at, profile);
+        const signed = await createPadesCms(
+          prepared.content,
+          leaf,
+          "12345678909",
+          trust,
+          rawSign,
+          at,
+        );
+        const pdf = join(directory, "test.pdf"),
+          ca = join(directory, "root.der"),
+          crl = join(directory, "crl.der");
+        writeFileSync(pdf, prepared.embed(signed.cms));
+        writeFileSync(ca, root);
+        writeFileSync(crl, trust.crls[0]!);
+        const poppler = Bun.spawnSync(["pdfsig", "-nocert", pdf], {
+          env: { ...process.env, LC_ALL: "C" },
+        });
+        expect(poppler.stdout.toString()).toContain("Signature #1:");
+        expect(poppler.stdout.toString()).toContain("Total document signed");
+        const py = Bun.spawnSync([
+          process.env.PLUMA_TEST_PYHANKO_PYTHON!,
+          join(import.meta.dir, "verify-synthetic-pdf.py"),
+          pdf,
+          ca,
+          crl,
+          at.toISOString(),
+        ]);
+        if (py.exitCode !== 0) throw new Error(py.stdout.toString() + py.stderr.toString());
+        expect(py.exitCode).toBe(0);
+      }
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -293,4 +315,72 @@ test("static signing refuses view/print optional-content layers in both PDF form
   const pdf = await doc.save();
   await expect(prepareClinicalPdf(pdf, "Synthetic", at)).rejects.toThrow();
   await expect(prepareDetachedClinicalPdf(pdf)).rejects.toThrow();
+});
+
+const text = (value: string, marks = []) => ({ type: "text", text: value, marks });
+const paragraph = (...content: unknown[]) => ({ type: "paragraph", content });
+
+test("renders clinical rich text, a table, logo and signed review box", async () => {
+  const cell = (value: string) => ({ type: "tableCell", content: [paragraph(text(value))] });
+  const { pdf, signatureBox } = await renderClinicalSourcePdfWithLayout(
+    [
+      "Consulta fictícia",
+      {
+        richText: {
+          type: "doc",
+          content: [
+            { type: "heading", attrs: { level: 2 }, content: [text("Avaliação")] },
+            paragraph({
+              type: "text",
+              text: "Negrito e itálico",
+              marks: [{ type: "bold" }, { type: "italic" }, { type: "underline" }],
+            }),
+            {
+              type: "bulletList",
+              content: [{ type: "listItem", content: [paragraph(text("Item clínico"))] }],
+            },
+            { type: "horizontalRule" },
+            {
+              type: "table",
+              content: Array.from({ length: 100 }, (_, i) => ({
+                type: "tableRow",
+                content: [cell("Exame " + i), cell("Resultado sintético")],
+              })),
+            },
+          ],
+        },
+      },
+    ],
+    {
+      logoDataUrl:
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2xkAAAAASUVORK5CYII=",
+      certification: {
+        physician: "Médico fictício - CRM-SP 12345",
+        revision: "synthetic",
+        at,
+        qr: [
+          [true, false],
+          [false, true],
+        ],
+        aiAssistanceDisclosed: true,
+      },
+    },
+  );
+  const loaded = await PDFDocument.load(pdf);
+  expect(loaded.getPageCount()).toBeGreaterThan(1);
+  expect(pdf.toString("latin1")).toContain("/Helvetica-BoldOblique");
+  expect(signatureBox?.pageIndex).toBe(loaded.getPageCount() - 1);
+  const prepared = await prepareClinicalPdf(pdf, "Synthetic", at, "pades-etsi", signatureBox);
+  const withWidget = await PDFDocument.load(prepared.pdf);
+  const widget = withWidget.catalog
+    .lookup(PDFName.of("AcroForm"), PDFDict)
+    .lookup(PDFName.of("Fields"), PDFArray)
+    .lookup(0, PDFDict);
+  expect(
+    widget.lookup(PDFName.of("Rect"), PDFArray).lookup(2, PDFNumber).asNumber(),
+  ).toBeGreaterThan(0);
+  expect(widget.has(PDFName.of("AP"))).toBe(true);
+  const result = await createPadesCms(prepared.content, leaf, "12345678909", trust, rawSign, at);
+  const extracted = await extractClinicalPdfSignature(prepared.embed(result.cms));
+  expect(extracted.content).toEqual(prepared.content);
 });
