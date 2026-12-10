@@ -1,4 +1,5 @@
-import { clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { clinicDate, clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
 import { patientPii } from "./patient-pii";
 import { clinicalNoteEvidence, richTextToPlainText } from "@medsuite/shared/rich-text";
 import {
@@ -211,6 +212,184 @@ function chartContext(
   };
 }
 
+const overviewCollectionDay = (date: string) => (date.length === 10 ? date : clinicDate(date));
+
+// Spread the laboratory budget across comparable series before adding history.
+// A repeated panel must not displace an older, different analyte.
+function overviewLabSelection(labs: ReturnType<NativeClinicalRepository["structured"]["labs"]>) {
+  const groups = new Map<string, typeof labs>();
+  const sorted = labs.toSorted(
+    (a, b) => latestPossibleCollection(b) - latestPossibleCollection(a) || a.id.localeCompare(b.id),
+  );
+  for (const lab of sorted) {
+    const key = JSON.stringify([lab.analyte, lab.unit]);
+    const group = groups.get(key);
+    if (group) group.push(lab);
+    else groups.set(key, [lab]);
+  }
+  const latest: typeof labs = [];
+  const simultaneous: typeof labs = [];
+  const historical: typeof labs = [];
+  for (const group of groups.values()) {
+    const first = group[0];
+    if (!first) continue;
+    const sameDay = group.filter(
+      (item) => overviewCollectionDay(item.measuredAt) === overviewCollectionDay(first.measuredAt),
+    );
+    const mostRecent = sameDay.some((item) => item.measuredAt.length === 10)
+      ? sameDay
+      : group.filter((item) => latestPossibleCollection(item) === latestPossibleCollection(first));
+    latest.push(first);
+    simultaneous.push(...mostRecent.filter((item) => item.id !== first.id));
+    const previous = group.find(
+      (item) => overviewCollectionDay(item.measuredAt) !== overviewCollectionDay(first.measuredAt),
+    );
+    const earliest = group.at(-1);
+    if (previous) historical.push(previous);
+    if (
+      earliest &&
+      previous &&
+      overviewCollectionDay(earliest.measuredAt) !== overviewCollectionDay(previous.measuredAt)
+    )
+      historical.push(earliest);
+  }
+  // The cap applies after coverage selection; exact original results are never averaged.
+  const selected = [...latest, ...simultaneous, ...historical].slice(0, 32);
+  return { selected, omitted: labs.length - selected.length };
+}
+
+// A bounded, explicit snapshot of finalized records. No transcripts, active drafts,
+// external knowledge, personal instructions, or unrelated patients enter this request.
+function patientOverviewContext(repo: NativeClinicalRepository, patientId: string) {
+  const patient = repo.context.patient(patientId);
+  const sources: AssistantCitation[] = [];
+  let omittedSources = 0;
+  let truncatedSources = 0;
+  let remaining = 14_000;
+  const add = (sourceId: string, title: string, excerpt: string) => {
+    if (!excerpt.trim()) return;
+    if (remaining < 200) {
+      omittedSources++;
+      return;
+    }
+    const selected = excerpt.slice(0, Math.min(remaining, 4000));
+    if (selected.length < excerpt.length) truncatedSources++;
+    remaining -= selected.length;
+    sources.push({ sourceKind: "chart", sourceId, title, excerpt: selected });
+  };
+  const bounded = <T>(items: readonly T[], limit: number) => {
+    omittedSources += Math.max(0, items.length - limit);
+    return items.slice(0, limit);
+  };
+  const summary = repo.structured.summary(patientId);
+  for (const [label, value] of [
+    ["Problemas", summary.activeProblems],
+    ["Alergias", summary.allergies],
+    ["Medicações", summary.currentMedications],
+    ["História", summary.relevantHistory],
+    ["Notas", summary.importantNotes],
+  ] as const) {
+    if (value.trim())
+      add(
+        patientId,
+        "Resumo registrado: " + label + " · atualizado em " + summary.updatedAt,
+        value,
+      );
+  }
+  remaining = 14_000;
+  const safety = repo.structured.safety(patientId).filter((item) => item.status === "active");
+  const encounters = repo.encounters.list(patientId, "completed");
+  const allLabs = repo.structured.labs(patientId);
+  const vitals = repo.structured.vitals(patientId);
+  for (const item of bounded(
+    safety.toSorted(
+      (a, b) =>
+        Number(b.category === "allergy" || b.category === "alert") -
+          Number(a.category === "allergy" || a.category === "alert") ||
+        b.updatedAt.localeCompare(a.updatedAt),
+    ),
+    48,
+  ))
+    add(
+      item.id,
+      "Segurança clínica · atualizado em " + item.updatedAt,
+      "Registro ativo (" + item.category + "): " + item.label + "\n" + item.details,
+    );
+  remaining = 16_000;
+  // Repeated identical notes must not crowd distinct older clinical evidence out of the context.
+  const distinctEncounters = new Map<
+    string,
+    { newest: (typeof encounters)[number]; oldest: (typeof encounters)[number] }
+  >();
+  for (const item of encounters) {
+    const text = [
+      ["Motivo", item.reasonForEncounter],
+      ["Avaliação", item.assessment],
+      ["Conduta registrada", item.plan],
+      ["Nota", clinicalNoteEvidence(item.richTextContentJson)],
+    ]
+      .filter(([, value]) => value?.trim())
+      .map(([label, value]) => label + ": " + value)
+      .join("\n");
+    if (!text.trim()) continue;
+    const group = distinctEncounters.get(text);
+    if (group) group.oldest = item;
+    else distinctEncounters.set(text, { newest: item, oldest: item });
+  }
+  const groups = [...distinctEncounters.entries()];
+  const selectedGroups =
+    groups.length > 12 ? [...groups.slice(0, 10), ...groups.slice(-2)] : groups;
+  const omittedBeforeEncounters = omittedSources;
+  let includedEncounters = 0;
+  const addEncounter = (text: string, item: (typeof encounters)[number]) => {
+    const before = sources.length;
+    add(item.id, "Atendimento concluído · " + item.consultationDate, text);
+    includedEncounters += sources.length - before;
+  };
+  for (const [text, group] of selectedGroups) addEncounter(text, group.newest);
+  for (const [text, group] of selectedGroups) {
+    if (includedEncounters >= 12 || remaining < 200) break;
+    if (group.oldest.id !== group.newest.id) addEncounter(text, group.oldest);
+  }
+  // Count skipped consultations once, including those excluded by the text budget.
+  omittedSources = omittedBeforeEncounters + encounters.length - includedEncounters;
+  remaining = 4_000;
+  const labs = overviewLabSelection(allLabs);
+  omittedSources += labs.omitted;
+  for (const lab of labs.selected)
+    add(
+      lab.id,
+      "Resultado laboratorial · coleta " +
+        lab.measuredAt +
+        (lab.revision > 1 ? " · versão retificada" : ""),
+      `${lab.analyte}: ${typeof lab.value === "number" ? lab.value : lab.value.text} ${lab.unit ?? "(unidade não informada)"}`,
+    );
+  remaining = 4_000;
+  for (const vital of bounded(vitals, 16))
+    add(vital.id, "Sinais vitais · " + vital.takenAt, measuredVitals(vital));
+  const context: AssistantContext = {
+    sources,
+    contextPii: patientPii(repo, patient),
+    memories: [],
+  };
+  const digest = createHash("sha256")
+    .update(
+      JSON.stringify([
+        summary,
+        safety,
+        encounters.map(({ id, updatedAt }) => [id, updatedAt]),
+        allLabs,
+        vitals,
+        context.contextPii,
+        sources,
+        omittedSources,
+        truncatedSources,
+      ]),
+    )
+    .digest("hex");
+  return { context, digest, omittedSources, truncatedSources };
+}
+
 function assistantContext(
   repo: NativeClinicalRepository,
   patientId: string | null,
@@ -289,6 +468,18 @@ const makeClinicalAssistant = Effect.gen(function* () {
   const pipeline = yield* ClinicalAssistantPipeline;
   const registry = yield* ModelRegistry;
   const active = new Map<string, AbortController>();
+  // Tokens validate client-held results, not server-side copies of clinical text.
+  const snapshotKey = randomBytes(32);
+  const snapshotToken = (
+    vaultId: string,
+    actorId: string,
+    patientId: string,
+    digest: string,
+    config: unknown,
+  ) =>
+    createHmac("sha256", snapshotKey)
+      .update(JSON.stringify([vaultId, actorId, patientId, digest, config]))
+      .digest("hex");
 
   const clear = Effect.sync(() => {
     for (const controller of active.values()) controller.abort();
@@ -372,6 +563,70 @@ const makeClinicalAssistant = Effect.gen(function* () {
             repo.workspaceOps.recordCaseExport(patientId);
           });
           return redacted;
+        }),
+      ),
+    summarizePatient: (
+      actor: NativeActor,
+      patientId: string,
+      requestSignal?: AbortSignal,
+      knownSnapshot?: string,
+    ) =>
+      withGeneration("patient-overview:" + actor.id + ":" + patientId, requestSignal, (signal) =>
+        Effect.gen(function* () {
+          const prepared = yield* clinical.perform(
+            actor,
+            (repo) => {
+              repo.context.writePermission("assistantThread");
+              return {
+                ...patientOverviewContext(repo, patientId),
+                config: aiSettings(repo.context),
+                vaultId: vaultAccessId(repo.context.vault),
+              };
+            },
+            { operation: "/api/assistant/patients/:id/overview-summary", subjectId: patientId },
+          );
+          const snapshot = snapshotToken(
+            prepared.vaultId,
+            actor.id,
+            patientId,
+            prepared.digest,
+            prepared.config,
+          );
+          if (knownSnapshot === snapshot) return { unchanged: true as const, snapshot };
+          const items = yield* settings.withSettings(
+            prepared.config,
+            pipeline.summarizePatient(prepared.context, signal),
+            {
+              vaultId: prepared.vaultId,
+              actorId: actor.id,
+              kind: "patient-overview",
+              subjectId: patientId,
+              patientId,
+            },
+          );
+          return yield* clinical.perform(actor, (repo) => {
+            repo.context.writePermission("assistantThread");
+            if (signal.aborted || vaultAccessId(repo.context.vault) !== prepared.vaultId)
+              throw cancelled();
+            if (
+              snapshotToken(
+                prepared.vaultId,
+                actor.id,
+                patientId,
+                patientOverviewContext(repo, patientId).digest,
+                aiSettings(repo.context),
+              ) !== snapshot
+            )
+              throw new AppError("O prontuário mudou durante a geração. Atualize a síntese.", 409);
+            return {
+              snapshot,
+              generatedAt: repo.context.now(),
+              includedSources: prepared.context.sources.length,
+              omittedSources: prepared.omittedSources,
+              truncatedSources: prepared.truncatedSources,
+              items,
+            };
+          });
         }),
       ),
     listThreads: (actor: NativeActor, query: ThreadQuery = {}) =>

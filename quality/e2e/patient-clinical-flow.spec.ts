@@ -11,7 +11,7 @@ import {
 
 test("clinician completes one linked encounter from note through clinical documents", async ({
   page,
-}) => {
+}, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await signInAsAdmin(page);
   await createPatientAndOpen(page, {
@@ -73,6 +73,16 @@ test("clinician completes one linked encounter from note through clinical docume
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Registro do atendimento" })).toBeVisible();
   expect(openEncounterMs[0]).toBeLessThan(1_000);
+  await page.screenshot({
+    path: testInfo.outputPath("active-consultation-desktop.png"),
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: testInfo.outputPath("active-consultation-mobile.png"),
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   const reviewEncounter = page.getByRole("button", { name: "Revisar e concluir" }).first();
   const completionReview = page.getByRole("dialog", { name: "Concluir atendimento" });
@@ -145,12 +155,39 @@ test("clinician completes one linked encounter from note through clinical docume
   await expect(note.locator("s")).toHaveText("Instrução retirada");
   await page.getByLabel("Motivo do atendimento").fill("Dor e febre há dois dias");
   const tools = page.getByRole("complementary", { name: "Ferramentas do atendimento" });
+  const uxSamples: Array<{ name: string; clicks: number; scrollPx: number; routeChanges: number }> =
+    [];
+  const captureUx = async (name: string) =>
+    page.screenshot({ path: testInfo.outputPath("ux-" + name + ".png"), animations: "disabled" });
   const selectConduct = async (name: "Sinais" | "Receitas" | "Exames" | "Atestados") => {
-    const conductToggle = tools.getByRole("button", { name: "Condutas rápidas", exact: true });
-    if ((await conductToggle.getAttribute("aria-pressed")) !== "true") {
-      await conductToggle.click();
+    const initialUrl = page.url();
+    const before = await page.evaluate(
+      () => window.scrollY + (document.querySelector("main")?.scrollTop ?? 0),
+    );
+    let clicks = 0;
+    const direct = tools.getByRole("button", { name, exact: true });
+    if (!(await direct.isVisible())) {
+      await tools.getByRole("button", { name: "Condutas rápidas", exact: true }).click();
+      clicks++;
     }
-    await tools.getByRole("button", { name, exact: true }).click();
+    await direct.click();
+    clicks++;
+    const heading = tools.getByRole("heading", {
+      name: name === "Sinais" ? "Sinais vitais" : name,
+      exact: true,
+    });
+    await expect(heading).toBeVisible();
+    await heading.scrollIntoViewIfNeeded();
+    const after = await page.evaluate(
+      () => window.scrollY + (document.querySelector("main")?.scrollTop ?? 0),
+    );
+    uxSamples.push({
+      name,
+      clicks,
+      scrollPx: Math.abs(after - before),
+      routeChanges: Number(page.url() !== initialUrl),
+    });
+    if (uxSamples.length <= 4) await captureUx("conduct-" + name);
   };
   await selectConduct("Sinais");
   await page.getByLabel("PA", { exact: true }).fill("120/80");
@@ -243,6 +280,7 @@ test("clinician completes one linked encounter from note through clinical docume
   const prescriptionReview = page.getByRole("dialog", { name: "Revisar e emitir receita" });
   await expect(prescriptionReview.getByText("Paciente Atendimento E2E")).toBeVisible();
   await expect(prescriptionReview.getByText(/Alergia ativa a Dipirona/u)).toBeVisible();
+  await captureUx("blocked-allergy");
   await expect(prescriptionReview.getByRole("button", { name: "Confirmar emissão" })).toHaveCount(
     0,
   );
@@ -273,6 +311,7 @@ test("clinician completes one linked encounter from note through clinical docume
   await page.getByRole("button", { name: "Revisar solicitação" }).press("Enter");
   const examReview = page.getByRole("dialog", { name: "Revisar e emitir solicitação" });
   await expect(examReview.getByText("Paciente Atendimento E2E")).toBeVisible();
+  await captureUx("exam-review");
   await examReview.getByRole("button", { name: "Confirmar emissão" }).press("Enter");
   await expect(page.getByText("1 exames", { exact: true })).toBeVisible();
 
@@ -280,11 +319,36 @@ test("clinician completes one linked encounter from note through clinical docume
   await page.getByRole("button", { name: "Revisar atestado" }).press("Enter");
   const certificateReview = page.getByRole("dialog", { name: "Revisar e emitir atestado" });
   await expect(certificateReview.getByText("Paciente Atendimento E2E")).toBeVisible();
+  await captureUx("certificate-review");
   await certificateReview.getByRole("button", { name: "Confirmar emissão" }).press("Enter");
   await expect(page.getByText("1 atestados", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const documentTabs = page.getByRole("tablist", { name: "Documentos do atendimento" });
+  expect(await documentTabs.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
+    await documentTabs.evaluate((element) => element.clientWidth),
+  );
+  await page.getByRole("link", { name: "Ir para ferramentas e condutas" }).click();
+  await expect(tools).toBeFocused();
+  await tools.getByRole("button", { name: "Receitas", exact: true }).click();
+  await expect(tools.getByRole("heading", { name: "Receitas", exact: true })).toBeInViewport();
+  await captureUx("mobile-receitas");
+  await tools.getByRole("link", { name: "Voltar ao registro do atendimento" }).click();
+  await expect(page.locator("#encounter-evolution")).toBeFocused();
+  await expect(documentTabs).toBeInViewport();
+  await expect(page.getByRole("textbox", { name: "Conduta", exact: true })).toHaveValue(
+    "Hidratação, sintomáticos e retorno se piora.",
+  );
+  await reviewEncounter.press("Enter");
+  await expect(completionReview).toBeVisible();
+  await expect(confirmCompletion).toBeInViewport();
+  await captureUx("mobile-completion-review");
+  await page.keyboard.press("Escape");
+  await expect(reviewEncounter).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   await reviewEncounter.press("Enter");
   await expect(page.getByText("Confirma o encerramento deste atendimento?")).toBeVisible();
+  await captureUx("completion-review");
   await confirmCompletion.press("Enter");
   await expect(
     page.getByRole("heading", { name: "Nenhum atendimento em andamento" }),
@@ -292,11 +356,34 @@ test("clinician completes one linked encounter from note through clinical docume
   await expect(page.getByRole("heading", { name: "Atendimentos concluídos" })).toBeVisible();
   expect(performance.now() - workflowStartedAt).toBeLessThan(180_000);
   expect(explicitPointerClicks).toBeLessThanOrEqual(10);
+  console.log("encounter-ux-metrics", JSON.stringify(uxSamples));
+  await testInfo.attach("encounter-ux-metrics", {
+    body: JSON.stringify(uxSamples, null, 2),
+    contentType: "application/json",
+  });
+  await page.getByRole("link", { name: "Abrir registro do atendimento" }).click();
+  await expect(page.getByRole("link", { name: "Voltar aos atendimentos" })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("completed-consultation.png"),
+    animations: "disabled",
+  });
+  await page.getByRole("link", { name: "Voltar aos atendimentos" }).click();
+  await expect(page.getByRole("heading", { name: "Atendimentos concluídos" })).toBeVisible();
 
-  await page.getByRole("tab", { name: "Receitas", exact: true }).click();
-  await expect(page.locator("article").filter({ hasText: "Ibuprofeno" })).toBeVisible();
+  await page.getByRole("tab", { name: "Resumo", exact: true }).click();
+  await expect(
+    page.getByText("Hidratação, sintomáticos e retorno se piora.", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Abrir atendimento de origem" }).click();
+  await expect(page).toHaveURL(/encounterId=/u);
+  await expect(
+    page.getByRole("button", { name: "Prévia de impressão", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "Resumo", exact: true }).click();
   const prescriptionPrintPromise = page.context().waitForEvent("page");
-  await page.getByRole("link", { name: "Abrir documento e opções de entrega" }).first().click();
+  await page
+    .getByRole("link", { name: /Abrir documento e opções de entrega.*Ibuprofeno/u })
+    .click();
   const prescriptionPrint = await prescriptionPrintPromise;
   await expect(prescriptionPrint.getByRole("heading", { name: "Receita" })).toBeVisible();
   await prescriptionPrint.close();
@@ -361,8 +448,10 @@ test("switching cached charts discards the old form and retrying Omni records on
   const first = "Paciente Origem Omni";
   const second = "Paciente Destino Omni";
   await createPatientAndOpen(page, { name: second, cpf: "777.888.999-41" });
+  await page.getByText("Gerenciar segurança e histórico", { exact: true }).click();
   await expect(page.getByLabel("Nome", { exact: true })).toHaveValue("");
   await createPatientAndOpen(page, { name: first, cpf: "390.533.447-05" });
+  await page.getByText("Gerenciar segurança e histórico", { exact: true }).click();
   await page.getByLabel("Nome", { exact: true }).fill("Alergia exclusiva do primeiro paciente");
   await page.getByRole("button", { name: "Buscar", exact: true }).press("Enter");
   const search = page.getByRole("combobox", { name: "Buscar páginas, pacientes e ações" });
@@ -370,6 +459,7 @@ test("switching cached charts discards the old form and retrying Omni records on
   await expect(page.getByRole("option", { name: second })).toBeVisible();
   await search.press("Enter");
   await expect(page.getByRole("heading", { name: second })).toBeVisible();
+  await page.getByText("Gerenciar segurança e histórico", { exact: true }).click();
   await expect(page.getByLabel("Nome", { exact: true })).toHaveValue("");
   await expect(page.getByRole("button", { name: "Adicionar à segurança" })).toBeDisabled();
   await page.keyboard.press("Control+k");

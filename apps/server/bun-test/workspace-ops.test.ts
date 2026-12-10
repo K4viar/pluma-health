@@ -116,6 +116,47 @@ test("patients, groups, operational tasks, alerts, and reversible trash use the 
       { title: "Conferir cadastro", patientId: patient.id },
       201,
     );
+    const { appointment: linked } = await json(
+      api,
+      "/api/appointments",
+      "POST",
+      {
+        patientId: patient.id,
+        patientName: patient.fullName,
+        startsAt: new Date(Date.now() + 86400000).toISOString(),
+      },
+      201,
+    );
+    const { appointment: otherLinked } = await json(
+      api,
+      "/api/appointments",
+      "POST",
+      {
+        patientId: second.id,
+        patientName: second.fullName,
+        startsAt: new Date(Date.now() + 172800000).toISOString(),
+      },
+      201,
+    );
+    const appointments = await json(
+      api,
+      `/api/appointments?patientId=${patient.id}&status=scheduled`,
+    );
+    expect(appointments.total).toBe(1);
+    expect(appointments.appointments.map((row: { id: string }) => row.id)).toEqual([linked.id]);
+    expect(
+      (await json(api, `/api/appointments?patientId=${second.id}`)).appointments.map(
+        (row: { id: string }) => row.id,
+      ),
+    ).toEqual([otherLinked.id]);
+    expect(
+      (
+        await json(api, `/api/pending-items?patientId=${patient.id}&status=open&scope=all`)
+      ).items.map((row: { id: string }) => row.id),
+    ).toEqual([item.id]);
+    expect(
+      (await json(api, `/api/pending-items?patientId=${second.id}&status=open&scope=all`)).items,
+    ).toEqual([]);
     const pending = await json(api, "/api/pending-items?status=open&scope=all");
     expect(pending.items).toEqual(
       expect.arrayContaining([

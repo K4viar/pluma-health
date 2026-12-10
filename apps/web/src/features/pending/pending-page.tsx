@@ -1,21 +1,13 @@
 import { roleHasPermission } from "@medsuite/contracts/permissions";
 import type { PendingItem } from "@medsuite/contracts/clinical/workspace-ops";
-import { Dialog, useToast } from "@medsuite/ui";
+import { useToast } from "@medsuite/ui";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ListTodo, Plus, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { ListSkeleton } from "../../components/page-skeleton";
-import {
-  Badge,
-  Button,
-  EmptyState,
-  Field,
-  Input,
-  Select,
-  Textarea,
-} from "../../components/ui/primitives";
-import { getSession, queryKeys } from "../../lib/api";
+import { Badge, Button, EmptyState, Input, Select } from "../../components/ui/primitives";
+import { getPatient, getSession, queryKeys } from "../../lib/api";
 import {
   type PendingScope,
   workspaceApi,
@@ -24,23 +16,18 @@ import {
 } from "../../lib/api/workspace-ops";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
 
+import { areas, priorities, NewPending } from "./new-pending";
+
 const scopes = [
   ["mine", "Minhas"],
   ["area", "Da minha área"],
   ["all", "Todas"],
 ] as const;
-const areas = {
-  clinical: "Clínico",
-  schedule: "Agenda",
-  documentation: "Documentação",
-  administrative: "Administração",
-};
-const priorities = { low: "Baixa", medium: "Média", high: "Alta" };
 const priorityTone = { low: "slate", medium: "amber", high: "red" } as const;
 
-export function PendingPage() {
+export function PendingPage({ patientId }: { patientId?: string | undefined } = {}) {
   const { toast } = useToast();
-  const [scope, setScope] = useState<PendingScope>("mine");
+  const [scope, setScope] = useState<PendingScope>(patientId ? "all" : "mine");
   const [status, setStatus] = useState<PendingItem["status"]>("open");
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
@@ -48,24 +35,30 @@ export function PendingPage() {
   const client = useQueryClient();
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const canWrite = roleHasPermission(session.data?.user?.role ?? "viewer", "clinical:write");
+  const patient = useQuery({
+    queryKey: queryKeys.patient(patientId ?? ""),
+    queryFn: () => getPatient(patientId ?? ""),
+    enabled: Boolean(patientId),
+  });
+  const patientFilter = patientId ? { patientId } : {};
   const mine = useQuery({
-    queryKey: workspaceKey("pending", "mine", "open"),
-    queryFn: () => workspaceApi.listPending({ scope: "mine", status: "open" }),
+    queryKey: workspaceKey("pending", "mine", "open", patientId ?? null),
+    queryFn: () => workspaceApi.listPending({ scope: "mine", status: "open", ...patientFilter }),
     refetchInterval: workspaceRefresh,
   });
   const area = useQuery({
-    queryKey: workspaceKey("pending", "area", "open"),
-    queryFn: () => workspaceApi.listPending({ scope: "area", status: "open" }),
+    queryKey: workspaceKey("pending", "area", "open", patientId ?? null),
+    queryFn: () => workspaceApi.listPending({ scope: "area", status: "open", ...patientFilter }),
     refetchInterval: workspaceRefresh,
   });
   const all = useQuery({
-    queryKey: workspaceKey("pending", "all", "open"),
-    queryFn: () => workspaceApi.listPending({ scope: "all", status: "open" }),
+    queryKey: workspaceKey("pending", "all", "open", patientId ?? null),
+    queryFn: () => workspaceApi.listPending({ scope: "all", status: "open", ...patientFilter }),
     refetchInterval: workspaceRefresh,
   });
   const filtered = useQuery({
-    queryKey: workspaceKey("pending", scope, status, term),
-    queryFn: () => workspaceApi.listPending({ scope, status, search: term }),
+    queryKey: workspaceKey("pending", scope, status, term, patientId ?? null),
+    queryFn: () => workspaceApi.listPending({ scope, status, search: term, ...patientFilter }),
     enabled: status === "done" || Boolean(term),
     refetchInterval: workspaceRefresh,
   });
@@ -107,13 +100,31 @@ export function PendingPage() {
             Pendências
           </h1>
         </div>
-        {canWrite && (
+        {canWrite && (!patientId || patient.isSuccess) && (
           <Button onClick={() => setCreating(true)}>
             <Plus size={17} />
             Nova pendência
           </Button>
         )}
       </header>
+      {patientId ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          {patient.isSuccess ? (
+            <Link
+              to="/patients/$patientId"
+              params={{ patientId }}
+              className="text-clinical-primary underline"
+            >
+              {patient.data.patient.fullName}
+            </Link>
+          ) : (
+            <span>{patient.isError ? "Paciente indisponível" : "Carregando paciente…"}</span>
+          )}
+          <Link to="/pending" search={{}} className="text-clinical-primary underline">
+            Ver todos os pacientes
+          </Link>
+        </div>
+      ) : null}
       <section className="grid gap-4 rounded-2xl border border-clinical-border bg-clinical-surface p-4">
         <div className="flex flex-wrap gap-2" aria-label="Escopo das pendências">
           {scopes.map(([value, label]) => (
@@ -232,114 +243,12 @@ export function PendingPage() {
           </li>
         ))}
       </ul>
-      {canWrite && creating && <NewPending onClose={() => setCreating(false)} />}
+      {canWrite && creating && (!patientId || patient.isSuccess) && (
+        <NewPending
+          patient={patientId ? patient.data?.patient : undefined}
+          onClose={() => setCreating(false)}
+        />
+      )}
     </div>
-  );
-}
-
-function NewPending({ onClose }: { onClose: () => void }) {
-  const { toast } = useToast();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [area, setArea] = useState<PendingItem["area"]>("clinical");
-  const [priority, setPriority] = useState<PendingItem["priority"]>("medium");
-  const [dueAt, setDueAt] = useState("");
-  const client = useQueryClient();
-  const save = useMutation({
-    mutationFn: () =>
-      workspaceApi.createPending({
-        title: title.trim(),
-        description: description.trim(),
-        area,
-        priority,
-        dueAt: dueAt ? new Date(dueAt).toISOString() : null,
-      }),
-    onSuccess: () => {
-      toast({ title: "Pendência criada.", tone: "success" });
-      void client.invalidateQueries({ queryKey: workspaceKey("pending") });
-      onClose();
-    },
-  });
-  return (
-    <Dialog
-      open
-      title="Nova pendência"
-      onClose={() => {
-        if (!save.isPending) onClose();
-      }}
-    >
-      <form
-        className="grid gap-4 p-5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (title.trim()) save.mutate();
-        }}
-      >
-        <Field label="Título">
-          <Input
-            required
-            value={title}
-            maxLength={200}
-            onChange={(event) => setTitle(event.target.value)}
-          />
-        </Field>
-        <Field label="Motivo">
-          <Textarea
-            value={description}
-            maxLength={2000}
-            onChange={(event) => setDescription(event.target.value)}
-          />
-        </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Área">
-            <Select
-              value={area}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (
-                  value === "clinical" ||
-                  value === "schedule" ||
-                  value === "documentation" ||
-                  value === "administrative"
-                )
-                  setArea(value);
-              }}
-            >
-              {Object.entries(areas).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Prioridade">
-            <Select
-              value={priority}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === "low" || value === "medium" || value === "high") setPriority(value);
-              }}
-            >
-              {Object.entries(priorities).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </div>
-        <Field label="Prazo">
-          <Input
-            type="datetime-local"
-            value={dueAt}
-            onChange={(event) => setDueAt(event.target.value)}
-          />
-        </Field>
-        {save.error && <p role="alert">{save.error.message}</p>}
-        <Button type="submit" disabled={!title.trim() || save.isPending}>
-          Criar pendência
-        </Button>
-      </form>
-    </Dialog>
   );
 }

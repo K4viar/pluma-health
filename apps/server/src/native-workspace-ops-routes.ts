@@ -40,6 +40,7 @@ const pendingFilter = Schema.Struct({
   scope: Schema.optionalKey(Schema.Literals(["mine", "area", "all"])),
   search: Schema.optionalKey(searchString),
   status: Schema.optionalKey(pendingItemStatusSchema),
+  patientId: Schema.optionalKey(idSchema),
 });
 const trashFilter = Schema.Struct({
   entityType: Schema.optionalKey(trashEntityTypeSchema),

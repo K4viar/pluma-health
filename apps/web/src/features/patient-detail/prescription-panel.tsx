@@ -32,6 +32,7 @@ import {
 import { EmissionReviewDialog } from "./emission-review-dialog";
 import { createEmptyPrescriptionForm, findLocalAllergyWarnings, formatDateTime } from "./helpers";
 import { RecordList } from "./record-list";
+import { focusClinicalSection, SectionJump } from "./section-anchor";
 import type { Patient } from "./types";
 import { clinicalFormDraftLabel, useClinicalFormDraft } from "./use-clinical-form-draft";
 
@@ -72,6 +73,8 @@ export function PrescriptionPanel({
   incomingDraft?: IncomingRxDraft | null;
 }) {
   const { toast } = useToast();
+  const editorHeading = useRef<HTMLDivElement>(null);
+  const pendingMedicationFocus = useRef<string | null>(null);
   const [form, setForm] = useState<CreatePrescriptionInput>(() =>
     createEmptyPrescriptionForm(patient.id, consultationId),
   );
@@ -287,7 +290,11 @@ export function PrescriptionPanel({
           {formDraft.error ?? "Recuperando rascunho criptografado da receita..."}
         </p>
         {formDraft.error ? (
-          <Button className="mt-3" variant="secondary" onClick={() => void formDraft.retry()}>
+          <Button
+            className="mt-3"
+            variant="secondary"
+            onClick={() => void formDraft.retry().catch(() => undefined)}
+          >
             Tentar novamente
           </Button>
         ) : null}
@@ -310,15 +317,28 @@ export function PrescriptionPanel({
       notes: prescription.notes,
       warningOverride: null,
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    focusClinicalSection(editorHeading.current);
   };
 
   return (
     <Panel className="print:border-0 print:shadow-none print:[background:var(--clinical-print-bg)] print:[color:var(--clinical-print-text)] print:[color-scheme:light]">
-      <SectionHeader
-        title="Receitas"
-        description="Preencha todos os medicamentos e revise a emissão antes de confirmar."
-      />
+      <div
+        ref={editorHeading}
+        tabIndex={-1}
+        className="scroll-mt-36 rounded-md focus-visible:outline-2 focus-visible:outline-clinical-primary"
+      >
+        <SectionHeader
+          title="Receitas"
+          description="Preencha todos os medicamentos e revise a emissão antes de confirmar."
+          action={
+            showHistory && !consultationId ? (
+              <SectionJump id="prescriptions-history">
+                Ver receitas emitidas ({prescriptions.length})
+              </SectionJump>
+            ) : undefined
+          }
+        />
+      </div>
 
       <p className="mb-3 rounded-md border border-clinical-border p-3 text-sm text-clinical-muted">
         {prescriptionDispensationNotice}
@@ -354,7 +374,11 @@ export function PrescriptionPanel({
               role="alert"
             >
               <p>{formDraft.error}</p>
-              <Button className="mt-2" variant="secondary" onClick={() => void formDraft.retry()}>
+              <Button
+                className="mt-2"
+                variant="secondary"
+                onClick={() => void formDraft.retry().catch(() => undefined)}
+              >
                 Tentar proteger novamente
               </Button>
             </div>
@@ -412,8 +436,8 @@ export function PrescriptionPanel({
                 onFocus={() => setActiveMedicationIndex(index)}
               >
                 <legend className="px-1 text-sm font-semibold">Medicamento {index + 1}</legend>
-                <div className="flex justify-end">
-                  {form.medications.length > 1 ? (
+                {form.medications.length > 1 ? (
+                  <div className="flex justify-end">
                     <Button
                       type="button"
                       variant="ghost"
@@ -433,11 +457,17 @@ export function PrescriptionPanel({
                     >
                       <Trash2 size={16} /> Remover
                     </Button>
-                  ) : null}
-                </div>
+                  </div>
+                ) : null}
                 <Field label={`Medicamento ${index + 1}`}>
                   <Input
                     aria-label={index === 0 ? "Medicamento" : `Medicamento ${index + 1}`}
+                    ref={(element) => {
+                      if (element && pendingMedicationFocus.current === key) {
+                        pendingMedicationFocus.current = null;
+                        element.focus();
+                      }
+                    }}
                     value={medication.medicationName}
                     required
                     onChange={(event) =>
@@ -478,7 +508,13 @@ export function PrescriptionPanel({
                     </p>
                   </div>
                 ) : null}
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                <div
+                  className={
+                    consultationId
+                      ? "grid min-w-0 gap-2 grid-cols-2"
+                      : "grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3"
+                  }
+                >
                   <MedicationField
                     label="Dose"
                     value={medication.dosage}
@@ -511,6 +547,7 @@ export function PrescriptionPanel({
                 </div>
                 <Field label={`Orientações do medicamento ${index + 1}`}>
                   <Textarea
+                    className="min-h-12!"
                     value={medication.instructions}
                     onChange={(event) =>
                       updateMedication(index, { instructions: event.target.value })
@@ -524,8 +561,10 @@ export function PrescriptionPanel({
               type="button"
               variant="secondary"
               onClick={() => {
+                const key = crypto.randomUUID();
+                pendingMedicationFocus.current = key;
                 setForm({ ...form, medications: [...form.medications, emptyMedication()] });
-                setMedicationKeys((keys) => [...keys, crypto.randomUUID()]);
+                setMedicationKeys((keys) => [...keys, key]);
                 setActiveMedicationIndex(form.medications.length);
               }}
             >
@@ -533,6 +572,7 @@ export function PrescriptionPanel({
             </Button>
             <Field label="Notas da receita">
               <Textarea
+                className="min-h-12!"
                 value={form.notes}
                 onChange={(event) => setForm({ ...form, notes: event.target.value })}
               />
@@ -614,11 +654,11 @@ export function PrescriptionPanel({
       )}
       {showHistory ? (
         <RecordList
+          id={!consultationId ? "prescriptions-history" : undefined}
           title="Receitas emitidas"
           empty="Nenhuma receita emitida."
           items={prescriptions.map((prescription) => ({
             id: prescription.id,
-            printHref: `/print/prescriptions/${prescription.id}`,
             title: prescription.medications.map((item) => item.medicationName).join(", "),
             subtitle: formatDateTime(prescription.createdAt),
             body: (
@@ -690,7 +730,7 @@ export function PrescriptionPanel({
             </div>
           )}
           {medicationRows.map(({ medication: item, key }, index) => (
-            <div key={key} className="rounded-md border p-3">
+            <div key={key} className="rounded-md border border-clinical-border p-3">
               <strong>
                 {index + 1}. {item.medicationName}
               </strong>
@@ -701,6 +741,11 @@ export function PrescriptionPanel({
               {item.instructions ? <p>Orientações: {item.instructions}</p> : null}
             </div>
           ))}
+          {form.notes.trim() ? (
+            <p className="whitespace-pre-wrap break-words">
+              <strong>Notas da receita:</strong> {form.notes}
+            </p>
+          ) : null}
           <p>
             <strong>Atendimento:</strong>{" "}
             {form.consultationId ? "vinculado ao atendimento" : "fora de atendimento"}

@@ -1,7 +1,7 @@
 import { useToast } from "@medsuite/ui";
 import { useMutation } from "@tanstack/react-query";
 import type { listVitalSigns } from "../../lib/api";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Activity } from "lucide-react";
 import {
   Button,
@@ -43,6 +43,7 @@ export function VitalsPanel({
   showHistory?: boolean;
 }) {
   const { toast } = useToast();
+  const respiratoryErrorId = useId();
   const [form, setForm] = useState(emptyVitalsForm);
   const [requestId, setRequestId] = useState<string>(() => crypto.randomUUID());
   const formDraft = useClinicalFormDraft({
@@ -113,7 +114,11 @@ export function VitalsPanel({
           {formDraft.error ?? "Recuperando rascunho criptografado dos sinais vitais..."}
         </p>
         {formDraft.error ? (
-          <Button className="mt-3" variant="secondary" onClick={() => void formDraft.retry()}>
+          <Button
+            className="mt-3"
+            variant="secondary"
+            onClick={() => void formDraft.retry().catch(() => undefined)}
+          >
             Tentar novamente
           </Button>
         ) : null}
@@ -150,6 +155,8 @@ export function VitalsPanel({
                 type="number"
                 min={4}
                 max={120}
+                aria-invalid={invalidRespiratoryRate}
+                aria-describedby={invalidRespiratoryRate ? respiratoryErrorId : undefined}
                 onChange={(event) => setForm({ ...form, respiratoryRateBpm: event.target.value })}
               />
             </Field>
@@ -184,9 +191,18 @@ export function VitalsPanel({
               />
             </Field>
           </div>
+          {invalidRespiratoryRate ? (
+            <p
+              id={respiratoryErrorId}
+              role="alert"
+              className="mt-2 text-xs text-clinical-danger-ink"
+            >
+              Informe uma frequência respiratória inteira entre 4 e 120 irpm.
+            </p>
+          ) : null}
           <Field label="Observações">
             <Textarea
-              className="min-h-16"
+              className="min-h-12!"
               value={form.notes}
               onChange={(event) => setForm({ ...form, notes: event.target.value })}
             />
@@ -204,12 +220,34 @@ export function VitalsPanel({
               Não foi possível salvar. Os dados e a chave contra duplicação foram mantidos.
             </p>
           ) : null}
-          {mutation.isSuccess && !hasData ? (
+          {formDraft.error ? (
+            <div
+              role="alert"
+              className="mt-2 grid gap-2 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-2.5 text-xs text-clinical-danger-ink"
+            >
+              <p>
+                Não foi possível proteger o rascunho. Os valores digitados foram mantidos neste
+                formulário.
+              </p>
+              <p>{formDraft.error}</p>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="justify-self-start"
+                onClick={() => void formDraft.retry().catch(() => undefined)}
+              >
+                Tentar proteger novamente
+              </Button>
+            </div>
+          ) : null}
+          {mutation.isSuccess && !hasData && !formDraft.error ? (
             <output className="mt-2 block text-sm text-clinical-success-ink">
               Sinais vitais salvos no prontuário.
             </output>
           ) : consultationId ? (
-            <output className="block mt-2 text-xs text-clinical-muted">
+            <output
+              className={`block mt-2 text-xs ${formDraft.status === "error" ? "text-clinical-danger-ink" : "text-clinical-muted"}`}
+            >
               {clinicalFormDraftLabel(formDraft.status)}
             </output>
           ) : null}

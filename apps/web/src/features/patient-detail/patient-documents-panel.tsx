@@ -315,6 +315,7 @@ export function PatientDocumentsPanel({
         <p className="text-sm text-clinical-muted">Modo somente leitura.</p>
       )}
       <RecordList
+        id={!consultationId ? "patient-documents-history" : undefined}
         title="Documentos arquivados"
         empty="Nenhum documento arquivado."
         items={patientDocuments.map((document) => ({

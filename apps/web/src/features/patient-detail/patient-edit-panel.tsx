@@ -73,6 +73,7 @@ export function PatientEditPanel({
         }}
       >
         <fieldset className="grid gap-3" disabled={!canWrite || mutation.isPending}>
+          <h3 className="text-sm font-semibold text-clinical-text">Identificação</h3>
           <Field label="Nome completo">
             <Input
               value={form.fullName}
@@ -116,6 +117,9 @@ export function PatientEditPanel({
               ) : null}
             </Field>
           </div>
+          <h3 className="border-t border-clinical-border pt-3 text-sm font-semibold text-clinical-text">
+            Contato
+          </h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Telefone">
               <Input
@@ -137,6 +141,9 @@ export function PatientEditPanel({
               onChange={(event) => setForm({ ...form, address: event.target.value })}
             />
           </Field>
+          <h3 className="border-t border-clinical-border pt-3 text-sm font-semibold text-clinical-text">
+            Observações
+          </h3>
           <Field label="Alertas/notas do cadastro">
             <Textarea
               value={form.notes}
@@ -157,7 +164,11 @@ export function PatientEditPanel({
             <output className="block text-sm text-clinical-success-ink">{message}</output>
           ) : null}
           {canWrite ? (
-            <Button className="mt-1" type="submit" disabled={!canSave || mutation.isPending}>
+            <Button
+              className="mt-1 sm:justify-self-end"
+              type="submit"
+              disabled={!canSave || mutation.isPending}
+            >
               <Save size={16} />
               {mutation.isPending ? "Salvando..." : "Salvar cadastro"}
             </Button>

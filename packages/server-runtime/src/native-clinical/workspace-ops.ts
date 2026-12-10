@@ -400,6 +400,7 @@ export class NativeWorkspaceOps {
       scope?: "mine" | "area" | "all";
       search?: string;
       status?: PendingItem["status"];
+      patientId?: string;
     } = {},
   ) {
     const records = this.context.listIncludingDeleted("pendingItem");
@@ -421,6 +422,7 @@ export class NativeWorkspaceOps {
       .filter(
         (item) =>
           (!filter.status || item.status === filter.status) &&
+          (!filter.patientId || item.patientId === filter.patientId) &&
           (filter.scope !== "mine" || belongsToMe(item)) &&
           (filter.scope !== "area" || areas.includes(item.area)) &&
           (!term ||
