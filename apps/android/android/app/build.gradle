@@ -32,8 +32,8 @@ android {
         applicationId "br.com.medsuite.peplocal.alpha"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "0.0.1-alpha"
+        versionCode 2
+        versionName "0.0.2"
     }
     // Explicit disposable test-only source set. Never changes release trust or package identity.
     if (project.hasProperty("plumaSyntheticTlsDir")) {

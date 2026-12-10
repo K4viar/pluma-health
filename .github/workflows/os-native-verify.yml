@@ -68,7 +68,7 @@ jobs:
       matrix:
         runner: >-
           ${{ fromJSON(
-          (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha') || startsWith(github.head_ref, 'release/')) && '["ubuntu-latest","windows-latest","macos-15"]' ||
+          (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/')) && '["ubuntu-latest","windows-latest","macos-15"]' ||
           inputs.target == 'windows' && '["windows-latest"]' ||
           inputs.target == 'macos-intel' && '["macos-15-intel"]' ||
           inputs.target == 'macos' && '["macos-latest"]' ||
@@ -243,15 +243,15 @@ jobs:
           exit "$status"
 
       - name: Package desktop installer
-        if: (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha')) || startsWith(github.head_ref, 'release/')
+        if: (startsWith(github.ref, 'refs/tags/v')) || startsWith(github.head_ref, 'release/')
         shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
           version=$(bun -p 'require("./apps/desktop/package.json").version')
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-alpha(\.[0-9]+)?)?$ ]]
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then test "v$version" = "$GITHUB_REF_NAME"; fi
-          bun -e 'const expected = require("./package.json").version; for (const path of ["./apps/desktop/package.json", "./apps/server/package.json", "./apps/web/package.json"]) if (require(path).version !== expected) throw Error("Version mismatch: " + path)'
+          bun -e 'const expected = require("./package.json").version; for (const path of ["./apps/desktop/package.json", "./apps/server/package.json", "./apps/web/package.json", "./apps/android/package.json"]) if (require(path).version !== expected) throw Error("Version mismatch: " + path)'
           case "$RUNNER_OS/$RUNNER_ARCH" in
             Linux/X64) platform=linux; arch=x64; ext=AppImage; args=(--linux --x64) ;;
             Windows/X64) platform=windows; arch=x64; ext=exe; args=(--win --x64) ;;
@@ -270,7 +270,7 @@ jobs:
           mkdir -p output/release-artifacts
           cp "${files[0]}" "output/release-artifacts/Pluma-Health-$version-$platform-$arch.$ext"
       - name: Upload verified desktop installer
-        if: (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha')) || startsWith(github.head_ref, 'release/')
+        if: (startsWith(github.ref, 'refs/tags/v')) || startsWith(github.head_ref, 'release/')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-${{ matrix.runner }}
