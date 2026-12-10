@@ -188,6 +188,12 @@ function DocumentDownload({
       }}
     >
       <Message>{`${document.title}\n${document.fileName} · ${fileSize(document.sizeBytes)}`}</Message>
+      {document.signedPdf && (
+        <Message>
+          Envie o PDF original para preservar a assinatura digital. Imprimir gera uma cópia em papel
+          sem validade digital.
+        </Message>
+      )}
       <Banner tone="warning">
         A cópia ficará sem a criptografia do cofre. Escolha um destino controlado e confira o
         aplicativo usado para abri-la.
@@ -264,6 +270,13 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
             <Message
               muted
             >{`${documentTypes.find(([value]) => value === item.documentType)?.[1] ?? "Documento"} · ${fileSize(item.sizeBytes)} · ${new Date(item.createdAt).toLocaleDateString("pt-BR")}`}</Message>
+            {item.signedPdf && (
+              <Message>
+                {item.signedPdf.provider === "serpro"
+                  ? "Assinatura destacada (PDF + P7S)"
+                  : "PDF assinado · ICP-Brasil (PAdES)"}
+              </Message>
+            )}
             <Message>{item.fileName}</Message>
             {item.resultText && <Message>{item.resultText}</Message>}
             {item.notes && <Message muted>{item.notes}</Message>}

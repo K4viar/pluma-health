@@ -1,3 +1,4 @@
+import { prescriptionDispensationNotice } from "@medsuite/contracts/prescription";
 import {
   createMedicalCertificateInputSchema,
   type MedicalCertificate,
@@ -164,6 +165,7 @@ export function PrescriptionsPanel({ hub, patient, encounter, canWrite, open }: 
   const busy = preview.isPending || issue.isPending;
   return (
     <Section title="Receitas">
+      <Message muted>{prescriptionDispensationNotice}</Message>
       <RxLibrary hub={hub} patient={patient} encounter={encounter} canWrite={canWrite} />
       {records.isPending && <Message activity="load">Carregando receitas…</Message>}
       {records.error && <Message error>{records.error.message}</Message>}

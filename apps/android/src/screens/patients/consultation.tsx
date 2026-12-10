@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
 import { ScrollView, Share, View } from "react-native";
+import { ClinicalSigning } from "./signing";
 import { useClinicalAlert } from "../../clinical-alert";
 import {
   encounterFields,
@@ -508,6 +509,7 @@ export function ConsultationPanel({
           ) : (
             <>
               <CompletedSignedDocumentsHandover props={props} encounterId={selected.id} />
+              <ConsultationCertification props={props} encounter={selected} />
               <Section title="Atendimento concluído">
                 <Message>{selected.title || "Consulta"}</Message>
                 <Message>{selected.reasonForEncounter}</Message>
@@ -544,6 +546,47 @@ export function ConsultationPanel({
         </>
       )}
     </>
+  );
+}
+
+function ConsultationCertification({
+  props,
+  encounter,
+}: {
+  props: PatientPanelProps;
+  encounter: Consultation;
+}) {
+  const { hub, patient, canWrite } = props;
+  const documents = useQuery({
+    queryKey: ["chart", patient.id, "documents"],
+    queryFn: () => hub.documents.listPatientDocuments(patient.id),
+  });
+  const signed =
+    documents.data?.patientDocuments.filter(
+      (item) =>
+        item.signedPdf?.sourceKind === "consultation" && item.signedPdf.sourceId === encounter.id,
+    ) ?? [];
+  const current = signed.find((item) => item.signedPdf?.sourceUpdatedAt === encounter.updatedAt);
+  return (
+    <Section title="Certificação da consulta">
+      {current && <Message>Consulta assinada · ICP-Brasil (PAdES)</Message>}
+      {signed.length > 0 && (
+        <Message muted>
+          Os PDFs assinados, inclusive versões anteriores, permanecem nos documentos do paciente.
+          Envie o PDF original; a impressão não conserva a assinatura digital.
+        </Message>
+      )}
+      {canWrite && documents.isSuccess && !current && (
+        <ClinicalSigning
+          key={encounter.updatedAt}
+          hub={hub}
+          kind="consultation"
+          id={encounter.id}
+          updatedAt={encounter.updatedAt}
+          patientId={patient.id}
+        />
+      )}
+    </Section>
   );
 }
 

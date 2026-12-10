@@ -74,6 +74,8 @@ export function VidaasSigningPanel({
   const queryClient = useQueryClient();
   const [state, setState] = useState<State>({ stage: "new" });
   const [externalPdf, setExternalPdf] = useState(false);
+  const [aiDisclosed, setAiDisclosed] = useState(false);
+  const [profile, setProfile] = useState<"pbad-pades" | "pades-etsi">("pbad-pades");
   const [importFile, setImportFile] = useState<File | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [reviewed, setReviewed] = useState(false);
@@ -92,21 +94,23 @@ export function VidaasSigningPanel({
   });
   const provider =
     selectedProvider ??
-    (status.data?.available
-      ? "vidaas"
-      : status.data?.birdid
-        ? "birdid"
-        : status.data?.safeid
-          ? "safeid"
-          : status.data?.windows
-            ? "windows"
-            : status.data?.a1
-              ? "a1"
-              : status.data?.pkcs11
-                ? "pkcs11"
-                : status.data?.serpro
-                  ? "serpro"
-                  : "externalPdf");
+    (status.data?.windows
+      ? "windows"
+      : status.data?.a1
+        ? "a1"
+        : status.data?.pkcs11
+          ? "pkcs11"
+          : status.data?.externalPdf
+            ? "externalPdf"
+            : status.data?.available
+              ? "vidaas"
+              : status.data?.birdid
+                ? "birdid"
+                : status.data?.safeid
+                  ? "safeid"
+                  : status.data?.serpro && kind !== "consultation"
+                    ? "serpro"
+                    : "externalPdf");
   const remote = provider === "vidaas" || provider === "birdid" || provider === "safeid";
   const requiresCpf =
     provider === "vidaas"
@@ -177,6 +181,10 @@ export function VidaasSigningPanel({
               kind,
               sourceId,
               expectedUpdatedAt: updatedAt,
+              ...(provider !== "serpro" && provider !== "externalPdf"
+                ? { padesProfile: profile }
+                : {}),
+              ...(!externalPdf && aiDisclosed ? { aiAssistanceDisclosed: true } : {}),
               ...(letterheadId ? { letterheadId } : {}),
               ...(provider !== "externalPdf" && externalPdf && file
                 ? { pdfBase64: await fileToBase64(file) }
@@ -329,12 +337,17 @@ export function VidaasSigningPanel({
     !status.data?.birdid &&
     !status.data?.safeid &&
     !status.data?.windows &&
-    !status.data?.serpro &&
+    (!status.data?.serpro || kind === "consultation") &&
     !status.data?.a1 &&
     !status.data?.pkcs11 &&
     !status.data?.externalPdf
   )
-    return null;
+    return kind === "consultation" && status.isSuccess ? (
+      <p className="text-sm text-clinical-muted">
+        Nenhum método PAdES disponível neste dispositivo. No Windows, utilize o VIDaaS Connect ou um
+        certificado local; não é necessário contratar uma API.
+      </p>
+    ) : null;
   return (
     <section className="no-print my-3 grid gap-3 rounded-lg border border-clinical-border p-3 text-sm text-clinical-text">
       <h3 className="font-semibold">Assinatura digital · ICP-Brasil</h3>
@@ -363,11 +376,13 @@ export function VidaasSigningPanel({
               {status.data?.pkcs11 && (
                 <option value="pkcs11">Token A3 local (PKCS#11) — PDF</option>
               )}
-              {status.data?.serpro && (
+              {status.data?.serpro && kind !== "consultation" && (
                 <option value="serpro">Assinador SERPRO — PDF + assinatura .p7s</option>
               )}
               {status.data?.externalPdf && (
-                <option value="externalPdf">Assinar fora e importar (experimental)</option>
+                <option value="externalPdf">
+                  Assinar fora e reimportar PDF (assinador compatível)
+                </option>
               )}
               {status.data?.available && <option value="vidaas">VIDaaS em nuvem — PDF</option>}
               {status.data?.birdid && <option value="birdid">Bird ID em nuvem — PDF</option>}
@@ -442,7 +457,7 @@ export function VidaasSigningPanel({
               .p7s juntos. O PDF isolado não contém a assinatura.
             </p>
           )}
-          {provider !== "externalPdf" && (
+          {provider !== "externalPdf" && kind !== "consultation" && (
             <label className="flex items-start gap-2">
               <input
                 type="checkbox"
@@ -465,6 +480,33 @@ export function VidaasSigningPanel({
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />
             </Field>
+          )}
+          {provider !== "serpro" && provider !== "externalPdf" && (
+            <Field label="Perfil PAdES">
+              <Select
+                value={profile}
+                onChange={(e) =>
+                  setProfile(e.target.value === "pades-etsi" ? "pades-etsi" : "pbad-pades")
+                }
+                disabled={task.isPending}
+              >
+                <option value="pbad-pades">PBAD-PAdES (padrão)</option>
+                <option value="pades-etsi">
+                  ETSI CAdES detached (compatibilidade em validação)
+                </option>
+              </Select>
+            </Field>
+          )}
+          {!externalPdf && (
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={aiDisclosed}
+                disabled={task.isPending}
+                onChange={(e) => setAiDisclosed(e.target.checked)}
+              />
+              <span>Houve auxílio de IA na redação; revisei e aprovo o conteúdo clínico.</span>
+            </label>
           )}
           <Button
             disabled={

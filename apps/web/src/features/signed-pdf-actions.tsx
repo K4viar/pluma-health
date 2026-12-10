@@ -59,7 +59,7 @@ export function SignedPdfActions({ documentId, sha256 }: { documentId: string; s
           target="_blank"
           rel="noreferrer"
         >
-          Abrir PDF assinado para imprimir
+          Imprimir cópia em papel (sem validade digital)
         </a>
         {canPrepareShare &&
           (file && navigator.canShare({ files: [file] }) ? (
@@ -93,6 +93,10 @@ export function SignedPdfActions({ documentId, sha256 }: { documentId: string; s
             </Button>
           ))}
       </div>
+      <p className="text-xs text-clinical-muted">
+        Envie o PDF original para preservar a assinatura digital. A impressão não conserva a
+        assinatura criptográfica.
+      </p>
       {share.error && <p role="alert">{share.error.message}</p>}
       {(!canPrepareShare || (file && !navigator.canShare({ files: [file] }))) && (
         <p className="text-xs text-clinical-muted">

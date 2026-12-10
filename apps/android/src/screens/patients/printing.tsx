@@ -1,3 +1,4 @@
+import { prescriptionDispensationNotice } from "@medsuite/contracts/prescription";
 import { useClinicalAlert } from "../../clinical-alert";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -149,6 +150,7 @@ export function PrintScreen({
       )}
       {allowed && model.isSuccess && (
         <Section title="Prévia para impressão" icon="file-text">
+          {kind === "prescription" && <Message muted>{prescriptionDispensationNotice}</Message>}
           <View
             style={{
               backgroundColor: printColors.bg,

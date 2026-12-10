@@ -41,7 +41,8 @@ export function EncounterCompletionReview({
         Concluir atendimento
       </h2>
       <p className="mb-4 mt-1 text-sm text-clinical-muted">
-        Revise o registro e os itens vinculados antes de encerrar.
+        Revise o registro e os itens vinculados antes de encerrar. Após concluir, você poderá
+        certificar a consulta com assinatura digital ICP-Brasil (PAdES).
       </p>
       <ul className="grid gap-2">
         {fields.map(({ label, complete }) => (

@@ -1,3 +1,4 @@
+import { prescriptionDispensationNotice } from "@medsuite/contracts/prescription";
 import type { RxSuggestionContext } from "@medsuite/client-runtime/rx-library";
 import { useToast } from "@medsuite/ui";
 import type { SafetyAlert } from "@medsuite/contracts/rx/proposal";
@@ -319,6 +320,9 @@ export function PrescriptionPanel({
         description="Preencha todos os medicamentos e revise a emissão antes de confirmar."
       />
 
+      <p className="mb-3 rounded-md border border-clinical-border p-3 text-sm text-clinical-muted">
+        {prescriptionDispensationNotice}
+      </p>
       <RxLibrary
         patientId={patient.id}
         consultationId={consultationId}
