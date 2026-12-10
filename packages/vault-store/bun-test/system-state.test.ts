@@ -9,7 +9,7 @@ const passphrase = "SYNTHETIC_SYSTEM_RECOVERY_7ca61b";
 const sentinel = "SYNTHETIC_AUTH_SECRET_8a23fe";
 
 async function fixture(resources: DisposableStack) {
-  const directory = mkdtempSync(join(tmpdir(), "pep-vault-system-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-vault-system-"));
   resources.defer(() => rmSync(directory, { recursive: true, force: true }));
   const path = join(directory, "clinic.pepvault");
   const vault = await createVault(path, passphrase);

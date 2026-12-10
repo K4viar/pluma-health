@@ -37,7 +37,7 @@ const demographics = {
   notes: "SENTINELA_NOTA_3b1a4f8c",
 };
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-local-patient-facts-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-health-patient-facts-"));
   directories.push(directory);
   const path = join(directory, "clinic.pepvault");
   const vault = await createVault(path, "SYNTHETIC_PATIENT_RECOVERY_9ca373");

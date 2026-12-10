@@ -67,7 +67,7 @@ function createMemoryOsKeyring(available = true): {
 }
 
 function makeWorkspace(osAvailable = true) {
-  const directory = mkdtempSync(join(tmpdir(), "pep-vault-envelope-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-vault-envelope-"));
   directories.push(directory);
   const vaultPath = join(directory, "clinic.pepvault");
   const keyring = createMemoryOsKeyring(osAvailable);
@@ -272,9 +272,9 @@ test("rotations keep VMK, erase old envelopes and exported backup restores clean
     }
   }
 
-  const workDir = mkdtempSync(join(tmpdir(), "pep-backup-work-"));
-  const backupDir = mkdtempSync(join(tmpdir(), "pep-backup-out-"));
-  const cleanRestoreDir = mkdtempSync(join(tmpdir(), "pep-backup-clean-restore-"));
+  const workDir = mkdtempSync(join(tmpdir(), "pluma-backup-work-"));
+  const backupDir = mkdtempSync(join(tmpdir(), "pluma-backup-out-"));
+  const cleanRestoreDir = mkdtempSync(join(tmpdir(), "pluma-backup-clean-restore-"));
   directories.push(workDir, backupDir, cleanRestoreDir);
 
   const snapshot = await publishSnapshot(byOs.vault, workDir, backupDir);

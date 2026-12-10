@@ -33,7 +33,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.some((arg) => arg !== "--inject-plaintext"))
     throw new Error("Unsupported proof argument");
-  const directory = mkdtempSync(join(tmpdir(), "pep-native-auth-proof-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-native-auth-proof-"));
   const path = join(directory, "clinic.pepvault");
   const passphrase = `SYNTHETIC_RECOVERY_${randomUUID()}`;
   const password = `SYNTHETIC_PASSWORD_${randomUUID()}`;

@@ -393,7 +393,7 @@ const printChartSummaryRoute = createRoute({
   },
 });
 
-export function createPepRouter(queryClient: QueryClient) {
+export function createPlumaRouter(queryClient: QueryClient) {
   return createRouter({
     routeTree,
     context: { queryClient },

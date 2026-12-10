@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-snapshot-cli-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-snapshot-cli-"));
   directories.push(directory);
   const path = join(directory, "clinic.pepvault");
   const local = join(directory, "local");

@@ -39,7 +39,7 @@ const accepted = pages.map((page) => {
 });
 assert.deepEqual(accepted, [true, false]);
 const { DesktopServerManager } = await load("apps/desktop/src/server-manager.ts");
-const directory = mkdtempSync(join(tmpdir(), "pep-audit-desktop-"));
+const directory = mkdtempSync(join(tmpdir(), "pluma-audit-desktop-"));
 const manager = new DesktopServerManager({
   packaged: false,
   repoRoot: repo,

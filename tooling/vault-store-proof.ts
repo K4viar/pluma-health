@@ -65,7 +65,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.some((value) => value !== "--inject-plaintext"))
     throw new Error("Unsupported proof argument");
-  const directory = mkdtempSync(join(tmpdir(), "pep-local-native-vault-proof-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-health-native-vault-proof-"));
   const path = join(directory, "clinic.pepvault");
   const passphrase = `SYNTHETIC_RECOVERY_${randomUUID()}`;
   const actor = { id: `opaque_actor_${randomUUID()}`, name: "Médica Sintética", role: "clinician" };

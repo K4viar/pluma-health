@@ -27,7 +27,7 @@ export interface NativePairingServiceShape {
 export class NativePairingService extends Context.Service<
   NativePairingService,
   NativePairingServiceShape
->()("@pep-local/NativePairingService") {}
+>()("@pluma/NativePairingService") {}
 export const NativePairingLive = Layer.effect(
   NativePairingService,
   Effect.gen(function* () {

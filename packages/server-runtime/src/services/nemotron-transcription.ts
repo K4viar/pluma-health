@@ -137,7 +137,7 @@ function launch(installation: NemotronInstallation, sidecarPath: string) {
   if (funnel._tag === "Failure") {
     console.error(JSON.stringify({ type: "nemotron.refinement_error", stage: "configuration" }));
   }
-  const tempDir = mkdtempSync(join(tmpdir(), "pep-nemotron-"));
+  const tempDir = mkdtempSync(join(tmpdir(), "pluma-nemotron-"));
   const spawn = () =>
     Bun.spawn(
       [installation.python, "-I", "-B", "-u", sidecarPath, "--asr", asr, "--diar", diar],

@@ -70,7 +70,7 @@ describe("desktop config", () => {
   });
 
   test("merges persisted desktop-config.json with CLI overrides", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pep-desktop-config-"));
+    const dir = mkdtempSync(join(tmpdir(), "pluma-desktop-config-"));
     try {
       const missing = readDesktopConfigFile(join(dir, "missing.json"));
       expect(missing).toEqual({});
@@ -117,7 +117,7 @@ describe("desktop config", () => {
     );
     expect(() => parseDesktopCliArgs(["--web-origin", "ftp://example.com"])).toThrow(/Origem web/u);
 
-    const dir = mkdtempSync(join(tmpdir(), "pep-desktop-invalid-"));
+    const dir = mkdtempSync(join(tmpdir(), "pluma-desktop-invalid-"));
     try {
       const badJson = join(dir, "bad.json");
       writeFileSync(badJson, "{invalid");

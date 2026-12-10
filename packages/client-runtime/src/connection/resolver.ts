@@ -1,4 +1,4 @@
-import type { PepAccessEndpoint, PepEnvironment } from "@medsuite/contracts/environment";
+import type { PlumaAccessEndpoint, PlumaEnvironment } from "@medsuite/contracts/environment";
 import { endpointToProfile, hasTrustedOrigin } from "../environment/endpoint";
 import type { ConnectionProfile } from "./model";
 
@@ -7,11 +7,11 @@ const endpointPriority = {
   lan: 1,
   tailscale: 2,
   manual: 3,
-} satisfies Record<PepAccessEndpoint["provider"], number>;
+} satisfies Record<PlumaAccessEndpoint["provider"], number>;
 
 export function resolveConnectionProfile(input: {
-  environment: PepEnvironment;
-  endpoints: readonly PepAccessEndpoint[];
+  environment: PlumaEnvironment;
+  endpoints: readonly PlumaAccessEndpoint[];
   savedEndpointId?: string | null | undefined;
   trustedOrigin?: string;
 }): ConnectionProfile | null {

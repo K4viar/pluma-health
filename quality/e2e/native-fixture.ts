@@ -19,7 +19,7 @@ export const test = base.extend<{
   fixtureServer: ["clinical", { option: true }],
   native: async ({ browser, fixtureServer }, use) => {
     const useStatic = process.env.PEP_LOCAL_E2E_STATIC === "1";
-    const directory = mkdtempSync(join(tmpdir(), "pep-native-browser-"));
+    const directory = mkdtempSync(join(tmpdir(), "pluma-native-browser-"));
     const port = await freePort();
     const webUrl = `http://127.0.0.1:${port}`;
     const controller = new AbortController();

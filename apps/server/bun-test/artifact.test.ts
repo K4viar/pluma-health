@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { Schema } from "effect";
 
 test("compiled transport boots without runtime executables, packages or dotenv autoload", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pep-local-native-proof-"));
+  const dir = mkdtempSync(join(tmpdir(), "pluma-health-native-proof-"));
   const executable = join(
     dir,
     process.platform === "win32" ? "transport-proof.exe" : "transport-proof",

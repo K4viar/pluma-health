@@ -39,7 +39,7 @@ export interface NativePatientServiceShape {
 export class NativePatientService extends Context.Service<
   NativePatientService,
   NativePatientServiceShape
->()("@pep-local/NativePatientService") {}
+>()("@pluma/NativePatientService") {}
 export const NativePatientLive = Layer.effect(
   NativePatientService,
   Effect.gen(function* () {

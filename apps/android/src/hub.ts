@@ -1,6 +1,6 @@
 import { NativeModules } from "react-native";
 import { Schema } from "effect";
-import type { PepServerEvent } from "@medsuite/contracts/server-event";
+import type { PlumaServerEvent } from "@medsuite/contracts/server-event";
 import { makeClientRuntime, type VoiceCapture } from "@medsuite/client-runtime";
 import {
   sendAssistantMessageWithXhr,
@@ -45,7 +45,7 @@ export const platform: {
   cookieEpoch(): number;
   takeCaptureLink(): string | null;
   newRequestId(): string;
-} = NativeModules.PepHubPlatform;
+} = NativeModules.PlumaHubPlatform;
 
 const snapshotPlatform: {
   choose(origin: string, artifact: string | null, deadline: number): Promise<string | null>;
@@ -55,7 +55,7 @@ const snapshotPlatform: {
     deadline: number,
   ): Promise<string | null>;
   cancelTransfers(): boolean;
-} = NativeModules.PepSnapshotFiles;
+} = NativeModules.PlumaSnapshotFiles;
 
 const uploadReceipt = Schema.Struct({
   uploadId: Schema.String.check(Schema.isUUID()),
@@ -100,9 +100,9 @@ export function makeHub(
   let transferDeadline = 0;
   let disposed = false;
   const pending = new Set<AbortController>();
-  const records = new Set<(event: Extract<PepServerEvent, { type: "record.changed" }>) => void>();
+  const records = new Set<(event: Extract<PlumaServerEvent, { type: "record.changed" }>) => void>();
   const encounterFocus = new Set<
-    (event: Extract<PepServerEvent, { type: "encounter.focus.changed" }>) => void
+    (event: Extract<PlumaServerEvent, { type: "encounter.focus.changed" }>) => void
   >();
   const denied = new Set<() => void>();
   const privateState = new Set<() => void>();
@@ -352,20 +352,22 @@ export function makeHub(
         void runtime.dispose();
       }
     },
-    notifyRecord(event: Extract<PepServerEvent, { type: "record.changed" }>) {
+    notifyRecord(event: Extract<PlumaServerEvent, { type: "record.changed" }>) {
       for (const observer of records) observer(event);
     },
-    observeRecords(observer: (event: Extract<PepServerEvent, { type: "record.changed" }>) => void) {
+    observeRecords(
+      observer: (event: Extract<PlumaServerEvent, { type: "record.changed" }>) => void,
+    ) {
       records.add(observer);
       return () => {
         records.delete(observer);
       };
     },
-    notifyEncounterFocus(event: Extract<PepServerEvent, { type: "encounter.focus.changed" }>) {
+    notifyEncounterFocus(event: Extract<PlumaServerEvent, { type: "encounter.focus.changed" }>) {
       for (const observer of encounterFocus) observer(event);
     },
     observeEncounterFocus(
-      observer: (event: Extract<PepServerEvent, { type: "encounter.focus.changed" }>) => void,
+      observer: (event: Extract<PlumaServerEvent, { type: "encounter.focus.changed" }>) => void,
     ) {
       encounterFocus.add(observer);
       return () => {

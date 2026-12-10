@@ -1243,9 +1243,9 @@ function AdditionalDocument({
     const saveActiveDocument = () => {
       if (canSave) saveDocument();
     };
-    globalThis.document.addEventListener("pep-save-consultation", saveActiveDocument);
+    globalThis.document.addEventListener("pluma-save-consultation", saveActiveDocument);
     return () =>
-      globalThis.document.removeEventListener("pep-save-consultation", saveActiveDocument);
+      globalThis.document.removeEventListener("pluma-save-consultation", saveActiveDocument);
   }, [canSave, saveDocument]);
 
   const markDirty = () => {

@@ -5,7 +5,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { clientRuntime } from "./connection/runtime";
-import { createPepRouter } from "./router";
+import { createPlumaRouter } from "./router";
 import "./styles.css";
 
 const queryClient = new QueryClient({
@@ -17,7 +17,7 @@ const queryClient = new QueryClient({
   },
 });
 
-const router = createPepRouter(queryClient);
+const router = createPlumaRouter(queryClient);
 
 declare module "@tanstack/react-router" {
   interface Register {

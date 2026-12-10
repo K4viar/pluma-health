@@ -40,7 +40,7 @@ const nativeFiles: {
     deadline: number,
   ): Promise<boolean | null>;
   cancel(): boolean;
-} = NativeModules.PepPatientFiles;
+} = NativeModules.PlumaPatientFiles;
 
 export function cancelPatientFiles() {
   nativeFiles.cancel();

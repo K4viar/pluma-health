@@ -11,17 +11,17 @@ export const patientFilePicker = {
 
 void mock.module("react-native", () => ({
   NativeModules: {
-    PepPatientFiles: {
+    PlumaPatientFiles: {
       chooseInput: () => patientFilePicker.choose(),
       chooseKnowledgeInput: () => patientFilePicker.choose(),
       saveOutput: () => patientFilePicker.save(),
       cancel: () => undefined,
     },
-    PepHubPlatform: {
+    PlumaHubPlatform: {
       cookieEpoch: () => 0,
       newRequestId: () => crypto.randomUUID(),
     },
-    PepSnapshotFiles: {
+    PlumaSnapshotFiles: {
       choose: (origin: string, artifact: string | null, deadline: number) =>
         snapshotSelectors.get(origin)?.(artifact, deadline),
       cancelTransfers: () => true,

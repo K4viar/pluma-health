@@ -88,7 +88,7 @@ export interface NativeJobsServiceShape {
   readonly await: (actor: NativeActor, id: string) => Effect.Effect<QueuedJobSummary, unknown>;
 }
 export class NativeJobsService extends Context.Service<NativeJobsService, NativeJobsServiceShape>()(
-  "@pep-local/NativeJobsService",
+  "@pluma/NativeJobsService",
 ) {}
 export const NativeJobsLive = Layer.effect(
   NativeJobsService,

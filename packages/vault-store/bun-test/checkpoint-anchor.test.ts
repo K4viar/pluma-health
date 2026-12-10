@@ -18,7 +18,7 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-checkpoint-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-checkpoint-"));
   directories.push(directory);
   const path = join(directory, "clinic.pepvault");
   const vault = await createVault(path, passphrase);

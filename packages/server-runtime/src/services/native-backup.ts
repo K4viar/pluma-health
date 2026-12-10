@@ -161,7 +161,7 @@ export interface NativeBackupServiceShape {
 export class NativeBackupService extends Context.Service<
   NativeBackupService,
   NativeBackupServiceShape
->()("@pep-local/NativeBackupService") {}
+>()("@pluma/NativeBackupService") {}
 const criticalTypes = [
   "PatientRegistered.v1",
   "PatientDemographicsCorrected.v1",
@@ -339,7 +339,7 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
             );
         }
       };
-      const workDirectory = mkdtempSync(join(tmpdir(), "pep-native-backup-")),
+      const workDirectory = mkdtempSync(join(tmpdir(), "pluma-native-backup-")),
         uploads = new EncryptedRestoreUploads(),
         previews = new Map<string, Preflight>();
       const delta = makeDeltaOperations(

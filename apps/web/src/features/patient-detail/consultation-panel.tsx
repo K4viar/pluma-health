@@ -624,8 +624,8 @@ function EncounterNoteEditor({
         saveMutation.mutate(false);
       }
     };
-    document.addEventListener("pep-save-consultation", save);
-    return () => document.removeEventListener("pep-save-consultation", save);
+    document.addEventListener("pluma-save-consultation", save);
+    return () => document.removeEventListener("pluma-save-consultation", save);
   }, [canWrite, dirty, synced, saveMutation, view]);
 
   const hasUnprotectedChanges = () =>

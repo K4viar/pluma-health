@@ -36,7 +36,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-vault-lifecycle-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-vault-lifecycle-"));
   directories.push(directory);
   const path = join(directory, "clinic.pepvault");
   const runtime = makeRuntime(path);
@@ -130,7 +130,7 @@ test("managed lifecycle creates, audits, drains active ops on lock, refuses wron
 }, 15000);
 
 test("concurrent status keeps a vault locked when its clinical replay fails", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-vault-open-status-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-vault-open-status-"));
   directories.push(directory);
   const path = join(directory, "clinic.pepvault");
   const manager = new VaultManager(path);
@@ -250,7 +250,7 @@ test("legacy vault files without vault.meta.json fail closed on unlock", async (
 });
 
 test("vault creation can retry after its metadata directory becomes available", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-vault-create-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-vault-create-"));
   directories.push(directory);
   const path = join(directory, "clinic.pepvault");
   const metaDirectory = join(directory, "meta");

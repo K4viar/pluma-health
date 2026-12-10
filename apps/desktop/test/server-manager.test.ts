@@ -5,7 +5,7 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Schema } from "effect";
-import { PepEnvironmentResponseSchema } from "@medsuite/contracts/environment";
+import { PlumaEnvironmentResponseSchema } from "@medsuite/contracts/environment";
 import { MedCalcEvaluation, MedCalcHealth } from "@medsuite/contracts/medcalc/http";
 import {
   webSocketTicketPath,
@@ -151,7 +151,7 @@ function openAuthenticatedWebSocket(origin: string, cookie: string, protocol: st
 
 describe("DesktopServerManager", () => {
   test("resolves packaged binary paths and rejects missing binaries", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pep-desktop-spec-"));
+    const dir = mkdtempSync(join(tmpdir(), "pluma-desktop-spec-"));
     try {
       expect(() =>
         resolveServerLaunchSpec({
@@ -199,7 +199,7 @@ describe("DesktopServerManager", () => {
   });
 
   test("boots embedded server with desktopShell capability, serves native Lean MedCalc, and closes WebSockets with 1001 on stop", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "pep-desktop-manager-"));
+    const dir = mkdtempSync(join(tmpdir(), "pluma-desktop-manager-"));
     const vaultPath = join(dir, "clinic.pepvault");
     const options = {
       packaged: false,
@@ -223,7 +223,7 @@ describe("DesktopServerManager", () => {
 
       const envResponse = await fetch(`${ready.origin}/api/environment`);
       expect(envResponse.status).toBe(200);
-      const envPayload = Schema.decodeUnknownSync(PepEnvironmentResponseSchema)(
+      const envPayload = Schema.decodeUnknownSync(PlumaEnvironmentResponseSchema)(
         await envResponse.json(),
       );
       expect(envPayload.environment.capabilities.desktopShell).toBe(true);

@@ -62,7 +62,7 @@ import { VaultAccessGate } from "./vault-access-gate";
 const clinicalShellVariant = { kind: "clinical" } satisfies AppShellVariant;
 
 const publicPaths = new Set(["/login", "/setup", "/pairing"]);
-const onboardingKey = "pep-local-onboarding-seen";
+const onboardingKey = "pluma-health-onboarding-seen";
 const isMac =
   typeof navigator !== "undefined" &&
   /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);

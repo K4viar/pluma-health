@@ -54,7 +54,7 @@ import {
   createEncounterRealtimeClient,
   type EncounterRealtimeClient,
 } from "../../packages/client-runtime/src/realtime/encounter";
-import { PepApiClient, runSequential, type SyntheticCredentials } from "./client";
+import { PlumaApiClient, runSequential, type SyntheticCredentials } from "./client";
 import {
   ensureDatasetFixture,
   evaluateWordMetrics,
@@ -263,7 +263,7 @@ function acousticEvidence({
 }
 
 async function verifyReviewPlayback(
-  client: PepApiClient,
+  client: PlumaApiClient,
   path: string,
   spans: readonly AcousticUncertainty[],
   pcm: Uint8Array,
@@ -311,7 +311,7 @@ function ageYearsFromDob(dateOfBirth: string): number {
 }
 
 export async function runPreflight(input: {
-  readonly client: PepApiClient;
+  readonly client: PlumaApiClient;
   readonly cases: readonly DatasetCaseId[];
   readonly datasetDir: string;
   readonly allowDownload: boolean;
@@ -460,7 +460,7 @@ export async function runPreflight(input: {
   };
 }
 
-export async function runMedCalcStage(client: PepApiClient): Promise<MedCalcStageResult> {
+export async function runMedCalcStage(client: PlumaApiClient): Promise<MedCalcStageResult> {
   const startedAt = performance.now();
   const failures: StageFailure[] = [];
   let calculatorsCount = 0;
@@ -661,7 +661,7 @@ export async function runMedCalcStage(client: PepApiClient): Promise<MedCalcStag
 }
 
 export async function runZdrStage(
-  client: PepApiClient,
+  client: PlumaApiClient,
   aiSettings: typeof PublicClinicianAiSettings.Type,
   options: { readonly localAiDirectory?: string; readonly nemotronDirectory?: string } = {},
 ): Promise<ZdrStageResult> {
@@ -980,7 +980,7 @@ export async function runZdrStage(
 }
 
 export async function runCaseStage(input: {
-  readonly client: PepApiClient;
+  readonly client: PlumaApiClient;
   readonly fixture: PreparedFixture;
   readonly scenario: ClinicalScenario;
   readonly modeOverride?: "mixed" | CaptureMode;
@@ -2053,7 +2053,7 @@ export async function runCaseStage(input: {
 }
 
 export async function runBrowserStage(input: {
-  readonly client: PepApiClient;
+  readonly client: PlumaApiClient;
   readonly credentials: SyntheticCredentials;
   readonly fixture: PreparedFixture;
   readonly runAi: boolean;

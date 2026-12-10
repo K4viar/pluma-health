@@ -130,7 +130,7 @@ export async function createNativeHttpFixture(
   },
   tls?: { cert: string; key: string; ca: string },
 ) {
-  const directory = mkdtempSync(join(tmpdir(), "pep-native-full-http-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-native-full-http-"));
   const vaultPath = join(directory, "clinic.pepvault");
   try {
     if (seed) await restoreNativeCopy(seed.snapshot, vaultPath, { passphrase: seed.passphrase });

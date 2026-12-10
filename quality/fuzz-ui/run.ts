@@ -152,7 +152,7 @@ async function exercise(
       },
     ]);
     await context.addInitScript((theme) => {
-      localStorage.setItem("pep-local-onboarding-seen", "true");
+      localStorage.setItem("pluma-health-onboarding-seen", "true");
       if (!localStorage.getItem("theme")) localStorage.setItem("theme", theme);
     }, screen.colorScheme);
     await context.tracing.start({ screenshots: true, snapshots: true, sources: true });

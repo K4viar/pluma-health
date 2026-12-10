@@ -42,7 +42,7 @@ function corruptByte(path: string, offset: number): void {
 }
 
 test("sealed reopen reuses a verified replay, authenticates later edits, and still enforces an independent anchor", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-sealed-anchor-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-sealed-anchor-"));
   const path = join(directory, "clinic.pepvault");
   const previousPath = join(directory, "previous.pepvault");
   const vaultId = crypto.randomUUID();
@@ -123,7 +123,7 @@ test("sealed reopen reuses a verified replay, authenticates later edits, and sti
 }, 15000);
 
 test("raw changes to an authenticated request prevent first certification and recertification", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-sealed-corruption-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-sealed-corruption-"));
   const path = join(directory, "clinic.pepvault");
   const vaultId = crypto.randomUUID();
   const { vmk, recovery } = await createRecovery(passphrase, vaultId);
@@ -176,7 +176,7 @@ test("raw changes to an authenticated request prevent first certification and re
 }, 15000);
 
 test("a committed WAL survives interruption and the old seal cannot hide its new patient", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-sealed-restart-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-sealed-restart-"));
   const path = join(directory, "clinic.pepvault");
   const restartPath = join(directory, "restart.pepvault");
   const vaultId = crypto.randomUUID();

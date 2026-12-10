@@ -162,7 +162,7 @@ function visit(directory: string, prefix: string) {
 visit(dist, "");
 const metadata = outfile + ".meta.json";
 const assetManifest = resolve(outfile, "..", "pep-assets-manifest.json");
-const stage = mkdtempSync(join(tmpdir(), "pep-release-assets-"));
+const stage = mkdtempSync(join(tmpdir(), "pluma-release-assets-"));
 try {
   const assets = join(stage, "web");
   const entries = files.map((file) => {

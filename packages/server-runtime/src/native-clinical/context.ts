@@ -7,7 +7,7 @@ import type {
   ClinicalEntity,
 } from "@medsuite/clinical-facts/record";
 import type { NativeActor } from "@medsuite/contracts/native-patient";
-import type { PepServerEvent } from "@medsuite/contracts/server-event";
+import type { PlumaServerEvent } from "@medsuite/contracts/server-event";
 import { roleHasPermission } from "@medsuite/contracts/permissions";
 import {
   getClinicalRecord,
@@ -21,7 +21,7 @@ import { newId } from "@medsuite/shared/ids";
 import type { Vault } from "@medsuite/vault-store";
 import { currentVaultActor } from "../services/native-authority";
 
-type Change = Extract<PepServerEvent, { type: "record.changed" }>;
+type Change = Extract<PlumaServerEvent, { type: "record.changed" }>;
 export class ClinicalContext {
   readonly changes: Change[] = [];
   constructor(

@@ -26,7 +26,7 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-snapshot-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-snapshot-"));
   directories.push(directory);
   const staging = join(directory, "local");
   const destination = join(directory, "transport");

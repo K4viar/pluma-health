@@ -1,8 +1,11 @@
-import type { PepAccessEndpoint, PepEnvironmentResponse } from "@medsuite/contracts/environment";
+import type {
+  PlumaAccessEndpoint,
+  PlumaEnvironmentResponse,
+} from "@medsuite/contracts/environment";
 import { describe, expect, it } from "bun:test";
 import { createConnectionRegistry, resolveConnectionProfile } from "../src/connection/index";
 
-const environment: PepEnvironmentResponse = {
+const environment: PlumaEnvironmentResponse = {
   environment: {
     environmentId: "local",
     label: "Pluma Health",
@@ -28,7 +31,7 @@ const environment: PepEnvironmentResponse = {
   status: "ready",
 };
 
-const resolve = (endpoints: PepAccessEndpoint[]) =>
+const resolve = (endpoints: PlumaAccessEndpoint[]) =>
   resolveConnectionProfile({
     environment: environment.environment,
     endpoints,
@@ -103,10 +106,10 @@ describe("connection registry", () => {
 
 function endpoint(
   id: string,
-  provider: PepAccessEndpoint["provider"],
-  status: PepAccessEndpoint["status"],
+  provider: PlumaAccessEndpoint["provider"],
+  status: PlumaAccessEndpoint["status"],
   isDefault = false,
-): PepAccessEndpoint {
+): PlumaAccessEndpoint {
   return {
     id,
     label: id,

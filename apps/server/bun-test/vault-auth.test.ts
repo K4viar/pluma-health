@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-native-auth-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-native-auth-"));
   directories.push(directory);
   const path = join(directory, "clinic.pepvault");
   const vault = await createVault(path, passphrase);

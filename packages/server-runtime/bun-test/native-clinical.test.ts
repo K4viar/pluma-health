@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-native-clinical-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-native-clinical-"));
   directories.push(directory);
   const vault = await createVault(join(directory, "clinic.pepvault"), secret);
   handles.push(vault);

@@ -10,7 +10,7 @@ import { Action, Dialog, Field, Message } from "../../ui";
 import { labelOf } from "../medcalc/form";
 
 const player: { play(wav: string): Promise<void>; stop(): void } | null =
-  NativeModules.PepReviewAudio;
+  NativeModules.PlumaReviewAudio;
 
 export function reviewTargetLabel(path: string) {
   if (path.startsWith("fields.")) return labelOf(path.slice(7));

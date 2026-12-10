@@ -1,5 +1,5 @@
 import { NativeActorSchema } from "@medsuite/contracts/native-patient";
-import { pepEnvironmentResponseSchema } from "@medsuite/contracts/environment";
+import { plumaEnvironmentResponseSchema } from "@medsuite/contracts/environment";
 import { VaultLifecycleError } from "@medsuite/contracts/vault";
 import { makeNativeRuntime } from "@medsuite/server-runtime/native-runtime";
 import { consultationOutputSchema } from "@medsuite/contracts/consultation";
@@ -191,8 +191,8 @@ test("a cross-vault restore removes unexpired audio from the replaced vault", as
   const identify = async (app: typeof api) => {
     const response = await app.send("/api/environment");
     expect(response.status).toBe(200);
-    return Schema.decodeUnknownSync(pepEnvironmentResponseSchema)(await response.json()).environment
-      .environmentId;
+    return Schema.decodeUnknownSync(plumaEnvironmentResponseSchema)(await response.json())
+      .environment.environmentId;
   };
   const destinationIdentity = await identify(api);
   expect(await identify(source)).not.toBe(destinationIdentity);
@@ -355,7 +355,7 @@ test("exported backup after master password rotation and recovery key regenerati
   ).rejects.toThrow("pasta nova");
   expect(existsSync(sameDirectory)).toBe(false);
   expect(readFileSync(originalMeta)).toEqual(originalMetaBefore);
-  const cleanDir = mkdtempSync(join(tmpdir(), "pep-clean-restore-http-"));
+  const cleanDir = mkdtempSync(join(tmpdir(), "pluma-clean-restore-http-"));
   const exportedFile = join(cleanDir, "exported.pepvault");
   const restoredVaultPath = join(cleanDir, "restored.pepvault");
   const restoredManager = new VaultManager(restoredVaultPath);

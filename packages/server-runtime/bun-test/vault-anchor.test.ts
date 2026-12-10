@@ -36,7 +36,7 @@ afterEach(async () => {
 });
 
 function location() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-lifecycle-anchor-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-lifecycle-anchor-"));
   directories.push(directory);
   return {
     directory,
@@ -84,7 +84,7 @@ test("rollback refusal leaves the vault locked and creates no unlock audit fact 
   const { path, checkpointPath } = location();
   const manager = new VaultManager(path);
   const created = await manager.createVault({ masterPassword: passphrase });
-  const oldDirectory = mkdtempSync(join(tmpdir(), "pep-lifecycle-anchor-old-"));
+  const oldDirectory = mkdtempSync(join(tmpdir(), "pluma-lifecycle-anchor-old-"));
   directories.push(oldDirectory);
   const old = created.vault.createVerifiedCopy(oldDirectory);
   const built = await created.vault.withMasterKey((vmk) =>

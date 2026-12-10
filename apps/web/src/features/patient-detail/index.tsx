@@ -246,7 +246,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
       if (event.defaultPrevented || event.shiftKey) return;
       if (canWrite && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        document.dispatchEvent(new CustomEvent("pep-save-consultation"));
+        document.dispatchEvent(new CustomEvent("pluma-save-consultation"));
       }
       if (canWrite && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();

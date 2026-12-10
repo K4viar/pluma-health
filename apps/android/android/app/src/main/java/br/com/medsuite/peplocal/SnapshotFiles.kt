@@ -63,7 +63,7 @@ class SnapshotFiles(private val context: ReactApplicationContext) : ReactContext
     }
 
     init { context.addActivityEventListener(listener) }
-    override fun getName() = "PepSnapshotFiles"
+    override fun getName() = "PlumaSnapshotFiles"
 
     @Synchronized private fun finish(active: Transfer, value: String?, error: String?) {
         if (transfer !== active) return

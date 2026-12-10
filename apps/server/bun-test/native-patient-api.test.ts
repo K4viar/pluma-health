@@ -45,7 +45,7 @@ afterEach(async () => {
 async function fixture(existingPath?: string, options?: { resolveClientIp?: () => string | null }) {
   const directory = existingPath
     ? join(existingPath, "..")
-    : mkdtempSync(join(tmpdir(), "pep-native-api-"));
+    : mkdtempSync(join(tmpdir(), "pluma-native-api-"));
   if (!existingPath) directories.push(directory);
   const path = existingPath ?? join(directory, "clinic.pepvault");
   const runtime = makeNativeRuntime(path);

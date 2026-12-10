@@ -12,7 +12,7 @@ afterEach(() => {
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-device-origin-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-device-origin-"));
   directories.push(directory);
   const vault = await createVault(join(directory, "clinic.pepvault"), passphrase);
   handles.push(vault);

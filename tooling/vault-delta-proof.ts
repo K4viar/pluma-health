@@ -506,7 +506,7 @@ async function verifyConcurrentStarts(target: Host, source: Host, patientId: str
 }
 
 async function main() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-delta-proof-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-delta-proof-"));
   const hosts: Host[] = [];
   try {
     const a = await createNativeHttpFixture();

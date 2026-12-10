@@ -441,7 +441,7 @@ function makeAuthLayer(input: GoogleCalendarOptions | undefined) {
 export class GoogleCalendarAuthService extends Context.Service<
   GoogleCalendarAuthService,
   Effect.Success<ReturnType<typeof makeAuthLayer>>
->()("@pep-local/GoogleCalendarAuthService") {}
+>()("@pluma/GoogleCalendarAuthService") {}
 
 export function makeGoogleCalendarAuthLayer(input: GoogleCalendarOptions | undefined) {
   return Layer.effect(GoogleCalendarAuthService, makeAuthLayer(input));

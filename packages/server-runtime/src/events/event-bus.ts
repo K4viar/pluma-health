@@ -1,4 +1,4 @@
-import type { PepServerEvent } from "@medsuite/contracts/server-event";
+import type { PlumaServerEvent } from "@medsuite/contracts/server-event";
 import type { Permission } from "@medsuite/contracts/permissions";
 import { Context, Effect, Layer, PubSub, Scope, Stream } from "effect";
 
@@ -9,28 +9,28 @@ export type EventAudience =
   | { readonly type: "permission"; readonly permission: Permission };
 
 export interface PublishedServerEvent {
-  readonly event: PepServerEvent;
+  readonly event: PlumaServerEvent;
   readonly audience: EventAudience;
 }
 
 export interface EventBusServiceShape {
-  readonly publish: (event: PepServerEvent, audience?: EventAudience) => Effect.Effect<void>;
+  readonly publish: (event: PlumaServerEvent, audience?: EventAudience) => Effect.Effect<void>;
   readonly subscribe: () => Effect.Effect<Stream.Stream<PublishedServerEvent>, never, Scope.Scope>;
 }
 
 export class EventBusService extends Context.Service<EventBusService, EventBusServiceShape>()(
-  "@pep-local/EventBusService",
+  "@pluma/EventBusService",
 ) {}
 
 const makeEventBus = Effect.map(PubSub.unbounded<PublishedServerEvent>(), (events) => ({
-  publish: (event: PepServerEvent, audience = defaultAudience(event)) =>
+  publish: (event: PlumaServerEvent, audience = defaultAudience(event)) =>
     Effect.asVoid(PubSub.publish(events, { event, audience })),
   subscribe: () => Effect.map(PubSub.subscribe(events), Stream.fromSubscription),
 })) satisfies Effect.Effect<EventBusServiceShape>;
 
 export const EventBusLive = Layer.effect(EventBusService, makeEventBus);
 
-function defaultAudience(event: PepServerEvent): EventAudience {
+function defaultAudience(event: PlumaServerEvent): EventAudience {
   switch (event.type) {
     case "vault.security.changed":
       return { type: "broadcast" };

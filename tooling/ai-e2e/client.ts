@@ -52,7 +52,7 @@ function assertSyntheticEmail(email: string): void {
   );
 }
 
-export class PepApiClient {
+export class PlumaApiClient {
   readonly origin: string;
   private cookie = "";
 
@@ -213,7 +213,7 @@ export async function spawnDisposableServer(options: {
   readonly nemotronDirectory?: string;
   readonly localAiDirectory?: string;
 }): Promise<ManagedServerHandle> {
-  const directory = mkdtempSync(join(tmpdir(), "pep-ai-e2e-vault-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-ai-e2e-vault-"));
   const vaultPath = join(directory, "clinic.pepvault");
   const serverEntry = resolve(import.meta.dir, "../../apps/server/src/server.ts");
   const args = [

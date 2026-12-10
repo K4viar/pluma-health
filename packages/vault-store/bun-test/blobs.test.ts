@@ -24,7 +24,7 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-native-blobs-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-native-blobs-"));
   directories.push(directory);
   const vault = await createVault(join(directory, "clinic.pepvault"), passphrase);
   handles.push(vault);

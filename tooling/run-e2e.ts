@@ -25,7 +25,7 @@ if (useStatic && !existsSync(resolve("apps/web/dist/index.html"))) {
   );
 }
 
-const directory = mkdtempSync(join(tmpdir(), "pep-native-e2e-"));
+const directory = mkdtempSync(join(tmpdir(), "pluma-native-e2e-"));
 const api = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("reserved") });
 const web = useStatic
   ? undefined

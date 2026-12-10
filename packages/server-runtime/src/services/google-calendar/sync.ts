@@ -361,7 +361,7 @@ function makeSyncLayer(input: GoogleCalendarOptions | undefined) {
 export class GoogleCalendarSyncService extends Context.Service<
   GoogleCalendarSyncService,
   Effect.Success<ReturnType<typeof makeSyncLayer>>
->()("@pep-local/GoogleCalendarSyncService") {}
+>()("@pluma/GoogleCalendarSyncService") {}
 
 export function makeGoogleCalendarSyncLayer(options: GoogleCalendarOptions | undefined) {
   return Layer.effect(GoogleCalendarSyncService, makeSyncLayer(options));

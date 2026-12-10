@@ -19,7 +19,7 @@ interface Upload {
   cancel: (() => void) | null;
 }
 export class EncryptedRestoreUploads {
-  readonly directory = mkdtempSync(join(tmpdir(), "pep-restore-input-"));
+  readonly directory = mkdtempSync(join(tmpdir(), "pluma-restore-input-"));
   private readonly uploads = new Map<string, Upload>();
   private closed = false;
   epoch = 0;

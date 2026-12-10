@@ -37,7 +37,7 @@ export const nativeCapturePrint: {
   stopCapture(): void;
   print(title: string, text: string): Promise<void>;
   cancelPrint(): void;
-} = NativeModules.PepCapturePrint;
+} = NativeModules.PlumaCapturePrint;
 
 const openNativeMicrophone: VoiceCapturePlatform["openMicrophone"] = async ({
   signal,
@@ -50,13 +50,13 @@ const openNativeMicrophone: VoiceCapturePlatform["openMicrophone"] = async ({
     throw new Error("Permita o uso do microfone nas configurações do Android.");
   let startPending: Promise<void> | undefined;
   let closed = false;
-  const frames = DeviceEventEmitter.addListener("pep.capture.pcm", (frame: unknown) => {
+  const frames = DeviceEventEmitter.addListener("pluma.capture.pcm", (frame: unknown) => {
     if (closed || signal.aborted || typeof frame !== "string") return;
     const pcm = Uint8Array.from(atob(frame), (character) => character.charCodeAt(0));
     onFrame(pcm);
     pcm.fill(0);
   });
-  const errors = DeviceEventEmitter.addListener("pep.capture.error", (message: unknown) => {
+  const errors = DeviceEventEmitter.addListener("pluma.capture.error", (message: unknown) => {
     if (!closed && !signal.aborted && typeof message === "string") onError(message);
   });
   return {

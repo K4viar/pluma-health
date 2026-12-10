@@ -1,6 +1,6 @@
 import { Struct, Schema } from "effect";
 import { sessionStatusSchema } from "../auth";
-import { pepServerEventSchema } from "./server-event";
+import { plumaServerEventSchema } from "./server-event";
 import { isoDateTimeSchema } from "../shared";
 import { UuidString } from "../schema";
 
@@ -41,7 +41,7 @@ const serverStatusMessageSchema = Schema.Struct({
 
 const serverEventWebSocketMessageSchema = Schema.Struct({
   type: Schema.Literal("server.event"),
-  event: pepServerEventSchema,
+  event: plumaServerEventSchema,
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const serverWebSocketMessageSchema = Schema.Union([

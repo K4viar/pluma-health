@@ -32,7 +32,7 @@ export interface WebSocketConnectionsServiceShape {
 export class WebSocketConnectionsService extends Context.Service<
   WebSocketConnectionsService,
   WebSocketConnectionsServiceShape
->()("@pep-local/WebSocketConnectionsService") {}
+>()("@pluma/WebSocketConnectionsService") {}
 
 export const makeWebSocketConnections = Effect.sync<WebSocketConnectionsServiceShape>(() => {
   const connections = new Map<WebSocketConnectionId, RegisteredWebSocketConnection>();

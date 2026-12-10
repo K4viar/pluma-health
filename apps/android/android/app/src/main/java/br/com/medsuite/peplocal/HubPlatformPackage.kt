@@ -73,7 +73,7 @@ object CaptureLinks {
 class HubPlatform(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     private val listener = object : BaseActivityEventListener() {
         override fun onNewIntent(intent: Intent) {
-            if (context.hasActiveReactInstance()) context.emitDeviceEvent("pepCaptureLink", null)
+            if (context.hasActiveReactInstance()) context.emitDeviceEvent("plumaCaptureLink", null)
         }
     }
     init { context.addActivityEventListener(listener) }
@@ -86,7 +86,7 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
     fun takeCaptureLink(): String? = CaptureLinks.take()
 
     private val preferences = context.getSharedPreferences("hub", Context.MODE_PRIVATE)
-    override fun getName() = "PepHubPlatform"
+    override fun getName() = "PlumaHubPlatform"
 
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getOrigin(): String = preferences.getString("origin", "") ?: ""

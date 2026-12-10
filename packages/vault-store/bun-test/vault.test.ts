@@ -28,7 +28,7 @@ afterEach(() => {
   for (const path of owned.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 function location() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-local-vault-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-health-vault-"));
   owned.push(directory);
   return { directory, path: join(directory, "clinic.pepvault") };
 }

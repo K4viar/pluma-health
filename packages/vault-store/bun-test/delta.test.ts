@@ -56,7 +56,7 @@ function apply(vault: Vault, file: string, directory: string) {
 async function fixture(
   work: (directory: string, source: Vault, peer: Vault) => void | Promise<void>,
 ) {
-  const directory = mkdtempSync(join(tmpdir(), "pep-delta-test-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-delta-test-"));
   const handles: Vault[] = [];
   try {
     const base = join(directory, "base.pepvault");

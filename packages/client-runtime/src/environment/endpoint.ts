@@ -1,8 +1,8 @@
-import type { PepAccessEndpoint } from "@medsuite/contracts/environment";
+import type { PlumaAccessEndpoint } from "@medsuite/contracts/environment";
 import type { ConnectionProfile } from "../connection/model";
 
 export function endpointToProfile(
-  endpoint: PepAccessEndpoint,
+  endpoint: PlumaAccessEndpoint,
   environmentId: string,
 ): ConnectionProfile {
   return {
@@ -15,7 +15,7 @@ export function endpointToProfile(
   };
 }
 
-export function hasTrustedOrigin(endpoint: PepAccessEndpoint, origin: string): boolean {
+export function hasTrustedOrigin(endpoint: PlumaAccessEndpoint, origin: string): boolean {
   try {
     const expected = new URL(origin);
     const http = new URL(endpoint.httpBaseUrl);

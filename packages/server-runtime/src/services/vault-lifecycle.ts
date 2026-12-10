@@ -84,7 +84,7 @@ export interface VaultLifecycleServiceShape {
 export class VaultLifecycleService extends Context.Service<
   VaultLifecycleService,
   VaultLifecycleServiceShape
->()("@pep-local/VaultLifecycleService") {}
+>()("@pluma/VaultLifecycleService") {}
 
 function recordEvent(vault: Vault, event: NativeSystemEvent): void {
   vault.appendSystem(prepareSystemAudit(event, newId()), nativeSystemAuditReducer);

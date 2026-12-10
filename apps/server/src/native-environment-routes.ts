@@ -1,7 +1,7 @@
 import { version as appVersion } from "../package.json";
 import { Effect, Schema } from "effect";
 import type { Hono } from "hono";
-import { pepEnvironmentResponseSchema } from "@medsuite/contracts/environment";
+import { plumaEnvironmentResponseSchema } from "@medsuite/contracts/environment";
 import { ServerEnvironmentIdentity } from "@medsuite/server-runtime/native-runtime";
 import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
 import type { CreateNativeAppInput } from "./native-app";
@@ -28,7 +28,7 @@ export function registerNativeEnvironmentRoutes(
       extraOrigins: input.extraOrigins,
     });
     return c.json(
-      Schema.decodeUnknownSync(pepEnvironmentResponseSchema)({
+      Schema.decodeUnknownSync(plumaEnvironmentResponseSchema)({
         environment: {
           deploymentMode: input.deploymentMode ?? "local",
           environmentId,

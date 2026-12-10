@@ -11,7 +11,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import type { UserSession, PublicAuthProfile } from "@medsuite/contracts/auth";
 import type { VaultStatus } from "@medsuite/contracts/vault";
-import { PepEnvironmentResponseSchema } from "@medsuite/contracts/environment";
+import { PlumaEnvironmentResponseSchema } from "@medsuite/contracts/environment";
 import {
   classifyOriginProvider,
   createConnectionSupervisor,
@@ -246,7 +246,7 @@ function Access({
     });
     if (!visible) return access.dispose;
     void (async () => {
-      const environment = await hub.request("/api/environment", PepEnvironmentResponseSchema);
+      const environment = await hub.request("/api/environment", PlumaEnvironmentResponseSchema);
       if (cancelled) return;
       const httpsRoutes: ConnectRoute[] = environment.endpoints
         .filter((endpoint) => endpoint.httpBaseUrl.startsWith("https://"))
@@ -550,7 +550,7 @@ function HubEntry() {
       if (activeHub) void activeHub.afterCapture(open);
       else open();
     };
-    const subscription = DeviceEventEmitter.addListener("pepCaptureLink", receive);
+    const subscription = DeviceEventEmitter.addListener("plumaCaptureLink", receive);
     receive();
     return () => subscription.remove();
   }, [hub, captureHub]);

@@ -14,7 +14,7 @@ bun run verify:ai-e2e --list
 bun run verify:ai-e2e --origin http://127.0.0.1:18878 --credentials /path/to/synthetic.json --preflight-only --json
 ```
 
-Dataset fixtures (`ana-barbosa/fiap-module-04-fake-consultation`, `OAW01`–`OAW14`) are cached outside the repository under `${XDG_CACHE_HOME:-~/.cache}/pep-local/datasets/fiap-module-04-fake-consultation` (override with `--dataset-dir` or `PEP_LOCAL_DATASET_DIR`) and automatically downloaded and resampled to 16 kHz mono PCM + WAV when missing.
+Dataset fixtures (`ana-barbosa/fiap-module-04-fake-consultation`, `OAW01`–`OAW14`) are cached outside the repository under `${XDG_CACHE_HOME:-~/.cache}/pluma-health/datasets/fiap-module-04-fake-consultation` (override with `--dataset-dir` or `PEP_LOCAL_DATASET_DIR`) and automatically downloaded and resampled to 16 kHz mono PCM + WAV when missing.
 
 ## Common agent workflows
 

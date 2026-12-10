@@ -432,7 +432,7 @@ async function smoke(root: string) {
 
 assert(await Bun.file(executable).exists(), `Run bun run build first. Missing ${executable}`);
 const started = performance.now();
-const directory = mkdtempSync(join(tmpdir(), "pep-native-smoke-"));
+const directory = mkdtempSync(join(tmpdir(), "pluma-native-smoke-"));
 try {
   await smoke(directory);
 } finally {

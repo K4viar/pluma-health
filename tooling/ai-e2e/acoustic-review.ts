@@ -450,7 +450,7 @@ if (values.help) {
   const endpoint = localEndpoint(values["ai-url"]);
   const model = values["ai-model"];
   const provider = { kind: "local", baseUrl: endpoint.href.replace(/\/+$/u, ""), model };
-  const directory = mkdtempSync(join(tmpdir(), "pep-acoustic-review-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-acoustic-review-"));
   let rows: Awaited<ReturnType<typeof runCase>>[];
   try {
     const api = await createNativeHttpFixture({

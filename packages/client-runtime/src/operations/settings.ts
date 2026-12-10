@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { auditEventListOutputSchema } from "@medsuite/contracts/audit";
-import { pepEnvironmentResponseSchema } from "@medsuite/contracts/environment";
+import { plumaEnvironmentResponseSchema } from "@medsuite/contracts/environment";
 import type { AppSettings, TelemetryPreferences } from "@medsuite/contracts/settings";
 import {
   appSettingsSchema,
@@ -26,7 +26,7 @@ export function createSettingsOperations(api: RpcClientNode, clinicalApi: Clinic
       credentials: "omit",
       ...(signal && { signal }),
     });
-    return Schema.decodeUnknownSync(pepEnvironmentResponseSchema)(response);
+    return Schema.decodeUnknownSync(plumaEnvironmentResponseSchema)(response);
   }
 
   async function getAppSettings() {

@@ -38,7 +38,7 @@ async function removeStandaloneDirectory(directory: string, retries = 0): Promis
 test.if(process.platform === "win32")(
   "standalone cleanup waits for a busy directory to be released",
   async () => {
-    const directory = mkdtempSync(join(tmpdir(), "pep-standalone-busy-"));
+    const directory = mkdtempSync(join(tmpdir(), "pluma-standalone-busy-"));
     const holder = Bun.spawn(
       [process.execPath, "-e", 'process.stdout.write("R"); await Bun.stdin.text()'],
       {
@@ -67,7 +67,7 @@ test.if(process.platform === "win32")(
 );
 
 test("release build rejects an absent or foreign native engine before emitting an executable", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-standalone-invalid-engine-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-standalone-invalid-engine-"));
   try {
     const outfile = join(directory, "server.exe");
     const onWindows = process.platform === "win32";
@@ -105,7 +105,7 @@ test("release build rejects an absent or foreign native engine before emitting a
 });
 
 test("compiled clinical application runs with embedded web assets, no runtime PATH, packages or plaintext environment secrets", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-standalone-clinical-")),
+  const directory = mkdtempSync(join(tmpdir(), "pluma-standalone-clinical-")),
     clean = join(directory, "clean");
   mkdirSync(clean);
   const prebuilt = process.env.PEP_LOCAL_TEST_STANDALONE_BIN?.trim();
