@@ -33,7 +33,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 2
-        versionName "0.0.2"
+        versionName "0.0.2-alpha"
     }
     // Explicit disposable test-only source set. Never changes release trust or package identity.
     if (project.hasProperty("plumaSyntheticTlsDir")) {
@@ -60,7 +60,7 @@ android {
 
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     doFirst {
-        if (!System.getenv("PEP_ANDROID_KEYSTORE") || !System.getenv("PEP_ANDROID_STORE_PASSWORD")) {
+        if (!project.hasProperty("plumaUnsignedRelease") && (!System.getenv("PEP_ANDROID_KEYSTORE") || !System.getenv("PEP_ANDROID_STORE_PASSWORD"))) {
             throw new GradleException("A versão de distribuição exige PEP_ANDROID_KEYSTORE e PEP_ANDROID_STORE_PASSWORD.")
         }
     }

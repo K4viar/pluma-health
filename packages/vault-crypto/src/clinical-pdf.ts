@@ -367,20 +367,27 @@ export async function extractExternalClinicalPdfSignature(
   // Only a single classic incremental revision is supported; no later revisions or object streams.
   const tail = pdf.subarray(prefix.length).toString("latin1");
   const originalXref = /startxref\s+(\d+)\s+%%EOF\s*$/u.exec(prefix.toString("latin1"));
-  const updated =
-    /\nxref\s[\s\S]+?\btrailer\s*<<[^>]*\/Prev\s+(\d+)\b[^>]*>>\s*startxref\s+(\d+)\s+%%EOF\s*$/u.exec(
-      tail,
-    );
+  const footerStart = tail.lastIndexOf("startxref");
+  const updated = /^startxref\s+(\d+)\s+%%EOF\s*$/u.exec(tail.slice(footerStart));
+  const xrefStart = Number(updated?.[1]) - prefix.length;
   if (
     !originalXref ||
     !updated ||
-    updated[1] !== originalXref[1] ||
+    !Number.isSafeInteger(xrefStart) ||
+    xrefStart <= 0 ||
+    xrefStart >= footerStart ||
+    tail[xrefStart - 1] !== "\n" ||
     tail.match(/%%EOF/gu)?.length !== 1 ||
-    Number(updated[2]) !== prefix.length + updated.index + 1
+    !/^xref\r?\n/u.test(tail.slice(xrefStart))
   )
     invalid();
 
-  const appended = verifyIncrementalXref(tail, prefix.length, updated.index + 1);
+  const trailerStart = tail.indexOf("trailer", xrefStart);
+  if (trailerStart <= xrefStart || footerStart - trailerStart > 1024 || trailerStart >= footerStart)
+    invalid();
+  const trailer = /^trailer\s*<<([^>]*)>>\s*$/u.exec(tail.slice(trailerStart, footerStart))?.[1];
+  if (!trailer || /\/Prev\s+(\d+)\b/u.exec(trailer)?.[1] !== originalXref[1]) invalid();
+  const appended = verifyIncrementalXref(tail, prefix.length, xrefStart, trailerStart, trailer);
 
   const options = { throwOnInvalidObject: true, updateMetadata: false };
   const before = await PDFDocument.load(prefix, options);
@@ -511,25 +518,24 @@ export async function extractExternalClinicalPdfSignature(
   return extractSignature(pdf, after, prefix.length);
 }
 
-function verifyIncrementalXref(tail: string, prefixLength: number, xrefStart: number) {
+function verifyIncrementalXref(
+  tail: string,
+  prefixLength: number,
+  xrefStart: number,
+  trailerStart: number,
+  trailer: string,
+) {
   const declarations = new Map<number, { generation: number; offset: number }>();
   for (const match of tail.slice(0, xrefStart).matchAll(/^(\d+) (\d+) obj[ \t]*\r?$/gmu)) {
     const object = Number(match[1]);
     if (declarations.has(object) || declarations.size >= 10) invalid();
     declarations.set(object, { generation: Number(match[2]), offset: prefixLength + match.index });
   }
-  const section = /^xref\r?\n([\s\S]+?)trailer\s*<<(.*?)>>/su.exec(tail.slice(xrefStart));
   if (
-    !section ||
-    !section[2] ||
-    !/^(?:(?:\s*\/(?:Root|Info)\s+\d+\s+\d+\s+R)|(?:\s*\/(?:Prev|Size)\s+\d+))+\s*$/u.test(
-      section[2],
-    )
+    !/^(?:(?:\s*\/(?:Root|Info)\s+\d+\s+\d+\s+R)|(?:\s*\/(?:Prev|Size)\s+\d+))+\s*$/u.test(trailer)
   )
     invalid();
-  const trailerKeys = [...section[2].matchAll(/\/(Root|Info|Prev|Size)\b/gu)].map(
-    (item) => item[1],
-  );
+  const trailerKeys = [...trailer.matchAll(/\/(Root|Info|Prev|Size)\b/gu)].map((item) => item[1]);
   if (
     new Set(trailerKeys).size !== trailerKeys.length ||
     !["Root", "Prev", "Size"].every((key) => trailerKeys.includes(key))
@@ -539,7 +545,10 @@ function verifyIncrementalXref(tail: string, prefixLength: number, xrefStart: nu
     .map(([object, value]) => ({ object, ...value }))
     .toSorted((a, b) => a.offset - b.offset);
   if (!ordered.length || tail.slice(0, ordered[0]!.offset - prefixLength).trim()) invalid();
-  const lines = section[1]!.trimEnd().split(/\r?\n/u);
+  const lines = tail
+    .slice(tail.indexOf("\n", xrefStart) + 1, trailerStart)
+    .trimEnd()
+    .split(/\r?\n/u);
   for (let i = 0; i < lines.length;) {
     const header = /^(\d+) (\d+)$/u.exec(lines[i++]!);
     if (!header) invalid();
