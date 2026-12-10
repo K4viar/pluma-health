@@ -10,9 +10,16 @@ import {
   PDFRef,
   PDFStream,
   PDFString,
-  StandardFonts,
 } from "pdf-lib";
 import { createHash, randomBytes } from "node:crypto";
+import {
+  renderClinicalRichPdf,
+  type ClinicalPdfPart,
+  type ClinicalPdfOptions,
+  type CertificationBox,
+} from "./clinical-rich-pdf";
+export { ClinicalPdfLayoutError } from "./clinical-rich-pdf";
+export type { ClinicalPdfPart, ClinicalPdfOptions, CertificationBox } from "./clinical-rich-pdf";
 
 const maximumPdf = 10 * 1024 * 1024;
 const reserved = 128 * 1024;
@@ -71,41 +78,33 @@ function validateStatic(doc: PDFDocument) {
   for (const [, object] of objects) visit(object, 0);
 }
 
-/** Render an immutable text representation without truncating or substituting unsupported glyphs. */
-export async function renderClinicalSourcePdf(lines: readonly string[]): Promise<Buffer> {
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const size = 11;
-  const margin = 45;
-  let page = doc.addPage([595.28, 841.89]);
-  let y = page.getHeight() - margin;
-  const emit = (line: string) => {
-    if (y < margin) {
-      if (doc.getPageCount() >= 500) invalid();
-      page = doc.addPage([595.28, 841.89]);
-      y = page.getHeight() - margin;
-    }
-    if (line) page.drawText(line, { x: margin, y, size, font });
-    y -= 16;
-  };
-  for (const paragraph of lines) {
-    for (const line of paragraph.replace(/\r\n?/gu, "\n").split("\n")) {
-      let current = "";
-      for (const char of line) {
-        if (font.widthOfTextAtSize(current + char, size) > page.getWidth() - margin * 2) {
-          emit(current);
-          current = char;
-        } else current += char;
-      }
-      emit(current);
-    }
-  }
-  return Buffer.from(await doc.save({ useObjectStreams: false }));
+/** Render a canonical static representation; unsupported layouts fail closed. */
+export async function renderClinicalSourcePdf(
+  parts: readonly ClinicalPdfPart[],
+  options?: ClinicalPdfOptions,
+): Promise<Buffer> {
+  return (await renderClinicalSourcePdfWithLayout(parts, options)).pdf;
 }
+export async function renderClinicalSourcePdfWithLayout(
+  parts: readonly ClinicalPdfPart[],
+  options?: ClinicalPdfOptions,
+) {
+  const rendered = await renderClinicalRichPdf(parts, options);
+  if (rendered.pdf.length > maximumPdf) invalid();
+  return rendered;
+}
+
+export type ClinicalPadesProfile = "pades-etsi" | "pbad-pades";
 
 /** Prepare a single whole-document ICP-Brasil signature. Existing signatures and interactive
  * content are refused rather than rewritten. The caller must review the prepared PDF. */
-export async function prepareClinicalPdf(input: Uint8Array, signerName: string, at = new Date()) {
+export async function prepareClinicalPdf(
+  input: Uint8Array,
+  signerName: string,
+  at = new Date(),
+  profile: ClinicalPadesProfile = "pbad-pades",
+  signatureBox?: CertificationBox,
+) {
   if (
     input.length < 32 ||
     input.length > maximumPdf - reserved * 2 - 65536 ||
@@ -117,7 +116,32 @@ export async function prepareClinicalPdf(input: Uint8Array, signerName: string, 
   validateStatic(doc);
   doc.setKeywords([doc.getKeywords() ?? "", "pluma-signing-" + randomBytes(32).toString("hex")]);
   const ctx = doc.context;
-  const page = doc.getPages()[0]!;
+  const page = doc.getPages()[signatureBox?.pageIndex ?? 0];
+  if (!page) return invalid();
+  let appearance: PDFRef | undefined;
+  if (signatureBox) {
+    const [left, bottom, right, top] = signatureBox.rect;
+    if (
+      ![left, bottom, right, top].every(Number.isFinite) ||
+      left < 0 ||
+      bottom < 0 ||
+      right <= left ||
+      top <= bottom ||
+      right > page.getWidth() ||
+      top > page.getHeight()
+    )
+      return invalid();
+    // The reviewed stamp is static page content. A transparent form appearance places
+    // the signature widget over that same area without obscuring or duplicating it.
+    appearance = ctx.register(
+      ctx.flateStream("", {
+        Type: "XObject",
+        Subtype: "Form",
+        BBox: [0, 0, right - left, top - bottom],
+        Resources: {},
+      }),
+    );
+  }
   const marker = "Pluma" + randomBytes(8).toString("hex");
   const range = ctx.obj([0, name(marker), name(marker), name(marker)]);
   const contents = PDFHexString.of("0".repeat(reserved * 2));
@@ -129,8 +153,8 @@ export async function prepareClinicalPdf(input: Uint8Array, signerName: string, 
   );
   const dictionary = ctx.obj({
     Type: "Sig",
-    Filter: "PBAD_PAdES",
-    SubFilter: "PBAD.PAdES",
+    Filter: profile === "pades-etsi" ? "Adobe.PPKLite" : "PBAD_PAdES",
+    SubFilter: profile === "pades-etsi" ? "ETSI.CAdES.detached" : "PBAD.PAdES",
     ByteRange: range,
     Reference: [reference],
     Contents: contents,
@@ -146,7 +170,8 @@ export async function prepareClinicalPdf(input: Uint8Array, signerName: string, 
       Type: "Annot",
       Subtype: "Widget",
       FT: "Sig",
-      Rect: [0, 0, 0, 0],
+      Rect: signatureBox?.rect ?? [0, 0, 0, 0],
+      ...(appearance ? { AP: { N: appearance } } : {}),
       P: page.ref,
       V: signature,
       T: PDFString.of("PlumaSignature"),
@@ -155,6 +180,7 @@ export async function prepareClinicalPdf(input: Uint8Array, signerName: string, 
   );
   page.node.set(name("Annots"), ctx.obj([widget]));
   doc.catalog.set(name("AcroForm"), ctx.obj({ Fields: [widget], SigFlags: 3 }));
+  doc.catalog.set(name("Perms"), ctx.obj({ DocMDP: signature }));
   doc.catalog.set(name("Extensions"), ctx.obj({ ESIC: { BaseVersion: "1.7", ExtensionLevel: 2 } }));
   const pdf = Buffer.from(
     await doc.save({
@@ -258,7 +284,7 @@ function extractSignature(bytes: Buffer, doc: PDFDocument, externalPrefix = 0) {
     sig.lookup(name("Type"), PDFName).decodeText() !== "Sig" ||
     !(
       (filter === "PBAD_PAdES" && subfilter === "PBAD.PAdES") ||
-      (externalPrefix > 0 && filter === "Adobe.PPKLite" && subfilter === "ETSI.CAdES.detached")
+      (filter === "Adobe.PPKLite" && subfilter === "ETSI.CAdES.detached")
     )
   )
     invalid();
