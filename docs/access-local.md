@@ -78,16 +78,22 @@ revisa propostas de IA. Um alerta de bloqueio impede a emissão.
 
 ### Recursos portáteis no Desktop
 
-Abra **Configurações → Recursos locais** com o perfil administrador. Selecione a função clínica,
-clique em **Instalar** e aguarde o teste de prontidão. Quando aparecer **Pronto para uso**, ative
-a função na lista. O teste usa uma amostra fictícia e a instalação roda enquanto o prontuário
-continua aberto.
+No primeiro acesso com o perfil administrador no Desktop, o painel oferece **Preparar recursos
+locais**. Em **Configurações → Recursos locais**, use **Baixar e instalar tudo** para instalar
+e testar os recursos pendentes em sequência, ou selecione uma função e clique em **Instalar**.
+O painel mostra o volume recebido, a porcentagem e a velocidade de transferência dos arquivos
+do catálogo. As dependências gerenciadas pelo `uv` aparecem na etapa de instalação. O prontuário
+continua disponível durante o processo. Quando aparecer **Pronto para uso**, ative a função na
+lista. Cada teste usa uma amostra fictícia.
 
 O Electron fornece o `uv` nativo (`uv.exe` no Windows). No Windows x64, o instalador
 também contém as DLLs redistribuíveis do Microsoft Visual C++, copiadas para os motores locais
 sem exigir instalação global ou privilégios administrativos. Não é necessário instalar Python,
 Git, CUDA Toolkit ou uv manualmente para os recursos gerenciados. O primeiro uso baixa o CPython portátil e instala as dependências
 fixadas no `uv.lock`. O OCR usa as bibliotecas nativas distribuídas com `tesserocr` e `pypdfium2`.
+Os downloads do catálogo e das dependências aceitam as autoridades certificadoras confiáveis
+do sistema. Em redes com proxy de inspeção HTTPS, a equipe de TI deve configurar a autoridade
+da clínica no computador host.
 O Liquid d1-2B e o OCR usam CPU. O Nemotron usa PyTorch CUDA BF16 em modo eager quando
 disponível ou CPU FP32, com
 identificação de falantes ao vivo e refinamento dos segmentos. Ao clicar em **Iniciar gravação**,

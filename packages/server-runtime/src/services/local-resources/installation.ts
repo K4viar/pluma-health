@@ -195,7 +195,12 @@ export async function stageInstallation(
   release: ResourceRelease,
   root: string,
   signal: AbortSignal,
-  progress: (phase: "downloading" | "installing", bytes: number, total: number) => void,
+  progress: (
+    phase: "downloading" | "installing",
+    bytes: number,
+    total: number,
+    bytesPerSecond: number | null,
+  ) => void,
 ) {
   checkNativePrerequisites(host);
   const download = downloadBytes(id, release);
@@ -206,14 +211,14 @@ export async function stageInstallation(
   let offset = 0;
   await inOrder(packagesFor(id, release), async (pkg) => {
     const base = offset;
-    await installPackage(host.systemTar, root, pkg, signal, (bytes) =>
-      progress("downloading", base + bytes, download),
+    await installPackage(host.systemTar, root, pkg, signal, (bytes, speed) =>
+      progress("downloading", base + bytes, download, speed),
     );
     offset += pkg.files.reduce((bytes, file) => bytes + file.bytes, 0);
   });
   await provisionNativeRuntime(host, id, files);
   if (id === "transcription" || id === "ocr" || id === "deidentification") {
-    progress("installing", download, download);
+    progress("installing", download, download, null);
     const executable =
       process.platform === "win32"
         ? join(files.runtime, "python", "python.exe")
@@ -245,6 +250,7 @@ export async function stageInstallation(
     const args = [
       host.uv,
       "sync",
+      "--system-certs",
       "--locked",
       "--no-dev",
       "--no-config",

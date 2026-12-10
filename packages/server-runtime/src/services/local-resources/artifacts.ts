@@ -15,10 +15,13 @@ import {
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { getCACertificates } from "node:tls";
 import { Schema } from "effect";
 import type { Artifact, ResourcePackage } from "./catalog";
 
 const receiptName = ".medsuite-sha256.json";
+export type DownloadProgress = (bytes: number, bytesPerSecond: number | null) => void;
+
 const receiptSchema = Schema.decodeUnknownSync(
   Schema.Struct({
     archiveSha256: Schema.String,
@@ -47,16 +50,35 @@ async function receive(
   root: string,
   item: Artifact,
   signal: AbortSignal,
-  progress: (bytes: number) => void,
+  progress: DownloadProgress,
 ) {
   const part = join(root, ".downloads", item.sha256 + ".part");
   await mkdir(join(root, ".downloads"), { recursive: true });
   const existing = existsSync(part) ? (await stat(part)).size : 0;
   const offset = existing <= item.bytes ? existing : 0;
+  progress(offset, null);
   if (offset < item.bytes) {
     const response = await fetch(item.url, {
       signal,
       headers: offset ? { Range: "bytes=" + String(offset) + "-" } : {},
+      tls: {
+        ca: [...new Set([...getCACertificates(), ...getCACertificates("system")])],
+        rejectUnauthorized: true,
+      },
+    }).catch((error: unknown) => {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        typeof error.code === "string" &&
+        /^(?:CERT_|ERR_TLS_CERT_|SELF_SIGNED_CERT_IN_CHAIN$|DEPTH_ZERO_SELF_SIGNED_CERT$|UNABLE_TO_(?:GET_ISSUER_CERT|VERIFY_LEAF_SIGNATURE))/u.test(
+          error.code,
+        )
+      )
+        throw new Error(
+          "Não foi possível validar o certificado do servidor de download. Peça à equipe de TI para verificar os certificados confiáveis deste computador e tente novamente.",
+          { cause: error },
+        );
+      throw error;
     });
     if ((response.status !== 200 && response.status !== 206) || !response.body)
       throw new Error("O download foi interrompido. Tente novamente para retomá-lo.");
@@ -69,10 +91,19 @@ async function receive(
       throw new Error("O servidor devolveu um trecho inválido do download.");
     }
     let received = start;
+    let sampledBytes = start;
+    let sampledAt = performance.now();
+    progress(start, null);
     const meter = new Transform({
       transform(chunk: Buffer, _encoding, callback) {
         received += chunk.byteLength;
-        progress(received);
+        const now = performance.now();
+        const elapsed = now - sampledAt;
+        if (elapsed >= 750 && received <= item.bytes) {
+          progress(received, ((received - sampledBytes) * 1000) / elapsed);
+          sampledBytes = received;
+          sampledAt = now;
+        }
         callback(
           received <= item.bytes ? null : new Error("O arquivo excedeu o tamanho esperado."),
           chunk,
@@ -82,12 +113,12 @@ async function receive(
     await pipeline(response.body, meter, createWriteStream(part, { flags: start ? "a" : "w" }), {
       signal,
     });
+    progress(received, null);
   }
   if ((await stat(part)).size !== item.bytes || (await sha256(part)) !== item.sha256) {
     await rm(part, { force: true });
     throw new Error("Falha na verificação SHA-256 de " + item.name + ".");
   }
-  progress(item.bytes);
   return part;
 }
 
@@ -177,7 +208,7 @@ export async function installPackage(
   root: string,
   resource: ResourcePackage,
   signal: AbortSignal,
-  progress: (base: number) => void,
+  progress: DownloadProgress,
 ) {
   const directory = join(root, resource.path);
   let downloaded = 0;
@@ -191,7 +222,9 @@ export async function installPackage(
       : existsSync(destination) && (await sha256(destination)) === item.sha256;
     if (cached && item.unpack) await readReceipt(expanded, item);
     if (!cached) {
-      const part = await receive(root, item, signal, (bytes) => progress(downloaded + bytes));
+      const part = await receive(root, item, signal, (bytes, speed) =>
+        progress(downloaded + bytes, speed),
+      );
       if (item.unpack) {
         await extractPackage(tar, root, part, expanded, item, signal);
       } else {
@@ -200,7 +233,7 @@ export async function installPackage(
       }
     }
     downloaded += item.bytes;
-    progress(downloaded);
+    progress(downloaded, null);
   });
   return directory;
 }

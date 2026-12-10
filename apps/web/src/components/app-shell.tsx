@@ -62,7 +62,6 @@ import { VaultAccessGate } from "./vault-access-gate";
 const clinicalShellVariant = { kind: "clinical" } satisfies AppShellVariant;
 
 const publicPaths = new Set(["/login", "/setup", "/pairing"]);
-const onboardingKey = "pep-local-onboarding-seen";
 const isMac =
   typeof navigator !== "undefined" &&
   /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
@@ -72,14 +71,6 @@ const lockShortcut = `${shortcutModifier}L`;
 
 function routeStageKey(pathname: string) {
   return pathname === "/settings/trash" ? "/settings" : pathname;
-}
-
-function hasSeenOnboarding(): boolean {
-  try {
-    return localStorage.getItem(onboardingKey) === "true";
-  } catch {
-    return true;
-  }
 }
 
 function SessionLayout() {
@@ -164,9 +155,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const clinical = variant.kind === "clinical";
   useCommandPaletteShortcut(clinical ? location.pathname : null, openPalette);
-  const [helpOpen, setHelpOpen] = useState(
-    () => variant.kind === "clinical" && !hasSeenOnboarding(),
-  );
+  const [helpOpen, setHelpOpen] = useState(false);
   const showHelp = useCallback(() => setHelpOpen(true), []);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -283,15 +272,6 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       for (const name of events) window.removeEventListener(name, reset);
     };
   }, [variant.kind, inactivityMinutes, triggerSessionLock]);
-
-  useEffect(() => {
-    if (variant.kind !== "clinical" || hasSeenOnboarding()) return;
-    try {
-      localStorage.setItem(onboardingKey, "true");
-    } catch {
-      return;
-    }
-  }, [variant.kind]);
 
   useEffect(() => {
     if (!mobileNavOpen) return undefined;

@@ -21,6 +21,7 @@ export function registerLocalResourceRoutes(
       encode(
         resources?.manager.status() ?? {
           supported: false,
+          installingAll: false,
           directory: null,
           availableDiskBytes: null,
           resources: [],

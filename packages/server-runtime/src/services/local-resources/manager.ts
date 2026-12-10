@@ -88,6 +88,8 @@ export class LocalResources {
   private entries: Partial<Record<LocalResourceId, Entry>> = {};
   private readonly jobs = new Map<LocalResourceId, LocalResourceJob>();
   private working: Promise<void> | undefined;
+  private installingAll = false;
+  private downloadSampleAt = 0;
   private accepting = false;
   private readonly controller = new AbortController();
   private operation: AbortController | undefined;
@@ -150,17 +152,21 @@ export class LocalResources {
   }
 
   status(): LocalResourcesStatus {
+    const ids = supportedResources();
+    const speedExpired = performance.now() - this.downloadSampleAt > 3000;
     return {
       directory: this.directory,
       availableDiskBytes: availableDiskBytes(this.directory),
-      supported: true,
-      resources: supportedResources().map((id) => {
+      supported: ids.length > 0,
+      installingAll: this.installingAll,
+      resources: ids.map((id) => {
         const entry = this.entries[id];
         const { stable, previous } = catalog[id];
         const installed = Boolean(this.installation(id, true));
         const release = releaseFor(id, entry?.version) ?? stable;
         const lowRam = totalmem() < release.ramGib * 1024 ** 3;
         const lowVram = (this.vramMib ?? 0) < release.vramMib;
+        const job = this.jobs.get(id) ?? null;
         return {
           id,
           installed,
@@ -182,7 +188,7 @@ export class LocalResources {
                 : "GPU NVIDIA com " + String(release.vramMib) + " MiB de VRAM recomendada."
               : null,
           verification: installed ? (entry?.verification ?? null) : null,
-          job: this.jobs.get(id) ?? null,
+          job: job?.bytesPerSecond != null && speedExpired ? { ...job, bytesPerSecond: null } : job,
         };
       }),
     };
@@ -229,6 +235,32 @@ export class LocalResources {
       }
       return this.status();
     }
+    if (input.kind === "installAll") {
+      const pending = this.status().resources.filter(
+        (item) => !item.installed || !item.verification?.ready,
+      );
+      if (pending.length) {
+        this.start(
+          (signal) =>
+            inOrder(pending, async ({ id, installed, version }) => {
+              if (signal.aborted) return;
+              const current = releaseFor(id, version ?? undefined);
+              const target = installed && current ? current : catalog[id].stable;
+              await this.run(
+                id,
+                installed ? "test" : "install",
+                target,
+                current,
+                probe,
+                deactivate,
+                signal,
+              );
+            }),
+          true,
+        );
+      }
+      return this.status();
+    }
     const { id } = input;
     if (!supportedResources().includes(id))
       throw new AppError("Este recurso não tem um motor compatível com este sistema.", 409);
@@ -272,33 +304,43 @@ export class LocalResources {
         409,
       );
     }
-    this.setJob(id, action, "preparing", 0, 0);
+    this.start((signal) => this.run(id, action, target, current, probe, deactivate, signal));
+    return this.status();
+  }
+
+  private start(work: (signal: AbortSignal) => Promise<void>, installingAll = false) {
     const operation = new AbortController();
     this.operation = operation;
-    this.working = this.execute(
-      id,
-      action,
-      target,
-      current,
-      probe,
-      deactivate,
-      AbortSignal.any([this.controller.signal, operation.signal]),
-    )
-      .catch((error: unknown) => {
-        this.setJob(
-          id,
-          action,
-          "failed",
-          0,
-          0,
-          message(operation.signal.aborted ? operation.signal.reason : error),
-        );
-      })
-      .finally(() => {
-        this.operation = undefined;
-        this.working = undefined;
+    this.installingAll = installingAll;
+    this.working = work(AbortSignal.any([this.controller.signal, operation.signal])).finally(() => {
+      this.installingAll = false;
+      this.operation = undefined;
+      this.working = undefined;
+    });
+  }
+
+  private async run(
+    id: LocalResourceId,
+    action: LocalResourceAction,
+    target: ResourceRelease,
+    current: ResourceRelease | undefined,
+    probe: ResourceProbe,
+    deactivate: (id: LocalResourceId) => Promise<void>,
+    signal: AbortSignal,
+  ) {
+    this.setJob(id, action, "preparing");
+    try {
+      await this.execute(id, action, target, current, probe, deactivate, signal);
+    } catch (error) {
+      this.jobs.set(id, {
+        action,
+        phase: "failed",
+        completedBytes: 0,
+        totalBytes: 0,
+        bytesPerSecond: null,
+        message: message(signal.aborted ? signal.reason : error),
       });
-    return this.status();
+    }
   }
 
   async stop() {
@@ -310,11 +352,12 @@ export class LocalResources {
     id: LocalResourceId,
     action: LocalResourceAction,
     phase: LocalResourceJob["phase"],
-    completedBytes: number,
-    totalBytes: number,
-    diagnostic = "",
+    completedBytes = 0,
+    totalBytes = 0,
+    bytesPerSecond: number | null = null,
   ) {
-    this.jobs.set(id, { action, phase, completedBytes, totalBytes, message: diagnostic });
+    if (bytesPerSecond !== null) this.downloadSampleAt = performance.now();
+    this.jobs.set(id, { action, phase, completedBytes, totalBytes, bytesPerSecond, message: "" });
   }
 
   private async remove(root: string, paths: ResourceFiles, preserved?: ResourceFiles) {
@@ -345,7 +388,7 @@ export class LocalResources {
     const prior = this.entries[id];
     const paths = installPaths(root, id, target);
     if (action === "remove") {
-      this.setJob(id, action, "removing", 0, 0);
+      this.setJob(id, action, "removing");
       await deactivate(id);
       await this.remove(root, paths);
       delete this.entries[id];
@@ -368,11 +411,11 @@ export class LocalResources {
       await this.remove(root, paths);
     }
     if (action !== "test") {
-      await stageInstallation(this.host, id, target, root, signal, (phase, bytes, total) =>
-        this.setJob(id, action, phase, bytes, total),
+      await stageInstallation(this.host, id, target, root, signal, (phase, bytes, total, speed) =>
+        this.setJob(id, action, phase, bytes, total, speed),
       );
     }
-    this.setJob(id, action, "testing", 0, 0);
+    this.setJob(id, action, "testing");
     let ready = false;
     let diagnostic: string;
     try {

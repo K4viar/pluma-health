@@ -2,7 +2,6 @@ import type {
   LocalResourceAction,
   LocalResourceId,
   LocalResourceStatus,
-  LocalResourcesStatus,
 } from "@medsuite/contracts/ai/local-resources";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileSearch, Mic, Sparkles, Calculator, Trash2, Shield } from "lucide-react";
@@ -18,6 +17,8 @@ import {
   SectionHeader,
 } from "../../components/ui/primitives";
 import { clinicalApi, queryKeys } from "../../lib/api";
+import { dataSize, LocalResourceProgress, phases } from "./local-resource-progress";
+import { localResourceQuery, workingResource } from "./local-resource-query";
 
 const functions = {
   assistant: {
@@ -42,23 +43,7 @@ const functions = {
     icon: Calculator,
   },
 } as const;
-const queryKey = ["settings", "local-resources"] as const;
-const format = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 const relative = new Intl.RelativeTimeFormat("pt-BR", { numeric: "always" });
-const phases = {
-  preparing: "Preparando",
-  downloading: "Baixando",
-  installing: "Instalando dependências",
-  testing: "Testando",
-  removing: "Removendo",
-  failed: "Operação interrompida",
-} as const;
-
-function dataSize(bytes: number) {
-  return bytes >= 1_000_000_000
-    ? format.format(bytes / 1_000_000_000) + " GB"
-    : format.format(bytes / 1_000_000) + " MB";
-}
 
 function lastCheck(at: string) {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60_000));
@@ -66,10 +51,6 @@ function lastCheck(at: string) {
   if (minutes < 60) return "Verificado " + relative.format(-minutes, "minute");
   if (minutes < 1440) return "Verificado " + relative.format(-Math.floor(minutes / 60), "hour");
   return "Verificado " + relative.format(-Math.floor(minutes / 1440), "day");
-}
-
-function workingResource(status: LocalResourcesStatus | undefined) {
-  return status?.resources.find((item) => item.job && item.job.phase !== "failed");
 }
 
 function label(item: LocalResourceStatus) {
@@ -86,22 +67,29 @@ export function LocalResourcesSection() {
   const [folder, editFolder] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const status = useQuery({
-    queryKey,
-    queryFn: clinicalApi.localResources,
-    refetchInterval: (query) => (workingResource(query.state.data) ? 1000 : false),
+    ...localResourceQuery,
+    refetchInterval: (query) =>
+      query.state.data?.installingAll || workingResource(query.state.data) ? 1000 : false,
   });
   const command = useMutation({
     mutationFn: clinicalApi.controlLocalResource,
     onSuccess: (data) => {
-      cache.setQueryData(queryKey, data);
+      cache.setQueryData(localResourceQuery.queryKey, data);
       void cache.invalidateQueries({ queryKey: queryKeys.aiSettings });
       void cache.invalidateQueries({ queryKey: queryKeys.aiServicesStatus });
     },
+    onError: () => void cache.invalidateQueries({ queryKey: localResourceQuery.queryKey }),
   });
   const working = workingResource(status.data);
-  const wait = Boolean(working) || command.isPending;
-  const active =
-    status.data?.resources.find((item) => item.id === selected) ?? status.data?.resources[0];
+  const installingAll = status.data?.installingAll ?? false;
+  const wait = Boolean(working) || installingAll || command.isPending;
+  const resources = status.data?.resources ?? [];
+  const readyCount = resources.filter((item) => item.installed && item.verification?.ready).length;
+  const missingDownloadBytes = resources.reduce(
+    (bytes, item) => bytes + (item.installed ? 0 : item.downloadBytes),
+    0,
+  );
+  const active = resources.find((item) => item.id === selected) ?? resources[0];
   const run = (action: LocalResourceAction) => {
     setConfirmRemove(false);
     command.mutate({ kind: "operation", id: active?.id ?? selected, action });
@@ -159,6 +147,53 @@ export function LocalResourcesSection() {
               Salvar pasta
             </Button>
           </form>
+          <section
+            aria-label="Instalação de todos os recursos"
+            className="grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface p-3 md:p-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold">Instalação completa</h3>
+                <output className="block text-sm text-clinical-muted">
+                  {readyCount} de {resources.length} recursos prontos para uso.
+                  {!installingAll && missingDownloadBytes > 0
+                    ? " Até " +
+                      dataSize(missingDownloadBytes) +
+                      " em arquivos do catálogo, além das dependências."
+                    : ""}
+                </output>
+              </div>
+              <Button
+                disabled={wait || readyCount === resources.length}
+                onClick={() => {
+                  setConfirmRemove(false);
+                  command.mutate({ kind: "installAll" });
+                }}
+              >
+                Baixar e instalar tudo
+              </Button>
+            </div>
+            {installingAll ? (
+              working?.job ? (
+                <>
+                  <p className="text-sm font-medium">{functions[working.id].label}</p>
+                  <LocalResourceProgress
+                    job={working.job}
+                    cancel={() => command.mutate({ kind: "cancel", id: working.id })}
+                    cancelling={command.isPending}
+                    batch
+                  />
+                </>
+              ) : (
+                <LoadingNotice>Preparando a instalação...</LoadingNotice>
+              )
+            ) : (
+              <p className="text-xs text-clinical-muted">
+                Instala e testa os recursos pendentes em sequência. Ative os que deseja usar na
+                lista abaixo.
+              </p>
+            )}
+          </section>
           {command.error && (
             <p role="alert" className="text-sm text-clinical-danger-ink">
               {command.error.message}
@@ -218,6 +253,7 @@ export function LocalResourcesSection() {
                 item={active}
                 run={run}
                 wait={wait}
+                showJob={!installingAll || active.id !== working?.id}
                 availableDiskBytes={status.data.availableDiskBytes}
                 waitingFor={
                   working && working.id !== active.id ? functions[working.id].label : undefined
@@ -239,6 +275,7 @@ function ResourceDetail({
   item,
   run,
   wait,
+  showJob,
   availableDiskBytes,
   waitingFor,
   cancelDownload,
@@ -249,6 +286,7 @@ function ResourceDetail({
   item: LocalResourceStatus;
   run: (action: LocalResourceAction) => void;
   wait: boolean;
+  showJob: boolean;
   availableDiskBytes: number | null;
   waitingFor: string | undefined;
   cancelDownload: () => void;
@@ -317,60 +355,8 @@ function ResourceDetail({
           {item.verification.message}
         </p>
       )}
-      {item.job && (
-        <div className="grid gap-1.5 rounded-lg border border-clinical-border bg-clinical-surface-subtle/75 p-3 text-sm">
-          {item.job.phase === "failed" ? (
-            <output className="font-medium text-clinical-danger-ink">
-              {phases[item.job.phase]}
-            </output>
-          ) : (
-            <LoadingNotice
-              kind={
-                item.job.phase === "downloading"
-                  ? "download"
-                  : item.job.phase === "installing" || item.job.phase === "removing"
-                    ? "process"
-                    : item.job.phase === "testing"
-                      ? "ping"
-                      : "load"
-              }
-              size={22}
-              className="font-medium text-clinical-text"
-            >
-              {phases[item.job.phase]}
-            </LoadingNotice>
-          )}
-          {item.job.phase === "downloading" && item.job.totalBytes > 0 && (
-            <>
-              <progress
-                aria-label="Progresso do download"
-                className="w-full accent-clinical-primary"
-                max={item.job.totalBytes}
-                value={item.job.completedBytes}
-              />
-              <Button variant="secondary" disabled={cancelling} onClick={cancelDownload}>
-                Cancelar download
-              </Button>
-            </>
-          )}
-          {item.job.phase === "installing" && (
-            <>
-              <progress
-                aria-label="Instalando dependências"
-                className="w-full accent-clinical-primary"
-              />
-              <p>
-                O download de dependências pode variar em tamanho e duração. O cancelamento está
-                disponível durante o download inicial.
-              </p>
-            </>
-          )}
-          {item.job.message && (
-            <p role="alert" className="whitespace-pre-wrap break-words">
-              {item.job.message}
-            </p>
-          )}
-        </div>
+      {item.job && showJob && (
+        <LocalResourceProgress job={item.job} cancel={cancelDownload} cancelling={cancelling} />
       )}
       {item.enabled && (
         <p className="text-xs text-clinical-muted">

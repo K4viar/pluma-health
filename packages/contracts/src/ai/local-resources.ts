@@ -37,6 +37,7 @@ export const LocalResourceJob = Schema.Struct({
   ]),
   completedBytes: Schema.Number,
   totalBytes: Schema.Number,
+  bytesPerSecond: Schema.NullOr(Schema.Number),
   message: Schema.String,
 });
 export type LocalResourceJob = typeof LocalResourceJob.Type;
@@ -61,11 +62,13 @@ export const LocalResourcesStatus = Schema.Struct({
   directory: Schema.NullOr(Schema.String),
   availableDiskBytes: Schema.NullOr(Schema.Number),
   supported: Schema.Boolean,
+  installingAll: Schema.Boolean,
   resources: Schema.Array(LocalResourceStatus),
 });
 export type LocalResourcesStatus = typeof LocalResourcesStatus.Type;
 
 export const LocalResourceCommand = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("installAll") }),
   Schema.Struct({
     kind: Schema.Literal("operation"),
     id: LocalResourceId,
