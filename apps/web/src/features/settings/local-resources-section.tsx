@@ -76,7 +76,7 @@ export function LocalResourcesSection() {
     refetchInterval: ({ state }) => {
       const active = workingResource(state.data);
       if (active?.job?.phase === "downloading") return 250;
-      return active || state.data?.installingAll ? 1000 : false;
+      return active || state.data?.installingAll ? 1000 : 5000;
     },
   });
   const command = useMutation({
@@ -133,6 +133,20 @@ export function LocalResourcesSection() {
       )}
       {status.data?.supported && (
         <div className="grid gap-4">
+          {working?.job && (
+            <section
+              aria-label="Operação de recurso local em andamento"
+              className="sticky top-11 z-[5] grid gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-2 shadow-sm"
+            >
+              <p className="text-sm font-medium">{functions[working.id].label}</p>
+              <LocalResourceProgress
+                job={working.job}
+                cancel={() => command.mutate({ kind: "cancel", id: working.id })}
+                cancelling={command.isPending || Boolean(status.data.cancelling)}
+                batch={installingAll}
+              />
+            </section>
+          )}
           <p className="text-sm text-clinical-muted">
             A lista exibe os motores disponíveis para este sistema. Alguns modelos requerem GPU
             compatível; outros funcionam na CPU. Recursos não listados não têm instalação gerenciada
@@ -254,19 +268,7 @@ export function LocalResourcesSection() {
               </ul>
             )}
             {installingAll ? (
-              working?.job ? (
-                <>
-                  <p className="text-sm font-medium">{functions[working.id].label}</p>
-                  <LocalResourceProgress
-                    job={working.job}
-                    cancel={() => command.mutate({ kind: "cancel", id: working.id })}
-                    cancelling={command.isPending || Boolean(status.data.cancelling)}
-                    batch
-                  />
-                </>
-              ) : (
-                <LoadingNotice>Preparando a instalação...</LoadingNotice>
-              )
+              !working?.job && <LoadingNotice>Preparando a instalação...</LoadingNotice>
             ) : (
               <p className="text-xs text-clinical-muted">
                 Instala e testa os recursos selecionados em sequência. Se houver falhas, selecione
@@ -333,7 +335,7 @@ export function LocalResourcesSection() {
                 item={active}
                 run={run}
                 wait={wait}
-                showJob={!installingAll || active.id !== working?.id}
+                showJob={active.id !== working?.id}
                 availableDiskBytes={status.data.availableDiskBytes}
                 waitingFor={
                   working && working.id !== active.id ? functions[working.id].label : undefined
@@ -423,21 +425,25 @@ function ResourceDetail({
         {item.update && <Badge>Atualização disponível</Badge>}
       </div>
       <dl className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-clinical-muted">Versão ativa</dt>
+        <dt className="text-clinical-muted">Versão instalada</dt>
         <dd>{item.version ?? "Nenhuma"}</dd>
         <dt className="text-clinical-muted">
           Tamanho lógico instalado (sem cache ou Python compartilhado)
         </dt>
         <dd>{dataSize(item.occupiedBytes)}</dd>
-        <dt className="text-clinical-muted">Download dos arquivos do catálogo</dt>
-        <dd>
-          {dataSize(item.remainingDownloadBytes ?? item.downloadBytes)} restantes + dependências,
-          quando aplicável
-        </dd>
-        <dt className="text-clinical-muted">
-          Espaço livre necessário (estimativa com dependências e temporários)
-        </dt>
-        <dd>{dataSize(item.requiredFreeBytes)}</dd>
+        {(!item.installed || item.update || item.job) && (
+          <>
+            <dt className="text-clinical-muted">Download dos arquivos do catálogo</dt>
+            <dd>
+              {dataSize(item.remainingDownloadBytes ?? item.downloadBytes)} restantes +
+              dependências, quando aplicável
+            </dd>
+            <dt className="text-clinical-muted">
+              Espaço livre necessário (estimativa com dependências e temporários)
+            </dt>
+            <dd>{dataSize(item.requiredFreeBytes)}</dd>
+          </>
+        )}
         <dt className="text-clinical-muted">Espaço livre nesta unidade</dt>
         <dd>
           {availableDiskBytes === null ? "Não foi possível medir" : dataSize(availableDiskBytes)}

@@ -7,6 +7,40 @@ import { selectProfile } from "../../apps/desktop/src/data-cleanup";
 
 const desktop = resolve(import.meta.dir, "../../apps/desktop");
 
+test("installed cleanup UI loads its assets and cancels without deleting data", async () => {
+  const executablePath = process.env["MEDSUITE_DESKTOP_EXECUTABLE"];
+  test.skip(
+    !executablePath || process.env["PLUMA_QA_PACKAGED_UNINSTALL"] !== "1",
+    "Requires the installer on an isolated Windows QA account",
+  );
+  if (!executablePath) throw new Error("Installed executable required");
+  const app = await electron.launch({
+    executablePath,
+    args: ["--pluma-uninstall-cleanup"],
+    chromiumSandbox: true,
+  });
+  try {
+    const page = await app.firstWindow();
+    await expect(page.getByRole("checkbox")).toHaveCount(5);
+    await expect(page.locator("input:checked")).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.locator("header img").evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+    await expect(page.locator('[data-size="clinical"]')).not.toHaveText("Calculando…");
+    await page.getByRole("checkbox", { name: /Arquivos temporários e caches/ }).check();
+    await expect(page.getByRole("button", { name: "Continuar com a limpeza" })).toBeEnabled();
+    const child = app.process();
+    const closed = app.waitForEvent("close");
+    await page.getByRole("button", { name: "Cancelar" }).click();
+    await closed;
+    expect(child.exitCode).toBe(2);
+  } finally {
+    await app.close().catch(() => undefined);
+  }
+});
+
 test("cleanup window defaults to preservation and confirms only selected categories", async () => {
   const root = mkdtempSync(join(tmpdir(), "pluma-cleanup-e2e-"));
   const executablePath = String(createRequire(join(desktop, "package.json"))("electron"));

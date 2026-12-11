@@ -242,7 +242,7 @@ async function openEncounterAndPrint(
   await page.getByRole("button", { name: "Confirmar emissão", exact: true }).click();
   const [print] = await Promise.all([
     app.waitForEvent("window"),
-    page.getByRole("link", { name: "Abrir prévia de impressão" }).first().click(),
+    page.getByRole("link", { name: "Abrir documento e opções de entrega" }).first().click(),
   ]);
   await print.waitForURL("**/print/exam-requests/*");
   await expect(print.getByText(patientName, { exact: true })).toBeVisible();

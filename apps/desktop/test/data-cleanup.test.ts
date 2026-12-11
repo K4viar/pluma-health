@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,6 +15,7 @@ import {
   cleanLocalData,
   cleanupCategories,
   estimateCleanup,
+  estimateCleanupOptions,
   parseCleanupSelection,
   selectProfile,
 } from "../src/data-cleanup";
@@ -40,6 +49,30 @@ function file(path: string) {
 }
 
 describe("local storage and uninstall", async () => {
+  test("counts shared bytes only when all hardlinks are selected", () =>
+    fixture(async (root, layout) => {
+      const managed = join(layout.dataHome, "Pluma Health", "data");
+      const runtime = file(join(managed, "runtimes", "weights"));
+      const cache = join(managed, ".uv-cache", "weights");
+      mkdirSync(dirname(cache), { recursive: true });
+      linkSync(runtime, cache);
+      expect(await estimateCleanup(layout, ["ai"])).toBe(0);
+      expect(await estimateCleanup(layout, ["cache"])).toBe(0);
+      expect(await estimateCleanup(layout, ["ai", "cache"])).toBe(9);
+      const options = await estimateCleanupOptions(layout);
+      expect(options[1]).toBe(0);
+      expect(options[2]).toBe(0);
+      expect(options[3]).toBe(9);
+      for (const [mask, bytes] of options.entries()) {
+        const selection = cleanupCategories.filter((_, index) => Boolean(mask & (1 << index)));
+        // eslint-disable-next-line no-await-in-loop -- compare each mask with the exact cleanup targets
+        expect(await estimateCleanup(layout, selection)).toBe(bytes);
+      }
+      linkSync(runtime, join(root, "external"));
+      expect(await estimateCleanup(layout, ["ai", "cache"])).toBe(0);
+      expect((await estimateCleanupOptions(layout))[3]).toBe(0);
+    }));
+
   test("validates checkbox selections without accepting paths or unknown categories", async () => {
     expect(parseCleanupSelection([])).toEqual([]);
     expect(parseCleanupSelection(["settings", "ai", "ai"])).toEqual(["ai", "settings"]);

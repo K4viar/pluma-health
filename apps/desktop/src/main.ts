@@ -530,7 +530,7 @@ if (cleanupMode && customProfile) {
   });
   void app
     .whenReady()
-    .then(() => showCleanup(layout))
+    .then(() => showCleanup(layout, join(app.getAppPath(), "dist")))
     .then((code) => app.exit(code))
     .catch((error: unknown) => {
       dialog.showErrorBox("Falha na limpeza", String(error));

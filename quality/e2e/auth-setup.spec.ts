@@ -109,6 +109,8 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
   await page.reload();
   await expect(page.locator("html")).toHaveClass(/\bdark\b/u);
   await expect(page.getByRole("button", { name: "Cancelar download e fila" })).toBeVisible();
+  await page.getByRole("button", { name: "Consultar catálogo do Strata" }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("progressbar", { name: "Progresso do download" })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );

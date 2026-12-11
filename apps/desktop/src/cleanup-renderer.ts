@@ -1,7 +1,7 @@
 declare const plumaCleanup: {
   submit: (selection: string[]) => void;
   cancel: () => void;
-  onEstimate: (callback: (category: string, bytes: number | null) => void) => void;
+  onEstimate: (callback: (estimates: (number | null)[] | null) => void) => void;
   onProgress: (callback: (completed: number, total: number) => void) => void;
 };
 
@@ -9,7 +9,8 @@ const form = document.querySelector<HTMLFormElement>("#cleanup")!;
 const warning = document.querySelector<HTMLElement>("#warning")!;
 const proceed = document.querySelector<HTMLButtonElement>("#continue")!;
 const selected = () => new FormData(form).getAll("category").map(String);
-const estimates = new Map<string, number | null>();
+const categories = ["ai", "cache", "settings", "backups", "clinical"];
+let estimates: (number | null)[] | null = null;
 const formatSize = (bytes: number) =>
   bytes >= 1e9
     ? (bytes / 1e9).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " GB"
@@ -23,18 +24,25 @@ const progress = document.querySelector<HTMLProgressElement>("#progress")!;
 const cleanupStatus = document.querySelector<HTMLElement>("#status")!;
 function updateEstimate() {
   const choices = selected();
-  const known = choices.every((choice) => typeof estimates.get(choice) === "number");
+  const mask = categories.reduce(
+    (bits, category, index) => (choices.includes(category) ? bits | (1 << index) : bits),
+    0,
+  );
+  const bytes = estimates?.[mask];
   summary.textContent = !choices.length
     ? "Nenhum dado selecionado."
-    : known
-      ? "Espaço estimado a liberar: " +
-        formatSize(choices.reduce((sum, choice) => sum + (estimates.get(choice) ?? 0), 0))
+    : typeof bytes === "number"
+      ? "Espaço estimado a liberar: " + formatSize(bytes)
       : "Espaço estimado: calculando ou indisponível.";
 }
-plumaCleanup.onEstimate((category, bytes) => {
-  estimates.set(category, bytes);
-  const field = document.querySelector<HTMLElement>(`[data-size="${category}"]`);
-  if (field) field.textContent = bytes === null ? "Não foi possível medir" : formatSize(bytes);
+plumaCleanup.onEstimate((values) => {
+  estimates = values;
+  for (const [index, category] of categories.entries()) {
+    const field = document.querySelector<HTMLElement>(`[data-size="${category}"]`);
+    const bytes = estimates?.[1 << index];
+    if (field)
+      field.textContent = typeof bytes === "number" ? formatSize(bytes) : "Não foi possível medir";
+  }
   updateEstimate();
 });
 plumaCleanup.onProgress((completed, total) => {

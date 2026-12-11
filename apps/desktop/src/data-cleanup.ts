@@ -184,21 +184,24 @@ function verifiedTarget(path: string, bases: readonly string[]): string | undefi
   return target;
 }
 
+type LinkEstimate = { bytes: number; count: number; total: number };
+type CleanupEstimate = { bytes: number; links: Map<string, LinkEstimate> };
+
 async function verifyInactiveVaults(
   path: string,
   kind: "clinical" | "backups" | "safe",
   locks: Set<string>,
   signal?: AbortSignal,
-): Promise<number> {
+  estimate?: CleanupEstimate,
+): Promise<void> {
   signal?.throwIfAborted();
-  const entry = await lstat(path);
-  if (entry.isSymbolicLink()) return 0;
+  const entry = await lstat(path, { bigint: true });
+  if (entry.isSymbolicLink()) return;
   if (entry.isDirectory()) {
-    let size = 0;
     for (const child of await readdir(path))
       // eslint-disable-next-line no-await-in-loop -- bound open file descriptors during a recursive scan
-      size += await verifyInactiveVaults(join(path, child), kind, locks, signal);
-    return size;
+      await verifyInactiveVaults(join(path, child), kind, locks, signal, estimate);
+    return;
   }
   const name = basename(path);
   if (
@@ -224,7 +227,47 @@ async function verifyInactiveVaults(
     }
   }
   if (kind !== "clinical" && locks.has(path)) throw new Error("Cofre clínico encontrado: " + path);
-  return entry.size;
+  if (!estimate || !entry.isFile()) return;
+  if (entry.nlink <= 1n) {
+    estimate.bytes += Number(entry.size);
+  } else if (entry.ino !== 0n) {
+    const key = String(entry.dev) + ":" + String(entry.ino);
+    const previous = estimate.links.get(key);
+    if (previous) previous.count++;
+    else
+      estimate.links.set(key, { bytes: Number(entry.size), count: 1, total: Number(entry.nlink) });
+  }
+}
+
+async function scanCleanup(
+  layout: StorageLayout,
+  selection: readonly CleanupCategory[],
+  signal?: AbortSignal,
+) {
+  const estimate: CleanupEstimate = { bytes: 0, links: new Map() };
+  for (const { path, kind } of cleanupTargets(layout, selection)) {
+    const target = verifiedTarget(path, [layout.appData, layout.dataHome]);
+    // eslint-disable-next-line no-await-in-loop -- avoid competing recursive filesystem walks
+    if (target) await verifyInactiveVaults(target, kind, new Set(), signal, estimate);
+  }
+  return estimate;
+}
+
+function combineEstimates(estimates: readonly CleanupEstimate[]): number {
+  let bytes = 0;
+  const links = new Map<string, LinkEstimate>();
+  for (const estimate of estimates) {
+    bytes += estimate.bytes;
+    for (const [key, link] of estimate.links) {
+      const previous = links.get(key);
+      if (previous) previous.count += link.count;
+      else links.set(key, { ...link });
+    }
+  }
+  for (const link of links.values()) {
+    if (link.count === link.total) bytes += link.bytes;
+  }
+  return bytes;
 }
 
 export async function estimateCleanup(
@@ -232,13 +275,24 @@ export async function estimateCleanup(
   selection: readonly CleanupCategory[],
   signal?: AbortSignal,
 ) {
-  let bytes = 0;
-  for (const { path, kind } of cleanupTargets(layout, selection)) {
-    const target = verifiedTarget(path, [layout.appData, layout.dataHome]);
-    // eslint-disable-next-line no-await-in-loop -- avoid competing recursive filesystem walks
-    if (target) bytes += await verifyInactiveVaults(target, kind, new Set(), signal);
+  return combineEstimates([await scanCleanup(layout, selection, signal)]);
+}
+
+// Each category is scanned once. Combined selections cannot sum individual
+// estimates: a file shared between a runtime and its cache is freed only when
+// its last hardlink is removed, including links outside the managed roots.
+export async function estimateCleanupOptions(layout: StorageLayout, signal?: AbortSignal) {
+  const estimates: (CleanupEstimate | null)[] = [];
+  for (const category of cleanupCategories) {
+    signal?.throwIfAborted();
+    // eslint-disable-next-line no-await-in-loop -- bound filesystem scans to one category at a time
+    estimates.push(await scanCleanup(layout, [category], signal).catch(() => null));
   }
-  return bytes;
+  signal?.throwIfAborted();
+  return Array.from({ length: 2 ** cleanupCategories.length }, (_, mask) => {
+    const selected = estimates.filter((_, index) => Boolean(mask & (1 << index)));
+    return selected.every((entry) => entry !== null) ? combineEstimates(selected) : null;
+  });
 }
 
 export async function cleanLocalData(

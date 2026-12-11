@@ -2,14 +2,13 @@ import { BrowserWindow, dialog, ipcMain, type IpcMainEvent } from "electron";
 import { basename, join } from "node:path";
 import {
   cleanLocalData,
-  cleanupCategories,
-  estimateCleanup,
+  estimateCleanupOptions,
   parseCleanupSelection,
   selectProfile,
   type StorageLayout,
 } from "./data-cleanup";
 
-export function showCleanup(layout: StorageLayout, assetDirectory = __dirname): Promise<number> {
+export function showCleanup(layout: StorageLayout, assetDirectory: string): Promise<number> {
   const profile = selectProfile(layout);
   const window = new BrowserWindow({
     title: "Pluma Health — dados locais",
@@ -147,15 +146,11 @@ export function showCleanup(layout: StorageLayout, assetDirectory = __dirname): 
     void window
       .loadFile(join(assetDirectory, "cleanup.html"))
       .then(async () => {
-        for (const category of cleanupCategories) {
-          if (finished || estimateController.signal.aborted || window.isDestroyed()) break;
-          // eslint-disable-next-line no-await-in-loop -- scan categories sequentially to avoid competing filesystem walks
-          const bytes = await estimateCleanup(layout, [category], estimateController.signal).catch(
-            () => null,
-          );
-          if (!finished && !window.isDestroyed())
-            window.webContents.send("pluma:cleanup:estimate", category, bytes);
-        }
+        const estimates = await estimateCleanupOptions(layout, estimateController.signal).catch(
+          () => null,
+        );
+        if (!finished && !window.isDestroyed())
+          window.webContents.send("pluma:cleanup:estimate", estimates);
         return undefined;
       })
       .catch((error: unknown) => {
