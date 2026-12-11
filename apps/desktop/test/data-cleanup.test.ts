@@ -19,7 +19,7 @@ import {
   parseCleanupSelection,
   selectProfile,
 } from "../src/data-cleanup";
-import { defaultStoragePath, localDataHome } from "@medsuite/shared/local-storage";
+import { defaultStoragePath, localDataHome } from "@pluma/shared/local-storage";
 
 async function fixture(
   run: (
@@ -66,7 +66,8 @@ describe("local storage and uninstall", async () => {
       for (const [mask, bytes] of options.entries()) {
         const selection = cleanupCategories.filter((_, index) => Boolean(mask & (1 << index)));
         // eslint-disable-next-line no-await-in-loop -- compare each mask with the exact cleanup targets
-        expect(await estimateCleanup(layout, selection)).toBe(bytes);
+        expect(bytes).not.toBeNull();
+        expect(await estimateCleanup(layout, selection)).toBe(bytes ?? -1);
       }
       linkSync(runtime, join(root, "external"));
       expect(await estimateCleanup(layout, ["ai", "cache"])).toBe(0);
@@ -109,14 +110,14 @@ describe("local storage and uninstall", async () => {
               file(join(profile, "desktop-config.json")),
               file(join(profile, "window-state.json")),
             ],
-            backups: [file(join(profile, "snapshots", "backup.pepvault"))],
+            backups: [file(join(profile, "snapshots", "backup.plumavault"))],
             clinical: [
-              file(join(profile, "clinic.pepvault")),
+              file(join(profile, "clinic.plumavault")),
               file(join(managed, "other", "keep")),
               file(join(data, "vault.meta.json")),
             ],
           };
-          const external = file(join(root, "external", "backup.pepvault"));
+          const external = file(join(root, "external", "backup.plumavault"));
           const selection = cleanupCategories.filter((_, index) => Boolean(mask & (1 << index)));
           expect((await cleanLocalData(layout, selection)).failed).toEqual([]);
           for (const category of cleanupCategories)
@@ -130,13 +131,13 @@ describe("local storage and uninstall", async () => {
 
   test("uses only the branded paths on all platforms, ignoring legacy files", () =>
     fixture(async (_root, layout) => {
-      file(join(layout.appData, "MedSuite", "clinic.pepvault"));
-      file(join(layout.dataHome, "pep-local", "vault.meta.json"));
+      file(join(layout.appData, "unrelated-profile", "clinic.plumavault"));
+      file(join(layout.dataHome, "retired-installation", "vault.meta.json"));
       for (const platform of ["win32", "darwin", "linux"] as const) {
         const name = platform === "linux" ? "pluma-health" : "Pluma Health";
         expect(selectProfile({ ...layout, platform })).toBe(join(layout.appData, name));
-        expect(defaultStoragePath(layout.dataHome, "clinic.pepvault", join, platform)).toBe(
-          join(layout.dataHome, name, "clinic.pepvault"),
+        expect(defaultStoragePath(layout.dataHome, "clinic.plumavault", join, platform)).toBe(
+          join(layout.dataHome, name, "clinic.plumavault"),
         );
       }
       expect(localDataHome("darwin", {}, "/home/user", join)).toBe(
@@ -147,8 +148,8 @@ describe("local storage and uninstall", async () => {
   test("AI-only preserves clinical data, settings, and custom directories", () =>
     fixture(async (root, layout) => {
       const profile = join(layout.appData, "Pluma Health");
-      const vault = file(join(profile, "clinic.pepvault"));
-      const backup = file(join(profile, "snapshots", "backup.pepvault"));
+      const vault = file(join(profile, "clinic.plumavault"));
+      const backup = file(join(profile, "snapshots", "backup.plumavault"));
       const config = file(join(profile, "desktop-config.json"));
       const model = file(join(layout.dataHome, "Pluma Health", "data", "models", "weights"));
       const runtime = file(join(layout.dataHome, "Pluma Health", "data", "runtimes", "runtime"));
@@ -171,7 +172,7 @@ describe("local storage and uninstall", async () => {
       const model = file(join(managed, "models", "weights"));
       const state = file(join(profile, "local-resources.json"));
       writeFileSync(state, JSON.stringify({ directory: managed, entries: {} }));
-      const vault = file(join(profile, "clinic.pepvault"));
+      const vault = file(join(profile, "clinic.plumavault"));
       expect(await estimateCleanup(layout, ["ai"])).toBeGreaterThan(0);
       expect((await cleanLocalData(layout, ["clinical"])).failed).toEqual([]);
       expect(existsSync(vault)).toBe(false);
@@ -217,8 +218,10 @@ describe("local storage and uninstall", async () => {
       await fixture(async (root, base) => {
         const layout = { ...base, platform };
         const name = platform === "linux" ? "pluma-health" : "Pluma Health";
-        const vault = file(join(layout.dataHome, name, "clinic.pepvault"));
-        const legacy = file(join(layout.dataHome, "pep-local", "snapshots", "backup.pepvault"));
+        const vault = file(join(layout.dataHome, name, "clinic.plumavault"));
+        const legacy = file(
+          join(layout.dataHome, "retired-installation", "snapshots", "backup.plumavault"),
+        );
         const resources =
           platform === "win32"
             ? join(layout.dataHome, name, "data")
@@ -229,7 +232,7 @@ describe("local storage and uninstall", async () => {
           ".downloads/asset.part",
           ".uv-cache/torch.whl",
         ].map((path) => file(join(resources, path)));
-        const other = file(join(root, "other", "backup.pepvault"));
+        const other = file(join(root, "other", "backup.plumavault"));
         expect((await cleanLocalData(layout, cleanupCategories)).failed).toEqual([]);
         for (const removed of [vault, ...artifacts]) expect(existsSync(removed)).toBe(false);
         expect(existsSync(other)).toBe(true);
@@ -240,7 +243,7 @@ describe("local storage and uninstall", async () => {
   test("refuses AI-only removal if patient files were placed in an AI folder", () =>
     fixture(async (_root, layout) => {
       const vault = file(
-        join(layout.dataHome, "Pluma Health", "data", "models", "clinic.pepvault"),
+        join(layout.dataHome, "Pluma Health", "data", "models", "clinic.plumavault"),
       );
       const other = file(join(layout.dataHome, "Pluma Health", "data", "runtimes", "runtime"));
       expect((await cleanLocalData(layout, ["ai", "cache"])).failed).not.toEqual([]);
@@ -251,7 +254,7 @@ describe("local storage and uninstall", async () => {
   test("backup-only cleanup refuses a live vault in a snapshot directory", () =>
     fixture(async (_root, layout) => {
       const snapshot = join(selectProfile(layout), "snapshots");
-      const vault = file(join(snapshot, "custom.pepvault"));
+      const vault = file(join(snapshot, "custom.plumavault"));
       const metadata = file(join(snapshot, "vault.meta.json"));
       const cache = file(join(selectProfile(layout), "GPUCache", "cache"));
       expect((await cleanLocalData(layout, ["backups", "cache"])).failed).not.toEqual([]);
@@ -263,7 +266,7 @@ describe("local storage and uninstall", async () => {
       const external = file(join(root, "external", "keep"));
       const profile = join(layout.appData, "Pluma Health");
       symlinkSync(dirname(external), profile, "junction");
-      const vault = file(join(layout.dataHome, "Pluma Health", "clinic.pepvault"));
+      const vault = file(join(layout.dataHome, "Pluma Health", "clinic.plumavault"));
       expect((await cleanLocalData(layout, cleanupCategories)).failed).not.toEqual([]);
       expect(existsSync(external)).toBe(true);
       expect(existsSync(vault)).toBe(true);
@@ -271,7 +274,7 @@ describe("local storage and uninstall", async () => {
 
   test("active vault lock prevents full removal", () =>
     fixture(async (_root, layout) => {
-      const vault = file(join(layout.dataHome, "Pluma Health", "clinic.pepvault"));
+      const vault = file(join(layout.dataHome, "Pluma Health", "clinic.plumavault"));
       const lock = new DatabaseSync(vault + ".lock");
       try {
         lock.exec("BEGIN EXCLUSIVE");

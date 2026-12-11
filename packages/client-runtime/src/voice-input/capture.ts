@@ -1,5 +1,5 @@
-import type { AudioStreamConfig } from "@medsuite/contracts/realtime/audio-stream";
-import { DateTimeString } from "@medsuite/contracts/schema";
+import type { AudioStreamConfig } from "@pluma/contracts/realtime/audio-stream";
+import { DateTimeString } from "@pluma/contracts/schema";
 import { Clock, Effect, Exit, Fiber, Schedule, Scope, type ManagedRuntime } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import type { EncounterRealtimeClient } from "../realtime/encounter";

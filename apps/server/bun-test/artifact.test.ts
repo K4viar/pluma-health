@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { Schema } from "effect";
 
 test("compiled transport boots without runtime executables, packages or dotenv autoload", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pep-local-native-proof-"));
+  const dir = mkdtempSync(join(tmpdir(), "pluma-health-native-proof-"));
   const executable = join(
     dir,
     process.platform === "win32" ? "transport-proof.exe" : "transport-proof",
@@ -33,7 +33,7 @@ test("compiled transport boots without runtime executables, packages or dotenv a
     expect(readdirSync(dir)).toEqual([
       process.platform === "win32" ? "transport-proof.exe" : "transport-proof",
     ]);
-    writeFileSync(join(dir, ".env"), "PEP_TRANSPORT_DOTENV_SENTINEL=must-not-load\n");
+    writeFileSync(join(dir, ".env"), "PLUMA_TRANSPORT_DOTENV_SENTINEL=must-not-load\n");
     child = Bun.spawn([executable], {
       cwd: dir,
       env: { PATH: "", SystemRoot: process.env.SystemRoot ?? "", TEMP: dir, TMP: dir },

@@ -13,14 +13,14 @@ import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-htt
 import {
   googleCalendarConsentSchema,
   googleCalendarIntegrationSchema,
-} from "@medsuite/contracts/clinical/workspace-ops";
-import { scheduleBlockSchema } from "@medsuite/contracts/clinical/schedule";
-import { appointmentOutputSchema } from "@medsuite/contracts/appointment";
-import { NativePatientOutputSchema } from "@medsuite/contracts/native-patient";
+} from "@pluma/contracts/clinical/workspace-ops";
+import { scheduleBlockSchema } from "@pluma/contracts/clinical/schedule";
+import { appointmentOutputSchema } from "@pluma/contracts/appointment";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import { Effect, Schema } from "effect";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { applyDelta, inspectDelta, publishSnapshot } from "@medsuite/vault-store";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { applyDelta, inspectDelta, publishSnapshot } from "@pluma/vault-store";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
 
 const route = "/api/integrations/google-calendar";
 const date = "2031-03-09";
@@ -147,7 +147,7 @@ test("authorizes without a callback cookie, consumes state once, refreshes concu
     const serialized = JSON.stringify(await status(api));
     expect(serialized).not.toContain(fakeAccessToken);
     expect(serialized).not.toContain(fakeRefreshToken);
-    const vault = join(api.directory, "clinic.pepvault");
+    const vault = join(api.directory, "clinic.plumavault");
     expect(existsSync(vault + "-wal")).toBe(true);
     for (const file of [vault, vault + "-wal"]) {
       const bytes = readFileSync(file);
@@ -400,7 +400,7 @@ test("applies every page atomically, recovers from 410, synchronizes owned mirro
         summary: "Ocupado · Pluma Health",
         visibility: "private",
         extendedProperties: {
-          private: { medsuiteAppointmentId: expect.stringMatching(/^[0-9a-f]{64}$/u) },
+          private: { plumaAppointmentId: expect.stringMatching(/^[0-9a-f]{64}$/u) },
         },
       });
     }

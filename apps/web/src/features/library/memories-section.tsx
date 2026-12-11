@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { AssistantMemory, LibraryScope } from "@medsuite/contracts/clinical/library";
+import type { AssistantMemory, LibraryScope } from "@pluma/contracts/clinical/library";
 import {
   Button,
   EmptyState,

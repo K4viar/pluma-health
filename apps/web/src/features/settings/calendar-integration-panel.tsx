@@ -2,14 +2,14 @@ import {
   googleCalendarDirectionLabels,
   googleCalendarPrivacy,
   googleCalendarStatusLabels,
-} from "@medsuite/client-runtime/google-calendar";
+} from "@pluma/client-runtime/google-calendar";
 import {
   googleCalendarDirections,
   googleCalendarDirectionSchema,
   type GoogleCalendarDirection,
   type GoogleCalendarIntegration,
-} from "@medsuite/contracts/clinical/workspace-ops";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/contracts/clinical/workspace-ops";
+import { newId } from "@pluma/shared/ids";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";

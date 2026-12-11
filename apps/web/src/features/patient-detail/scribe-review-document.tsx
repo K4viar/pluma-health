@@ -1,6 +1,6 @@
-import { clinicalTemplateFieldLabel } from "@medsuite/shared/rich-text";
-import { scribeReviewRange } from "@medsuite/client-runtime/acoustic-review";
-import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
+import { clinicalTemplateFieldLabel } from "@pluma/shared/rich-text";
+import { scribeReviewRange } from "@pluma/client-runtime/acoustic-review";
+import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import { EditorContent, Mark, useEditor, type JSONContent } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { useLayoutEffect, useRef } from "react";

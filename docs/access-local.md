@@ -3,7 +3,7 @@
 ## Primeiro uso (Pluma Health Desktop)
 
 O **Pluma Health Desktop (Electron)** é o servidor principal do prontuário em Windows, Linux e macOS.
-Ele inicia automaticamente o servidor embutido (`pep-local`), o motor clínico Lean nativo
+Ele inicia automaticamente o servidor embutido (`pluma-health`), o motor clínico Lean nativo
 (`medcalc_native`) e a interface gráfica em uma janela dedicada.
 
 Ao abrir o aplicativo pela primeira vez, crie o cofre com uma senha mestra e guarde a chave de
@@ -15,7 +15,7 @@ O servidor embutido escuta `127.0.0.1:8787` por padrão e armazena o cofre na pa
 sistema operacional (ou no caminho passado por `--vault` ou salvo em `desktop-config.json`, que
 aceita apenas opções não secretas). Nenhum segredo em `.env` é necessário. Não coloque o arquivo de
 trabalho, WAL ou journal em OneDrive, Dropbox ou outro diretório sincronizado. Use cópias
-imutáveis `.pepvault` produzidas em Configurações.
+imutáveis `.plumavault` produzidas em Configurações.
 
 **Ao fechar a janela do Pluma Health Desktop (inclusive no macOS), o servidor embutido encerra de forma
 controlada**, fechando todas as conexões WebSocket com código `1001`, desconectando imediatamente
@@ -28,10 +28,10 @@ Inicialize o cofre e o administrador no próprio computador. Para atender à red
 Tailnet, execute o Caddy no mesmo computador com o perfil
 [`Caddyfile.pqc`](../packaging/Caddyfile.pqc).
 
-1. Defina `MEDSUITE_HTTPS_ORIGIN` com a origem do proxy, por exemplo
-   `https://clinica.tailnet.ts.net`. Defina `MEDSUITE_HTTPS_BIND` com o IP da interface da
+1. Defina `PLUMA_HTTPS_ORIGIN` com a origem do proxy, por exemplo
+   `https://clinica.tailnet.ts.net`. Defina `PLUMA_HTTPS_BIND` com o IP da interface da
    clínica ou da Tailnet. Em caso de outra porta para o servidor interno, defina
-   `MEDSUITE_LOCAL_PORT` com a mesma porta passada ao Pluma Health.
+   `PLUMA_LOCAL_PORT` com a mesma porta passada ao Pluma Health.
 2. Configure um certificado HTTPS que os clientes confiem. Para um nome `.ts.net`, habilite
    HTTPS na Tailnet e conceda ao Caddy acesso ao serviço de certificados do Tailscale.
    [Configuração de TLS do Caddy](https://caddyserver.com/docs/caddyfile/directives/tls)
@@ -47,7 +47,7 @@ do perfil do proxy que atende aos clientes. [RFC 10024](https://datatracker.ietf
 
 Para desenvolver no repositório, use a versão do Bun definida em `.bun-version`. Use
 `bun run dev:desktop` para abrir o Electron com o servidor embutido. Para rodar servidor e Vite
-separadamente, use `bun run dev` com `PEP_LOCAL_WEB_ORIGIN=http://127.0.0.1:5173`.
+separadamente, use `bun run dev` com `PLUMA_WEB_ORIGIN=http://127.0.0.1:5173`.
 
 Em **Configurações → Equipe e sessões**, o QR Code envia ao celular um token de uso único e
 os endereços configurados. O celular usa esses endereços para validar o token e abrir o login.
@@ -210,7 +210,7 @@ uv run --no-project --python 3.13.16 apps/local-ai/install.py --d1-only
 
 No Windows x64, esse comando também instala o runtime CPU do llama.cpp. Nas demais
 plataformas, instale um [llama.cpp compatível](https://huggingface.co/LiquidAI/d1-2B-GGUF)
-e indique o executável com `PEP_LOCAL_LLAMA_SERVER_BIN`. Reinicie o Pluma Health e selecione
+e indique o executável com `PLUMA_LLAMA_SERVER_BIN`. Reinicie o Pluma Health e selecione
 **Liquid d1-2B** na função correspondente em **Preparar IA**.
 
 Para instalar também o OpenMed PII, execute o instalador sem `--ocr-only` ou `--d1-only`.
@@ -224,20 +224,20 @@ Para transcrição com separação de vozes (CUDA BF16 quando disponível ou CPU
 primeira captura e o encerra junto com o Pluma Health Desktop. O instalador verifica o ambiente PyTorch e extrai
 os pesos antes do uso. Execute o instalador novamente se você só tem os arquivos `.nemo`.
 A instalação pode usar
-`PEP_LOCAL_NEMOTRON_DIR` para trocar o diretório padrão. Ao iniciar o aplicativo, use a mesma
+`PLUMA_NEMOTRON_DIR` para trocar o diretório padrão. Ao iniciar o aplicativo, use a mesma
 variável ou `--nemotron-directory` para indicar esse diretório.
 
 Em hosts com GPU, ao iniciar uma nova captura com o Nemotron descarregado, o servidor aguarda as tarefas de
 inferência que usam a GPU, solicita o descarregamento do Strata configurado e verifica a
 disponibilidade da reserva de VRAM antes de iniciar o processo auxiliar. A variável
-`PEP_LOCAL_GPU_HANDOFF_TIMEOUT_MS` ajusta o prazo para a troca, de 30 segundos por padrão
+`PLUMA_GPU_HANDOFF_TIMEOUT_MS` ajusta o prazo para a troca, de 30 segundos por padrão
 e até 90 segundos. A falta de memória livre aparece como erro ao iniciar a captura.
 Se o Strata Desktop estiver usando toda a VRAM, descarregue o Inkling no Strata antes de
 iniciar a captura.
 
 O refinamento reutiliza o áudio já processado pelo encoder. Para manter apenas a transcrição
-greedy, inicie o servidor com `PEP_LOCAL_REFINEMENT_ENABLED=0`. A variável
-`PEP_LOCAL_FUNNEL1_CONFIG` aceita um objeto JSON com os limiares que deseja ajustar, por exemplo
+greedy, inicie o servidor com `PLUMA_REFINEMENT_ENABLED=0`. A variável
+`PLUMA_FUNNEL1_CONFIG` aceita um objeto JSON com os limiares que deseja ajustar, por exemplo
 `{"dTie":0.06}`. Uma configuração inválida registra um erro local e mantém a captura greedy.
 O tempo limite de cada decodificação B1 começa quando recebe a reserva de execução. Ao parar a captura, um
 limite independente encerra a espera por todos os refinamentos pendentes e conserva os finais
@@ -264,8 +264,8 @@ o caminho `/api/integrations/google-calendar/callback`. Use HTTPS para clientes 
 Para uso local no mesmo computador, o Google aceita HTTP em loopback com porta fixa. O endereço
 precisa ser acessível pelo navegador que abre o consentimento. [Regras de retorno do Google](https://developers.google.com/identity/protocols/oauth2/web-server#uri-validation)
 
-Forneça `MEDSUITE_GOOGLE_CALENDAR_CLIENT_ID`, `MEDSUITE_GOOGLE_CALENDAR_CLIENT_SECRET` e
-`MEDSUITE_GOOGLE_CALENDAR_REDIRECT_URI` no ambiente de inicialização do servidor ou do processo
+Forneça `PLUMA_GOOGLE_CALENDAR_CLIENT_ID`, `PLUMA_GOOGLE_CALENDAR_CLIENT_SECRET` e
+`PLUMA_GOOGLE_CALENDAR_REDIRECT_URI` no ambiente de inicialização do servidor ou do processo
 Electron. Guarde o segredo no mecanismo de configuração do host. Mantenha o segredo fora da
 linha de comando, do repositório e da configuração do Electron.
 
@@ -281,7 +281,7 @@ nova identidade do dispositivo, conecte o Google Agenda novamente.
 
 ## Cópias e restauração
 
-Configurações permite gerar, baixar e verificar um snapshot `.pepvault`. Cópias automáticas
+Configurações permite gerar, baixar e verificar um snapshot `.plumavault`. Cópias automáticas
 guardam somente o arquivo já criptografado; não precisam de uma senha adicional em variável de
 ambiente. Em **Configurações → Backup e dados**, combine rotinas por intervalo, após concluir
 atendimentos, diariamente em horário e fuso definidos ou no encerramento normal do aplicativo.
@@ -304,9 +304,9 @@ na restauração" na lista de cópias. Para uma cópia externa maior, use a rest
 Pluma Health Desktop fechado.
 
 Para recuperar em um novo arquivo com o aplicativo fechado, execute o binário do servidor embutido
-(`pep-local` / `pep-local.exe`):
+(`pluma-health` / `pluma-health.exe`):
 
-`pep-local.exe --restore-source copia.pepvault --restore-as-new --vault recuperacao/novo.pepvault`
+`pluma-health.exe --restore-source copia.plumavault --restore-as-new --vault recuperacao/novo.plumavault`
 
 Crie uma pasta de destino vazia antes de executar o comando. Cada pasta comporta um único cofre.
 Forneça pela entrada padrão um objeto JSON com o campo `passphrase`.
@@ -315,8 +315,8 @@ Não coloque senhas nos argumentos, histórico do terminal, arquivos `.env` ou s
 ## Recuperação administrativa
 
 1. Feche o Pluma Health Desktop (ou o servidor que usa o cofre).
-2. Execute `pep-local.exe --recover-admin --vault clinic.pepvault --confirm-local-recovery` (ou
-   `bun run recover:admin -- --confirm-local-recovery --vault clinic.pepvault` no repositório).
+2. Execute `pluma-health.exe --recover-admin --vault clinic.plumavault --confirm-local-recovery` (ou
+   `bun run recover:admin -- --confirm-local-recovery --vault clinic.plumavault` no repositório).
 3. Forneça pela entrada padrão um objeto JSON com `recoveryPassphrase`, `email`, `newPassword` e
    `reason`. Use um meio protegido de entrada; não grave as senhas em arquivo nem em comandos do
    histórico.

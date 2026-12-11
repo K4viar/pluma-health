@@ -1,5 +1,5 @@
-import { readJson, runHttpRequest } from "@medsuite/client-runtime/rpc";
-import { readAssistantMessageStream } from "@medsuite/client-runtime/assistant";
+import { readJson, runHttpRequest } from "@pluma/client-runtime/rpc";
+import { readAssistantMessageStream } from "@pluma/client-runtime/assistant";
 import {
   assistantDocumentAssistInputSchema,
   assistantDocumentAssistOutputSchema,
@@ -8,9 +8,9 @@ import {
   type PatientOverviewSummary,
   createAssistantThreadInputSchema,
   sendAssistantMessageInputSchema,
-} from "@medsuite/contracts/ai/assistant";
-import { savedPromptSchema } from "@medsuite/contracts/clinical/library";
-import { TransportError } from "@medsuite/contracts/errors";
+} from "@pluma/contracts/ai/assistant";
+import { savedPromptSchema } from "@pluma/contracts/clinical/library";
+import { TransportError } from "@pluma/contracts/errors";
 import { Schema } from "effect";
 import { clientRuntime } from "../../connection/runtime";
 import { getActiveApiBaseUrl } from "./client";

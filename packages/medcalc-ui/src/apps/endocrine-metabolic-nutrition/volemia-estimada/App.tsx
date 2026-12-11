@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateEstimatedBloodVolume } from "@medsuite/medcalc-core/apps/endocrine-metabolic-nutrition/volemia-estimada/calculate";
+import { evaluateEstimatedBloodVolume } from "@pluma/medcalc-core/apps/endocrine-metabolic-nutrition/volemia-estimada/calculate";
 import {
   parseInput,
   estimatedBloodVolumeFields,
-} from "@medsuite/medcalc-presentation/forms/volemia-estimada";
+} from "@pluma/medcalc-presentation/forms/volemia-estimada";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

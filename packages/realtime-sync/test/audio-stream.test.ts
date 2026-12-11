@@ -1,5 +1,5 @@
-import { AudioStreamId, EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
-import type { TranscriptInterim } from "@medsuite/contracts/realtime/audio-stream";
+import { AudioStreamId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
+import type { TranscriptInterim } from "@pluma/contracts/realtime/audio-stream";
 import { expect, test } from "bun:test";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -36,7 +36,7 @@ test.each([
   [250, 8000],
   [500, 16000],
 ])("stages %i ms frames in order and rejects replays", async (frameDurationMs, frameBytes) => {
-  const directory = await mkdtemp(join(tmpdir(), "medsuite-audio-test-"));
+  const directory = await mkdtemp(join(tmpdir(), "pluma-audio-test-"));
   try {
     const layer = AudioStreamManagerLive.pipe(
       Layer.provide(makeTempFileAudioStagingLayer(directory)),
@@ -215,7 +215,7 @@ test("a staging failure leaves its sequence retryable and concurrent retries com
 });
 
 test("expiry deletes the disk stage and rejects resumption", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "medsuite-audio-expiry-test-"));
+  const directory = await mkdtemp(join(tmpdir(), "pluma-audio-expiry-test-"));
   try {
     const layer = AudioStreamManagerLive.pipe(
       Layer.provide(makeTempFileAudioStagingLayer(directory)),

@@ -1,11 +1,11 @@
 import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import { parseSchemaForm } from "../index";
 
-import { gelfCriteria } from "@medsuite/medcalc-core/apps/oncology-hematology/criterios-gelf-linfoma-folicular/criteria";
+import { gelfCriteria } from "@pluma/medcalc-core/apps/oncology-hematology/criterios-gelf-linfoma-folicular/criteria";
 import {
   gelfInputSchema,
   type GelfInput,
-} from "@medsuite/medcalc-core/apps/oncology-hematology/criterios-gelf-linfoma-folicular/schema";
+} from "@pluma/medcalc-core/apps/oncology-hematology/criterios-gelf-linfoma-folicular/schema";
 
 export const gelfFields: SimpleCalculatorField[] = gelfCriteria.map((criterion) => ({
   kind: "yes-no" as const,

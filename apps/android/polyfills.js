@@ -13,7 +13,7 @@ globalThis.TextDecoder ??= TextDecoder;
 globalThis.btoa ??= encode;
 RegExp.escape ??= escapeRegExp;
 globalThis.atob ??= decode;
-globalThis.crypto.randomUUID ??= () => NativeModules.PepHubPlatform.newRequestId();
+globalThis.crypto.randomUUID ??= () => NativeModules.PlumaHubPlatform.newRequestId();
 for (const [key, value] of Object.entries({ toSorted, toReversed, findLastIndex })) {
   if (!(key in Array.prototype))
     Object.defineProperty(Array.prototype, key, { value, configurable: true, writable: true });

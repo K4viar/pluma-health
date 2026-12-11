@@ -1,12 +1,12 @@
 import { Schema } from "effect";
-import { ClinicalFactError } from "@medsuite/clinical-facts/patient";
+import { ClinicalFactError } from "@pluma/clinical-facts/patient";
 import {
   PrescriptionSafetyBlockedError,
   ZdrPolicyViolationError,
-} from "@medsuite/contracts/primitives/errors";
-import { VaultLifecycleError } from "@medsuite/contracts/vault";
-import { AppError } from "@medsuite/shared/errors";
-import { VaultError } from "@medsuite/vault-store";
+} from "@pluma/contracts/primitives/errors";
+import { VaultLifecycleError } from "@pluma/contracts/vault";
+import { AppError } from "@pluma/shared/errors";
+import { VaultError } from "@pluma/vault-store";
 import type { ErrorHandler } from "hono";
 
 export const nativeHttpError: ErrorHandler = (error, c) => {

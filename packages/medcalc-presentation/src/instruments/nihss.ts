@@ -1,5 +1,5 @@
-import type { NihssAssessmentInput } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
-import type { NihssScore } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/nihss/types";
+import type { NihssAssessmentInput } from "@pluma/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
+import type { NihssScore } from "@pluma/medcalc-core/apps/neurology-stroke-coma/nihss/types";
 
 export type NihssAssessment = Omit<NihssAssessmentInput, "untestableJustification">;
 

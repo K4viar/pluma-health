@@ -9,7 +9,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { canonicalBytes } from "@medsuite/vault-crypto";
+import { canonicalBytes } from "@pluma/vault-crypto";
 import { VaultError } from "./format";
 import { createImageProof } from "./image-proof";
 

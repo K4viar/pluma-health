@@ -1,5 +1,5 @@
 {
-  "name": "@medsuite/desktop",
+  "name": "@pluma/desktop",
   "version": "0.0.1-alpha",
   "private": true,
   "type": "module",
@@ -11,9 +11,9 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@medsuite/contracts": "workspace:*",
+    "@pluma/contracts": "workspace:*",
     "effect": "catalog:",
-    "@medsuite/shared": "workspace:*"
+    "@pluma/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

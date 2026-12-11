@@ -1,4 +1,4 @@
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import { Schema } from "effect";
 import {
   closeSync,
@@ -18,8 +18,8 @@ import {
   VaultInactivityTimeoutSchema,
   VaultLifecycleError,
   VaultPublicProfileSchema,
-} from "@medsuite/contracts/vault";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/contracts/vault";
+import { newId } from "@pluma/shared/ids";
 
 const EncryptedEnvelopeSchema = Schema.Struct({
   version: Schema.Literal(1),

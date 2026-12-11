@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { mkdirSync } from "node:fs";
 import { Schema } from "effect";
-import { RefinedSegment } from "@medsuite/contracts/realtime/audio-stream";
+import { RefinedSegment } from "@pluma/contracts/realtime/audio-stream";
 import {
   DATASET_CASE_IDS,
   ReferenceTranscriptSchema,
@@ -224,7 +224,7 @@ if (!values.report) throw new Error("Informe --report com o destino do relatóri
 const dataset = resolve(values["dataset-dir"] ?? defaultDatasetDirectory());
 const install = resolve(
   values["nemotron-dir"] ??
-    process.env.PEP_LOCAL_NEMOTRON_DIR ??
+    process.env.PLUMA_NEMOTRON_DIR ??
     defaultStoragePath(
       localDataHome(process.platform, process.env, homedir(), join),
       "nemotron",

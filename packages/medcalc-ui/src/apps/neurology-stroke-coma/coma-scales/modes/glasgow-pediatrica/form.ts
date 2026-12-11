@@ -1,22 +1,18 @@
 import { Option, Schema } from "effect";
-import {
-  readFormInteger,
-  readFormSelect,
-  type SimpleFormState,
-} from "@medsuite/medcalc-presentation";
+import { readFormInteger, readFormSelect, type SimpleFormState } from "@pluma/medcalc-presentation";
 
-import { pediatricGcsInputSchema } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/schema";
+import { pediatricGcsInputSchema } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/schema";
 import {
   getPediatricGcsDescriptorSet,
   type PediatricGcsAgeGroups,
-} from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/age";
-import type { PediatricGcsInput } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/schema";
+} from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/age";
+import type { PediatricGcsInput } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/schema";
 
 export {
   PEDIATRIC_GCS_EYE_OPTIONS,
   PEDIATRIC_GCS_OPTIONS_BY_AGE,
   type PediatricGcsOption,
-} from "@medsuite/medcalc-presentation/instruments/glasgow-pediatrica";
+} from "@pluma/medcalc-presentation/instruments/glasgow-pediatrica";
 type ComponentValue = number | "intubated" | "not-testable";
 
 function readComponent(form: SimpleFormState, name: string): ComponentValue | null {

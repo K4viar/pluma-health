@@ -1,11 +1,11 @@
-import { withModelLease, type DecisionModel, type InjectedModel } from "@medsuite/ai-pipeline";
-import type { LocalResourceId } from "@medsuite/contracts/ai/local-resources";
-import type { ClinicianAiSettings, LocalProvider } from "@medsuite/contracts/ai/provider-config";
-import { AudioStreamId, EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
+import { withModelLease, type DecisionModel, type InjectedModel } from "@pluma/ai-pipeline";
+import type { LocalResourceId } from "@pluma/contracts/ai/local-resources";
+import type { ClinicianAiSettings, LocalProvider } from "@pluma/contracts/ai/provider-config";
+import { AudioStreamId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { Effect, Schema, Stream } from "effect";
-import { AppError } from "@medsuite/shared/errors";
+import { AppError } from "@pluma/shared/errors";
 import { GpuScheduler } from "../gpu-scheduler";
 import { NativeOcr } from "../ocr-backend";
 import { nemotronVramMib, testNemotronInstallation } from "../nemotron-transcription";

@@ -65,8 +65,8 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.some((value) => value !== "--inject-plaintext"))
     throw new Error("Unsupported proof argument");
-  const directory = mkdtempSync(join(tmpdir(), "pep-local-native-vault-proof-"));
-  const path = join(directory, "clinic.pepvault");
+  const directory = mkdtempSync(join(tmpdir(), "pluma-health-native-vault-proof-"));
+  const path = join(directory, "clinic.plumavault");
   const passphrase = `SYNTHETIC_RECOVERY_${randomUUID()}`;
   const actor = { id: `opaque_actor_${randomUUID()}`, name: "Médica Sintética", role: "clinician" };
   const viewer = { id: `opaque_viewer_${randomUUID()}`, name: "Leitora Sintética", role: "viewer" };
@@ -153,7 +153,7 @@ async function main() {
       reason: "Tentativa sem alteração",
     });
     assert.throws(() => vault.append(noop, nativePatientReducer));
-    const forkPath = join(directory, "fork.pepvault");
+    const forkPath = join(directory, "fork.plumavault");
     copyFileSync(rollbackCopy.path, forkPath, constants.COPYFILE_EXCL);
     const fork = await openVault(forkPath, passphrase);
     handles.push(fork);
@@ -232,7 +232,7 @@ async function main() {
     restored.close();
     assert.throws(() => searchNativePatients(restored, { search: "corrigido" }), /closed/u);
     assert.ok(!existsSync(copy.path + "-wal") && !existsSync(copy.path + "-shm"));
-    const corrupt = join(directory, "tampered.pepvault");
+    const corrupt = join(directory, "tampered.plumavault");
     copyFileSync(copy.path, corrupt, constants.COPYFILE_EXCL);
     {
       using raw = new Database(corrupt);
@@ -240,7 +240,7 @@ async function main() {
     }
     await assert.rejects(openVault(corrupt, passphrase));
     assert.equal(hash(copy.path), copy.sha256);
-    const brokenIndex = join(directory, "missing-index.pepvault");
+    const brokenIndex = join(directory, "missing-index.plumavault");
     copyFileSync(copy.path, brokenIndex, constants.COPYFILE_EXCL);
     {
       using raw = new Database(brokenIndex);
@@ -371,7 +371,7 @@ async function verifySnapshotTransport(
   assert.deepEqual(readdirSync(staging), []);
   assert.equal(files(destination).length, 1);
   assert.equal(leaks(files(destination), sentinels), 0);
-  const target = join(directory, "snapshot-restored.pepvault");
+  const target = join(directory, "snapshot-restored.plumavault");
   const receipt = await restoreSnapshot(snapshot.path, passphrase, target, {
     sha256: snapshot.sha256,
     checkpoint: vault.verify().checkpoint,
@@ -389,7 +389,7 @@ async function verifySnapshotTransport(
   }
   await assert.rejects(restoreSnapshot(snapshot.path, passphrase, target));
   assert.equal(hash(target), receipt.sha256);
-  const refused = join(directory, "snapshot-refused.pepvault");
+  const refused = join(directory, "snapshot-refused.plumavault");
   await assert.rejects(restoreSnapshot(snapshot.path, "WRONG_SYNTHETIC_RECOVERY", refused));
   assert.equal(existsSync(refused), false);
   assert.equal(hash(snapshot.path), snapshot.sha256);

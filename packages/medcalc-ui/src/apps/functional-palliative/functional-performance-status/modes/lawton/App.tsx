@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
-import { type SimpleFormState } from "@medsuite/medcalc-presentation";
+import { type SimpleFormState } from "@pluma/medcalc-presentation";
 import {
   CalculatorActionButton,
   CalculatorCanvas,
@@ -11,8 +11,8 @@ import {
   useLeanDescriptor,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateLawton } from "@medsuite/medcalc-core/apps/functional-palliative/functional-performance-status/modes/lawton/calculate";
-import { lawtonFieldsFromSchema, parseInput } from "@medsuite/medcalc-presentation/forms/lawton";
+import { evaluateLawton } from "@pluma/medcalc-core/apps/functional-palliative/functional-performance-status/modes/lawton/calculate";
+import { lawtonFieldsFromSchema, parseInput } from "@pluma/medcalc-presentation/forms/lawton";
 
 const loadLawtonDescriptor = leanFormLoader(lawtonFieldsFromSchema);
 

@@ -1,9 +1,9 @@
 import { version as appVersion } from "../package.json";
 import { Effect, Schema } from "effect";
 import type { Hono } from "hono";
-import { pepEnvironmentResponseSchema } from "@medsuite/contracts/environment";
-import { ServerEnvironmentIdentity } from "@medsuite/server-runtime/native-runtime";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
+import { plumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
+import { ServerEnvironmentIdentity } from "@pluma/server-runtime/native-runtime";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import type { CreateNativeAppInput } from "./native-app";
 import type { NativeRouteAccess } from "./native-route-access";
 import { discoverServerEndpoints } from "./network-endpoints";
@@ -28,13 +28,13 @@ export function registerNativeEnvironmentRoutes(
       extraOrigins: input.extraOrigins,
     });
     return c.json(
-      Schema.decodeUnknownSync(pepEnvironmentResponseSchema)({
+      Schema.decodeUnknownSync(plumaEnvironmentResponseSchema)({
         environment: {
           deploymentMode: input.deploymentMode ?? "local",
           environmentId,
           label: "Pluma Health",
           serverVersion: appVersion,
-          databaseLabel: "clinic.pepvault",
+          databaseLabel: "clinic.plumavault",
           platform: {
             os: ["win32", "linux", "darwin"].includes(process.platform)
               ? process.platform === "win32"
@@ -73,7 +73,7 @@ export function registerNativeEnvironmentRoutes(
     return c.json({
       database: {
         encrypted: true,
-        path: "clinic.pepvault",
+        path: "clinic.plumavault",
         driver: "bun:sqlite/application-aead",
         sqliteHeaderIsPlaintext: true,
       },

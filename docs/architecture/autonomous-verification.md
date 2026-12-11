@@ -16,22 +16,22 @@ Use o Bun indicado em `.bun-version` e o toolchain Lean de `formal/medcalc-lean/
 bun install --frozen-lockfile
 bun x playwright install --with-deps chromium
 (cd formal/medcalc-lean && lake build medcalc_native)
-bun run --filter @medsuite/web build
+bun run --filter @pluma/web build
 bun run test:explore
 ```
 
 Para conservar uma clínica, use um diretório vazio. O runner abre uma cópia e exige o manifesto adjacente ao arquivo.
 
 ```sh
-bun run seed:chaotic -- --seed 42 --out /tmp/medsuite-clinica-42
-bun run test:bombadil -- --vault /tmp/medsuite-clinica-42/clinic.pepvault --duration 30 --viewport mobile
+bun run seed:chaotic -- --seed 42 --out /tmp/pluma-clinica-42
+bun run test:bombadil -- --vault /tmp/pluma-clinica-42/clinic.plumavault --duration 30 --viewport mobile
 ```
 
 ## Diagnóstico e reprodução
 
-- **Propriedades em memória.** Copie a seed do erro e rode o arquivo indicado com `MEDSUITE_PBT_SEED=42 MEDSUITE_PBT_RUNS=50 bun test caminho/do/arquivo.property.test.ts`. A mensagem do fast-check inclui o contraexemplo reduzido e o caminho de shrinking.
-- **Modelo de UI.** Use os valores registrados na execução, por exemplo `MEDSUITE_FUZZ_SEED=42 MEDSUITE_FUZZ_RUNS=5 MEDSUITE_FUZZ_MAX_COMMANDS=20 bun run test:fuzz-ui`. Em caso de falha, consulte os comandos reduzidos, o viewport e o tema em `output/fuzz-ui/`. Abra o trace com `bun x playwright show-trace output/fuzz-ui/trace.zip`.
-- **Bombadil.** `bun run test:bombadil -- --seed 42 --duration 30` seleciona a clínica. Cada rodada grava um diretório em `output/bombadil/` com a contagem de estados, transições de rota e cabeçalhos observados. Para ver a ação, o screenshot e os valores da propriedade violada, rode `bun x bombadil browser inspect "$RUN/trace.bin"`, com `RUN` apontando para esse diretório. A reprodução de ações usa o trace e a clínica preservada com os mesmos identificadores. Rode `bun run test:bombadil -- --vault "$RUN/replay-clinic/clinic.pepvault" --reproduce "$RUN/trace.bin"`, mantendo o viewport original. O driver sinaliza divergência quando a temporização muda.
+- **Propriedades em memória.** Copie a seed do erro e rode o arquivo indicado com `PLUMA_PBT_SEED=42 PLUMA_PBT_RUNS=50 bun test caminho/do/arquivo.property.test.ts`. A mensagem do fast-check inclui o contraexemplo reduzido e o caminho de shrinking.
+- **Modelo de UI.** Use os valores registrados na execução, por exemplo `PLUMA_FUZZ_SEED=42 PLUMA_FUZZ_RUNS=5 PLUMA_FUZZ_MAX_COMMANDS=20 bun run test:fuzz-ui`. Em caso de falha, consulte os comandos reduzidos, o viewport e o tema em `output/fuzz-ui/`. Abra o trace com `bun x playwright show-trace output/fuzz-ui/trace.zip`.
+- **Bombadil.** `bun run test:bombadil -- --seed 42 --duration 30` seleciona a clínica. Cada rodada grava um diretório em `output/bombadil/` com a contagem de estados, transições de rota e cabeçalhos observados. Para ver a ação, o screenshot e os valores da propriedade violada, rode `bun x bombadil browser inspect "$RUN/trace.bin"`, com `RUN` apontando para esse diretório. A reprodução de ações usa o trace e a clínica preservada com os mesmos identificadores. Rode `bun run test:bombadil -- --vault "$RUN/replay-clinic/clinic.plumavault" --reproduce "$RUN/trace.bin"`, mantendo o viewport original. O driver sinaliza divergência quando a temporização muda.
 - **CI.** O workflow *Autonomous UI verification* executa toda segunda-feira e aceita uma execução manual com seed, duração e número de rodadas. Em caso de falha, os artefatos conservam as evidências por sete dias.
 
 ## Clínica de carga e latência da interface
@@ -40,9 +40,9 @@ Gere uma clínica longitudinal sintética usando um diretório novo. O gerador u
 
 ```sh
 bun run seed:stress -- --out output/performance/clinica-complexa-2000
-bun run perf:unlock -- --vault output/performance/clinica-complexa-2000/clinic.pepvault --executable /caminho/para/o/executavel-empacotado --first-open --cold-files --with-login --out output/performance/abertura.json
-bun run perf:ui -- --vault output/performance/clinica-complexa-2000/clinic.pepvault --executable /caminho/para/o/executavel-empacotado --clients 1 --out output/performance/interface-1.json
-bun run perf:ui -- --vault output/performance/clinica-complexa-2000/clinic.pepvault --executable /caminho/para/o/executavel-empacotado --clients 5 --out output/performance/interface-5.json
+bun run perf:unlock -- --vault output/performance/clinica-complexa-2000/clinic.plumavault --executable /caminho/para/o/executavel-empacotado --first-open --cold-files --with-login --out output/performance/abertura.json
+bun run perf:ui -- --vault output/performance/clinica-complexa-2000/clinic.plumavault --executable /caminho/para/o/executavel-empacotado --clients 1 --out output/performance/interface-1.json
+bun run perf:ui -- --vault output/performance/clinica-complexa-2000/clinic.plumavault --executable /caminho/para/o/executavel-empacotado --clients 5 --out output/performance/interface-5.json
 ```
 
 Cada execução usa uma cópia descartável ao lado do diretório do cofre exportado, no mesmo sistema de arquivos. Os arquivos de mídia durável estão no SQLite e os áudios recentes têm arquivos cifrados adjacentes e expiração. Gere uma nova exportação para medir gravações recentes depois da expiração. O inventário em `inventory.json` traz os totais lidos do cofre e o mínimo de registros encontrado por paciente. Os áudios são sintéticos, em PCM mono de 16 kHz, com falas em português geradas por síntese de voz.

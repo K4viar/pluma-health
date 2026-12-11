@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateDkaSeverity } from "@medsuite/medcalc-core/apps/endocrine-metabolic-nutrition/diabetes-acute-metabolic/modes/gravidade-da-cetoacidose-diabetica/calculate";
+import { evaluateDkaSeverity } from "@pluma/medcalc-core/apps/endocrine-metabolic-nutrition/diabetes-acute-metabolic/modes/gravidade-da-cetoacidose-diabetica/calculate";
 import {
   parseInput,
   dkaSeverityFields,
-} from "@medsuite/medcalc-presentation/forms/gravidade-da-cetoacidose-diabetica";
+} from "@pluma/medcalc-presentation/forms/gravidade-da-cetoacidose-diabetica";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

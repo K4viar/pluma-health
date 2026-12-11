@@ -14,8 +14,8 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
-import { newId } from "@medsuite/shared/ids";
-import { canonicalBytes } from "@medsuite/vault-crypto";
+import { newId } from "@pluma/shared/ids";
+import { canonicalBytes } from "@pluma/vault-crypto";
 import { createVault, openVault, repairProjections } from "../src/index";
 import type { Vault } from "../src/index";
 import { migrate, verifySchema } from "../src/schema";
@@ -28,9 +28,9 @@ afterEach(() => {
   for (const path of owned.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 function location() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-local-vault-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-health-vault-"));
   owned.push(directory);
-  return { directory, path: join(directory, "clinic.pepvault") };
+  return { directory, path: join(directory, "clinic.plumavault") };
 }
 async function fixture() {
   const place = location();
@@ -107,7 +107,7 @@ test("SQLite receives ciphertext only; DB, WAL, SHM, opaque actors and verified 
   const copy = vault.createVerifiedCopy(copiesDir);
   const copyHash = digest(copy.path);
   expect(copyHash).toBe(copy.sha256);
-  expect(copy.path.endsWith(".pepvault")).toBe(true);
+  expect(copy.path.endsWith(".plumavault")).toBe(true);
   const second = vault.createVerifiedCopy(copiesDir);
   expect(copy.path).not.toBe(second.path);
   expect(digest(copy.path)).toBe(copyHash);
@@ -265,7 +265,7 @@ test("SQLite triggers block mutation, and tampered tables, dropped triggers, mis
   vault.close();
 
   const clone = (name: string) => {
-    const copyPath = join(directory, `${name}.pepvault`);
+    const copyPath = join(directory, `${name}.plumavault`);
     copyFileSync(path, copyPath);
     return copyPath;
   };

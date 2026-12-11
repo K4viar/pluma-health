@@ -1,6 +1,6 @@
 import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import { parseSchemaForm } from "../index";
-import { roxInputSchema } from "@medsuite/medcalc-core/apps/respiratory-oxygenation/rox-index/schema";
+import { roxInputSchema } from "@pluma/medcalc-core/apps/respiratory-oxygenation/rox-index/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

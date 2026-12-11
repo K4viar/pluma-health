@@ -1,7 +1,7 @@
 **
 !output/
 !output/cloud-release/
-!output/cloud-release/pep-local
+!output/cloud-release/pluma-health
 !output/cloud-release/medcalc_native
 !output/cloud-release/nemotron/
 !output/cloud-release/nemotron/**

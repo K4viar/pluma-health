@@ -22,7 +22,7 @@ import { getCACertificates } from "node:tls";
 import { Schema } from "effect";
 import type { Artifact, ResourcePackage } from "./catalog";
 
-const receiptName = ".medsuite-sha256.json";
+const receiptName = ".pluma-sha256.json";
 export type DownloadProgress = (
   bytes: number,
   bytesPerSecond: number | null,

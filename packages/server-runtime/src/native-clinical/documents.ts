@@ -1,50 +1,50 @@
 import { createHash } from "node:crypto";
-import { clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
+import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
 import { Context, Effect, Schema } from "effect";
 import {
   createPrescriptionInputSchema,
   prescriptionPreviewInputSchema,
-} from "@medsuite/contracts/prescription";
+} from "@pluma/contracts/prescription";
 import {
   createExamRequestInputSchema,
   updateExamRequestInputSchema,
-} from "@medsuite/contracts/exam-request";
+} from "@pluma/contracts/exam-request";
 import {
   createMedicalCertificateInputSchema,
   updateMedicalCertificateInputSchema,
-} from "@medsuite/contracts/certificate";
+} from "@pluma/contracts/certificate";
 import {
   AudioArchiveGovernanceInput,
   createPatientDocumentInputSchema,
-} from "@medsuite/contracts/patient-document";
-import type { PatientDocument } from "@medsuite/contracts/patient-document";
+} from "@pluma/contracts/patient-document";
+import type { PatientDocument } from "@pluma/contracts/patient-document";
 import {
   renalMeasurements,
   latestPossibleCollection,
   listPatientLabs,
   listPatientVitals,
-} from "@medsuite/projections/longitudinal";
-import { evaluateManualPrescriptionSafety } from "@medsuite/clinical-domain/medication-safety";
+} from "@pluma/projections/longitudinal";
+import { evaluateManualPrescriptionSafety } from "@pluma/clinical-domain/medication-safety";
 import type {
   ExternalPrescriptionProviderPort,
   PrescriptionProviderDraft,
-} from "@medsuite/contracts/rx/provider";
+} from "@pluma/contracts/rx/provider";
 import { isDeepStrictEqual } from "node:util";
-import type { PrescriptionProposal, SafetyAlert } from "@medsuite/contracts/rx/proposal";
+import type { PrescriptionProposal, SafetyAlert } from "@pluma/contracts/rx/proposal";
 import type {
   Prescription,
   UpdatePrescriptionInput,
   PrescriptionMedication,
-} from "@medsuite/contracts/prescription";
-import { newId } from "@medsuite/shared/ids";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/prescription";
+import { newId } from "@pluma/shared/ids";
+import { AppError } from "@pluma/shared/errors";
 import { makeSymbolicSignature } from "../services/clinical-signature";
-import { expectEncounterContext, validateDocumentPayload } from "@medsuite/clinical-domain/payload";
+import { expectEncounterContext, validateDocumentPayload } from "@pluma/clinical-domain/payload";
 import { warningMessages, requireWarningOverride } from "../services/prescription-review";
 import type { ClinicalContext } from "./context";
 import type { NativeEncounters } from "./encounters";
-import { listProtocols, pediatricCheck } from "@medsuite/rx-protocols";
-import { PediatricWeightInput } from "@medsuite/contracts/rx/protocol";
+import { listProtocols, pediatricCheck } from "@pluma/rx-protocols";
+import { PediatricWeightInput } from "@pluma/contracts/rx/protocol";
 
 export class NativeDocuments {
   constructor(

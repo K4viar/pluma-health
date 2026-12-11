@@ -1,13 +1,13 @@
-import { clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
+import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
 import { patientPii } from "./patient-pii";
-import { stableJsonStringify } from "@medsuite/shared/json";
+import { stableJsonStringify } from "@pluma/shared/json";
 import {
   clinicalNoteEvidence,
   clinicalTemplateFields,
   clinicalTemplateFieldKey,
   hasClinicalTemplatePolicy,
   richTextToPlainText,
-} from "@medsuite/shared/rich-text";
+} from "@pluma/shared/rich-text";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import {
@@ -17,30 +17,30 @@ import {
   ScribeService,
   type ScorePipelineCard,
   type ScoreSource,
-} from "@medsuite/ai-pipeline";
-import { AcceptedScoreFactSchema } from "@medsuite/clinical-facts/record";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { PrescriptionSafetyBlockedError } from "@medsuite/contracts/primitives/errors";
-import { EncounterId, PatientId, ProposalId } from "@medsuite/contracts/primitives/ids";
-import type { TranscriptSpeaker } from "@medsuite/contracts/realtime/audio-stream";
-import type { RealtimeEnvelope } from "@medsuite/contracts/realtime/protocol";
+} from "@pluma/ai-pipeline";
+import { AcceptedScoreFactSchema } from "@pluma/clinical-facts/record";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { PrescriptionSafetyBlockedError } from "@pluma/contracts/primitives/errors";
+import { EncounterId, PatientId, ProposalId } from "@pluma/contracts/primitives/ids";
+import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
+import type { RealtimeEnvelope } from "@pluma/contracts/realtime/protocol";
 import {
   encounterProposalGenerationSeconds,
   type ApprovePrescriptionInput,
   type ApproveScoreInput,
   type ScribeProposalInput,
-} from "@medsuite/contracts/realtime/encounter-api";
-import { ProposedMedicationItem, type PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
+} from "@pluma/contracts/realtime/encounter-api";
+import { ProposedMedicationItem, type PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import {
   getPatientLongitudinalContext,
   latestPossibleCollection,
   renalMeasurements,
   listEncounterTranscriptTurns,
-} from "@medsuite/projections/longitudinal";
-import { RxProtocolEngine, type RxPatientContext } from "@medsuite/rx-protocols";
-import { normalizeMedicationSafetyText } from "@medsuite/clinical-domain/medication-safety";
-import { AppError } from "@medsuite/shared/errors";
-import { YjsRoomManager } from "@medsuite/realtime-sync";
+} from "@pluma/projections/longitudinal";
+import { RxProtocolEngine, type RxPatientContext } from "@pluma/rx-protocols";
+import { normalizeMedicationSafetyText } from "@pluma/clinical-domain/medication-safety";
+import { AppError } from "@pluma/shared/errors";
+import { YjsRoomManager } from "@pluma/realtime-sync";
 import { Context, Effect, Layer, PubSub, Schema } from "effect";
 import { calculatorDiscovery, aiSettings, AiSettingsService } from "./ai-settings";
 import { EncounterEvents } from "./encounter-events";
@@ -944,5 +944,5 @@ const makeEncounterAi = Effect.gen(function* () {
 export class EncounterAiService extends Context.Service<
   EncounterAiService,
   Effect.Success<typeof makeEncounterAi>
->()("@medsuite/EncounterAiService") {}
+>()("@pluma/EncounterAiService") {}
 export const EncounterAiLive = Layer.effect(EncounterAiService, makeEncounterAi);

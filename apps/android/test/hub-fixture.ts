@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
-import type { AssistantXmlHttpRequest } from "@medsuite/client-runtime/assistant";
-import type { Fetch } from "@medsuite/client-runtime/rpc";
+import type { AssistantXmlHttpRequest } from "@pluma/client-runtime/assistant";
+import type { Fetch } from "@pluma/client-runtime/rpc";
 import { createNativeHttpFixture } from "../../server/bun-test/native-http-helpers";
 import { snapshotSelectors } from "./native-modules";
 
@@ -18,7 +18,7 @@ export async function createAndroidFixture(
     expect(source.origin).toBe(origin);
     const headers = new Headers(init?.headers);
     expect(headers.get("Origin")).toBe(origin);
-    expect(headers.get("X-PEP-Android-Cookie-Epoch")).toBe("0");
+    expect(headers.get("X-Pluma-Android-Cookie-Epoch")).toBe("0");
     headers.set("Origin", api.origin);
     headers.set("Cookie", cookie);
     const response = await fetch(api.origin + source.pathname + source.search, {

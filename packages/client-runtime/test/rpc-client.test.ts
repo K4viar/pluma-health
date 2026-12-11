@@ -63,13 +63,13 @@ describe("RPC client", () => {
       }),
     ).resolves.toEqual({ ok: true });
 
-    baseUrl = "http://pep.local:8787";
+    baseUrl = "http://pluma.local:8787";
     await client.api.settings.$put({ json: { enabled: true } });
 
     expect(requests[0]?.url).toBe("http://127.0.0.1:8787/api/patients/patient-1?view=summary");
     expect(requests[0]?.init.credentials).toBe("include");
     expect(requests[0]?.init.method).toBe("PATCH");
-    expect(requests[1]?.url).toBe("http://pep.local:8787/api/settings");
+    expect(requests[1]?.url).toBe("http://pluma.local:8787/api/settings");
     expect(requests[1]?.init.method).toBe("PUT");
   });
 

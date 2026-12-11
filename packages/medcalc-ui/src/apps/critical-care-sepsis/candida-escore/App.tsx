@@ -1,8 +1,8 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateCandidaScore } from "@medsuite/medcalc-core/apps/critical-care-sepsis/candida-escore/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/candida-escore";
+import { evaluateCandidaScore } from "@pluma/medcalc-core/apps/critical-care-sepsis/candida-escore/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/candida-escore";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ocrReportText } from "@medsuite/client-runtime/lab-review";
+import { ocrReportText } from "@pluma/client-runtime/lab-review";
 import { clinicalApi } from "../../lib/api/client";
 import { readKnowledgeFile, ScannedKnowledgePdf } from "../../lib/knowledge-import";
 import { readNativeOcr, useNativeExecution } from "../../lib/native-execution";
 import { readDeviceOcr, supportsDeviceOcr } from "../../lib/device-ocr";
 import { readOcrUpload } from "../../lib/ocr-upload";
 import { useAbortableRequest } from "../../lib/use-abortable-request";
-import type { KnowledgeDocument, LibraryScope } from "@medsuite/contracts/clinical/library";
+import type { KnowledgeDocument, LibraryScope } from "@pluma/contracts/clinical/library";
 import {
   Button,
   EmptyState,

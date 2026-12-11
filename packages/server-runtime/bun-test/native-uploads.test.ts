@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { EncryptedRestoreUploads } from "../src/services/native-uploads";
-import { AppError } from "@medsuite/shared/errors";
+import { AppError } from "@pluma/shared/errors";
 function pendingBody(value: number) {
   const waiting = Promise.withResolvers<void>();
   let controller: ReadableStreamDefaultController<Uint8Array>,

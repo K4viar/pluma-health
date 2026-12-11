@@ -1,8 +1,8 @@
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { Switch } from "@medsuite/ui";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { Switch } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { getErrorMessage } from "@medsuite/shared/errors";
+import { getErrorMessage } from "@pluma/shared/errors";
 import {
   Button,
   Field,

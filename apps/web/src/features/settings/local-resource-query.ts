@@ -1,4 +1,4 @@
-import type { LocalResourcesStatus } from "@medsuite/contracts/ai/local-resources";
+import type { LocalResourcesStatus } from "@pluma/contracts/ai/local-resources";
 import { queryOptions } from "@tanstack/react-query";
 import { clinicalApi } from "../../lib/api";
 

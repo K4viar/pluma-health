@@ -1,9 +1,9 @@
 import type { CalculatorMetadata } from "../../../registry/contracts";
-import type { CalculatorInputReviewItem } from "@medsuite/medcalc-presentation";
-import { formatSimpleResultCopy } from "@medsuite/medcalc-presentation";
+import type { CalculatorInputReviewItem } from "@pluma/medcalc-presentation";
+import { formatSimpleResultCopy } from "@pluma/medcalc-presentation";
 import { CHART_TYPES, POPULATIONS } from "./content";
-import type { BmiUniversalResult } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
-import type { Sex } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
+import type { BmiUniversalResult } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
+import type { Sex } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
 
 interface BmiReviewValues {
   patientMode?: string;

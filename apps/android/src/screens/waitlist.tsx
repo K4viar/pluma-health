@@ -2,7 +2,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { waitlistEntrySchema, type WaitlistEntry } from "@medsuite/contracts/clinical/schedule";
+import { waitlistEntrySchema, type WaitlistEntry } from "@pluma/contracts/clinical/schedule";
 import type { ScreenProps } from "../navigation";
 import {
   Action,

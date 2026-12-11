@@ -2,7 +2,7 @@ import {
   idleVoiceCaptureAtom,
   type VoiceCapture,
   type VoiceCapturePlatform,
-} from "@medsuite/client-runtime";
+} from "@pluma/client-runtime";
 import {
   createEncounterRealtimeClient,
   encounterTranscriptTimeline,
@@ -13,10 +13,10 @@ import {
   type EncounterRealtimeClient,
   type RoomPresence,
   type TranscriptFeed,
-} from "@medsuite/client-runtime/realtime";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import type { TranscriptSpeaker } from "@medsuite/contracts/realtime/audio-stream";
-import type { EncounterClientRole } from "@medsuite/contracts/realtime/protocol";
+} from "@pluma/client-runtime/realtime";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
+import type { EncounterClientRole } from "@pluma/contracts/realtime/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import {
@@ -37,7 +37,7 @@ export const nativeCapturePrint: {
   stopCapture(): void;
   print(title: string, text: string): Promise<void>;
   cancelPrint(): void;
-} = NativeModules.PepCapturePrint;
+} = NativeModules.PlumaCapturePrint;
 
 const openNativeMicrophone: VoiceCapturePlatform["openMicrophone"] = async ({
   signal,
@@ -50,13 +50,13 @@ const openNativeMicrophone: VoiceCapturePlatform["openMicrophone"] = async ({
     throw new Error("Permita o uso do microfone nas configurações do Android.");
   let startPending: Promise<void> | undefined;
   let closed = false;
-  const frames = DeviceEventEmitter.addListener("pep.capture.pcm", (frame: unknown) => {
+  const frames = DeviceEventEmitter.addListener("pluma.capture.pcm", (frame: unknown) => {
     if (closed || signal.aborted || typeof frame !== "string") return;
     const pcm = Uint8Array.from(atob(frame), (character) => character.charCodeAt(0));
     onFrame(pcm);
     pcm.fill(0);
   });
-  const errors = DeviceEventEmitter.addListener("pep.capture.error", (message: unknown) => {
+  const errors = DeviceEventEmitter.addListener("pluma.capture.error", (message: unknown) => {
     if (!closed && !signal.aborted && typeof message === "string") onError(message);
   });
   return {

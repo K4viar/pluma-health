@@ -1,7 +1,7 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
-import { evaluateRox } from "@medsuite/medcalc-core/apps/respiratory-oxygenation/rox-index/calculate";
-import { fields, parseInput } from "@medsuite/medcalc-presentation/forms/rox-index";
+import { evaluateRox } from "@pluma/medcalc-core/apps/respiratory-oxygenation/rox-index/calculate";
+import { fields, parseInput } from "@pluma/medcalc-presentation/forms/rox-index";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

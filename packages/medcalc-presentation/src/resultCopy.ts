@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect";
-import { simpleCalculatorResultSchema } from "@medsuite/medcalc-core/shared/clinical/simpleCalculator";
+import { simpleCalculatorResultSchema } from "@pluma/medcalc-core/shared/clinical/simpleCalculator";
 import { formatClinicalResultCopy } from "./clinicalResultCopy";
 import { presentInstrumentResult, type ResultMetric } from "./resultPresentation";
 import { formatSimpleResultCopy } from "./simpleResultCopy";

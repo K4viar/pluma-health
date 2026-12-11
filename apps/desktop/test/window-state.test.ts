@@ -13,7 +13,7 @@ describe("window state file", () => {
   let filePath: string;
 
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), "medsuite-window-state-"));
+    directory = mkdtempSync(join(tmpdir(), "pluma-window-state-"));
     filePath = join(directory, "window-state.json");
   });
 

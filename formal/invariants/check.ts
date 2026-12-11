@@ -1,4 +1,4 @@
-import { EncounterId, PatientId, ProposalId } from "@medsuite/contracts";
+import { EncounterId, PatientId, ProposalId } from "@pluma/contracts";
 
 export const { checkBoundaries }: { checkBoundaries: (root: string) => string[] } = await import(
   import.meta.resolve("../../tooling/check-boundaries.mjs")

@@ -21,7 +21,7 @@ import { inspectStressClinic } from "./stress-inventory";
 import { publishStressManifest, stressPatients } from "./stress-files";
 
 const pendingFile = "stress-pending.json";
-const pendingFixture = "medsuite-stress-clinic-pending-v1";
+const pendingFixture = "pluma-stress-clinic-pending-v1";
 const pendingSchema = Schema.Struct({
   ...clinicManifestSchema.fields,
   fixture: Schema.Literal(pendingFixture),
@@ -52,7 +52,7 @@ async function finish(output: string) {
     new Set(manifest.patients.map((patient) => patient.id)).size !== stressPatients
   )
     throw new Error("O inventário pendente precisa conter 2.000 pacientes distintos.");
-  const clinic = { ...manifest, vaultPath: join(directory, "clinic.pepvault") };
+  const clinic = { ...manifest, vaultPath: join(directory, "clinic.plumavault") };
   const vault = await openVault(clinic.vaultPath, clinic.recoveryPassphrase);
   let inventory: ReturnType<typeof inspectStressClinic>;
   try {
@@ -69,7 +69,7 @@ async function generate(output: string, seed: number) {
   mkdirSync(dirname(directory), { recursive: true });
   mkdirSync(directory, { mode: 0o700 });
   try {
-    const vaultPath = join(directory, "clinic.pepvault");
+    const vaultPath = join(directory, "clinic.plumavault");
     const media = await prepareStressMedia();
     const manifest = await populateClinic(vaultPath, seed, stressPatients);
     const vault = await openVault(vaultPath, manifest.recoveryPassphrase);

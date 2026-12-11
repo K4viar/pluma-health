@@ -1,9 +1,9 @@
 import {
   upperGiBleedInputSchema,
   type UpperGiBleedInput,
-} from "@medsuite/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/upper-gi-bleed/schema";
-import type { SimpleCalculatorField } from "@medsuite/medcalc-presentation";
-import { parseSchemaForm } from "@medsuite/medcalc-presentation";
+} from "@pluma/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/upper-gi-bleed/schema";
+import type { SimpleCalculatorField } from "@pluma/medcalc-presentation";
+import { parseSchemaForm } from "@pluma/medcalc-presentation";
 
 export type UpperGiBleedCheckField = "melena" | "syncope" | "hepaticDisease" | "cardiacFailure";
 

@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { Effect, ManagedRuntime, Schema } from "effect";
-import { signInWithPasswordInputSchema, signInWithPinInputSchema } from "@medsuite/contracts/auth";
-import { NativeSessionStatusSchema } from "@medsuite/contracts/native-auth";
+import { signInWithPasswordInputSchema, signInWithPinInputSchema } from "@pluma/contracts/auth";
+import { NativeSessionStatusSchema } from "@pluma/contracts/native-auth";
 import {
   buildClearSessionCookie,
   buildSessionCookie,
@@ -33,8 +33,8 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.some((arg) => arg !== "--inject-plaintext"))
     throw new Error("Unsupported proof argument");
-  const directory = mkdtempSync(join(tmpdir(), "pep-native-auth-proof-"));
-  const path = join(directory, "clinic.pepvault");
+  const directory = mkdtempSync(join(tmpdir(), "pluma-native-auth-proof-"));
+  const path = join(directory, "clinic.plumavault");
   const passphrase = `SYNTHETIC_RECOVERY_${randomUUID()}`;
   const password = `SYNTHETIC_PASSWORD_${randomUUID()}`;
   const viewerPassword = `SYNTHETIC_VIEWER_PASSWORD_${randomUUID()}`;

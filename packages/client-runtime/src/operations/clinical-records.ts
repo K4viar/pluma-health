@@ -2,26 +2,26 @@ import { Schema } from "effect";
 import type {
   CreateVitalSignsInput,
   UpsertClinicalSummaryInput,
-} from "@medsuite/contracts/clinical-summary";
+} from "@pluma/contracts/clinical-summary";
 import {
   clinicalSummaryOutputSchema,
   vitalSignsListOutputSchema,
   vitalSignsOutputSchema,
-} from "@medsuite/contracts/clinical-summary";
+} from "@pluma/contracts/clinical-summary";
 import {
   cidReferenceListOutputSchema,
   medicationReferenceListOutputSchema,
-} from "@medsuite/contracts/clinical-reference";
+} from "@pluma/contracts/clinical-reference";
 import type {
   CreatePatientSafetyEntryInput,
   UpdatePatientSafetyEntryInput,
-} from "@medsuite/contracts/patient-safety";
+} from "@pluma/contracts/patient-safety";
 import {
   patientSafetyEntryOutputSchema,
   patientSafetyListOutputSchema,
-} from "@medsuite/contracts/patient-safety";
-import type { RevisionEntityType } from "@medsuite/contracts/revision";
-import { clinicalRevisionListOutputSchema } from "@medsuite/contracts/revision";
+} from "@pluma/contracts/patient-safety";
+import type { RevisionEntityType } from "@pluma/contracts/revision";
+import { clinicalRevisionListOutputSchema } from "@pluma/contracts/revision";
 import type { RpcClientNode } from "../rpc/protocol";
 
 export function createClinicalRecordOperations(api: RpcClientNode) {

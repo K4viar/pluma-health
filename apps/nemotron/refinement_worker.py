@@ -14,7 +14,7 @@ def load_funnel_config():
     if not source.is_file():
         source = here.parent.parent / "packages/contracts/src/realtime/funnel1-defaults.json"
     defaults = json.loads(source.read_text(encoding="utf-8"))
-    overrides = json.loads(os.environ.get("PEP_LOCAL_FUNNEL1_CONFIG", "{}"))
+    overrides = json.loads(os.environ.get("PLUMA_FUNNEL1_CONFIG", "{}"))
     if not isinstance(overrides, dict) or overrides.keys() - defaults.keys():
         raise ValueError("Configuração do Funil 1 inválida.")
     config = {**defaults, **overrides}

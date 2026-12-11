@@ -1,7 +1,4 @@
-import {
-  formatReviewedValue,
-  type CalculatorInputReviewItem,
-} from "@medsuite/medcalc-presentation";
+import { formatReviewedValue, type CalculatorInputReviewItem } from "@pluma/medcalc-presentation";
 
 export function CalculatorInputReview({ items }: { items: readonly CalculatorInputReviewItem[] }) {
   if (!items.length) return null;

@@ -1,5 +1,5 @@
-import type { StrataModelCatalog } from "@medsuite/contracts/ai/local-resources";
-import { AppError } from "@medsuite/shared/errors";
+import type { StrataModelCatalog } from "@pluma/contracts/ai/local-resources";
+import { AppError } from "@pluma/shared/errors";
 import { totalmem } from "node:os";
 import { Schema } from "effect";
 import { resourceDownloadTls } from "./artifacts";

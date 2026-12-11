@@ -1,4 +1,4 @@
-import type { ServerWebSocketMessage } from "@medsuite/contracts/ws";
+import type { ServerWebSocketMessage } from "@pluma/contracts/ws";
 import { Effect } from "effect";
 import { describe, expect, it } from "bun:test";
 import {

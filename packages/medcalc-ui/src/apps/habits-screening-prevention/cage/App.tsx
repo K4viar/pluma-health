@@ -5,8 +5,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateCage } from "@medsuite/medcalc-core/apps/habits-screening-prevention/cage/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/cage";
+import { evaluateCage } from "@pluma/medcalc-core/apps/habits-screening-prevention/cage/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/cage";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

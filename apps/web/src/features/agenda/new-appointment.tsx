@@ -1,7 +1,7 @@
 import {
   CalculatorDateInput,
   CalculatorDateTimeInput,
-} from "@medsuite/medcalc-ui/components/calculator";
+} from "@pluma/medcalc-ui/components/calculator";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus } from "lucide-react";
 import { useState } from "react";

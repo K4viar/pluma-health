@@ -1,4 +1,4 @@
-import type { PreparedDocumentationMap } from "@medsuite/medcalc-core/registry/documentationTypes";
+import type { PreparedDocumentationMap } from "@pluma/medcalc-core/registry/documentationTypes";
 
 export type DocumentationWorkerReply =
   { status: "ready"; entries: PreparedDocumentationMap } | { status: "failed"; message: string };

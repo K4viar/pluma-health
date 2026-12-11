@@ -47,9 +47,9 @@ test("toggles, deduplicates, and persists favorite Rx protocol IDs", () => {
 });
 
 test("recovers gracefully from corrupt storage payload", () => {
-  storage.set("medsuite-rx-favorites", "{not-json");
+  storage.set("pluma-rx-favorites", "{not-json");
   expect(readFavoriteRxIds()).toEqual([]);
 
-  storage.set("medsuite-rx-favorites", JSON.stringify(["ref-gota", "ref-gota", " "]));
+  storage.set("pluma-rx-favorites", JSON.stringify(["ref-gota", "ref-gota", " "]));
   expect(readFavoriteRxIds()).toEqual(["ref-gota"]);
 });

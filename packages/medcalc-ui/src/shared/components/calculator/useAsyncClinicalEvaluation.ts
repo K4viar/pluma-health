@@ -5,7 +5,7 @@ import {
   subscribeLeanEngineRecovery,
   type ClinicalEvaluateOptions,
   type ClinicalEvaluation,
-} from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-core/shared/clinical/index";
 
 type AsyncEvaluator<TInput, TResult> = (
   input: TInput,

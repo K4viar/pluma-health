@@ -1,5 +1,5 @@
-import { OcrExtractionResult, type OcrMediaType } from "@medsuite/contracts/ai/ocr";
-import { AppError } from "@medsuite/shared/errors";
+import { OcrExtractionResult, type OcrMediaType } from "@pluma/contracts/ai/ocr";
+import { AppError } from "@pluma/shared/errors";
 import { Context, Effect, Layer, Schema, Semaphore } from "effect";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -27,7 +27,7 @@ export class NativeOcr extends Context.Service<
     ) => Effect.Effect<typeof OcrExtractionResult.Type, AppError>;
     readonly stop: () => Effect.Effect<void, AppError>;
   }
->()("@medsuite/server-runtime/NativeOcr") {}
+>()("@pluma/server-runtime/NativeOcr") {}
 
 const readyPort = Schema.decodeUnknownResult(
   Schema.fromJsonString(
@@ -111,7 +111,7 @@ export function makeOcrLayer(options: LocalAiRuntimeOptions) {
                   env: {
                     PATH: process.env.PATH,
                     SYSTEMROOT: process.env.SYSTEMROOT,
-                    MEDSUITE_LOCAL_AI_TOKEN: token,
+                    PLUMA_LOCAL_AI_TOKEN: token,
                   },
                 },
               ),

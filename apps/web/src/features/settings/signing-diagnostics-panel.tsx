@@ -6,7 +6,7 @@ import {
   clinicalSigningCertificates,
   clinicalSigningPreview,
   localSigningResponseTimeoutSeconds,
-} from "@medsuite/contracts/patient-document";
+} from "@pluma/contracts/patient-document";
 import { requestSigning } from "../vidaas-signing-panel";
 import { fileToBase64 } from "../patient-detail/helpers";
 import { Button } from "../../components/ui/primitives";

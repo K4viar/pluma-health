@@ -1,5 +1,5 @@
 {
-  "name": "@medsuite/client-runtime",
+  "name": "@pluma/client-runtime",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -33,9 +33,9 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@medsuite/contracts": "workspace:*",
-    "@medsuite/realtime-sync": "workspace:*",
-    "@medsuite/shared": "workspace:*",
+    "@pluma/contracts": "workspace:*",
+    "@pluma/realtime-sync": "workspace:*",
+    "@pluma/shared": "workspace:*",
     "effect": "catalog:",
     "yjs": "catalog:"
   },

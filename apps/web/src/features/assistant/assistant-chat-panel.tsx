@@ -1,12 +1,12 @@
 import { useLocalDictation } from "../../lib/use-local-dictation";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
-import { DotCircle, keyedJsonItems, NoiseRings, useToast } from "@medsuite/ui";
+import { DotCircle, keyedJsonItems, NoiseRings, useToast } from "@pluma/ui";
 import type {
   AssistantAttachment,
   AssistantEffort,
   AssistantMessage,
   AssistantQuickAction,
-} from "@medsuite/contracts/ai/assistant";
+} from "@pluma/contracts/ai/assistant";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {

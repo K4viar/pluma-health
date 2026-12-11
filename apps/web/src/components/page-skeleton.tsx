@@ -1,4 +1,4 @@
-import { Skeleton } from "@medsuite/ui";
+import { Skeleton } from "@pluma/ui";
 import { Panel } from "./ui/primitives";
 
 export function PageSkeleton() {

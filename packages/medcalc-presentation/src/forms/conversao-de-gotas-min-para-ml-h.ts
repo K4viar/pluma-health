@@ -7,7 +7,7 @@ import {
   dropsConversionModeSchema,
   type DropsConversionInput,
   type DropsConversionMode,
-} from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-de-gotas-min-para-ml-h/schema";
+} from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-de-gotas-min-para-ml-h/schema";
 
 const dropsPerMinuteField: SimpleCalculatorField = {
   kind: "number",

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import type { AiSetupStatus } from "@medsuite/contracts/ai/provider-config";
-import { DotCircle } from "@medsuite/ui";
+import type { AiSetupStatus } from "@pluma/contracts/ai/provider-config";
+import { DotCircle } from "@pluma/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button, Field, Select } from "../../components/ui/primitives";

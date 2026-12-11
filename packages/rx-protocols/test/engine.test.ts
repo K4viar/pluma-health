@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { EncounterId, PatientId, ProposalId, ProtocolId } from "@medsuite/contracts/primitives/ids";
-import { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
-import { RxProtocol } from "@medsuite/contracts/rx/protocol";
+import { EncounterId, PatientId, ProposalId, ProtocolId } from "@pluma/contracts/primitives/ids";
+import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
+import { RxProtocol } from "@pluma/contracts/rx/protocol";
 import { Effect, Schema } from "effect";
 import {
   evaluateProtocol,

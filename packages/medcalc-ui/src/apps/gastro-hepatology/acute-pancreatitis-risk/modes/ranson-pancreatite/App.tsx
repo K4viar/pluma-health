@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateRanson } from "@medsuite/medcalc-core/apps/gastro-hepatology/acute-pancreatitis-risk/modes/ranson-pancreatite/calculate";
-import { parseInput, ransonFields } from "@medsuite/medcalc-presentation/forms/ranson-pancreatite";
+import { evaluateRanson } from "@pluma/medcalc-core/apps/gastro-hepatology/acute-pancreatitis-risk/modes/ranson-pancreatite/calculate";
+import { parseInput, ransonFields } from "@pluma/medcalc-presentation/forms/ranson-pancreatite";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

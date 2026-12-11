@@ -1,6 +1,6 @@
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import type { PendingItem } from "@medsuite/contracts/clinical/workspace-ops";
-import { useToast } from "@medsuite/ui";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import type { PendingItem } from "@pluma/contracts/clinical/workspace-ops";
+import { useToast } from "@pluma/ui";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ListTodo, Plus, Trash2, Undo2 } from "lucide-react";

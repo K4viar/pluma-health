@@ -2,8 +2,8 @@ import { Schema } from "effect";
 import {
   getLeanCalculatorSpec,
   type ClinicalEvaluateOptions,
-} from "@medsuite/medcalc-core/shared/clinical/index";
-export * from "@medsuite/medcalc-presentation/instruments/chads-vasc";
+} from "@pluma/medcalc-core/shared/clinical/index";
+export * from "@pluma/medcalc-presentation/instruments/chads-vasc";
 const choices = Schema.Struct({
   oneOf: Schema.Array(
     Schema.Struct({

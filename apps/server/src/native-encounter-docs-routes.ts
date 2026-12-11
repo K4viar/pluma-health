@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 import type { Context, Hono } from "hono";
-import { idSchema } from "@medsuite/contracts/shared";
-import { globalEncounterListQuerySchema } from "@medsuite/contracts/clinical/encounter-documents";
-import { AppError } from "@medsuite/shared/errors";
+import { idSchema } from "@pluma/contracts/shared";
+import { globalEncounterListQuerySchema } from "@pluma/contracts/clinical/encounter-documents";
+import { AppError } from "@pluma/shared/errors";
 import type { NativeClinicalRunner } from "./native-clinical-routes";
 
 const decodeId = Schema.decodeUnknownSync(idSchema);

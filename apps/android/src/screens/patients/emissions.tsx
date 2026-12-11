@@ -1,9 +1,9 @@
-import { prescriptionDispensationNotice } from "@medsuite/contracts/prescription";
+import { prescriptionDispensationNotice } from "@pluma/contracts/prescription";
 import {
   createMedicalCertificateInputSchema,
   type MedicalCertificate,
-} from "@medsuite/contracts/certificate";
-import { createExamRequestInputSchema, type ExamRequest } from "@medsuite/contracts/exam-request";
+} from "@pluma/contracts/certificate";
+import { createExamRequestInputSchema, type ExamRequest } from "@pluma/contracts/exam-request";
 import {
   createPrescriptionInputSchema,
   type CreatePrescriptionInput,
@@ -11,7 +11,7 @@ import {
   type PrescriptionMedication,
   type PrescriptionPreviewInput,
   type PrescriptionPreviewOutput,
-} from "@medsuite/contracts/prescription";
+} from "@pluma/contracts/prescription";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";

@@ -4,7 +4,7 @@ import {
   LabExtractionProposal,
   OcrExtractionResult,
   OcrUploadInput,
-} from "@medsuite/contracts/ai/ocr";
+} from "@pluma/contracts/ai/ocr";
 import { Schema } from "effect";
 import {
   AiServicesStatus,
@@ -13,14 +13,14 @@ import {
   AiSetupStatus,
   ClinicianAiSettings,
   PublicClinicianAiSettings,
-} from "@medsuite/contracts/ai/provider-config";
-import { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
+} from "@pluma/contracts/ai/provider-config";
+import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import {
   LocalResourceCommand,
   LocalResourcesStatus,
   StrataModelCatalog,
-} from "@medsuite/contracts/ai/local-resources";
-import { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
+} from "@pluma/contracts/ai/local-resources";
+import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import {
   MedCalcBatchEvaluation,
   MedCalcCalculator,
@@ -28,8 +28,8 @@ import {
   MedCalcEvaluation,
   MedCalcHealth,
   MedCalcPriorityCatalog,
-} from "@medsuite/contracts/medcalc/http";
-import type { MedCalcBatchRequest } from "@medsuite/contracts/medcalc/http";
+} from "@pluma/contracts/medcalc/http";
+import type { MedCalcBatchRequest } from "@pluma/contracts/medcalc/http";
 import {
   AcceptedEncounterScore,
   ActiveEncounterState,
@@ -51,15 +51,12 @@ import {
   ScoreProposalInput,
   SetActiveEncounterInput,
   UpdateTranscriptSpeakerInput,
-} from "@medsuite/contracts/realtime/encounter-api";
-import {
-  AcousticUncertainty,
-  AudioReviewTelemetry,
-} from "@medsuite/contracts/realtime/audio-stream";
-import { YjsSnapshotCommit } from "@medsuite/contracts/realtime/yjs-sync";
-import { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
-import { PrescriptionSafetyBlockedError, TransportError } from "@medsuite/contracts/errors";
-import { ProposalId } from "@medsuite/contracts/primitives/ids";
+} from "@pluma/contracts/realtime/encounter-api";
+import { AcousticUncertainty, AudioReviewTelemetry } from "@pluma/contracts/realtime/audio-stream";
+import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
+import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
+import { PrescriptionSafetyBlockedError, TransportError } from "@pluma/contracts/errors";
+import { ProposalId } from "@pluma/contracts/primitives/ids";
 import type { ClientHttpOptions } from "./client";
 import { captureOperationAccess } from "../authorization/request-access";
 import { fetchPlatform, readJson, requestJson, runHttpRequest } from "./http";

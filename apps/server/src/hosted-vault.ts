@@ -1,10 +1,10 @@
 import { constants, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import { Effect, Schema } from "effect";
-import { NativeInitialAdminInputSchema } from "@medsuite/contracts/native-auth";
-import { createInitialLocalAdmin } from "@medsuite/server-runtime/native-auth";
-import { makeNativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { NativeBackupService } from "@medsuite/server-runtime/native-backup";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
+import { NativeInitialAdminInputSchema } from "@pluma/contracts/native-auth";
+import { createInitialLocalAdmin } from "@pluma/server-runtime/native-auth";
+import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { NativeBackupService } from "@pluma/server-runtime/native-backup";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 
 const managedUnlockPath = "/run/secrets/pluma-vault-unlock";
 const SecretSchema = Schema.Struct({

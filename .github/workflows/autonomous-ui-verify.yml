@@ -29,10 +29,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      MEDSUITE_FUZZ_SEED: ${{ inputs.seed || github.run_number }}
-      MEDSUITE_PBT_SEED: ${{ inputs.seed || github.run_number }}
-      MEDSUITE_FUZZ_RUNS: ${{ inputs.fuzz_runs || 5 }}
-      MEDSUITE_BOMBADIL_SECONDS: ${{ inputs.bombadil_seconds || 60 }}
+      PLUMA_FUZZ_SEED: ${{ inputs.seed || github.run_number }}
+      PLUMA_PBT_SEED: ${{ inputs.seed || github.run_number }}
+      PLUMA_FUZZ_RUNS: ${{ inputs.fuzz_runs || 5 }}
+      PLUMA_BOMBADIL_SECONDS: ${{ inputs.bombadil_seconds || 60 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -64,7 +64,7 @@ jobs:
           tar -xz -f "$archive" -C "$stage"
           "$stage/elan-init" -y --no-modify-path --default-toolchain none
           "$HOME/.elan/bin/lake" build medcalc_native
-      - run: bun run --filter @medsuite/web build
+      - run: bun run --filter @pluma/web build
       - run: bun test .property.test.ts
       - run: bun run test:explore
       - name: Upload counterexamples
@@ -79,7 +79,7 @@ jobs:
       - name: Summarize exploration
         if: success()
         run: |
-          echo "Clinic seed $MEDSUITE_FUZZ_SEED · $MEDSUITE_FUZZ_RUNS model runs per configuration · $MEDSUITE_BOMBADIL_SECONDS seconds of Bombadil" >> "$GITHUB_STEP_SUMMARY"
+          echo "Clinic seed $PLUMA_FUZZ_SEED · $PLUMA_FUZZ_RUNS model runs per configuration · $PLUMA_BOMBADIL_SECONDS seconds of Bombadil" >> "$GITHUB_STEP_SUMMARY"
           echo '~~~json' >> "$GITHUB_STEP_SUMMARY"
           cat output/fuzz-ui/summary.json output/bombadil/*/summary.json >> "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"

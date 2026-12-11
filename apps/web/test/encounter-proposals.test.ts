@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { scribeSectionBlocks } from "@medsuite/client-runtime/acoustic-review";
+import { scribeSectionBlocks } from "@pluma/client-runtime/acoustic-review";
 import { scoreSummary } from "../src/features/patient-detail/encounter-proposals";
 
 test("Scribe insertion excludes conflicts, current manual values, and empty sections", () => {

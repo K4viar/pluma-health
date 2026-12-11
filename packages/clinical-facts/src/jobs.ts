@@ -3,17 +3,17 @@ import {
   NativeJobEventSchema,
   NativeJobEventTypeSchema,
   NativeJobStateSchema,
-} from "@medsuite/contracts/vault-jobs";
+} from "@pluma/contracts/vault-jobs";
 import type {
   NativeJobEventType,
   NativeJobState,
   QueuedJobResult,
   QueuedJobSummary,
   QueuedJobType,
-} from "@medsuite/contracts/vault-jobs";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { roleHasPermission, type Permission } from "@medsuite/contracts/permissions";
-import { jsonValueSchema } from "@medsuite/contracts/shared";
+} from "@pluma/contracts/vault-jobs";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { roleHasPermission, type Permission } from "@pluma/contracts/permissions";
+import { jsonValueSchema } from "@pluma/contracts/shared";
 import { ClinicalFactError } from "./patient";
 export function isNativeJobType(value: string): boolean {
   return Schema.is(NativeJobEventTypeSchema)(value);

@@ -8,7 +8,7 @@ import { selectProfile } from "../../apps/desktop/src/data-cleanup";
 const desktop = resolve(import.meta.dir, "../../apps/desktop");
 
 test("installed cleanup UI loads its assets and cancels without deleting data", async () => {
-  const executablePath = process.env["MEDSUITE_DESKTOP_EXECUTABLE"];
+  const executablePath = process.env["PLUMA_DESKTOP_EXECUTABLE"];
   test.skip(
     !executablePath || process.env["PLUMA_QA_PACKAGED_UNINSTALL"] !== "1",
     "Requires the installer on an isolated Windows QA account",
@@ -62,8 +62,8 @@ test("cleanup window defaults to preservation and confirms only selected categor
         platform: process.platform,
       };
       const profile = selectProfile(layout);
-      const vault = join(profile, "clinic.pepvault");
-      const backup = join(profile, "snapshots", "backup.pepvault");
+      const vault = join(profile, "clinic.plumavault");
+      const backup = join(profile, "snapshots", "backup.plumavault");
       const result = join(caseDir, "result.txt");
       const confirmations = join(caseDir, "confirmations.txt");
       const userData = join(caseDir, "electron");

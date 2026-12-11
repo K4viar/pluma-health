@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import {
   ClinicianAiSettings,
   PublicClinicianAiSettings,
-} from "@medsuite/contracts/ai/provider-config";
+} from "@pluma/contracts/ai/provider-config";
 import { Schema } from "effect";
-import { providerForm, validateAiSettings } from "@medsuite/client-runtime/ai-settings-form";
+import { providerForm, validateAiSettings } from "@pluma/client-runtime/ai-settings-form";
 
 const cloud = {
   kind: "cloud_zdr",

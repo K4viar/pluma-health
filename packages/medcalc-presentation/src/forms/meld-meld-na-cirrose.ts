@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   meldInputSchema,
   type MeldInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/meld-meld-na-cirrose/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/meld-meld-na-cirrose/schema";
 
 export const meldFields: SimpleCalculatorField[] = [
   {

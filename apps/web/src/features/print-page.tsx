@@ -1,10 +1,10 @@
-import { activeSignedDocument } from "@medsuite/client-runtime/operations";
+import { activeSignedDocument } from "@pluma/client-runtime/operations";
 import { SignedPdfActions } from "./signed-pdf-actions";
 import { VidaasSigningPanel } from "./vidaas-signing-panel";
-import type { Letterhead } from "@medsuite/contracts/clinical/encounter-documents";
+import type { Letterhead } from "@pluma/contracts/clinical/encounter-documents";
 import { useLocation } from "@tanstack/react-router";
 import { getLetterhead } from "../lib/api/encounter-documents";
-import { PlumaMark } from "@medsuite/ui";
+import { PlumaMark } from "@pluma/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Printer, Share2 } from "lucide-react";
 import { useState } from "react";

@@ -139,7 +139,7 @@ class TestRefinementQueue(unittest.IsolatedAsyncioTestCase):
                 ready.set_result(fields["port"])
 
         with patch.object(sidecar, "LiveSession", Streaming), patch.object(sidecar, "RefinementDecoder", Decoder), \
-             patch.object(sidecar, "write_status", status), patch.dict(os.environ, {"PEP_LOCAL_REFINEMENT_ENABLED": "1"}):
+             patch.object(sidecar, "write_status", status), patch.dict(os.environ, {"PLUMA_REFINEMENT_ENABLED": "1"}):
             asr = SimpleNamespace(device=SimpleNamespace(type="cpu"))
             task = asyncio.create_task(sidecar.run_server("test", (asr, None, None)))
             try:

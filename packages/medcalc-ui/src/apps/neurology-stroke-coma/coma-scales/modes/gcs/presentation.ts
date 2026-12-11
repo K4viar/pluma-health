@@ -1,4 +1,4 @@
-import { GCS_GROUPS } from "@medsuite/medcalc-presentation/instruments/gcs";
+import { GCS_GROUPS } from "@pluma/medcalc-presentation/instruments/gcs";
 import type { GcsFormInput } from "./form";
 
 export function getGcsReviewItems(input: GcsFormInput) {

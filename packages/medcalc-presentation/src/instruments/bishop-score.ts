@@ -1,4 +1,4 @@
-import type { BishopScoreInput } from "@medsuite/medcalc-core/apps/obstetrics-fetal/bishop-score/schema";
+import type { BishopScoreInput } from "@pluma/medcalc-core/apps/obstetrics-fetal/bishop-score/schema";
 
 export const INITIAL_INPUT: BishopScoreInput = {
   dilationCm: 0,

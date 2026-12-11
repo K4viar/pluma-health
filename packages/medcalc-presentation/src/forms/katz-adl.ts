@@ -1,4 +1,4 @@
-import { questionnaireParser } from "@medsuite/medcalc-presentation";
-import { katzAdlInputSchema } from "@medsuite/medcalc-core/apps/functional-palliative/functional-performance-status/modes/katz-adl/schema";
+import { questionnaireParser } from "@pluma/medcalc-presentation";
+import { katzAdlInputSchema } from "@pluma/medcalc-core/apps/functional-palliative/functional-performance-status/modes/katz-adl/schema";
 
 export const parseInput = questionnaireParser(katzAdlInputSchema);

@@ -2,20 +2,20 @@ import { Schema } from "effect";
 import {
   AcceptedEncounterScore as AcceptedScoreSchema,
   EncounterTranscript as TranscriptSchema,
-} from "@medsuite/contracts/realtime/encounter-api";
+} from "@pluma/contracts/realtime/encounter-api";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { preparePatientRegistration } from "@medsuite/clinical-facts/patient";
+import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
 import {
   prepareAcceptedScoreFact,
   prepareClinicalRecord,
   prepareTranscriptFinal,
   prepareTranscriptReview,
-} from "@medsuite/clinical-facts/record";
-import type { AcceptedScoreFact, TranscriptFinal } from "@medsuite/clinical-facts/record";
-import { createVault } from "@medsuite/vault-store";
+} from "@pluma/clinical-facts/record";
+import type { AcceptedScoreFact, TranscriptFinal } from "@pluma/clinical-facts/record";
+import { createVault } from "@pluma/vault-store";
 import { validateNativeGraph, validateNativeVaultOnOpen } from "../src/integrity";
 import { getClinicalRecord } from "../src/record";
 import {
@@ -33,10 +33,10 @@ const actor = { id: "synthetic-clinician", role: "clinician", name: "Médica Sin
 const recordedAt = "2026-05-02T12:00:00Z";
 
 test("longitudinal queries isolate patients and rebuild from scores, observations and immutable turns", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "medsuite-longitudinal-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-longitudinal-"));
   try {
     const vault = await createVault(
-      join(directory, "clinic.pepvault"),
+      join(directory, "clinic.plumavault"),
       "synthetic-longitudinal-password",
     );
     try {

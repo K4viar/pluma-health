@@ -1,6 +1,6 @@
 import type { Locator } from "@playwright/test";
 import { Schema } from "effect";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { startClinicalAiFixture } from "./clinical-ai-fixture";
 import {
   createPatientAndOpen,

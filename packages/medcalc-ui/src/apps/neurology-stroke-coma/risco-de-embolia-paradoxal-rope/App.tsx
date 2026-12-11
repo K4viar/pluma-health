@@ -5,11 +5,11 @@ import {
   useLeanFormOptions,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateRope } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/risco-de-embolia-paradoxal-rope/calculate";
+import { evaluateRope } from "@pluma/medcalc-core/apps/neurology-stroke-coma/risco-de-embolia-paradoxal-rope/calculate";
 import {
   parseInput,
   ropeFields,
-} from "@medsuite/medcalc-presentation/forms/risco-de-embolia-paradoxal-rope";
+} from "@pluma/medcalc-presentation/forms/risco-de-embolia-paradoxal-rope";
 
 export default function App({ meta }: CalculatorAppProps) {
   const fields = useLeanFormOptions(meta.id, ropeFields);

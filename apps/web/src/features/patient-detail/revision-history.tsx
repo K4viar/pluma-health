@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ClinicalRevision, RevisionEntityType } from "@medsuite/contracts/revision";
-import { Skeleton } from "@medsuite/ui";
+import type { ClinicalRevision, RevisionEntityType } from "@pluma/contracts/revision";
+import { Skeleton } from "@pluma/ui";
 import { Button, EmptyState } from "../../components/ui/primitives";
 import { listClinicalRevisions, queryKeys } from "../../lib/api";
 import { buildRevisionDiff } from "../../lib/revision-diff";

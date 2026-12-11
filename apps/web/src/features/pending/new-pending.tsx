@@ -1,5 +1,5 @@
-import type { PendingItem } from "@medsuite/contracts/clinical/workspace-ops";
-import { Dialog, useToast } from "@medsuite/ui";
+import type { PendingItem } from "@pluma/contracts/clinical/workspace-ops";
+import { Dialog, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";

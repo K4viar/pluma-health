@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
-import { canonicalBytes, parseEnvelope } from "@medsuite/vault-crypto";
-import type { EncryptedEnvelope } from "@medsuite/vault-crypto";
+import { canonicalBytes, parseEnvelope } from "@pluma/vault-crypto";
+import type { EncryptedEnvelope } from "@pluma/vault-crypto";
 import { Schema } from "effect";
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import { VaultError, decodeCanonical } from "./format";
 import type { DecodedFact } from "./format";
 import type { DeltaBlob } from "./delta-format";

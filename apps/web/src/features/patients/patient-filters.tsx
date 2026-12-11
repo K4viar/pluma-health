@@ -1,4 +1,4 @@
-import type { PatientGroup } from "@medsuite/contracts/clinical/workspace-ops";
+import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
 import { Plus, Search } from "lucide-react";
 import { Button, Input, Select } from "../../components/ui/primitives";
 import { groupTone } from "./patient-groups";

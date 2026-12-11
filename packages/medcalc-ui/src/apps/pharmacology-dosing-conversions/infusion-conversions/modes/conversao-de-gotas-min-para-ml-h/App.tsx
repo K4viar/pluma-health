@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
-import { type SimpleFormState } from "@medsuite/medcalc-presentation";
+import { type SimpleFormState } from "@pluma/medcalc-presentation";
 import {
   CalculatorCanvas,
   CalculatorEmptyState,
@@ -10,13 +10,13 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateDropsConversion } from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-de-gotas-min-para-ml-h/calculate";
+import { evaluateDropsConversion } from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-de-gotas-min-para-ml-h/calculate";
 import {
   parseInput,
   conversionDirectionItems,
   getConversionFields,
-} from "@medsuite/medcalc-presentation/forms/conversao-de-gotas-min-para-ml-h";
-import type { DropsConversionMode } from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-de-gotas-min-para-ml-h/schema";
+} from "@pluma/medcalc-presentation/forms/conversao-de-gotas-min-para-ml-h";
+import type { DropsConversionMode } from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-de-gotas-min-para-ml-h/schema";
 
 export default function App({ meta }: CalculatorAppProps) {
   const [direction, setDirection] = useState<DropsConversionMode | null>(null);

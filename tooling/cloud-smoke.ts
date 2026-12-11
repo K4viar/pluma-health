@@ -118,7 +118,7 @@ async function initialize(origin: string, name: string) {
     .getSetCookie()
     .map((x) => x.split(";")[0])
     .join("; ");
-  assert(cookie.includes("pep-local.session="));
+  assert(cookie.includes("pluma-health.session="));
   return cookie;
 }
 async function job(origin: string, cookie: string, id: string) {
@@ -257,10 +257,10 @@ try {
     .join("; ");
   assert((await (await request(oa, "/api/patients", cookie)).text()).includes(sentinel));
   // Independent restore using the exact packaged executable, outside either live vault.
-  const artifact = join(scratch, "download.pepvault");
-  const restored = join(scratch, "restored.pepvault");
+  const artifact = join(scratch, "download.plumavault");
+  const restored = join(scratch, "restored.plumavault");
   writeFileSync(artifact, bytes, { mode: 0o600 });
-  const binary = resolve("output/cloud-release/pep-local");
+  const binary = resolve("output/cloud-release/pluma-health");
   const restoredReceipt = withInput(
     [binary, "--restore-source", artifact, "--restore-as-new", "--vault", restored],
     { passphrase: pass },

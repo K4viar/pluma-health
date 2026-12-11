@@ -12,9 +12,9 @@ afterEach(() => {
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-device-origin-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-device-origin-"));
   directories.push(directory);
-  const vault = await createVault(join(directory, "clinic.pepvault"), passphrase);
+  const vault = await createVault(join(directory, "clinic.plumavault"), passphrase);
   handles.push(vault);
   return { directory, vault };
 }
@@ -50,7 +50,7 @@ test("new device origins preserve historical signatures and maintain independent
   const restored = await restoreSnapshot(
     snapshot.path,
     passphrase,
-    join(directory, "restored.pepvault"),
+    join(directory, "restored.plumavault"),
   );
   const copy = await openVault(restored.path, passphrase, { readonly: true });
   handles.push(copy);
@@ -68,7 +68,7 @@ test("a freshly enrolled device can sign a full-state snapshot even before its f
   const restored = await restoreSnapshot(
     snapshot.path,
     passphrase,
-    join(directory, "restored.pepvault"),
+    join(directory, "restored.plumavault"),
   );
   const copy = await openVault(restored.path, passphrase, { readonly: true });
   handles.push(copy);

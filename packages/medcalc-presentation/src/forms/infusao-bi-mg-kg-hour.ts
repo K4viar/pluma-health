@@ -5,7 +5,7 @@ import { parseSchemaForm } from "../index";
 import {
   pediatricMgKgHourInfusionInputSchema,
   type PediatricMgKgHourInfusionInput,
-} from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/infusao-bi-mg-kg-hour/schema";
+} from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/infusao-bi-mg-kg-hour/schema";
 
 export const weightField: SimpleCalculatorField = {
   kind: "number",

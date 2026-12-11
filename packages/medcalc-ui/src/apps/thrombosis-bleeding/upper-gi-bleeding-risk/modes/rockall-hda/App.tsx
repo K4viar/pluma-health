@@ -17,7 +17,7 @@ import {
   useAsyncClinicalEvaluation,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateRockall } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/rockall-hda/calculate";
+import { evaluateRockall } from "@pluma/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/rockall-hda/calculate";
 import {
   buildRockallInput,
   INITIAL_ROCKALL_FORM,
@@ -25,7 +25,7 @@ import {
   type RockallFormInput,
 } from "./form";
 import type * as React from "react";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 import { getRockallReview } from "./resultCopy";
 

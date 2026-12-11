@@ -1,9 +1,9 @@
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import { Effect } from "effect";
 import type { Hono } from "hono";
-import { NativePatientSearchInputSchema } from "@medsuite/contracts/native-patient";
-import { NativePatientService } from "@medsuite/server-runtime/native-patient";
-import { AppError } from "@medsuite/shared/errors";
+import { NativePatientSearchInputSchema } from "@pluma/contracts/native-patient";
+import { NativePatientService } from "@pluma/server-runtime/native-patient";
+import { AppError } from "@pluma/shared/errors";
 import { decodeNativeRequest, type NativeRouteAccess } from "./native-route-access";
 
 export function registerNativePatientRoutes(app: Hono, { actor, execute }: NativeRouteAccess) {

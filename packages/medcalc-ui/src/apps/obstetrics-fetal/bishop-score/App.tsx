@@ -29,14 +29,14 @@ import {
   POSITION_OPTIONS,
   STATION_OPTIONS,
 } from "./content";
-import { evaluateBishopScore } from "@medsuite/medcalc-core/apps/obstetrics-fetal/bishop-score/calculate";
+import { evaluateBishopScore } from "@pluma/medcalc-core/apps/obstetrics-fetal/bishop-score/calculate";
 import { parseBishopScoreForm, INITIAL_BISHOP_FORM_INPUT, type BishopScoreFormInput } from "./form";
 import {
   bishopResultSchema,
   type BishopScoreResult,
-} from "@medsuite/medcalc-core/apps/obstetrics-fetal/bishop-score/schema";
+} from "@pluma/medcalc-core/apps/obstetrics-fetal/bishop-score/schema";
 import { CalculatorClearSelectionButton } from "../../../shared/components/calculator/CalculatorClearSelectionButton";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import CopyButton from "../../../shared/components/ui/CopyButton";
 import { getBishopReviewItems } from "./presentation";
 

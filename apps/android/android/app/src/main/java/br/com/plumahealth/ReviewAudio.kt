@@ -1,4 +1,4 @@
-package br.com.medsuite.peplocal
+package br.com.plumahealth
 
 import android.media.MediaDataSource
 import android.media.MediaPlayer
@@ -17,7 +17,7 @@ class ReviewAudio(private val context: ReactApplicationContext) :
 
     init { context.addLifecycleEventListener(this) }
 
-    override fun getName() = "PepReviewAudio"
+    override fun getName() = "PlumaReviewAudio"
 
     private class Clip(private val bytes: ByteArray) : MediaDataSource() {
         override fun getSize() = bytes.size.toLong()

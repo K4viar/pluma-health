@@ -3,23 +3,23 @@ import { useToolNavigation } from "../../../../../shared/components/calculator/u
 import { useCallback, useState } from "react";
 
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
-import { type SimpleFormState } from "@medsuite/medcalc-presentation";
+import { type SimpleFormState } from "@pluma/medcalc-presentation";
 import {
   CalculatorCanvas,
   CalculatorInstrumentSelect,
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateAcidBaseElectrolytes } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/acid-base-electrolytes/calculate";
+import { evaluateAcidBaseElectrolytes } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/acid-base-electrolytes/calculate";
 import {
   parseAcidBaseElectrolytesInput,
   getAcidBaseFields,
-} from "@medsuite/medcalc-presentation/forms/acid-base-electrolytes";
-import { ACID_BASE_INSTRUMENTS } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/acid-base-electrolytes/instruments";
+} from "@pluma/medcalc-presentation/forms/acid-base-electrolytes";
+import { ACID_BASE_INSTRUMENTS } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/acid-base-electrolytes/instruments";
 import {
   acidBaseModeSchema,
   type AcidBaseMode,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/acid-base-electrolytes/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/acid-base-electrolytes/schema";
 
 export default function App({ meta, tool, onToolChange }: CalculatorAppProps) {
   const { selectTool, navigationError } = useToolNavigation(onToolChange);

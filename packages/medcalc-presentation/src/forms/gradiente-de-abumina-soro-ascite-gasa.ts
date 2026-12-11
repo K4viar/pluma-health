@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   saagInputSchema,
   type SaagInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/gradiente-de-abumina-soro-ascite-gasa/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/gradiente-de-abumina-soro-ascite-gasa/schema";
 
 export const INITIAL_SAAG_FORM_STATE: Record<keyof SaagInput, string> = {
   serumAlbuminGdl: "",

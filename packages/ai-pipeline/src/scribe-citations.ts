@@ -1,5 +1,5 @@
-import type { EvidenceRef } from "@medsuite/contracts/primitives/provenance";
-import type { AcousticUncertainty } from "@medsuite/contracts/realtime/audio-stream";
+import type { EvidenceRef } from "@pluma/contracts/primitives/provenance";
+import type { AcousticUncertainty } from "@pluma/contracts/realtime/audio-stream";
 import { Schema } from "effect";
 import { normalize } from "./acoustic-clause";
 

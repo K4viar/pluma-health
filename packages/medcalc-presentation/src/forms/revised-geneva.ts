@@ -1,7 +1,7 @@
 import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import { parseSchemaForm } from "../index";
 
-import { revisedGenevaInputSchema } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/revised-geneva/schema";
+import { revisedGenevaInputSchema } from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/revised-geneva/schema";
 
 const criteria = [
   ["previousVte", "TEP ou TVP prévia?"],

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { dirname, join, resolve } from "node:path";
 import { Result, Schema } from "effect";
-import { NativeServerReadySchema } from "@medsuite/contracts/native-auth";
+import { NativeServerReadySchema } from "@pluma/contracts/native-auth";
 import type { ChaoticClinicManifest } from "./contract";
 
 export async function startSeedServer(vaultPath: string) {
@@ -30,7 +30,7 @@ export async function startSeedServer(vaultPath: string) {
       join(directory, "snapshots"),
     ],
     {
-      env: { PATH: process.env.PATH, PEP_LOCAL_DISABLE_OS_KEYRING: "1" },
+      env: { PATH: process.env.PATH, PLUMA_DISABLE_OS_KEYRING: "1" },
       stdio: ["pipe", "pipe", "pipe"],
     },
   );

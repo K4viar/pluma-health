@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
-import { prescriptionOutputSchema } from "@medsuite/contracts/prescription";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import type { ExternalPrescriptionProviderPort } from "@medsuite/contracts/rx/provider";
-import { ExternalPrescriptionRegistry } from "@medsuite/server-runtime/prescription-provider";
+import { prescriptionOutputSchema } from "@pluma/contracts/prescription";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import type { ExternalPrescriptionProviderPort } from "@pluma/contracts/rx/provider";
+import { ExternalPrescriptionRegistry } from "@pluma/server-runtime/prescription-provider";
 import { authorize } from "../src/native-route-access";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { createNativeHttpFixture } from "./native-http-helpers";
 
 test("external provider execution requires consent, a current patient and revision, and a durable preceding audit", async () => {

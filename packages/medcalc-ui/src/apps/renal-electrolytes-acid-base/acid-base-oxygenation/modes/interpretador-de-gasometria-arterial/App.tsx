@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateAbgInterpreter } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/interpretador-de-gasometria-arterial/calculate";
+import { evaluateAbgInterpreter } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/interpretador-de-gasometria-arterial/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/interpretador-de-gasometria-arterial";
+} from "@pluma/medcalc-presentation/forms/interpretador-de-gasometria-arterial";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

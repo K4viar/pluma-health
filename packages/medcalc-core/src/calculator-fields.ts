@@ -1,5 +1,5 @@
-import type { JsonValue } from "@medsuite/contracts/shared";
-import type { PartialScoreCard, ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
+import type { JsonValue } from "@pluma/contracts/shared";
+import type { PartialScoreCard, ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 
 export type CalculatorInputs = Readonly<Record<string, JsonValue>>;
 export type InputShape = Readonly<Record<string, unknown>>;

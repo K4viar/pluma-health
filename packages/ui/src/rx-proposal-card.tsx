@@ -1,4 +1,4 @@
-import type { PrescriptionProposal, SafetyAlert } from "@medsuite/contracts";
+import type { PrescriptionProposal, SafetyAlert } from "@pluma/contracts";
 import { keyedJsonItems } from "./keyed-json-items";
 
 export type RxProposalCardProps = {

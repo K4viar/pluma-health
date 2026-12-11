@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateFour } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/coma-four/calculate";
-import { parseInput, fourFields } from "@medsuite/medcalc-presentation/forms/coma-four";
+import { evaluateFour } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/coma-four/calculate";
+import { parseInput, fourFields } from "@pluma/medcalc-presentation/forms/coma-four";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

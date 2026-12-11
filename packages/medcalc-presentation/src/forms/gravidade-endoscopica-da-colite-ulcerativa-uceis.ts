@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   uceisInputSchema,
   type UceisInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/gravidade-endoscopica-da-colite-ulcerativa-uceis/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/gravidade-endoscopica-da-colite-ulcerativa-uceis/schema";
 
 const vascularPatternOptions = [
   {

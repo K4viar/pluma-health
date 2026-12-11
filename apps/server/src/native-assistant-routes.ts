@@ -1,4 +1,4 @@
-import { plaintextChartExportQuerySchema } from "@medsuite/contracts/chart-export";
+import { plaintextChartExportQuerySchema } from "@pluma/contracts/chart-export";
 import {
   assistantDocumentAssistInputSchema,
   assistantDocumentAssistOutputSchema,
@@ -8,14 +8,14 @@ import {
   createAssistantThreadInputSchema,
   sendAssistantMessageInputSchema,
   updateAssistantThreadInputSchema,
-} from "@medsuite/contracts/ai/assistant";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import type { Permission } from "@medsuite/contracts/permissions";
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
-import { UuidString } from "@medsuite/contracts/schema";
-import { ClinicalAssistantService } from "@medsuite/server-runtime/clinical-assistant";
-import type { NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/ai/assistant";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import type { Permission } from "@pluma/contracts/permissions";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
+import { UuidString } from "@pluma/contracts/schema";
+import { ClinicalAssistantService } from "@pluma/server-runtime/clinical-assistant";
+import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { AppError } from "@pluma/shared/errors";
 import { Cause, Effect, Exit, Schema, Struct } from "effect";
 import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";

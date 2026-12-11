@@ -5,7 +5,7 @@ import { parseSchemaForm } from "../index";
 import {
   malignantHyperthermiaInputSchema,
   type MalignantHyperthermiaInput,
-} from "@medsuite/medcalc-core/apps/perioperative-anesthesia/hipertermia-maligna/schema";
+} from "@pluma/medcalc-core/apps/perioperative-anesthesia/hipertermia-maligna/schema";
 
 const definitionSchema = Schema.Struct({
   properties: Schema.Record(

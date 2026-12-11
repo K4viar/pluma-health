@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { chartExportSchema } from "@medsuite/contracts/chart-export";
+import { chartExportSchema } from "@pluma/contracts/chart-export";
 import type { RpcClientNode } from "../rpc/protocol";
 
 export function createExportOperations(api: RpcClientNode) {

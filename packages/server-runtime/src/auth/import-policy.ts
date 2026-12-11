@@ -1,11 +1,11 @@
-import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
-import { prepareNativePairing } from "@medsuite/clinical-facts/pairing";
-import type { NativeSystemEvent } from "@medsuite/contracts/native-audit";
-import { readNativePairings } from "@medsuite/projections/pairing";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { newId } from "@medsuite/shared/ids";
-import { VaultError } from "@medsuite/vault-store";
-import type { Vault } from "@medsuite/vault-store";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
+import { prepareNativePairing } from "@pluma/clinical-facts/pairing";
+import type { NativeSystemEvent } from "@pluma/contracts/native-audit";
+import { readNativePairings } from "@pluma/projections/pairing";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { newId } from "@pluma/shared/ids";
+import { VaultError } from "@pluma/vault-store";
+import type { Vault } from "@pluma/vault-store";
 import { clearAllLocalSessionsForImport, readLocalAuthState } from "./local-auth";
 
 export async function validateStoredIdentity(

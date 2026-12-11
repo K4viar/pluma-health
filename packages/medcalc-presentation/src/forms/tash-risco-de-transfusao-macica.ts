@@ -6,7 +6,7 @@ import {
   type TashInput,
   type TashSex,
   type TashFractureSeverity,
-} from "@medsuite/medcalc-core/apps/emergency-trauma/tash-risco-de-transfusao-macica/schema";
+} from "@pluma/medcalc-core/apps/emergency-trauma/tash-risco-de-transfusao-macica/schema";
 
 const tashSexOptions: { value: TashSex; label: string }[] = [
   { value: "female", label: "Feminino (0)" },

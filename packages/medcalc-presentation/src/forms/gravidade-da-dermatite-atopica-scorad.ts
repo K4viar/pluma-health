@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   scoradInputSchema,
   type ScoradInput,
-} from "@medsuite/medcalc-core/apps/rheumatology-dermatology/dermatology-severity/modes/gravidade-da-dermatite-atopica-scorad/schema";
+} from "@pluma/medcalc-core/apps/rheumatology-dermatology/dermatology-severity/modes/gravidade-da-dermatite-atopica-scorad/schema";
 
 const scoradIntensityHelper = "Intensidade do sinal: 0 ausente; 1 leve; 2 moderado; 3 intenso.";
 const scoradSubjectiveHelper = "Nos últimos 3 dias: 0 nenhum; 10 máximo.";

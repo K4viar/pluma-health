@@ -1,6 +1,6 @@
-import { hasClinicalTemplatePolicy } from "@medsuite/shared/rich-text";
+import { hasClinicalTemplatePolicy } from "@pluma/shared/rich-text";
 import { expect, test } from "bun:test";
-import type { JsonValue } from "@medsuite/contracts/shared";
+import type { JsonValue } from "@pluma/contracts/shared";
 import {
   createTemplateSection,
   appendTemplateSectionField,

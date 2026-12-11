@@ -1,6 +1,6 @@
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { EncounterId } from "@medsuite/contracts/primitives/ids";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { EncounterId } from "@pluma/contracts/primitives/ids";
 import type {
   ActiveEncounterDeviceKind,
   ActiveEncounterState,
@@ -10,10 +10,10 @@ import type {
   ClearActiveEncounterInput,
   FocusedEncounterSummary,
   SetActiveEncounterInput,
-} from "@medsuite/contracts/realtime/encounter-api";
-import { DateTimeString, UuidString } from "@medsuite/contracts/schema";
-import { YjsRoomManager, type YjsRoomService } from "@medsuite/realtime-sync";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/realtime/encounter-api";
+import { DateTimeString, UuidString } from "@pluma/contracts/schema";
+import { YjsRoomManager, type YjsRoomService } from "@pluma/realtime-sync";
+import { AppError } from "@pluma/shared/errors";
 import { Context, Effect, Layer } from "effect";
 import { EventBusService } from "../events/event-bus";
 import { roomKey, vaultAccessId } from "./encounter-identity";
@@ -335,6 +335,6 @@ const makeEncounterFocus = Effect.gen(function* () {
 export class EncounterFocusService extends Context.Service<
   EncounterFocusService,
   Effect.Success<typeof makeEncounterFocus>
->()("@medsuite/EncounterFocusService") {}
+>()("@pluma/EncounterFocusService") {}
 
 export const EncounterFocusLive = Layer.effect(EncounterFocusService, makeEncounterFocus);

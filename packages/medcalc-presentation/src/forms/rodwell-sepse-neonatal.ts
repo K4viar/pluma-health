@@ -6,7 +6,7 @@ import {
   rodwellSepsisInputSchema,
   rodwellTotalNeutrophilCountSchema,
   type RodwellSepsisInput,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/rodwell-sepse-neonatal/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/rodwell-sepse-neonatal/schema";
 
 type RodwellBooleanCriterionKey = Exclude<keyof RodwellSepsisInput, "totalNeutrophilCount">;
 

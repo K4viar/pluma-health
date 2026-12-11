@@ -4,10 +4,10 @@ export {
   formatCpf,
   formatAge,
   nextReturnStartAt,
-} from "@medsuite/shared/patient-display";
-import type { CreateMedicalCertificateInput } from "@medsuite/contracts/certificate";
-import type { CreatePrescriptionInput } from "@medsuite/contracts/prescription";
-import type { PatientSafetyEntry } from "@medsuite/contracts/patient-safety";
+} from "@pluma/shared/patient-display";
+import type { CreateMedicalCertificateInput } from "@pluma/contracts/certificate";
+import type { CreatePrescriptionInput } from "@pluma/contracts/prescription";
+import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 
 export function createEmptyPrescriptionForm(
   patientId: string,

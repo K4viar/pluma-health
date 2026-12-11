@@ -5,11 +5,11 @@ import {
   useLeanFormOptions,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateUceis } from "@medsuite/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/gravidade-endoscopica-da-colite-ulcerativa-uceis/calculate";
+import { evaluateUceis } from "@pluma/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/gravidade-endoscopica-da-colite-ulcerativa-uceis/calculate";
 import {
   parseInput,
   uceisFields,
-} from "@medsuite/medcalc-presentation/forms/gravidade-endoscopica-da-colite-ulcerativa-uceis";
+} from "@pluma/medcalc-presentation/forms/gravidade-endoscopica-da-colite-ulcerativa-uceis";
 
 export default function App({ meta }: CalculatorAppProps) {
   const displayFields = useLeanFormOptions(meta.id, uceisFields);

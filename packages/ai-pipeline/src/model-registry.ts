@@ -8,9 +8,9 @@ import {
   type LocalProvider,
   type NemotronProvider,
   type OpenMedPiiProvider,
-} from "@medsuite/contracts/ai/provider-config";
-import { encounterProposalTimeoutSeconds } from "@medsuite/contracts/realtime/encounter-api";
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
+} from "@pluma/contracts/ai/provider-config";
+import { encounterProposalTimeoutSeconds } from "@pluma/contracts/realtime/encounter-api";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 import { Context, Effect, Layer } from "effect";
 import type { DecisionModel } from "./decision-model";
@@ -265,7 +265,7 @@ export class ModelRegistry extends Context.Service<
       ZdrPolicyViolationError
     >;
   }
->()("@medsuite/ai-pipeline/ModelRegistry") {}
+>()("@pluma/ai-pipeline/ModelRegistry") {}
 
 /** Shared OpenAI-compatible adapter; clinical policy remains in the registry. */
 export function createCompatibleTextModel(

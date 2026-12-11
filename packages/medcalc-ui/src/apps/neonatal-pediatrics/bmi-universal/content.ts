@@ -1,7 +1,7 @@
 import type {
   Population,
   MeasurementType,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
 
 export const POPULATIONS: {
   id: Population;

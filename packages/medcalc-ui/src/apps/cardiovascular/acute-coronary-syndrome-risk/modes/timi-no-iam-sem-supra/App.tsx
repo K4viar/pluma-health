@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateTimiNste } from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/timi-no-iam-sem-supra/calculate";
+import { evaluateTimiNste } from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/timi-no-iam-sem-supra/calculate";
 import {
   parseInput,
   timiNsteFields,
-} from "@medsuite/medcalc-presentation/forms/timi-no-iam-sem-supra";
+} from "@pluma/medcalc-presentation/forms/timi-no-iam-sem-supra";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

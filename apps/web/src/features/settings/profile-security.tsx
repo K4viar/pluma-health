@@ -1,4 +1,4 @@
-import type { UserSession } from "@medsuite/contracts/auth";
+import type { UserSession } from "@pluma/contracts/auth";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button, Field, Input, Panel } from "../../components/ui/primitives";

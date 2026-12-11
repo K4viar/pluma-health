@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   lilleInputSchema,
   type LilleInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/alcoholic-hepatitis-risk/modes/modelo-de-risco-de-lille/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/alcoholic-hepatitis-risk/modes/modelo-de-risco-de-lille/schema";
 
 export const lilleFields: SimpleCalculatorField[] = [
   {

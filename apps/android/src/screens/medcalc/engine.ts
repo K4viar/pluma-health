@@ -1,4 +1,4 @@
-import { MedCalcBatchEvaluation, MedCalcCatalog } from "@medsuite/contracts/medcalc/http";
+import { MedCalcBatchEvaluation, MedCalcCatalog } from "@pluma/contracts/medcalc/http";
 import type { Hub } from "../../hub";
 
 export interface CalculatorEngine {

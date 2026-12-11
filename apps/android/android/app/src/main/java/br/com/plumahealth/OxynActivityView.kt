@@ -1,4 +1,4 @@
-package br.com.medsuite.peplocal
+package br.com.plumahealth
 
 // Android Canvas port of the Oxyn scenes (MIT; see licenses/Oxyn-MIT.txt).
 // Keep the geometry and motion constants aligned with packages/ui/src/primitives/oxyn.

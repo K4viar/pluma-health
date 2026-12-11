@@ -50,11 +50,11 @@ export async function compactRecoveryRepository(
   const list = () =>
     readdirSync(from, { withFileTypes: true })
       .flatMap((entry) => {
-        if (!entry.name.endsWith(".pepvault")) return [];
+        if (!entry.name.endsWith(".plumavault")) return [];
         if (
           !entry.isFile() ||
           !entry.name.startsWith(vault.vaultId + "-g") ||
-          !/-g\d+-[0-9a-f]{64}\.pepvault$/u.test(entry.name)
+          !/-g\d+-[0-9a-f]{64}\.plumavault$/u.test(entry.name)
         )
           throw new VaultError("integrity");
         return [entry.name];
@@ -93,8 +93,8 @@ export async function compactRecoveryRepository(
         const original = join(from, fileName),
           target = join(to, fileName);
         const repository = isRepositoryManifest(original);
-        const a = join(workspace, index + "-source.pepvault"),
-          b = join(workspace, index + "-target.pepvault");
+        const a = join(workspace, index + "-source.plumavault"),
+          b = join(workspace, index + "-target.plumavault");
         // eslint-disable-next-line no-await-in-loop -- Verify each complete recovery point independently and bound scratch usage.
         const sha256 = await verify(original, a);
         if (repository) {

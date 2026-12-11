@@ -4,7 +4,7 @@ import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import {
   cargaTabagicaInputSchema,
   type CargaTabagicaInput,
-} from "@medsuite/medcalc-core/apps/habits-screening-prevention/carga-tabagica/schema";
+} from "@pluma/medcalc-core/apps/habits-screening-prevention/carga-tabagica/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

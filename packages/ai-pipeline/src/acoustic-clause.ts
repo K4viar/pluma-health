@@ -1,4 +1,4 @@
-import type { AcousticUncertainty } from "@medsuite/contracts/realtime/audio-stream";
+import type { AcousticUncertainty } from "@pluma/contracts/realtime/audio-stream";
 
 export interface AcousticTurn {
   readonly text: string;

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
   documentTemplateSchema,
   savedPromptSchema,
@@ -11,15 +11,15 @@ import {
   knowledgeDocumentSchema,
   knowledgeSearchHitSchema,
   type LibraryScope,
-} from "@medsuite/contracts/clinical/library";
-import { letterheadSchema } from "@medsuite/contracts/clinical/encounter-documents";
-import { clinicalTemplateFields, richTextToPlainText } from "@medsuite/shared/rich-text";
+} from "@pluma/contracts/clinical/library";
+import { letterheadSchema } from "@pluma/contracts/clinical/encounter-documents";
+import { clinicalTemplateFields, richTextToPlainText } from "@pluma/shared/rich-text";
 import {
   createTemplateSections,
   protectClinicalTemplate,
   readTemplateSections,
   writeTemplateDocument,
-} from "@medsuite/client-runtime/template-sections";
+} from "@pluma/client-runtime/template-sections";
 import type { ScreenProps } from "../navigation";
 import type { Hub } from "../hub";
 import { useLibraryFileImport } from "./library-file-import";

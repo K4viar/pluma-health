@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { TransportError } from "@medsuite/contracts/errors";
+import { TransportError } from "@pluma/contracts/errors";
 import {
   type CreateAssistantMemoryInput,
   type CreateDocumentTemplateInput,
@@ -14,13 +14,13 @@ import {
   knowledgeDocumentSchema,
   knowledgeSearchHitSchema,
   savedPromptSchema,
-} from "@medsuite/contracts/clinical/library";
+} from "@pluma/contracts/clinical/library";
 import {
   type CreateLetterheadInput,
   type UpdateLetterheadInput,
   letterheadSchema,
-} from "@medsuite/contracts/clinical/encounter-documents";
-import { requestJson, type RpcMethod, type RpcRequestInput } from "@medsuite/client-runtime/rpc";
+} from "@pluma/contracts/clinical/encounter-documents";
+import { requestJson, type RpcMethod, type RpcRequestInput } from "@pluma/client-runtime/rpc";
 import { clientRuntime } from "../../connection/runtime";
 import { getActiveApiBaseUrl } from "./client";
 

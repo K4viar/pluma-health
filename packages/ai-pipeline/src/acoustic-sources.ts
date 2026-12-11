@@ -1,4 +1,4 @@
-import type { EvidenceRef } from "@medsuite/contracts/primitives/provenance";
+import type { EvidenceRef } from "@pluma/contracts/primitives/provenance";
 import {
   acousticReviewInstructions,
   applyAcousticNoteReview,

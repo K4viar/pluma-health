@@ -1,8 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type {
-  LocalResourcesStatus,
-  StrataModelCatalog,
-} from "@medsuite/contracts/ai/local-resources";
+import type { LocalResourcesStatus, StrataModelCatalog } from "@pluma/contracts/ai/local-resources";
 import { expectNoSeriousAccessibilityViolations, setupFirstAdmin, signInAsAdmin } from "./helpers";
 
 test("first admin can complete setup and reach the local dashboard", async ({ page }) => {

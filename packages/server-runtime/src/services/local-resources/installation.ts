@@ -2,7 +2,7 @@ import type { ObserveLocalProcess } from "../local-ai-backends";
 import { existsSync, statSync } from "node:fs";
 import { copyFile, mkdir, readdir, realpath, rename, rm, stat, statfs } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import type { LocalResourceId } from "@medsuite/contracts/ai/local-resources";
+import type { LocalResourceId } from "@pluma/contracts/ai/local-resources";
 import { resourcePackages, type ResourceRelease } from "./catalog";
 import {
   inOrder,
@@ -113,7 +113,7 @@ export function installPaths(
     runtime,
     model: join(root, resourcePackages[release.model].path),
     ...(pythonResource(id) && {
-      interpreter: existsSync(join(runtime, ".medsuite-sha256.json"))
+      interpreter: existsSync(join(runtime, ".pluma-sha256.json"))
         ? runtime
         : interpreterPath(root, release),
     }),
@@ -196,7 +196,7 @@ function packagesFor(id: LocalResourceId, release: ResourceRelease, root?: strin
   const runtime = resourcePackages[release.runtime];
   const oldPath = runtime.path + runtimeSuffix(id);
   const sharedPath = runtime.path + "-shared";
-  const useLegacy = legacy && root && existsSync(join(root, oldPath, ".medsuite-sha256.json"));
+  const useLegacy = legacy && root && existsSync(join(root, oldPath, ".pluma-sha256.json"));
   return [
     { ...runtime, path: pythonResource(id) && !useLegacy ? sharedPath : oldPath },
     resourcePackages[release.model],
@@ -230,7 +230,7 @@ export function remainingDownloadBytes(
       pkg.files.reduce((bytes, file) => {
         const directory = join(root, pkg.path);
         const cached = file.unpack
-          ? existsSync(join(directory, file.unpack, ".medsuite-sha256.json"))
+          ? existsSync(join(directory, file.unpack, ".pluma-sha256.json"))
           : fileSize(join(directory, file.name)) === file.bytes;
         if (cached) return bytes;
         const partial = fileSize(join(root, ".downloads", file.sha256 + ".part"));

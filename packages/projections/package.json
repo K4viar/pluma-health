@@ -1,5 +1,5 @@
 {
-  "name": "@medsuite/projections",
+  "name": "@pluma/projections",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -17,15 +17,15 @@
     "test": "bun test bun-test"
   },
   "dependencies": {
-    "@medsuite/clinical-domain": "workspace:*",
-    "@medsuite/clinical-facts": "workspace:*",
-    "@medsuite/contracts": "workspace:*",
-    "@medsuite/shared": "workspace:*",
-    "@medsuite/vault-store": "workspace:*",
+    "@pluma/clinical-domain": "workspace:*",
+    "@pluma/clinical-facts": "workspace:*",
+    "@pluma/contracts": "workspace:*",
+    "@pluma/shared": "workspace:*",
+    "@pluma/vault-store": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@medsuite/vault-crypto": "workspace:*",
+    "@pluma/vault-crypto": "workspace:*",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:"

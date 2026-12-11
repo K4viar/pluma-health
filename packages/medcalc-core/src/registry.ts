@@ -1,4 +1,4 @@
-import type { ClinicalTrigger } from "@medsuite/contracts/medcalc/catalog";
+import type { ClinicalTrigger } from "@pluma/contracts/medcalc/catalog";
 import { portedMetadata, publicMetadata } from "./ported-metadata";
 import { portedSchemas } from "./ported-schemas";
 import { calculatorCategorySchema, type CalculatorMetadata } from "./registry/contracts";
@@ -9,7 +9,7 @@ export const publicCalculatorMetadata = Object.values(publicMetadata);
 
 export type CalculatorId = keyof typeof portedSchemas;
 
-export interface PepClinicalTrigger extends ClinicalTrigger {
+export interface PlumaClinicalTrigger extends ClinicalTrigger {
   readonly contexts: readonly string[];
   readonly vitals: readonly string[];
   readonly labs: readonly string[];
@@ -20,11 +20,11 @@ function trigger(
   keywords: ClinicalTrigger["keywords"],
   vitals: readonly string[] = [],
   labs: readonly string[] = [],
-): PepClinicalTrigger {
+): PlumaClinicalTrigger {
   return { description, keywords, contexts: [description], vitals, labs };
 }
 
-const priorityTriggers: Partial<Record<CalculatorId, PepClinicalTrigger>> = {
+const priorityTriggers: Partial<Record<CalculatorId, PlumaClinicalTrigger>> = {
   "clearance-de-creatinina-ckd-epi": trigger(
     "Estimativa da função renal",
     ["CKD-EPI", "TFGe"],
@@ -123,7 +123,7 @@ const priorityTriggers: Partial<Record<CalculatorId, PepClinicalTrigger>> = {
 export interface CalculatorRegistryEntry extends CalculatorMetadata {
   readonly id: CalculatorId;
   readonly priority: boolean;
-  readonly clinicalTriggers: readonly PepClinicalTrigger[];
+  readonly clinicalTriggers: readonly PlumaClinicalTrigger[];
 }
 
 export function isEngineCalculatorId(id: string): id is CalculatorId {

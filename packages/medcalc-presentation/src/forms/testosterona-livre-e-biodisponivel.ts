@@ -4,7 +4,7 @@ import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import {
   testosteroneInputSchema,
   type TestosteroneInput,
-} from "@medsuite/medcalc-core/apps/endocrine-metabolic-nutrition/testosterona-livre-e-biodisponivel/schema";
+} from "@pluma/medcalc-core/apps/endocrine-metabolic-nutrition/testosterona-livre-e-biodisponivel/schema";
 
 export const testosteroneFields: SimpleCalculatorField[] = [
   {

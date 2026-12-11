@@ -4,11 +4,11 @@
 	skip_install_trust
 }
 
-{$MEDSUITE_HTTPS_ORIGIN} {
-	bind {$MEDSUITE_HTTPS_BIND:127.0.0.1}
+{$PLUMA_HTTPS_ORIGIN} {
+	bind {$PLUMA_HTTPS_BIND:127.0.0.1}
 	tls {
 		protocols tls1.3 tls1.3
 		curves x25519mlkem768
 	}
-	reverse_proxy 127.0.0.1:{$MEDSUITE_LOCAL_PORT:8787}
+	reverse_proxy 127.0.0.1:{$PLUMA_LOCAL_PORT:8787}
 }

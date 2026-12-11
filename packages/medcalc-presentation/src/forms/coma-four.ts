@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   fourInputSchema,
   type FourInput,
-} from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/coma-four/schema";
+} from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/coma-four/schema";
 
 const notTestable = { value: "not-testable", label: "NT — não testável; documentar o impedimento" };
 const fourFieldOptions = {

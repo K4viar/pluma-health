@@ -1,4 +1,4 @@
-import type { LocalResourceJob } from "@medsuite/contracts/ai/local-resources";
+import type { LocalResourceJob } from "@pluma/contracts/ai/local-resources";
 import { Button, LoadingNotice } from "../../components/ui/primitives";
 
 const format = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });

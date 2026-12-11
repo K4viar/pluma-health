@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluatePediatricEtTube } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/tamanho-de-tot-em-pediatria/calculate";
+import { evaluatePediatricEtTube } from "@pluma/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/tamanho-de-tot-em-pediatria/calculate";
 import {
   parseInput,
   pediatricEtTubeFields,
-} from "@medsuite/medcalc-presentation/forms/tamanho-de-tot-em-pediatria";
+} from "@pluma/medcalc-presentation/forms/tamanho-de-tot-em-pediatria";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

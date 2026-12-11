@@ -257,11 +257,11 @@ jobs:
         run: bun run build
       - name: Build web assets only
         if: needs.plan.outputs.standalone != 'true'
-        run: bun run --filter @medsuite/web build
+        run: bun run --filter @pluma/web build
       - name: Verify compiled standalone server
         if: needs.plan.outputs.standalone == 'true'
         env:
-          PEP_LOCAL_TEST_STANDALONE_BIN: output/release/pep-local
+          PLUMA_TEST_STANDALONE_BIN: output/release/pluma-health
           PLUMA_EXPECT_COMPILED_TELEMETRY: "true"
         run: bun test apps/server/bun-test/standalone-clinical.test.ts apps/server/bun-test/standalone-telemetry.test.ts
       - name: Upload built web assets
@@ -353,16 +353,16 @@ jobs:
           UV_PYTHON_PREFERENCE: only-managed
         run: |
           UV_PYTHON_INSTALL_DIR="$HOME/.cache/pluma-e2e-ocr/python" \
-          PEP_LOCAL_LOCAL_AI_DIR="$HOME/.cache/pluma-e2e-ocr/local-ai" \
+          PLUMA_LOCAL_AI_DIR="$HOME/.cache/pluma-e2e-ocr/local-ai" \
           uv run --no-project --python 3.13.16 apps/local-ai/install.py --ocr-only
       - name: Run selected browser journeys
         env:
-          PEP_LOCAL_E2E_STATIC: "1"
-          PEP_LOCAL_E2E_SKIP_OCR: ${{ matrix.ocr && '0' || '1' }}
+          PLUMA_E2E_STATIC: "1"
+          PLUMA_E2E_SKIP_OCR: ${{ matrix.ocr && '0' || '1' }}
           FILES: ${{ toJSON(matrix.files) }}
           OCR: ${{ matrix.ocr }}
         run: |
-          if [[ "$OCR" == true ]]; then export PEP_LOCAL_LOCAL_AI_DIR="$HOME/.cache/pluma-e2e-ocr/local-ai"; fi
+          if [[ "$OCR" == true ]]; then export PLUMA_LOCAL_AI_DIR="$HOME/.cache/pluma-e2e-ocr/local-ai"; fi
           python3 -B tooling/ci-run-selection.py e2e
 
   android:
@@ -390,6 +390,8 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/**/*.gradle', 'apps/android/android/gradle.properties', 'apps/android/android/gradle/wrapper/gradle-wrapper.properties', 'bun.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ runner.arch }}-
       - name: Compile Android and run JVM unit tests
         working-directory: apps/android/android
         env:
@@ -397,7 +399,16 @@ jobs:
         run: |
           abis=x86_64
           if [[ "$FULL" == true ]]; then abis=x86_64,arm64-v8a; fi
-          ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:createBundleReleaseJsAndAssets -PreactNativeArchitectures="$abis" --max-workers=2 --console=plain
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:createBundleReleaseJsAndAssets -PreactNativeArchitectures="$abis" --max-workers=2 --console=plain --info 2>&1 | tee "$RUNNER_TEMP/android-ci.log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'could not resolve plugin artifact|Could not (GET|HEAD|resolve|download)|Could not find org\.gradle\.toolchains' "$RUNNER_TEMP/android-ci.log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 15))"
+          done
 
   release-gate:
     name: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'dev-gate' || 'release-gate' }}

@@ -16,5 +16,5 @@ Este arquivo registra funcionalidades planejadas e próximas prioridades do prod
 
 ### 3. Validação em hardware físico e distribuição
 
-- Verificação da captura física de microfone, seletor SAF de arquivos `.pepdelta`/`.pepvault`, abertura de links QR nativos e compartilhamento em aparelhos Android físicos.
+- Verificação da captura física de microfone, seletor SAF de arquivos `.plumadelta`/`.plumavault`, abertura de links QR nativos e compartilhamento em aparelhos Android físicos.
 - Assinatura de código e notarização dos instaladores Desktop (Windows NSIS, macOS DMG e Linux AppImage).

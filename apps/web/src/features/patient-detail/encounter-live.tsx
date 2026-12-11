@@ -5,10 +5,10 @@ import {
   type EncounterProposalEvent,
   type RoomPresence,
   type TranscriptFeed,
-} from "@medsuite/client-runtime";
-import type { EncounterTranscript } from "@medsuite/contracts/realtime/encounter-api";
-import type { TranscriptSpeaker } from "@medsuite/contracts/realtime/audio-stream";
-import { WaveBars } from "@medsuite/ui";
+} from "@pluma/client-runtime";
+import type { EncounterTranscript } from "@pluma/contracts/realtime/encounter-api";
+import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
+import { WaveBars } from "@pluma/ui";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useState } from "react";

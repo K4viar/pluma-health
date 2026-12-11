@@ -39,12 +39,12 @@ const accepted = pages.map((page) => {
 });
 assert.deepEqual(accepted, [true, false]);
 const { DesktopServerManager } = await load("apps/desktop/src/server-manager.ts");
-const directory = mkdtempSync(join(tmpdir(), "pep-audit-desktop-"));
+const directory = mkdtempSync(join(tmpdir(), "pluma-audit-desktop-"));
 const manager = new DesktopServerManager({
   packaged: false,
   repoRoot: repo,
   bunExecutable: process.execPath,
-  config: { vaultPath: join(directory, "owned.pepvault"), host: "127.0.0.1", port: 0 },
+  config: { vaultPath: join(directory, "owned.plumavault"), host: "127.0.0.1", port: 0 },
 });
 try {
   const first = await manager.start();

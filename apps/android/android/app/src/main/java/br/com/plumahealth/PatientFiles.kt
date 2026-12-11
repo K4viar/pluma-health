@@ -1,4 +1,4 @@
-package br.com.medsuite.peplocal
+package br.com.plumahealth
 
 import android.app.Activity
 import android.content.Intent
@@ -67,7 +67,7 @@ class PatientFiles(private val context: ReactApplicationContext) : ReactContextB
     }
 
     init { context.addActivityEventListener(listener) }
-    override fun getName() = "PepPatientFiles"
+    override fun getName() = "PlumaPatientFiles"
 
     @ReactMethod
     fun chooseInput(mimeTypes: ReadableArray, maximumBytes: Int, deadline: Double, promise: Promise) {

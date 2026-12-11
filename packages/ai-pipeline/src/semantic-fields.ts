@@ -2,10 +2,10 @@ import {
   SemanticFieldValue,
   type SemanticFieldKind,
   type SemanticFieldStatus,
-} from "@medsuite/contracts/ai/semantic-fields";
-import type { EvidenceRef } from "@medsuite/contracts/primitives/provenance";
-import type { AssistantEffort } from "@medsuite/contracts/ai/assistant";
-import type { TranscriptSpeaker } from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/contracts/ai/semantic-fields";
+import type { EvidenceRef } from "@pluma/contracts/primitives/provenance";
+import type { AssistantEffort } from "@pluma/contracts/ai/assistant";
+import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
 import type { AcousticTurn } from "./acoustic-review";
 import { serializeAcousticTurn, reviewedTurnText } from "./acoustic-review";
 import { Effect, Schema } from "effect";

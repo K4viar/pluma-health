@@ -1,5 +1,5 @@
-import { parseConnectLink } from "@medsuite/client-runtime/connection";
-import type { ConnectBundle, ConnectRoute } from "@medsuite/contracts/pairing-token";
+import { parseConnectLink } from "@pluma/client-runtime/connection";
+import type { ConnectBundle, ConnectRoute } from "@pluma/contracts/pairing-token";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CheckCircle2, KeyRound, Mic, Wifi } from "lucide-react";
@@ -151,7 +151,7 @@ export function PairingPage() {
                 value={token}
                 required
                 autoComplete="one-time-code"
-                placeholder="pep-..."
+                placeholder="pluma-..."
                 onChange={(event) => setToken(event.target.value)}
               />
             </Field>

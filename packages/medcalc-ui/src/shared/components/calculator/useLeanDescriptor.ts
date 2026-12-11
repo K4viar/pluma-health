@@ -4,7 +4,7 @@ import {
   getLeanCalculatorSpec,
   subscribeLeanEngineRecovery,
   type ClinicalEvaluateOptions,
-} from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-core/shared/clinical/index";
 
 type LeanDescriptorLoader<TKey, TData> = (
   key: TKey,

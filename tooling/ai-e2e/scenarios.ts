@@ -1,9 +1,9 @@
 import { randomInt } from "node:crypto";
-import type { Consultation } from "@medsuite/contracts/consultation";
+import type { Consultation } from "@pluma/contracts/consultation";
 import assert from "node:assert/strict";
-import type { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
-import type { TriStateField } from "@medsuite/contracts/medcalc/extraction";
-import { jsonValueSchema, type JsonValue } from "@medsuite/contracts/shared";
+import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
+import type { TriStateField } from "@pluma/contracts/medcalc/extraction";
+import { jsonValueSchema, type JsonValue } from "@pluma/contracts/shared";
 import { Schema } from "effect";
 import { DATASET_CASE_IDS, type DatasetCaseId } from "./dataset";
 

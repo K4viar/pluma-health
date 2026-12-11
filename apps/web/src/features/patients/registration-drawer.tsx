@@ -1,7 +1,7 @@
-import type { PatientPhone } from "@medsuite/contracts/clinical/workspace-ops";
-import { isValidCpf, normalizeCpf, type Patient } from "@medsuite/contracts/patient";
-import { newId } from "@medsuite/shared/ids";
-import { Drawer } from "@medsuite/ui";
+import type { PatientPhone } from "@pluma/contracts/clinical/workspace-ops";
+import { isValidCpf, normalizeCpf, type Patient } from "@pluma/contracts/patient";
+import { newId } from "@pluma/shared/ids";
+import { Drawer } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";

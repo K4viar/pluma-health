@@ -2,7 +2,7 @@ import { Option, Schema } from "effect";
 import {
   chadsVascInputSchema,
   type ChadsVascInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
 
 export type ChadsVascDraft = {
   [TKey in keyof ChadsVascInput]: ChadsVascInput[TKey] | null;

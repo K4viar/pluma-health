@@ -36,7 +36,7 @@ export type KeyPurpose =
   | "google-calendar/v1"
   | "google-calendar-identifier/v1"
   | "sync-envelope/v1"
-  | "pepdelta/v1"
+  | "plumadelta/v1"
   | "system-scope/v1"
   | "device-credentials/v1"
   | "device-key-wrap/v1"
@@ -155,7 +155,7 @@ export function deriveSubkey(key: Uint8Array, vaultId: string, purpose: KeyPurpo
   requireKey(key);
   identifier(vaultId);
   return Buffer.from(
-    hkdfSync("sha256", key, Buffer.from(vaultId), Buffer.from(`pep-local/${purpose}`), 32),
+    hkdfSync("sha256", key, Buffer.from(vaultId), Buffer.from(`pluma-health/${purpose}`), 32),
   );
 }
 

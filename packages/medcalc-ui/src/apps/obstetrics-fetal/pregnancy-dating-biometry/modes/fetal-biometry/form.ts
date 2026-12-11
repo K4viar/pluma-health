@@ -1,8 +1,8 @@
-import { parseSchemaForm } from "@medsuite/medcalc-presentation";
+import { parseSchemaForm } from "@pluma/medcalc-presentation";
 import {
   fetalBiometryInputSchema,
   type FetalBiometryInput,
-} from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
+} from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
 
 export type FetalBiometryFormInput = {
   gaWeeks: string;

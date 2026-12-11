@@ -1,14 +1,14 @@
 import { Schema } from "effect";
-import type { GoogleCalendarBinding } from "@medsuite/contracts/clinical/workspace-ops";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import type { ScheduleBlock } from "@medsuite/contracts/clinical/schedule";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
-import type { Vault } from "@medsuite/vault-store";
+import type { GoogleCalendarBinding } from "@pluma/contracts/clinical/workspace-ops";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import type { ScheduleBlock } from "@pluma/contracts/clinical/schedule";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
+import type { Vault } from "@pluma/vault-store";
 import { readLocalAuthState, readVaultSession } from "../../auth/local-auth";
 import { ClinicalContext } from "../../native-clinical/context";
-import { getClinicalRecord } from "@medsuite/projections/record";
+import { getClinicalRecord } from "@pluma/projections/record";
 
 const secret = Schema.NonEmptyString.check(Schema.isMaxLength(8192));
 const googleCalendarGrantSchema = Schema.Struct({

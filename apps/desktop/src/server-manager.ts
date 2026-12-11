@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Schema } from "effect";
-import { NativeServerReadySchema } from "@medsuite/contracts/native-auth";
+import { NativeServerReadySchema } from "@pluma/contracts/native-auth";
 import { buildServerCliArgs, type DesktopServerConfig } from "./config";
 
 export interface DesktopServerReady {
@@ -56,7 +56,7 @@ export function resolveServerLaunchSpec(
     const serverDir = resolve(options.resourcesPath, "server");
     const serverBinary = join(
       serverDir,
-      process.platform === "win32" ? "pep-local.exe" : "pep-local",
+      process.platform === "win32" ? "pluma-health.exe" : "pluma-health",
     );
     const leanBinary = join(
       serverDir,

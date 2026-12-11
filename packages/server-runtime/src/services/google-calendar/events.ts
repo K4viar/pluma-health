@@ -1,9 +1,9 @@
 import { createHmac } from "node:crypto";
 import { Effect } from "effect";
-import { scheduleLocalDate } from "@medsuite/clinical-domain/schedule-slots";
-import type { Appointment } from "@medsuite/contracts/appointment";
-import type { ScheduleBlock } from "@medsuite/contracts/clinical/schedule";
-import { newId } from "@medsuite/shared/ids";
+import { scheduleLocalDate } from "@pluma/clinical-domain/schedule-slots";
+import type { Appointment } from "@pluma/contracts/appointment";
+import type { ScheduleBlock } from "@pluma/contracts/clinical/schedule";
+import { newId } from "@pluma/shared/ids";
 import type { ClinicalContext } from "../../native-clinical/context";
 import {
   calendarResponseError,
@@ -128,7 +128,7 @@ export function appointmentIntervals(context: ClinicalContext, calendarId: strin
 }
 
 function ownedKey(event: ProviderEvent, keys: ReadonlySet<string>, identity: MirrorIdentity) {
-  const key = event.extendedProperties?.private?.medsuiteAppointmentId;
+  const key = event.extendedProperties?.private?.plumaAppointmentId;
   return key && keys.has(key) && identity.verify(key, event.id) ? key : undefined;
 }
 
@@ -186,7 +186,7 @@ function mirrorBody(key: string, time: Interval) {
   return {
     summary: "Ocupado · Pluma Health",
     visibility: "private",
-    extendedProperties: { private: { medsuiteAppointmentId: key } },
+    extendedProperties: { private: { plumaAppointmentId: key } },
     start: { dateTime: time.startsAt },
     end: { dateTime: time.endsAt },
   };

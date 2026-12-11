@@ -1,8 +1,8 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { LeanQuestionnaireApp } from "../../../shared/components/calculator/LeanQuestionnaireApp";
 
-import { evaluateGad7 } from "@medsuite/medcalc-core/apps/habits-screening-prevention/gad-7/calculate";
-import { parseInput } from "@medsuite/medcalc-presentation/forms/gad-7";
+import { evaluateGad7 } from "@pluma/medcalc-core/apps/habits-screening-prevention/gad-7/calculate";
+import { parseInput } from "@pluma/medcalc-presentation/forms/gad-7";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

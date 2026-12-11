@@ -1,4 +1,4 @@
-import { calendarDateSchema } from "@medsuite/contracts/shared";
+import { calendarDateSchema } from "@pluma/contracts/shared";
 import { Effect, Option, Schema, SchemaGetter } from "effect";
 
 function optionalSearchField<S extends Schema.Constraint>(schema: S) {

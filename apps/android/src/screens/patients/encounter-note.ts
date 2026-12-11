@@ -2,10 +2,10 @@ import {
   consultationOutputSchema,
   type Consultation,
   type EncounterDraft,
-} from "@medsuite/contracts/consultation";
-import { readYjsNote, type EncounterRealtimeClient } from "@medsuite/client-runtime/realtime";
-import { clinicalReviewFields } from "@medsuite/client-runtime/rx-library";
-import { stableJsonStringify } from "@medsuite/shared/json";
+} from "@pluma/contracts/consultation";
+import { readYjsNote, type EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
+import { clinicalReviewFields } from "@pluma/client-runtime/rx-library";
+import { stableJsonStringify } from "@pluma/shared/json";
 import type { Hub } from "../../hub";
 
 export const encounterFields = [

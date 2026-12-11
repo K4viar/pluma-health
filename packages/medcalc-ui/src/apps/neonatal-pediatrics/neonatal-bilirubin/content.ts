@@ -1,1 +1,1 @@
-export * from "@medsuite/medcalc-presentation/instruments/neonatal-bilirubin";
+export * from "@pluma/medcalc-presentation/instruments/neonatal-bilirubin";

@@ -1,5 +1,5 @@
 import { Struct, Schema } from "effect";
-import { pepEnvironmentSchema, pepServerStatusSchema } from "../environment";
+import { plumaEnvironmentSchema, plumaServerStatusSchema } from "../environment";
 import { jobProgressSchema, jobSummarySchema } from "../jobs";
 import { idSchema, isoDateTimeSchema } from "../shared";
 
@@ -40,14 +40,14 @@ const recordChangedEntitySchema = Schema.Literals([
   "transcriptFinal",
 ]);
 
-export const pepServerEventSchema = Schema.Union([
+export const plumaServerEventSchema = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("server.ready"),
-    environment: pepEnvironmentSchema,
+    environment: plumaEnvironmentSchema,
   }).mapFields(Struct.map(Schema.mutableKey)),
   Schema.Struct({
     type: Schema.Literal("server.status.changed"),
-    status: pepServerStatusSchema,
+    status: plumaServerStatusSchema,
   }).mapFields(Struct.map(Schema.mutableKey)),
   Schema.Struct({ type: Schema.Literal("vault.security.changed") }),
   Schema.Struct({
@@ -111,4 +111,4 @@ export const pepServerEventSchema = Schema.Union([
   }).mapFields(Struct.map(Schema.mutableKey)),
 ]);
 
-export type PepServerEvent = Schema.Schema.Type<typeof pepServerEventSchema>;
+export type PlumaServerEvent = Schema.Schema.Type<typeof plumaServerEventSchema>;

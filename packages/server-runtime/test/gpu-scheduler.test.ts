@@ -479,12 +479,12 @@ test("external GPU pressure blocks Nemotron after its previous process has exite
 test.skipIf(process.platform === "win32")(
   "a stalled nvidia-smi process is reaped after cancellation and the probe deadline",
   async () => {
-    const directory = mkdtempSync(join(tmpdir(), "medsuite-gpu-probe-"));
+    const directory = mkdtempSync(join(tmpdir(), "pluma-gpu-probe-"));
     const marker = join(directory, "pid");
     try {
       writeFileSync(
         join(directory, "nvidia-smi"),
-        '#!/bin/sh\nprintf "%s" "$$" > "$MEDSUITE_GPU_TEST_PID"\nexec sleep 4\n',
+        '#!/bin/sh\nprintf "%s" "$$" > "$PLUMA_GPU_TEST_PID"\nexec sleep 4\n',
         { mode: 0o700 },
       );
       const runner = Bun.spawn(
@@ -497,7 +497,7 @@ test.skipIf(process.platform === "win32")(
           import { Effect, Exit } from "effect";
           import { makeGpuScheduler } from "./packages/server-runtime/src/services/gpu-scheduler";
 
-          const marker = process.env.MEDSUITE_GPU_TEST_PID;
+          const marker = process.env.PLUMA_GPU_TEST_PID;
           const readPid = async () => {
             while (true) {
               try {
@@ -536,7 +536,7 @@ test.skipIf(process.platform === "win32")(
           env: {
             ...process.env,
             PATH: [directory, process.env.PATH].join(delimiter),
-            MEDSUITE_GPU_TEST_PID: marker,
+            PLUMA_GPU_TEST_PID: marker,
           },
           stdout: "ignore",
           stderr: "pipe",

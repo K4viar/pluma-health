@@ -1,4 +1,4 @@
-import { useToast } from "@medsuite/ui";
+import { useToast } from "@pluma/ui";
 import { useMutation } from "@tanstack/react-query";
 import type { listVitalSigns } from "../../lib/api";
 import { useId, useState } from "react";

@@ -1,4 +1,4 @@
-import { clinicalNoteEvidence, richTextToPlainText } from "@medsuite/shared/rich-text";
+import { clinicalNoteEvidence, richTextToPlainText } from "@pluma/shared/rich-text";
 import { expect, test } from "bun:test";
 import { Editor, getSchema } from "@tiptap/react";
 import { prosemirrorJSONToYDoc, yXmlFragmentToProseMirrorRootNode } from "@tiptap/y-tiptap";

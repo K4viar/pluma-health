@@ -1,9 +1,9 @@
-import type { ScoreProposalCard, TriStateField } from "@medsuite/contracts/medcalc/extraction";
-import type { PendingReviewItem } from "@medsuite/contracts/realtime/audio-stream";
-import { jsonValueSchema, type JsonValue } from "@medsuite/contracts/shared";
-import { fieldSchemas } from "@medsuite/medcalc-core/calculator-fields";
+import type { ScoreProposalCard, TriStateField } from "@pluma/contracts/medcalc/extraction";
+import type { PendingReviewItem } from "@pluma/contracts/realtime/audio-stream";
+import { jsonValueSchema, type JsonValue } from "@pluma/contracts/shared";
+import { fieldSchemas } from "@pluma/medcalc-core/calculator-fields";
 import { Schema } from "effect";
-import type { LeanCalculatorCatalogEntry } from "@medsuite/medcalc-core/lean/index";
+import type { LeanCalculatorCatalogEntry } from "@pluma/medcalc-core/lean/index";
 import { acousticSources, scoreEvidenceRef, type ScoreSource } from "./acoustic-sources";
 import { acousticClause, reviewedAcousticClause, validateAcousticReview } from "./acoustic-review";
 import {

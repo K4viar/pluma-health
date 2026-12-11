@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
-import { type SimpleFormState } from "@medsuite/medcalc-presentation";
+import { type SimpleFormState } from "@pluma/medcalc-presentation";
 import {
   CalculatorCanvas,
   CalculatorEmptyState,
@@ -10,13 +10,13 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateInfusionConversion } from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-entre-mcg-kg-min-e-ml-h/calculate";
+import { evaluateInfusionConversion } from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-entre-mcg-kg-min-e-ml-h/calculate";
 import {
   parseInput,
   conversionDirectionItems,
   getConversionFields,
-} from "@medsuite/medcalc-presentation/forms/conversao-entre-mcg-kg-min-e-ml-h";
-import type { InfusionConversionInput } from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-entre-mcg-kg-min-e-ml-h/schema";
+} from "@pluma/medcalc-presentation/forms/conversao-entre-mcg-kg-min-e-ml-h";
+import type { InfusionConversionInput } from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-entre-mcg-kg-min-e-ml-h/schema";
 
 export default function App({ meta }: CalculatorAppProps) {
   const [direction, setDirection] = useState<InfusionConversionInput["mode"] | null>(null);

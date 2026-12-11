@@ -1,4 +1,4 @@
-import type { HeartScoreInput } from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
+import type { HeartScoreInput } from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
 
 export const SCORE_GROUPS = [
   {

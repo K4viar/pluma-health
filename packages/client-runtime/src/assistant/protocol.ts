@@ -1,6 +1,6 @@
 import { Schema } from "effect";
-import { assistantThreadSchema, type AssistantThread } from "@medsuite/contracts/ai/assistant";
-import { TransportError } from "@medsuite/contracts/errors";
+import { assistantThreadSchema, type AssistantThread } from "@pluma/contracts/ai/assistant";
+import { TransportError } from "@pluma/contracts/errors";
 
 const deltaEvent = Schema.Struct({ delta: Schema.String });
 const errorEvent = Schema.Struct({ error: Schema.String });

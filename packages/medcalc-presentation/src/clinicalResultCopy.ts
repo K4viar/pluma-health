@@ -1,4 +1,4 @@
-import type { ClinicalInterpretation } from "@medsuite/medcalc-core/shared/clinical/result";
+import type { ClinicalInterpretation } from "@pluma/medcalc-core/shared/clinical/result";
 import type { CalculatorInputReviewItem } from "./resultReview";
 
 export interface ClinicalResultCopyInput {

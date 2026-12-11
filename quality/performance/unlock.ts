@@ -153,7 +153,7 @@ async function run() {
   let patients: number | undefined;
   const startedAt = new Date().toISOString();
   const sameClinic = values["same-clinic"];
-  const workspace = mkdtempSync(join(dirname(dirname(source)), ".medsuite-unlock-"));
+  const workspace = mkdtempSync(join(dirname(dirname(source)), ".pluma-unlock-"));
   let workingCopy: Awaited<ReturnType<typeof cloneStressClinic>> | undefined;
   let previousProof: Buffer | undefined;
   async function attempt(index: number): Promise<void> {
@@ -162,7 +162,7 @@ async function run() {
       workingCopy ??= await cloneStressClinic(source, join(directory, "clinic"));
       const { vaultPath, manifest } = workingCopy;
       patients = manifest.patients.length;
-      vaultSha256 = manifest.files["clinic.pepvault"];
+      vaultSha256 = manifest.files["clinic.plumavault"];
       if (values["first-open"] && existsSync(vaultPath + ".verified"))
         throw new Error("A clínica de primeira abertura contém um selo externo .verified.");
       if (sameClinic) previousProof ??= publicationProof(vaultPath);

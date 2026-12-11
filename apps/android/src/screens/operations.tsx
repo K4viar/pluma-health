@@ -2,12 +2,12 @@ import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
   pendingItemSchema,
   notificationAlertSchema,
   type PendingItem,
-} from "@medsuite/contracts/clinical/workspace-ops";
+} from "@pluma/contracts/clinical/workspace-ops";
 import type { ScreenProps } from "../navigation";
 import { useTheme } from "../theme";
 import {

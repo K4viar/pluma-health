@@ -1,13 +1,13 @@
-import { calendarDateSchema, isoDateTimeSchema, type JsonValue } from "@medsuite/contracts/shared";
+import { calendarDateSchema, isoDateTimeSchema, type JsonValue } from "@pluma/contracts/shared";
 import type {
   DeltaApplyResult,
   DeltaConflictReview,
   DeltaPreflightResult,
-} from "@medsuite/contracts/vault-delta";
-import { nativeRestoreUploadMaxBytes } from "@medsuite/contracts/vault-jobs";
-import { newId } from "@medsuite/shared/ids";
-import { formatDate, formatDateTime } from "@medsuite/shared/patient-display";
-import { ArcRings, useToast } from "@medsuite/ui";
+} from "@pluma/contracts/vault-delta";
+import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
+import { newId } from "@pluma/shared/ids";
+import { formatDate, formatDateTime } from "@pluma/shared/patient-display";
+import { ArcRings, useToast } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import {
@@ -208,14 +208,14 @@ export function VaultDeltaPanel() {
     },
     onSuccess: (receipt) => {
       setExportedReceipt(receipt);
-      toast({ title: "Arquivo .pepdelta exportado", tone: "success" });
+      toast({ title: "Arquivo .plumadelta exportado", tone: "success" });
     },
   });
 
   const uploadAndPreflightMutation = useMutation({
     mutationFn: async (file: File) => {
       if (file.size > nativeRestoreUploadMaxBytes) {
-        throw new Error("O arquivo .pepdelta excede o limite de 64 MiB.");
+        throw new Error("O arquivo .plumadelta excede o limite de 64 MiB.");
       }
       const uploaded = await nativeDeltas.upload(file);
       const { jobId } = await nativeDeltas.preflight({
@@ -294,7 +294,7 @@ export function VaultDeltaPanel() {
       <Panel className="min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold">Sincronização entre cofres (.pepdelta)</h2>
+            <h2 className="text-lg font-semibold">Sincronização entre cofres (.plumadelta)</h2>
             <p className="mt-1 text-sm text-clinical-muted">
               Troque alterações assinadas e criptografadas entre dois computadores autorizados do
               mesmo cofre (por exemplo, consultório e casa), sem expor prontuários ou credenciais.
@@ -388,7 +388,7 @@ export function VaultDeltaPanel() {
               ) : (
                 <ArrowDownToLine size={16} />
               )}
-              {exportMutation.isPending ? "Exportando delta..." : "Exportar delta (.pepdelta)"}
+              {exportMutation.isPending ? "Exportando delta..." : "Exportar delta (.plumadelta)"}
             </Button>
           </div>
           {exportedReceipt ? (
@@ -408,11 +408,11 @@ export function VaultDeltaPanel() {
 
         <div className="mt-5 grid min-w-0 gap-4 border-t border-clinical-border pt-4">
           <h3 className="text-sm font-semibold">2. Importar delta de outro computador</h3>
-          <Field label="Arquivo assinado (.pepdelta, até 64 MiB)">
+          <Field label="Arquivo assinado (.plumadelta, até 64 MiB)">
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pepdelta"
+              accept=".plumadelta"
               disabled={busy}
               data-testid="delta-file-input"
               className="block w-full max-w-full truncate text-sm text-clinical-muted file:mr-3 file:rounded-md file:border file:border-clinical-border-strong file:bg-clinical-surface-subtle file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-clinical-text"
@@ -478,7 +478,7 @@ export function VaultDeltaPanel() {
           {preflightJobQuery.data?.job.status === "failed" ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">
               {preflightJobQuery.data.job.error ??
-                "Não foi possível validar o arquivo .pepdelta. Nenhum registro foi alterado."}
+                "Não foi possível validar o arquivo .plumadelta. Nenhum registro foi alterado."}
             </p>
           ) : null}
 

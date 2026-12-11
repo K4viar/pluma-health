@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   fagerstromInputSchema,
   type FagerstromInput,
-} from "@medsuite/medcalc-core/apps/habits-screening-prevention/teste-de-fagerstrom/schema";
+} from "@pluma/medcalc-core/apps/habits-screening-prevention/teste-de-fagerstrom/schema";
 
 const timeOptions = [
   { value: "within5", label: "Até 5 minutos" },

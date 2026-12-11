@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   meanArterialPressureInputSchema,
   type MeanArterialPressureInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/pressao-arterial-media-pam/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/pressao-arterial-media-pam/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

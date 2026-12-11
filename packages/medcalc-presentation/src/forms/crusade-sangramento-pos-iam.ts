@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   crusadeInputSchema,
   type CrusadeInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/crusade-sangramento-pos-iam/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/crusade-sangramento-pos-iam/schema";
 
 export const crusadeFields: SimpleCalculatorField[] = [
   {

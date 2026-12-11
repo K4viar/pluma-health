@@ -1,17 +1,17 @@
 import { useMemo, useState } from "react";
-import { parsePositiveNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
+import { parsePositiveNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 import type {
   Sex,
   Population,
   MeasurementType,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
 import {
   evaluateBmiApplicability,
   evaluateBmiUniversal,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/calculate";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/calculate";
 import { useAsyncClinicalEvaluation } from "../../../../shared/components/calculator/index";
 import { buildBmiEvaluationInput } from "../form";
-import { fromIsoDate } from "@medsuite/medcalc-core/shared/lib/civilDate";
+import { fromIsoDate } from "@pluma/medcalc-core/shared/lib/civilDate";
 
 export function useGrowthCalculator(options?: { today?: Date }) {
   const [weight, setWeight] = useState("");

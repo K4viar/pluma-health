@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateDas28Crp } from "@medsuite/medcalc-core/apps/rheumatology-dermatology/das28-rheumatoid-arthritis/modes/das-28-pcr-artrite-reumatoide/calculate";
+import { evaluateDas28Crp } from "@pluma/medcalc-core/apps/rheumatology-dermatology/das28-rheumatoid-arthritis/modes/das-28-pcr-artrite-reumatoide/calculate";
 import {
   parseInput,
   das28CrpFields,
-} from "@medsuite/medcalc-presentation/forms/das-28-pcr-artrite-reumatoide";
+} from "@pluma/medcalc-presentation/forms/das-28-pcr-artrite-reumatoide";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

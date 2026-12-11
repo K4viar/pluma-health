@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import { basename, join, resolve } from "node:path";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { localDataHome } from "@medsuite/shared/local-storage";
+import { localDataHome } from "@pluma/shared/local-storage";
 import { selectProfile } from "./data-cleanup";
 import { showCleanup } from "./cleanup-window";
 import { acquireDesktopInstance } from "./desktop-instance";
@@ -78,7 +78,7 @@ function restrictNavigation({ webContents }: BrowserWindow, trustedOrigin: strin
 }
 
 function resolveDevWebUrl(): string | undefined {
-  const devWebUrl = process.env["PEP_LOCAL_DEV_WEB_URL"]?.trim();
+  const devWebUrl = process.env["PLUMA_DEV_WEB_URL"]?.trim();
   if (app.isPackaged || !devWebUrl) return undefined;
   const parsed = new URL(devWebUrl);
   if (
@@ -86,7 +86,7 @@ function resolveDevWebUrl(): string | undefined {
     parsed.username ||
     parsed.password
   ) {
-    throw new Error("PEP_LOCAL_DEV_WEB_URL inválido.");
+    throw new Error("PLUMA_DEV_WEB_URL inválido.");
   }
   return parsed.href;
 }
@@ -428,7 +428,7 @@ async function bootstrap(): Promise<void> {
       }),
     ...(process.platform === "win32" &&
       baseConfig.vaultPath === undefined && {
-        vaultPath: join(userData, "clinic.pepvault"),
+        vaultPath: join(userData, "clinic.plumavault"),
       }),
   };
 
@@ -437,7 +437,7 @@ async function bootstrap(): Promise<void> {
     resourcesPath: process.resourcesPath,
     repoRoot: resolve(app.getAppPath(), "../.."),
     config,
-    env: { ...process.env, MEDSUITE_DESKTOP_USER_DATA: userData },
+    env: { ...process.env, PLUMA_DESKTOP_USER_DATA: userData },
     onUnexpectedExit: ({ code, signal }) => {
       if (isQuitting) return;
       isQuitting = true;
@@ -454,7 +454,7 @@ async function bootstrap(): Promise<void> {
   const ready = await manager.start();
   serverOrigin = ready.origin;
 
-  ipcMain.handle("medsuite:get-host-info", () => ({
+  ipcMain.handle("pluma:get-host-info", () => ({
     origin: serverOrigin,
     platform: process.platform,
     arch: process.arch,
@@ -462,7 +462,7 @@ async function bootstrap(): Promise<void> {
   }));
 
   let vidaasDownloadActive = false;
-  ipcMain.handle("medsuite:download-vidaas-connect", async (event) => {
+  ipcMain.handle("pluma:download-vidaas-connect", async (event) => {
     const window = mainWindow;
     if (
       process.platform !== "win32" ||

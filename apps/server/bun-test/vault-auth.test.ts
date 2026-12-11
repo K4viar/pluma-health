@@ -18,9 +18,9 @@ import {
   signInWithPin,
   signOutSession,
   updateOwnLocalProfile,
-} from "@medsuite/server-runtime/native-auth";
-import { createVault, openVault } from "@medsuite/vault-store";
-import type { Vault } from "@medsuite/vault-store";
+} from "@pluma/server-runtime/native-auth";
+import { createVault, openVault } from "@pluma/vault-store";
+import type { Vault } from "@pluma/vault-store";
 
 const handles: Vault[] = [];
 const directories: string[] = [];
@@ -37,9 +37,9 @@ afterEach(() => {
 });
 
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-native-auth-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-native-auth-"));
   directories.push(directory);
-  const path = join(directory, "clinic.pepvault");
+  const path = join(directory, "clinic.plumavault");
   const vault = await createVault(path, passphrase);
   handles.push(vault);
   return { vault, path, directory };
@@ -109,7 +109,9 @@ test("local encrypted auth creates profiles, issues cookies, supports PIN, survi
     }
   }
 
-  const persistentHeaders = new Headers({ cookie: `pep-local.session=${byIdentifierEmail.token}` });
+  const persistentHeaders = new Headers({
+    cookie: `pluma-health.session=${byIdentifierEmail.token}`,
+  });
   expect(readVaultSession(vault, persistentHeaders)?.user.email).toBe(email);
   vault.close();
   expect(() => readVaultSession(vault, persistentHeaders)).toThrow("closed");
@@ -170,10 +172,11 @@ test("profile updates, PIN rotation, duplicate refusal and password change sessi
   );
   expect(revokedSessionIds).toContain(second.sessionId);
   expect(
-    readVaultSession(vault, new Headers({ cookie: `pep-local.session=${first.token}` }))?.user.id,
+    readVaultSession(vault, new Headers({ cookie: `pluma-health.session=${first.token}` }))?.user
+      .id,
   ).toBe(admin.id);
   expect(
-    readVaultSession(vault, new Headers({ cookie: `pep-local.session=${second.token}` })),
+    readVaultSession(vault, new Headers({ cookie: `pluma-health.session=${second.token}` })),
   ).toBeNull();
 
   await expect(signInWithPassword(vault, { userId: admin.id, password })).rejects.toThrow();

@@ -186,7 +186,7 @@ jobs:
         if: github.repository == 'K4viar/pluma-health' && (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository))
         env:
           PLUMA_EXPECT_COMPILED_TELEMETRY: "true"
-          PEP_LOCAL_TEST_STANDALONE_BIN: output/release/pep-local${{ runner.os == 'Windows' && '.exe' || '' }}
+          PLUMA_TEST_STANDALONE_BIN: output/release/pluma-health${{ runner.os == 'Windows' && '.exe' || '' }}
         run: bun test apps/server/bun-test/standalone-telemetry.test.ts
       - name: Install Electron display dependencies
         if: runner.os == 'Linux'
@@ -211,7 +211,7 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          state="$RUNNER_TEMP/pep-smoke-keychain"
+          state="$RUNNER_TEMP/pluma-smoke-keychain"
           mkdir "$state"
           security list-keychains -d user | sed -E 's/^[[:space:]]*"(.+)"$/\1/' > "$state/list"
           { security default-keychain -d user 2>/dev/null || true; } |
@@ -229,13 +229,13 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          MEDSUITE_SMOKE_EPHEMERAL_KEYCHAIN: ${{ steps.smoke-keychain.outputs.isolated }}
+          PLUMA_SMOKE_EPHEMERAL_KEYCHAIN: ${{ steps.smoke-keychain.outputs.isolated }}
         run: bun run verify:os-smoke
       - name: Remove temporary macOS Keychain
         if: always() && runner.os == 'macOS'
         shell: bash
         run: |
-          state="$RUNNER_TEMP/pep-smoke-keychain"
+          state="$RUNNER_TEMP/pluma-smoke-keychain"
           keychain="$state/smoke.keychain-db"
           if [[ ! -f "$keychain" ]]; then exit 0; fi
           status=0
@@ -267,7 +267,7 @@ jobs:
             macOS/X64) platform=macos; arch=x64; ext=dmg; args=(--mac --x64) ;;
             *) echo "Unsupported packaging host: $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
           esac
-          server=output/release/pep-local
+          server=output/release/pluma-health
           if [[ "$RUNNER_OS" == Windows ]]; then server="$server.exe"; fi
           "$server" --version | grep -F "Pluma Health $version / Bun "
           bun run package:desktop "${args[@]}"
@@ -292,8 +292,8 @@ jobs:
           try {
             $install = Start-Process -FilePath $installer[0].FullName -ArgumentList '/S', "/D=$target" -Wait -PassThru
             if ($install.ExitCode -ne 0) { throw "Installer exited $($install.ExitCode)" }
-            $env:MEDSUITE_DESKTOP_EXECUTABLE = Join-Path $target 'Pluma Health.exe'
-            if (!(Test-Path -LiteralPath $env:MEDSUITE_DESKTOP_EXECUTABLE)) { throw 'Installed application missing' }
+            $env:PLUMA_DESKTOP_EXECUTABLE = Join-Path $target 'Pluma Health.exe'
+            if (!(Test-Path -LiteralPath $env:PLUMA_DESKTOP_EXECUTABLE)) { throw 'Installed application missing' }
             bun run test:e2e:desktop -- desktop.e2e.ts cleanup.e2e.ts
             if ($LASTEXITCODE -ne 0) { throw 'Installed desktop verification failed' }
           } finally {

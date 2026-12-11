@@ -1,7 +1,7 @@
 import { Schema } from "effect";
-import type { PepServerEvent } from "@medsuite/contracts/server-event";
-import { serverWebSocketMessageSchema } from "@medsuite/contracts/ws";
-import type { ServerWebSocketMessage } from "@medsuite/contracts/ws";
+import type { PlumaServerEvent } from "@pluma/contracts/server-event";
+import { serverWebSocketMessageSchema } from "@pluma/contracts/ws";
+import type { ServerWebSocketMessage } from "@pluma/contracts/ws";
 import type { ClientHttpOptions } from "../rpc/client";
 import type { ConnectionProfile, ConnectionStatus } from "./model";
 import {
@@ -29,7 +29,7 @@ export interface WebSocketConstructor {
 }
 
 export type ServerRuntimeEvent =
-  Exclude<ServerWebSocketMessage, { type: "server.event" }> | PepServerEvent;
+  Exclude<ServerWebSocketMessage, { type: "server.event" }> | PlumaServerEvent;
 
 export interface ConnectionSupervisor {
   start(): void;

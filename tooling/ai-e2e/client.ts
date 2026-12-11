@@ -2,10 +2,10 @@ import { strict as assert } from "node:assert";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { ClinicianAiSettings } from "@medsuite/contracts/ai/provider-config";
-import { PublicClinicianAiSettings } from "@medsuite/contracts/ai/provider-config";
-import { NativeServerReadySchema } from "@medsuite/contracts/native-auth";
-import { VaultStatusSchema } from "@medsuite/contracts/vault";
+import type { ClinicianAiSettings } from "@pluma/contracts/ai/provider-config";
+import { PublicClinicianAiSettings } from "@pluma/contracts/ai/provider-config";
+import { NativeServerReadySchema } from "@pluma/contracts/native-auth";
+import { VaultStatusSchema } from "@pluma/contracts/vault";
 import { Result, Schema } from "effect";
 
 export interface HttpResponse<T = unknown> {
@@ -52,7 +52,7 @@ function assertSyntheticEmail(email: string): void {
   );
 }
 
-export class PepApiClient {
+export class PlumaApiClient {
   readonly origin: string;
   private cookie = "";
 
@@ -213,8 +213,8 @@ export async function spawnDisposableServer(options: {
   readonly nemotronDirectory?: string;
   readonly localAiDirectory?: string;
 }): Promise<ManagedServerHandle> {
-  const directory = mkdtempSync(join(tmpdir(), "pep-ai-e2e-vault-"));
-  const vaultPath = join(directory, "clinic.pepvault");
+  const directory = mkdtempSync(join(tmpdir(), "pluma-ai-e2e-vault-"));
+  const vaultPath = join(directory, "clinic.plumavault");
   const serverEntry = resolve(import.meta.dir, "../../apps/server/src/server.ts");
   const args = [
     serverEntry,
@@ -233,7 +233,7 @@ export async function spawnDisposableServer(options: {
     stderr: "pipe",
     env: {
       ...process.env,
-      PEP_LOCAL_DISABLE_OS_KEYRING: "1",
+      PLUMA_DISABLE_OS_KEYRING: "1",
     },
   });
 

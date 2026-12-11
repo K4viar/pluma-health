@@ -1,4 +1,4 @@
-import type { RxProtocol } from "@medsuite/contracts/rx/protocol";
+import type { RxProtocol } from "@pluma/contracts/rx/protocol";
 import {
   filterRxCatalog,
   parsePediatricFields,
@@ -10,7 +10,7 @@ import {
   rxSettingLabel,
   rxSettings,
   rxSpecialties,
-} from "@medsuite/client-runtime/rx-library";
+} from "@pluma/client-runtime/rx-library";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Action, Field, Message, Section, SelectField } from "../../ui";

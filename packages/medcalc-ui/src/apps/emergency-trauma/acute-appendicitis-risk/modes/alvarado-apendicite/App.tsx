@@ -5,8 +5,8 @@ import {
   useLeanFormOptions,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateAlvarado } from "@medsuite/medcalc-core/apps/emergency-trauma/acute-appendicitis-risk/modes/alvarado-apendicite/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/alvarado-apendicite";
+import { evaluateAlvarado } from "@pluma/medcalc-core/apps/emergency-trauma/acute-appendicitis-risk/modes/alvarado-apendicite/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/alvarado-apendicite";
 
 export default function App({ meta }: CalculatorAppProps) {
   const displayFields = useLeanFormOptions(meta.id, fields);

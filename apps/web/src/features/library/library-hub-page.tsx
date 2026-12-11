@@ -1,4 +1,4 @@
-import { DropdownMenu, DropdownMenuItem } from "@medsuite/ui";
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import {

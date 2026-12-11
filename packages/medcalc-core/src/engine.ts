@@ -1,4 +1,4 @@
-import type { EngineStamp } from "@medsuite/contracts/primitives/provenance";
+import type { EngineStamp } from "@pluma/contracts/primitives/provenance";
 import { Effect, Schema } from "effect";
 import {
   evaluateLeanEnvelope,

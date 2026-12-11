@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
-import type { PatientOverviewSummary } from "@medsuite/contracts/ai/assistant";
+import type { PatientOverviewSummary } from "@pluma/contracts/ai/assistant";
 import { Link } from "@tanstack/react-router";
 import { Sparkles } from "lucide-react";
 import { Button } from "../../components/ui/primitives";

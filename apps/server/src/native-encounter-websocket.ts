@@ -1,24 +1,24 @@
 import { upgradeWebSocket } from "@hono/bun";
 import type { Hono } from "hono";
 import type { WSContext } from "hono/ws";
-import { AiPipelineError } from "@medsuite/ai-pipeline";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import type { AudioStreamId } from "@medsuite/contracts/primitives/ids";
+import { AiPipelineError } from "@pluma/ai-pipeline";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import type { AudioStreamId } from "@pluma/contracts/primitives/ids";
 import {
   EncounterClientControl,
   EncounterServerMessage,
   encounterBinaryKind,
-} from "@medsuite/contracts/realtime/protocol";
-import { DateTimeString, UuidString } from "@medsuite/contracts/schema";
-import type { PresenceDetails, YjsRoomConnection } from "@medsuite/realtime-sync";
-import { EncounterAudioService } from "@medsuite/server-runtime/encounter-audio";
-import { EncounterCollaboration } from "@medsuite/server-runtime/encounter-collaboration";
-import { EncounterEvents } from "@medsuite/server-runtime/encounter-events";
-import { EncounterFocusService } from "@medsuite/server-runtime/encounter-focus";
-import { WebSocketTickets, type NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { WebSocketConnectionsService } from "@medsuite/server-runtime/websocket-connections";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/contracts/realtime/protocol";
+import { DateTimeString, UuidString } from "@pluma/contracts/schema";
+import type { PresenceDetails, YjsRoomConnection } from "@pluma/realtime-sync";
+import { EncounterAudioService } from "@pluma/server-runtime/encounter-audio";
+import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
+import { EncounterEvents } from "@pluma/server-runtime/encounter-events";
+import { EncounterFocusService } from "@pluma/server-runtime/encounter-focus";
+import { WebSocketTickets, type NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
 import { Cause, Effect, Exit, Fiber, Schema, Stream } from "effect";
 import {
   errorServerMessage,
@@ -33,7 +33,7 @@ const decodeControl = Schema.decodeUnknownSync(EncounterClientControl, {
   onExcessProperty: "error",
 });
 const encodeMessage = Schema.encodeSync(EncounterServerMessage);
-const captureProtocol = /^medsuite-capture\.([\w-]{43})$/u;
+const captureProtocol = /^pluma-capture\.([\w-]{43})$/u;
 const binaryLimit = 256 * 1024;
 
 export function registerNativeEncounterWebSocket(

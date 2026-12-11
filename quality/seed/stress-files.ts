@@ -13,13 +13,13 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { Schema } from "effect";
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import { clinicManifestSchema } from "./chaotic-clinic";
 import type { ChaoticClinicManifest } from "./contract";
 
-const database = "clinic.pepvault";
+const database = "clinic.plumavault";
 const metadata = "vault.meta.json";
-const fixture = "medsuite-stress-clinic-v1";
+const fixture = "pluma-stress-clinic-v1";
 export const stressPatients = 2000;
 const isId = Schema.is(UuidString);
 const manifestSchema = Schema.Struct({
@@ -33,7 +33,7 @@ function isAudio(name: string) {
   return (
     parts.length === 5 &&
     parts[0] === "clinic" &&
-    parts[1] === "pepvault" &&
+    parts[1] === "plumavault" &&
     isId(parts[2]) &&
     isId(parts[3]) &&
     parts[4] === "audio"

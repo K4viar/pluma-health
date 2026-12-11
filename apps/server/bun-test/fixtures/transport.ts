@@ -7,7 +7,7 @@ app.get("/healthz", (c) =>
     fixture: "transport-only",
     runtime: "bun",
     version: Bun.version,
-    loadedDotenv: process.env.PEP_TRANSPORT_DOTENV_SENTINEL !== undefined,
+    loadedDotenv: process.env.PLUMA_TRANSPORT_DOTENV_SENTINEL !== undefined,
   }),
 );
 const listener = await startBunListener({

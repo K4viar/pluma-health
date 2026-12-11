@@ -1,4 +1,4 @@
-import { AcousticUncertainty } from "@medsuite/contracts/realtime/audio-stream";
+import { AcousticUncertainty } from "@pluma/contracts/realtime/audio-stream";
 import { Schema } from "effect";
 import { TranscriptFinalSchema, type TranscriptFinal } from "./longitudinal";
 import { ClinicalFactError } from "./patient";

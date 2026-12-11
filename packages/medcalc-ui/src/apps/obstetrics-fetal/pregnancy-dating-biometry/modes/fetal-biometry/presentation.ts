@@ -1,5 +1,5 @@
 import type { MeasurementDisplay } from "./content";
-import type { FetalBiometryResult } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
+import type { FetalBiometryResult } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
 
 type ReviewItem = {
   controlId: string;

@@ -1,9 +1,9 @@
 import type {
   PatientExtendedProfile,
   UpsertPatientExtendedProfileInput,
-} from "@medsuite/contracts/clinical/workspace-ops";
-import { newId } from "@medsuite/shared/ids";
-import { Dialog, keyedJsonItems, useToast } from "@medsuite/ui";
+} from "@pluma/contracts/clinical/workspace-ops";
+import { newId } from "@pluma/shared/ids";
+import { Dialog, keyedJsonItems, useToast } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus, X } from "lucide-react";
 import { useState } from "react";

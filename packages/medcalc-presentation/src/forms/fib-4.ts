@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   fib4InputSchema,
   type Fib4Input,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/liver-fibrosis-risk/modes/fib-4/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/liver-fibrosis-risk/modes/fib-4/schema";
 
 export const INITIAL_FIB4_FORM_STATE: Record<keyof Fib4Input, string> = {
   clinicalContext: "",

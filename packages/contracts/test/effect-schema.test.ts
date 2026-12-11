@@ -1,7 +1,7 @@
 import { Result, Schema } from "effect";
 import { expect, it } from "bun:test";
-import { PepEnvironmentResponseSchema, pepEnvironmentResponseSchema } from "../src/environment";
-import type { PepEnvironmentResponse } from "../src/environment";
+import { PlumaEnvironmentResponseSchema, plumaEnvironmentResponseSchema } from "../src/environment";
+import type { PlumaEnvironmentResponse } from "../src/environment";
 import { CreatePatientInputSchema } from "../src/clinical/patient";
 
 it("decodes patient and environment contracts through Effect Schema", () => {
@@ -52,7 +52,7 @@ it("decodes patient and environment contracts through Effect Schema", () => {
       },
     ],
     status: "ready",
-  } satisfies PepEnvironmentResponse;
-  expect(Schema.decodeUnknownSync(pepEnvironmentResponseSchema)(payload)).toEqual(payload);
-  expect(Schema.is(PepEnvironmentResponseSchema)(payload)).toBe(true);
+  } satisfies PlumaEnvironmentResponse;
+  expect(Schema.decodeUnknownSync(plumaEnvironmentResponseSchema)(payload)).toEqual(payload);
+  expect(Schema.is(PlumaEnvironmentResponseSchema)(payload)).toBe(true);
 });

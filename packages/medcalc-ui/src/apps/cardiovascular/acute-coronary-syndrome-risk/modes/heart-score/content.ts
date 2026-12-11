@@ -2,10 +2,10 @@ import { Schema } from "effect";
 import {
   getLeanCalculatorSpec,
   type ClinicalEvaluateOptions,
-} from "@medsuite/medcalc-core/shared/clinical/index";
-import { heartScoreRiskBandSchema } from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
-import { SCORE_GROUPS } from "@medsuite/medcalc-presentation/instruments/heart-score";
-export * from "@medsuite/medcalc-presentation/instruments/heart-score";
+} from "@pluma/medcalc-core/shared/clinical/index";
+import { heartScoreRiskBandSchema } from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
+import { SCORE_GROUPS } from "@pluma/medcalc-presentation/instruments/heart-score";
+export * from "@pluma/medcalc-presentation/instruments/heart-score";
 const propertiesSchema = Schema.Struct({
   properties: Schema.Record(Schema.String, Schema.Unknown),
 });

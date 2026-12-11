@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { preparedDocumentationMapSchema } from "@medsuite/medcalc-core/registry/documentationTypes";
+import { preparedDocumentationMapSchema } from "@pluma/medcalc-core/registry/documentationTypes";
 import type { DocumentationWorkerReply } from "./documentationTransport";
 
 function reply(message: DocumentationWorkerReply) {

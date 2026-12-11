@@ -784,7 +784,7 @@ wheels = [
 ]
 
 [[package]]
-name = "medsuite-local-ai"
+name = "pluma-local-ai"
 version = "1.0.0"
 source = { virtual = "." }
 

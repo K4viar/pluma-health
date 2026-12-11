@@ -1,4 +1,4 @@
-import type { GcsInput } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/gcs/schema";
+import type { GcsInput } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/gcs/schema";
 
 interface Option<TValue> {
   value: TValue;

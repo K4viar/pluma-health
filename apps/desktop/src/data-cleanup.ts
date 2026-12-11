@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, readFileSync } from "node:fs";
 import { lstat, readdir, rm, open, rmdir } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
-import { storageFolderName } from "@medsuite/shared/local-storage";
+import { storageFolderName } from "@pluma/shared/local-storage";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export interface StorageLayout {
@@ -206,8 +206,8 @@ async function verifyInactiveVaults(
   const name = basename(path);
   if (
     (kind === "safe" &&
-      /(?:\.pep(?:vault|checkpoint|delta)(?:$|[.-])|^vault\.meta\.json$)/iu.test(name)) ||
-    (kind === "backups" && /(?:\.pepvault\.lock$|^vault\.meta\.json$)/iu.test(name))
+      /(?:\.pluma(?:vault|checkpoint|delta)(?:$|[.-])|^vault\.meta\.json$)/iu.test(name)) ||
+    (kind === "backups" && /(?:\.plumavault\.lock$|^vault\.meta\.json$)/iu.test(name))
   )
     throw new Error("A pasta contém dados clínicos; nenhum arquivo será removido: " + path);
   if (entry.isFile() && name.toLowerCase().endsWith(".lock")) {
@@ -216,7 +216,7 @@ async function verifyInactiveVaults(
       const header = Buffer.alloc(72);
       const { bytesRead } = await handle.read(header, 0, header.length, 0);
       if (
-        /\.pepvault\.lock$/iu.test(name) ||
+        /\.plumavault\.lock$/iu.test(name) ||
         (bytesRead === 72 &&
           header.subarray(0, 16).toString() === "SQLite format 3\0" &&
           header.readUInt32BE(68) === 1346719820)
@@ -289,7 +289,7 @@ export async function estimateCleanupOptions(layout: StorageLayout, signal?: Abo
     estimates.push(await scanCleanup(layout, [category], signal).catch(() => null));
   }
   signal?.throwIfAborted();
-  return Array.from({ length: 2 ** cleanupCategories.length }, (_, mask) => {
+  return Array.from({ length: 2 ** cleanupCategories.length }, (_unused, mask) => {
     const selected = estimates.filter((_, index) => Boolean(mask & (1 << index)));
     return selected.every((entry) => entry !== null) ? combineEstimates(selected) : null;
   });

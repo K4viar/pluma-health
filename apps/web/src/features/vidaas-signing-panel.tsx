@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { requestJson, type RpcMethod, type RpcRequestInput } from "@medsuite/client-runtime/rpc";
-import { TransportError } from "@medsuite/contracts/errors";
+import { requestJson, type RpcMethod, type RpcRequestInput } from "@pluma/client-runtime/rpc";
+import { TransportError } from "@pluma/contracts/errors";
 import {
   clinicalSigningStatus,
   clinicalSigningPrepared,
@@ -16,11 +16,11 @@ import {
   clinicalSigningProvider,
   type ClinicalSigningProvider,
   type SigningSourceKind,
-} from "@medsuite/contracts/patient-document";
+} from "@pluma/contracts/patient-document";
 import { clientRuntime } from "../connection/runtime";
 import { getActiveApiBaseUrl } from "../lib/api/client";
 import { listPatientDocuments, queryKeys } from "../lib/api";
-import { activeSignedDocument } from "@medsuite/client-runtime/operations";
+import { activeSignedDocument } from "@pluma/client-runtime/operations";
 import { Button, Field, LoadingNotice, Select } from "../components/ui/primitives";
 import { signSerproHash } from "./serpro-local-signer";
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../lib/qr-svg";

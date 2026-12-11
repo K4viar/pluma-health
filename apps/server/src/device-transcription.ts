@@ -1,11 +1,11 @@
 import { Cause, Effect, Queue, Schema, Stream } from "effect";
-import { AiPipelineError, type LocalTranscriptionBackend } from "@medsuite/ai-pipeline";
+import { AiPipelineError, type LocalTranscriptionBackend } from "@pluma/ai-pipeline";
 import {
   DeviceTranscriptTurn,
   DeviceTranscriptionRequest,
   type DeviceExecutionReply,
-} from "@medsuite/contracts/ai/device-execution";
-import { AudioStreamId, EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
+} from "@pluma/contracts/ai/device-execution";
+import { AudioStreamId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
 
 type Turn = typeof DeviceTranscriptTurn.Type;
 type Request = typeof DeviceTranscriptionRequest.Type;

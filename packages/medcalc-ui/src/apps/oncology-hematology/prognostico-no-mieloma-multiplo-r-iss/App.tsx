@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateRIss } from "@medsuite/medcalc-core/apps/oncology-hematology/prognostico-no-mieloma-multiplo-r-iss/calculate";
+import { evaluateRIss } from "@pluma/medcalc-core/apps/oncology-hematology/prognostico-no-mieloma-multiplo-r-iss/calculate";
 import {
   parseInput,
   rIssFields,
-} from "@medsuite/medcalc-presentation/forms/prognostico-no-mieloma-multiplo-r-iss";
+} from "@pluma/medcalc-presentation/forms/prognostico-no-mieloma-multiplo-r-iss";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

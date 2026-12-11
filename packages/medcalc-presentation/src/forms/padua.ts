@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   paduaInputSchema,
   type PaduaInput,
-} from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/padua/schema";
+} from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/padua/schema";
 
 export const paduaFields: SimpleCalculatorField[] = [
   {

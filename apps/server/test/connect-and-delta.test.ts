@@ -3,8 +3,8 @@ import { Schema } from "effect";
 import {
   consumePairingTokenOutputSchema,
   createPairingTokenOutputSchema,
-} from "@medsuite/contracts/pairing-token";
-import { DeltaJobSummarySchema, DeltaVaultStatusSchema } from "@medsuite/contracts/vault-delta";
+} from "@pluma/contracts/pairing-token";
+import { DeltaJobSummarySchema, DeltaVaultStatusSchema } from "@pluma/contracts/vault-delta";
 import { createNativeHttpFixture } from "../bun-test/native-http-helpers";
 import { discoverServerEndpoints } from "../src/network-endpoints";
 
@@ -59,7 +59,7 @@ describe("one-time QR connect routes and multi-vault delta endpoints", () => {
     expect(consumed.ok).toBe(true);
   });
 
-  test("exposes delta status, exports .pepdelta, and runs upload + preflight + discard", async () => {
+  test("exposes delta status, exports .plumadelta, and runs upload + preflight + discard", async () => {
     const fixture = await createNativeHttpFixture();
     fixtures.push(fixture);
 

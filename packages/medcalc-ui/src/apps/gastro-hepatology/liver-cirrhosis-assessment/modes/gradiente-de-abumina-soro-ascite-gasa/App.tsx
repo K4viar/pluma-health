@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateSaag } from "@medsuite/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/gradiente-de-abumina-soro-ascite-gasa/calculate";
+import { evaluateSaag } from "@pluma/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/gradiente-de-abumina-soro-ascite-gasa/calculate";
 import {
   fields,
   parseInput,
-} from "@medsuite/medcalc-presentation/forms/gradiente-de-abumina-soro-ascite-gasa";
+} from "@pluma/medcalc-presentation/forms/gradiente-de-abumina-soro-ascite-gasa";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -2,22 +2,22 @@ import {
   amendScribeReview,
   openAudioReviewPoints,
   scribeSectionBlocks,
-} from "@medsuite/client-runtime/acoustic-review";
-import type { EncounterRealtimeClient } from "@medsuite/client-runtime/realtime";
-import { clinicalTemplateFieldLabel } from "@medsuite/shared/rich-text";
-import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
-import type { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
-import type { PendingReviewItem } from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/client-runtime/acoustic-review";
+import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
+import { clinicalTemplateFieldLabel } from "@pluma/shared/rich-text";
+import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
+import type { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
+import type { PendingReviewItem } from "@pluma/contracts/realtime/audio-stream";
 import type {
   ApproveScoreInput,
   ResolveAcousticUncertaintyInput,
-} from "@medsuite/contracts/realtime/encounter-api";
-import type { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
+} from "@pluma/contracts/realtime/encounter-api";
+import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useClinicalAlert } from "../../clinical-alert";
 import { keyedContent } from "../../list-content";
-import { calculatorRegistry } from "@medsuite/medcalc-core";
+import { calculatorRegistry } from "@pluma/medcalc-core";
 import { Action, Message, Section, SelectField } from "../../ui";
 import { useCalculatorDiscovery } from "../settings/calculator-discovery";
 import { AudioReviewDialog, reviewTargetLabel } from "./audio-review";

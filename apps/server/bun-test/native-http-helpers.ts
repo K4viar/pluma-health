@@ -3,22 +3,22 @@ import { Effect, Schema } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeNativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { EncounterCollaboration } from "@medsuite/server-runtime/encounter-collaboration";
-import { plainNoteField } from "@medsuite/realtime-sync/browser";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
+import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
+import { plainNoteField } from "@pluma/realtime-sync/browser";
+import type { NativeActor } from "@pluma/contracts/native-patient";
 import * as Y from "yjs";
 import { WebSocket } from "ws";
-import { encounterBinaryKind } from "@medsuite/contracts/realtime/protocol";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import type { DecodedFact } from "@medsuite/vault-store";
-import { NativePatientOutputSchema } from "@medsuite/contracts/native-patient";
+import { encounterBinaryKind } from "@pluma/contracts/realtime/protocol";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import type { DecodedFact } from "@pluma/vault-store";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import {
   webSocketTicketPath,
   webSocketTicketProtocol,
   webSocketTicketSchema,
   type WebSocketTicketTarget,
-} from "@medsuite/contracts/ws";
+} from "@pluma/contracts/ws";
 import { createNativeApp } from "../src/native-app";
 import { websocket } from "@hono/bun";
 import { restoreNativeCopy } from "../src/native-maintenance";
@@ -130,8 +130,8 @@ export async function createNativeHttpFixture(
   },
   tls?: { cert: string; key: string; ca: string },
 ) {
-  const directory = mkdtempSync(join(tmpdir(), "pep-native-full-http-"));
-  const vaultPath = join(directory, "clinic.pepvault");
+  const directory = mkdtempSync(join(tmpdir(), "pluma-native-full-http-"));
+  const vaultPath = join(directory, "clinic.plumavault");
   try {
     if (seed) await restoreNativeCopy(seed.snapshot, vaultPath, { passphrase: seed.passphrase });
   } catch (error) {

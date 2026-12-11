@@ -31,25 +31,25 @@ import CopyButton from "../../../../shared/components/ui/CopyButton";
 import {
   SBP_TERM_FACTORS as TERM_FACTORS,
   SBP_PRETERM_FACTORS as PRETERM_FACTORS,
-} from "@medsuite/medcalc-presentation/instruments/neonatal-bilirubin";
+} from "@pluma/medcalc-presentation/instruments/neonatal-bilirubin";
 import PatientAgeInput from "./PatientAgeInput";
 import MeasurementLog from "./MeasurementLog";
 import SampleResultNotices from "./SampleResultNotices";
 import SbpGestationalAgeSelector from "./SbpGestationalAgeSelector";
-import { buildTherapyInputFromSharedState } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
+import { buildTherapyInputFromSharedState } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
 import { getSuspensionBadgeLabel, MEASURE_TYPE_LABELS, SUSPENSION_STATUS_LABELS } from "../content";
 import {
   evaluateNeonatalBilirubin,
   loadNeonatalBilirubinChart,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/calculate";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/calculate";
 import { INITIAL_EPI_RISK_FACTORS } from "../hooks/useBilirubinSharedState";
 import {
   type SharedBilirubinState,
   type UrgencyLevel,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 import { parseBilirubinAgeFields } from "../lib/sharedState";
-import type { SbpGaBucket } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
-import { parseFiniteNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
+import type { SbpGaBucket } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
+import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 
 const ThresholdChart = React.lazy(() => import("./ThresholdChart"));
 

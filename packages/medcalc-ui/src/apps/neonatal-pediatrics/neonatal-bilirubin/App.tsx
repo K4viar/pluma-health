@@ -10,7 +10,7 @@ import ProtocolTabs from "./components/ProtocolTabs";
 import AapMode from "./components/AapMode";
 import BhutaniMode from "./components/BhutaniMode";
 import SbpMode from "./components/SbpMode";
-import { type ProtocolMode } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+import { type ProtocolMode } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 
 const App: React.FC<CalculatorAppProps> = ({ tool, onToolChange }) => {
   const { selectTool, navigationError } = useToolNavigation(onToolChange);

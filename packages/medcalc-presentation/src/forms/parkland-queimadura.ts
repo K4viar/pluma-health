@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   parklandInputSchema,
   type ParklandInput,
-} from "@medsuite/medcalc-core/apps/emergency-trauma/parkland-queimadura/schema";
+} from "@pluma/medcalc-core/apps/emergency-trauma/parkland-queimadura/schema";
 
 export const parklandFields: SimpleCalculatorField[] = [
   {

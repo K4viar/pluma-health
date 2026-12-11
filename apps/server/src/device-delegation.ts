@@ -1,10 +1,10 @@
 import { Effect, Schema } from "effect";
-import { AiPipelineError, type DecisionModel } from "@medsuite/ai-pipeline";
+import { AiPipelineError, type DecisionModel } from "@pluma/ai-pipeline";
 import {
   DeviceDelegatedRequest,
   DeviceDelegatedOutput,
-} from "@medsuite/contracts/ai/device-execution";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/ai/device-execution";
+import { AppError } from "@pluma/shared/errors";
 
 type Request = typeof DeviceDelegatedRequest.Type;
 type Output = typeof DeviceDelegatedOutput.Type;

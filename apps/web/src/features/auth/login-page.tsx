@@ -1,6 +1,6 @@
 import { GoogleSignIn } from "./google-sign-in";
-import type { Role } from "@medsuite/contracts/permissions";
-import { Avatar } from "@medsuite/ui";
+import type { Role } from "@pluma/contracts/permissions";
+import { Avatar } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { LockKeyhole, UserPlus } from "lucide-react";

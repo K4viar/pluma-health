@@ -8,13 +8,13 @@ try {
   const install = Bun.spawnSync(
     ["uv", "run", "--no-project", "--python", "3.13.16", "apps/local-ai/install.py", "--ocr-only"],
     {
-      env: { ...process.env, PEP_LOCAL_LOCAL_AI_DIR: directory },
+      env: { ...process.env, PLUMA_LOCAL_AI_DIR: directory },
       stdout: "inherit",
       stderr: "inherit",
     },
   );
   if (install.exitCode !== 0) throw new Error("Unable to install isolated OCR");
-  const build = Bun.spawnSync([process.execPath, "run", "--filter", "@medsuite/desktop", "build"], {
+  const build = Bun.spawnSync([process.execPath, "run", "--filter", "@pluma/desktop", "build"], {
     stdout: "inherit",
     stderr: "inherit",
   });

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
-import { NativePatientSchema, NativeRevisionSchema } from "@medsuite/contracts/native-patient";
+import { NativePatientSchema, NativeRevisionSchema } from "@pluma/contracts/native-patient";
 import {
   preparePatientRegistration,
   preparePatientCorrection,
@@ -10,7 +10,7 @@ import {
   decodePatientFact,
   ClinicalFactError,
 } from "../src/patient";
-import { DateTimeString, LocalDateString } from "@medsuite/contracts/schema";
+import { DateTimeString, LocalDateString } from "@pluma/contracts/schema";
 
 const patientId = "f2d4347f-23a8-4c21-ae37-8a37b2679abc";
 const requestId = "17439548-a66a-4db0-9c02-950dafc6f2e1";

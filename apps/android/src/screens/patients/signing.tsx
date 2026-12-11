@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Linking, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { TransportError } from "@medsuite/contracts/errors";
+import { TransportError } from "@pluma/contracts/errors";
 import {
   clinicalSigningStatus,
   clinicalSigningPrepared,
@@ -12,8 +12,8 @@ import {
   clinicalSigningCompleted,
   type SigningSourceKind,
   type ClinicalSigningAuthorization,
-} from "@medsuite/contracts/patient-document";
-import { encodeQrMatrix } from "@medsuite/shared/qr-svg";
+} from "@pluma/contracts/patient-document";
+import { encodeQrMatrix } from "@pluma/shared/qr-svg";
 import { choosePatientFile, savePatientFile, saveArchivedSignedPdf } from "../../patient-files";
 import { Action, Field, Message, Section } from "../../ui";
 import type { Hub } from "../../hub";

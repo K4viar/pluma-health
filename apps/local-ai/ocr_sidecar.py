@@ -274,7 +274,7 @@ def main():
     if args.page is not None:
         print(json.dumps(worker(model, args.media_type, args.page)))
         return
-    token = os.environ.pop("MEDSUITE_LOCAL_AI_TOKEN", "")
+    token = os.environ.pop("PLUMA_LOCAL_AI_TOKEN", "")
     if len(token) < 32 or not (Path(model) / "por.traineddata").is_file():
         raise SystemExit(1)
     run_server(model, token.encode())

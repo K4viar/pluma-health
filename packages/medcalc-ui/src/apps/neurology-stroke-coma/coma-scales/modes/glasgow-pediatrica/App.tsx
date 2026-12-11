@@ -1,12 +1,8 @@
 import { useMemo, useState } from "react";
 
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
-import type { ClinicalEvaluateOptions } from "@medsuite/medcalc-core/shared/clinical/index";
-import {
-  readFormInteger,
-  type SimpleFormState,
-  readFormString,
-} from "@medsuite/medcalc-presentation";
+import type { ClinicalEvaluateOptions } from "@pluma/medcalc-core/shared/clinical/index";
+import { readFormInteger, type SimpleFormState, readFormString } from "@pluma/medcalc-presentation";
 import {
   CalculatorCanvas,
   CalculatorActionButton,
@@ -29,16 +25,16 @@ import {
 import {
   getPediatricGcsDescriptorSet,
   loadPediatricGcsConfiguration,
-} from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/age";
-import { evaluatePediatricGcs } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/calculate";
-import { PEDIATRIC_GCS_MAX_AGE_MONTHS } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/schema";
+} from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/age";
+import { evaluatePediatricGcs } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/calculate";
+import { PEDIATRIC_GCS_MAX_AGE_MONTHS } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/schema";
 import {
   buildPediatricGcsInput,
   changePediatricGcsAge,
   PEDIATRIC_GCS_EYE_OPTIONS,
   PEDIATRIC_GCS_OPTIONS_BY_AGE,
 } from "./form";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 import { getPediatricGcsReviewItems } from "./presentation";
 

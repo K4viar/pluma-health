@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateSimplifiedPesi } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/pesi-simplificado-gravidade-do-tep/calculate";
+import { evaluateSimplifiedPesi } from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/pesi-simplificado-gravidade-do-tep/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/pesi-simplificado-gravidade-do-tep";
+} from "@pluma/medcalc-presentation/forms/pesi-simplificado-gravidade-do-tep";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

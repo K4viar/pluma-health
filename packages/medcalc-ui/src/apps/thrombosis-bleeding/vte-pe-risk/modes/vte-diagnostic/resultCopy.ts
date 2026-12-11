@@ -1,7 +1,7 @@
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import type { VteDiagnosticFormInput } from "./form";
 import { buildVteReview } from "./review";
-import type { VteDiagnosticResult } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/vte-diagnostic/schema";
+import type { VteDiagnosticResult } from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/vte-diagnostic/schema";
 
 export function formatVteResultCopy({
   name,

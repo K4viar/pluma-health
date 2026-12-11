@@ -1,10 +1,10 @@
-import { qtcResultSchema } from "@medsuite/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/schema";
-import { renalDrugDosingResultSchema } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/renal-drug-dosing/schema";
-import { bmiUniversalResultSchema } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
-import { neonatalBilirubinResultSchema } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
-import { pediatricFluidsResultSchema } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/pediatric-fluids/schema";
-import { gestCalcResultSchema } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
-import { fetalBiometryResultSchema } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
+import { qtcResultSchema } from "@pluma/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/schema";
+import { renalDrugDosingResultSchema } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/renal-drug-dosing/schema";
+import { bmiUniversalResultSchema } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
+import { neonatalBilirubinResultSchema } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
+import { pediatricFluidsResultSchema } from "@pluma/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/pediatric-fluids/schema";
+import { gestCalcResultSchema } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
+import { fetalBiometryResultSchema } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
 import {
   BHUTANI_ZONE_LABELS,
   MEASURE_TYPE_LABELS,

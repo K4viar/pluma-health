@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { canonicalBytes, open, parseEnvelope, seal } from "@medsuite/vault-crypto";
-import type { EncryptedEnvelope } from "@medsuite/vault-crypto";
+import { canonicalBytes, open, parseEnvelope, seal } from "@pluma/vault-crypto";
+import type { EncryptedEnvelope } from "@pluma/vault-crypto";
 import { Schema } from "effect";
 import { VaultError, decodeCanonical } from "./format";
 

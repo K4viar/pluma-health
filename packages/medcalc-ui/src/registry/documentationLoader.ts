@@ -2,11 +2,11 @@ import type { CalculatorCategory, CalculatorMetadata, CalculatorTool } from "./c
 import {
   documentationKey,
   getInstrumentDocumentation,
-} from "@medsuite/medcalc-core/registry/documentation";
-import type { PreparedDocumentationMap } from "@medsuite/medcalc-core/registry/documentationTypes";
+} from "@pluma/medcalc-core/registry/documentation";
+import type { PreparedDocumentationMap } from "@pluma/medcalc-core/registry/documentationTypes";
 import { loadDocumentationCategory } from "./documentationTransport";
 
-import config from "@medsuite/medcalc-core/lean-engine/app.json";
+import config from "@pluma/medcalc-core/lean-engine/app.json";
 
 type LoadCategory = (category: CalculatorCategory) => Promise<PreparedDocumentationMap>;
 

@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   timiStemiInputSchema,
   type TimiStemiInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/timi-no-iam-com-supra/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/timi-no-iam-com-supra/schema";
 
 const ageBandOptions = [
   { value: "under-65", label: "<65 anos" },

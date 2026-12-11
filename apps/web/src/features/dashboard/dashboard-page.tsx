@@ -1,5 +1,5 @@
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { Skeleton } from "@medsuite/ui";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { Skeleton } from "@pluma/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Search } from "lucide-react";

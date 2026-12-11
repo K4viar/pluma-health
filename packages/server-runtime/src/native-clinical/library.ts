@@ -2,7 +2,7 @@ import {
   clinicalTemplateFields,
   countClinicalTemplateFields,
   protectClinicalTemplate,
-} from "@medsuite/shared/rich-text";
+} from "@pluma/shared/rich-text";
 import { createHash } from "node:crypto";
 import { Schema } from "effect";
 import {
@@ -17,9 +17,9 @@ import {
   type KnowledgeDocument,
   type KnowledgeSearchHit,
   type LibraryScope,
-} from "@medsuite/contracts/clinical/library";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/contracts/clinical/library";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
 import type { ClinicalContext } from "./context";
 import { builtinDocumentTemplates } from "./template-catalog";
 

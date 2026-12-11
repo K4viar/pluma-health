@@ -38,7 +38,7 @@ test("repository versions restore independently, share unchanged encrypted objec
   const replica = join(root, "replica");
   for (const path of [staging, primary, replica]) mkdirSync(path);
   try {
-    const vault = await createVault(join(root, "live.pepvault"), passphrase);
+    const vault = await createVault(join(root, "live.plumavault"), passphrase);
     try {
       const patient = vault.append(command(), reducer);
       const blob = crypto.randomUUID();
@@ -79,8 +79,8 @@ test("repository versions restore independently, share unchanged encrypted objec
       const remote = join(replica, basename(second.path));
       await replicateRepositoryImage(second.path, remote, second.sha256);
       await replicateRepositoryImage(second.path, remote, second.sha256);
-      const oldTarget = join(root, "old.pepvault");
-      const newTarget = join(root, "new.pepvault");
+      const oldTarget = join(root, "old.plumavault");
+      const newTarget = join(root, "new.plumavault");
       await restoreSnapshot(first.path, passphrase, oldTarget, { sha256: first.sha256 });
       await restoreSnapshot(remote, passphrase, newTarget, { sha256: second.sha256 });
       for (const [path, expected] of [
@@ -108,7 +108,7 @@ test("repository versions restore independently, share unchanged encrypted objec
       await restoreSnapshot(
         join(compact, basename(second.path)),
         passphrase,
-        join(root, "compacted.pepvault"),
+        join(root, "compacted.plumavault"),
         { sha256: second.sha256 },
       );
       await expect(compactRecoveryRepository(vault, primary, compact)).rejects.toThrow();
@@ -121,7 +121,7 @@ test("repository versions restore independently, share unchanged encrypted objec
       await expect(compactRecoveryRepository(vault, replica, rejectedCompact)).rejects.toThrow();
       expect(existsSync(join(rejectedCompact, ".pluma-compaction-incomplete"))).toBe(true);
       expect(readFileSync(object)).toEqual(damaged);
-      const failed = join(root, "failed.pepvault");
+      const failed = join(root, "failed.plumavault");
       await expect(
         restoreSnapshot(remote, passphrase, failed, { sha256: second.sha256 }),
       ).rejects.toThrow();
@@ -144,7 +144,7 @@ test("repository versions restore independently, share unchanged encrypted objec
 test("clinical archive append reuses index frontiers across a leaf boundary and rejects corrupted history", async () => {
   const root = mkdtempSync(join(tmpdir(), "pluma-clinical-append-"));
   try {
-    const vault = await createVault(join(root, "live.pepvault"), passphrase);
+    const vault = await createVault(join(root, "live.plumavault"), passphrase);
     try {
       const initial = vault.append(command(), reducer);
       let head = initial.head;

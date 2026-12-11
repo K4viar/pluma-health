@@ -2,7 +2,7 @@ import {
   CorrectLabResultInput,
   CreateLabResultInput,
   type VersionedEncounterLabResult,
-} from "@medsuite/contracts/realtime/encounter-api";
+} from "@pluma/contracts/realtime/encounter-api";
 import {
   editedLabValue,
   absoluteRenalAnalytes,
@@ -10,7 +10,7 @@ import {
   labCollectionDateLabel,
   labValueLabel,
   labValueText,
-} from "@medsuite/client-runtime/lab-review";
+} from "@pluma/client-runtime/lab-review";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";

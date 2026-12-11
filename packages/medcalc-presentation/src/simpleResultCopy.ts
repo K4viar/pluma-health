@@ -1,6 +1,6 @@
-import type { CalculatorMetadata } from "@medsuite/medcalc-core/registry/contracts";
-import type { ClinicalWarning } from "@medsuite/medcalc-core/shared/clinical/result";
-import type { SimpleCalculatorResult } from "@medsuite/medcalc-core/shared/clinical/simpleCalculator";
+import type { CalculatorMetadata } from "@pluma/medcalc-core/registry/contracts";
+import type { ClinicalWarning } from "@pluma/medcalc-core/shared/clinical/result";
+import type { SimpleCalculatorResult } from "@pluma/medcalc-core/shared/clinical/simpleCalculator";
 import type { CalculatorInputReviewItem } from "./resultReview";
 
 export function formatReviewedValue(value: CalculatorInputReviewItem["value"]): string {

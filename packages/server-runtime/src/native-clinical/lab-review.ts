@@ -1,20 +1,20 @@
-import { clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
-import { extractReportLabs, refineLabLabels } from "@medsuite/ai-pipeline";
+import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
+import { extractReportLabs, refineLabLabels } from "@pluma/ai-pipeline";
 import type {
   ApproveLabExtractionInput,
   LabExtractionProposal,
   OcrExtractionResult,
   OcrUploadInput,
-} from "@medsuite/contracts/ai/ocr";
+} from "@pluma/contracts/ai/ocr";
 import { Effect } from "effect";
 import { aiSettings, AiSettingsService } from "../services/ai-settings";
 import { patientPii } from "../services/patient-pii";
 import { readVaultSession } from "../auth/local-auth";
-import { parseClinicalEntity, readClinicalRecordPayload } from "@medsuite/clinical-facts/record";
-import { listPatientLabs, versionedLabResult } from "@medsuite/projections/longitudinal";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
-import type { Vault } from "@medsuite/vault-store";
+import { parseClinicalEntity, readClinicalRecordPayload } from "@pluma/clinical-facts/record";
+import { listPatientLabs, versionedLabResult } from "@pluma/projections/longitudinal";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
+import type { Vault } from "@pluma/vault-store";
 import type { NativeClinicalRepository } from "../services/native-clinical";
 import type { ClinicalContext } from "./context";
 

@@ -1,4 +1,4 @@
-import type { RxProtocol } from "@medsuite/contracts/rx/protocol";
+import type { RxProtocol } from "@pluma/contracts/rx/protocol";
 import {
   extractProtocolDraftOptions,
   filterRxCatalog,
@@ -16,7 +16,7 @@ import {
   suggestReferenceProtocols,
   type RxDraftOption,
   type RxSuggestionContext,
-} from "@medsuite/client-runtime/rx-library";
+} from "@pluma/client-runtime/rx-library";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FilePlus2, Sparkles, Star } from "lucide-react";
 import { useState } from "react";

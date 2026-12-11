@@ -23,10 +23,10 @@ import {
 import {
   COMPONENTS,
   TIME_MINUTE_OPTIONS,
-} from "@medsuite/medcalc-presentation/instruments/apgar-score";
-import { evaluateApgarScore } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/apgar-score/calculate";
+} from "@pluma/medcalc-presentation/instruments/apgar-score";
+import { evaluateApgarScore } from "@pluma/medcalc-core/apps/neonatal-pediatrics/apgar-score/calculate";
 import { buildApgarScoreInput, INITIAL_APGAR_SCORE_FORM, type ApgarScoreFormInput } from "./form";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import CopyButton from "../../../shared/components/ui/CopyButton";
 import { getApgarReviewItems } from "./presentation";
 

@@ -2,14 +2,14 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { Effect } from "effect";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { NativePatientOutputSchema } from "@medsuite/contracts/native-patient";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import { prepareTranscriptFinal } from "../../packages/clinical-facts/src/record";
 import { nativeVaultReducer } from "../../packages/projections/src/system-audit";
 import { readVaultSession } from "../../packages/server-runtime/src/auth/local-auth";
 import { VaultLifecycleService } from "../../packages/server-runtime/src/services/vault-lifecycle";
 import { startNativeApplication } from "../../apps/server/src/server";
-import { PepApiClient } from "../../tooling/ai-e2e/client";
+import { PlumaApiClient } from "../../tooling/ai-e2e/client";
 
 const { values } = parseArgs({
   options: {
@@ -29,7 +29,7 @@ const shutdown = () => void app.shutdown();
 process.once("SIGTERM", shutdown);
 process.once("SIGINT", shutdown);
 try {
-  const client = new PepApiClient(app.url);
+  const client = new PlumaApiClient(app.url);
   const { credentials } = await client.bootstrapDisposableVault({ aiSettings: {} });
   const { patient } = await client.decodeCall("/api/patients", NativePatientOutputSchema, "POST", {
     requestId: crypto.randomUUID(),

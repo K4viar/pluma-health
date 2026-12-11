@@ -3,9 +3,9 @@ import {
   isClinicalArchive,
   isRepositoryManifest,
   replicateRepositoryImage,
-} from "@medsuite/vault-store";
-import type { NativeBackupPolicy, QueuedJobSummary } from "@medsuite/contracts/vault-jobs";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/vault-store";
+import type { NativeBackupPolicy, QueuedJobSummary } from "@pluma/contracts/vault-jobs";
+import { AppError } from "@pluma/shared/errors";
 import { createHash } from "node:crypto";
 import {
   constants,

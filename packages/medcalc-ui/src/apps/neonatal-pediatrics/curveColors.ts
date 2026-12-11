@@ -1,4 +1,4 @@
-import type { BmiGrowthChart } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
+import type { BmiGrowthChart } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
 import type { ThresholdChartPoint } from "./neonatal-bilirubin/lib/chartModel";
 
 const rose = "rgb(225 29 72)";

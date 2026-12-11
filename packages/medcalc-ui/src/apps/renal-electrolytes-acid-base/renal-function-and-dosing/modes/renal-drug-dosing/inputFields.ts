@@ -1,5 +1,5 @@
 import type { CalculatorSegmentedItem } from "../../../../../shared/components/calculator/index";
-import type { SimpleCalculatorField } from "@medsuite/medcalc-presentation";
+import type { SimpleCalculatorField } from "@pluma/medcalc-presentation";
 import type { RenalDrugDosingFormInput } from "./form";
 type NumericField = "heightCm" | "weightKg" | "serumCreatinineMgDl" | "indexedEgfr";
 export const NUMERIC_FIELDS: [NumericField, string, string, number, number][] = [

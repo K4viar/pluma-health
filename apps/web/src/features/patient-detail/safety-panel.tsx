@@ -1,10 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { patientSafetyEntrySchema } from "@medsuite/contracts/patient-safety";
+import { patientSafetyEntrySchema } from "@pluma/contracts/patient-safety";
 import type {
   PatientSafetyEntry,
   UpdatePatientSafetyEntryInput,
-} from "@medsuite/contracts/patient-safety";
+} from "@pluma/contracts/patient-safety";
 import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import {

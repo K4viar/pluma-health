@@ -1,9 +1,9 @@
 import { Option, Schema } from "effect";
-import { jsonValueSchema } from "@medsuite/contracts/shared";
+import { jsonValueSchema } from "@pluma/contracts/shared";
 import { useEffect, useId, useState } from "react";
 
-import { getLeanCalculatorSpec } from "@medsuite/medcalc-core/lean/index";
-import { parseFiniteNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
+import { getLeanCalculatorSpec } from "@pluma/medcalc-core/lean/index";
+import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 import { updateScoreInput, type FieldValue, type ScoreInputs } from "./score-card-model";
 import {
   calculatorInputClassName,

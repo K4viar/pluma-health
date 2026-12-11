@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createVault, openVault } from "../src/index";
 import type { Vault } from "../src/index";
 import * as storage from "../src/index";
-import { canonicalBytes } from "@medsuite/vault-crypto";
+import { canonicalBytes } from "@pluma/vault-crypto";
 import { command, passphrase, reducer, sentinels } from "./helpers";
 
 const directories: string[] = [];
@@ -18,9 +18,9 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-checkpoint-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-checkpoint-"));
   directories.push(directory);
-  const path = join(directory, "clinic.pepvault");
+  const path = join(directory, "clinic.plumavault");
   const vault = await createVault(path, passphrase);
   handles.push(vault);
   return { directory, path, vault };
@@ -115,7 +115,7 @@ test("checkpoint tampering, parser bounds and corrupt local projections fail clo
   }
   expect(vault.verifyCheckpoint(checkpoint).currentGlobalSeq).toBe(0);
 
-  const badFile = join(directory, "bad.pepcheckpoint");
+  const badFile = join(directory, "bad.plumacheckpoint");
   for (const bytes of [
     Buffer.alloc(8193),
     Buffer.from("{"),
@@ -127,7 +127,7 @@ test("checkpoint tampering, parser bounds and corrupt local projections fail clo
     expect(() => storage.readCheckpoint(badFile)).toThrow();
   }
   expect(() => storage.readCheckpoint(directory)).toThrow();
-  expect(() => storage.readCheckpoint(join(directory, "missing.pepcheckpoint"))).toThrow();
+  expect(() => storage.readCheckpoint(join(directory, "missing.plumacheckpoint"))).toThrow();
   expect(existsSync(badFile)).toBe(true);
 
   vault.append(command(), reducer);

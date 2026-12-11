@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { CloudZdrProvider, LocalProvider } from "@medsuite/contracts/ai/provider-config";
+import type { CloudZdrProvider, LocalProvider } from "@pluma/contracts/ai/provider-config";
 import type { ZdrAllowlistEntry } from "../src/deidentification";
 import { openRouterZdrTransform } from "../src/cache-routing";
 import {

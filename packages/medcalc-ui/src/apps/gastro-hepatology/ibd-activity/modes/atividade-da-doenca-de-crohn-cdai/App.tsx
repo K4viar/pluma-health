@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateCdai } from "@medsuite/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/atividade-da-doenca-de-crohn-cdai/calculate";
+import { evaluateCdai } from "@pluma/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/atividade-da-doenca-de-crohn-cdai/calculate";
 import {
   parseInput,
   cdaiFields,
-} from "@medsuite/medcalc-presentation/forms/atividade-da-doenca-de-crohn-cdai";
+} from "@pluma/medcalc-presentation/forms/atividade-da-doenca-de-crohn-cdai";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

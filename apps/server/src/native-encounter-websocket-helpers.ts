@@ -1,15 +1,15 @@
-import { AudioStreamSequenceError, ValidationError } from "@medsuite/contracts/primitives/errors";
-import { AudioStreamId } from "@medsuite/contracts/primitives/ids";
+import { AudioStreamSequenceError, ValidationError } from "@pluma/contracts/primitives/errors";
+import { AudioStreamId } from "@pluma/contracts/primitives/ids";
 import {
   EncounterServerMessage,
   encounterBinaryKind,
   type EncounterMicCommandPayload,
-} from "@medsuite/contracts/realtime/protocol";
-import { UuidString } from "@medsuite/contracts/schema";
-import type { YjsSyncFrame } from "@medsuite/contracts/realtime/yjs-sync";
-import type { RoomPresence } from "@medsuite/realtime-sync";
-import { GpuVramUnavailableError } from "@medsuite/server-runtime/gpu-scheduler";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/realtime/protocol";
+import { UuidString } from "@pluma/contracts/schema";
+import type { YjsSyncFrame } from "@pluma/contracts/realtime/yjs-sync";
+import type { RoomPresence } from "@pluma/realtime-sync";
+import { GpuVramUnavailableError } from "@pluma/server-runtime/gpu-scheduler";
+import { AppError } from "@pluma/shared/errors";
 import { Schema } from "effect";
 
 const kind = encounterBinaryKind;

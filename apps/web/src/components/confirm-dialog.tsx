@@ -1,4 +1,4 @@
-import { Dialog } from "@medsuite/ui";
+import { Dialog } from "@pluma/ui";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "./ui/primitives";
 

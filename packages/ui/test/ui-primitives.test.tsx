@@ -45,7 +45,7 @@ const resolve = (specifier: string) => fileURLToPath(import.meta.resolve(specifi
 test.skipIf(!existsSync(chromium.executablePath()))(
   "supports native keyboard, backdrop and toast actions in Chromium",
   async () => {
-    const directory = mkdtempSync(join(tmpdir(), "medsuite-ui-primitives-"));
+    const directory = mkdtempSync(join(tmpdir(), "pluma-ui-primitives-"));
     const entry = join(directory, "entry.tsx");
 
     try {

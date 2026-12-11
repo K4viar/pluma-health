@@ -11,7 +11,7 @@ import {
 } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Otlp from "effect/observability/Otlp";
-import type { TelemetryFeature } from "@medsuite/contracts/settings";
+import type { TelemetryFeature } from "@pluma/contracts/settings";
 import manifest from "../../package.json" with { type: "json" };
 
 export function makeOtlpSink(

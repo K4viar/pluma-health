@@ -5,8 +5,8 @@ import {
   useLeanFormOptions,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateSapsIi } from "@medsuite/medcalc-core/apps/critical-care-sepsis/saps-ii-gravidade-em-cti/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/saps-ii-gravidade-em-cti";
+import { evaluateSapsIi } from "@pluma/medcalc-core/apps/critical-care-sepsis/saps-ii-gravidade-em-cti/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/saps-ii-gravidade-em-cti";
 
 export default function App({ meta }: CalculatorAppProps) {
   const displayFields = useLeanFormOptions(meta.id, fields);

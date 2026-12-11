@@ -5,7 +5,7 @@ import {
   cdaiInputSchema,
   type AbdominalMass,
   type CdaiInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/atividade-da-doenca-de-crohn-cdai/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/atividade-da-doenca-de-crohn-cdai/schema";
 
 const abdominalMassOptions: { value: AbdominalMass; label: string }[] = [
   { value: "none", label: "Ausente" },

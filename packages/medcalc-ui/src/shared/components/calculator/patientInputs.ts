@@ -1,6 +1,6 @@
-import { parseFiniteNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
-import type { SimpleCalculatorField } from "@medsuite/medcalc-presentation";
-import type { SimpleFormState } from "@medsuite/medcalc-presentation";
+import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
+import type { SimpleCalculatorField } from "@pluma/medcalc-presentation";
+import type { SimpleFormState } from "@pluma/medcalc-presentation";
 
 const patientConcepts = [
   { key: "ageYears", unit: "anos", fields: ["ageYears"] },

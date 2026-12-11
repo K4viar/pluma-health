@@ -1,27 +1,27 @@
 import { createHash } from "node:crypto";
-import { canonicalBytes } from "@medsuite/vault-crypto";
-import { parseClinicalEntity, prepareClinicalRecord } from "@medsuite/clinical-facts/record";
+import { canonicalBytes } from "@pluma/vault-crypto";
+import { parseClinicalEntity, prepareClinicalRecord } from "@pluma/clinical-facts/record";
 import type {
   ClinicalRecord,
   ClinicalRecordKind,
   ClinicalEntity,
-} from "@medsuite/clinical-facts/record";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import type { PepServerEvent } from "@medsuite/contracts/server-event";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+} from "@pluma/clinical-facts/record";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import type { PlumaServerEvent } from "@pluma/contracts/server-event";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
   getClinicalRecord,
   listClinicalRecords,
   listClinicalRecordsIncludingDeleted,
-} from "@medsuite/projections/record";
-import { readNativePatient } from "@medsuite/projections/patient";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
-import type { Vault } from "@medsuite/vault-store";
+} from "@pluma/projections/record";
+import { readNativePatient } from "@pluma/projections/patient";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
+import type { Vault } from "@pluma/vault-store";
 import { currentVaultActor } from "../services/native-authority";
 
-type Change = Extract<PepServerEvent, { type: "record.changed" }>;
+type Change = Extract<PlumaServerEvent, { type: "record.changed" }>;
 export class ClinicalContext {
   readonly changes: Change[] = [];
   constructor(

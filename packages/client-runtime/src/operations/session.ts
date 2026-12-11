@@ -4,14 +4,14 @@ import type {
   SignInWithPasswordInput,
   SignInWithPinInput,
   UpdateMyProfileInput,
-} from "@medsuite/contracts/auth";
+} from "@pluma/contracts/auth";
 import {
   publicAuthProfileListSchema,
   sessionStatusSchema,
   setupStatusSchema,
   userSessionSchema,
-} from "@medsuite/contracts/auth";
-import { NativeOkSchema } from "@medsuite/contracts/native-auth";
+} from "@pluma/contracts/auth";
+import { NativeOkSchema } from "@pluma/contracts/native-auth";
 import type { RpcClientNode } from "../rpc/protocol";
 
 const authUserResponseSchema = Schema.Struct({

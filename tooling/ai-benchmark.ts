@@ -19,7 +19,7 @@ import {
   ModelRegistry,
   type InjectedModel,
   type DeidentifierDetector,
-} from "@medsuite/ai-pipeline";
+} from "@pluma/ai-pipeline";
 import { createLocalPrefixFetch } from "../packages/ai-pipeline/src/local-prefix-cache";
 import { readAppendCheckpoint } from "./ai-benchmark/checkpoint";
 import { readPromptCacheUsage, summarizePromptCache } from "./ai-benchmark/cache-usage";

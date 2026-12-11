@@ -2,12 +2,12 @@ import {
   ExternalPrescriptionConsent,
   ExternalPrescriptionProviderPort,
   PrescriptionProviderError,
-} from "@medsuite/contracts/rx/provider";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
-import { nativeSystemAuditReducer } from "@medsuite/projections/system-audit";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/contracts/rx/provider";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
+import { nativeSystemAuditReducer } from "@pluma/projections/system-audit";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
 import { Context, Effect, Layer, Schema } from "effect";
 import { ClinicalContext } from "../native-clinical/context";
 import { makeSymbolicSignature } from "./clinical-signature";
@@ -43,7 +43,7 @@ type RegistryCall<K extends ProviderOperation> = (
 export class ExternalPrescriptionRegistry extends Context.Service<
   ExternalPrescriptionRegistry,
   { readonly [K in ProviderOperation]: RegistryCall<K> }
->()("@medsuite/server-runtime/ExternalPrescriptionRegistry") {}
+>()("@pluma/server-runtime/ExternalPrescriptionRegistry") {}
 
 export function makeExternalPrescriptionRegistry(providers: readonly Provider[] = []) {
   const registry = new Map(providers.map((provider) => [provider.providerId, provider]));

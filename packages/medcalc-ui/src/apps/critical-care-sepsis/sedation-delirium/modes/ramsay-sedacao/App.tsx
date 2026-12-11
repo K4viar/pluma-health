@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateRamsay } from "@medsuite/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/ramsay-sedacao/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/ramsay-sedacao";
+import { evaluateRamsay } from "@pluma/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/ramsay-sedacao/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/ramsay-sedacao";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -1,5 +1,5 @@
-import type { CloudZdrProvider } from "@medsuite/contracts/ai/provider-config";
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
+import type { CloudZdrProvider } from "@pluma/contracts/ai/provider-config";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import type { ZdrAllowlistEntry } from "./deidentification";
 
 const openRouterOrigins = new Set([

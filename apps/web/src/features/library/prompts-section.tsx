@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useDeferredValue, useState } from "react";
-import type { LibraryScope, SavedPrompt } from "@medsuite/contracts/clinical/library";
+import type { LibraryScope, SavedPrompt } from "@pluma/contracts/clinical/library";
 import {
   Button,
   EmptyState,

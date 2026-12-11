@@ -6,7 +6,7 @@ import {
   telemetryDaySchema,
   type TelemetryDay,
   type TelemetryFeature,
-} from "@medsuite/contracts/settings";
+} from "@pluma/contracts/settings";
 
 const daysSchema = Schema.Array(telemetryDaySchema).check(Schema.isMaxLength(30));
 const decode = Schema.decodeUnknownSync(daysSchema, { onExcessProperty: "error" });

@@ -2,9 +2,9 @@ import {
   LocalResourceCommand,
   LocalResourcesStatus,
   StrataModelCatalog,
-} from "@medsuite/contracts/ai/local-resources";
-import type { Permission } from "@medsuite/contracts/permissions";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/ai/local-resources";
+import type { Permission } from "@pluma/contracts/permissions";
+import { AppError } from "@pluma/shared/errors";
 import { Schema } from "effect";
 import type { Context, Hono } from "hono";
 import type { CreateNativeAppInput } from "./native-app";

@@ -76,7 +76,7 @@ async function run() {
   const load = backgroundStats(values.clients === "5" ? 5 : 1);
   const executablePath = resolve(values.executable);
   const source = resolve(values.vault);
-  const directory = mkdtempSync(join(dirname(dirname(source)), ".medsuite-perf-ui-"));
+  const directory = mkdtempSync(join(dirname(dirname(source)), ".pluma-perf-ui-"));
   const samples: Samples = {
     openRegistration: [],
     closeRegistration: [],
@@ -103,7 +103,7 @@ async function run() {
   try {
     const { vaultPath, manifest } = await cloneStressClinic(source, join(directory, "clinic"));
     patientCount = manifest.patients.length;
-    vaultSha256 = manifest.files["clinic.pepvault"];
+    vaultSha256 = manifest.files["clinic.plumavault"];
     const app = await launchPackagedClinic(executablePath, directory, vaultPath);
     try {
       process.stderr.write(`PID principal do Electron: ${app.process().pid}\n`);

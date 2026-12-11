@@ -3,13 +3,13 @@ import type {
   BilirubinMeasurementList,
   LatestBilirubinMeasurement,
   MeasureType,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
-import { parsePositiveNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
-import { ageHours, mgPerDl } from "@medsuite/medcalc-core/shared/lib/units";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+import { parsePositiveNumber } from "@pluma/medcalc-core/shared/lib/numbers";
+import { ageHours, mgPerDl } from "@pluma/medcalc-core/shared/lib/units";
 export {
   parseBilirubinAgeFields,
   resolveBilirubinAge,
-} from "@medsuite/medcalc-presentation/instruments/bilirubin-age";
+} from "@pluma/medcalc-presentation/instruments/bilirubin-age";
 
 export function sortMeasurementsByAge(
   measurements: BilirubinMeasurementList,

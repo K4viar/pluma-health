@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   news2InputSchema,
   type News2Input,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/nacional-para-alerta-precoce-2-news-2/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/nacional-para-alerta-precoce-2-news-2/schema";
 
 const news2Spo2ScaleOptions = [
   { value: "scale-1", label: "Escala 1 (padrão)" },

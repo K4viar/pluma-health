@@ -1,6 +1,6 @@
 import { Schema } from "effect";
-import { requestJson, type RpcMethod, type RpcRequestInput } from "@medsuite/client-runtime/rpc";
-import { TransportError } from "@medsuite/contracts/errors";
+import { requestJson, type RpcMethod, type RpcRequestInput } from "@pluma/client-runtime/rpc";
+import { TransportError } from "@pluma/contracts/errors";
 import {
   availableSlotSchema,
   clinicLocationSchema,
@@ -18,8 +18,8 @@ import {
   updateHolidayPreferenceInputSchema,
   upsertScheduleAvailabilityInputSchema,
   waitlistEntrySchema,
-} from "@medsuite/contracts/clinical/schedule";
-import type { WaitlistEntry } from "@medsuite/contracts/clinical/schedule";
+} from "@pluma/contracts/clinical/schedule";
+import type { WaitlistEntry } from "@pluma/contracts/clinical/schedule";
 import { clientRuntime } from "../../connection/runtime";
 import { getActiveApiBaseUrl } from "./client";
 import { queryKeys } from "./query-keys";

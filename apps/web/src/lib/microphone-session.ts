@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { idleVoiceCaptureAtom, type VoiceCapture } from "@medsuite/client-runtime";
+import { idleVoiceCaptureAtom, type VoiceCapture } from "@pluma/client-runtime";
 import {
   createEncounterRealtimeClient,
   initialTranscriptFeed,
@@ -9,8 +9,8 @@ import {
   type EncounterRealtimeClient,
   type RoomPresence,
   type TranscriptFeed,
-} from "@medsuite/client-runtime/realtime";
-import type { ActiveEncounterState } from "@medsuite/contracts/realtime/encounter-api";
+} from "@pluma/client-runtime/realtime";
+import type { ActiveEncounterState } from "@pluma/contracts/realtime/encounter-api";
 import { Atom } from "effect/reactivity";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { clientRuntime } from "../connection/runtime";

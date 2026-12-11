@@ -38,7 +38,7 @@ function assetType(path: string) {
 export async function registerStaticSite(app: Hono, publicOrigin?: string): Promise<void> {
   const assets = new Map<string, { file: Blob; type: string }>();
   const manifest = Bun.embeddedFiles.find(
-    (file) => "name" in file && file.name === "pep-assets-manifest.json",
+    (file) => "name" in file && file.name === "pluma-assets-manifest.json",
   );
   if (manifest) {
     const entries: unknown = JSON.parse(await manifest.text());

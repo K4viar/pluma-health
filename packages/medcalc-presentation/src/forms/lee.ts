@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   leeInputSchema,
   type LeeInput,
-} from "@medsuite/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/lee/schema";
+} from "@pluma/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/lee/schema";
 
 export const leeFields: SimpleCalculatorField[] = [
   {

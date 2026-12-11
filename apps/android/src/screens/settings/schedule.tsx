@@ -1,11 +1,11 @@
 import {
   googleBlockLabel,
   googleCalendarReadOnlyLabel,
-} from "@medsuite/client-runtime/google-calendar";
+} from "@pluma/client-runtime/google-calendar";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
   clinicLocationSchema,
   clinicServiceSchema,
@@ -17,7 +17,7 @@ import {
   type ClinicService,
   type ServiceModality,
   type Weekday,
-} from "@medsuite/contracts/clinical/schedule";
+} from "@pluma/contracts/clinical/schedule";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";
 import { Action, Field, Message, Section, SwitchRow } from "../../ui";

@@ -1,4 +1,4 @@
-import type { VoiceCapture } from "@medsuite/client-runtime";
+import type { VoiceCapture } from "@pluma/client-runtime";
 import {
   createEncounterRealtimeClient,
   initialTranscriptFeed,
@@ -6,7 +6,7 @@ import {
   type EncounterConnectionState,
   type EncounterRealtimeClient,
   type TranscriptFeed,
-} from "@medsuite/client-runtime/realtime";
+} from "@pluma/client-runtime/realtime";
 import { Atom } from "effect/reactivity";
 import { clientRuntime } from "../../connection/runtime";
 import { createBrowserPcmRecorder } from "./pcm-recorder";

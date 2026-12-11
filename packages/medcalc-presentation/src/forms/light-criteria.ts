@@ -1,7 +1,7 @@
 import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import { parseSchemaForm } from "../index";
 
-import { lightCriteriaInputSchema } from "@medsuite/medcalc-core/apps/respiratory-oxygenation/light-criteria/schema";
+import { lightCriteriaInputSchema } from "@pluma/medcalc-core/apps/respiratory-oxygenation/light-criteria/schema";
 
 const chemistry = "Bioquímica pleural";
 const context = "Possível derrame cardíaco";

@@ -1,4 +1,4 @@
-import type { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
+import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Action, Field, Message, Section } from "../../ui";

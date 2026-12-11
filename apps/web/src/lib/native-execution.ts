@@ -4,8 +4,8 @@ import {
   DeviceExecutionReply,
   type DeviceExecutionBridge,
   type DeviceExecutionRequest,
-} from "@medsuite/contracts/ai/device-execution";
-import type { OcrUploadInput } from "@medsuite/contracts/ai/ocr";
+} from "@pluma/contracts/ai/device-execution";
+import type { OcrUploadInput } from "@pluma/contracts/ai/ocr";
 
 declare global {
   interface Window {
