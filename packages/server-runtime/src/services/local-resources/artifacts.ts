@@ -22,6 +22,13 @@ import type { Artifact, ResourcePackage } from "./catalog";
 const receiptName = ".medsuite-sha256.json";
 export type DownloadProgress = (bytes: number, bytesPerSecond: number | null) => void;
 
+export function resourceDownloadTls() {
+  return {
+    ca: [...new Set([...getCACertificates(), ...getCACertificates("system")])],
+    rejectUnauthorized: true,
+  };
+}
+
 const receiptSchema = Schema.decodeUnknownSync(
   Schema.Struct({
     archiveSha256: Schema.String,
@@ -61,10 +68,7 @@ async function receive(
     const response = await fetch(item.url, {
       signal,
       headers: offset ? { Range: "bytes=" + String(offset) + "-" } : {},
-      tls: {
-        ca: [...new Set([...getCACertificates(), ...getCACertificates("system")])],
-        rejectUnauthorized: true,
-      },
+      tls: resourceDownloadTls(),
     }).catch((error: unknown) => {
       if (
         error instanceof Error &&
@@ -99,7 +103,7 @@ async function receive(
         received += chunk.byteLength;
         const now = performance.now();
         const elapsed = now - sampledAt;
-        if (elapsed >= 750 && received <= item.bytes) {
+        if (elapsed >= 250 && received <= item.bytes) {
           progress(received, ((received - sampledBytes) * 1000) / elapsed);
           sampledBytes = received;
           sampledAt = now;

@@ -2,6 +2,7 @@ import type { LocalResourceJob } from "@medsuite/contracts/ai/local-resources";
 import { Button, LoadingNotice } from "../../components/ui/primitives";
 
 const format = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+const formatSpeed = new Intl.NumberFormat("pt-BR", { maximumSignificantDigits: 3 });
 export const phases = {
   preparing: "Preparando",
   downloading: "Baixando",
@@ -54,7 +55,7 @@ export function LocalResourceProgress({
         <>
           <progress
             aria-label="Progresso do download"
-            className="w-full accent-clinical-primary"
+            className="w-full accent-clinical-primary motion-safe:[&::-webkit-progress-value]:transition-[width] motion-safe:[&::-webkit-progress-value]:duration-200"
             max={job.totalBytes}
             value={job.completedBytes}
           />
@@ -63,7 +64,9 @@ export function LocalResourceProgress({
               {dataSize(job.completedBytes)} de {dataSize(job.totalBytes)} (
               {Math.floor((job.completedBytes / job.totalBytes) * 100)}%)
             </span>
-            {job.bytesPerSecond !== null && <span>{dataSize(job.bytesPerSecond)}/s</span>}
+            {job.bytesPerSecond !== null && (
+              <span>{formatSpeed.format((job.bytesPerSecond * 8) / 1_000_000)} Mbps</span>
+            )}
           </div>
           <Button variant="secondary" disabled={cancelling} onClick={cancel}>
             {batch ? "Cancelar download e fila" : "Cancelar download"}

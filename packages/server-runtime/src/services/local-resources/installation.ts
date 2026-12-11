@@ -229,7 +229,7 @@ export async function stageInstallation(
         ? join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "nvidia-smi.exe")
         : undefined);
     const gpu =
-      id !== "ocr" &&
+      id === "transcription" &&
       process.env.CUDA_VISIBLE_DEVICES !== "" &&
       process.env.CUDA_VISIBLE_DEVICES !== "-1" &&
       process.platform !== "darwin" &&
@@ -244,7 +244,7 @@ export async function stageInstallation(
     const project =
       process.platform === "darwin" && process.arch === "x64"
         ? join(host.project, "ocr")
-        : gpu && id !== "ocr"
+        : gpu
           ? host.project
           : join(host.project, "cpu");
     const args = [

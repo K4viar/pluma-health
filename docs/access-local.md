@@ -81,7 +81,7 @@ revisa propostas de IA. Um alerta de bloqueio impede a emissão.
 No primeiro acesso com o perfil administrador no Desktop, o painel oferece **Preparar recursos
 locais**. Em **Configurações → Recursos locais**, use **Baixar e instalar tudo** para instalar
 e testar os recursos pendentes em sequência, ou selecione uma função e clique em **Instalar**.
-O painel mostra o volume recebido, a porcentagem e a velocidade de transferência dos arquivos
+O painel mostra o volume recebido, a porcentagem e a velocidade em Mbps dos arquivos
 do catálogo. As dependências gerenciadas pelo `uv` aparecem na etapa de instalação. O prontuário
 continua disponível durante o processo. Quando aparecer **Pronto para uso**, ative a função na
 lista. Cada teste usa uma amostra fictícia.
@@ -135,21 +135,25 @@ da desinstalação.
 
 A exclusão completa exige confirmação adicional, mostra os diretórios envolvidos e inclui os
 prontuários e backups existentes nesses diretórios. Exporte e verifique um backup independente antes
-de excluir. A limpeza recusa pastas redirecionadas e cofres em uso. A opção de IA não exclui
-prontuários. Pastas personalizadas fora dos diretórios indicados, backups externos e modelos de
+de excluir. A limpeza recusa pastas redirecionadas e cofres em uso. A opção de IA remove modelos,
+ambientes, caches e downloads parciais das pastas padrão de IA. Ela preserva os prontuários.
+Pastas personalizadas fora dos diretórios indicados, backups externos e modelos de
 terceiros não são removidos automaticamente; remova recursos gerenciados em pastas personalizadas
 pelo painel de IA antes da desinstalação. A exclusão de arquivos não equivale a sanitização
 criptográfica ou certificada da mídia.
 
-### Modelo de texto no Windows
+### Modelo de texto no Strata
+
+Em **Configurações → Recursos locais**, use **Consultar catálogo do Strata** para comparar os
+pacotes nativos do Inkling disponíveis no momento. A sugestão usa a VRAM detectada na GPU NVIDIA
+ou a memória unificada do Apple Silicon. A instalação das versões do catálogo externo acontece no
+Strata. Desative o Assistente gerenciado antes de usar outro modelo para a mesma função.
 
 1. No computador que roda o Pluma Health, abra **Configurações → Preparar IA → Baixar o Strata** e
    instale o aplicativo do fornecedor. [Guia oficial do Strata](https://www.stratat.com/en/install)
 2. Se o Strata solicitar um motor na primeira abertura, selecione **Download the engine**. Em
-   **Your model** ou **Models**, selecione **Inkling-2-Mini** e a versão **Compact SQ-10**.
-   O Strata Desktop anuncia um download de cerca de 12 GB para esse pacote. Carregue o modelo
-   e mantenha o Strata aberto. O fornecedor recomenda uma placa de 12 GiB para esse pacote.
-   [Arquivos e requisitos do modelo](https://huggingface.co/strata-engine/Inkling-2-Mini-Strata)
+   **Models**, escolha e baixe um modelo adequado ao computador. Carregue o modelo e mantenha
+   o Strata aberto. [Catálogo e requisitos do Strata](https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md)
 3. Volte para **Preparar IA** no Pluma Health. Clique em **Verificar IA neste computador** e confira
    o nome que o servidor anuncia. O Pluma Health verifica as portas locais 47831, 11234 e 8080.
 4. Clique em **Preencher funções de texto sem provedor**. Confira a configuração e selecione

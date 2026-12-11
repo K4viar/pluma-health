@@ -26,7 +26,9 @@ export function AiSetupGuide({
   const ready = status?.localText.kind === "ready" ? status.localText : undefined;
   const model = ready?.models.includes(chosen)
     ? chosen
-    : (ready?.models.find((id) => id.toLowerCase() === "inkling-2-mini-sq-10") ?? "");
+    : ready?.models.length === 1
+      ? (ready.models[0] ?? "")
+      : "";
 
   return (
     <section
@@ -56,8 +58,8 @@ export function AiSetupGuide({
         </li>
         <li>Abra o Strata. Se ele solicitar, clique em Download the engine.</li>
         <li>
-          Em Your model ou Models, escolha Inkling-2-Mini e a versão Compact SQ-10 (cerca de 12 GB).
-          Baixe e carregue o modelo.
+          Em Models, veja quais modelos o Strata indica para o seu computador. Escolha, baixe e
+          carregue o modelo.
         </li>
         <li>Volte aqui, verifique a conexão e preencha as funções de texto.</li>
       </ol>

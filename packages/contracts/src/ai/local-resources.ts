@@ -67,6 +67,25 @@ export const LocalResourcesStatus = Schema.Struct({
 });
 export type LocalResourcesStatus = typeof LocalResourcesStatus.Type;
 
+const StrataModelId = Schema.Literals(["SQ-10", "SQ-15", "SQ-20"]);
+export const StrataModelCatalog = Schema.Struct({
+  hardware: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("nvidia"), vramGiB: Schema.Number }),
+    Schema.Struct({ kind: Schema.Literal("appleSilicon"), memoryGiB: Schema.Number }),
+    Schema.Struct({ kind: Schema.Literal("unknown") }),
+  ]),
+  models: Schema.Array(
+    Schema.Struct({
+      id: StrataModelId,
+      downloadBytes: Schema.Number,
+      recommendedVramGiB: Schema.Number,
+      recommendedUnifiedGiB: Schema.Number,
+    }),
+  ),
+  recommendedModel: Schema.NullOr(StrataModelId),
+});
+export type StrataModelCatalog = typeof StrataModelCatalog.Type;
+
 export const LocalResourceCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("installAll") }),
   Schema.Struct({

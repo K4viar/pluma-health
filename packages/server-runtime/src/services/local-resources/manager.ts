@@ -21,6 +21,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { totalmem } from "node:os";
 import { catalog, supportedResources, type ResourceRelease } from "./catalog";
 import { inOrder } from "./artifacts";
+import { fetchStrataModelCatalog } from "./strata-catalog";
 import {
   dataDirectory,
   provisionNativeRuntime,
@@ -153,7 +154,7 @@ export class LocalResources {
 
   status(): LocalResourcesStatus {
     const ids = supportedResources();
-    const speedExpired = performance.now() - this.downloadSampleAt > 3000;
+    const speedExpired = performance.now() - this.downloadSampleAt > 1500;
     return {
       directory: this.directory,
       availableDiskBytes: availableDiskBytes(this.directory),
@@ -192,6 +193,10 @@ export class LocalResources {
         };
       }),
     };
+  }
+
+  strataCatalog(signal: AbortSignal) {
+    return fetchStrataModelCatalog(this.vramMib, signal);
   }
 
   async command(

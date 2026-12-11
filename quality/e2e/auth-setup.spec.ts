@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
-import type { LocalResourcesStatus } from "@medsuite/contracts/ai/local-resources";
+import type {
+  LocalResourcesStatus,
+  StrataModelCatalog,
+} from "@medsuite/contracts/ai/local-resources";
 import { expectNoSeriousAccessibilityViolations, setupFirstAdmin, signInAsAdmin } from "./helpers";
 
 test("first admin can complete setup and reach the local dashboard", async ({ page }) => {
@@ -56,6 +59,7 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
   const [ocr] = initial.resources;
   if (!ocr) throw new Error("Recurso OCR ausente no cenário de teste.");
   let resources = initial;
+  const downloadPolls: number[] = [];
   await page.route("**/api/settings/local-resources", async (route) => {
     if (route.request().method() === "POST") {
       const command: unknown = route.request().postDataJSON();
@@ -81,6 +85,8 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
         expect(command).toEqual({ kind: "cancel", id: "ocr" });
         resources = initial;
       }
+    } else if (resources.installingAll) {
+      downloadPolls.push(performance.now());
     }
     await route.fulfill({ json: resources });
   });
@@ -94,7 +100,10 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
   await page.getByRole("button", { name: "Baixar e instalar tudo" }).click();
   await expect(page.getByRole("progressbar", { name: "Progresso do download" })).toBeVisible();
   await expect(page.getByText("25 MB de 100 MB (25%)")).toBeVisible();
-  await expect(page.getByText("2 MB/s", { exact: true })).toBeVisible();
+  await expect(page.getByText("16 Mbps", { exact: true })).toBeVisible();
+  await expect.poll(() => downloadPolls.length).toBeGreaterThanOrEqual(3);
+  const firstPolls = downloadPolls.slice(0, 3);
+  expect(Math.max(...firstPolls) - Math.min(...firstPolls)).toBeLessThan(1600);
   await page.addInitScript(() => localStorage.setItem("theme", "dark"));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
@@ -105,6 +114,26 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
   );
   await page.getByRole("button", { name: "Cancelar download e fila" }).click();
   await expect(page.getByRole("button", { name: "Baixar e instalar tudo" })).toBeEnabled();
+
+  const strata: StrataModelCatalog = {
+    hardware: { kind: "nvidia", vramGiB: 12 },
+    models: [
+      {
+        id: "SQ-10",
+        downloadBytes: 10_471_526_400,
+        recommendedVramGiB: 12,
+        recommendedUnifiedGiB: 16,
+      },
+    ],
+    recommendedModel: "SQ-10",
+  };
+  await page.route("**/api/settings/local-resources/strata-catalog", (route) =>
+    route.fulfill({ json: strata }),
+  );
+  await page.getByRole("button", { name: "Consultar catálogo do Strata" }).click();
+  await expect(page.getByText("Sugerido para este computador")).toBeVisible();
+  await expect(page.getByText("Inkling 2 Mini SQ-10")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Conectar modelo em Preparar IA" })).toBeVisible();
 
   await page.goto("/");
   await page.getByRole("button", { name: "Agora não" }).click();

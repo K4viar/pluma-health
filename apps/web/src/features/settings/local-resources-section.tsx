@@ -19,6 +19,7 @@ import {
 import { clinicalApi, queryKeys } from "../../lib/api";
 import { dataSize, LocalResourceProgress, phases } from "./local-resource-progress";
 import { localResourceQuery, workingResource } from "./local-resource-query";
+import { StrataCatalog } from "./strata-catalog";
 
 const functions = {
   assistant: {
@@ -68,8 +69,11 @@ export function LocalResourcesSection() {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const status = useQuery({
     ...localResourceQuery,
-    refetchInterval: (query) =>
-      query.state.data?.installingAll || workingResource(query.state.data) ? 1000 : false,
+    refetchInterval: ({ state }) => {
+      const active = workingResource(state.data);
+      if (active?.job?.phase === "downloading") return 250;
+      return active || state.data?.installingAll ? 1000 : false;
+    },
   });
   const command = useMutation({
     mutationFn: clinicalApi.controlLocalResource,
@@ -265,6 +269,11 @@ export function LocalResourcesSection() {
               />
             )}
           </div>
+          <StrataCatalog
+            managedAssistantActive={resources.some(
+              (item) => item.id === "assistant" && item.enabled,
+            )}
+          />
         </div>
       )}
     </Panel>
@@ -363,10 +372,15 @@ function ResourceDetail({
           Desative este recurso para trocar ou remover a versão.
         </p>
       )}
-      {(item.id === "transcription" || item.id === "deidentification") && !item.installed && (
+      {item.id === "transcription" && !item.installed && (
         <p className="text-xs text-clinical-muted">
           A instalação baixa PyTorch e outras dependências. Sem GPU compatível, o modelo usa CPU e
           pode ficar mais lento.
+        </p>
+      )}
+      {item.id === "deidentification" && !item.installed && (
+        <p className="text-xs text-clinical-muted">
+          A instalação baixa o PyTorch para CPU e as demais dependências do OpenMed.
         </p>
       )}
       {waitingFor && (
