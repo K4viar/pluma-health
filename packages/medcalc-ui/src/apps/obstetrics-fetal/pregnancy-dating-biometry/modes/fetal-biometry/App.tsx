@@ -11,7 +11,7 @@ import {
   RotateCcw,
   Ruler,
 } from "lucide-react";
-import type { ClinicalEvaluateOptions } from "@medsuite/medcalc-core/shared/clinical/index";
+import type { ClinicalEvaluateOptions } from "@pluma/medcalc-core/shared/clinical/index";
 import {
   CalculatorActionButton,
   CalculatorCanvas,
@@ -44,17 +44,17 @@ import {
   loadFetalMeasurementDisplays,
   type MeasurementDisplay,
 } from "./content";
-import { evaluateFetalBiometry } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/calculate";
+import { evaluateFetalBiometry } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/calculate";
 import { parseFetalBiometryForm, INITIAL_FETAL_BIOMETRY_FORM } from "./form";
 import {
   MEASUREMENT_STATUS,
   formatPercentile,
   formatZ,
   formatMeasurementValue,
-} from "@medsuite/medcalc-presentation/instruments/fetal-biometry";
+} from "@pluma/medcalc-presentation/instruments/fetal-biometry";
 import { useFocusAfterConfirmation } from "../../../../../shared/components/calculator/calculatorFocus";
 import { calculatorInteractiveFocusClassName } from "../../../../../shared/components/calculator/styles";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 import { getFetalBiometryReviewItems, fetalMeasurementCopyValue } from "./presentation";
 

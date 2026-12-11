@@ -1,6 +1,6 @@
-import type { PatientSafetyEntry } from "@medsuite/contracts/patient-safety";
-import type { PatientLongitudinalContext } from "@medsuite/contracts/realtime/encounter-api";
-import type { RevisionEntityType } from "@medsuite/contracts/revision";
+import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
+import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
+import type { RevisionEntityType } from "@pluma/contracts/revision";
 import type {
   listCertificates,
   listConsultations,
@@ -10,7 +10,7 @@ import type {
 import { useState } from "react";
 import { Button, Field, Input, Panel, Select, SectionHeader } from "../../components/ui/primitives";
 import { certificateLabel, safetyCategoryLabel } from "./helpers";
-import { labAnalyteLabel, labValueLabel } from "@medsuite/client-runtime/lab-review";
+import { labAnalyteLabel, labValueLabel } from "@pluma/client-runtime/lab-review";
 import { RevisionHistory } from "./revision-history";
 
 const revisionGroupLabels: Partial<Record<RevisionEntityType, string>> = {

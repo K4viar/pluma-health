@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import type {
   AcousticUncertainty,
   PendingReviewItem,
-} from "@medsuite/contracts/realtime/audio-stream";
-import { EncounterId, PatientId, TranscriptTurnId } from "@medsuite/contracts/primitives/ids";
+} from "@pluma/contracts/realtime/audio-stream";
+import { EncounterId, PatientId, TranscriptTurnId } from "@pluma/contracts/primitives/ids";
 import { Effect, Layer } from "effect";
 import { MockLanguageModelV4 } from "ai/test";
 import {

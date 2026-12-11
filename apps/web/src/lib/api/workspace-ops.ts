@@ -1,7 +1,7 @@
 import { Schema, Struct } from "effect";
-import { requestJson, type RpcMethod } from "@medsuite/client-runtime/rpc";
-import { TransportError } from "@medsuite/contracts/errors";
-import { NativePatientSearchResultSchema } from "@medsuite/contracts/native-patient";
+import { requestJson, type RpcMethod } from "@pluma/client-runtime/rpc";
+import { TransportError } from "@pluma/contracts/errors";
+import { NativePatientSearchResultSchema } from "@pluma/contracts/native-patient";
 import {
   apiKeyRecordSchema,
   googleCalendarChoicesSchema,
@@ -15,7 +15,7 @@ import {
   patientGroupSchema,
   pendingItemSchema,
   trashItemSummarySchema,
-} from "@medsuite/contracts/clinical/workspace-ops";
+} from "@pluma/contracts/clinical/workspace-ops";
 import type {
   CreateApiKeyInput,
   CreateMcpServerInput,
@@ -27,7 +27,7 @@ import type {
   PendingItem,
   TrashEntityType,
   UpsertPatientExtendedProfileInput,
-} from "@medsuite/contracts/clinical/workspace-ops";
+} from "@pluma/contracts/clinical/workspace-ops";
 import { clientRuntime } from "../../connection/runtime";
 import { getAccessEpoch } from "../access-scope";
 import { getActiveApiBaseUrl } from "./client";

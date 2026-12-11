@@ -13,14 +13,14 @@ interface ExpectedPatient {
   cpf: string;
 }
 
-declare const medsuiteExpectedPatients: ExpectedPatient[];
+declare const plumaExpectedPatients: ExpectedPatient[];
 
 const pageState = extract(({ document, window, navigationHistory }) => {
   const visible = (element: Element) =>
     element.getClientRects().length > 0 &&
     window.getComputedStyle(element).visibility === "visible";
   const path = window.location.pathname;
-  const patients = medsuiteExpectedPatients;
+  const patients = plumaExpectedPatients;
   const patientId = /^\/patients\/([^/]+)\/?$/u.exec(path)?.[1];
   const heading = document.querySelector("main h1");
   const chart = document.querySelector('[role="tablist"][aria-label="Seções do prontuário"]');

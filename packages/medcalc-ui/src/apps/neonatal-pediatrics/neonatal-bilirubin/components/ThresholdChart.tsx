@@ -14,10 +14,10 @@ import {
 import type {
   BhutaniPercentilePoint,
   ThresholdMap,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
 import { bilirubinCurveColors } from "../../curveColors";
 import { buildThresholdChartModel } from "../lib/chartModel";
-import type { BilirubinMeasurement } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+import type { BilirubinMeasurement } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 
 interface TooltipEntry {
   dataKey: string;

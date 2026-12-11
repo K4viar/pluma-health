@@ -1,5 +1,5 @@
 import { admittedResponse, type PrefixAdmission } from "./prefix-admission";
-import type { LocalProvider } from "@medsuite/contracts/ai/provider-config";
+import type { LocalProvider } from "@pluma/contracts/ai/provider-config";
 
 type JsonObject = Record<string, unknown>;
 type LocalRequestInit = RequestInit & { proxy?: false; timeout?: number };

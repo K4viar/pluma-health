@@ -2,12 +2,12 @@ import { afterEach, expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { auditEventListOutputSchema } from "@medsuite/contracts/audit";
-import { sessionListOutputSchema, userListOutputSchema } from "@medsuite/contracts/auth";
-import { dashboardOutputSchema } from "@medsuite/contracts/dashboard";
-import { deleteLocalUser } from "@medsuite/server-runtime/native-auth";
-import { NativeClinicalService } from "@medsuite/server-runtime/native-clinical";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
+import { auditEventListOutputSchema } from "@pluma/contracts/audit";
+import { sessionListOutputSchema, userListOutputSchema } from "@pluma/contracts/auth";
+import { dashboardOutputSchema } from "@pluma/contracts/dashboard";
+import { deleteLocalUser } from "@pluma/server-runtime/native-auth";
+import { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { createNativeHttpFixture } from "./native-http-helpers";
 
 const fixtures: Awaited<ReturnType<typeof createNativeHttpFixture>>[] = [];

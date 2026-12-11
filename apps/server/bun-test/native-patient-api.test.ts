@@ -4,15 +4,15 @@ import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Deferred, Effect, Stream } from "effect";
-import { readNativeSystemAudit } from "@medsuite/projections/system-audit";
-import { EventBusService } from "@medsuite/server-runtime/events";
+import { readNativeSystemAudit } from "@pluma/projections/system-audit";
+import { EventBusService } from "@pluma/server-runtime/events";
 import {
   createInitialLocalAdmin,
   createLocalUser,
   listLocalUsers,
-} from "@medsuite/server-runtime/native-auth";
-import { makeNativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
+} from "@pluma/server-runtime/native-auth";
+import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { createNativeApp } from "../src/native-app";
 
 const passphrase = "SYNTHETIC_NATIVE_API_RECOVERY_9bc3";
@@ -45,9 +45,9 @@ afterEach(async () => {
 async function fixture(existingPath?: string, options?: { resolveClientIp?: () => string | null }) {
   const directory = existingPath
     ? join(existingPath, "..")
-    : mkdtempSync(join(tmpdir(), "pep-native-api-"));
+    : mkdtempSync(join(tmpdir(), "pluma-native-api-"));
   if (!existingPath) directories.push(directory);
-  const path = existingPath ?? join(directory, "clinic.pepvault");
+  const path = existingPath ?? join(directory, "clinic.plumavault");
   const runtime = makeNativeRuntime(path);
   runtimes.push(runtime);
   const server = Bun.serve({

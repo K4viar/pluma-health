@@ -2,8 +2,8 @@ import {
   labAnalyteLabel,
   labCollectionDateLabel,
   labValueLabel,
-} from "@medsuite/client-runtime/lab-review";
-import type { PatientSafetyEntry } from "@medsuite/contracts/patient-safety";
+} from "@pluma/client-runtime/lab-review";
+import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, Download, ArrowRight, Printer } from "lucide-react";
@@ -24,7 +24,7 @@ import {
 } from "../../lib/api";
 import { getActiveApiBaseUrl } from "../../lib/api/client";
 import { NewPending } from "../pending/new-pending";
-import { localCalendarDay, calendarDayWindow } from "@medsuite/shared/agenda-calendar";
+import { localCalendarDay, calendarDayWindow } from "@pluma/shared/agenda-calendar";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 import { ClinicalSummaryPanel } from "./clinical-summary-panel";
 import { certificateLabel, formatDate, formatDateTime } from "./helpers";

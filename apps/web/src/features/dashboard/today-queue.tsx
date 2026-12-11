@@ -1,4 +1,4 @@
-import type { Appointment } from "@medsuite/contracts/appointment";
+import type { Appointment } from "@pluma/contracts/appointment";
 import { Link } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";
 import { Badge, EmptyState, Panel, SectionHeader } from "../../components/ui/primitives";

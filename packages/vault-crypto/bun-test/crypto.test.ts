@@ -132,6 +132,9 @@ test("canonical encoding, HKDF purpose separation, blind indexes and patient key
 
   const a = deriveSubkey(key, "vault-a", "lookup-index/v1");
   expect(a).toHaveLength(32);
+  expect(a).toEqual(
+    Buffer.from(hkdfSync("sha256", key, "vault-a", "pluma-health/lookup-index/v1", 32)),
+  );
   expect(a).toEqual(deriveSubkey(key, "vault-a", "lookup-index/v1"));
   expect(a).not.toEqual(deriveSubkey(key, "vault-b", "lookup-index/v1"));
   expect(a).not.toEqual(deriveSubkey(key, "vault-a", "projection/v1"));

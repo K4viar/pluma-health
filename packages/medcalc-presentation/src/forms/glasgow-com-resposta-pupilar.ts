@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   gcspInputSchema,
   type GcspInput,
-} from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-com-resposta-pupilar/schema";
+} from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-com-resposta-pupilar/schema";
 
 export const gcspFields: SimpleCalculatorField[] = [
   {

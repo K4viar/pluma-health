@@ -43,7 +43,7 @@ function physicalDigest(
       vfs.symbols.xFileSize(handle, ptr(size)) === 0 && size[0] === fileSize;
     if (!matchesSize()) return null;
     const buffer = Buffer.allocUnsafe(1024 * 1024);
-    const hash = createHash("sha256").update("medsuite/verified-image/v2:" + proof.page + ":");
+    const hash = createHash("sha256").update("pluma/verified-image/v2:" + proof.page + ":");
     for (let offset = 0n; offset < fileSize; offset += BigInt(buffer.length)) {
       const remaining = fileSize - offset;
       const length = remaining < BigInt(buffer.length) ? Number(remaining) : buffer.length;

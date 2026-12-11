@@ -1,5 +1,5 @@
-import { useToast } from "@medsuite/ui";
-import type { CreateExamRequestInput } from "@medsuite/contracts/exam-request";
+import { useToast } from "@pluma/ui";
+import type { CreateExamRequestInput } from "@pluma/contracts/exam-request";
 import { useMutation } from "@tanstack/react-query";
 import { FilePenLine, FilePlus2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";

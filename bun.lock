@@ -8,10 +8,10 @@
         "@antithesishq/bombadil": "0.8.0",
         "@axe-core/playwright": "4.14.1",
         "@babel/core": "catalog:",
-        "@medsuite/ai-pipeline": "workspace:*",
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/medcalc-core": "workspace:*",
-        "@medsuite/rx-protocols": "workspace:*",
+        "@pluma/ai-pipeline": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/medcalc-core": "workspace:*",
+        "@pluma/rx-protocols": "workspace:*",
         "@playwright/test": "catalog:",
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
@@ -25,15 +25,15 @@
       },
     },
     "apps/android": {
-      "name": "@medsuite/android",
+      "name": "@pluma/android",
       "version": "0.0.2-alpha",
       "dependencies": {
-        "@medsuite/client-runtime": "workspace:*",
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/design-tokens": "workspace:*",
-        "@medsuite/medcalc-core": "workspace:*",
-        "@medsuite/medcalc-presentation": "workspace:*",
-        "@medsuite/shared": "workspace:*",
+        "@pluma/client-runtime": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/design-tokens": "workspace:*",
+        "@pluma/medcalc-core": "workspace:*",
+        "@pluma/medcalc-presentation": "workspace:*",
+        "@pluma/shared": "workspace:*",
         "@tanstack/react-query": "catalog:",
         "base-64": "1.0.0",
         "core-js-pure": "3.51.0",
@@ -63,11 +63,11 @@
       },
     },
     "apps/desktop": {
-      "name": "@medsuite/desktop",
+      "name": "@pluma/desktop",
       "version": "0.0.2-alpha",
       "dependencies": {
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/shared": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/shared": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
@@ -77,20 +77,20 @@
       },
     },
     "apps/server": {
-      "name": "@medsuite/server",
+      "name": "@pluma/server",
       "version": "0.0.2-alpha",
       "dependencies": {
         "@hono/bun": "1.0.1",
-        "@medsuite/ai-pipeline": "workspace:*",
-        "@medsuite/clinical-facts": "workspace:*",
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/medcalc-core": "workspace:*",
-        "@medsuite/projections": "workspace:*",
-        "@medsuite/realtime-sync": "workspace:*",
-        "@medsuite/server-runtime": "workspace:*",
-        "@medsuite/shared": "workspace:*",
-        "@medsuite/vault-crypto": "workspace:*",
-        "@medsuite/vault-store": "workspace:*",
+        "@pluma/ai-pipeline": "workspace:*",
+        "@pluma/clinical-facts": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/medcalc-core": "workspace:*",
+        "@pluma/projections": "workspace:*",
+        "@pluma/realtime-sync": "workspace:*",
+        "@pluma/server-runtime": "workspace:*",
+        "@pluma/shared": "workspace:*",
+        "@pluma/vault-crypto": "workspace:*",
+        "@pluma/vault-store": "workspace:*",
         "effect": "catalog:",
         "hono": "catalog:",
         "jose": "^6.3.0",
@@ -105,16 +105,16 @@
       },
     },
     "apps/web": {
-      "name": "@medsuite/web",
+      "name": "@pluma/web",
       "version": "0.0.2-alpha",
       "dependencies": {
         "@effect/atom-react": "catalog:",
-        "@medsuite/client-runtime": "workspace:*",
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/design-tokens": "workspace:*",
-        "@medsuite/medcalc-ui": "workspace:*",
-        "@medsuite/shared": "workspace:*",
-        "@medsuite/ui": "workspace:*",
+        "@pluma/client-runtime": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/design-tokens": "workspace:*",
+        "@pluma/medcalc-ui": "workspace:*",
+        "@pluma/shared": "workspace:*",
+        "@pluma/ui": "workspace:*",
         "@tanstack/react-query": "catalog:",
         "@tanstack/react-router": "catalog:",
         "@tesseract.js-data/por": "1.0.0",
@@ -149,14 +149,14 @@
       },
     },
     "packages/ai-pipeline": {
-      "name": "@medsuite/ai-pipeline",
+      "name": "@pluma/ai-pipeline",
       "version": "0.1.0",
       "dependencies": {
         "@ai-sdk/openai-compatible": "catalog:",
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/medcalc-core": "workspace:*",
-        "@medsuite/rx-protocols": "workspace:*",
-        "@medsuite/shared": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/medcalc-core": "workspace:*",
+        "@pluma/rx-protocols": "workspace:*",
+        "@pluma/shared": "workspace:*",
         "ai": "catalog:",
         "effect": "catalog:",
       },
@@ -166,12 +166,12 @@
       },
     },
     "packages/client-runtime": {
-      "name": "@medsuite/client-runtime",
+      "name": "@pluma/client-runtime",
       "version": "0.1.0",
       "dependencies": {
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/realtime-sync": "workspace:*",
-        "@medsuite/shared": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/realtime-sync": "workspace:*",
+        "@pluma/shared": "workspace:*",
         "effect": "catalog:",
         "yjs": "catalog:",
       },
@@ -181,11 +181,11 @@
       },
     },
     "packages/clinical-domain": {
-      "name": "@medsuite/clinical-domain",
+      "name": "@pluma/clinical-domain",
       "version": "0.1.0",
       "dependencies": {
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/shared": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/shared": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
@@ -194,10 +194,10 @@
       },
     },
     "packages/clinical-facts": {
-      "name": "@medsuite/clinical-facts",
+      "name": "@pluma/clinical-facts",
       "version": "0.1.0",
       "dependencies": {
-        "@medsuite/contracts": "workspace:*",
+        "@pluma/contracts": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
@@ -207,7 +207,7 @@
       },
     },
     "packages/contracts": {
-      "name": "@medsuite/contracts",
+      "name": "@pluma/contracts",
       "version": "0.1.0",
       "dependencies": {
         "effect": "catalog:",
@@ -218,33 +218,33 @@
       },
     },
     "packages/design-tokens": {
-      "name": "@medsuite/design-tokens",
+      "name": "@pluma/design-tokens",
       "version": "0.1.0",
     },
     "packages/medcalc-core": {
-      "name": "@medsuite/medcalc-core",
+      "name": "@pluma/medcalc-core",
       "version": "0.1.0",
       "dependencies": {
-        "@medsuite/contracts": "workspace:*",
+        "@pluma/contracts": "workspace:*",
         "effect": "catalog:",
       },
     },
     "packages/medcalc-presentation": {
-      "name": "@medsuite/medcalc-presentation",
+      "name": "@pluma/medcalc-presentation",
       "version": "0.1.0",
       "dependencies": {
-        "@medsuite/medcalc-core": "workspace:*",
+        "@pluma/medcalc-core": "workspace:*",
         "effect": "catalog:",
       },
     },
     "packages/medcalc-ui": {
-      "name": "@medsuite/medcalc-ui",
+      "name": "@pluma/medcalc-ui",
       "version": "0.1.0",
       "dependencies": {
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/medcalc-core": "workspace:*",
-        "@medsuite/medcalc-presentation": "workspace:*",
-        "@medsuite/ui": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/medcalc-core": "workspace:*",
+        "@pluma/medcalc-presentation": "workspace:*",
+        "@pluma/ui": "workspace:*",
         "@tanstack/history": "1.162.5",
         "@tanstack/react-router": "catalog:",
         "effect": "catalog:",
@@ -261,29 +261,29 @@
       },
     },
     "packages/projections": {
-      "name": "@medsuite/projections",
+      "name": "@pluma/projections",
       "version": "0.1.0",
       "dependencies": {
-        "@medsuite/clinical-domain": "workspace:*",
-        "@medsuite/clinical-facts": "workspace:*",
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/shared": "workspace:*",
-        "@medsuite/vault-store": "workspace:*",
+        "@pluma/clinical-domain": "workspace:*",
+        "@pluma/clinical-facts": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/shared": "workspace:*",
+        "@pluma/vault-store": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
-        "@medsuite/vault-crypto": "workspace:*",
+        "@pluma/vault-crypto": "workspace:*",
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
         "typescript": "catalog:",
       },
     },
     "packages/realtime-sync": {
-      "name": "@medsuite/realtime-sync",
+      "name": "@pluma/realtime-sync",
       "version": "0.1.0",
       "dependencies": {
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/shared": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/shared": "workspace:*",
         "effect": "catalog:",
         "yjs": "catalog:",
       },
@@ -293,13 +293,13 @@
       },
     },
     "packages/rx-protocols": {
-      "name": "@medsuite/rx-protocols",
+      "name": "@pluma/rx-protocols",
       "version": "0.1.0",
       "dependencies": {
-        "@medsuite/clinical-domain": "workspace:*",
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/medcalc-core": "workspace:*",
-        "@medsuite/shared": "workspace:*",
+        "@pluma/clinical-domain": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/medcalc-core": "workspace:*",
+        "@pluma/shared": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
@@ -308,22 +308,22 @@
       },
     },
     "packages/server-runtime": {
-      "name": "@medsuite/server-runtime",
+      "name": "@pluma/server-runtime",
       "version": "0.1.0",
       "dependencies": {
         "@audio/encode-flac": "1.4.3",
         "@audio/encode-opus": "1.3.0",
-        "@medsuite/ai-pipeline": "workspace:*",
-        "@medsuite/clinical-domain": "workspace:*",
-        "@medsuite/clinical-facts": "workspace:*",
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/medcalc-core": "workspace:*",
-        "@medsuite/projections": "workspace:*",
-        "@medsuite/realtime-sync": "workspace:*",
-        "@medsuite/rx-protocols": "workspace:*",
-        "@medsuite/shared": "workspace:*",
-        "@medsuite/vault-crypto": "workspace:*",
-        "@medsuite/vault-store": "workspace:*",
+        "@pluma/ai-pipeline": "workspace:*",
+        "@pluma/clinical-domain": "workspace:*",
+        "@pluma/clinical-facts": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/medcalc-core": "workspace:*",
+        "@pluma/projections": "workspace:*",
+        "@pluma/realtime-sync": "workspace:*",
+        "@pluma/rx-protocols": "workspace:*",
+        "@pluma/shared": "workspace:*",
+        "@pluma/vault-crypto": "workspace:*",
+        "@pluma/vault-store": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
@@ -333,17 +333,17 @@
       },
     },
     "packages/shared": {
-      "name": "@medsuite/shared",
+      "name": "@pluma/shared",
       "version": "0.1.0",
       "devDependencies": {
         "typescript": "catalog:",
       },
     },
     "packages/ui": {
-      "name": "@medsuite/ui",
+      "name": "@pluma/ui",
       "version": "0.1.0",
       "dependencies": {
-        "@medsuite/contracts": "workspace:*",
+        "@pluma/contracts": "workspace:*",
         "react": "catalog:",
         "react-dom": "catalog:",
       },
@@ -353,7 +353,7 @@
       },
     },
     "packages/vault-crypto": {
-      "name": "@medsuite/vault-crypto",
+      "name": "@pluma/vault-crypto",
       "version": "0.1.0",
       "dependencies": {
         "asn1js": "4.1.0",
@@ -368,12 +368,12 @@
       },
     },
     "packages/vault-store": {
-      "name": "@medsuite/vault-store",
+      "name": "@pluma/vault-store",
       "version": "0.1.0",
       "dependencies": {
-        "@medsuite/contracts": "workspace:*",
-        "@medsuite/shared": "workspace:*",
-        "@medsuite/vault-crypto": "workspace:*",
+        "@pluma/contracts": "workspace:*",
+        "@pluma/shared": "workspace:*",
+        "@pluma/vault-crypto": "workspace:*",
         "drizzle-orm": "catalog:",
         "effect": "catalog:",
       },
@@ -597,47 +597,47 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "3.1.2", "@jridgewell/sourcemap-codec": "1.5.5" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@medsuite/ai-pipeline": ["@medsuite/ai-pipeline@workspace:packages/ai-pipeline"],
+    "@pluma/ai-pipeline": ["@pluma/ai-pipeline@workspace:packages/ai-pipeline"],
 
-    "@medsuite/android": ["@medsuite/android@workspace:apps/android"],
+    "@pluma/android": ["@pluma/android@workspace:apps/android"],
 
-    "@medsuite/client-runtime": ["@medsuite/client-runtime@workspace:packages/client-runtime"],
+    "@pluma/client-runtime": ["@pluma/client-runtime@workspace:packages/client-runtime"],
 
-    "@medsuite/clinical-domain": ["@medsuite/clinical-domain@workspace:packages/clinical-domain"],
+    "@pluma/clinical-domain": ["@pluma/clinical-domain@workspace:packages/clinical-domain"],
 
-    "@medsuite/clinical-facts": ["@medsuite/clinical-facts@workspace:packages/clinical-facts"],
+    "@pluma/clinical-facts": ["@pluma/clinical-facts@workspace:packages/clinical-facts"],
 
-    "@medsuite/contracts": ["@medsuite/contracts@workspace:packages/contracts"],
+    "@pluma/contracts": ["@pluma/contracts@workspace:packages/contracts"],
 
-    "@medsuite/design-tokens": ["@medsuite/design-tokens@workspace:packages/design-tokens"],
+    "@pluma/design-tokens": ["@pluma/design-tokens@workspace:packages/design-tokens"],
 
-    "@medsuite/desktop": ["@medsuite/desktop@workspace:apps/desktop"],
+    "@pluma/desktop": ["@pluma/desktop@workspace:apps/desktop"],
 
-    "@medsuite/medcalc-core": ["@medsuite/medcalc-core@workspace:packages/medcalc-core"],
+    "@pluma/medcalc-core": ["@pluma/medcalc-core@workspace:packages/medcalc-core"],
 
-    "@medsuite/medcalc-presentation": ["@medsuite/medcalc-presentation@workspace:packages/medcalc-presentation"],
+    "@pluma/medcalc-presentation": ["@pluma/medcalc-presentation@workspace:packages/medcalc-presentation"],
 
-    "@medsuite/medcalc-ui": ["@medsuite/medcalc-ui@workspace:packages/medcalc-ui"],
+    "@pluma/medcalc-ui": ["@pluma/medcalc-ui@workspace:packages/medcalc-ui"],
 
-    "@medsuite/projections": ["@medsuite/projections@workspace:packages/projections"],
+    "@pluma/projections": ["@pluma/projections@workspace:packages/projections"],
 
-    "@medsuite/realtime-sync": ["@medsuite/realtime-sync@workspace:packages/realtime-sync"],
+    "@pluma/realtime-sync": ["@pluma/realtime-sync@workspace:packages/realtime-sync"],
 
-    "@medsuite/rx-protocols": ["@medsuite/rx-protocols@workspace:packages/rx-protocols"],
+    "@pluma/rx-protocols": ["@pluma/rx-protocols@workspace:packages/rx-protocols"],
 
-    "@medsuite/server": ["@medsuite/server@workspace:apps/server"],
+    "@pluma/server": ["@pluma/server@workspace:apps/server"],
 
-    "@medsuite/server-runtime": ["@medsuite/server-runtime@workspace:packages/server-runtime"],
+    "@pluma/server-runtime": ["@pluma/server-runtime@workspace:packages/server-runtime"],
 
-    "@medsuite/shared": ["@medsuite/shared@workspace:packages/shared"],
+    "@pluma/shared": ["@pluma/shared@workspace:packages/shared"],
 
-    "@medsuite/ui": ["@medsuite/ui@workspace:packages/ui"],
+    "@pluma/ui": ["@pluma/ui@workspace:packages/ui"],
 
-    "@medsuite/vault-crypto": ["@medsuite/vault-crypto@workspace:packages/vault-crypto"],
+    "@pluma/vault-crypto": ["@pluma/vault-crypto@workspace:packages/vault-crypto"],
 
-    "@medsuite/vault-store": ["@medsuite/vault-store@workspace:packages/vault-store"],
+    "@pluma/vault-store": ["@pluma/vault-store@workspace:packages/vault-store"],
 
-    "@medsuite/web": ["@medsuite/web@workspace:apps/web"],
+    "@pluma/web": ["@pluma/web@workspace:apps/web"],
 
     "@napi-rs/canvas": ["@napi-rs/canvas@1.2.1", "", { "optionalDependencies": { "@napi-rs/canvas-android-arm64": "1.2.1", "@napi-rs/canvas-darwin-arm64": "1.2.1", "@napi-rs/canvas-darwin-x64": "1.2.1", "@napi-rs/canvas-linux-arm-gnueabihf": "1.2.1", "@napi-rs/canvas-linux-arm64-gnu": "1.2.1", "@napi-rs/canvas-linux-arm64-musl": "1.2.1", "@napi-rs/canvas-linux-riscv64-gnu": "1.2.1", "@napi-rs/canvas-linux-x64-gnu": "1.2.1", "@napi-rs/canvas-linux-x64-musl": "1.2.1", "@napi-rs/canvas-win32-arm64-msvc": "1.2.1", "@napi-rs/canvas-win32-x64-msvc": "1.2.1" } }, "sha512-dTFJYKi4eE9Yr9FlLi7hN/Q+15VVmpnA1HrKkTzGQuWiVw5MWBL2reLXAaXUMENmzKxtlqYCtCp1NIeQqx+uEA=="],
 

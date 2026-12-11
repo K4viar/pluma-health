@@ -6,11 +6,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateUrineProteinCreatinine } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/relacao-proteina-creatinina-urinaria-amostra-isolada/calculate";
+import { evaluateUrineProteinCreatinine } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/relacao-proteina-creatinina-urinaria-amostra-isolada/calculate";
 import {
   fields,
   parseInput,
-} from "@medsuite/medcalc-presentation/forms/relacao-proteina-creatinina-urinaria-amostra-isolada";
+} from "@pluma/medcalc-presentation/forms/relacao-proteina-creatinina-urinaria-amostra-isolada";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

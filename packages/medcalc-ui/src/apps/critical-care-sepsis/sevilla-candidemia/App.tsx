@@ -1,8 +1,8 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateSeville } from "@medsuite/medcalc-core/apps/critical-care-sepsis/sevilla-candidemia/calculate";
-import { parseInput, sevilleFields } from "@medsuite/medcalc-presentation/forms/sevilla-candidemia";
+import { evaluateSeville } from "@pluma/medcalc-core/apps/critical-care-sepsis/sevilla-candidemia/calculate";
+import { parseInput, sevilleFields } from "@pluma/medcalc-presentation/forms/sevilla-candidemia";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

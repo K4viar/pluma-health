@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   aldreteInputSchema,
   type AldreteInput,
-} from "@medsuite/medcalc-core/apps/perioperative-anesthesia/aldrete-e-kroulik/schema";
+} from "@pluma/medcalc-core/apps/perioperative-anesthesia/aldrete-e-kroulik/schema";
 
 const activityOptions = [
   {

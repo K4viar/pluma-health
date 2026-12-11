@@ -1,4 +1,4 @@
-import type { WaitlistEntry } from "@medsuite/contracts/clinical/schedule";
+import type { WaitlistEntry } from "@pluma/contracts/clinical/schedule";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {

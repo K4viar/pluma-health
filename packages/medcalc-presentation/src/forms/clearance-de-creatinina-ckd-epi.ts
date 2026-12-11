@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   ckdEpiInputSchema,
   type CkdEpiInput,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/clearance-de-creatinina-ckd-epi/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/clearance-de-creatinina-ckd-epi/schema";
 
 export const fields: SimpleCalculatorField[] = [
   { kind: "integer", name: "ageYears", label: "Idade", unit: "anos", min: 18, max: 120 },

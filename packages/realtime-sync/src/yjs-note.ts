@@ -1,5 +1,5 @@
-import { ValidationError } from "@medsuite/contracts/primitives/errors";
-import { jsonValueSchema, type JsonValue } from "@medsuite/contracts/shared";
+import { ValidationError } from "@pluma/contracts/primitives/errors";
+import { jsonValueSchema, type JsonValue } from "@pluma/contracts/shared";
 import { Schema } from "effect";
 import * as Y from "yjs";
 import { plainNoteField, richNoteField } from "./protocol";

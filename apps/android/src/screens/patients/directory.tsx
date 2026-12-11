@@ -3,10 +3,10 @@ import {
   isValidCpf,
   type CreatePatientInput,
   type Patient,
-} from "@medsuite/contracts/patient";
-import { NativePatientSearchResultSchema } from "@medsuite/contracts/native-patient";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { patientGroupSchema, type PatientGroup } from "@medsuite/contracts/clinical/workspace-ops";
+} from "@pluma/contracts/patient";
+import { NativePatientSearchResultSchema } from "@pluma/contracts/native-patient";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { patientGroupSchema, type PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useDeferredValue, useState } from "react";

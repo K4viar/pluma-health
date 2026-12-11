@@ -1,4 +1,4 @@
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import type { Context, Hono } from "hono";
 import { getBunServer } from "@hono/bun";
 import { Cause, Effect, Exit, Schema } from "effect";
@@ -9,29 +9,26 @@ import {
   AiSetupStatus,
   ClinicianAiSettings,
   PublicClinicianAiSettings,
-} from "@medsuite/contracts/ai/provider-config";
-import { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
-import { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import type { Permission } from "@medsuite/contracts/permissions";
-import { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
+} from "@pluma/contracts/ai/provider-config";
+import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
+import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import type { Permission } from "@pluma/contracts/permissions";
+import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import {
   prescriptionOutputSchema,
   prescriptionPreviewOutputSchema,
   updatePrescriptionInputSchema,
-} from "@medsuite/contracts/prescription";
-import { withPrescriptionAmendment } from "@medsuite/server-runtime/prescription-amendment";
-import { NativeClinicalService } from "@medsuite/server-runtime/native-clinical";
+} from "@pluma/contracts/prescription";
+import { withPrescriptionAmendment } from "@pluma/server-runtime/prescription-amendment";
+import { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
 import {
   encounterAudioReviewTelemetry,
   encounterUncertaintyWave,
   resolveAudioUncertainty,
-} from "@medsuite/server-runtime/encounter-audio-review";
-import {
-  AcousticUncertainty,
-  AudioReviewTelemetry,
-} from "@medsuite/contracts/realtime/audio-stream";
-import { YjsSnapshotCommit } from "@medsuite/contracts/realtime/yjs-sync";
+} from "@pluma/server-runtime/encounter-audio-review";
+import { AcousticUncertainty, AudioReviewTelemetry } from "@pluma/contracts/realtime/audio-stream";
+import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
 import {
   ActiveEncounterState,
   ApprovePrescriptionInput,
@@ -48,17 +45,17 @@ import {
   SetActiveEncounterInput,
   UpdateTranscriptSpeakerInput,
   ResolveAcousticUncertaintyInput,
-} from "@medsuite/contracts/realtime/encounter-api";
-import { AcceptedScoreFactSchema, TranscriptFinalSchema } from "@medsuite/clinical-facts/record";
+} from "@pluma/contracts/realtime/encounter-api";
+import { AcceptedScoreFactSchema, TranscriptFinalSchema } from "@pluma/clinical-facts/record";
 import { makeDeviceDelegationBroker } from "./device-delegation";
-import { DeviceDelegatedOutput } from "@medsuite/contracts/ai/device-execution";
-import { AiSettingsService, DeviceModelOverrides } from "@medsuite/server-runtime/ai-settings";
-import { EncounterAiService } from "@medsuite/server-runtime/encounter-ai";
-import { EncounterCollaboration } from "@medsuite/server-runtime/encounter-collaboration";
-import { EncounterFocusService } from "@medsuite/server-runtime/encounter-focus";
-import type { readVaultSession } from "@medsuite/server-runtime/native-auth";
-import type { NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { AppError } from "@medsuite/shared/errors";
+import { DeviceDelegatedOutput } from "@pluma/contracts/ai/device-execution";
+import { AiSettingsService, DeviceModelOverrides } from "@pluma/server-runtime/ai-settings";
+import { EncounterAiService } from "@pluma/server-runtime/encounter-ai";
+import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
+import { EncounterFocusService } from "@pluma/server-runtime/encounter-focus";
+import type { readVaultSession } from "@pluma/server-runtime/native-auth";
+import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { AppError } from "@pluma/shared/errors";
 
 export type VaultSession = NonNullable<Awaited<ReturnType<typeof readVaultSession>>>;
 const id = (c: Context, param = "encounterId") =>

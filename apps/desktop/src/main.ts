@@ -17,10 +17,12 @@ import {
 } from "electron";
 import { createHash } from "node:crypto";
 import { basename, join, resolve } from "node:path";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { localDataHome } from "@medsuite/shared/local-storage";
-import { cleanLocalData, cleanupTargets, selectProfile } from "./data-cleanup";
+import { localDataHome } from "@pluma/shared/local-storage";
+import { selectProfile } from "./data-cleanup";
+import { showCleanup } from "./cleanup-window";
+import { acquireDesktopInstance } from "./desktop-instance";
 import {
   isAllowedSameOriginNavigation,
   isAllowedSameOriginPopup,
@@ -76,7 +78,7 @@ function restrictNavigation({ webContents }: BrowserWindow, trustedOrigin: strin
 }
 
 function resolveDevWebUrl(): string | undefined {
-  const devWebUrl = process.env["PEP_LOCAL_DEV_WEB_URL"]?.trim();
+  const devWebUrl = process.env["PLUMA_DEV_WEB_URL"]?.trim();
   if (app.isPackaged || !devWebUrl) return undefined;
   const parsed = new URL(devWebUrl);
   if (
@@ -84,7 +86,7 @@ function resolveDevWebUrl(): string | undefined {
     parsed.username ||
     parsed.password
   ) {
-    throw new Error("PEP_LOCAL_DEV_WEB_URL inválido.");
+    throw new Error("PLUMA_DEV_WEB_URL inválido.");
   }
   return parsed.href;
 }
@@ -427,7 +429,7 @@ async function bootstrap(): Promise<void> {
       }),
     ...(process.platform === "win32" &&
       baseConfig.vaultPath === undefined && {
-        vaultPath: join(userData, "clinic.pepvault"),
+        vaultPath: join(userData, "clinic.plumavault"),
       }),
   };
 
@@ -436,7 +438,7 @@ async function bootstrap(): Promise<void> {
     resourcesPath: process.resourcesPath,
     repoRoot: resolve(app.getAppPath(), "../.."),
     config,
-    env: { ...process.env, MEDSUITE_DESKTOP_USER_DATA: userData },
+    env: { ...process.env, PLUMA_DESKTOP_USER_DATA: userData },
     onUnexpectedExit: ({ code, signal }) => {
       if (isQuitting) return;
       isQuitting = true;
@@ -453,7 +455,7 @@ async function bootstrap(): Promise<void> {
   const ready = await manager.start();
   serverOrigin = ready.origin;
 
-  ipcMain.handle("medsuite:get-host-info", () => ({
+  ipcMain.handle("pluma:get-host-info", () => ({
     origin: serverOrigin,
     platform: process.platform,
     arch: process.arch,
@@ -461,7 +463,7 @@ async function bootstrap(): Promise<void> {
   }));
 
   let vidaasDownloadActive = false;
-  ipcMain.handle("medsuite:download-vidaas-connect", async (event) => {
+  ipcMain.handle("pluma:download-vidaas-connect", async (event) => {
     const window = mainWindow;
     if (
       process.platform !== "win32" ||
@@ -505,79 +507,39 @@ const layout = {
 };
 const cleanupMode = app.isPackaged && app.commandLine.hasSwitch("pluma-uninstall-cleanup");
 const customProfile = app.commandLine.hasSwitch("user-data-dir");
-if (!customProfile) {
-  const profile = selectProfile(layout);
-  mkdirSync(profile, { recursive: true });
-  app.setPath("userData", profile);
-}
+const profile = customProfile ? app.getPath("userData") : selectProfile(layout);
 
-async function showCleanup(): Promise<number> {
-  const choice = await dialog.showMessageBox({
-    type: "warning",
-    title: "Pluma Health — remover dados locais",
-    message: "O que deseja fazer com seus dados?",
-    detail:
-      "A opção padrão preserva prontuários, configurações e IA. A remoção de IA libera espaço sem excluir prontuários. A exclusão completa das pastas padrão remove também os dados clínicos. Arquivos em locais personalizados, backups externos e dados de outros usuários não são removidos.",
-    buttons: ["Preservar dados", "Remover IA local", "Excluir dados locais", "Cancelar"],
-    defaultId: 0,
-    cancelId: 3,
-    noLink: true,
-  });
-  if (choice.response === 3) return 2;
-  if (choice.response === 0) return 0;
-  const scope = choice.response === 2 ? "all" : "ai";
-  const confirmation = await dialog.showMessageBox({
-    type: "warning",
-    title: "Confirmação de exclusão",
-    message:
-      scope === "all"
-        ? "ATENÇÃO: TODOS OS PRONTUÁRIOS E BACKUPS LOCAIS NESTAS PASTAS SERÃO EXCLUÍDOS."
-        : "Remover modelos, runtimes e caches de IA locais?",
-    detail:
-      (scope === "all"
-        ? "Esta ação é irreversível. Exporte e verifique um backup independente antes de continuar. Feche outros servidores que possam estar utilizando os dados. Não é uma eliminação segura certificada de dados.\n\n"
-        : "Será necessário baixar novamente os recursos removidos. Feche outros servidores que possam utilizá-los.\n\n") +
-      cleanupTargets(layout, scope).join("\n"),
-    buttons: ["Cancelar", scope === "all" ? "Excluir definitivamente" : "Remover IA"],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  });
-  if (confirmation.response !== 1) return 2;
-  const result = cleanLocalData(layout, scope);
-  await dialog.showMessageBox({
-    type: result.failed.length ? "error" : "info",
-    title: "Pluma Health",
-    message: result.failed.length ? "A limpeza não foi concluída." : "Limpeza concluída.",
-    detail: result.failed.length
-      ? result.failed.join("\n")
-      : "As pastas padrão selecionadas foram removidas. Locais personalizados e backups externos foram preservados.",
-  });
-  return result.failed.length ? 1 : 0;
-}
-
-const hasSingleInstanceLock = app.requestSingleInstanceLock();
-if (!hasSingleInstanceLock) {
+if (cleanupMode && customProfile) {
+  app.exit(1);
+} else if (!acquireDesktopInstance(app, layout.appData, profile)) {
   app.exit(cleanupMode ? 1 : 0);
 } else if (cleanupMode) {
-  // Keep the normal profile's single-instance lock but isolate the cleanup
-  // process's Chromium writes from the directories it may delete.
-  if (customProfile) {
-    app.exit(1);
-  } else {
-    const temporary = mkdtempSync(join(tmpdir(), "pluma-cleanup-"));
-    app.setPath("userData", temporary);
-    app.setPath("sessionData", temporary);
-    void app
-      .whenReady()
-      .then(showCleanup)
-      .then((code) => app.exit(code))
-      .catch((error: unknown) => {
-        dialog.showErrorBox("Falha na limpeza", String(error));
-        app.exit(1);
-      });
-  }
+  // NSIS owns its plugin directory and removes it after the cleanup process exits.
+  const temporary = mkdtempSync(
+    join(app.commandLine.getSwitchValue("pluma-cleanup-parent") || tmpdir(), "pluma-cleanup-"),
+  );
+  app.setPath("userData", temporary);
+  app.setPath("sessionData", temporary);
+  // The cleanup window owns the exit code consumed by NSIS.
+  app.on("window-all-closed", () => undefined);
+  app.once("quit", () => {
+    try {
+      rmSync(temporary, { recursive: true, force: true });
+    } catch {
+      /* NSIS removes its workspace after Electron exits. */
+    }
+  });
+  void app
+    .whenReady()
+    .then(() => showCleanup(layout, join(app.getAppPath(), "dist")))
+    .then((code) => app.exit(code))
+    .catch((error: unknown) => {
+      dialog.showErrorBox("Falha na limpeza", String(error));
+      app.exit(1);
+    });
 } else {
+  mkdirSync(profile, { recursive: true });
+  app.setPath("userData", profile);
   app.on("second-instance", () => {
     if (isQuitting) {
       if (!relaunchRequested) {

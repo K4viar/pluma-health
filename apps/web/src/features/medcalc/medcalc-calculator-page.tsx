@@ -11,7 +11,7 @@ import {
   recordCalculatorOpened,
   useCalculatorPreferences,
   type CalculatorId,
-} from "@medsuite/medcalc-ui";
+} from "@pluma/medcalc-ui";
 import { CatchBoundary, Link, getRouteApi, useLocation } from "@tanstack/react-router";
 import { Suspense, useCallback, useEffect } from "react";
 import { EmptyState, LoadingNotice } from "../../components/ui/primitives";

@@ -1,8 +1,8 @@
-import { reviewedTranscript } from "@medsuite/clinical-facts/record";
-import type { ResolveAcousticUncertaintyInput } from "@medsuite/contracts/realtime/encounter-api";
-import { getEncounterTranscriptUncertainty } from "@medsuite/projections/longitudinal";
-import { AppError } from "@medsuite/shared/errors";
-import { VaultError } from "@medsuite/vault-store";
+import { reviewedTranscript } from "@pluma/clinical-facts/record";
+import type { ResolveAcousticUncertaintyInput } from "@pluma/contracts/realtime/encounter-api";
+import { getEncounterTranscriptUncertainty } from "@pluma/projections/longitudinal";
+import { AppError } from "@pluma/shared/errors";
+import { VaultError } from "@pluma/vault-store";
 import { readAudioReviewTelemetry, refreshAudioReviewTelemetry } from "./audio-review-telemetry";
 import { encounterContext } from "./encounter-ai";
 import { pcmWave } from "./local-transcription";

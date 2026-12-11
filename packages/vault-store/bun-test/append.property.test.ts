@@ -58,8 +58,8 @@ const edit = fc
   }));
 
 test("independent writers deduplicate retries, reject stale heads and seal patient data in WAL", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "medsuite-pbt-vault-"));
-  const template = join(dir, "template.pepvault");
+  const dir = mkdtempSync(join(tmpdir(), "pluma-pbt-vault-"));
+  const template = join(dir, "template.plumavault");
   try {
     const original = await createVault(template, passphrase);
     const key = await original
@@ -69,7 +69,7 @@ test("independent writers deduplicate retries, reject stale heads and seal patie
       fc.assert(
         fc.property(fc.commands([edit], { maxCommands: 14 }), (commands) => {
           const run = mkdtempSync(join(dir, "run-"));
-          const path = join(run, "clinic.pepvault");
+          const path = join(run, "clinic.plumavault");
           const opened: Vault[] = [];
           try {
             copyFileSync(template, path);

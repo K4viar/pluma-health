@@ -4,7 +4,7 @@ import {
   consultationOutputSchema,
   encounterDraftOutputSchema,
   clinicalFormDraftOutputSchema,
-} from "@medsuite/contracts/consultation";
+} from "@pluma/contracts/consultation";
 import { createNativeHttpFixture } from "./native-http-helpers";
 
 test.each(["draft", "form-drafts/vitals"])(

@@ -1,4 +1,4 @@
-import { createVaultBackupOperations } from "@medsuite/client-runtime/operations";
+import { createVaultBackupOperations } from "@pluma/client-runtime/operations";
 import { clientRuntime } from "../../connection/runtime";
 import { getActiveApiBaseUrl } from "./client";
 

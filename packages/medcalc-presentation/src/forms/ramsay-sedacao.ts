@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   ramsayInputSchema,
   type RamsayInput,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/ramsay-sedacao/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/ramsay-sedacao/schema";
 
 export const ramsayOptions = [
   {

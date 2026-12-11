@@ -3,11 +3,11 @@ import {
   type BilirubinMeasurement,
   type MeasureType,
   type SharedBilirubinState,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 import type {
   EpiRiskFactors,
   NeuroRiskFactors,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
 import { getChartBaselineAge, getLatestMeasurement, resolveBilirubinAge } from "../lib/sharedState";
 
 const INITIAL_NEURO_RISK_FACTORS: NeuroRiskFactors = {

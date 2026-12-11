@@ -3,18 +3,18 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createVault, openVault, publishSnapshot, restoreSnapshot } from "@medsuite/vault-store";
-import type { Vault } from "@medsuite/vault-store";
-import { preparePatientRegistration } from "@medsuite/clinical-facts/patient";
-import { prepareTranscriptFinal, prepareTranscriptReview } from "@medsuite/clinical-facts/record";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { getClinicalRecord } from "@medsuite/projections/record";
+import { createVault, openVault, publishSnapshot, restoreSnapshot } from "@pluma/vault-store";
+import type { Vault } from "@pluma/vault-store";
+import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
+import { prepareTranscriptFinal, prepareTranscriptReview } from "@pluma/clinical-facts/record";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { getClinicalRecord } from "@pluma/projections/record";
 import { NativeClinicalRepository } from "../src/services/native-clinical";
 import { ClinicalContext } from "../src/native-clinical/context";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { AudioStreamId, EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
-import { TranscriptionEngine, transcriptionEngineLayer } from "@medsuite/ai-pipeline";
-import { listEncounterTranscriptTurns } from "@medsuite/projections/longitudinal";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { AudioStreamId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
+import { TranscriptionEngine, transcriptionEngineLayer } from "@pluma/ai-pipeline";
+import { listEncounterTranscriptTurns } from "@pluma/projections/longitudinal";
 import { Effect, Stream } from "effect";
 import { recognizeNemotronFrames } from "../src/services/nemotron-transcription";
 import { RecordingTranscripts } from "../src/services/recording-transcripts";
@@ -39,9 +39,9 @@ afterEach(() => {
 });
 
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-native-clinical-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-native-clinical-"));
   directories.push(directory);
-  const vault = await createVault(join(directory, "clinic.pepvault"), secret);
+  const vault = await createVault(join(directory, "clinic.plumavault"), secret);
   handles.push(vault);
   const registered = vault.append(
     preparePatientRegistration(actor, {
@@ -332,13 +332,13 @@ test("encounter audio review counters survive replay and restart without rewriti
   expect(rows()).toContainEqual(firstRow[0]);
   vault.rebuildProjections(nativeVaultReducer);
   vault.close();
-  const reopened = await openVault(join(directory, "clinic.pepvault"), secret);
+  const reopened = await openVault(join(directory, "clinic.plumavault"), secret);
   handles.push(reopened);
   expect(reopened.readAudioReviewTelemetry(encounterId)).toEqual(expected);
   expect(readAudioReviewTelemetry(reopened, encounterId)).toEqual(expected);
   expect(readAudioReviewTelemetry(reopened, second.id).funnel1Count).toBe(1);
   const snapshot = await publishSnapshot(reopened, directory, directory);
-  const restoredPath = join(directory, "restored.pepvault");
+  const restoredPath = join(directory, "restored.plumavault");
   await restoreSnapshot(snapshot.path, secret, restoredPath, snapshot);
   const restored = await openVault(restoredPath, secret);
   handles.push(restored);

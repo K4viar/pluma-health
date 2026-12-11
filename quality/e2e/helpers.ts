@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 export const vaultRecoveryPassphrase = "e2e-native-vault-recovery-password";
-export const apiBaseUrl = process.env.PEP_LOCAL_TEST_API_URL ?? "http://127.0.0.1:18877";
+export const apiBaseUrl = process.env.PLUMA_TEST_API_URL ?? "http://127.0.0.1:18877";
 
 const adminName = "Dra. E2E";
 const adminPassword = vaultRecoveryPassphrase;
@@ -40,7 +40,6 @@ export async function setupFirstAdmin(page: Page, { origin = "", axeLegacyMode =
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Concluir e abrir prontuário", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Painel do dia" })).toBeVisible();
-  await closeHelpIfOpen(page);
   await page.getByRole("button", { name: "Bloquear sessão", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/u);
 }
@@ -73,8 +72,6 @@ export async function signIn(
   await passwordInput.fill(credentials.password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Painel do dia" })).toBeVisible();
-
-  await closeHelpIfOpen(page);
 }
 
 export async function createPatientAndOpen(
@@ -158,18 +155,10 @@ export async function expectNoSeriousAccessibilityViolations(page: Page, legacyM
   ).toEqual([]);
 }
 
-export async function closeHelpIfOpen(page: Page) {
-  const helpHeading = page.getByRole("heading", { name: "Ajuda rápida" });
-  if (await helpHeading.isVisible().catch(() => false)) {
-    await page.getByRole("button", { name: "Fechar" }).click();
-    await expect(helpHeading).toBeHidden();
-  }
-}
-
 export async function installSyntheticMicrophone(page: Page) {
   await page.addInitScript(() => {
     Object.assign(window, {
-      medsuiteTestPcmCapture(push: (samples: Int16Array) => void, signal: AbortSignal) {
+      plumaTestPcmCapture(push: (samples: Int16Array) => void, signal: AbortSignal) {
         const pcm = Int16Array.from({ length: 4000 }, (_, index) =>
           Math.round(1000 * Math.sin((index * Math.PI) / 40)),
         );

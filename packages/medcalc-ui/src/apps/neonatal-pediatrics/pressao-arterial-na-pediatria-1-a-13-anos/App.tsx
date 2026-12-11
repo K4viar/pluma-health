@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluatePediatricBloodPressure } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/pressao-arterial-na-pediatria-1-a-13-anos/calculate";
+import { evaluatePediatricBloodPressure } from "@pluma/medcalc-core/apps/neonatal-pediatrics/pressao-arterial-na-pediatria-1-a-13-anos/calculate";
 import {
   parsePatientInput,
   patientFields,
-} from "@medsuite/medcalc-presentation/forms/pressao-arterial-na-pediatria-1-a-13-anos";
+} from "@pluma/medcalc-presentation/forms/pressao-arterial-na-pediatria-1-a-13-anos";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -1,1 +1,1 @@
-export * from "@medsuite/medcalc-presentation/instruments/rockall-hda";
+export * from "@pluma/medcalc-presentation/instruments/rockall-hda";

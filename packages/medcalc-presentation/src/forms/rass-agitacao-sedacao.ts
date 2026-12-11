@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   rassInputSchema,
   type RassInput,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/rass-agitacao-sedacao/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/rass-agitacao-sedacao/schema";
 
 export const rassOptions = [
   {

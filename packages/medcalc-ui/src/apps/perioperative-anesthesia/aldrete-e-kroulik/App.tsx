@@ -1,8 +1,8 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateAldrete } from "@medsuite/medcalc-core/apps/perioperative-anesthesia/aldrete-e-kroulik/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/aldrete-e-kroulik";
+import { evaluateAldrete } from "@pluma/medcalc-core/apps/perioperative-anesthesia/aldrete-e-kroulik/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/aldrete-e-kroulik";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

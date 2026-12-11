@@ -1,5 +1,5 @@
-import type { SourceConflict } from "@medsuite/contracts/ai/scribe";
-import type { EvidenceRef } from "@medsuite/contracts/primitives/provenance";
+import type { SourceConflict } from "@pluma/contracts/ai/scribe";
+import type { EvidenceRef } from "@pluma/contracts/primitives/provenance";
 import { normalize } from "./acoustic-clause";
 
 interface Claim {

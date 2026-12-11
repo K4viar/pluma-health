@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
-import { type SimpleFormState } from "@medsuite/medcalc-presentation";
+import { type SimpleFormState } from "@pluma/medcalc-presentation";
 import {
   CalculatorActionButton,
   CalculatorCanvas,
@@ -11,12 +11,12 @@ import {
   useLeanDescriptor,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateRaimondiComa } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/raimondi-coma/calculate";
+import { evaluateRaimondiComa } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/raimondi-coma/calculate";
 import {
   raimondiComaFieldsFromSchema,
   parseInput,
   raimondiComaFields,
-} from "@medsuite/medcalc-presentation/forms/raimondi-coma";
+} from "@pluma/medcalc-presentation/forms/raimondi-coma";
 
 const loadRaimondiDescriptor = leanFormLoader(raimondiComaFieldsFromSchema);
 

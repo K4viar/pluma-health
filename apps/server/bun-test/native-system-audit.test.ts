@@ -3,16 +3,16 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Schema } from "effect";
-import { preparePatientRegistration } from "@medsuite/clinical-facts/patient";
-import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
-import { NativeSystemEventSchema } from "@medsuite/contracts/native-audit";
-import { readNativePatient } from "@medsuite/projections/patient";
+import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
+import { NativeSystemEventSchema } from "@pluma/contracts/native-audit";
+import { readNativePatient } from "@pluma/projections/patient";
 import {
   nativeSystemAuditReducer,
   nativeVaultReducer,
   readNativeSystemAudit,
   searchNativePatientsWithAudit,
-} from "@medsuite/projections/system-audit";
+} from "@pluma/projections/system-audit";
 import {
   changeOwnPassword,
   createInitialLocalAdmin,
@@ -23,9 +23,9 @@ import {
   signOutSession,
   updateLocalUserRole,
   updateOwnLocalProfile,
-} from "@medsuite/server-runtime/native-auth";
-import { createVault, openVault } from "@medsuite/vault-store";
-import type { Vault } from "@medsuite/vault-store";
+} from "@pluma/server-runtime/native-auth";
+import { createVault, openVault } from "@pluma/vault-store";
+import type { Vault } from "@pluma/vault-store";
 
 const handles: Vault[] = [];
 const directories: string[] = [];
@@ -42,9 +42,9 @@ afterEach(() => {
 });
 
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-system-audit-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-system-audit-"));
   directories.push(directory);
-  const path = join(directory, "clinic.pepvault");
+  const path = join(directory, "clinic.plumavault");
   const vault = await createVault(path, passphrase);
   handles.push(vault);
   return { vault, path, directory };
@@ -70,7 +70,7 @@ test("auth front door, privileged writes, clinical records and projection rebuil
     signed.sessionId,
     { currentPassword: password, newPassword: password + "NEW", revokeOtherSessions: true },
   );
-  signOutSession(vault, new Headers({ cookie: `pep-local.session=${signed.token}` }));
+  signOutSession(vault, new Headers({ cookie: `pluma-health.session=${signed.token}` }));
   const audit = readNativeSystemAudit(vault);
   const types = audit.map(({ event }) => event.type);
   for (const type of [

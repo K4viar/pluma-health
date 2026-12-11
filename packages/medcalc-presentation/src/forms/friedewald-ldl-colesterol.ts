@@ -4,7 +4,7 @@ import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import {
   friedewaldInputSchema,
   type FriedewaldInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/friedewald-ldl-colesterol/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/friedewald-ldl-colesterol/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

@@ -1,10 +1,10 @@
 import { Option, Schema } from "effect";
-import { readFormInteger, type SimpleFormState } from "@medsuite/medcalc-presentation";
+import { readFormInteger, type SimpleFormState } from "@pluma/medcalc-presentation";
 
 import {
   apgarInputSchema,
   type ApgarScoreInput,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/apgar-score/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/apgar-score/schema";
 
 type ApgarComponentKey = Exclude<keyof ApgarScoreInput, "timeMinute">;
 

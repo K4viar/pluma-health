@@ -1,4 +1,4 @@
-package br.com.medsuite.peplocal
+package br.com.plumahealth
 
 import android.content.Intent
 import android.os.Build
@@ -10,7 +10,7 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnable
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 class MainActivity : ReactActivity() {
-    override fun getMainComponentName() = "PepLocal"
+    override fun getMainComponentName() = "PlumaHealth"
     override fun createReactActivityDelegate(): ReactActivityDelegate =
         DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
 

@@ -1,5 +1,5 @@
 import { Worker } from "node:worker_threads";
-import type { SnapshotReceipt, Vault, ClinicalArchiveProfile } from "@medsuite/vault-store";
+import type { SnapshotReceipt, Vault, ClinicalArchiveProfile } from "@pluma/vault-store";
 import type { ArchiveWork } from "./clinical-archive-worker";
 
 type WorkerReply = { ok: true; receipt: SnapshotReceipt | null } | { ok: false };

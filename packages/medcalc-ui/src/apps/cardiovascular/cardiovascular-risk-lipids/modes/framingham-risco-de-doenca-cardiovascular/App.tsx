@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateFramingham } from "@medsuite/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/framingham-risco-de-doenca-cardiovascular/calculate";
+import { evaluateFramingham } from "@pluma/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/framingham-risco-de-doenca-cardiovascular/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/framingham-risco-de-doenca-cardiovascular";
+} from "@pluma/medcalc-presentation/forms/framingham-risco-de-doenca-cardiovascular";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

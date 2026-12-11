@@ -5,7 +5,7 @@ import {
   rsiDosingInputSchema,
   type RsiDosingInput,
   type RsiWeightBasis,
-} from "@medsuite/medcalc-core/apps/perioperative-anesthesia/doses-para-sequencia-rapida-de-iot/schema";
+} from "@pluma/medcalc-core/apps/perioperative-anesthesia/doses-para-sequencia-rapida-de-iot/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

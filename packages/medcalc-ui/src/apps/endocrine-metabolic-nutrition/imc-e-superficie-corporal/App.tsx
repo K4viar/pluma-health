@@ -1,8 +1,8 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateAdultBodySize } from "@medsuite/medcalc-core/apps/endocrine-metabolic-nutrition/imc-e-superficie-corporal/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/imc-e-superficie-corporal";
+import { evaluateAdultBodySize } from "@pluma/medcalc-core/apps/endocrine-metabolic-nutrition/imc-e-superficie-corporal/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/imc-e-superficie-corporal";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

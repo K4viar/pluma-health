@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   transferrinSaturationInputSchema,
   type TransferrinSaturationInput,
-} from "@medsuite/medcalc-core/apps/oncology-hematology/saturacao-de-transferrina-ist/schema";
+} from "@pluma/medcalc-core/apps/oncology-hematology/saturacao-de-transferrina-ist/schema";
 
 export function buildTransferrinSaturationInput(
   form: SimpleFormState,

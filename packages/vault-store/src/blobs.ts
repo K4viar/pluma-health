@@ -1,4 +1,4 @@
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import {
   AudioSeekIndex,
   chunkBytes,
@@ -17,8 +17,8 @@ import { createHash } from "node:crypto";
 import { closeSync, fsyncSync, openSync, readdirSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { Schema } from "effect";
-import { canonicalBytes, seal, open, hashEnvelope, parseEnvelope } from "@medsuite/vault-crypto";
-import type { EncryptedEnvelope } from "@medsuite/vault-crypto";
+import { canonicalBytes, seal, open, hashEnvelope, parseEnvelope } from "@pluma/vault-crypto";
+import type { EncryptedEnvelope } from "@pluma/vault-crypto";
 import { decodeCanonical, VaultError } from "./format";
 const maximumBytes = 1024 * 1024 * 1024;
 const EncodedManifest = Schema.Struct({ ...Header.fields, envelope: Schema.Unknown });

@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
-import { type SimpleFormState } from "@medsuite/medcalc-presentation";
+import { type SimpleFormState } from "@pluma/medcalc-presentation";
 import {
   CalculatorCanvas,
   CalculatorEmptyState,
@@ -10,13 +10,13 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluatePediatricMgKgHourInfusion } from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/infusao-bi-mg-kg-hour/calculate";
+import { evaluatePediatricMgKgHourInfusion } from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/infusao-bi-mg-kg-hour/calculate";
 import {
   parseInput,
   getPediatricInfusionFields,
   pediatricInfusionDirectionItems,
-} from "@medsuite/medcalc-presentation/forms/infusao-bi-mg-kg-hour";
-import type { PediatricMgKgHourInfusionInput } from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/infusao-bi-mg-kg-hour/schema";
+} from "@pluma/medcalc-presentation/forms/infusao-bi-mg-kg-hour";
+import type { PediatricMgKgHourInfusionInput } from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/infusao-bi-mg-kg-hour/schema";
 
 export default function App({ meta }: CalculatorAppProps) {
   const [direction, setDirection] = useState<PediatricMgKgHourInfusionInput["mode"] | null>(null);

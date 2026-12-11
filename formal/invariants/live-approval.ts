@@ -1,21 +1,21 @@
-import { LabExtractionProposal } from "@medsuite/contracts/ai/ocr";
+import { LabExtractionProposal } from "@pluma/contracts/ai/ocr";
 import { createOcrSidecarFixture, ocrTestUpload } from "../../apps/server/bun-test/fixtures/ocr";
-import { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
-import { clinicalSummaryOutputSchema } from "@medsuite/contracts/clinical-summary";
+import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
+import { clinicalSummaryOutputSchema } from "@pluma/contracts/clinical-summary";
 import {
   consultationOutputSchema,
   encounterDraftOutputSchema,
   type Consultation,
-} from "@medsuite/contracts/consultation";
-import { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
-import { NativeUserSessionSchema } from "@medsuite/contracts/native-auth";
+} from "@pluma/contracts/consultation";
+import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
+import { NativeUserSessionSchema } from "@pluma/contracts/native-auth";
 import {
   AcceptedEncounterScore,
   ApprovedPrescription,
   VersionedEncounterLabResult,
-} from "@medsuite/contracts/realtime/encounter-api";
-import { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
-import { YjsSnapshotCommit } from "@medsuite/contracts/realtime/yjs-sync";
+} from "@pluma/contracts/realtime/encounter-api";
+import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
+import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
 import { Schema } from "effect";
 import { isDeepStrictEqual } from "node:util";
 import {

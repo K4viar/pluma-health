@@ -1,4 +1,4 @@
-import { parseHubSearch, parseHubReturn } from "@medsuite/medcalc-ui";
+import { parseHubSearch, parseHubReturn } from "@pluma/medcalc-ui";
 import { Link, useLocation } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 

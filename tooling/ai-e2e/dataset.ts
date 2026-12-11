@@ -70,7 +70,7 @@ export function isDatasetCaseId(value: string): value is DatasetCaseId {
 }
 
 export function defaultDatasetDirectory(): string {
-  const fromEnv = process.env.PEP_LOCAL_DATASET_DIR?.trim();
+  const fromEnv = process.env.PLUMA_DATASET_DIR?.trim();
   if (fromEnv) return resolve(fromEnv);
   const cacheHome =
     process.platform === "win32"
@@ -99,7 +99,7 @@ function candidateSeedDirectories(): string[] {
   );
   try {
     for (const entry of readdirSync(tmpdir(), { withFileTypes: true })) {
-      if (entry.isDirectory() && entry.name.startsWith("pep-nemotron-verification.")) {
+      if (entry.isDirectory() && entry.name.startsWith("pluma-nemotron-verification.")) {
         directories.push(join(tmpdir(), entry.name, "dataset"));
       }
     }

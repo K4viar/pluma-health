@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateFriedewald } from "@medsuite/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/friedewald-ldl-colesterol/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/friedewald-ldl-colesterol";
+import { evaluateFriedewald } from "@pluma/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/friedewald-ldl-colesterol/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/friedewald-ldl-colesterol";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

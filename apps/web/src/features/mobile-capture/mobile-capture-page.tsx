@@ -1,13 +1,13 @@
-import { consultationAllowsAi } from "@medsuite/contracts/consultation";
+import { consultationAllowsAi } from "@pluma/contracts/consultation";
 import { useAtomValue } from "@effect/atom-react";
-import { idleVoiceCaptureAtom, type VoiceCapture } from "@medsuite/client-runtime";
+import { idleVoiceCaptureAtom, type VoiceCapture } from "@pluma/client-runtime";
 import type {
   EncounterConnectionState,
   EncounterRealtimeClient,
   TranscriptFeed,
-} from "@medsuite/client-runtime/realtime";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { DotCircle, WaveBars } from "@medsuite/ui";
+} from "@pluma/client-runtime/realtime";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { DotCircle, WaveBars } from "@pluma/ui";
 import { useQuery } from "@tanstack/react-query";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";

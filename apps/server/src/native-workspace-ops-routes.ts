@@ -1,8 +1,8 @@
 import { Schema, Struct } from "effect";
 import type { Context, Hono } from "hono";
-import { NativePatientSearchInputSchema } from "@medsuite/contracts/native-patient";
-import type { Permission } from "@medsuite/contracts/permissions";
-import { idSchema } from "@medsuite/contracts/shared";
+import { NativePatientSearchInputSchema } from "@pluma/contracts/native-patient";
+import type { Permission } from "@pluma/contracts/permissions";
+import { idSchema } from "@pluma/contracts/shared";
 import {
   createApiKeyInputSchema,
   createMcpServerInputSchema,
@@ -13,9 +13,9 @@ import {
   pendingItemStatusSchema,
   trashEntityTypeSchema,
   upsertPatientExtendedProfileInputSchema,
-} from "@medsuite/contracts/clinical/workspace-ops";
-import { AppError } from "@medsuite/shared/errors";
-import { clinicMcpUrl, type NativeWorkspaceOps } from "@medsuite/server-runtime/workspace-ops";
+} from "@pluma/contracts/clinical/workspace-ops";
+import { AppError } from "@pluma/shared/errors";
+import { clinicMcpUrl, type NativeWorkspaceOps } from "@pluma/server-runtime/workspace-ops";
 import type { NativeClinicalRunner } from "./native-clinical-routes";
 
 const reasonSchema = Schema.Struct({

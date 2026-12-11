@@ -58,16 +58,16 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
 
   await page.getByRole("button", { name: "Backup e dados", exact: true }).click();
   await page.getByRole("button", { name: "Criar cópia completa agora" }).click();
-  const backupLink = page.getByRole("link", { name: "Baixar .pepvault", exact: true }).first();
+  const backupLink = page.getByRole("link", { name: "Baixar .plumavault", exact: true }).first();
   await expect(backupLink).toBeVisible();
   const downloadPromise = page.waitForEvent("download");
   await backupLink.click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/\.pepvault$/u);
+  expect(download.suggestedFilename()).toMatch(/\.plumavault$/u);
   const downloadPath = await download.path();
   expect(downloadPath).toBeTruthy();
   if (!downloadPath) throw new Error("Native backup download missing");
-  await page.getByLabel("Arquivo de recuperação (.pepvault)").setInputFiles(downloadPath);
+  await page.getByLabel("Arquivo de recuperação (.plumavault)").setInputFiles(downloadPath);
   await page.getByRole("button", { name: "Enviar arquivo criptografado" }).click();
   await expect(page.getByText("Arquivo recebido em área temporária criptografada.")).toBeVisible();
   await page.getByLabel("Senha de recuperação da cópia").fill(vaultRecoveryPassphrase);
@@ -87,7 +87,7 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   await expect(page).toHaveURL(/\/login$/u);
   await page.goto(connectUrl);
   await expect(page).toHaveURL(/\/pairing$/u);
-  await expect(page.getByLabel("Token de pareamento")).toHaveValue(/^pep-/u);
+  await expect(page.getByLabel("Token de pareamento")).toHaveValue(/^pluma-/u);
   await page.getByLabel("Nome deste dispositivo").fill("Tablet E2E");
   await page.getByRole("button", { name: "Validar e conectar" }).click();
   await expect(page.getByText("Token validado para este acesso inicial")).toBeVisible();

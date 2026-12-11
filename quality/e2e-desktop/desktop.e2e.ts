@@ -9,13 +9,13 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { Schema } from "effect";
-import { NativeServerReadySchema } from "@medsuite/contracts/native-auth";
+import { NativeServerReadySchema } from "@pluma/contracts/native-auth";
 import {
   serverWebSocketMessageSchema,
   webSocketTicketPath,
   webSocketTicketProtocol,
   webSocketTicketSchema,
-} from "@medsuite/contracts/ws";
+} from "@pluma/contracts/ws";
 import {
   createPatientAndOpen,
   openMainNavigation,
@@ -27,7 +27,7 @@ import {
 const root = resolve(import.meta.dir, "../..");
 const desktop = join(root, "apps/desktop");
 const patientName = "Paciente Sintético Desktop";
-const packaged = process.env["MEDSUITE_DESKTOP_EXECUTABLE"];
+const packaged = process.env["PLUMA_DESKTOP_EXECUTABLE"];
 const exitEvent = Schema.fromJsonString(
   Schema.Struct({
     type: Schema.Literals(["native-server.exited", "medcalc-native.exited"]),
@@ -261,23 +261,23 @@ function expectCleanVault(vault: string) {
 }
 
 test("Electron serves its clinical workspace and stops its whole host when the main window closes", async () => {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), "medsuite-desktop-e2e-")));
-  const vault = join(directory, "clinical.pepvault");
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "pluma-desktop-e2e-")));
+  const vault = join(directory, "clinical.plumavault");
   const userData = join(directory, "profile");
   const localFile = join(directory, "local.html");
   writeFileSync(localFile, "<p>Synthetic local document</p>");
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !/^(PEP_LOCAL_|ELECTRON_RUN_AS_NODE$|MEDCALC_LEAN_)/iu.test(key))
+    if (value !== undefined && !/^(PLUMA_|ELECTRON_RUN_AS_NODE$|MEDCALC_LEAN_)/iu.test(key))
       env[key] = value;
   }
-  env["PEP_LOCAL_DISABLE_OS_KEYRING"] = "1";
+  env["PLUMA_DISABLE_OS_KEYRING"] = "1";
   env["PLUMA_TELEMETRY_ENABLED"] = "false";
   delete env["PLUMA_POSTHOG_TOKEN"];
   delete env["PLUMA_TELEMETRY_RELAY_URL"];
   delete env["PLUMA_OTLP_ENDPOINT"];
   env["MEDCALC_LEAN_POOL_SIZE"] = "1";
-  env["MEDSUITE_DEV_DATA_DIR"] = join(directory, "resources");
+  env["PLUMA_DEV_DATA_DIR"] = join(directory, "resources");
   const executablePath = resolve(
     packaged ?? String(createRequire(join(desktop, "package.json"))("electron")),
   );
@@ -312,7 +312,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     await expect(page.getByRole("heading", { name: "Configurar cofre local" })).toBeVisible();
     expect(
       await page.evaluate(async () => {
-        const bridge = Reflect.get(window, "medsuiteDesktop");
+        const bridge = Reflect.get(window, "plumaDesktop");
         return { desktop: bridge?.isDesktopHost, origin: (await bridge?.getHostInfo())?.origin };
       }),
     ).toEqual({ desktop: true, origin });
@@ -358,7 +358,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     await evaluateCage(app, page, origin, localFile);
     await openEncounterAndPrint(app, page, origin, localFile);
 
-    const secondVault = join(directory, "second.pepvault");
+    const secondVault = join(directory, "second.plumavault");
     const second = Bun.spawn(
       [
         executablePath,

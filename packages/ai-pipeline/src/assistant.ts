@@ -5,8 +5,8 @@ import type {
   AssistantEffort,
   AssistantMessage,
   AssistantQuickAction,
-} from "@medsuite/contracts/ai/assistant";
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
+} from "@pluma/contracts/ai/assistant";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import { generateText, streamText } from "ai";
 import { Context, Effect, Layer, Schema } from "effect";
 import type { ContextPii } from "./deidentification";
@@ -459,7 +459,7 @@ function makeAssistant(registry: Context.Service.Shape<typeof ModelRegistry>) {
 export class ClinicalAssistantPipeline extends Context.Service<
   ClinicalAssistantPipeline,
   ReturnType<typeof makeAssistant>
->()("@medsuite/ai-pipeline/ClinicalAssistantPipeline") {}
+>()("@pluma/ai-pipeline/ClinicalAssistantPipeline") {}
 
 export const ClinicalAssistantPipelineLive = Layer.effect(
   ClinicalAssistantPipeline,

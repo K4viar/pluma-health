@@ -5,8 +5,8 @@ import {
   useLeanFormOptions,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateTomita } from "@medsuite/medcalc-core/apps/oncology-hematology/spine-metastasis-prognosis/modes/tomita/calculate";
-import { parseInput, tomitaFields } from "@medsuite/medcalc-presentation/forms/tomita";
+import { evaluateTomita } from "@pluma/medcalc-core/apps/oncology-hematology/spine-metastasis-prognosis/modes/tomita/calculate";
+import { parseInput, tomitaFields } from "@pluma/medcalc-presentation/forms/tomita";
 
 export default function App({ meta }: CalculatorAppProps) {
   const fields = useLeanFormOptions(meta.id, tomitaFields);

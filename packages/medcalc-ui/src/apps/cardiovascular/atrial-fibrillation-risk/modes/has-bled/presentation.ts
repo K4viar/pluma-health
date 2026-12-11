@@ -1,7 +1,7 @@
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import { GROUPED_ITEMS } from "./content";
 import type { HasBledDraft } from "./draft";
-import type { HasBledResult } from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/has-bled/schema";
+import type { HasBledResult } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/has-bled/schema";
 
 export function hasBledReview(draft: HasBledDraft) {
   return GROUPED_ITEMS.flatMap((group) =>

@@ -1,9 +1,9 @@
-import { parseFiniteNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
+import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 
 import type {
   QSofaInput,
   SofaClassicInput,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/sofa/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/sofa/schema";
 
 export interface RawSofaFormState {
   respiratory: {

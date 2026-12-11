@@ -1,13 +1,13 @@
-import type { SttProvider } from "@medsuite/contracts/ai/provider-config";
-import type { AudioStreamId, EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
-import { TranscriptTurnId } from "@medsuite/contracts/primitives/ids";
+import type { SttProvider } from "@pluma/contracts/ai/provider-config";
+import type { AudioStreamId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
+import { TranscriptTurnId } from "@pluma/contracts/primitives/ids";
 import {
   LiveTranscriptEvent,
   type RefinedSegment,
   type TranscriptFinal,
   type TranscriptInterim,
   TranscriptSpeaker,
-} from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/contracts/realtime/audio-stream";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
 import { AiPipelineError } from "./model-output";
 
@@ -39,7 +39,7 @@ export class TranscriptionEngine extends Context.Service<
       input: TranscriptionInput,
     ) => Stream.Stream<LiveTranscriptEvent, AiPipelineError>;
   }
->()("@medsuite/ai-pipeline/TranscriptionEngine") {}
+>()("@pluma/ai-pipeline/TranscriptionEngine") {}
 
 export function transcriptionEngineLayer(backend: LocalTranscriptionBackend) {
   return Layer.succeed(TranscriptionEngine, {

@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluatePesi } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/gravidade-do-tep-pesi/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/gravidade-do-tep-pesi";
+import { evaluatePesi } from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/gravidade-do-tep-pesi/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/gravidade-do-tep-pesi";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

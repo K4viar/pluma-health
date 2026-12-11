@@ -1,10 +1,10 @@
 import { NativeModules } from "react-native";
 import { Schema } from "effect";
-import { OcrMediaType, ocrMaxBytes, ocrMediaTypes } from "@medsuite/contracts/ai/ocr";
+import { OcrMediaType, ocrMaxBytes, ocrMediaTypes } from "@pluma/contracts/ai/ocr";
 import {
   maxPatientDocumentBytes,
   patientDocumentFileFormats,
-} from "@medsuite/contracts/patient-document";
+} from "@pluma/contracts/patient-document";
 type FileAccess = {
   http: { accessEpoch: () => number | null };
   fileTransferDeadline: () => number;
@@ -40,7 +40,7 @@ const nativeFiles: {
     deadline: number,
   ): Promise<boolean | null>;
   cancel(): boolean;
-} = NativeModules.PepPatientFiles;
+} = NativeModules.PlumaPatientFiles;
 
 export function cancelPatientFiles() {
   nativeFiles.cancel();

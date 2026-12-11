@@ -1,15 +1,15 @@
 import { existsSync } from "node:fs";
-import type { NativeSystemEvent } from "@medsuite/contracts/native-audit";
+import type { NativeSystemEvent } from "@pluma/contracts/native-audit";
 import type {
   VaultInactivityTimeout,
   VaultMethods,
   VaultPublicProfile,
   VaultSecuritySettingsInput,
   VaultStatus,
-} from "@medsuite/contracts/vault";
-import { VaultLifecycleError } from "@medsuite/contracts/vault";
-import { validateNativeVaultOnOpen } from "@medsuite/projections/integrity";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/contracts/vault";
+import { VaultLifecycleError } from "@pluma/contracts/vault";
+import { validateNativeVaultOnOpen } from "@pluma/projections/integrity";
+import { newId } from "@pluma/shared/ids";
 import {
   generateRecoveryKey,
   newKey,
@@ -19,15 +19,15 @@ import {
   unwrapKeyWithSecretKey,
   wrapKeyWithPassword,
   wrapKeyWithSecretKey,
-} from "@medsuite/vault-crypto";
-import type { PasswordKeyEnvelope } from "@medsuite/vault-crypto";
-import type { AppendCommand, ProjectionReducer, Vault } from "@medsuite/vault-store";
+} from "@pluma/vault-crypto";
+import type { PasswordKeyEnvelope } from "@pluma/vault-crypto";
+import type { AppendCommand, ProjectionReducer, Vault } from "@pluma/vault-store";
 import { publishVaultCreation, recoverVaultCreation } from "./creation";
 import {
   acquireVaultLease,
   createVaultWithMasterKey,
   openVaultWithMasterKey,
-} from "@medsuite/vault-store";
+} from "@pluma/vault-store";
 import {
   readVaultSyncedMeta,
   syncVaultMetaIntoSystemState,
@@ -41,7 +41,7 @@ import type { OsKeyringAdapter } from "./os-keyring";
 const MASTER_PURPOSE = "vault-meta/master/v1";
 const RECOVERY_PURPOSE = "vault-meta/recovery/v1";
 const OS_KEYRING_PURPOSE = "vault-meta/os-keyring/v1";
-const OS_KEYRING_SERVICE = "pep-local.vault";
+const OS_KEYRING_SERVICE = "pluma-health.vault";
 
 export interface CreateVaultManagerInput {
   readonly masterPassword: string;

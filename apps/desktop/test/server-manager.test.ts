@@ -5,13 +5,13 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Schema } from "effect";
-import { PepEnvironmentResponseSchema } from "@medsuite/contracts/environment";
-import { MedCalcEvaluation, MedCalcHealth } from "@medsuite/contracts/medcalc/http";
+import { PlumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
+import { MedCalcEvaluation, MedCalcHealth } from "@pluma/contracts/medcalc/http";
 import {
   webSocketTicketPath,
   webSocketTicketProtocol,
   webSocketTicketSchema,
-} from "@medsuite/contracts/ws";
+} from "@pluma/contracts/ws";
 import { DesktopServerManager, resolveServerLaunchSpec } from "../src/server-manager";
 
 const REPO_ROOT = resolve(import.meta.dir, "../../..");
@@ -151,7 +151,7 @@ function openAuthenticatedWebSocket(origin: string, cookie: string, protocol: st
 
 describe("DesktopServerManager", () => {
   test("resolves packaged binary paths and rejects missing binaries", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pep-desktop-spec-"));
+    const dir = mkdtempSync(join(tmpdir(), "pluma-desktop-spec-"));
     try {
       expect(() =>
         resolveServerLaunchSpec({
@@ -164,7 +164,7 @@ describe("DesktopServerManager", () => {
       mkdirSync(serverDir, { recursive: true });
       const serverBin = join(
         serverDir,
-        process.platform === "win32" ? "pep-local.exe" : "pep-local",
+        process.platform === "win32" ? "pluma-health.exe" : "pluma-health",
       );
       const leanBin = join(
         serverDir,
@@ -199,8 +199,8 @@ describe("DesktopServerManager", () => {
   });
 
   test("boots embedded server with desktopShell capability, serves native Lean MedCalc, and closes WebSockets with 1001 on stop", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "pep-desktop-manager-"));
-    const vaultPath = join(dir, "clinic.pepvault");
+    const dir = mkdtempSync(join(tmpdir(), "pluma-desktop-manager-"));
+    const vaultPath = join(dir, "clinic.plumavault");
     const options = {
       packaged: false,
       repoRoot: REPO_ROOT,
@@ -223,7 +223,7 @@ describe("DesktopServerManager", () => {
 
       const envResponse = await fetch(`${ready.origin}/api/environment`);
       expect(envResponse.status).toBe(200);
-      const envPayload = Schema.decodeUnknownSync(PepEnvironmentResponseSchema)(
+      const envPayload = Schema.decodeUnknownSync(PlumaEnvironmentResponseSchema)(
         await envResponse.json(),
       );
       expect(envPayload.environment.capabilities.desktopShell).toBe(true);

@@ -14,10 +14,10 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { roleHasPermission, type Permission, type Role } from "@medsuite/contracts/permissions";
-import { MedCalcCatalog } from "@medsuite/contracts/medcalc/http";
-import { radius } from "@medsuite/design-tokens";
-import type { PepServerEvent } from "@medsuite/contracts/server-event";
+import { roleHasPermission, type Permission, type Role } from "@pluma/contracts/permissions";
+import { MedCalcCatalog } from "@pluma/contracts/medcalc/http";
+import { radius } from "@pluma/design-tokens";
+import type { PlumaServerEvent } from "@pluma/contracts/server-event";
 import type { Route, ScreenProps } from "./navigation";
 import { Icon, type IconName } from "./icons";
 import {
@@ -265,7 +265,7 @@ function MenuMatches({
 }
 
 const changedQueries: Partial<
-  Record<Extract<PepServerEvent, { type: "record.changed" }>["entityType"], readonly string[]>
+  Record<Extract<PlumaServerEvent, { type: "record.changed" }>["entityType"], readonly string[]>
 > = {
   patient: ["dashboard", "patients", "match", "menu-patients", "waiting-patient"],
   patientExtended: ["patients"],

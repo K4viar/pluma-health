@@ -1,6 +1,6 @@
-import type { VoiceCapture } from "@medsuite/client-runtime";
-import type { EncounterRealtimeClient } from "@medsuite/client-runtime/realtime";
-import type { ActiveEncounterDeviceKind } from "@medsuite/contracts/realtime/encounter-api";
+import type { VoiceCapture } from "@pluma/client-runtime";
+import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
+import type { ActiveEncounterDeviceKind } from "@pluma/contracts/realtime/encounter-api";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { clinicalApi, queryKeys } from "./api";

@@ -7,8 +7,8 @@ import type {
   SaveClinicalFormDraftInput,
   StartConsultationInput,
   UpdateConsultationInput,
-} from "@medsuite/contracts/consultation";
-import { consultationTemplateListOutputSchema } from "@medsuite/contracts/clinical-summary";
+} from "@pluma/contracts/consultation";
+import { consultationTemplateListOutputSchema } from "@pluma/contracts/clinical-summary";
 import {
   consultationListOutputSchema,
   clinicalFormDraftOutputSchema,
@@ -16,7 +16,7 @@ import {
   deleteEncounterDraftOutputSchema,
   deleteClinicalFormDraftOutputSchema,
   encounterDraftOutputSchema,
-} from "@medsuite/contracts/consultation";
+} from "@pluma/contracts/consultation";
 import type { RpcClientNode } from "../rpc/protocol";
 
 export function createConsultationOperations(api: RpcClientNode) {

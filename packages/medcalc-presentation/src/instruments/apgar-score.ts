@@ -1,4 +1,4 @@
-import type { ApgarScoreInput } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/apgar-score/schema";
+import type { ApgarScoreInput } from "@pluma/medcalc-core/apps/neonatal-pediatrics/apgar-score/schema";
 
 export const TIME_MINUTE_OPTIONS = [
   { value: "1", label: "1 min" },

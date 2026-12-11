@@ -6,15 +6,15 @@ import {
   type DeidentifierDetector,
   type DetectedPiiEntity,
   type InjectedModel,
-} from "@medsuite/ai-pipeline";
-import { PiiCategory } from "@medsuite/contracts/ai/deidentification";
-import type { TelemetryProcess } from "@medsuite/contracts/settings";
-import type { LocalProvider } from "@medsuite/contracts/ai/provider-config";
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
+} from "@pluma/ai-pipeline";
+import { PiiCategory } from "@pluma/contracts/ai/deidentification";
+import type { TelemetryProcess } from "@pluma/contracts/settings";
+import type { LocalProvider } from "@pluma/contracts/ai/provider-config";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import { Context, Effect, Schema } from "effect";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { defaultStoragePath, localDataHome } from "@medsuite/shared/local-storage";
+import { defaultStoragePath, localDataHome } from "@pluma/shared/local-storage";
 import { dirname, join } from "node:path";
 import type { GpuScheduler } from "./gpu-scheduler";
 import { unloadStrata } from "./strata-gpu-handoff";
@@ -99,7 +99,7 @@ export interface LocalAiRuntimeOptions {
 }
 
 export function defaultLocalAiDirectory(): string {
-  const fromEnv = process.env.PEP_LOCAL_LOCAL_AI_DIR?.trim();
+  const fromEnv = process.env.PLUMA_LOCAL_AI_DIR?.trim();
   if (fromEnv) return fromEnv;
   return defaultStoragePath(
     localDataHome(process.platform, process.env, homedir(), join),
@@ -116,7 +116,7 @@ export function findPythonBinary(localAiDir: string): string | undefined {
 }
 
 export function findLlamaServerBinary(localAiDir: string, explicit?: string): string | undefined {
-  const envPath = explicit ?? process.env.PEP_LOCAL_LLAMA_SERVER_BIN?.trim();
+  const envPath = explicit ?? process.env.PLUMA_LLAMA_SERVER_BIN?.trim();
   if (envPath && existsSync(envPath)) return envPath;
   const installed = join(localAiDir, "llama.cpp", "llama-server.exe");
   if (process.platform === "win32" && existsSync(installed)) return installed;
@@ -245,7 +245,7 @@ export function makeOpenMedPiiBackend(
             PLUMA_PII_DEVICE: "cpu",
             HF_HUB_OFFLINE: "1",
             TRANSFORMERS_OFFLINE: "1",
-            MEDSUITE_LOCAL_AI_TOKEN: token,
+            PLUMA_LOCAL_AI_TOKEN: token,
           },
         });
 

@@ -8,11 +8,11 @@ import type {
   CpisRadiograph,
   CpisSecretions,
   CpisTemperature,
-} from "@medsuite/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/cpis-pneumonia-hospitalar/schema";
+} from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/cpis-pneumonia-hospitalar/schema";
 import {
   cpisInputSchema,
   type CpisInput,
-} from "@medsuite/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/cpis-pneumonia-hospitalar/schema";
+} from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/cpis-pneumonia-hospitalar/schema";
 
 const temperatureOptions: { value: CpisTemperature; label: string }[] = [
   { value: "normal", label: "36,5-38,4 °C (0)" },

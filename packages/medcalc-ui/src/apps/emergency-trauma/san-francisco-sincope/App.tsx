@@ -1,8 +1,8 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateSanFranciscoSyncope } from "@medsuite/medcalc-core/apps/emergency-trauma/san-francisco-sincope/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/san-francisco-sincope";
+import { evaluateSanFranciscoSyncope } from "@pluma/medcalc-core/apps/emergency-trauma/san-francisco-sincope/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/san-francisco-sincope";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

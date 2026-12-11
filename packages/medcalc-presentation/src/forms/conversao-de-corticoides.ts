@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   corticosteroidConversionInputSchema,
   type CorticosteroidConversionInput,
-} from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-corticoides/schema";
+} from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-corticoides/schema";
 
 const corticosteroidOptions = [
   { value: "hydrocortisone", label: "Hidrocortisona" },

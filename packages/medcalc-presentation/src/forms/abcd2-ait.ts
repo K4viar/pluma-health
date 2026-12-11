@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   abcd2InputSchema,
   type Abcd2Input,
-} from "@medsuite/medcalc-core/apps/neurology-stroke-coma/abcd2-ait/schema";
+} from "@pluma/medcalc-core/apps/neurology-stroke-coma/abcd2-ait/schema";
 
 export const abcd2Fields: SimpleCalculatorField[] = [
   { kind: "number", name: "ageYears", label: "Idade", min: 18, max: 120, unit: "anos" },

@@ -3,10 +3,10 @@ import {
   formatClinicalResultCopy,
   formatSimpleResultCopy,
   formatSimpleResultShortCopy,
-} from "@medsuite/medcalc-presentation";
-import { fixtures as pamFixtures } from "@medsuite/medcalc-core/apps/cardiovascular/pressao-arterial-media-pam/fixtures";
-import { fixtures as newsFixtures } from "@medsuite/medcalc-core/apps/critical-care-sepsis/nacional-para-alerta-precoce-2-news-2/fixtures";
-import { fixtures as opioidFixtures } from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-opioides/fixtures";
+} from "@pluma/medcalc-presentation";
+import { fixtures as pamFixtures } from "@pluma/medcalc-core/apps/cardiovascular/pressao-arterial-media-pam/fixtures";
+import { fixtures as newsFixtures } from "@pluma/medcalc-core/apps/critical-care-sepsis/nacional-para-alerta-precoce-2-news-2/fixtures";
+import { fixtures as opioidFixtures } from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-opioides/fixtures";
 
 const identity = {
   name: "Instrumento da fixture",

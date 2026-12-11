@@ -53,7 +53,7 @@ function memory(root: number) {
       const match = /^Pss:\s+(\d+) kB$/mu.exec(readFileSync(path + "/smaps_rollup", "utf8"));
       if (!match) throw new Error("PSS indisponível para o PID " + pid);
       const role =
-        executable === "pep-local"
+        executable === "pluma-health"
           ? "server"
           : executable === "medcalc_native"
             ? "lean"

@@ -11,22 +11,22 @@ import {
   VaultSetOsUnlockInputSchema,
   VaultUnlockMasterInputSchema,
   VaultUnlockRecoveryInputSchema,
-} from "@medsuite/contracts/vault";
-import { ClinicalAssistantService } from "@medsuite/server-runtime/clinical-assistant";
-import { EncounterAiService } from "@medsuite/server-runtime/encounter-ai";
-import { EncounterAudioService } from "@medsuite/server-runtime/encounter-audio";
-import { EncounterCollaboration } from "@medsuite/server-runtime/encounter-collaboration";
-import { EncounterFocusService } from "@medsuite/server-runtime/encounter-focus";
+} from "@pluma/contracts/vault";
+import { ClinicalAssistantService } from "@pluma/server-runtime/clinical-assistant";
+import { EncounterAiService } from "@pluma/server-runtime/encounter-ai";
+import { EncounterAudioService } from "@pluma/server-runtime/encounter-audio";
+import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
+import { EncounterFocusService } from "@pluma/server-runtime/encounter-focus";
 import {
   buildSessionCookie,
   createInitialLocalAdmin,
   createSessionForUser,
-} from "@medsuite/server-runtime/native-auth";
-import { NativeBackupService } from "@medsuite/server-runtime/native-backup";
-import { WebSocketTickets, type NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { WebSocketConnectionsService } from "@medsuite/server-runtime/websocket-connections";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/server-runtime/native-auth";
+import { NativeBackupService } from "@pluma/server-runtime/native-backup";
+import { WebSocketTickets, type NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
+import { AppError } from "@pluma/shared/errors";
 import type { registerNativeRequestSecurity } from "./native-request-security";
 import {
   authorize,

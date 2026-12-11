@@ -1,12 +1,12 @@
 import { Schema } from "effect";
-import { auditEventListOutputSchema } from "@medsuite/contracts/audit";
-import { pepEnvironmentResponseSchema } from "@medsuite/contracts/environment";
-import type { AppSettings, TelemetryPreferences } from "@medsuite/contracts/settings";
+import { auditEventListOutputSchema } from "@pluma/contracts/audit";
+import { plumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
+import type { AppSettings, TelemetryPreferences } from "@pluma/contracts/settings";
 import {
   appSettingsSchema,
   settingsStatusSchema,
   telemetryStatusSchema,
-} from "@medsuite/contracts/settings";
+} from "@pluma/contracts/settings";
 import type { RpcClientNode } from "../rpc/protocol";
 import type { ClinicalHttpClient } from "../rpc/clinical";
 
@@ -26,7 +26,7 @@ export function createSettingsOperations(api: RpcClientNode, clinicalApi: Clinic
       credentials: "omit",
       ...(signal && { signal }),
     });
-    return Schema.decodeUnknownSync(pepEnvironmentResponseSchema)(response);
+    return Schema.decodeUnknownSync(plumaEnvironmentResponseSchema)(response);
   }
 
   async function getAppSettings() {

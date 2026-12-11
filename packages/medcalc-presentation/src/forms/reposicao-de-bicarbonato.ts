@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   bicarbonateReplacementInputSchema,
   type BicarbonateReplacementInput,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/reposicao-de-bicarbonato/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/reposicao-de-bicarbonato/schema";
 
 export const bicarbonateReplacementFields: SimpleCalculatorField[] = [
   {

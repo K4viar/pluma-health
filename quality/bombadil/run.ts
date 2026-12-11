@@ -66,8 +66,8 @@ const args = process.argv.slice(2);
 const { values } = parseArgs({
   args: args[0] === "--" ? args.slice(1) : args,
   options: {
-    duration: { type: "string", default: process.env.MEDSUITE_BOMBADIL_SECONDS ?? "60" },
-    seed: { type: "string", default: process.env.MEDSUITE_FUZZ_SEED ?? "42" },
+    duration: { type: "string", default: process.env.PLUMA_BOMBADIL_SECONDS ?? "60" },
+    seed: { type: "string", default: process.env.PLUMA_FUZZ_SEED ?? "42" },
     viewport: { type: "string", default: "desktop" },
     out: { type: "string", default: "output/bombadil" },
     vault: { type: "string" },
@@ -85,7 +85,7 @@ if (
   throw new Error("Expected integer seed, positive duration, and desktop|mobile viewport");
 const viewport =
   values.viewport === "mobile" ? { width: 390, height: 844 } : { width: 1440, height: 900 };
-const temp = mkdtempSync(join(tmpdir(), "medsuite-bombadil-"));
+const temp = mkdtempSync(join(tmpdir(), "pluma-bombadil-"));
 const controller = new AbortController();
 const stop = () => controller.abort();
 process.once("SIGINT", stop);
@@ -116,7 +116,7 @@ try {
     entrypoints: [resolve(import.meta.dir, "spec.ts")],
     target: "browser",
     external: ["@antithesishq/bombadil", "@antithesishq/bombadil/*"],
-    define: { medsuiteExpectedPatients: JSON.stringify(patients) },
+    define: { plumaExpectedPatients: JSON.stringify(patients) },
   });
   if (!bundle.success || !bundle.outputs[0])
     throw new AggregateError(bundle.logs, "Bundling Bombadil properties failed");

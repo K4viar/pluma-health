@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateCrusade } from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/crusade-sangramento-pos-iam/calculate";
+import { evaluateCrusade } from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/crusade-sangramento-pos-iam/calculate";
 import {
   parseInput,
   crusadeFields,
-} from "@medsuite/medcalc-presentation/forms/crusade-sangramento-pos-iam";
+} from "@pluma/medcalc-presentation/forms/crusade-sangramento-pos-iam";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

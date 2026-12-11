@@ -3,7 +3,7 @@ import type {
   HolidayPreference,
   ScheduleAvailability,
   ScheduleBlock,
-} from "@medsuite/contracts/clinical/schedule";
+} from "@pluma/contracts/clinical/schedule";
 import {
   brazilianNationalHolidays,
   computeAvailableSlots,

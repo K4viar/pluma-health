@@ -1,5 +1,5 @@
 {
-  "name": "@medsuite/realtime-sync",
+  "name": "@pluma/realtime-sync",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -15,8 +15,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@medsuite/contracts": "workspace:*",
-    "@medsuite/shared": "workspace:*",
+    "@pluma/contracts": "workspace:*",
+    "@pluma/shared": "workspace:*",
     "effect": "catalog:",
     "yjs": "catalog:"
   },

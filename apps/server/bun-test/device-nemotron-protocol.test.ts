@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Effect, Stream } from "effect";
-import { recognizeNemotronFrames } from "@medsuite/server-runtime/nemotron-transcription";
+import { recognizeNemotronFrames } from "@pluma/server-runtime/nemotron-transcription";
 
 function syntheticSidecar(failAfterDrain = false) {
   const token = crypto.randomUUID();
@@ -115,7 +115,7 @@ test.skipIf(process.platform === "win32")(
         `const server = Bun.serve({
           hostname: "127.0.0.1", port: 0,
           fetch(request, listener) {
-            if (request.headers.get("Authorization") !== "Bearer " + process.env.MEDSUITE_NEMOTRON_TOKEN)
+            if (request.headers.get("Authorization") !== "Bearer " + process.env.PLUMA_NEMOTRON_TOKEN)
               return new Response(null, { status: 403 });
             return listener.upgrade(request) ? undefined : new Response(null, { status: 400 });
           },

@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   aspectsInputSchema,
   type AspectsInput,
-} from "@medsuite/medcalc-core/apps/neurology-stroke-coma/tc-precoce-aspects/schema";
+} from "@pluma/medcalc-core/apps/neurology-stroke-coma/tc-precoce-aspects/schema";
 
 const REGION_OPTIONS = [
   { value: "false", label: "Não - sem alteração precoce" },

@@ -5,7 +5,7 @@ import { parseSchemaForm } from "../index";
 import {
   rIssInputSchema,
   type RIssInput,
-} from "@medsuite/medcalc-core/apps/oncology-hematology/prognostico-no-mieloma-multiplo-r-iss/schema";
+} from "@pluma/medcalc-core/apps/oncology-hematology/prognostico-no-mieloma-multiplo-r-iss/schema";
 
 export const cytogeneticRiskSchema = Schema.Literals(["standard-risk", "high-risk"]);
 

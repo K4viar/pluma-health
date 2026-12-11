@@ -1,6 +1,6 @@
-import type { SessionStatus } from "@medsuite/contracts/auth";
-import type { JobProgress, JobSummary } from "@medsuite/contracts/jobs";
-import type { PepServerEvent } from "@medsuite/contracts/server-event";
+import type { SessionStatus } from "@pluma/contracts/auth";
+import type { JobProgress, JobSummary } from "@pluma/contracts/jobs";
+import type { PlumaServerEvent } from "@pluma/contracts/server-event";
 import type { ServerRuntimeEvent } from "../connection/supervisor";
 import type { createQueryKeys } from "./query-keys";
 
@@ -67,7 +67,7 @@ export function applyServerEvent(
 }
 
 function keysForChangedRecord(
-  event: Extract<PepServerEvent, { type: "record.changed" }>,
+  event: Extract<PlumaServerEvent, { type: "record.changed" }>,
   keys: QueryKeys,
 ): ClientQueryKey[] {
   const patientId = event.patientId ?? (event.entityType === "patient" ? event.entityId : null);

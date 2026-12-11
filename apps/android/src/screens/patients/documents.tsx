@@ -3,7 +3,7 @@ import { useState } from "react";
 import type {
   PatientDocument,
   CreatePatientDocumentInput,
-} from "@medsuite/contracts/patient-document";
+} from "@pluma/contracts/patient-document";
 import { choosePatientFile, savePatientFile, type SelectedPatientFile } from "../../patient-files";
 import {
   Action,

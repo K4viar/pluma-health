@@ -1,8 +1,8 @@
 import { Schema } from "effect";
-import { examRequestOutputSchema } from "@medsuite/contracts/exam-request";
-import { medicalCertificateOutputSchema } from "@medsuite/contracts/certificate";
+import { examRequestOutputSchema } from "@pluma/contracts/exam-request";
+import { medicalCertificateOutputSchema } from "@pluma/contracts/certificate";
 import { expect, test } from "@playwright/test";
-import { patientDocumentFileFormats } from "@medsuite/contracts/patient-document";
+import { patientDocumentFileFormats } from "@pluma/contracts/patient-document";
 import {
   apiBaseUrl,
   createPatientAndOpen,

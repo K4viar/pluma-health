@@ -4,7 +4,7 @@ import { mock } from "node:test";
 import { createConnectionSupervisor } from "../src/connection/supervisor";
 import { makeClientRuntime, serverConnectionAtom } from "../src";
 import type { ServerEventCache } from "../src/state/server-events";
-import { webSocketTicketPath, webSocketTicketProtocol } from "@medsuite/contracts/ws";
+import { webSocketTicketPath, webSocketTicketProtocol } from "@pluma/contracts/ws";
 
 const profile = {
   id: "local",

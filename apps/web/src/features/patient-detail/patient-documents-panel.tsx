@@ -6,7 +6,7 @@ import {
   maxPatientDocumentBytes,
   patientDocumentFileFormats,
   createPatientDocumentInputSchema,
-} from "@medsuite/contracts/patient-document";
+} from "@pluma/contracts/patient-document";
 import { Schema } from "effect";
 import type { listPatientDocuments } from "../../lib/api";
 import { useState } from "react";

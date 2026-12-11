@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateCpis } from "@medsuite/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/cpis-pneumonia-hospitalar/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/cpis-pneumonia-hospitalar";
+import { evaluateCpis } from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/cpis-pneumonia-hospitalar/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/cpis-pneumonia-hospitalar";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -1,4 +1,4 @@
-import { plainTextRun, readClinicalTemplateField } from "@medsuite/shared/rich-text";
+import { plainTextRun, readClinicalTemplateField } from "@pluma/shared/rich-text";
 import {
   createRelativePositionFromTypeIndex,
   relativePositionToJSON,
@@ -7,7 +7,7 @@ import {
   XmlText,
   type XmlFragment,
 } from "yjs";
-import type { JsonValue } from "@medsuite/contracts/shared";
+import type { JsonValue } from "@pluma/contracts/shared";
 
 const editorOrigin = Object.freeze({ editor: "android-clinical-note" });
 

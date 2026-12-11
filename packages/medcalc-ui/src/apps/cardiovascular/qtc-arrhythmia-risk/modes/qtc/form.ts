@@ -1,10 +1,10 @@
-import type { SimpleCalculatorField, SimpleFormState } from "@medsuite/medcalc-presentation";
-import { parseSchemaForm } from "@medsuite/medcalc-presentation";
+import type { SimpleCalculatorField, SimpleFormState } from "@pluma/medcalc-presentation";
+import { parseSchemaForm } from "@pluma/medcalc-presentation";
 
 import {
   qtcInputSchema,
   type QtcInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/schema";
 
 export type QtcRateMode = "heart-rate" | "rr";
 

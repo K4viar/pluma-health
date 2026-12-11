@@ -3,10 +3,10 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { preparePatientRegistration } from "@medsuite/clinical-facts/patient";
-import { readNativePatient } from "@medsuite/projections/patient";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { openVault, publishSnapshot, restoreSnapshot } from "@medsuite/vault-store";
+import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
+import { readNativePatient } from "@pluma/projections/patient";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { openVault, publishSnapshot, restoreSnapshot } from "@pluma/vault-store";
 import {
   createInitialLocalAdmin,
   readVaultSession,
@@ -16,7 +16,7 @@ import {
 } from "../src/auth/local-auth";
 import { VaultManager, readVaultMeta, vaultMetaPath, writeVaultMetaAtomic } from "../src/vault";
 import type { OsKeyringAdapter } from "../src/vault";
-import { VaultLifecycleError } from "@medsuite/contracts/vault";
+import { VaultLifecycleError } from "@pluma/contracts/vault";
 
 const directories: string[] = [];
 const managers: VaultManager[] = [];
@@ -67,9 +67,9 @@ function createMemoryOsKeyring(available = true): {
 }
 
 function makeWorkspace(osAvailable = true) {
-  const directory = mkdtempSync(join(tmpdir(), "pep-vault-envelope-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-vault-envelope-"));
   directories.push(directory);
-  const vaultPath = join(directory, "clinic.pepvault");
+  const vaultPath = join(directory, "clinic.plumavault");
   const keyring = createMemoryOsKeyring(osAvailable);
   const manager = new VaultManager(vaultPath, { osKeyring: keyring.adapter });
   managers.push(manager);
@@ -272,9 +272,9 @@ test("rotations keep VMK, erase old envelopes and exported backup restores clean
     }
   }
 
-  const workDir = mkdtempSync(join(tmpdir(), "pep-backup-work-"));
-  const backupDir = mkdtempSync(join(tmpdir(), "pep-backup-out-"));
-  const cleanRestoreDir = mkdtempSync(join(tmpdir(), "pep-backup-clean-restore-"));
+  const workDir = mkdtempSync(join(tmpdir(), "pluma-backup-work-"));
+  const backupDir = mkdtempSync(join(tmpdir(), "pluma-backup-out-"));
+  const cleanRestoreDir = mkdtempSync(join(tmpdir(), "pluma-backup-clean-restore-"));
   directories.push(workDir, backupDir, cleanRestoreDir);
 
   const snapshot = await publishSnapshot(byOs.vault, workDir, backupDir);
@@ -300,7 +300,7 @@ test("rotations keep VMK, erase old envelopes and exported backup restores clean
   assertNoBakOrTmpFiles(directory);
   manager.lock();
 
-  const restoredVaultPath = join(cleanRestoreDir, "clinic.pepvault");
+  const restoredVaultPath = join(cleanRestoreDir, "clinic.plumavault");
   const restoredMetaPath = vaultMetaPath(restoredVaultPath);
   expect(existsSync(restoredMetaPath)).toBe(false);
 
@@ -402,7 +402,7 @@ test("OS keyring unavailability fails closed and Layer-2 user PIN lockout preser
   expect(byPassword.user.pinLocked).toBe(true);
   expect(byPassword.user.hasPin).toBe(false);
 
-  const headers = new Headers({ cookie: `pep-local.session=${byPassword.token}` });
+  const headers = new Headers({ cookie: `pluma-health.session=${byPassword.token}` });
   expect(readVaultSession(created.vault, headers)?.user.id).toBe(admin.id);
 
   manager.lock();

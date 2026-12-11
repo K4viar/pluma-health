@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { roleHasPermission, type Role } from "@medsuite/contracts/permissions";
-import type { UserSession } from "@medsuite/contracts/auth";
-import type { AppSettings } from "@medsuite/contracts/settings";
+import { roleHasPermission, type Role } from "@pluma/contracts/permissions";
+import type { UserSession } from "@pluma/contracts/auth";
+import type { AppSettings } from "@pluma/contracts/settings";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";
 import { Action, Field, Message, Section, SelectField } from "../../ui";

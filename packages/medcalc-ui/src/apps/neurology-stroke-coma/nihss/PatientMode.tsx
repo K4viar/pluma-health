@@ -4,13 +4,13 @@ import { ArrowLeft, X } from "lucide-react";
 
 import { CalculatorActionButton } from "../../../shared/components/calculator/index";
 
-import readingCardImg from "@medsuite/medcalc-presentation/assets/nihss/reading-sentences-ptbr.svg";
+import readingCardImg from "@pluma/medcalc-presentation/assets/nihss/reading-sentences-ptbr.svg";
 
 import {
   nihssPrintablePictures,
   nihssStimuli,
   type StimulusType,
-} from "@medsuite/medcalc-presentation/instruments/nihss-stimuli";
+} from "@pluma/medcalc-presentation/instruments/nihss-stimuli";
 export type { StimulusType };
 
 interface PatientModeProps {

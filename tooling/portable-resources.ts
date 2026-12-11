@@ -13,7 +13,7 @@ function hash(file: string) {
 
 // App-local Microsoft redistributable files from the licensed Visual Studio build toolchain.
 function exportVcRuntime(output: string) {
-  const explicit = process.env.MEDSUITE_VC_REDIST_DIR;
+  const explicit = process.env.PLUMA_VC_REDIST_DIR;
   const vswhere = join(
     process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)",
     "Microsoft Visual Studio",
@@ -57,7 +57,7 @@ function exportVcRuntime(output: string) {
   const source = candidates.find((dir) => required.every((name) => existsSync(join(dir, name))));
   if (!source)
     throw new Error(
-      "Windows packaging requires the Microsoft Visual C++ x64 redistributable DLL directory (MEDSUITE_VC_REDIST_DIR or Visual Studio C++ build tools).",
+      "Windows packaging requires the Microsoft Visual C++ x64 redistributable DLL directory (PLUMA_VC_REDIST_DIR or Visual Studio C++ build tools).",
     );
   const target = join(output, "vc-runtime");
   mkdirSync(target, { recursive: true });

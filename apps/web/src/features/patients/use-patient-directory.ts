@@ -1,4 +1,4 @@
-import type { PatientGroup } from "@medsuite/contracts/clinical/workspace-ops";
+import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { queryKeys } from "../../lib/api";

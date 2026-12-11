@@ -10,7 +10,7 @@ import {
   ADULT_BODY_SIZE_MIN_HEIGHT_CM,
   ADULT_BODY_SIZE_MIN_WEIGHT_KG,
   type AdultBodySizeInput,
-} from "@medsuite/medcalc-core/apps/endocrine-metabolic-nutrition/imc-e-superficie-corporal/schema";
+} from "@pluma/medcalc-core/apps/endocrine-metabolic-nutrition/imc-e-superficie-corporal/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

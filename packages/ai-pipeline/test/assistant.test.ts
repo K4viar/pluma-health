@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { CloudZdrProvider } from "@medsuite/contracts/ai/provider-config";
+import type { CloudZdrProvider } from "@pluma/contracts/ai/provider-config";
 import { MockLanguageModelV4 } from "ai/test";
 import { Cause, Effect, Exit, Layer, Schema } from "effect";
 import { AiPipelineError } from "../src/model-output";

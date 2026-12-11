@@ -60,7 +60,7 @@ Read the matching doc before changing code in that area:
 | Web routes, modals, shortcuts, Omni & gates | [app-ui-graph.md](docs/architecture/app-ui-graph.md) |
 | Autonomous state and UI verification | [autonomous-verification.md](docs/architecture/autonomous-verification.md) |
 | Vault crypto, WAL, backup & restore | [vault-and-recovery.md](docs/architecture/vault-and-recovery.md) |
-| Signed multi-device delta transfer | [pepdelta-protocol.md](docs/architecture/pepdelta-protocol.md) |
+| Signed multi-device delta transfer | [plumadelta-protocol.md](docs/architecture/plumadelta-protocol.md) |
 | Lean, axioms & system invariants | [formal-verification-policy.md](docs/architecture/formal-verification-policy.md) |
 | Local, LAN, Tailscale & QR access | [access-local.md](docs/access-local.md) |
 | Security boundaries & compliance claims | [security-compliance.md](docs/security-compliance.md) |
@@ -78,7 +78,7 @@ Read the matching doc before changing code in that area:
   platform-agnostic. QR mobile capture opens the encounter in the phone browser or Android app.
 - Use the Bun version pinned in `.bun-version` and a frozen `bun.lock`. Use native `bun fmt`,
   `bun check`, `bun test`, `bun build --compile`, and `bunx knip`. Keep standalone server binaries
-  (`pep-local(.exe)` and `medcalc_native(.exe)`) with embedded web assets for packaging inside
+  (`pluma-health(.exe)` and `medcalc_native(.exe)`) with embedded web assets for packaging inside
   `apps/desktop` (Windows NSIS, Linux AppImage, macOS DMG). Node is used by development tooling
   and the Electron main process.
 - Stable Bun does not ship `bun lint`. Run `bun run lint` to use the pinned canary configured in
@@ -93,11 +93,11 @@ Read the matching doc before changing code in that area:
   HTTP, including Pluma REST and MedCalc REST, OpenAPI and MCP. The browser uses React,
   plain Vite, TanStack Router/Query, Tailwind CSS and Shadcn/ui. Tiptap uses
   `@tiptap/extension-collaboration` for Yjs editing.
-- Use `@medsuite/*` workspace packages and run `bun run check:boundaries` after boundary changes.
+- Use `@pluma/*` workspace packages and run `bun run check:boundaries` after boundary changes.
   `shared` and `contracts` have no internal or I/O dependencies. Domain engines and facts are
   AI-free. AI returns typed proposals and cannot import the store or clinical facts. React imports
   browser-safe APIs only. Follow the blueprint's dependency matrix.
-- Use Effect Schema as the sole schema library in `@medsuite/contracts`. Do not add a
+- Use Effect Schema as the sole schema library in `@pluma/contracts`. Do not add a
   `zod-adapter.ts`. Use Effect for core and backend programs. React uses
   Promises and `async/await`. Components and hooks must never call `Effect.run*`.
 - Use the Vercel AI SDK (`ai`, `@ai-sdk/openai-compatible`). Configure
@@ -196,8 +196,8 @@ See the [vault and recovery architecture](docs/architecture/vault-and-recovery.m
   newer checkpoint. Keep large payloads in authenticated encrypted chunked disk blobs. Apply
   TTL to ephemeral audio and preserve referenced durable clinical attachments.
 - Keep the active database, WAL and blob files on the hub. E2EE for optional filesystem transport
-  keeps artifact keys with authorized endpoints. Transport only verified immutable `.pepvault`
-  snapshots and signed encrypted `.pepdelta` artifacts between enrolled peers. Snapshots and deltas
+  keeps artifact keys with authorized endpoints. Transport only verified immutable `.plumavault`
+  snapshots and signed encrypted `.plumadelta` artifacts between enrolled peers. Snapshots and deltas
   must cover referenced durable blobs. Preserve original signed branches, keep conflicting fields
   pending review, and merge only the Yjs collaboration updates. Keep device credentials and
   ephemeral audio out of deltas. Never synchronize a live database or use last-write-wins
@@ -223,7 +223,7 @@ Before calling a feature or fix done, check every surface that applies:
   feature.
 - **Reverse states.** Every way in needs a way out and visible status (lock/unlock vault, lock/sign
   out session, complete/reopen encounter, discard restore preflight). A one-way door is a bug.
-- **Contracts and permissions.** Change `@medsuite/contracts` first, enforce roles and authority on
+- **Contracts and permissions.** Change `@pluma/contracts` first, enforce roles and authority on
   the server (authoritative), and mirror permission gates in the UI.
 - **Access modes.** Check loopback, clinic LAN / Tailscale, and QR mobile capture behavior (for
   example, loopback-only profile selection by default and encounter-scoped capture tokens).

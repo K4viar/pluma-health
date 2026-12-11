@@ -1,7 +1,7 @@
 import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import { parseSchemaForm } from "../index";
 
-import { pecarnInputSchema } from "@medsuite/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/pecarn-head-trauma/schema";
+import { pecarnInputSchema } from "@pluma/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/pecarn-head-trauma/schema";
 
 const eligibility = "Aplicabilidade e exclusões";
 const shared = "Achados em qualquer idade";

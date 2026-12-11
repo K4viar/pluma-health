@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { validateNativeGraph } from "@medsuite/projections/integrity";
-import { NativeClinicalService } from "@medsuite/server-runtime/native-clinical";
-import { NativeActorSchema } from "@medsuite/contracts/native-patient";
-import { maxPatientDocumentBytes } from "@medsuite/contracts/patient-document";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { validateNativeGraph } from "@pluma/projections/integrity";
+import { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
+import { NativeActorSchema } from "@pluma/contracts/native-patient";
+import { maxPatientDocumentBytes } from "@pluma/contracts/patient-document";
 import { archiveSigningEvidence } from "../src/native-signing-evidence";
 import { createNativeHttpFixture } from "./native-http-helpers";
 

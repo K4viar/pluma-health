@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Schema } from "effect";
-import { canonicalBytes } from "@medsuite/vault-crypto";
-import { UuidString } from "@medsuite/contracts/schema";
+import { canonicalBytes } from "@pluma/vault-crypto";
+import { UuidString } from "@pluma/contracts/schema";
 import { decodeCanonical, VaultError } from "./format";
 
 const digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));

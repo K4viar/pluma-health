@@ -5,14 +5,14 @@ import {
   readRequiredFormNumbers,
   type SimpleCalculatorField,
   type SimpleFormState,
-} from "@medsuite/medcalc-presentation";
-import type { FormInputResult } from "@medsuite/medcalc-presentation";
-import { parseSchemaForm } from "@medsuite/medcalc-presentation";
+} from "@pluma/medcalc-presentation";
+import type { FormInputResult } from "@pluma/medcalc-presentation";
+import { parseSchemaForm } from "@pluma/medcalc-presentation";
 
 import {
   curb65InputSchema,
   type Curb65Input,
-} from "@medsuite/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/schema";
+} from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/schema";
 
 export type Curb65YesNoValue = "" | "yes" | "no";
 

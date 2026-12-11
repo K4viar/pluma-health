@@ -1,5 +1,5 @@
 import { clinicTimeZone } from "./clinic-calendar";
-import type { Appointment } from "@medsuite/contracts/appointment";
+import type { Appointment } from "@pluma/contracts/appointment";
 import type {
   AvailableSlot,
   AvailabilityRange,
@@ -8,7 +8,7 @@ import type {
   ScheduleBlock,
   ScheduleConflict,
   Weekday,
-} from "@medsuite/contracts/clinical/schedule";
+} from "@pluma/contracts/clinical/schedule";
 
 const dayMs = 86_400_000;
 const minuteMs = 60_000;

@@ -4,7 +4,7 @@ import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import {
   idealPao2InputSchema,
   type IdealPao2Input,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/pao2-ideal-pela-idade/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/pao2-ideal-pela-idade/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

@@ -3,9 +3,9 @@ import {
   createAppointmentInputSchema,
   updateAppointmentInputSchema,
   appointmentListQuerySchema,
-} from "@medsuite/contracts/appointment";
-import { newId } from "@medsuite/shared/ids";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/appointment";
+import { newId } from "@pluma/shared/ids";
+import { AppError } from "@pluma/shared/errors";
 import type { ClinicalContext } from "./context";
 export class NativeAgenda {
   constructor(private readonly context: ClinicalContext) {}

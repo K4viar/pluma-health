@@ -9,7 +9,7 @@ export function PasswordRecoveryHelp() {
         administrativa, pare o servidor e execute no computador principal:
       </p>
       <code className="mt-2 block overflow-x-auto rounded bg-clinical-surface-subtle p-2 text-xs text-clinical-text">
-        bun run recover:admin --confirm-local-recovery --vault clinic.pepvault
+        bun run recover:admin --confirm-local-recovery --vault clinic.plumavault
       </code>
     </details>
   );

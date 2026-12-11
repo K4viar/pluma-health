@@ -1,10 +1,10 @@
-import type { SimpleCalculatorField } from "@medsuite/medcalc-presentation";
-import { parseSchemaForm } from "@medsuite/medcalc-presentation";
+import type { SimpleCalculatorField } from "@pluma/medcalc-presentation";
+import { parseSchemaForm } from "@pluma/medcalc-presentation";
 
 import {
   bishopInputSchema,
   type BishopScoreInput,
-} from "@medsuite/medcalc-core/apps/obstetrics-fetal/bishop-score/schema";
+} from "@pluma/medcalc-core/apps/obstetrics-fetal/bishop-score/schema";
 
 export type BishopScoreFormInput = {
   dilationCm: string;

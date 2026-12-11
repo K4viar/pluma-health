@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   sanFranciscoSyncopeInputSchema,
   type SanFranciscoSyncopeInput,
-} from "@medsuite/medcalc-core/apps/emergency-trauma/san-francisco-sincope/schema";
+} from "@pluma/medcalc-core/apps/emergency-trauma/san-francisco-sincope/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

@@ -4,11 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateMdrd } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/clearance-de-creatinina-mdrd/calculate";
-import {
-  parseInput,
-  fields,
-} from "@medsuite/medcalc-presentation/forms/clearance-de-creatinina-mdrd";
+import { evaluateMdrd } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/clearance-de-creatinina-mdrd/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/clearance-de-creatinina-mdrd";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

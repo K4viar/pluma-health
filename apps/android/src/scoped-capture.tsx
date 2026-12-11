@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { AppState, BackHandler, View } from "react-native";
-import { idleVoiceCaptureAtom } from "@medsuite/client-runtime";
+import { idleVoiceCaptureAtom } from "@pluma/client-runtime";
 import type { Hub } from "./hub";
 import { Action, Badge, ClinicalVisibility, Message, Screen, Section } from "./ui";
 import { ClinicalAlerts } from "./clinical-alert";

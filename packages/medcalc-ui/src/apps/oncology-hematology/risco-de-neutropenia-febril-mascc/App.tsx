@@ -6,11 +6,11 @@ import {
   useLeanFormOptions,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateMascc } from "@medsuite/medcalc-core/apps/oncology-hematology/risco-de-neutropenia-febril-mascc/calculate";
+import { evaluateMascc } from "@pluma/medcalc-core/apps/oncology-hematology/risco-de-neutropenia-febril-mascc/calculate";
 import {
   parseInput,
   masccFields,
-} from "@medsuite/medcalc-presentation/forms/risco-de-neutropenia-febril-mascc";
+} from "@pluma/medcalc-presentation/forms/risco-de-neutropenia-febril-mascc";
 
 export default function App({ meta }: CalculatorAppProps) {
   const fields = useLeanFormOptions(meta.id, masccFields);

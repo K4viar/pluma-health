@@ -18,7 +18,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { motion } from "@medsuite/design-tokens";
+import { motion } from "@pluma/design-tokens";
 
 function bezierFromToken(value: string) {
   const match =

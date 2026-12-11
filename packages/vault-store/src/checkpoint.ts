@@ -10,8 +10,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { canonicalBytes } from "@medsuite/vault-crypto";
-import { newId } from "@medsuite/shared/ids";
+import { canonicalBytes } from "@pluma/vault-crypto";
+import { newId } from "@pluma/shared/ids";
 import { CheckpointSchema, VaultError, decodeCanonical } from "./format";
 import type { SignedCheckpoint } from "./format";
 import type { Vault } from "./vault";
@@ -44,7 +44,7 @@ export function publishCheckpoint(
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const path = join(
     resolve(directory),
-    vault.vaultId + "-g" + checkpoint.throughGlobalSeq + "-" + sha256 + ".pepcheckpoint",
+    vault.vaultId + "-g" + checkpoint.throughGlobalSeq + "-" + sha256 + ".plumacheckpoint",
   );
   const partial = join(resolve(directory), newId() + ".partial");
   let claimed = false;

@@ -1,4 +1,4 @@
-import type { FormInputIssue } from "@medsuite/medcalc-presentation";
+import type { FormInputIssue } from "@pluma/medcalc-presentation";
 
 export type CalculatorReviewState =
   "incomplete" | "invalid" | "awaiting-confirmation" | "calculating" | "current";

@@ -26,7 +26,7 @@ encontre todos os identificadores.
 
 O médico seleciona a proteção por função de IA nas configurações Web/Android.
 A opção padrão nas configurações grava `requireDeidentification: true`. O campo é obrigatório na API. O valor
-`false` permite texto direto apenas se a entrada em `MEDSUITE_ZDR_ALLOWLIST`
+`false` permite texto direto apenas se a entrada em `PLUMA_ZDR_ALLOWLIST`
 autorizar de forma inequívoca o mesmo modelo, endpoint, provedor e referência de credencial por
 `directTextCredentialRef`. O operador deve restringir a lista a rotas realmente
 verificadas e manter a pseudonimização quando o objetivo não exige identificadores.

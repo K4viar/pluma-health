@@ -22,11 +22,12 @@ data
 *.sqlite-shm
 .empryo
 .worktrees/
-*.pepvault
-*.pepvault.verified
-*.pepvault.*.verified
-*.pepvault-*
-*.pepdelta
+*.*vault
+*.*vault.*
+*.*vault-*
+*.*delta
+*.*checkpoint
+*.*clinical
 *.partial
 
 # Local diagnostic state (never commit installation identifiers or activity).

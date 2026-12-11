@@ -11,7 +11,7 @@ import {
   type PublicClinicianAiSettings,
   type RouterProvider,
   type SttProvider,
-} from "@medsuite/contracts/ai/provider-config";
+} from "@pluma/contracts/ai/provider-config";
 
 export type ProviderForm =
   | { kind: "disabled" }

@@ -2,8 +2,8 @@ import type {
   ConnectBundle,
   ConnectRoute,
   ConnectRouteProvider,
-} from "@medsuite/contracts/pairing-token";
-import { connectBundleSchema, connectRouteSchema } from "@medsuite/contracts/pairing-token";
+} from "@pluma/contracts/pairing-token";
+import { connectBundleSchema, connectRouteSchema } from "@pluma/contracts/pairing-token";
 import { Schema } from "effect";
 import type { Fetch } from "../rpc";
 
@@ -187,7 +187,7 @@ export function encodeConnectLink(
     endpoints: ordered,
   });
   const encoded = encodeBase64Url(JSON.stringify(bundle));
-  if (input.scheme === "app") return `medsuite://connect#connect=${encoded}`;
+  if (input.scheme === "app") return `plumahealth://connect#connect=${encoded}`;
   const primary = ordered[0]!.url;
   return `${primary}/pairing#connect=${encoded}`;
 }
@@ -201,7 +201,7 @@ export function parseConnectLink(raw: string): ConnectBundle | null {
   } catch {
     return null;
   }
-  const isCustomAppScheme = url.protocol === "medsuite:" && url.hostname === "connect";
+  const isCustomAppScheme = url.protocol === "plumahealth:" && url.hostname === "connect";
   const isHttpPairing =
     (url.protocol === "https:" || url.protocol === "http:") &&
     !url.username &&

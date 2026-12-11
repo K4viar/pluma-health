@@ -1,12 +1,12 @@
 import { Option, Schema } from "effect";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { fetalBiometryResultSchema } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
+import { fetalBiometryResultSchema } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
 import {
   fetalMeasurementDisplays,
   formatPercentile,
   CATEGORY_NAMES,
-} from "@medsuite/medcalc-presentation/instruments/fetal-biometry";
+} from "@pluma/medcalc-presentation/instruments/fetal-biometry";
 import { Message, Section, SelectField } from "../../ui";
 import { useTheme } from "../../theme";
 

@@ -4,7 +4,7 @@ import {
   publishClinicalArchive,
   replicateClinicalArchive,
   type ClinicalArchiveProfile,
-} from "@medsuite/vault-store";
+} from "@pluma/vault-store";
 import { selectClinicalArchiveFacts } from "./clinical-archive-policy";
 
 export type ArchiveWork =

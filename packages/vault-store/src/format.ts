@@ -1,15 +1,15 @@
 import { Schema, Struct } from "effect";
-import { NativeCheckpointSchema } from "@medsuite/contracts/vault-jobs";
+import { NativeCheckpointSchema } from "@pluma/contracts/vault-jobs";
 import {
   canonicalBytes,
   decodeDeviceSignature,
   devicePublicKeyLength,
   deviceSignatureBytes,
   parseEnvelope,
-} from "@medsuite/vault-crypto";
-import type { EncryptedEnvelope } from "@medsuite/vault-crypto";
-import type { JsonValue } from "@medsuite/contracts/shared";
-import { ActorIdString, UuidString } from "@medsuite/contracts/schema";
+} from "@pluma/vault-crypto";
+import type { EncryptedEnvelope } from "@pluma/vault-crypto";
+import type { JsonValue } from "@pluma/contracts/shared";
+import { ActorIdString, UuidString } from "@pluma/contracts/schema";
 
 export class VaultError extends Error {
   constructor(

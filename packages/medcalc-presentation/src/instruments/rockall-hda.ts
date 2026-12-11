@@ -1,4 +1,4 @@
-import type { RockallInput } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/rockall-hda/schema";
+import type { RockallInput } from "@pluma/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/rockall-hda/schema";
 
 export type RockallFormInput = {
   phase: RockallInput["phase"];

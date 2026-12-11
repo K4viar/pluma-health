@@ -5,8 +5,8 @@ import {
   type ClinicalEvaluateOptions,
   type ClinicalEvaluation,
   type SimpleCalculatorResult,
-} from "@medsuite/medcalc-core/shared/clinical/index";
-import { type SimpleCalculatorField, type SimpleFormState } from "@medsuite/medcalc-presentation";
+} from "@pluma/medcalc-core/shared/clinical/index";
+import { type SimpleCalculatorField, type SimpleFormState } from "@pluma/medcalc-presentation";
 import {
   CalculatorActionButton,
   CalculatorCanvas,
@@ -14,9 +14,9 @@ import {
   SimpleCalculatorApp,
   useLeanDescriptor,
 } from "../../../../shared/components/calculator/index";
-import type { FormInputResult } from "@medsuite/medcalc-presentation";
+import type { FormInputResult } from "@pluma/medcalc-presentation";
 
-import type { CapurroFormDefinition } from "@medsuite/medcalc-presentation/forms/capurroFormDefinition";
+import type { CapurroFormDefinition } from "@pluma/medcalc-presentation/forms/capurroFormDefinition";
 
 type CapurroFormProps<TInput> = CalculatorAppProps & {
   inputTitle: string;

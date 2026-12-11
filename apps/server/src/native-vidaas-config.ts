@@ -2,9 +2,9 @@ import { createHash, X509Certificate } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { Schema } from "effect";
-import type { BirdIdConfig } from "@medsuite/vault-crypto/birdid";
-import type { RemoteSigningAttempt } from "@medsuite/vault-crypto/remote-signing";
-import type { PadesTrust } from "@medsuite/vault-crypto/pades-cms";
+import type { BirdIdConfig } from "@pluma/vault-crypto/birdid";
+import type { RemoteSigningAttempt } from "@pluma/vault-crypto/remote-signing";
+import type { PadesTrust } from "@pluma/vault-crypto/pades-cms";
 
 // ITI AC-Raiz repository, verified 2026-12-05. Excludes expired, revoked, TLS and code-signing roots.
 const rootPins = new Set([

@@ -1,15 +1,15 @@
 import { Option, Schema } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { parseLocalDateTime } from "@medsuite/medcalc-core/shared/lib/localDateTime";
+import { parseLocalDateTime } from "@pluma/medcalc-core/shared/lib/localDateTime";
 import {
   bmiApplicabilitySchema,
   bmiUniversalPopulationSchema,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
 import {
   parseBilirubinAgeFields,
   resolveBilirubinAge,
-} from "@medsuite/medcalc-presentation/instruments/bilirubin-age";
+} from "@pluma/medcalc-presentation/instruments/bilirubin-age";
 import { Action, Dialog, Field, Message } from "../../ui";
 import { Choices } from "../controls";
 import type { CalculatorEngine } from "./engine";

@@ -17,7 +17,6 @@ import type { Page } from "@playwright/test";
 import { readImageProof } from "../../packages/vault-store/src/image-proof";
 import { cloneStressClinic, sha256File } from "../seed/stress-files";
 import type { ChaoticClinicManifest } from "../seed/contract";
-import { closeHelpIfOpen } from "../e2e/helpers";
 import { click } from "./interactions";
 import { inspectPackagedClinic, launchPackagedClinic } from "./packaged-clinic";
 
@@ -101,9 +100,7 @@ async function enterDashboard(page: Page, manifest: ChaoticClinicManifest) {
   const submittedAt = performance.now();
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   const searchTrigger = page.getByRole("button", { name: "Buscar", exact: true });
-  const help = page.getByRole("heading", { name: "Ajuda rápida" });
-  await help.or(searchTrigger).first().waitFor();
-  await closeHelpIfOpen(page);
+  await searchTrigger.waitFor();
   const patient = manifest.patients[0]!;
   await searchTrigger.click();
   const patientSearch = page.getByRole("combobox", {
@@ -156,7 +153,7 @@ async function run() {
   let patients: number | undefined;
   const startedAt = new Date().toISOString();
   const sameClinic = values["same-clinic"];
-  const workspace = mkdtempSync(join(dirname(dirname(source)), ".medsuite-unlock-"));
+  const workspace = mkdtempSync(join(dirname(dirname(source)), ".pluma-unlock-"));
   let workingCopy: Awaited<ReturnType<typeof cloneStressClinic>> | undefined;
   let previousProof: Buffer | undefined;
   async function attempt(index: number): Promise<void> {
@@ -165,7 +162,7 @@ async function run() {
       workingCopy ??= await cloneStressClinic(source, join(directory, "clinic"));
       const { vaultPath, manifest } = workingCopy;
       patients = manifest.patients.length;
-      vaultSha256 = manifest.files["clinic.pepvault"];
+      vaultSha256 = manifest.files["clinic.plumavault"];
       if (values["first-open"] && existsSync(vaultPath + ".verified"))
         throw new Error("A clínica de primeira abertura contém um selo externo .verified.");
       if (sameClinic) previousProof ??= publicationProof(vaultPath);

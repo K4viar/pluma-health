@@ -1,6 +1,6 @@
-import type { LeanCalculatorCatalogEntry } from "@medsuite/medcalc-core/lean/index";
-import type { InputShape } from "@medsuite/medcalc-core/calculator-fields";
-import type { JsonValue } from "@medsuite/contracts/shared";
+import type { LeanCalculatorCatalogEntry } from "@pluma/medcalc-core/lean/index";
+import type { InputShape } from "@pluma/medcalc-core/calculator-fields";
+import type { JsonValue } from "@pluma/contracts/shared";
 
 const booleanLabels: Readonly<Record<string, readonly string[]>> = {
   confusion: ["confusão", "confusão mental"],

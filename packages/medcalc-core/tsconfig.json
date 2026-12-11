@@ -4,9 +4,9 @@
     "jsx": "react-jsx",
     "types": ["bun"],
     "paths": {
-      "@medsuite/medcalc-core": ["./src/index.ts"],
-      "@medsuite/medcalc-core/lean-engine/*": ["./lean-engine/*"],
-      "@medsuite/medcalc-core/*": ["./src/*"]
+      "@pluma/medcalc-core": ["./src/index.ts"],
+      "@pluma/medcalc-core/lean-engine/*": ["./lean-engine/*"],
+      "@pluma/medcalc-core/*": ["./src/*"]
     }
   },
   "include": ["src", "test"]

@@ -1,24 +1,24 @@
 import { requireEncounterAi } from "../native-clinical/encounters";
 import { createHash, randomBytes } from "node:crypto";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { DateTimeString } from "@medsuite/contracts/schema";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { DateTimeString } from "@pluma/contracts/schema";
 import {
   BlobId,
   ClinicianId,
   EncounterId,
   PatientId,
   RevisionId,
-} from "@medsuite/contracts/primitives/ids";
-import { renderRichTextToHtml } from "@medsuite/clinical-domain/payload";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
-import { YjsRoomManager, mergeYjsSnapshots, type YjsRoomPeer } from "@medsuite/realtime-sync";
+} from "@pluma/contracts/primitives/ids";
+import { renderRichTextToHtml } from "@pluma/clinical-domain/payload";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
+import { YjsRoomManager, mergeYjsSnapshots, type YjsRoomPeer } from "@pluma/realtime-sync";
 import { Context, Effect, Layer } from "effect";
 import { encounterContext } from "./encounter-ai";
 import { roomKey, vaultAccessId } from "./encounter-identity";
 import { NativeClinicalService } from "./native-clinical";
-import { decodeClinicalRecord, getClinicalRecord } from "@medsuite/projections/record";
-import { factBlob, type Vault } from "@medsuite/vault-store";
+import { decodeClinicalRecord, getClinicalRecord } from "@pluma/projections/record";
+import { factBlob, type Vault } from "@pluma/vault-store";
 
 const maximumSnapshotBytes = 2 * 1024 * 1024;
 
@@ -232,5 +232,5 @@ const makeCollaboration = Effect.gen(function* () {
 export class EncounterCollaboration extends Context.Service<
   EncounterCollaboration,
   Effect.Success<typeof makeCollaboration>
->()("@medsuite/EncounterCollaboration") {}
+>()("@pluma/EncounterCollaboration") {}
 export const EncounterCollaborationLive = Layer.effect(EncounterCollaboration, makeCollaboration);

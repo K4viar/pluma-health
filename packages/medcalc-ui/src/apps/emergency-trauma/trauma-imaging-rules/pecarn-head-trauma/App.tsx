@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../shared/components/calculator/index";
 
-import { evaluatePecarn } from "@medsuite/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/pecarn-head-trauma/calculate";
-import { fields, parseInput } from "@medsuite/medcalc-presentation/forms/pecarn-head-trauma";
+import { evaluatePecarn } from "@pluma/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/pecarn-head-trauma/calculate";
+import { fields, parseInput } from "@pluma/medcalc-presentation/forms/pecarn-head-trauma";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

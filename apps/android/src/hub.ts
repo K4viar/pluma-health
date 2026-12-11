@@ -1,21 +1,21 @@
 import { NativeModules } from "react-native";
 import { Schema } from "effect";
-import type { PepServerEvent } from "@medsuite/contracts/server-event";
-import { makeClientRuntime, type VoiceCapture } from "@medsuite/client-runtime";
+import type { PlumaServerEvent } from "@pluma/contracts/server-event";
+import { makeClientRuntime, type VoiceCapture } from "@pluma/client-runtime";
 import {
   sendAssistantMessageWithXhr,
   type AssistantXmlHttpRequest,
-} from "@medsuite/client-runtime/assistant";
-import { sendAssistantMessageInputSchema } from "@medsuite/contracts/ai/assistant";
+} from "@pluma/client-runtime/assistant";
+import { sendAssistantMessageInputSchema } from "@pluma/contracts/ai/assistant";
 import { cancelPatientFiles } from "./patient-files";
 import {
   createClinicalHttpClient,
   createRpcClient,
   readJson,
   runHttpRequest,
-} from "@medsuite/client-runtime/rpc";
-import type { Fetch } from "@medsuite/client-runtime/rpc";
-import { createNativeVaultClient } from "@medsuite/client-runtime/rpc/native-vault";
+} from "@pluma/client-runtime/rpc";
+import type { Fetch } from "@pluma/client-runtime/rpc";
+import { createNativeVaultClient } from "@pluma/client-runtime/rpc/native-vault";
 import {
   createAgendaOperations,
   createClinicalRecordOperations,
@@ -30,7 +30,7 @@ import {
   createUserOperations,
   createVaultBackupOperations,
   createVaultDeltaOperations,
-} from "@medsuite/client-runtime/operations";
+} from "@pluma/client-runtime/operations";
 
 export const platform: {
   getOrigin(): string;
@@ -45,7 +45,7 @@ export const platform: {
   cookieEpoch(): number;
   takeCaptureLink(): string | null;
   newRequestId(): string;
-} = NativeModules.PepHubPlatform;
+} = NativeModules.PlumaHubPlatform;
 
 const snapshotPlatform: {
   choose(origin: string, artifact: string | null, deadline: number): Promise<string | null>;
@@ -55,7 +55,7 @@ const snapshotPlatform: {
     deadline: number,
   ): Promise<string | null>;
   cancelTransfers(): boolean;
-} = NativeModules.PepSnapshotFiles;
+} = NativeModules.PlumaSnapshotFiles;
 
 const uploadReceipt = Schema.Struct({
   uploadId: Schema.String.check(Schema.isUUID()),
@@ -100,9 +100,9 @@ export function makeHub(
   let transferDeadline = 0;
   let disposed = false;
   const pending = new Set<AbortController>();
-  const records = new Set<(event: Extract<PepServerEvent, { type: "record.changed" }>) => void>();
+  const records = new Set<(event: Extract<PlumaServerEvent, { type: "record.changed" }>) => void>();
   const encounterFocus = new Set<
-    (event: Extract<PepServerEvent, { type: "encounter.focus.changed" }>) => void
+    (event: Extract<PlumaServerEvent, { type: "encounter.focus.changed" }>) => void
   >();
   const denied = new Set<() => void>();
   const privateState = new Set<() => void>();
@@ -116,7 +116,7 @@ export function makeHub(
     const start = epoch;
     const headers = new Headers(init?.headers);
     headers.set("Origin", origin);
-    headers.set("X-PEP-Android-Cookie-Epoch", String(platform.cookieEpoch()));
+    headers.set("X-Pluma-Android-Cookie-Epoch", String(platform.cookieEpoch()));
     const controller = new AbortController();
     const cancel = () => controller.abort();
     const upstream = init?.signal;
@@ -247,7 +247,7 @@ export function makeHub(
               onDelta: options.onDelta,
               assertCurrent,
               signal,
-              headers: { Origin: origin, "X-PEP-Android-Cookie-Epoch": String(cookies) },
+              headers: { Origin: origin, "X-Pluma-Android-Cookie-Epoch": String(cookies) },
               onStatus(status) {
                 if (status === 401 || status === 423) for (const observer of denied) observer();
               },
@@ -313,7 +313,7 @@ export function makeHub(
         if (disposed || captureOnly) throw new Error("O contexto de acesso mudou.");
         if (!snapshotPlatform.chooseDelta)
           throw new Error(
-            "Atualize o aplicativo Android para exportar arquivos de sincronização (.pepdelta).",
+            "Atualize o aplicativo Android para exportar arquivos de sincronização (.plumadelta).",
           );
         const start = epoch;
         const sha256 = await snapshotPlatform.chooseDelta(
@@ -328,7 +328,7 @@ export function makeHub(
         if (disposed || captureOnly) throw new Error("O contexto de acesso mudou.");
         if (!snapshotPlatform.chooseDelta)
           throw new Error(
-            "Atualize o aplicativo Android para importar arquivos de sincronização (.pepdelta).",
+            "Atualize o aplicativo Android para importar arquivos de sincronização (.plumadelta).",
           );
         const start = epoch;
         const raw = await snapshotPlatform.chooseDelta(origin, null, transferDeadline);
@@ -352,20 +352,22 @@ export function makeHub(
         void runtime.dispose();
       }
     },
-    notifyRecord(event: Extract<PepServerEvent, { type: "record.changed" }>) {
+    notifyRecord(event: Extract<PlumaServerEvent, { type: "record.changed" }>) {
       for (const observer of records) observer(event);
     },
-    observeRecords(observer: (event: Extract<PepServerEvent, { type: "record.changed" }>) => void) {
+    observeRecords(
+      observer: (event: Extract<PlumaServerEvent, { type: "record.changed" }>) => void,
+    ) {
       records.add(observer);
       return () => {
         records.delete(observer);
       };
     },
-    notifyEncounterFocus(event: Extract<PepServerEvent, { type: "encounter.focus.changed" }>) {
+    notifyEncounterFocus(event: Extract<PlumaServerEvent, { type: "encounter.focus.changed" }>) {
       for (const observer of encounterFocus) observer(event);
     },
     observeEncounterFocus(
-      observer: (event: Extract<PepServerEvent, { type: "encounter.focus.changed" }>) => void,
+      observer: (event: Extract<PlumaServerEvent, { type: "encounter.focus.changed" }>) => void,
     ) {
       encounterFocus.add(observer);
       return () => {

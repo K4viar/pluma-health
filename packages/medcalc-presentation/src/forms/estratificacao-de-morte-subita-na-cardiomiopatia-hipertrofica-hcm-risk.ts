@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   hcmRiskScdInputSchema,
   type HcmRiskScdInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/estratificacao-de-morte-subita-na-cardiomiopatia-hipertrofica-hcm-risk/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/estratificacao-de-morte-subita-na-cardiomiopatia-hipertrofica-hcm-risk/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

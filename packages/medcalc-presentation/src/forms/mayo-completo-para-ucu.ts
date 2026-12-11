@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   mayoInputSchema,
   type MayoInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/mayo-completo-para-ucu/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/mayo-completo-para-ucu/schema";
 
 const stoolFrequencyOptions = [
   { value: "0", label: "normal" },

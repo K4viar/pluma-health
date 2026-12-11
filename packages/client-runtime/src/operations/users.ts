@@ -3,9 +3,9 @@ import type {
   CreateUserInput,
   ResetUserPasswordInput,
   UpdateUserRoleInput,
-} from "@medsuite/contracts/auth";
-import { sessionListOutputSchema, userListOutputSchema } from "@medsuite/contracts/auth";
-import { NativeOkSchema } from "@medsuite/contracts/native-auth";
+} from "@pluma/contracts/auth";
+import { sessionListOutputSchema, userListOutputSchema } from "@pluma/contracts/auth";
+import { NativeOkSchema } from "@pluma/contracts/native-auth";
 import type { RpcClientNode } from "../rpc/protocol";
 
 export function createUserOperations(api: RpcClientNode) {

@@ -9,9 +9,9 @@ import {
   rxSpecialties,
   splitProtocolEntries,
   type RxCatalogOrigin,
-} from "@medsuite/client-runtime/rx-library";
-import type { RxProtocol } from "@medsuite/contracts/rx/protocol";
-import { useToast } from "@medsuite/ui";
+} from "@pluma/client-runtime/rx-library";
+import type { RxProtocol } from "@pluma/contracts/rx/protocol";
+import { useToast } from "@pluma/ui";
 import { AlertTriangle, BookOpen, Copy, Search, Star } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";

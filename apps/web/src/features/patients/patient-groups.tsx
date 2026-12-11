@@ -1,5 +1,5 @@
-import type { PatientGroup } from "@medsuite/contracts/clinical/workspace-ops";
-import { Dialog, useToast } from "@medsuite/ui";
+import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
+import { Dialog, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useConfirmDialog } from "../../components/confirm-dialog";

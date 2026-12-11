@@ -1,9 +1,9 @@
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import type { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { Schema } from "effect";
-import { canonicalBytes, open, parseEnvelope, seal } from "@medsuite/vault-crypto";
-import type { EncryptedEnvelope } from "@medsuite/vault-crypto";
+import { canonicalBytes, open, parseEnvelope, seal } from "@pluma/vault-crypto";
+import type { EncryptedEnvelope } from "@pluma/vault-crypto";
 import { decodeCanonical, VaultError } from "./format";
 
 const chunkBytes = 65536;

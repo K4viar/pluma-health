@@ -1,4 +1,4 @@
-import { clinicalReviewFields, clinicalReviewOptions } from "@medsuite/client-runtime/rx-library";
+import { clinicalReviewFields, clinicalReviewOptions } from "@pluma/client-runtime/rx-library";
 import {
   consultationAiPreferenceOptions,
   consultationAllowsAi,
@@ -7,11 +7,11 @@ import {
   type EncounterDraft,
   type RichTextContent,
   type UpdateConsultationInput,
-} from "@medsuite/contracts/consultation";
+} from "@pluma/contracts/consultation";
 import {
   encounterDocumentKindSchema,
   encounterDocumentSchema,
-} from "@medsuite/contracts/clinical/encounter-documents";
+} from "@pluma/contracts/clinical/encounter-documents";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
@@ -25,7 +25,7 @@ import {
   reconcileEncounter,
   saveReviewedEncounter,
 } from "./encounter-note";
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import { richTextToPlainText } from "@pluma/shared/rich-text";
 import { Action, Field, Message, Section, SelectField, TabBar } from "../../ui";
 import { SharedNote, useEncounterLink } from "./capture";
 import { EncounterProposals } from "./encounter-proposals";

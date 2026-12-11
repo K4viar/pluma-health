@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   timiNsteInputSchema,
   type TimiNsteInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/timi-no-iam-sem-supra/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/timi-no-iam-sem-supra/schema";
 
 export const timiNsteFields: SimpleCalculatorField[] = [
   { kind: "yes-no", name: "isAgeAtLeast65", label: "Idade >=65 anos", placeholder: "Selecione" },

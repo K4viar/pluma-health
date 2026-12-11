@@ -4,15 +4,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Schema } from "effect";
-import { ModelRegistry } from "@medsuite/ai-pipeline";
-import { SttProvider } from "@medsuite/contracts/ai/provider-config";
+import { ModelRegistry } from "@pluma/ai-pipeline";
+import { SttProvider } from "@pluma/contracts/ai/provider-config";
 import type {
   ClinicianAiSettings,
   CloudZdrProvider,
   LocalProvider,
-} from "@medsuite/contracts/ai/provider-config";
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
+} from "@pluma/contracts/ai/provider-config";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
+import type { NativeActor } from "@pluma/contracts/native-patient";
 import { makeNativeRuntime } from "../src/native-runtime";
 import { AiSettingsService } from "../src/services/ai-settings";
 import { EncounterAiService } from "../src/services/encounter-ai";
@@ -25,7 +25,7 @@ import { VaultLifecycleService } from "../src/services/vault-lifecycle";
 
 test("deactivating managed OpenMed preserves local decisions and blocks cloud generation", async () => {
   if (!supportedResources().includes("deidentification")) return;
-  const directory = await mkdtemp(join(tmpdir(), "medsuite-managed-ai-"));
+  const directory = await mkdtemp(join(tmpdir(), "pluma-managed-ai-"));
   const openMed = catalog.deidentification.stable;
   const paths = installPaths(directory, "deidentification", openMed);
   await mkdir(dirname(paths.python), { recursive: true });
@@ -75,7 +75,7 @@ test("deactivating managed OpenMed preserves local decisions and blocks cloud ge
     },
   } satisfies ClinicianAiSettings;
   const answer = { protocol: { type: "noul", noul: 0.9 } } as const;
-  const runtime = makeNativeRuntime(join(directory, "clinic.pepvault"), {
+  const runtime = makeNativeRuntime(join(directory, "clinic.plumavault"), {
     localAi: { managedResources: resources, localAiDirectory: join(directory, "external") },
     models: {
       allowlist: [
@@ -138,7 +138,7 @@ test("deactivating managed OpenMed preserves local decisions and blocks cloud ge
 });
 
 test("an active encounter sends new measurements to Cloud ZDR without patient identifiers", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "medsuite-encounter-ai-"));
+  const directory = await mkdtemp(join(tmpdir(), "pluma-encounter-ai-"));
   const provider = {
     kind: "cloud_zdr",
     providerId: "synthetic",
@@ -189,7 +189,7 @@ test("an active encounter sends new measurements to Cloud ZDR without patient id
       warnings: [],
     })),
   });
-  const runtime = makeNativeRuntime(join(directory, "clinic.pepvault"), {
+  const runtime = makeNativeRuntime(join(directory, "clinic.plumavault"), {
     models: {
       allowlist: [
         {

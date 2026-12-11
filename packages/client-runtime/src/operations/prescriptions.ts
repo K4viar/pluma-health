@@ -3,18 +3,18 @@ import type {
   CreatePrescriptionInput,
   PrescriptionPreviewInput,
   UpdatePrescriptionInput,
-} from "@medsuite/contracts/prescription";
+} from "@pluma/contracts/prescription";
 import {
   prescriptionListOutputSchema,
   prescriptionOutputSchema,
   prescriptionPreviewOutputSchema,
-} from "@medsuite/contracts/prescription";
+} from "@pluma/contracts/prescription";
 import {
   PediatricCheckResult,
   PediatricWeightOutput,
   RxCatalogOutput,
   type PediatricCheckInput,
-} from "@medsuite/contracts/rx/protocol";
+} from "@pluma/contracts/rx/protocol";
 import type { RpcClientNode } from "../rpc/protocol";
 
 export function createPrescriptionOperations(api: RpcClientNode) {

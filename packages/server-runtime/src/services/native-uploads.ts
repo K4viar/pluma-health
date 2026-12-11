@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalBytes, newKey, seal, open, parseEnvelope } from "@medsuite/vault-crypto";
-import { newId } from "@medsuite/shared/ids";
-import { AppError } from "@medsuite/shared/errors";
-import { nativeRestoreUploadMaxBytes } from "@medsuite/contracts/vault-jobs";
+import { canonicalBytes, newKey, seal, open, parseEnvelope } from "@pluma/vault-crypto";
+import { newId } from "@pluma/shared/ids";
+import { AppError } from "@pluma/shared/errors";
+import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
 const chunkBytes = 65536;
 interface Upload {
   readonly id: string;
@@ -19,7 +19,7 @@ interface Upload {
   cancel: (() => void) | null;
 }
 export class EncryptedRestoreUploads {
-  readonly directory = mkdtempSync(join(tmpdir(), "pep-restore-input-"));
+  readonly directory = mkdtempSync(join(tmpdir(), "pluma-restore-input-"));
   private readonly uploads = new Map<string, Upload>();
   private closed = false;
   epoch = 0;

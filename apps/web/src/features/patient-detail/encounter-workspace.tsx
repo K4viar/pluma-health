@@ -1,24 +1,24 @@
 import { Link } from "@tanstack/react-router";
 import { SignedPdfActions } from "../signed-pdf-actions";
 import { VidaasSigningPanel } from "../vidaas-signing-panel";
-import type { RxSuggestionContext } from "@medsuite/client-runtime/rx-library";
+import type { RxSuggestionContext } from "@pluma/client-runtime/rx-library";
 import {
   clinicalTemplateFields,
   countClinicalTemplateFields,
   hasClinicalTemplatePolicy,
   richTextToPlainText,
-} from "@medsuite/shared/rich-text";
-import { fillClinicalTemplateField } from "@medsuite/client-runtime/template-sections";
+} from "@pluma/shared/rich-text";
+import { fillClinicalTemplateField } from "@pluma/client-runtime/template-sections";
 import { listLibraryTemplates } from "../../lib/api/library";
 import {
   consultationAiPreferenceOptions,
   consultationAllowsAi,
   type Consultation,
   type ConsultationAiPreference,
-} from "@medsuite/contracts/consultation";
-import type { EncounterDocument } from "@medsuite/contracts/clinical/encounter-documents";
-import type { PatientSafetyEntry } from "@medsuite/contracts/patient-safety";
-import { DropdownMenu, DropdownMenuItem, useToast } from "@medsuite/ui";
+} from "@pluma/contracts/consultation";
+import type { EncounterDocument } from "@pluma/contracts/clinical/encounter-documents";
+import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
+import { DropdownMenu, DropdownMenuItem, useToast } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
 import {
@@ -124,7 +124,7 @@ export interface EncounterCalculatorActions {
   calculate: (
     calculatorId: string,
     signal: AbortSignal,
-  ) => Promise<readonly import("@medsuite/contracts/medcalc/extraction").ScoreProposalCard[]>;
+  ) => Promise<readonly import("@pluma/contracts/medcalc/extraction").ScoreProposalCard[]>;
 }
 
 export function EncounterWorkspace({
@@ -1355,9 +1355,9 @@ function AdditionalDocument({
     const saveActiveDocument = () => {
       if (canSave) saveDocument();
     };
-    globalThis.document.addEventListener("pep-save-consultation", saveActiveDocument);
+    globalThis.document.addEventListener("pluma-save-consultation", saveActiveDocument);
     return () =>
-      globalThis.document.removeEventListener("pep-save-consultation", saveActiveDocument);
+      globalThis.document.removeEventListener("pluma-save-consultation", saveActiveDocument);
   }, [canSave, saveDocument]);
 
   const markDirty = () => {

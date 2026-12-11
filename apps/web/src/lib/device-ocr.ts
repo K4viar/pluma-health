@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { OcrExtractionResult, ocrMaxBytes, type OcrMediaType } from "@medsuite/contracts/ai/ocr";
+import { OcrExtractionResult, ocrMaxBytes, type OcrMediaType } from "@pluma/contracts/ai/ocr";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
 export function supportsDeviceOcr() {

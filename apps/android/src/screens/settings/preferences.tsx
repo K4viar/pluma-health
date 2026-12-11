@@ -7,13 +7,13 @@ import {
   probeConnectRoutes,
   type RouteOrderPreference,
   type RouteProbeResult,
-} from "@medsuite/client-runtime/connection";
+} from "@pluma/client-runtime/connection";
 import {
   notificationPreferencesSchema,
   trashItemSummarySchema,
   type NotificationPreferences,
-} from "@medsuite/contracts/clinical/workspace-ops";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+} from "@pluma/contracts/clinical/workspace-ops";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { copyText } from "../../clipboard";
 import type { ScreenProps } from "../../navigation";
 import { platform, type Hub } from "../../hub";

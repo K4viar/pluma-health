@@ -1,4 +1,4 @@
-import { parseLocalDateTime } from "@medsuite/medcalc-core/shared/lib/localDateTime";
+import { parseLocalDateTime } from "@pluma/medcalc-core/shared/lib/localDateTime";
 
 export function countDigitsBeforeCursor(raw: string, cursorPosition: number): number {
   return raw.slice(0, cursorPosition).replace(/[^\d]/g, "").length;

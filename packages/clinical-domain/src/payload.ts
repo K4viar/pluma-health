@@ -1,10 +1,10 @@
-import type { RichTextContent } from "@medsuite/contracts/consultation";
+import type { RichTextContent } from "@pluma/contracts/consultation";
 import {
   maxPatientDocumentBytes,
   patientDocumentFileFormats,
-} from "@medsuite/contracts/patient-document";
-import { clinicalTypographyStyle, readClinicalTemplateField } from "@medsuite/shared/rich-text";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/patient-document";
+import { clinicalTypographyStyle, readClinicalTemplateField } from "@pluma/shared/rich-text";
+import { AppError } from "@pluma/shared/errors";
 
 export function expectEncounterContext(
   consultationId: string | null | undefined,

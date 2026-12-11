@@ -1,6 +1,6 @@
-import { TransportError } from "@medsuite/contracts/errors";
-import { NativeOkSchema } from "@medsuite/contracts/native-auth";
-import { UuidString } from "@medsuite/contracts/schema";
+import { TransportError } from "@pluma/contracts/errors";
+import { NativeOkSchema } from "@pluma/contracts/native-auth";
+import { UuidString } from "@pluma/contracts/schema";
 import {
   DeltaConflictReviewSchema,
   DeltaJobSummarySchema,
@@ -10,7 +10,7 @@ import {
   type DeltaExportInputSchema,
   type DeltaPreflightInputSchema,
   type DeltaResolveInputSchema,
-} from "@medsuite/contracts/vault-delta";
+} from "@pluma/contracts/vault-delta";
 import { Cause, Schema } from "effect";
 import { captureOperationAccess } from "../authorization/request-access";
 import type { ClientHttpOptions } from "../rpc/client";
@@ -118,7 +118,7 @@ export function createVaultDeltaOperations(baseUrl: RpcBaseUrl, options: ClientH
             const sha256 = response.headers.get("X-Content-SHA256") ?? "";
             const fileName = parseAttachmentName(
               response.headers.get("Content-Disposition"),
-              `${sha256 || "vault"}.pepdelta`,
+              `${sha256 || "vault"}.plumadelta`,
             );
             return { blob, fileName, sha256 };
           },
@@ -153,7 +153,7 @@ export function createVaultDeltaOperations(baseUrl: RpcBaseUrl, options: ClientH
             } catch {
               throw new TransportError({
                 status: 0,
-                message: "Não foi possível enviar o arquivo .pepdelta.",
+                message: "Não foi possível enviar o arquivo .plumadelta.",
               });
             }
             return Schema.decodeUnknownSync(uploadOutput)(await readJson(response));
@@ -164,7 +164,7 @@ export function createVaultDeltaOperations(baseUrl: RpcBaseUrl, options: ClientH
           if (Cause.isTimeoutError(error))
             throw new TransportError({
               status: 0,
-              message: "Não foi possível enviar o arquivo .pepdelta.",
+              message: "Não foi possível enviar o arquivo .plumadelta.",
             });
           throw error;
         }),

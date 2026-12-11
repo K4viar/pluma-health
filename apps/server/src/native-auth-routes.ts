@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Effect } from "effect";
 import type { Context, Hono } from "hono";
-import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
 import {
   changePasswordInputSchema,
   removeUserPinInputSchema,
@@ -9,10 +9,10 @@ import {
   signInWithPasswordInputSchema,
   signInWithPinInputSchema,
   updateMyProfileInputSchema,
-} from "@medsuite/contracts/auth";
-import { NativeInitialAdminInputSchema } from "@medsuite/contracts/native-auth";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { nativeSystemAuditReducer } from "@medsuite/projections/system-audit";
+} from "@pluma/contracts/auth";
+import { NativeInitialAdminInputSchema } from "@pluma/contracts/native-auth";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { nativeSystemAuditReducer } from "@pluma/projections/system-audit";
 import {
   buildClearSessionCookie,
   buildSessionCookie,
@@ -27,11 +27,11 @@ import {
   signInWithPin,
   signOutSession,
   updateOwnLocalProfile,
-} from "@medsuite/server-runtime/native-auth";
-import type { NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { WebSocketConnectionsService } from "@medsuite/server-runtime/websocket-connections";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/server-runtime/native-auth";
+import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
+import { newId } from "@pluma/shared/ids";
 import type { registerNativeRequestSecurity } from "./native-request-security";
 import {
   decodeNativeRequest,

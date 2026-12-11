@@ -5,7 +5,7 @@ import { parseSchemaForm } from "../index";
 import {
   lawtonInputSchema,
   type LawtonInput,
-} from "@medsuite/medcalc-core/apps/functional-palliative/functional-performance-status/modes/lawton/schema";
+} from "@pluma/medcalc-core/apps/functional-palliative/functional-performance-status/modes/lawton/schema";
 
 const domainKey = Schema.Literals(Struct.keys(lawtonInputSchema.fields));
 const lawtonFormDescriptor = Schema.Struct({

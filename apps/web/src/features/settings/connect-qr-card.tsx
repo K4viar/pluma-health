@@ -5,9 +5,9 @@ import {
   normalizeRouteOrigin,
   prioritizeConnectRoutes,
   type RouteOrderPreference,
-} from "@medsuite/client-runtime/connection";
-import type { ConnectRoute, ConnectRouteProvider } from "@medsuite/contracts/pairing-token";
-import { Dialog } from "@medsuite/ui";
+} from "@pluma/client-runtime/connection";
+import type { ConnectRoute, ConnectRouteProvider } from "@pluma/contracts/pairing-token";
+import { Dialog } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, Copy, QrCode, RefreshCw, Smartphone, Wifi } from "lucide-react";

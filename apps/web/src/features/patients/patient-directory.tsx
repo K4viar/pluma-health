@@ -1,4 +1,4 @@
-import { Avatar, DropdownMenu, DropdownMenuItem } from "@medsuite/ui";
+import { Avatar, DropdownMenu, DropdownMenuItem } from "@pluma/ui";
 import { Link } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

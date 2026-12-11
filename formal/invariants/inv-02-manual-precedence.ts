@@ -1,4 +1,4 @@
-import { SourceConflict } from "@medsuite/contracts";
+import { SourceConflict } from "@pluma/contracts";
 import { Schema, SchemaAST } from "effect";
 import { type Awaitable, InvariantCheck } from "./check";
 

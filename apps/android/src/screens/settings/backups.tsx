@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { NativeBackupPolicy } from "@medsuite/contracts/vault-jobs";
+import type { NativeBackupPolicy } from "@pluma/contracts/vault-jobs";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";
 import { Action, Field, Message, Section, SwitchRow } from "../../ui";
@@ -153,7 +153,7 @@ export function Backups(props: ScreenProps) {
                           </Message>
                         ) : (
                           <Save
-                            label="Salvar arquivo .pepvault no aparelho"
+                            label="Salvar arquivo .plumavault no aparelho"
                             activity="download"
                             run={() => hub.snapshotFiles.save(result.artifactId)}
                           />
@@ -189,7 +189,7 @@ export function Backups(props: ScreenProps) {
         <Section title="Restaurar cofre">
           {!draft && (
             <Save
-              label="Escolher arquivo .pepvault"
+              label="Escolher arquivo .plumavault"
               run={() => hub.snapshotFiles.upload()}
               done={(u) => change({ kind: "upload", uploadId: u.uploadId, title: u.sha256 })}
             />

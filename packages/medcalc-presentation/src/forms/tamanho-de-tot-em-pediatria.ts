@@ -4,7 +4,7 @@ import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import {
   pediatricEtTubeInputSchema,
   type PediatricEtTubeInput,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/tamanho-de-tot-em-pediatria/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/tamanho-de-tot-em-pediatria/schema";
 
 export const pediatricEtTubeFields: SimpleCalculatorField[] = [
   {

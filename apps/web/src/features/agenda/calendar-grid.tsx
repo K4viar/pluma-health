@@ -1,10 +1,10 @@
-import type { Appointment } from "@medsuite/contracts/appointment";
-import type { ScheduleBlock } from "@medsuite/contracts/clinical/schedule";
+import type { Appointment } from "@pluma/contracts/appointment";
+import type { ScheduleBlock } from "@pluma/contracts/clinical/schedule";
 import {
   calendarHours as hours,
   civilDate,
   minutesOfTime as timeMinutes,
-} from "@medsuite/shared/agenda-calendar";
+} from "@pluma/shared/agenda-calendar";
 import { useEffect, useState } from "react";
 import { localDateTimeInput } from "./appointment-editor";
 import { weekdayTitle, type AgendaView } from "./calendar-dates";

@@ -2,9 +2,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Schema } from "effect";
-import type { ClinicianAiSettings } from "@medsuite/contracts/ai/provider-config";
+import type { ClinicianAiSettings } from "@pluma/contracts/ai/provider-config";
 import {
-  PepApiClient,
+  PlumaApiClient,
   runSequential,
   spawnDisposableServer,
   SyntheticCredentialsSchema,
@@ -113,7 +113,7 @@ ESCOPO E SUÍTES:
   --max-cpwer FLOAT         Limite máximo de cpWER por áudio (padrão: 0.35).
 
 DATASET E RELATÓRIOS:
-  --dataset-dir PATH        Diretório de cache do dataset (padrão: ~/.cache/pep-local/datasets/...).
+  --dataset-dir PATH        Diretório de cache do dataset (padrão: ~/.cache/pluma-health/datasets/...).
   --no-download             Não baixar arquivos ausentes do HuggingFace.
   --report PATH             Escreve relatório JSON estruturado (sem dados reais de pacientes).
   --json                    Imprime o relatório JSON final em stdout (progresso vai para stderr).
@@ -379,7 +379,7 @@ async function main(): Promise<void> {
       progress(`[setup] Servidor pronto em ${targetOrigin} (PID ${managed.pid})`);
     }
 
-    const client = new PepApiClient(targetOrigin);
+    const client = new PlumaApiClient(targetOrigin);
     let activeCredentials: SyntheticCredentials;
 
     if (values.spawn || values["create-vault"]) {
@@ -438,7 +438,7 @@ async function main(): Promise<void> {
     const expectRefinement = refinement
       ? refinement === "on"
       : preflight.aiSettings.stt?.kind === "nemotron" &&
-        (!values.spawn || (process.env.PEP_LOCAL_REFINEMENT_ENABLED ?? "1") === "1");
+        (!values.spawn || (process.env.PLUMA_REFINEMENT_ENABLED ?? "1") === "1");
     let medcalc: MedCalcStageResult | undefined;
     let zdr: ZdrStageResult | undefined;
     let caseResults: CaseStageResult[] = [];

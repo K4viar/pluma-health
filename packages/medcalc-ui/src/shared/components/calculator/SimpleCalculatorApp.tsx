@@ -15,7 +15,7 @@ import {
   type ClinicalEvaluateOptions,
   type ClinicalEvaluation,
   type SimpleCalculatorResult,
-} from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-core/shared/clinical/index";
 
 import {
   buildInitialState,
@@ -26,7 +26,7 @@ import {
   reviewSimpleFormInputs,
   usesChecklistDraft,
   type SimpleCalculatorField,
-} from "@medsuite/medcalc-presentation";
+} from "@pluma/medcalc-presentation";
 
 import CopyButton from "../ui/CopyButton";
 import { CalculatorActionButton } from "./CalculatorActionButton";
@@ -42,7 +42,7 @@ import { CalculatorResult } from "./CalculatorResult";
 import { CalculatorResultNavigation } from "./CalculatorResultNavigation";
 import { CalculatorScoreScale } from "./CalculatorScoreScale";
 import { CalculatorStack } from "./CalculatorStack";
-import type { FormInputResult } from "@medsuite/medcalc-presentation";
+import type { FormInputResult } from "@pluma/medcalc-presentation";
 import { type CalculatorReviewState, getFormStatusItems } from "./formStatus";
 import {
   useCalculatorCaseState,
@@ -56,11 +56,8 @@ import {
   getEmptySelectOptionLabel,
   shouldRenderEmptySelectOption,
   type SimpleFormState,
-} from "@medsuite/medcalc-presentation";
-import {
-  formatSimpleResultCopy,
-  formatSimpleResultShortCopy,
-} from "@medsuite/medcalc-presentation";
+} from "@pluma/medcalc-presentation";
+import { formatSimpleResultCopy, formatSimpleResultShortCopy } from "@pluma/medcalc-presentation";
 import { calculatorSelectClassName } from "./styles";
 import { CalculatorBooleanChoice } from "./CalculatorBooleanChoice";
 import { useAsyncClinicalEvaluation } from "./useAsyncClinicalEvaluation";

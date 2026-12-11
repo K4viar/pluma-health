@@ -1,4 +1,4 @@
-import { ocrMaxBytes, ocrMediaTypes, type OcrUploadInput } from "@medsuite/contracts/ai/ocr";
+import { ocrMaxBytes, ocrMediaTypes, type OcrUploadInput } from "@pluma/contracts/ai/ocr";
 
 export async function readOcrUpload(
   file: File,

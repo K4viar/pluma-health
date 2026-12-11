@@ -12,25 +12,25 @@ import {
   updateHolidayPreferenceInputSchema,
   upsertScheduleAvailabilityInputSchema,
   waitlistStatusSchema,
-} from "@medsuite/contracts/clinical/schedule";
+} from "@pluma/contracts/clinical/schedule";
 import type {
   CreateScheduleBlockInput,
   ScheduleBlock,
   Weekday,
   WaitlistEntry,
-} from "@medsuite/contracts/clinical/schedule";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { idSchema, isoDateTimeSchema, calendarDateSchema } from "@medsuite/contracts/shared";
+} from "@pluma/contracts/clinical/schedule";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { idSchema, isoDateTimeSchema, calendarDateSchema } from "@pluma/contracts/shared";
 import {
   brazilianNationalHolidays,
   upcomingHolidays,
   computeAvailableSlots,
   detectScheduleConflicts,
   scheduleLocalDate,
-} from "@medsuite/clinical-domain/schedule-slots";
-import { clinicTimeZone } from "@medsuite/clinical-domain/clinic-calendar";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/clinical-domain/schedule-slots";
+import { clinicTimeZone } from "@pluma/clinical-domain/clinic-calendar";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
 import { listLocalUsers } from "../auth/local-auth";
 import type { ClinicalContext } from "./context";
 

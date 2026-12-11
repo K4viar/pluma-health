@@ -13,8 +13,8 @@ export function inklingProfile(env: Readonly<Record<string, string | undefined>>
       throw new Error(`Invalid ${name}: expected an integer in ${min}..${max}.`);
     return Number(value);
   };
-  const parallel = integer("PEP_LOCAL_INKLING_PARALLEL", 1, 1, 4);
-  const maxContext = integer("PEP_LOCAL_INKLING_CONTEXT", 4096, 4096, 73728);
+  const parallel = integer("PLUMA_INKLING_PARALLEL", 1, 1, 4);
+  const maxContext = integer("PLUMA_INKLING_CONTEXT", 4096, 4096, 73728);
   // Refuse an untested giant aggregate KV allocation even with explicit opt-in.
   if (parallel * maxContext > 73728)
     throw new Error("Inkling parallel × context exceeds the local profile KV budget.");

@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   dkaSeverityInputSchema,
   type DkaSeverityInput,
-} from "@medsuite/medcalc-core/apps/endocrine-metabolic-nutrition/diabetes-acute-metabolic/modes/gravidade-da-cetoacidose-diabetica/schema";
+} from "@pluma/medcalc-core/apps/endocrine-metabolic-nutrition/diabetes-acute-metabolic/modes/gravidade-da-cetoacidose-diabetica/schema";
 
 export const INITIAL_DKA_SEVERITY_FORM_STATE: Record<keyof DkaSeverityInput, string> = {
   isAdult: "",

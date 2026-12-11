@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { firstBhutaniSample } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
-import type { BilirubinMeasurement } from "@medsuite/medcalc-presentation/resultCharts";
-import { MEASURE_TYPE_LABELS } from "@medsuite/medcalc-presentation/instruments/neonatal-bilirubin";
+import { firstBhutaniSample } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
+import type { BilirubinMeasurement } from "@pluma/medcalc-presentation/resultCharts";
+import { MEASURE_TYPE_LABELS } from "@pluma/medcalc-presentation/instruments/neonatal-bilirubin";
 import { Action, ActionRow, Dialog, Field, Message, Section, SegmentedControl } from "../../ui";
 import type { Draft } from "./form";
 import { readTrend, type MeasurementRecord, type TrendDraft } from "./measurement-history";

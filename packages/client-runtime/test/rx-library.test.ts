@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { ProtocolId } from "@medsuite/contracts/primitives/ids";
-import type { RxProtocol } from "@medsuite/contracts/rx/protocol";
+import { ProtocolId } from "@pluma/contracts/primitives/ids";
+import type { RxProtocol } from "@pluma/contracts/rx/protocol";
 import {
   extractProtocolDraftOptions,
   filterRxCatalog,

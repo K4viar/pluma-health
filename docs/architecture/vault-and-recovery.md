@@ -71,7 +71,7 @@ Verified copies preserve referenced durable blobs and omit temporary audio.
 
 Facts bind stream, scope and sequence to their authenticated envelopes and signed device
 history. The vault uses ML-DSA-65 for facts, device authorization, checkpoints, snapshot manifests, and deltas. SQLite stores signatures as binary bytes. JSON interfaces use Base64url. Checkpoints commit to Merkle roots over ordered fact hashes.
-For rollback detection, retain a newer trusted `.pepcheckpoint` outside the vault and pin
+For rollback detection, retain a newer trusted `.plumacheckpoint` outside the vault and pin
 it with `--checkpoint`. The hub authenticates the vault and anchor and compares vault ID,
 signer, sequence and root. A valid older prefix satisfies that minimum. A missing, invalid,
 newer or divergent configured anchor prevents unlock. An attacker who can roll back both
@@ -83,19 +83,19 @@ standard input. Published checkpoints use exclusive filenames and public metadat
 
 ## Snapshots
 
-Immutable, verified `.pepvault` snapshots carry a consistent copy for recovery and peer
+Immutable, verified `.plumavault` snapshots carry a consistent copy for recovery and peer
 enrollment. Publication stages and authenticates the active vault, verifies referenced durable
 blobs and publishes exclusively as a Zstandard frame at level 22. A matching retry authenticates the existing snapshot and reuses its bytes. The restore flow expands the frame into an encrypted SQLite image before verifying it. Use the corresponding older app version for backups from earlier vault formats. Keep the
 working database and its sidecars outside synchronized folders.
 
 ## Delta transfer between enrolled peers
 
-Transfer immutable signed encrypted `.pepdelta` files between independently enrolled
+Transfer immutable signed encrypted `.plumadelta` files between independently enrolled
 working copies of the same vault. Start each peer from a verified snapshot. Review the
 source, sequence range, and pending clinical conflicts before using `APLICAR`. Apply
 creates an encrypted safety snapshot and appends original signed facts without replacing
 the working vault. Use the CLI or the authenticated backup job API. The
-[delta protocol](pepdelta-protocol.md) defines framing, authorization, recovery and operation.
+[delta protocol](plumadelta-protocol.md) defines framing, authorization, recovery and operation.
 
 The clinically visible projection of a conflicted stream stays at its last shared revision until
 a clinician explicitly resolves it through the authenticated CLI or API. A resolution records the
@@ -130,7 +130,7 @@ a new path. The vault has no legacy importer. [Local access and recovery](../acc
 ## Administrator recovery
 
 Stop the server that owns the vault. Run
-`bun run recover:admin -- --confirm-local-recovery --vault <local.pepvault>` from the repository.
+`bun run recover:admin -- --confirm-local-recovery --vault <local.plumavault>` from the repository.
 The release executable exposes the same operation with `--recover-admin`.
 Provide `recoveryPassphrase`, `email`, `newPassword` and `reason` as JSON on protected
 standard input. Recovery authenticates the vault, requires an existing administrator,
@@ -152,7 +152,7 @@ No automatic destruction of signed clinical history is introduced. Indefinite re
 ### Selective clinical archives
 
 Independent schedules and destinations support both a full operational snapshot and an encrypted selective
-clinical archive (`.pepclinical`). The selective profile independently includes or excludes
+clinical archive (`.plumaclinical`). The selective profile independently includes or excludes
 raw transcript facts, drafts and scheduling data. The default selective profile excludes all
 three. Patient identity and clinical records, approved encounter documents and subsequent
 amendments, archived documents/audio and their consent/retention events are preserved.

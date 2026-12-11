@@ -1,5 +1,5 @@
 import type { AccessScope } from "../authorization/access-scope";
-import type { RevisionEntityType } from "@medsuite/contracts/revision";
+import type { RevisionEntityType } from "@pluma/contracts/revision";
 
 export function createQueryKeys(getAccessScope: () => AccessScope) {
   const privateKey = <T extends readonly (string | number)[]>(...parts: T) =>

@@ -1,14 +1,14 @@
-import { TransportError } from "@medsuite/contracts/errors";
+import { TransportError } from "@pluma/contracts/errors";
 import { Schema } from "effect";
-import { requestJson, type RpcMethod, type RpcRequestInput } from "@medsuite/client-runtime/rpc";
-import { consultationOutputSchema, consultationSchema } from "@medsuite/contracts/consultation";
+import { requestJson, type RpcMethod, type RpcRequestInput } from "@pluma/client-runtime/rpc";
+import { consultationOutputSchema, consultationSchema } from "@pluma/contracts/consultation";
 import {
   encounterDocumentSchema,
   letterheadSchema,
   type CreateEncounterDocumentInput,
   type GlobalEncounterListQuery,
   type UpdateEncounterDocumentInput,
-} from "@medsuite/contracts/clinical/encounter-documents";
+} from "@pluma/contracts/clinical/encounter-documents";
 import { clientRuntime } from "../../connection/runtime";
 import { getActiveApiBaseUrl } from "./client";
 

@@ -5,7 +5,7 @@ import {
   pasiInputSchema,
   type PasiInput,
   type PasiRegionInput,
-} from "@medsuite/medcalc-core/apps/rheumatology-dermatology/dermatology-severity/modes/gravidade-da-psoriase-pasi/schema";
+} from "@pluma/medcalc-core/apps/rheumatology-dermatology/dermatology-severity/modes/gravidade-da-psoriase-pasi/schema";
 
 type PasiRegionKey = keyof PasiInput;
 type PasiFormField = `${PasiRegionKey}.${keyof PasiRegionInput}`;

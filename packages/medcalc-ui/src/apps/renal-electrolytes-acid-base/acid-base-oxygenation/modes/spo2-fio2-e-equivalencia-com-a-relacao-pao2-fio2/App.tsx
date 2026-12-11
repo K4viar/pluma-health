@@ -6,11 +6,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateSpo2Fio2 } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/spo2-fio2-e-equivalencia-com-a-relacao-pao2-fio2/calculate";
+import { evaluateSpo2Fio2 } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/spo2-fio2-e-equivalencia-com-a-relacao-pao2-fio2/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/spo2-fio2-e-equivalencia-com-a-relacao-pao2-fio2";
+} from "@pluma/medcalc-presentation/forms/spo2-fio2-e-equivalencia-com-a-relacao-pao2-fio2";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

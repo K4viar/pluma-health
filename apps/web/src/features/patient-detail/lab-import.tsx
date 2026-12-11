@@ -5,9 +5,9 @@ import {
   labApproval,
   reviewRows,
   type LabReviewRow,
-} from "@medsuite/client-runtime/lab-review";
-import { ocrMediaTypes, type LabExtractionProposal } from "@medsuite/contracts/ai/ocr";
-import { DotSquare } from "@medsuite/ui";
+} from "@pluma/client-runtime/lab-review";
+import { ocrMediaTypes, type LabExtractionProposal } from "@pluma/contracts/ai/ocr";
+import { DotSquare } from "@pluma/ui";
 import { Button, Field, Input } from "../../components/ui/primitives";
 import { clinicalApi } from "../../lib/api/client";
 import { getEnvironment } from "../../lib/api/settings";

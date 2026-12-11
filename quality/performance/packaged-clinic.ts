@@ -4,10 +4,10 @@ import { join } from "node:path";
 export function launchPackagedClinic(executablePath: string, directory: string, vaultPath: string) {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !/^(?:PEP_LOCAL_|MEDCALC_LEAN_|ELECTRON_|NODE_OPTIONS$)/u.test(key))
+    if (value !== undefined && !/^(?:PLUMA_|MEDCALC_LEAN_|ELECTRON_|NODE_OPTIONS$)/u.test(key))
       env[key] = value;
   }
-  env["PEP_LOCAL_DISABLE_OS_KEYRING"] = "1";
+  env["PLUMA_DISABLE_OS_KEYRING"] = "1";
   return electron.launch({
     executablePath,
     cwd: directory,
@@ -38,7 +38,7 @@ export async function inspectPackagedClinic(app: ElectronApplication) {
   const serverPath = join(
     metadata.resources,
     "server",
-    process.platform === "win32" ? "pep-local.exe" : "pep-local",
+    process.platform === "win32" ? "pluma-health.exe" : "pluma-health",
   );
   const page = await app.firstWindow({ timeout: 120_000 });
   page.setDefaultTimeout(120_000);

@@ -1,9 +1,9 @@
 import { Schema } from "effect";
 import type { Context, Hono } from "hono";
-import { idSchema } from "@medsuite/contracts/shared";
-import type { Permission } from "@medsuite/contracts/permissions";
-import { AppError } from "@medsuite/shared/errors";
-import type { NativeClinicalRepository } from "@medsuite/server-runtime/native-clinical";
+import { idSchema } from "@pluma/contracts/shared";
+import type { Permission } from "@pluma/contracts/permissions";
+import { AppError } from "@pluma/shared/errors";
+import type { NativeClinicalRepository } from "@pluma/server-runtime/native-clinical";
 import type { NativeClinicalRunner } from "./native-clinical-routes";
 
 function query(c: Context) {

@@ -1,26 +1,26 @@
-import { auditEventSchema, auditEventListQuerySchema } from "@medsuite/contracts/audit";
-import type { AuditEvent, AuditEntityType } from "@medsuite/contracts/audit";
+import { auditEventSchema, auditEventListQuerySchema } from "@pluma/contracts/audit";
+import type { AuditEvent, AuditEntityType } from "@pluma/contracts/audit";
 import {
   appSettingsSchema,
   updateSettingsInputSchema,
   unsignedDocumentFooter,
-} from "@medsuite/contracts/settings";
-import { dashboardOutputSchema } from "@medsuite/contracts/dashboard";
-import { appointmentWindowSchema } from "@medsuite/contracts/appointment";
-import { consultationTemplateSchema } from "@medsuite/contracts/clinical-summary";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { readClinicalRecordPayload, isClinicalRecordType } from "@medsuite/clinical-facts/record";
-import { decodeSystemEvent } from "@medsuite/clinical-facts/system-audit";
-import { searchNativePatients } from "@medsuite/projections/patient";
-import { AppError } from "@medsuite/shared/errors";
-import type { JsonValue } from "@medsuite/contracts/shared";
+} from "@pluma/contracts/settings";
+import { dashboardOutputSchema } from "@pluma/contracts/dashboard";
+import { appointmentWindowSchema } from "@pluma/contracts/appointment";
+import { consultationTemplateSchema } from "@pluma/contracts/clinical-summary";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { readClinicalRecordPayload, isClinicalRecordType } from "@pluma/clinical-facts/record";
+import { decodeSystemEvent } from "@pluma/clinical-facts/system-audit";
+import { searchNativePatients } from "@pluma/projections/patient";
+import { AppError } from "@pluma/shared/errors";
+import type { JsonValue } from "@pluma/contracts/shared";
 import type { ClinicalContext } from "./context";
-import { isNativeJobType } from "@medsuite/clinical-facts/jobs";
-import { NativeJobEventSchema } from "@medsuite/contracts/vault-jobs";
+import { isNativeJobType } from "@pluma/clinical-facts/jobs";
+import { NativeJobEventSchema } from "@pluma/contracts/vault-jobs";
 import { Schema } from "effect";
-import { isNativePairingType } from "@medsuite/clinical-facts/pairing";
-import { NativePairingEventSchema } from "@medsuite/contracts/native-pairing";
-import { StreamResolutionType } from "@medsuite/vault-store";
+import { isNativePairingType } from "@pluma/clinical-facts/pairing";
+import { NativePairingEventSchema } from "@pluma/contracts/native-pairing";
+import { StreamResolutionType } from "@pluma/vault-store";
 
 const legacyAuditTypes: Record<string, string> = {
   PatientRegistered: "patient.created",

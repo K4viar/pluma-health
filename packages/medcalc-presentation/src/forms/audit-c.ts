@@ -1,7 +1,7 @@
 import type { SimpleFormState } from "../index";
 import { parseLeanQuestionnaire, type LeanQuestionnaireField } from "../index";
 
-import { auditCInputSchema } from "@medsuite/medcalc-core/apps/habits-screening-prevention/audit-c/schema";
+import { auditCInputSchema } from "@pluma/medcalc-core/apps/habits-screening-prevention/audit-c/schema";
 
 export function parseInput(form: SimpleFormState, fields: readonly LeanQuestionnaireField[]) {
   const neverDrinks = form["frequency"] === "0";

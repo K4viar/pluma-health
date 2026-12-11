@@ -1,11 +1,11 @@
 import { Struct, Schema } from "effect";
 import { sessionStatusSchema } from "../auth";
-import { pepServerEventSchema } from "./server-event";
+import { plumaServerEventSchema } from "./server-event";
 import { isoDateTimeSchema } from "../shared";
 import { UuidString } from "../schema";
 
 export const webSocketTicketPath = "/api/ws-tickets";
-export const webSocketTicketProtocol = "medsuite-ws.";
+export const webSocketTicketProtocol = "pluma-ws.";
 export const webSocketTicketTargetSchema = Schema.Union([
   Schema.Struct({ purpose: Schema.Literal("events") }),
   Schema.Struct({ purpose: Schema.Literal("encounter"), encounterId: UuidString }),
@@ -41,7 +41,7 @@ const serverStatusMessageSchema = Schema.Struct({
 
 const serverEventWebSocketMessageSchema = Schema.Struct({
   type: Schema.Literal("server.event"),
-  event: pepServerEventSchema,
+  event: plumaServerEventSchema,
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const serverWebSocketMessageSchema = Schema.Union([

@@ -1,4 +1,4 @@
-import { TransportError } from "@medsuite/contracts/errors";
+import { TransportError } from "@pluma/contracts/errors";
 import type { RpcBaseUrl } from "../rpc/protocol";
 
 export type AccessEpoch = () => number | null;

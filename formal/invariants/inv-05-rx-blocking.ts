@@ -1,5 +1,5 @@
-import { PrescriptionProposal, ProtocolId, type SafetyAlert } from "@medsuite/contracts";
-import type { evaluateProtocol } from "@medsuite/rx-protocols";
+import { PrescriptionProposal, ProtocolId, type SafetyAlert } from "@pluma/contracts";
+import type { evaluateProtocol } from "@pluma/rx-protocols";
 import { Schema } from "effect";
 import { isDeepStrictEqual } from "node:util";
 import { type Awaitable, createdAt, InvariantCheck, proposalContext } from "./check";

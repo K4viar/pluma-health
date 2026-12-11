@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 
 import type { CalculatorAppProps } from "../../../registry/contracts";
-import { type SimpleFormState } from "@medsuite/medcalc-presentation";
+import { type SimpleFormState } from "@pluma/medcalc-presentation";
 import {
   CalculatorActionButton,
   CalculatorCanvas,
@@ -12,11 +12,11 @@ import {
   useLeanDescriptor,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateMalignantHyperthermia } from "@medsuite/medcalc-core/apps/perioperative-anesthesia/hipertermia-maligna/calculate";
+import { evaluateMalignantHyperthermia } from "@pluma/medcalc-core/apps/perioperative-anesthesia/hipertermia-maligna/calculate";
 import {
   malignantHyperthermiaFieldsFromSchema,
   parseInput,
-} from "@medsuite/medcalc-presentation/forms/hipertermia-maligna";
+} from "@pluma/medcalc-presentation/forms/hipertermia-maligna";
 
 const loadMalignantHyperthermiaDescriptor = leanFormLoader(malignantHyperthermiaFieldsFromSchema);
 

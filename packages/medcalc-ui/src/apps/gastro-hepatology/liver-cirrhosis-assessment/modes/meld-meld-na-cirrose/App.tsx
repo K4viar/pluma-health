@@ -5,8 +5,8 @@ import {
   useLeanFormOptions,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateMeld } from "@medsuite/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/meld-meld-na-cirrose/calculate";
-import { parseInput, meldFields } from "@medsuite/medcalc-presentation/forms/meld-meld-na-cirrose";
+import { evaluateMeld } from "@pluma/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/meld-meld-na-cirrose/calculate";
+import { parseInput, meldFields } from "@pluma/medcalc-presentation/forms/meld-meld-na-cirrose";
 
 export default function App({ meta }: CalculatorAppProps) {
   const fields = useLeanFormOptions(meta.id, meldFields);

@@ -1,5 +1,5 @@
 {
-  "name": "@medsuite/vault-store",
+  "name": "@pluma/vault-store",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,9 +11,9 @@
     "test": "bun test bun-test"
   },
   "dependencies": {
-    "@medsuite/contracts": "workspace:*",
-    "@medsuite/shared": "workspace:*",
-    "@medsuite/vault-crypto": "workspace:*",
+    "@pluma/contracts": "workspace:*",
+    "@pluma/shared": "workspace:*",
+    "@pluma/vault-crypto": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },

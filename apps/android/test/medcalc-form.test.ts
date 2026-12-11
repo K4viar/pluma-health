@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { createPresentationCatalog } from "@medsuite/medcalc-presentation/registry";
-import { getLeanCatalog } from "@medsuite/medcalc-core/lean/index";
-import { specializedFieldHints } from "@medsuite/medcalc-presentation/native-form";
+import { createPresentationCatalog } from "@pluma/medcalc-presentation/registry";
+import { getLeanCatalog } from "@pluma/medcalc-core/lean/index";
+import { specializedFieldHints } from "@pluma/medcalc-presentation/native-form";
 import {
   precedingBhutaniSample,
   readTrend,

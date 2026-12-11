@@ -1,8 +1,8 @@
 import type {
   BhutaniPercentilePoint,
   ThresholdMap,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
-import type { BilirubinMeasurement } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
+import type { BilirubinMeasurement } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 import { sortMeasurementsByAge } from "./sharedState";
 
 const DOMAIN_PADDING_HOURS = 6;

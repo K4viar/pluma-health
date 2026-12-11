@@ -1,8 +1,8 @@
 import {
   createVitalSignsInputSchema,
   type ClinicalSummary,
-} from "@medsuite/contracts/clinical-summary";
-import type { PatientSafetyEntry } from "@medsuite/contracts/patient-safety";
+} from "@pluma/contracts/clinical-summary";
+import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import { LabsPanel } from "./labs-panel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";

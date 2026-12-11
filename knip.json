@@ -27,7 +27,13 @@
       ]
     },
     "apps/desktop": {
-      "entry": ["src/main.ts", "src/preload.ts", "test/*.test.ts"],
+      "entry": [
+        "src/main.ts",
+        "src/preload.ts",
+        "src/cleanup-preload.ts",
+        "src/cleanup-renderer.ts",
+        "test/*.test.ts"
+      ],
       "project": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
     },
     "apps/server": {

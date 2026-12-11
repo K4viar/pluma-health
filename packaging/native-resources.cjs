@@ -14,7 +14,7 @@ function checkNativeBinaries({ electronPlatformName, appOutDir, packager }) {
         )
       : join(appOutDir, "resources", "server");
   const required = [
-    electronPlatformName === "win32" ? "pep-local.exe" : "pep-local",
+    electronPlatformName === "win32" ? "pluma-health.exe" : "pluma-health",
     electronPlatformName === "win32" ? "medcalc_native.exe" : "medcalc_native",
     electronPlatformName === "win32" ? "uv.exe" : "uv",
     "local-ai/pii_sidecar.py",
@@ -37,7 +37,7 @@ function checkNativeBinaries({ electronPlatformName, appOutDir, packager }) {
   })
     .trim()
     .split(/\s+/u);
-  for (const binary of ["pep-local", "medcalc_native", "uv"]) {
+  for (const binary of ["pluma-health", "medcalc_native", "uv"]) {
     execFileSync("lipo", [
       join(contents, "Resources", "server", binary),
       "-verify_arch",

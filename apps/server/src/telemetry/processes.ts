@@ -4,7 +4,7 @@ import {
   telemetryProcessSchema,
   type TelemetryProcess,
   type TelemetryStatus,
-} from "@medsuite/contracts/settings";
+} from "@pluma/contracts/settings";
 
 type Child = {
   readonly pid: number;

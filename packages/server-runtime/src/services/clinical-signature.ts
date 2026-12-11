@@ -1,4 +1,4 @@
-import type { UserSession } from "@medsuite/contracts/auth";
+import type { UserSession } from "@pluma/contracts/auth";
 
 export function makeSymbolicSignature(
   actor: Pick<UserSession, "name" | "role">,

@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateCcsAngina } from "@medsuite/medcalc-core/apps/cardiovascular/graduacao-na-angina-de-peito-ccs/calculate";
+import { evaluateCcsAngina } from "@pluma/medcalc-core/apps/cardiovascular/graduacao-na-angina-de-peito-ccs/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/graduacao-na-angina-de-peito-ccs";
+} from "@pluma/medcalc-presentation/forms/graduacao-na-angina-de-peito-ccs";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -3,7 +3,7 @@ import {
   createClinicalRecordOperations,
   createConsultationOperations,
   createPrescriptionOperations,
-} from "@medsuite/client-runtime/operations";
+} from "@pluma/client-runtime/operations";
 import { api } from "./client";
 
 export const { getDashboard, listAppointments, createAppointment, updateAppointment } =

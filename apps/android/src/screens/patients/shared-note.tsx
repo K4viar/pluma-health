@@ -1,9 +1,9 @@
-import { countClinicalTemplateFields, plainTextRun } from "@medsuite/shared/rich-text";
+import { countClinicalTemplateFields, plainTextRun } from "@pluma/shared/rich-text";
 import { useClinicalAlert } from "../../clinical-alert";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { XmlFragment } from "yjs";
-import { readYjsNote, type EncounterRealtimeClient } from "@medsuite/client-runtime/realtime";
+import { readYjsNote, type EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
 import {
   Action,
   ActionRow,

@@ -1,7 +1,7 @@
-import { AudioReviewTelemetry } from "@medsuite/contracts/realtime/audio-stream";
-import { UuidString } from "@medsuite/contracts/schema";
-import { NativeJobEventTypeSchema } from "@medsuite/contracts/vault-jobs";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
+import { AudioReviewTelemetry } from "@pluma/contracts/realtime/audio-stream";
+import { UuidString } from "@pluma/contracts/schema";
+import { NativeJobEventTypeSchema } from "@pluma/contracts/vault-jobs";
+import type { NativeActor } from "@pluma/contracts/native-patient";
 import { Database, SQLiteError, constants } from "bun:sqlite";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
@@ -19,7 +19,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Schema } from "effect";
-import { newId } from "@medsuite/shared/ids";
+import { newId } from "@pluma/shared/ids";
 import {
   blindIndex,
   canonicalBytes,
@@ -39,8 +39,8 @@ import {
   verifyBytes,
   wrapPatientKey,
   rewrapRecovery,
-} from "@medsuite/vault-crypto";
-import type { EncryptedEnvelope, KeyPurpose, RecoveryEnvelope } from "@medsuite/vault-crypto";
+} from "@pluma/vault-crypto";
+import type { EncryptedEnvelope, KeyPurpose, RecoveryEnvelope } from "@pluma/vault-crypto";
 import {
   CheckpointBodySchema,
   CheckpointSchema,
@@ -1757,7 +1757,7 @@ class UnlockedVault {
           sha256.slice(0, 12) +
           "-" +
           id +
-          ".pepvault",
+          ".plumavault",
       );
       linkSync(partial, path);
       return {
@@ -2389,7 +2389,7 @@ class UnlockedVault {
         referencedBlobs: blobs,
         createdAt: last.content.recordedAt,
       };
-      const artifact = this.withKey("pepdelta/v1", (key) =>
+      const artifact = this.withKey("plumadelta/v1", (key) =>
         encodeDelta(
           fields,
           {
@@ -2408,7 +2408,7 @@ class UnlockedVault {
 
   deltaPublicationId(bytes: Buffer): string {
     this.ensureOpen();
-    return this.withKey("pepdelta/v1", (key) => decodeDelta(bytes, key).publicationId);
+    return this.withKey("plumadelta/v1", (key) => decodeDelta(bytes, key).publicationId);
   }
 
   previewDelta(bytes: Buffer, reducers?: DeltaReducers) {
@@ -2638,7 +2638,7 @@ class UnlockedVault {
 
   private stageDelta(bytes: Buffer) {
     try {
-      const { header, body } = this.withKey("pepdelta/v1", (key) => decodeDelta(bytes, key));
+      const { header, body } = this.withKey("plumadelta/v1", (key) => decodeDelta(bytes, key));
       const { sourceDeviceId, fromDeviceSeq, throughDeviceSeq } = header;
       if (
         header.vaultId !== this.vaultId ||
@@ -3110,7 +3110,7 @@ function deviceContext(
 }
 function localPath(path: string): string {
   const absolute = resolve(path);
-  if (!isAbsolute(absolute) || absolute.startsWith("\\\\") || !absolute.endsWith(".pepvault"))
+  if (!isAbsolute(absolute) || absolute.startsWith("\\\\") || !absolute.endsWith(".plumavault"))
     throw new VaultError("input");
   return absolute;
 }

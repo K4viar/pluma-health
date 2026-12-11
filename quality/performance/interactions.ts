@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { Schema } from "effect";
-import { NativePatientSearchResultSchema } from "@medsuite/contracts/native-patient";
+import { NativePatientSearchResultSchema } from "@pluma/contracts/native-patient";
 import type { ChaoticClinicManifest } from "../seed/contract";
 
 export const sampleCount = 20;

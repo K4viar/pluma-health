@@ -1,7 +1,7 @@
 import type {
   ChadsVascInput,
   ChadsVascRawResult,
-} from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
 
 export const AGE_GROUP_OPTIONS = [
   { value: "<65", label: "<65" },

@@ -3,13 +3,13 @@ import {
   idleVoiceCaptureAtom,
   type VoiceCapture,
   type VoiceCapturePlatform,
-} from "@medsuite/client-runtime";
-import type { EncounterRealtimeClient, RoomPresence } from "@medsuite/client-runtime/realtime";
-import { ArchiveAudioFormat, type PatientDocument } from "@medsuite/contracts/patient-document";
+} from "@pluma/client-runtime";
+import type { EncounterRealtimeClient, RoomPresence } from "@pluma/client-runtime/realtime";
+import { ArchiveAudioFormat, type PatientDocument } from "@pluma/contracts/patient-document";
 import { Schema } from "effect";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useQuery } from "@tanstack/react-query";
-import { WaveBars } from "@medsuite/ui";
+import { WaveBars } from "@pluma/ui";
 import { Mic, Smartphone, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Field, Select } from "../../components/ui/primitives";
@@ -88,7 +88,7 @@ const openDesktopRecorder = async (
       throw new Error("Selecione uma aba ou tela com a opção de compartilhar áudio ativada.");
     inputs.push(context.createMediaStreamSource(mic));
     if (shared) inputs.push(context.createMediaStreamSource(shared));
-    const processor = new AudioWorkletNode(context, "medsuite-pcm-capture", {
+    const processor = new AudioWorkletNode(context, "pluma-pcm-capture", {
       channelCount: 1,
       channelCountMode: "explicit",
       outputChannelCount: [1],

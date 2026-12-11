@@ -1,5 +1,5 @@
-import type { ComputableScoreCard, ScoreProposalCard, TriStateField } from "@medsuite/contracts";
-import { calculate, getCalculator } from "@medsuite/medcalc-core";
+import type { ComputableScoreCard, ScoreProposalCard, TriStateField } from "@pluma/contracts";
+import { calculate, getCalculator } from "@pluma/medcalc-core";
 
 export type FieldValue = Extract<TriStateField, { state: "Confirmed" }>["value"];
 export type ScoreInputs = Record<string, FieldValue>;

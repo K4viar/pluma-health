@@ -4,9 +4,9 @@ import { Button } from "../../components/ui/primitives";
 export function VidaasConnectInstall() {
   const desktop = (
     window as Window & {
-      medsuiteDesktop?: { downloadVidaasConnect?: () => Promise<"saved" | "cancelled"> };
+      plumaDesktop?: { downloadVidaasConnect?: () => Promise<"saved" | "cancelled"> };
     }
-  ).medsuiteDesktop;
+  ).plumaDesktop;
   const download = useMutation({
     mutationFn: async () => {
       if (!desktop?.downloadVidaasConnect) throw new Error("Abra o Pluma Desktop no Windows.");

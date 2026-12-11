@@ -5,7 +5,7 @@ import {
   maggicInputSchema,
   type MaggicInput,
   type MaggicSex,
-} from "@medsuite/medcalc-core/apps/cardiovascular/heart-failure-risk/modes/maggic-insuficiencia-cardiaca/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/heart-failure-risk/modes/maggic-insuficiencia-cardiaca/schema";
 
 const maggicSexOptions: { value: MaggicSex; label: string }[] = [
   { value: "female", label: "Feminino" },

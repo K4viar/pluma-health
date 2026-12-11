@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { AudioStreamId } from "@medsuite/contracts/primitives/ids";
-import { EncounterCaptureSession } from "@medsuite/contracts/realtime/encounter-api";
-import { EncounterAudioService } from "@medsuite/server-runtime/encounter-audio";
-import { EncounterCollaboration } from "@medsuite/server-runtime/encounter-collaboration";
-import { readVaultSession } from "@medsuite/server-runtime/native-auth";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { DeviceDelegatedRequest } from "@medsuite/contracts/ai/device-execution";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { AudioStreamId } from "@pluma/contracts/primitives/ids";
+import { EncounterCaptureSession } from "@pluma/contracts/realtime/encounter-api";
+import { EncounterAudioService } from "@pluma/server-runtime/encounter-audio";
+import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
+import { readVaultSession } from "@pluma/server-runtime/native-auth";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { DeviceDelegatedRequest } from "@pluma/contracts/ai/device-execution";
 import { createNativeHttpFixture, openSyntheticNote } from "./native-http-helpers";
 
 test("device recognition is persisted through the authorized clinical audio pipeline without a server model", async () => {

@@ -5,8 +5,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateCargaTabagica } from "@medsuite/medcalc-core/apps/habits-screening-prevention/carga-tabagica/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/carga-tabagica";
+import { evaluateCargaTabagica } from "@pluma/medcalc-core/apps/habits-screening-prevention/carga-tabagica/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/carga-tabagica";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -1,4 +1,4 @@
-import { DotSquare } from "@medsuite/ui";
+import { DotSquare } from "@pluma/ui";
 import { useEffect, useState, useCallback, useRef } from "react";
 import type { CalculatorMetadata, CalculatorTool } from "../../../registry/contracts";
 import {
@@ -8,12 +8,12 @@ import {
   scientificEvidenceHref,
   sourceVerificationText,
   type ResolvedInstrumentDocumentation,
-} from "@medsuite/medcalc-core/registry/documentation";
+} from "@pluma/medcalc-core/registry/documentation";
 import { loadInstrumentDocumentation } from "../../../registry/documentationLoader";
 
 type DocumentationProps = { meta: CalculatorMetadata; tool?: CalculatorTool | undefined };
 
-import config from "@medsuite/medcalc-core/lean-engine/app.json";
+import config from "@pluma/medcalc-core/lean-engine/app.json";
 
 export function DocumentationContent({ doc }: { doc: ResolvedInstrumentDocumentation }) {
   return (

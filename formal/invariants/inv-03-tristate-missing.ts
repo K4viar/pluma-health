@@ -1,4 +1,4 @@
-import { CalculatorId, ScoreProposalCard, TriStateField } from "@medsuite/contracts";
+import { CalculatorId, ScoreProposalCard, TriStateField } from "@pluma/contracts";
 import { Schema } from "effect";
 import { isDeepStrictEqual } from "node:util";
 import { type Awaitable, createdAt, InvariantCheck, proposalContext } from "./check";

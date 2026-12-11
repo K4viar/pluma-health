@@ -20,9 +20,9 @@ import type {
   NutritionalStatus,
   Population,
   MeasurementType,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
 import { growthCurveColors } from "../../curveColors";
-import { evaluateBmiGrowthChart } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/calculate";
+import { evaluateBmiGrowthChart } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/calculate";
 import { buildGrowthChartModel } from "./growthChartModel";
 
 interface GrowthChartProps {

@@ -6,14 +6,14 @@ import type { CalculatorAppProps } from "../../../registry/contracts";
 import {
   collectSuiteTools,
   type CalculatorSuiteMode,
-} from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-core/shared/clinical/index";
 
 import { CalculatorEmptyState } from "./CalculatorEmptyState";
 import { CalculatorInstrumentSelect } from "./CalculatorInstrumentSelect";
 import { CalculatorStack } from "./CalculatorStack";
 import { useCancelPatientTransfer } from "./patientTransferContext";
 import { PatientTransferSuite } from "./patientTransferUI";
-import type { SimpleCalculatorField } from "@medsuite/medcalc-presentation";
+import type { SimpleCalculatorField } from "@pluma/medcalc-presentation";
 
 interface SuiteCalculatorAppProps extends Pick<CalculatorAppProps, "tool" | "onToolChange"> {
   modes: readonly CalculatorSuiteMode<CalculatorComponent>[];

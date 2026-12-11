@@ -784,16 +784,16 @@ wheels = [
 ]
 
 [[package]]
-name = "medsuite-local-ai"
+name = "pluma-local-ai"
 version = "1.0.0"
 source = { virtual = "." }
-dependencies = [
+
+[package.optional-dependencies]
+ocr = [
     { name = "pillow" },
     { name = "pypdfium2" },
     { name = "tesserocr" },
 ]
-
-[package.optional-dependencies]
 pii = [
     { name = "safetensors" },
     { name = "tokenizers" },
@@ -810,18 +810,18 @@ speech = [
 [package.metadata]
 requires-dist = [
     { name = "nemo-toolkit", extras = ["asr"], marker = "extra == 'speech'", url = "https://github.com/NVIDIA-NeMo/Speech/archive/4bf07836dfaa2138d55b05f3fdd3692872885e7d.tar.gz" },
-    { name = "pillow", specifier = "==13.0.0" },
+    { name = "pillow", marker = "extra == 'ocr'", specifier = "==13.0.0" },
     { name = "pyarrow", marker = "extra == 'speech'", specifier = "==26.0.1" },
-    { name = "pypdfium2", specifier = "==5.15.2" },
+    { name = "pypdfium2", marker = "extra == 'ocr'", specifier = "==5.15.2" },
     { name = "safetensors", marker = "extra == 'pii'", specifier = "==0.8.0" },
-    { name = "tesserocr", specifier = "==2.13.0" },
+    { name = "tesserocr", marker = "extra == 'ocr'", specifier = "==2.13.0" },
     { name = "tokenizers", marker = "extra == 'pii'", specifier = "==0.23.3" },
     { name = "torch", marker = "extra == 'pii'", specifier = "==2.13.0", index = "https://download.pytorch.org/whl/cu132" },
     { name = "torch", marker = "extra == 'speech'", specifier = "==2.13.0", index = "https://download.pytorch.org/whl/cu132" },
     { name = "transformers", marker = "extra == 'pii'", specifier = "==5.24.1" },
     { name = "websockets", marker = "extra == 'speech'", specifier = "==16.0" },
 ]
-provides-extras = ["speech", "pii"]
+provides-extras = ["ocr", "speech", "pii"]
 
 [[package]]
 name = "ml-dtypes"
@@ -2094,8 +2094,8 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 wheels = [
-    { url = "https://download-r2.pytorch.org/whl/cu132/torch-2.13.0%2Bcu132-cp313-cp313-manylinux_2_28_x86_64.whl", upload-time = "2026-07-08T11:20:47Z" },
-    { url = "https://download-r2.pytorch.org/whl/cu132/torch-2.13.0%2Bcu132-cp313-cp313-win_amd64.whl", upload-time = "2026-07-08T11:20:54Z" },
+    { url = "https://download-r2.pytorch.org/whl/cu132/torch-2.13.0%2Bcu132-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:18c9a161a0fb649d7aef0ae2cbf910f87ffba5149ae8127d0ff41239698b6c8a", size = 530324286, upload-time = "2026-07-08T11:20:47Z" },
+    { url = "https://download-r2.pytorch.org/whl/cu132/torch-2.13.0%2Bcu132-cp313-cp313-win_amd64.whl", hash = "sha256:aaa35e18f99912c90ab71498b57460703267b78bd3331bc22150eb48bd72d7ce", size = 1917952479, upload-time = "2026-07-08T11:20:54Z" },
 ]
 
 [[package]]

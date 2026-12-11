@@ -1,4 +1,4 @@
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import {
   modelRegistryLayer,
   ScorePipeline,
@@ -6,10 +6,10 @@ import {
   ScribeService,
   ScribeServiceLive,
   withZdrTextPolicy,
-} from "@medsuite/ai-pipeline";
-import { TranscriptTurnId } from "@medsuite/contracts";
-import { createNativeLeanEngineAdapter } from "@medsuite/medcalc-core/lean/native";
-import { evaluateProtocol } from "@medsuite/rx-protocols";
+} from "@pluma/ai-pipeline";
+import { TranscriptTurnId } from "@pluma/contracts";
+import { createNativeLeanEngineAdapter } from "@pluma/medcalc-core/lean/native";
+import { evaluateProtocol } from "@pluma/rx-protocols";
 import { APICallError, generateText, streamText } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Layer, Schema } from "effect";

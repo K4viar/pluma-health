@@ -2,13 +2,13 @@ import { Option, Schema } from "effect";
 import {
   bmiGrowthChartSchema,
   bmiUniversalResultSchema,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
 import {
   neonatalBilirubinChartSchema,
   neonatalBilirubinInputSchema,
   neonatalBilirubinResultSchema,
   type NeonatalBilirubinResult,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
 import { MEASURE_TYPE_LABELS } from "./instruments/neonatal-bilirubin";
 
 export interface ChartPoint {

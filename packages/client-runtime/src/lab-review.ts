@@ -5,7 +5,7 @@ import {
   type OcrExtractionResult,
   OcrLabAnalyte,
   ocrLabAnalyteLabels,
-} from "@medsuite/contracts/ai/ocr";
+} from "@pluma/contracts/ai/ocr";
 import { Schema } from "effect";
 
 export const absoluteRenalAnalytes = [

@@ -23,13 +23,13 @@ tasks.withType(com.facebook.react.tasks.BundleHermesCTask).configureEach {
 }
 
 android {
-    namespace "br.com.medsuite.peplocal"
+    namespace "br.com.plumahealth"
     compileSdk rootProject.ext.compileSdkVersion
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
 
     defaultConfig {
-        applicationId "br.com.medsuite.peplocal.alpha"
+        applicationId "br.com.plumahealth.alpha"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 2

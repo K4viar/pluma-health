@@ -20,13 +20,20 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
       - main
+      - dev
     paths:
       - ".bun-version"
       - "packages/server-runtime/src/vault/**"
       - "apps/desktop/**"
+      - "apps/web/src/features/settings/local-resource*.ts*"
+      - "apps/server/src/local-resource-routes.ts"
+      - "packages/server-runtime/src/services/local-resources/**"
+      - "apps/local-ai/portable/**"
       - "packaging/electron-builder.yml"
       - "packaging/native-resources.cjs"
       - "packaging/linux/**"
+      - "packaging/windows/**"
+      - "docs/design/pluma-health-logo.svg"
       - "packaging/uninstall.nsh"
       - "apps/server/package.json"
       - "apps/server/src/server.ts"
@@ -68,6 +75,7 @@ jobs:
         runner: >-
           ${{ fromJSON(
           (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha') || startsWith(github.head_ref, 'release/')) && '["windows-latest"]' ||
+          github.event_name == 'pull_request' && github.base_ref == 'dev' && '["windows-latest"]' ||
           inputs.target == 'windows' && '["windows-latest"]' ||
           inputs.target == 'macos-intel' && '["macos-15-intel"]' ||
           inputs.target == 'macos' && '["macos-latest"]' ||
@@ -177,7 +185,7 @@ jobs:
         if: github.repository == 'K4viar/pluma-health' && (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository))
         env:
           PLUMA_EXPECT_COMPILED_TELEMETRY: "true"
-          PEP_LOCAL_TEST_STANDALONE_BIN: output/release/pep-local${{ runner.os == 'Windows' && '.exe' || '' }}
+          PLUMA_TEST_STANDALONE_BIN: output/release/pluma-health${{ runner.os == 'Windows' && '.exe' || '' }}
         run: bun test apps/server/bun-test/standalone-telemetry.test.ts
       - name: Install Electron display dependencies
         if: runner.os == 'Linux'
@@ -202,7 +210,7 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          state="$RUNNER_TEMP/pep-smoke-keychain"
+          state="$RUNNER_TEMP/pluma-smoke-keychain"
           mkdir "$state"
           security list-keychains -d user | sed -E 's/^[[:space:]]*"(.+)"$/\1/' > "$state/list"
           { security default-keychain -d user 2>/dev/null || true; } |
@@ -220,13 +228,13 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          MEDSUITE_SMOKE_EPHEMERAL_KEYCHAIN: ${{ steps.smoke-keychain.outputs.isolated }}
+          PLUMA_SMOKE_EPHEMERAL_KEYCHAIN: ${{ steps.smoke-keychain.outputs.isolated }}
         run: bun run verify:os-smoke
       - name: Remove temporary macOS Keychain
         if: always() && runner.os == 'macOS'
         shell: bash
         run: |
-          state="$RUNNER_TEMP/pep-smoke-keychain"
+          state="$RUNNER_TEMP/pluma-smoke-keychain"
           keychain="$state/smoke.keychain-db"
           if [[ ! -f "$keychain" ]]; then exit 0; fi
           status=0
@@ -242,7 +250,7 @@ jobs:
           exit "$status"
 
       - name: Package desktop installer
-        if: (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha')) || startsWith(github.head_ref, 'release/')
+        if: runner.os == 'Windows' || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha')) || startsWith(github.head_ref, 'release/')
         shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
@@ -258,7 +266,7 @@ jobs:
             macOS/X64) platform=macos; arch=x64; ext=dmg; args=(--mac --x64) ;;
             *) echo "Unsupported packaging host: $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
           esac
-          server=output/release/pep-local
+          server=output/release/pluma-health
           if [[ "$RUNNER_OS" == Windows ]]; then server="$server.exe"; fi
           "$server" --version | grep -F "Pluma Health $version / Bun "
           bun run package:desktop "${args[@]}"
@@ -268,6 +276,33 @@ jobs:
           test -s "${files[0]}"
           mkdir -p output/release-artifacts
           cp "${files[0]}" "output/release-artifacts/Pluma-Health-$version-$platform-$arch.$ext"
+      - name: Install and smoke test Windows production executable
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          PLUMA_TELEMETRY_ENABLED: "false"
+          PLUMA_QA_PACKAGED_UNINSTALL: "1"
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP 'pluma-installer-smoke'
+          $installer = @(Get-ChildItem output/release-artifacts -Filter '*.exe')
+          if ($installer.Count -ne 1 -or (Test-Path -LiteralPath $target)) { throw 'Invalid installer fixture' }
+          $uninstaller = Join-Path $target 'Uninstall Pluma Health.exe'
+          try {
+            $install = Start-Process -FilePath $installer[0].FullName -ArgumentList '/S', "/D=$target" -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "Installer exited $($install.ExitCode)" }
+            $env:PLUMA_DESKTOP_EXECUTABLE = Join-Path $target 'Pluma Health.exe'
+            if (!(Test-Path -LiteralPath $env:PLUMA_DESKTOP_EXECUTABLE)) { throw 'Installed application missing' }
+            bun run test:e2e:desktop -- desktop.e2e.ts cleanup.e2e.ts
+            if ($LASTEXITCODE -ne 0) { throw 'Installed desktop verification failed' }
+          } finally {
+            if (Test-Path -LiteralPath $uninstaller) {
+              $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S', '/currentuser' -Wait -PassThru
+              if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath (Join-Path $target 'Pluma Health.exe'))) {
+                throw 'Silent uninstallation failed'
+              }
+            }
+          }
       - name: Upload verified desktop installer
         if: (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha')) || startsWith(github.head_ref, 'release/')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

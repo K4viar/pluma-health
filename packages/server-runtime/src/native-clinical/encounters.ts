@@ -1,5 +1,5 @@
-import { countClinicalTemplateFields } from "@medsuite/shared/rich-text";
-import { clinicDate } from "@medsuite/clinical-domain/clinic-calendar";
+import { countClinicalTemplateFields } from "@pluma/shared/rich-text";
+import { clinicDate } from "@pluma/clinical-domain/clinic-calendar";
 import { Schema } from "effect";
 import {
   consultationAllowsAi,
@@ -9,11 +9,11 @@ import {
   reopenConsultationInputSchema,
   saveEncounterDraftInputSchema,
   saveClinicalFormDraftInputSchema,
-} from "@medsuite/contracts/consultation";
-import type { ClinicalFormDraftType, Consultation } from "@medsuite/contracts/consultation";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
-import { renderRichTextToHtml, withRenderedHtml } from "@medsuite/clinical-domain/payload";
+} from "@pluma/contracts/consultation";
+import type { ClinicalFormDraftType, Consultation } from "@pluma/contracts/consultation";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
+import { renderRichTextToHtml, withRenderedHtml } from "@pluma/clinical-domain/payload";
 import { NativeLibrary } from "./library";
 import type { ClinicalContext } from "./context";
 export function requireEncounterAi(encounter: Consultation) {

@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateIronDeficit } from "@medsuite/medcalc-core/apps/endocrine-metabolic-nutrition/deficit-de-ferro-corporal/calculate";
+import { evaluateIronDeficit } from "@pluma/medcalc-core/apps/endocrine-metabolic-nutrition/deficit-de-ferro-corporal/calculate";
 import {
   parseInput,
   ironDeficitFields,
-} from "@medsuite/medcalc-presentation/forms/deficit-de-ferro-corporal";
+} from "@pluma/medcalc-presentation/forms/deficit-de-ferro-corporal";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

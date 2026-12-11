@@ -5,21 +5,21 @@ import {
   TranscriptionEngine,
   transcriptionEngineLayer,
   type RecognizedTurn,
-} from "@medsuite/ai-pipeline";
-import { prepareTranscriptFinal } from "@medsuite/clinical-facts/record";
-import type { DeviceTranscriptTurn } from "@medsuite/contracts/ai/device-execution";
-import type { SttProvider } from "@medsuite/contracts/ai/provider-config";
+} from "@pluma/ai-pipeline";
+import { prepareTranscriptFinal } from "@pluma/clinical-facts/record";
+import type { DeviceTranscriptTurn } from "@pluma/contracts/ai/device-execution";
+import type { SttProvider } from "@pluma/contracts/ai/provider-config";
 import type { LiveAudioOptions } from "./encounter-transcription";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import type { AudioStreamId } from "@medsuite/contracts/primitives/ids";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import type { AudioStreamId } from "@pluma/contracts/primitives/ids";
 import {
   audioFinalizationTimeoutMs,
   audioStartTimeoutMs,
   type AudioStreamConfig,
-} from "@medsuite/contracts/realtime/audio-stream";
-import { AudioStreamManager, type AudioFrame } from "@medsuite/realtime-sync";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/realtime/audio-stream";
+import { AudioStreamManager, type AudioFrame } from "@pluma/realtime-sync";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { AppError } from "@pluma/shared/errors";
 import {
   Cause,
   Context,
@@ -680,4 +680,4 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
 export class EncounterAudioService extends Context.Service<
   EncounterAudioService,
   Effect.Success<ReturnType<typeof makeEncounterAudio>>
->()("@medsuite/EncounterAudioService") {}
+>()("@pluma/EncounterAudioService") {}

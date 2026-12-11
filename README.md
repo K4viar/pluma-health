@@ -19,7 +19,7 @@ authorized route and credential. Local inference does not require a PII model.
 
 ## Run the application
 
-Launch the packaged **Pluma Health Desktop** application (Windows NSIS `.exe`), which bundles `pep-local(.exe)` and `medcalc_native(.exe)` with embedded web assets
+Launch the packaged **Pluma Health Desktop** application (Windows NSIS `.exe`), which bundles `pluma-health(.exe)` and `medcalc_native(.exe)` with embedded web assets
 and requires no Node or Bun installation on the operator's computer.
 
 By default, the embedded server listens on `127.0.0.1:8787` and stores its vault in the operating
@@ -59,7 +59,7 @@ platform runner to verify platform behavior. [Formal verification policy](docs/a
 ## Build the desktop and server distribution
 
 Run `bun run build` to build the Vite web bundle, compile the standalone server executable
-(`output/release/pep-local(.exe)` + `medcalc_native(.exe)`), and bundle the Electron main/preload
+(`output/release/pluma-health(.exe)` + `medcalc_native(.exe)`), and bundle the Electron main/preload
 scripts (`apps/desktop/dist/`). Desktop installers use [electron-builder.yml](packaging/electron-builder.yml)
 for Windows (NSIS), Linux (`AppImage`), and macOS (`.dmg`). Run `bun run package:desktop`
 from the repository root to build the host platform's installer. Build each macOS DMG on its target architecture.

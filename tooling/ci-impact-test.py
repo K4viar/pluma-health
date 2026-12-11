@@ -76,7 +76,7 @@ class ImpactTests(unittest.TestCase):
         self.assertFalse(p["test_matrix"]["include"][0]["browser"])
 
     def test_android_native_change(self):
-        p = plan("apps/android/android/app/src/main/java/br/com/medsuite/peplocal/MainActivity.kt")
+        p = plan("apps/android/android/app/src/main/java/br/com/plumahealth/MainActivity.kt")
         self.assertTrue(p["android"] and p["test"])
         self.assertFalse(p["e2e"] or p["standalone"])
 
@@ -113,7 +113,7 @@ class ImpactTests(unittest.TestCase):
         path = "apps/android/src/ui.tsx"
         self.assertFalse(plan(path, dev=True)["android"])
         self.assertTrue(plan(path)["android"])
-        self.assertTrue(plan("apps/android/android/app/src/main/java/br/com/medsuite/peplocal/MainActivity.kt", dev=True)["android"])
+        self.assertTrue(plan("apps/android/android/app/src/main/java/br/com/plumahealth/MainActivity.kt", dev=True)["android"])
 
     def test_dev_cannot_reduce_critical_or_full_checks(self):
         for path in ("packages/vault-crypto/src/envelopes.ts", "packages/contracts/src/schema.ts", "apps/server/src/native-auth-routes.ts", "apps/web/src/features/auth/login-page.tsx", "bun.lock", "quality/e2e/ocr-lab-extraction.spec.ts"):

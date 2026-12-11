@@ -1,4 +1,4 @@
-import type { TelemetryPreferences, TelemetryFeature } from "@medsuite/contracts/settings";
+import type { TelemetryPreferences, TelemetryFeature } from "@pluma/contracts/settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Panel, SectionHeader } from "../../components/ui/primitives";
 import { getTelemetryStatus, updateTelemetryPreferences } from "../../lib/api/settings";

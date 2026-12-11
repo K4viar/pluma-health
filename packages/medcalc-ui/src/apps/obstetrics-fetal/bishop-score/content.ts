@@ -1,1 +1,1 @@
-export * from "@medsuite/medcalc-presentation/instruments/bishop-score";
+export * from "@pluma/medcalc-presentation/instruments/bishop-score";

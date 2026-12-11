@@ -1,4 +1,4 @@
-import type { DocumentTemplate } from "@medsuite/contracts/clinical/library";
+import type { DocumentTemplate } from "@pluma/contracts/clinical/library";
 
 const catalog: ReadonlyArray<{
   key: number;

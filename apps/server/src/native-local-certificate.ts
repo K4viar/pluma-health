@@ -12,7 +12,7 @@ import {
   rmdirSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { icpCertificateCpf } from "@medsuite/vault-crypto/pades-cms";
+import { icpCertificateCpf } from "@pluma/vault-crypto/pades-cms";
 
 function file(path: string | undefined): path is string {
   try {

@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateSas } from "@medsuite/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/sas-agitacao-sedacao/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/sas-agitacao-sedacao";
+import { evaluateSas } from "@pluma/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/sas-agitacao-sedacao/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/sas-agitacao-sedacao";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

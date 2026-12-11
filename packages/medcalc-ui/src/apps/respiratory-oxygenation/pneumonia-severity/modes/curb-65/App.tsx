@@ -1,6 +1,6 @@
 import { Option, Schema, Struct } from "effect";
 import { useToolNavigation } from "../../../../../shared/components/calculator/useToolNavigation";
-import { curb65InputSchema } from "@medsuite/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/schema";
+import { curb65InputSchema } from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/schema";
 import { useProposalInputs } from "../../../../../shared/components/calculator/proposalInputContext";
 import { focusCalculatorInput } from "../../../../../shared/components/calculator/calculatorFocus";
 import * as React from "react";
@@ -26,9 +26,9 @@ import {
   useCalculatorCaseState,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateCurb65 } from "@medsuite/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/calculate";
+import { evaluateCurb65 } from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/calculate";
 import { parseCurb65Form, createCurb65Form, type Curb65FormInput } from "./form";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 import { getCurb65Review } from "./resultCopy";
 import { CalculatorBooleanChoice } from "../../../../../shared/components/calculator/CalculatorBooleanChoice";

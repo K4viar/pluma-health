@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { LocalResourcesStatus, StrataModelCatalog } from "@pluma/contracts/ai/local-resources";
 import { expectNoSeriousAccessibilityViolations, setupFirstAdmin, signInAsAdmin } from "./helpers";
 
 test("first admin can complete setup and reach the local dashboard", async ({ page }) => {
@@ -26,31 +27,116 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
   await expect(page.getByRole("heading", { name: "Painel do dia" })).toBeVisible();
   await expectNoSeriousAccessibilityViolations(page);
 
-  await page.addInitScript(() => {
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- The fault-injection wrapper calls the captured getter with the original Storage receiver.
-    const getItem = Storage.prototype.getItem;
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- The fault-injection wrapper calls the captured setter with the original Storage receiver.
-    const setItem = Storage.prototype.setItem;
-    Storage.prototype.getItem = function (key) {
-      if (key !== "pep-local-onboarding-seen") return getItem.call(this, key);
-      if (window.name === "onboarding-read-failure")
-        throw new DOMException("Storage unavailable", "SecurityError");
-      return null;
-    };
-    Storage.prototype.setItem = function (key, value) {
-      if (key === "pep-local-onboarding-seen")
-        throw new DOMException("Storage unavailable", "QuotaExceededError");
-      return setItem.call(this, key, value);
-    };
-  });
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Painel do dia" })).toBeVisible();
-  await page.getByRole("button", { name: "Fechar", exact: true }).click();
-  await page.evaluate(() => {
-    window.name = "onboarding-read-failure";
-  });
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Painel do dia" })).toBeVisible();
   await page.getByRole("button", { name: "Ajuda", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Ajuda rápida" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const initial: LocalResourcesStatus = {
+    supported: true,
+    installingAll: false,
+    directory: "C:/Pluma Health/data",
+    availableDiskBytes: 100_000_000_000,
+    resources: [
+      {
+        id: "ocr",
+        installed: false,
+        enabled: false,
+        version: null,
+        update: null,
+        rollback: null,
+        occupiedBytes: 0,
+        downloadBytes: 100_000_000,
+        requiredFreeBytes: 300_000_000,
+        hardwareWarning: null,
+        verification: null,
+        job: null,
+      },
+    ],
+  };
+  const [ocr] = initial.resources;
+  if (!ocr) throw new Error("Recurso OCR ausente no cenário de teste.");
+  let resources = initial;
+  const downloadPolls: number[] = [];
+  await page.route("**/api/settings/local-resources", async (route) => {
+    if (route.request().method() === "POST") {
+      const command: unknown = route.request().postDataJSON();
+      if (JSON.stringify(command) === JSON.stringify({ kind: "installAll", ids: ["ocr"] })) {
+        resources = {
+          ...initial,
+          installingAll: true,
+          resources: [
+            {
+              ...ocr,
+              job: {
+                action: "install",
+                phase: "downloading",
+                completedBytes: 25_000_000,
+                totalBytes: ocr.downloadBytes,
+                bytesPerSecond: 2_000_000,
+                message: "",
+              },
+            },
+          ],
+        };
+      } else {
+        expect(command).toEqual({ kind: "cancel", id: "ocr" });
+        resources = initial;
+      }
+    } else if (resources.installingAll) {
+      downloadPolls.push(performance.now());
+    }
+    await route.fulfill({ json: resources });
+  });
+  await page.reload();
+  const setup = page.getByRole("heading", { name: "Prepare os recursos locais" });
+  await expect(setup).toBeVisible();
+  await page.getByRole("link", { name: "Preparar recursos locais" }).focus();
+  await expect(page.getByRole("link", { name: "Preparar recursos locais" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/settings\?section=resources$/u);
+  await page.getByRole("button", { name: "Baixar e instalar selecionados" }).click();
+  await expect(page.getByRole("progressbar", { name: "Progresso do download" })).toBeVisible();
+  await expect(page.getByText("25 MB de 100 MB (25%)")).toBeVisible();
+  await expect(page.getByText(/16 Mbps/u)).toBeVisible();
+  await expect.poll(() => downloadPolls.length).toBeGreaterThanOrEqual(3);
+  const firstPolls = downloadPolls.slice(0, 3);
+  expect(Math.max(...firstPolls) - Math.min(...firstPolls)).toBeLessThan(1600);
+  await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/u);
+  await expect(page.getByRole("button", { name: "Cancelar download e fila" })).toBeVisible();
+  await page.getByRole("button", { name: "Consultar catálogo do Strata" }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("progressbar", { name: "Progresso do download" })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.getByRole("button", { name: "Cancelar download e fila" }).click();
+  await expect(page.getByRole("button", { name: "Baixar e instalar selecionados" })).toBeEnabled();
+
+  const strata: StrataModelCatalog = {
+    hardware: { kind: "nvidia", vramGiB: 12 },
+    models: [
+      {
+        id: "SQ-10",
+        downloadBytes: 10_471_526_400,
+        recommendedVramGiB: 12,
+        recommendedUnifiedGiB: 16,
+      },
+    ],
+    recommendedModel: "SQ-10",
+  };
+  await page.route("**/api/settings/local-resources/strata-catalog", (route) =>
+    route.fulfill({ json: strata }),
+  );
+  await page.getByRole("button", { name: "Consultar catálogo do Strata" }).click();
+  await expect(page.getByText("Sugerido para este computador")).toBeVisible();
+  await expect(page.getByText("Inkling 2 Mini SQ-10")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Conectar modelo em Preparar IA" })).toBeVisible();
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Agora não" }).click();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Painel do dia" })).toBeVisible();
+  await expect(setup).toBeHidden();
 });

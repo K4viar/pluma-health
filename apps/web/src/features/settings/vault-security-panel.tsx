@@ -1,4 +1,4 @@
-import type { VaultInactivityTimeout } from "@medsuite/contracts/vault";
+import type { VaultInactivityTimeout } from "@pluma/contracts/vault";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, KeyRound, LockKeyhole, Printer, ShieldCheck } from "lucide-react";
 import { useState } from "react";

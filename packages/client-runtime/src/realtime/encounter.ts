@@ -6,13 +6,13 @@ import {
   type EncounterClientRole,
   type EncounterMicCommandAction,
   type EncounterMicCommandPayload,
-} from "@medsuite/contracts/realtime/protocol";
+} from "@pluma/contracts/realtime/protocol";
 import {
   yjsDiffFrame,
   yjsStateVectorFrame,
   type PresenceDetails,
   type RoomPresence,
-} from "@medsuite/realtime-sync/browser";
+} from "@pluma/realtime-sync/browser";
 import * as Y from "yjs";
 import {
   isWebSocketTicketRefusal,
@@ -418,7 +418,7 @@ export function createEncounterRealtimeClient(
     let current: WebSocket;
     try {
       const protocols = capture
-        ? ["medsuite-capture." + capture.token]
+        ? ["pluma-capture." + capture.token]
         : await requestWebSocketProtocols(
             url,
             { purpose: "encounter", encounterId: options.encounterId },

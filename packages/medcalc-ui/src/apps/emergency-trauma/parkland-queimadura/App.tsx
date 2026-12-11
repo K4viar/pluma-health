@@ -5,11 +5,8 @@ import {
   useLeanFormOptions,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateParkland } from "@medsuite/medcalc-core/apps/emergency-trauma/parkland-queimadura/calculate";
-import {
-  parseInput,
-  parklandFields,
-} from "@medsuite/medcalc-presentation/forms/parkland-queimadura";
+import { evaluateParkland } from "@pluma/medcalc-core/apps/emergency-trauma/parkland-queimadura/calculate";
+import { parseInput, parklandFields } from "@pluma/medcalc-presentation/forms/parkland-queimadura";
 
 export default function App({ meta }: CalculatorAppProps) {
   const fields = useLeanFormOptions(meta.id, parklandFields);

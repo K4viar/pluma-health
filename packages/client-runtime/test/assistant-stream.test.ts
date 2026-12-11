@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AssistantThread } from "@medsuite/contracts/ai/assistant";
+import type { AssistantThread } from "@pluma/contracts/ai/assistant";
 import {
   createAssistantStreamDecoder,
   readAssistantMessageStream,
@@ -203,7 +203,7 @@ function nativeStream(
     { ...input, attachments: [] },
     {
       threadId: thread.id,
-      headers: { Origin: "https://synthetic.example.test", "X-PEP-Android-Cookie-Epoch": "7" },
+      headers: { Origin: "https://synthetic.example.test", "X-Pluma-Android-Cookie-Epoch": "7" },
       onDelta: options.onDelta ?? current,
       assertCurrent: options.assertCurrent ?? current,
       onStatus: options.onStatus ?? current,
@@ -226,7 +226,7 @@ test("native progress emits once per delta before completion and releases its li
   expect(request.responseType).toBe("text");
   expect(request.withCredentials).toBe(true);
   expect(request.headers.get("Accept")).toBe("text/event-stream");
-  expect(request.headers.get("X-PEP-Android-Cookie-Epoch")).toBe("7");
+  expect(request.headers.get("X-Pluma-Android-Cookie-Epoch")).toBe("7");
   expect(JSON.parse(request.sent ?? "null")).toEqual(input);
   request.receiveHeaders();
   request.receive('event: delta\r\ndata: {"delta":"revis');

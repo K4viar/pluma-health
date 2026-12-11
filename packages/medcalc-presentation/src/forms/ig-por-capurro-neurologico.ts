@@ -6,7 +6,7 @@ import { capurroFormFromSchema } from "./capurroFormDefinition";
 import {
   capurroNeurologicInputSchema,
   type CapurroNeurologicInput,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/ig-por-capurro-neurologico/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/ig-por-capurro-neurologico/schema";
 
 export type CapurroNeurologicFormInput = Record<keyof CapurroNeurologicInput, string>;
 

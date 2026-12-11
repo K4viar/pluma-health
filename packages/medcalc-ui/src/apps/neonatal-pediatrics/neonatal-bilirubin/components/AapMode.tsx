@@ -22,20 +22,20 @@ import {
   useAsyncClinicalEvaluation,
 } from "../../../../shared/components/calculator/index";
 import CopyButton from "../../../../shared/components/ui/CopyButton";
-import { AAP_RISK_FACTOR_LABELS } from "@medsuite/medcalc-presentation/instruments/neonatal-bilirubin";
+import { AAP_RISK_FACTOR_LABELS } from "@pluma/medcalc-presentation/instruments/neonatal-bilirubin";
 import PatientAgeInput from "./PatientAgeInput";
 import MeasurementLog from "./MeasurementLog";
 import SampleResultNotices from "./SampleResultNotices";
-import { buildTherapyInputFromSharedState } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
+import { buildTherapyInputFromSharedState } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
 import { MEASURE_TYPE_LABELS } from "../content";
 import {
   evaluateNeonatalBilirubin,
   loadNeonatalBilirubinChart,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/calculate";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/calculate";
 import {
   type SharedBilirubinState,
   type UrgencyLevel,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 import { parseBilirubinAgeFields } from "../lib/sharedState";
 
 const ThresholdChart = React.lazy(() => import("./ThresholdChart"));

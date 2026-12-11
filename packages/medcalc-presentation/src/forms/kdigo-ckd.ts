@@ -3,11 +3,11 @@ import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import { parseSchemaForm } from "../index";
 
 import { fields as ckdEpiFields } from "./clearance-de-creatinina-ckd-epi";
-import { ckdEpiInputSchema } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/clearance-de-creatinina-ckd-epi/schema";
+import { ckdEpiInputSchema } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/clearance-de-creatinina-ckd-epi/schema";
 import {
   enteredInputSchema,
   estimatedDraftSchema,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/kdigo-ckd/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/kdigo-ckd/schema";
 
 const source: SimpleCalculatorField = {
   kind: "select",

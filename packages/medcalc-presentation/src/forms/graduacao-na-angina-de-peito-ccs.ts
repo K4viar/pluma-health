@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   ccsAnginaInputSchema,
   type CcsAnginaInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/graduacao-na-angina-de-peito-ccs/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/graduacao-na-angina-de-peito-ccs/schema";
 
 const ccsAnginaOptions = [
   {

@@ -8,27 +8,27 @@ import { Effect, Fiber, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { WebSocket } from "ws";
 import * as Y from "yjs";
-import { prepareTranscriptFinal } from "@medsuite/clinical-facts/record";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { NativePatientOutputSchema } from "@medsuite/contracts/native-patient";
-import { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
-import { prescriptionSchema } from "@medsuite/contracts/prescription";
+import { prepareTranscriptFinal } from "@pluma/clinical-facts/record";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
+import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
+import { prescriptionSchema } from "@pluma/contracts/prescription";
 import {
   EncounterCaptureSession,
   VersionedEncounterLabResult,
-} from "@medsuite/contracts/realtime/encounter-api";
-import { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
-import { YjsSnapshotCommit } from "@medsuite/contracts/realtime/yjs-sync";
-import { MedCalcService } from "@medsuite/server-runtime/medcalc";
-import { NativeJobsService } from "@medsuite/server-runtime/native-jobs";
-import { EncounterAiService } from "@medsuite/server-runtime/encounter-ai";
-import { EncounterCollaboration } from "@medsuite/server-runtime/encounter-collaboration";
-import { readVaultSession } from "@medsuite/server-runtime/native-auth";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { TranscriptTurnId } from "@medsuite/contracts/primitives/ids";
-import type { Vault } from "@medsuite/vault-store";
-import { NativeUserSessionSchema } from "@medsuite/contracts/native-auth";
+} from "@pluma/contracts/realtime/encounter-api";
+import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
+import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
+import { MedCalcService } from "@pluma/server-runtime/medcalc";
+import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
+import { EncounterAiService } from "@pluma/server-runtime/encounter-ai";
+import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
+import { readVaultSession } from "@pluma/server-runtime/native-auth";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { TranscriptTurnId } from "@pluma/contracts/primitives/ids";
+import type { Vault } from "@pluma/vault-store";
+import { NativeUserSessionSchema } from "@pluma/contracts/native-auth";
 import { createNativeHttpFixture, issueWebSocketProtocol } from "../bun-test/native-http-helpers";
 import { nativeSyntheticPassphrase } from "../bun-test/native-http-helpers";
 
@@ -107,7 +107,7 @@ async function setup(options?: Parameters<typeof createNativeHttpFixture>[0]) {
     const socket = new WebSocket(
       api.origin.replace("http:", "ws:") + "/ws/encounters/" + encounterId,
       optionsLocal.token
-        ? ["medsuite-capture." + optionsLocal.token]
+        ? ["pluma-capture." + optionsLocal.token]
         : [await issueWebSocketProtocol(api.origin, cookie, { purpose: "encounter", encounterId })],
       { headers: { Origin: api.origin, Cookie: optionsLocal.token ? "" : cookie } },
     );
@@ -932,11 +932,11 @@ test("consented audio becomes a durable document, survives snapshot restore and 
       expect(vault.blobInfo(archived.id).retentionPolicy).toBe("durable");
       const directory = join(api.directory, "archive-test");
       mkdirSync(directory);
-      const { publishSnapshot, restoreSnapshot, openVault } = await import("@medsuite/vault-store");
-      const { validateNativeGraph } = await import("@medsuite/projections/integrity");
+      const { publishSnapshot, restoreSnapshot, openVault } = await import("@pluma/vault-store");
+      const { validateNativeGraph } = await import("@pluma/projections/integrity");
       validateNativeGraph(vault);
       const snapshot = await publishSnapshot(vault, directory, directory, { repository: true });
-      const restoredPath = join(directory, "restored.pepvault");
+      const restoredPath = join(directory, "restored.plumavault");
       await restoreSnapshot(snapshot.path, nativeSyntheticPassphrase, restoredPath);
       const restored = await openVault(restoredPath, nativeSyntheticPassphrase);
       try {
@@ -1002,7 +1002,7 @@ test("native scoped capture stages PCM, streams an interim without a row, persis
       },
     },
   });
-  const file = join(api.directory, "clinic.pepvault");
+  const file = join(api.directory, "clinic.plumavault");
   const db = new Database(file, { readonly: true });
   const count = () =>
     db.query<{ total: number }, []>("SELECT count(*) AS total FROM clinical_facts").get()?.total ??
@@ -1087,9 +1087,7 @@ test("native scoped capture stages PCM, streams an interim without a row, persis
       true,
     );
     expect(count()).toBe(before);
-    const stagingName = readdirSync(api.directory).find((name) =>
-      name.startsWith("medsuite-audio-"),
-    );
+    const stagingName = readdirSync(api.directory).find((name) => name.startsWith("pluma-audio-"));
     if (!stagingName) throw new Error("Missing encrypted audio stage");
     const staging = join(api.directory, stagingName);
     const [stagedFile] = readdirSync(staging);
@@ -1244,7 +1242,7 @@ test("an expired capture grant finalizes the audio already accepted by the hub",
 }, 15000);
 
 test("Nemotron reports insufficient GPU memory on audio.start without acknowledging capture", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "medsuite-nemotron-capacity-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-nemotron-capacity-"));
   try {
     for (const model of ["nemotron-3.5-asr-streaming-0.6b", "Nemotron-3-Diarization"]) {
       const path = join(directory, "models", model);

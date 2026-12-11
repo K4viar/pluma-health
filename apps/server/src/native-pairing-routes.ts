@@ -1,10 +1,10 @@
-import type { ConnectRoute } from "@medsuite/contracts/pairing-token";
-import { UuidString } from "@medsuite/contracts/schema";
+import type { ConnectRoute } from "@pluma/contracts/pairing-token";
+import { UuidString } from "@pluma/contracts/schema";
 import type { Context, Hono } from "hono";
 import { Cause, Effect, Exit, Schema } from "effect";
-import { NativePairingService } from "@medsuite/server-runtime/native-pairing";
-import type { NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
+import { NativePairingService } from "@pluma/server-runtime/native-pairing";
+import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import type { NativeActor } from "@pluma/contracts/native-patient";
 export function registerNativePairingRoutes(
   app: Hono,
   input: {

@@ -1,14 +1,14 @@
-import { CalculatorDomainError } from "@medsuite/contracts/primitives/errors";
-import { CalculatorId, ProposalId, type ProtocolId } from "@medsuite/contracts/primitives/ids";
-import type { EngineStamp } from "@medsuite/contracts/primitives/provenance";
+import { CalculatorDomainError } from "@pluma/contracts/primitives/errors";
+import { CalculatorId, ProposalId, type ProtocolId } from "@pluma/contracts/primitives/ids";
+import type { EngineStamp } from "@pluma/contracts/primitives/provenance";
 import {
   PrescriptionProposal,
   type ProposedMedicationItem,
   type SafetyAlert,
-} from "@medsuite/contracts/rx/proposal";
-import type { RenalAdjustmentRule, RxProtocol } from "@medsuite/contracts/rx/protocol";
-import { calculateEffect } from "@medsuite/medcalc-core";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/contracts/rx/proposal";
+import type { RenalAdjustmentRule, RxProtocol } from "@pluma/contracts/rx/protocol";
+import { calculateEffect } from "@pluma/medcalc-core";
+import { newId } from "@pluma/shared/ids";
 import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { catalog, type Drug } from "./catalog";
 import { medicationSafety, protocolInteractions, normalize, type RxPatientContext } from "./safety";
@@ -407,7 +407,7 @@ export class RxProtocolEngine extends Context.Service<
     readonly findCandidateProtocols: typeof findCandidateProtocols;
     readonly evaluateProtocol: typeof evaluateProtocol;
   }
->()("@medsuite/rx-protocols/RxProtocolEngine") {}
+>()("@pluma/rx-protocols/RxProtocolEngine") {}
 
 export const RxProtocolEngineLive = Layer.succeed(RxProtocolEngine, {
   listProtocols,

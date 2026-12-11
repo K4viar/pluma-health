@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
+import type { NativeActor } from "@pluma/contracts/native-patient";
 import type { DeltaReducers, Vault } from "./vault";
 import { VaultError } from "./format";
 import { maximumDeltaBytes, sha256 } from "./delta-format";
@@ -35,7 +35,7 @@ export interface DeltaApplyOptions {
 }
 
 function readDeltaFile(path: string): Buffer {
-  if (!path.endsWith(".pepdelta")) throw new VaultError("input");
+  if (!path.endsWith(".plumadelta")) throw new VaultError("input");
   try {
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
@@ -66,7 +66,7 @@ export function exportDelta(vault: Vault, options: DeltaExportOptions) {
   );
   let digest = sha256(bytes);
   const directory = resolve(options.directory);
-  const path = join(directory, publicationId + ".pepdelta");
+  const path = join(directory, publicationId + ".plumadelta");
   const staging = mkdtempSync(join(directory, ".delta-"));
   try {
     const partial = join(staging, "delta.partial");

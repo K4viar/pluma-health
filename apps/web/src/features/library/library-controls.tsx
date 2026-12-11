@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import type { LibraryScope } from "@medsuite/contracts/clinical/library";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import type { LibraryScope } from "@pluma/contracts/clinical/library";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Button, Field, Select } from "../../components/ui/primitives";
 import { useAccessScope } from "../../lib/access-scope";

@@ -2,15 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { makeNativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { NativeOcr } from "@medsuite/server-runtime/ocr";
+import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { NativeOcr } from "@pluma/server-runtime/ocr";
 
 const sidecar = `
 import json, os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 
-token = os.environ.pop("MEDSUITE_LOCAL_AI_TOKEN")
+token = os.environ.pop("PLUMA_LOCAL_AI_TOKEN")
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
@@ -39,7 +39,7 @@ with HTTPServer(("127.0.0.1", 0), Handler) as server:
 export function createOcrSidecarFixture() {
   const python = Bun.which("python3") ?? Bun.which("python");
   if (!python) throw new Error("Python 3 is required for the local OCR HTTP fixture");
-  const directory = mkdtempSync(join(tmpdir(), "medsuite-ocr-fixture-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-ocr-fixture-"));
   const model = join(directory, "models", "ocr-por");
   mkdirSync(model, { recursive: true });
   writeFileSync(join(model, "por.traineddata"), "synthetic");
@@ -57,7 +57,7 @@ export function ocrTestUpload(text = "Data da coleta: 15/02/2024\nCreatinina: 3,
 
 if (import.meta.main) {
   const fixture = createOcrSidecarFixture();
-  const runtime = makeNativeRuntime(join(fixture.localAi.localAiDirectory, "clinic.pepvault"), {
+  const runtime = makeNativeRuntime(join(fixture.localAi.localAiDirectory, "clinic.plumavault"), {
     localAi: fixture.localAi,
   });
   try {

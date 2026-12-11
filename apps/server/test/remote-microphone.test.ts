@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { Schema } from "effect";
 import { WebSocket } from "ws";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { NativePatientOutputSchema } from "@medsuite/contracts/native-patient";
-import { ActiveEncounterState } from "@medsuite/contracts/realtime/encounter-api";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
+import { ActiveEncounterState } from "@pluma/contracts/realtime/encounter-api";
 import { createNativeHttpFixture, issueWebSocketProtocol } from "../bun-test/native-http-helpers";
 
 async function reaches<A extends boolean | number | string | undefined>(

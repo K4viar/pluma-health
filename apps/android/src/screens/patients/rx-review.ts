@@ -1,4 +1,4 @@
-import type { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
+import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 
 export function rxReviewAvailability(proposal: PrescriptionProposal, ready: boolean) {
   const blocked =

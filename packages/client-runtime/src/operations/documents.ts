@@ -2,29 +2,26 @@ import { Schema } from "effect";
 import type {
   CreateMedicalCertificateInput,
   UpdateMedicalCertificateInput,
-} from "@medsuite/contracts/certificate";
+} from "@pluma/contracts/certificate";
 import {
   medicalCertificateListOutputSchema,
   medicalCertificateOutputSchema,
-} from "@medsuite/contracts/certificate";
-import type {
-  CreateExamRequestInput,
-  UpdateExamRequestInput,
-} from "@medsuite/contracts/exam-request";
+} from "@pluma/contracts/certificate";
+import type { CreateExamRequestInput, UpdateExamRequestInput } from "@pluma/contracts/exam-request";
 import {
   examRequestListOutputSchema,
   examRequestOutputSchema,
-} from "@medsuite/contracts/exam-request";
+} from "@pluma/contracts/exam-request";
 import type {
   AudioArchiveGovernanceInput,
   CreatePatientDocumentInput,
   PatientDocument,
   SigningSourceKind,
-} from "@medsuite/contracts/patient-document";
+} from "@pluma/contracts/patient-document";
 import {
   patientDocumentListOutputSchema,
   patientDocumentOutputSchema,
-} from "@medsuite/contracts/patient-document";
+} from "@pluma/contracts/patient-document";
 import type { RpcClientNode } from "../rpc/protocol";
 
 export function createDocumentOperations(api: RpcClientNode) {

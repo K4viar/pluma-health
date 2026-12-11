@@ -1,4 +1,4 @@
-import { ClinicianId, ProposalId } from "@medsuite/contracts";
+import { ClinicianId, ProposalId } from "@pluma/contracts";
 import { expect, test } from "bun:test";
 import { replayApprovalModel } from "./inv-01-human-approval";
 import { mergeScribeModel } from "./inv-02-manual-precedence";
@@ -85,11 +85,11 @@ test("INV-01 boundary policy rejects each forbidden AI import", async () => {
   const { analyzeSource }: { analyzeSource: (path: string, source: string) => string[] } =
     await import(import.meta.resolve("../../tooling/check-boundaries.mjs"));
   const file = "packages/ai-pipeline/src/invariant-probe.ts";
-  expect(analyzeSource(file, 'import "@medsuite/contracts";')).toEqual([]);
+  expect(analyzeSource(file, 'import "@pluma/contracts";')).toEqual([]);
   for (const specifier of [
-    "@medsuite/vault-store",
-    "@medsuite/clinical-facts",
-    "@medsuite/projections",
+    "@pluma/vault-store",
+    "@pluma/clinical-facts",
+    "@pluma/projections",
     "bun:sqlite",
   ]) {
     expect(analyzeSource(file, `import "${specifier}";`)).toEqual([

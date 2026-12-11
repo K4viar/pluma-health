@@ -1,4 +1,4 @@
-appId: br.com.medsuite.peplocal
+appId: br.com.plumahealth
 productName: Pluma Health
 directories:
   app: apps/desktop
@@ -17,8 +17,8 @@ extraResources:
   - from: output/release
     to: server
     filter:
-      - pep-local
-      - pep-local.exe
+      - pluma-health
+      - pluma-health.exe
       - medcalc_native
       - medcalc_native.exe
       - nemotron/*.py
@@ -30,13 +30,21 @@ extraResources:
       - local-ai/pii_sidecar.py
       - local-ai/portable/**/*
 win:
+  icon: packaging/windows/pluma.ico
   target:
     - target: nsis
       arch:
         - x64
 nsis:
   oneClick: false
+  installerLanguages: ["pt_BR"]
+  language: "1046"
   include: packaging/uninstall.nsh
+  installerIcon: packaging/windows/pluma.ico
+  uninstallerIcon: packaging/windows/pluma.ico
+  installerHeader: packaging/windows/header.bmp
+  installerSidebar: packaging/windows/sidebar.bmp
+  uninstallerSidebar: packaging/windows/sidebar.bmp
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
@@ -48,7 +56,7 @@ linux:
       arch:
         - x64
   category: Science;MedicalSoftware
-  icon: packaging/linux/pep-local.svg
+  icon: packaging/linux/pluma-health.svg
 mac:
   target: dmg
   category: public.app-category.medical

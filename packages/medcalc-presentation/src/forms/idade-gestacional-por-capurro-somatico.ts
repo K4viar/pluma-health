@@ -6,7 +6,7 @@ import { capurroFormFromSchema } from "./capurroFormDefinition";
 import {
   capurroSomaticInputSchema,
   type CapurroSomaticInput,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/idade-gestacional-por-capurro-somatico/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/idade-gestacional-por-capurro-somatico/schema";
 
 export type CapurroSomaticFormInput = Record<keyof CapurroSomaticInput, string>;
 

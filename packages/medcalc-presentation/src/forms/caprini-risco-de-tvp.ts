@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   capriniInputSchema,
   type CapriniInput,
-} from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/caprini-risco-de-tvp/schema";
+} from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/caprini-risco-de-tvp/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

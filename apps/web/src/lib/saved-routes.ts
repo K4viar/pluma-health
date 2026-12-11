@@ -3,11 +3,11 @@ import {
   parseSavedRoutes,
   serializeSavedRoutes,
   type RouteOrderPreference,
-} from "@medsuite/client-runtime/connection";
-import type { ConnectRoute } from "@medsuite/contracts/pairing-token";
+} from "@pluma/client-runtime/connection";
+import type { ConnectRoute } from "@pluma/contracts/pairing-token";
 
-const routesStorageKey = "medsuite.savedRoutes.v1";
-const preferenceStorageKey = "medsuite.routePreference.v1";
+const routesStorageKey = "pluma.savedRoutes.v1";
+const preferenceStorageKey = "pluma.routePreference.v1";
 
 export function loadSavedRoutes(): ConnectRoute[] {
   try {

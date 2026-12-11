@@ -1,5 +1,5 @@
 import { propertyBudget } from "../../../quality/property";
-import { encounterDraftSchema } from "@medsuite/contracts/consultation";
+import { encounterDraftSchema } from "@pluma/contracts/consultation";
 import { chromium, type Page, type Browser } from "@playwright/test";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Arbitrary, Effect } from "effect";

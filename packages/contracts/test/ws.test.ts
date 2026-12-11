@@ -1,10 +1,10 @@
 import { Schema } from "effect";
-import type { PepServerEvent } from "@medsuite/contracts/server-event";
-import { clientWebSocketMessageSchema, serverWebSocketMessageSchema } from "@medsuite/contracts/ws";
+import type { PlumaServerEvent } from "@pluma/contracts/server-event";
+import { clientWebSocketMessageSchema, serverWebSocketMessageSchema } from "@pluma/contracts/ws";
 import { expect, it } from "bun:test";
 
 it("validates WebSocket v2 server envelopes and requires an explicit v2 hello", () => {
-  const event: PepServerEvent = {
+  const event: PlumaServerEvent = {
     type: "pairing.token.created",
     tokenId: "00000000-0000-4000-8000-000000000001",
     expiresAt: "2026-07-10T12:00:00.000Z",

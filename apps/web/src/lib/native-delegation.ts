@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import {
   DeviceDelegatedRequest,
   DeviceDelegatedOutput,
-} from "@medsuite/contracts/ai/device-execution";
+} from "@pluma/contracts/ai/device-execution";
 import { executeNative, getNativeExecution } from "./native-execution";
 
 const taskSchema = Schema.NullOr(

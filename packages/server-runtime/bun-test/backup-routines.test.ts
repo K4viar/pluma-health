@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
-import { NativeBackupPolicySchema, NativeJobSummarySchema } from "@medsuite/contracts/vault-jobs";
+import { NativeBackupPolicySchema, NativeJobSummarySchema } from "@pluma/contracts/vault-jobs";
 import {
   backupDue,
   normalizeBackupDirectories,
@@ -38,7 +38,7 @@ function job(at: string, sequence: number, automatic = true) {
     result: {
       type: "snapshot",
       artifactId: id,
-      fileName: id + "-g" + sequence + "-" + "a".repeat(64) + ".pepvault",
+      fileName: id + "-g" + sequence + "-" + "a".repeat(64) + ".plumavault",
       sha256: "a".repeat(64),
       automatic,
       checkpoint: {
@@ -96,8 +96,8 @@ test("replication verifies bytes, retries idempotently and refuses conflicting f
       dest = join(root, "mirror");
     mkdirSync(sourceDir);
     mkdirSync(dest);
-    const source = join(sourceDir, "synthetic.pepvault"),
-      target = join(dest, "synthetic.pepvault");
+    const source = join(sourceDir, "synthetic.plumavault"),
+      target = join(dest, "synthetic.plumavault");
     const bytes = Buffer.from("synthetic encrypted artifact");
     writeFileSync(source, bytes);
     const hash = createHash("sha256").update(bytes).digest("hex");
@@ -108,7 +108,7 @@ test("replication verifies bytes, retries idempotently and refuses conflicting f
     await expect(replicateBackup(source, dest, hash)).rejects.toThrow();
     expect(readFileSync(target, "utf8")).toBe("conflict");
     expect(() =>
-      normalizeBackupDirectories(sourceDir, [sourceDir], join(root, "clinic.pepvault")),
+      normalizeBackupDirectories(sourceDir, [sourceDir], join(root, "clinic.plumavault")),
     ).toThrow();
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -124,7 +124,7 @@ test("concurrent conflicting mirror publications cannot overwrite one another", 
     const sources = ["one", "two"].map((name) => {
       const dir = join(root, name);
       mkdirSync(dir);
-      const path = join(dir, "synthetic.pepvault");
+      const path = join(dir, "synthetic.plumavault");
       writeFileSync(path, name);
       return { path, sha256: createHash("sha256").update(name).digest("hex"), name };
     });
@@ -133,7 +133,7 @@ test("concurrent conflicting mirror publications cannot overwrite one another", 
     );
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const winner = sources[results.findIndex((r) => r.status === "fulfilled")]!;
-    expect(readFileSync(join(destination, "synthetic.pepvault"), "utf8")).toBe(winner.name);
+    expect(readFileSync(join(destination, "synthetic.plumavault"), "utf8")).toBe(winner.name);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

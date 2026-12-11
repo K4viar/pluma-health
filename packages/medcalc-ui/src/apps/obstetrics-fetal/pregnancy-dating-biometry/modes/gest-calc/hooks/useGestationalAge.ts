@@ -3,14 +3,14 @@ import { useAsyncClinicalEvaluation } from "../../../../../../shared/components/
 import type {
   ClinicalEvaluateOptions,
   ClinicalEvaluation,
-} from "@medsuite/medcalc-core/shared/clinical/index";
-import { evaluateGestCalc } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/calculate";
+} from "@pluma/medcalc-core/shared/clinical/index";
+import { evaluateGestCalc } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/calculate";
 import { buildGestCalcInput, parseGestCalcForm, INITIAL_GEST_CALC_FORM } from "../form";
 import type {
   CalculationMode,
   GestCalcInput,
   GestCalcResult,
-} from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
+} from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
 
 function todayIsoDate(): string {
   const today = new Date();

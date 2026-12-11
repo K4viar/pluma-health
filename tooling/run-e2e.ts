@@ -18,14 +18,14 @@ function hasInstalledOcr(directory: string): boolean {
   );
 }
 
-const useStatic = process.env.PEP_LOCAL_E2E_STATIC === "1";
+const useStatic = process.env.PLUMA_E2E_STATIC === "1";
 if (useStatic && !existsSync(resolve("apps/web/dist/index.html"))) {
   throw new Error(
-    "Static E2E mode requires built web assets at apps/web/dist/index.html. Run bun run --filter @medsuite/web build first.",
+    "Static E2E mode requires built web assets at apps/web/dist/index.html. Run bun run --filter @pluma/web build first.",
   );
 }
 
-const directory = mkdtempSync(join(tmpdir(), "pep-native-e2e-"));
+const directory = mkdtempSync(join(tmpdir(), "pluma-native-e2e-"));
 const api = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("reserved") });
 const web = useStatic
   ? undefined
@@ -39,8 +39,8 @@ if (!apiPort || !webPort) {
   throw new Error("Unable to reserve test ports");
 }
 
-const skipOcr = process.env.PEP_LOCAL_E2E_SKIP_OCR === "1";
-const existingLocalAi = process.env.PEP_LOCAL_LOCAL_AI_DIR?.trim();
+const skipOcr = process.env.PLUMA_E2E_SKIP_OCR === "1";
+const existingLocalAi = process.env.PLUMA_LOCAL_AI_DIR?.trim();
 let ocrDirectory: string | undefined;
 if (!skipOcr) {
   if (existingLocalAi && hasInstalledOcr(resolve(existingLocalAi))) {
@@ -58,7 +58,7 @@ if (!skipOcr) {
         "--ocr-only",
       ],
       {
-        env: { ...process.env, PEP_LOCAL_LOCAL_AI_DIR: ocrDirectory },
+        env: { ...process.env, PLUMA_LOCAL_AI_DIR: ocrDirectory },
         stdout: "inherit",
         stderr: "inherit",
       },
@@ -78,12 +78,12 @@ const child = spawn(
     windowsHide: true,
     env: {
       ...process.env,
-      PEP_LOCAL_E2E_ROOT: directory,
-      ...(ocrDirectory ? { PEP_LOCAL_LOCAL_AI_DIR: ocrDirectory } : {}),
-      PEP_LOCAL_TEST_VAULT_PATH: join(directory, "clinic.pepvault"),
-      PEP_LOCAL_TEST_API_PORT: String(apiPort),
-      PEP_LOCAL_TEST_WEB_PORT: String(webPort),
-      PEP_LOCAL_TEST_API_URL: "http://127.0.0.1:" + apiPort,
+      PLUMA_E2E_ROOT: directory,
+      ...(ocrDirectory ? { PLUMA_LOCAL_AI_DIR: ocrDirectory } : {}),
+      PLUMA_TEST_VAULT_PATH: join(directory, "clinic.plumavault"),
+      PLUMA_TEST_API_PORT: String(apiPort),
+      PLUMA_TEST_WEB_PORT: String(webPort),
+      PLUMA_TEST_API_URL: "http://127.0.0.1:" + apiPort,
     },
   },
 );

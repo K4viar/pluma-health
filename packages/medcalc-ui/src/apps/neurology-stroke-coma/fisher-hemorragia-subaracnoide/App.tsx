@@ -7,14 +7,14 @@ import {
   SimpleCalculatorApp,
 } from "../../../shared/components/calculator/index";
 
-import type { FisherInput } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/fisher-hemorragia-subaracnoide/schema";
-import { evaluateFisher } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/fisher-hemorragia-subaracnoide/calculate";
+import type { FisherInput } from "@pluma/medcalc-core/apps/neurology-stroke-coma/fisher-hemorragia-subaracnoide/schema";
+import { evaluateFisher } from "@pluma/medcalc-core/apps/neurology-stroke-coma/fisher-hemorragia-subaracnoide/calculate";
 import {
   parseInput,
   fisherFields,
   modifiedFisherFields,
   parseModifiedInput,
-} from "@medsuite/medcalc-presentation/forms/fisher-hemorragia-subaracnoide";
+} from "@pluma/medcalc-presentation/forms/fisher-hemorragia-subaracnoide";
 
 export default function App({ meta }: CalculatorAppProps) {
   const [mode, setMode] = useState<"classic" | "modified">("classic");

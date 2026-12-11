@@ -1,11 +1,11 @@
-import { withModelLease, type DecisionModel, type InjectedModel } from "@medsuite/ai-pipeline";
-import type { LocalResourceId } from "@medsuite/contracts/ai/local-resources";
-import type { ClinicianAiSettings, LocalProvider } from "@medsuite/contracts/ai/provider-config";
-import { AudioStreamId, EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
+import { withModelLease, type DecisionModel, type InjectedModel } from "@pluma/ai-pipeline";
+import type { LocalResourceId } from "@pluma/contracts/ai/local-resources";
+import type { ClinicianAiSettings, LocalProvider } from "@pluma/contracts/ai/provider-config";
+import { AudioStreamId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { Effect, Schema, Stream } from "effect";
-import { AppError } from "@medsuite/shared/errors";
+import { AppError } from "@pluma/shared/errors";
 import { GpuScheduler } from "../gpu-scheduler";
 import { NativeOcr } from "../ocr-backend";
 import { nemotronVramMib, testNemotronInstallation } from "../nemotron-transcription";
@@ -115,20 +115,15 @@ export class ManagedResources {
 
   probe(id: LocalResourceId, files: ResourceFiles, signal: AbortSignal) {
     const test = this.testResource(id, files, signal);
-    if (id !== "assistant" && id !== "transcription" && id !== "deidentification") return test;
+    if (id !== "assistant" && id !== "transcription") return test;
     return Effect.gen(function* () {
       const scheduler = yield* GpuScheduler;
       yield* scheduler.register({
         id: "resource_test",
         exclusive: true,
-        vramMib: id === "transcription" ? nemotronVramMib : id === "deidentification" ? 1350 : 9600,
-        ...(id !== "assistant" && {
-          resolveVramMib: () =>
-            probeTorchVram(
-              files.python,
-              id === "transcription" ? nemotronVramMib : 1350,
-              id === "transcription",
-            ),
+        vramMib: id === "transcription" ? nemotronVramMib : 9600,
+        ...(id === "transcription" && {
+          resolveVramMib: () => probeTorchVram(files.python, nemotronVramMib, true),
         }),
         idleUnloadMs: 0,
         load: () => Effect.void,
@@ -166,7 +161,13 @@ export class ManagedResources {
               {
                 cwd: files.runtime,
                 signal,
-                env: { ...process.env, HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1" },
+                env: {
+                  ...process.env,
+                  CUDA_VISIBLE_DEVICES: "",
+                  PLUMA_PII_DEVICE: "cpu",
+                  HF_HUB_OFFLINE: "1",
+                  TRANSFORMERS_OFFLINE: "1",
+                },
               },
             );
             return (

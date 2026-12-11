@@ -3,7 +3,7 @@ import type {
   AiServicesStatus,
   AiSetupStatus,
   ClinicianAiSettings,
-} from "@medsuite/contracts/ai/provider-config";
+} from "@pluma/contracts/ai/provider-config";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {

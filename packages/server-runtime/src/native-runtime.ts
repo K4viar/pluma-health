@@ -6,13 +6,13 @@ import {
   ScribeServiceLive,
   scorePipelineLayer,
   type ModelRegistryOptions,
-} from "@medsuite/ai-pipeline";
-import { RxProtocolEngineLive } from "@medsuite/rx-protocols";
+} from "@pluma/ai-pipeline";
+import { RxProtocolEngineLive } from "@pluma/rx-protocols";
 import {
   AudioStreamManagerLive,
   makeTempFileAudioStagingLayer,
   YjsRoomManagerLive,
-} from "@medsuite/realtime-sync";
+} from "@pluma/realtime-sync";
 import { makeAiSettingsLayer } from "./services/ai-settings";
 import { makeGpuSchedulerLayer, type GpuSchedulerOptions } from "./services/gpu-scheduler";
 import { makeOcrLayer } from "./services/ocr-backend";
@@ -30,7 +30,7 @@ import { EventBusLive } from "./events/event-bus";
 import { NativePatientLive } from "./services/native-patient";
 import { makeVaultLifecycleLayer } from "./services/vault-lifecycle";
 import type { OsKeyringAdapter } from "./vault/os-keyring";
-import type { ExternalPrescriptionProviderPort } from "@medsuite/contracts/rx/provider";
+import type { ExternalPrescriptionProviderPort } from "@pluma/contracts/rx/provider";
 import {
   LocalSymbolicPrescriptionProviderLive,
   makeExternalPrescriptionRegistry,

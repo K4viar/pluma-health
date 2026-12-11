@@ -1,10 +1,10 @@
-import { MedCalcCalculator } from "@medsuite/contracts/medcalc/http";
-import { jsonValueSchema } from "@medsuite/contracts/shared";
-import { reviewScoreInputs } from "@medsuite/medcalc-core/calculator-fields";
+import { MedCalcCalculator } from "@pluma/contracts/medcalc/http";
+import { jsonValueSchema } from "@pluma/contracts/shared";
+import { reviewScoreInputs } from "@pluma/medcalc-core/calculator-fields";
 import { buildInput, compileScoreForm } from "../src/screens/medcalc/form";
 import { calculatorEngine } from "../src/screens/medcalc/engine";
 import { createOcrSidecarFixture, ocrTestUpload } from "../../server/bun-test/fixtures/ocr";
-import { labApproval, reviewRows } from "@medsuite/client-runtime/lab-review";
+import { labApproval, reviewRows } from "@pluma/client-runtime/lab-review";
 import { expect, test } from "bun:test";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Schema } from "effect";
@@ -15,10 +15,10 @@ import {
   saveReviewedEncounter,
 } from "../src/screens/patients/encounter-note";
 import { QueryClient } from "@tanstack/react-query";
-import { createConnectionSupervisor } from "@medsuite/client-runtime/connection";
-import { createEncounterRealtimeClient } from "@medsuite/client-runtime/realtime";
-import { PrescriptionSafetyBlockedError } from "@medsuite/client-runtime/rpc";
-import { assistantThreadSchema } from "@medsuite/contracts/ai/assistant";
+import { createConnectionSupervisor } from "@pluma/client-runtime/connection";
+import { createEncounterRealtimeClient } from "@pluma/client-runtime/realtime";
+import { PrescriptionSafetyBlockedError } from "@pluma/client-runtime/rpc";
+import { assistantThreadSchema } from "@pluma/contracts/ai/assistant";
 import { WebSocketConnectionsService } from "../../../packages/server-runtime/src/services/websocket-connections";
 import { watchWorkspaceAccess } from "../src/workspace-access";
 import {

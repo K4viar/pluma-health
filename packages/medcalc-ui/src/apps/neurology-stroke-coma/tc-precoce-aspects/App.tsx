@@ -1,8 +1,8 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateAspects } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/tc-precoce-aspects/calculate";
-import { aspectsFields, parseInput } from "@medsuite/medcalc-presentation/forms/tc-precoce-aspects";
+import { evaluateAspects } from "@pluma/medcalc-core/apps/neurology-stroke-coma/tc-precoce-aspects/calculate";
+import { aspectsFields, parseInput } from "@pluma/medcalc-presentation/forms/tc-precoce-aspects";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

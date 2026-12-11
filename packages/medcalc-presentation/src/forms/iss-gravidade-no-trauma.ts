@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   issInputSchema,
   type IssInput,
-} from "@medsuite/medcalc-core/apps/emergency-trauma/iss-gravidade-no-trauma/schema";
+} from "@pluma/medcalc-core/apps/emergency-trauma/iss-gravidade-no-trauma/schema";
 
 const aisSeverityOptions: { value: string; label: string }[] = [
   { value: "0", label: "0 - sem lesão" },

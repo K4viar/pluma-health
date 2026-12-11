@@ -38,7 +38,7 @@ async function removeStandaloneDirectory(directory: string, retries = 0): Promis
 test.if(process.platform === "win32")(
   "standalone cleanup waits for a busy directory to be released",
   async () => {
-    const directory = mkdtempSync(join(tmpdir(), "pep-standalone-busy-"));
+    const directory = mkdtempSync(join(tmpdir(), "pluma-standalone-busy-"));
     const holder = Bun.spawn(
       [process.execPath, "-e", 'process.stdout.write("R"); await Bun.stdin.text()'],
       {
@@ -67,7 +67,7 @@ test.if(process.platform === "win32")(
 );
 
 test("release build rejects an absent or foreign native engine before emitting an executable", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-standalone-invalid-engine-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-standalone-invalid-engine-"));
   try {
     const outfile = join(directory, "server.exe");
     const onWindows = process.platform === "win32";
@@ -105,17 +105,17 @@ test("release build rejects an absent or foreign native engine before emitting a
 });
 
 test("compiled clinical application runs with embedded web assets, no runtime PATH, packages or plaintext environment secrets", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-standalone-clinical-")),
+  const directory = mkdtempSync(join(tmpdir(), "pluma-standalone-clinical-")),
     clean = join(directory, "clean");
   mkdirSync(clean);
-  const prebuilt = process.env.PEP_LOCAL_TEST_STANDALONE_BIN?.trim();
+  const prebuilt = process.env.PLUMA_TEST_STANDALONE_BIN?.trim();
   const executable = prebuilt
     ? resolve(prebuilt)
-    : join(directory, process.platform === "win32" ? "pep-local.exe" : "pep-local");
+    : join(directory, process.platform === "win32" ? "pluma-health.exe" : "pluma-health");
   let running: Awaited<ReturnType<typeof launch>> | undefined, socket: WebSocket | undefined;
   const recovery = "SYNTHETIC_STANDALONE_RECOVERY_3dd8",
     patientName = "SYNTHETIC_STANDALONE_PATIENT_çã";
-  const vault = join(directory, "clinic.pepvault");
+  const vault = join(directory, "clinic.plumavault");
   try {
     if (prebuilt) {
       expect(existsSync(executable), `Prebuilt standalone binary missing at ${executable}`).toBe(
@@ -136,7 +136,7 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
     }
     writeFileSync(
       join(clean, ".env"),
-      "PEP_LOCAL_HOST=0.0.0.0\nPEP_LOCAL_WEB_ORIGIN=https://hostile.invalid\nPEP_LOCAL_HOSTILE_SECRET=hostile-environment-secret\n",
+      "PLUMA_HOST=0.0.0.0\nPLUMA_WEB_ORIGIN=https://hostile.invalid\nPLUMA_HOSTILE_SECRET=hostile-environment-secret\n",
     );
     writeFileSync(join(clean, "bunfig.toml"), 'preload = ["./missing-runtime-module.js"]\n');
     running = await launch(executable, clean, vault);
@@ -338,7 +338,7 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
     expect(logs.output + logs.error).not.toContain(patientName);
     expect(logs.output + logs.error).not.toContain(recovery);
     for (const entry of readdirSync(directory, { withFileTypes: true }))
-      if (entry.isFile() && entry.name.startsWith("clinic.pepvault")) {
+      if (entry.isFile() && entry.name.startsWith("clinic.plumavault")) {
         const persisted = readFileSync(join(directory, entry.name));
         for (const sentinel of [patientName, recovery, "SYNTHETIC_ARTIFACT_ASSESSMENT"]) {
           expect(persisted.includes(Buffer.from(sentinel))).toBe(false);

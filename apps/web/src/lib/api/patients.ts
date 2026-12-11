@@ -1,5 +1,5 @@
-import { createPatientOperations } from "@medsuite/client-runtime/operations";
-import { newId } from "@medsuite/shared/ids";
+import { createPatientOperations } from "@pluma/client-runtime/operations";
+import { newId } from "@pluma/shared/ids";
 import { getAccessEpoch } from "../access-scope";
 import { api, getActiveApiBaseUrl } from "./client";
 

@@ -12,7 +12,7 @@ import {
   type CalculatorTone,
 } from "../../../../../../shared/components/calculator/index";
 import { MODE_OPTIONS } from "../content";
-import type { CalculationMode } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
+import type { CalculationMode } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
 
 interface CalculatorInputProps {
   fieldErrors: Record<string, string>;

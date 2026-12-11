@@ -1,4 +1,4 @@
-import type { ClinicianAiSettings } from "@medsuite/contracts/ai/provider-config";
+import type { ClinicianAiSettings } from "@pluma/contracts/ai/provider-config";
 import { Effect, Schema } from "effect";
 import { GpuVramUnavailableError } from "./gpu-scheduler";
 

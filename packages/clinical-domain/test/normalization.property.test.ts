@@ -1,5 +1,5 @@
 import { propertyBudget } from "../../../quality/property";
-import { CreatePatientInputSchema, isValidCpf, normalizeCpf } from "@medsuite/contracts/patient";
+import { CreatePatientInputSchema, isValidCpf, normalizeCpf } from "@pluma/contracts/patient";
 import { expect, test } from "bun:test";
 import { Arbitrary, Effect, Result, Schema, Struct } from "effect";
 import * as fc from "fast-check";

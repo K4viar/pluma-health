@@ -195,7 +195,7 @@ not KV-cache reuse and is not a substitute for the ZDR or clinical review policy
 
 Run `bun tooling/ai-benchmark/cache-burst.ts --base-url http://127.0.0.1:11234/v1 --report output/cache-burst.json` against an isolated local Inkling server. Restart between slot configurations. The 26-operation diagnostic alternates two conversations, requests unrelated short work, generates independent documents (including a corrected attachment), and issues concurrent requests. Short diagnostic answers are not clinical validation.
 
-The managed runtime accepts opt-in `PEP_LOCAL_INKLING_PARALLEL` (1–4, default 1) and `PEP_LOCAL_INKLING_CONTEXT` (4096–73728, default 4096) with a combined context budget of 73728 tokens. The queue is bounded at 16 waiting requests and a 90-second timeout. The context budget is a guard, not a VRAM guarantee; validate on the target hardware.
+The managed runtime accepts opt-in `PLUMA_INKLING_PARALLEL` (1–4, default 1) and `PLUMA_INKLING_CONTEXT` (4096–73728, default 4096) with a combined context budget of 73728 tokens. The queue is bounded at 16 waiting requests and a 90-second timeout. The context budget is a guard, not a VRAM guarantee; validate on the target hardware.
 
 Use `--cases assistant-cache-dialogue,assistant-cache-dialogue-heavy --local-prefix-cache --stable-assistant-context` to measure the experimental stable-evidence layout. The heavy case crosses the rolling 12-message history boundary, corrects an attachment, and changes action. The physician prompt and existing evidence are preserved; default layout and Cloud ZDR remain unchanged.
 
@@ -203,7 +203,7 @@ December 7 local Linux Inkling SQ-10 diagnostics (16384-token context): 1/2/3 sl
 
 ### Prefix-affinity admission experiment
 
-Enable the managed local Inkling queue with `PEP_LOCAL_INKLING_AFFINITY_QUEUE=1` and the explicit prefix checkpoint with `PEP_LOCAL_INKLING_PREFIX_CACHE=1`
+Enable the managed local Inkling queue with `PLUMA_INKLING_AFFINITY_QUEUE=1` and the explicit prefix checkpoint with `PLUMA_INKLING_PREFIX_CACHE=1`
 (default disabled). It runs only for scoped, verified managed loopback Inkling
 requests. Without the explicit prefix checkpoint the queue is FIFO. It uses the configured inference slot count, a 16-request waiting
 limit, a 90-second queue wait limit, and at most two overtakes per waiting

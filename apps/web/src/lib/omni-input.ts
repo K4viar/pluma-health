@@ -1,10 +1,10 @@
-import type { CreateAppointmentInput } from "@medsuite/contracts/appointment";
-import type { CreatePatientSafetyEntryInput } from "@medsuite/contracts/patient-safety";
+import type { CreateAppointmentInput } from "@pluma/contracts/appointment";
+import type { CreatePatientSafetyEntryInput } from "@pluma/contracts/patient-safety";
 import { Result, Schema, Struct } from "effect";
 import {
   createVitalSignsInputSchema,
   type CreateVitalSignsInput,
-} from "@medsuite/contracts/clinical-summary";
+} from "@pluma/contracts/clinical-summary";
 
 export type OmniCommand =
   | { type: "vitals"; label: string; input: Omit<CreateVitalSignsInput, "patientId"> }

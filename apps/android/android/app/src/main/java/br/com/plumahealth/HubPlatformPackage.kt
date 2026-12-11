@@ -1,4 +1,4 @@
-package br.com.medsuite.peplocal
+package br.com.plumahealth
 
 import android.content.Context
 import android.content.Intent
@@ -32,11 +32,11 @@ object HubCookies : CookieJarContainer {
 
     fun guard(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val header = "X-PEP-Android-Cookie-Epoch"
+        val header = "X-Pluma-Android-Cookie-Epoch"
         val atStart = generation()
         val expected = request.header(header)
         if (expected != null && expected != atStart.toString()) throw IOException("Sessão encerrada.")
-        val capture = request.header("Sec-WebSocket-Protocol")?.startsWith("medsuite-capture.") == true
+        val capture = request.header("Sec-WebSocket-Protocol")?.startsWith("pluma-capture.") == true
         requestGeneration.set(if (capture) -1L else atStart)
         return try {
             chain.proceed(request.newBuilder().removeHeader(header).apply { if (capture) removeHeader("Cookie") }.build())
@@ -73,7 +73,7 @@ object CaptureLinks {
 class HubPlatform(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     private val listener = object : BaseActivityEventListener() {
         override fun onNewIntent(intent: Intent) {
-            if (context.hasActiveReactInstance()) context.emitDeviceEvent("pepCaptureLink", null)
+            if (context.hasActiveReactInstance()) context.emitDeviceEvent("plumaCaptureLink", null)
         }
     }
     init { context.addActivityEventListener(listener) }
@@ -86,7 +86,7 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
     fun takeCaptureLink(): String? = CaptureLinks.take()
 
     private val preferences = context.getSharedPreferences("hub", Context.MODE_PRIVATE)
-    override fun getName() = "PepHubPlatform"
+    override fun getName() = "PlumaHubPlatform"
 
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getOrigin(): String = preferences.getString("origin", "") ?: ""

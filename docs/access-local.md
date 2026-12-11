@@ -3,7 +3,7 @@
 ## Primeiro uso (Pluma Health Desktop)
 
 O **Pluma Health Desktop (Electron)** é o servidor principal do prontuário em Windows, Linux e macOS.
-Ele inicia automaticamente o servidor embutido (`pep-local`), o motor clínico Lean nativo
+Ele inicia automaticamente o servidor embutido (`pluma-health`), o motor clínico Lean nativo
 (`medcalc_native`) e a interface gráfica em uma janela dedicada.
 
 Ao abrir o aplicativo pela primeira vez, crie o cofre com uma senha mestra e guarde a chave de
@@ -15,7 +15,7 @@ O servidor embutido escuta `127.0.0.1:8787` por padrão e armazena o cofre na pa
 sistema operacional (ou no caminho passado por `--vault` ou salvo em `desktop-config.json`, que
 aceita apenas opções não secretas). Nenhum segredo em `.env` é necessário. Não coloque o arquivo de
 trabalho, WAL ou journal em OneDrive, Dropbox ou outro diretório sincronizado. Use cópias
-imutáveis `.pepvault` produzidas em Configurações.
+imutáveis `.plumavault` produzidas em Configurações.
 
 **Ao fechar a janela do Pluma Health Desktop (inclusive no macOS), o servidor embutido encerra de forma
 controlada**, fechando todas as conexões WebSocket com código `1001`, desconectando imediatamente
@@ -50,10 +50,10 @@ Inicialize o cofre e o administrador no próprio computador. Para atender à red
 Tailnet, execute o Caddy no mesmo computador com o perfil
 [`Caddyfile.pqc`](../packaging/Caddyfile.pqc).
 
-1. Defina `MEDSUITE_HTTPS_ORIGIN` com a origem do proxy, por exemplo
-   `https://clinica.tailnet.ts.net`. Defina `MEDSUITE_HTTPS_BIND` com o IP da interface da
+1. Defina `PLUMA_HTTPS_ORIGIN` com a origem do proxy, por exemplo
+   `https://clinica.tailnet.ts.net`. Defina `PLUMA_HTTPS_BIND` com o IP da interface da
    clínica ou da Tailnet. Em caso de outra porta para o servidor interno, defina
-   `MEDSUITE_LOCAL_PORT` com a mesma porta passada ao Pluma Health.
+   `PLUMA_LOCAL_PORT` com a mesma porta passada ao Pluma Health.
 2. Configure um certificado HTTPS que os clientes confiem. Para um nome `.ts.net`, habilite
    HTTPS na Tailnet e conceda ao Caddy acesso ao serviço de certificados do Tailscale.
    [Configuração de TLS do Caddy](https://caddyserver.com/docs/caddyfile/directives/tls)
@@ -69,7 +69,7 @@ do perfil do proxy que atende aos clientes. [RFC 10024](https://datatracker.ietf
 
 Para desenvolver no repositório, use a versão do Bun definida em `.bun-version`. Use
 `bun run dev:desktop` para abrir o Electron com o servidor embutido. Para rodar servidor e Vite
-separadamente, use `bun run dev` com `PEP_LOCAL_WEB_ORIGIN=http://127.0.0.1:5173`.
+separadamente, use `bun run dev` com `PLUMA_WEB_ORIGIN=http://127.0.0.1:5173`.
 
 O botão **Conectar celular (QR)** envia ao celular um token de uso único e
 os endereços configurados. O celular usa esses endereços para validar o token e abrir o login.
@@ -100,16 +100,32 @@ revisa propostas de IA. Um alerta de bloqueio impede a emissão.
 
 ### Recursos portáteis no Desktop
 
-Abra **Configurações → Recursos locais** com o perfil administrador. Selecione a função clínica,
-clique em **Instalar** e aguarde o teste de prontidão. Quando aparecer **Pronto para uso**, ative
-a função na lista. O teste usa uma amostra fictícia e a instalação roda enquanto o prontuário
-continua aberto.
+No primeiro acesso com o perfil administrador no Desktop, o painel oferece **Preparar recursos
+locais**. Em **Configurações → Recursos locais**, use **Baixar e instalar selecionados** para instalar
+e testar os recursos pendentes em sequência. Os recursos recomendados para a máquina começam
+marcados; os demais são opcionais. Também é possível instalar uma função individualmente.
+O painel mostra o volume recebido, a porcentagem e a velocidade em Mbps dos arquivos
+do catálogo, além de estimativa de tempo restante durante a transferência. Verificação, extração,
+dependências e testes são etapas distintas. A fila permite identificar falhas e tentar novamente
+os recursos pendentes. É possível cancelar a preparação ou encerrar a fila após o teste atual. O prontuário
+continua disponível durante o processo. Quando aparecer **Pronto para uso**, ative a função na
+lista. Cada teste usa uma amostra fictícia.
 
 O Electron fornece o `uv` nativo (`uv.exe` no Windows). No Windows x64, o instalador
 também contém as DLLs redistribuíveis do Microsoft Visual C++, copiadas para os motores locais
 sem exigir instalação global ou privilégios administrativos. Não é necessário instalar Python,
 Git, CUDA Toolkit ou uv manualmente para os recursos gerenciados. O primeiro uso baixa o CPython portátil e instala as dependências
-fixadas no `uv.lock`. O OCR usa as bibliotecas nativas distribuídas com `tesserocr` e `pypdfium2`.
+fixadas com SHA-256 no `uv.lock`. Novas instalações compartilham o interpretador por versão
+e mantêm ambientes virtuais independentes para OCR, OpenMed e Nemotron. O cache gerenciado
+reaproveita os arquivos idênticos por hardlinks ou clonagem quando o sistema de arquivos
+permite. O tamanho instalado exibido é lógico, não o consumo físico dos arquivos compartilhados.
+O OCR usa as bibliotecas nativas distribuídas com `tesserocr` e `pypdfium2`, sem instalar
+essas bibliotecas nos perfis de IA.
+Os downloads do catálogo retomam automaticamente após falhas temporárias, com até três novas
+tentativas e timeout de inatividade de 60 segundos. Falhas de certificado ou SHA-256 não são
+ignoradas. Os downloads do catálogo e das dependências aceitam as autoridades certificadoras confiáveis
+do sistema. Em redes com proxy de inspeção HTTPS, a equipe de TI deve configurar a autoridade
+da clínica no computador host.
 O Liquid d1-2B e o OCR usam CPU. O Nemotron usa PyTorch CUDA BF16 em modo eager quando
 disponível ou CPU FP32, com
 identificação de falantes ao vivo e refinamento dos segmentos. Ao clicar em **Iniciar gravação**,
@@ -134,38 +150,56 @@ No Windows, o perfil do app e o cofre padrão ficam em `%APPDATA%\Pluma Health`,
 `$XDG_DATA_HOME/pluma-health` (padrão `~/.local/share/pluma-health`).
 É possível escolher uma pasta curta e local antes
 de instalar. A seleção rejeita OneDrive e outras pastas sincronizadas. As versões do motor e
-dos pesos são fixadas pelo catálogo do app. Atualizar, reinstalar, voltar à versão anterior e
-remover são ações manuais. Desative a função antes de trocar ou remover a versão.
+dos pesos são fixadas pelo catálogo do app. Atualizar, reparar, voltar à versão anterior e
+remover são ações manuais. O reparo verifica os artefatos e conserva os íntegros; os ambientes
+Python antigos são preservados até o teste funcional do reparo. Instalações anteriores continuam
+usando seu interpretador original. Desative a função antes de trocar ou remover a versão.
+Na fila, recursos menores têm prioridade. O instalador limita downloads e extrações de
+dependências para reduzir a concorrência com o prontuário, e informa o pacote em preparação.
+Se já possuir o Inkling SQ-10 fixado pelo catálogo, use **Já tenho o modelo Inkling SQ-10**:
+o arquivo é copiado e validado localmente, sem alterar a instalação externa; depois prepare
+o Assistente normalmente. O valor de download restante passa a descontar esse modelo.
+
+Para reproduzir o benchmark de dependências com um cache temporário aquecido, execute
+`python tooling/benchmark-portable-deps.py --uv <uv> --python <python-3.13>`.
+O benchmark instala somente as dependências do OpenMed, não baixa pesos nem acessa o cofre.
 
 Para usar um servidor de modelos administrado fora do Pluma Health, configure-o em **Preparar IA**.
 
 ### Desinstalação e dados locais
 
-A desinstalação interativa individual no Windows oferece três opções: preservar dados (padrão),
-remover IA local ou excluir os dados das pastas padrão. No macOS e Linux, use o menu do aplicativo
+A desinstalação interativa individual no Windows oferece cinco categorias independentes:
+IA local, caches e downloads parciais, configurações desktop, backups nas pastas padrão e dados
+clínicos/restantes. Todas começam desmarcadas. A tela estima o espaço por categoria e mostra
+o progresso da limpeza. No macOS e Linux, use o menu do aplicativo
 **Pluma Health → Remover dados locais antes de desinstalar…**, depois remova o aplicativo ou AppImage
 normalmente. O aplicativo encerra o servidor antes de reabrir a interface de limpeza.
 Atualizações, desinstalações silenciosas e desinstalações para todos os usuários preservam os dados.
 Para instalações de todos os usuários, cada usuário pode executar a limpeza no próprio perfil antes
 da desinstalação.
 
-A exclusão completa exige confirmação adicional, mostra os diretórios envolvidos e inclui os
-prontuários e backups existentes nesses diretórios. Exporte e verifique um backup independente antes
-de excluir. A limpeza recusa pastas redirecionadas e cofres em uso. A opção de IA não exclui
-prontuários. Pastas personalizadas fora dos diretórios indicados, backups externos e modelos de
+A exclusão de prontuários ou backups exige confirmação adicional. Exporte e verifique um backup
+independente antes de excluir. A limpeza recusa pastas redirecionadas e cofres em uso. A opção
+de IA remove modelos, ambientes e o registro correspondente das instalações padrão, preservando
+os prontuários. Caches e downloads parciais são uma categoria separada. O registro de instalações
+personalizadas é preservado.
+Pastas personalizadas fora dos diretórios indicados, backups externos e modelos de
 terceiros não são removidos automaticamente; remova recursos gerenciados em pastas personalizadas
 pelo painel de IA antes da desinstalação. A exclusão de arquivos não equivale a sanitização
 criptográfica ou certificada da mídia.
 
-### Modelo de texto no Windows
+### Modelo de texto no Strata
+
+Em **Configurações → Recursos locais**, use **Consultar catálogo do Strata** para comparar os
+pacotes nativos do Inkling disponíveis no momento. A sugestão usa a VRAM detectada na GPU NVIDIA
+ou a memória unificada do Apple Silicon. A instalação das versões do catálogo externo acontece no
+Strata. Desative o Assistente gerenciado antes de usar outro modelo para a mesma função.
 
 1. No computador que roda o Pluma Health, abra **Configurações → Preparar IA → Baixar o Strata** e
    instale o aplicativo do fornecedor. [Guia oficial do Strata](https://www.stratat.com/en/install)
 2. Se o Strata solicitar um motor na primeira abertura, selecione **Download the engine**. Em
-   **Your model** ou **Models**, selecione **Inkling-2-Mini** e a versão **Compact SQ-10**.
-   O Strata Desktop anuncia um download de cerca de 12 GB para esse pacote. Carregue o modelo
-   e mantenha o Strata aberto. O fornecedor recomenda uma placa de 12 GiB para esse pacote.
-   [Arquivos e requisitos do modelo](https://huggingface.co/strata-engine/Inkling-2-Mini-Strata)
+   **Models**, escolha e baixe um modelo adequado ao computador. Carregue o modelo e mantenha
+   o Strata aberto. [Catálogo e requisitos do Strata](https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md)
 3. Volte para **Preparar IA** no Pluma Health. Clique em **Verificar IA neste computador** e confira
    o nome que o servidor anuncia. O Pluma Health verifica as portas locais 47831, 11234 e 8080.
 4. Clique em **Preencher funções de texto sem provedor**. Confira a configuração e selecione
@@ -198,7 +232,7 @@ uv run --no-project --python 3.13.16 apps/local-ai/install.py --d1-only
 
 No Windows x64, esse comando também instala o runtime CPU do llama.cpp. Nas demais
 plataformas, instale um [llama.cpp compatível](https://huggingface.co/LiquidAI/d1-2B-GGUF)
-e indique o executável com `PEP_LOCAL_LLAMA_SERVER_BIN`. Reinicie o Pluma Health e selecione
+e indique o executável com `PLUMA_LLAMA_SERVER_BIN`. Reinicie o Pluma Health e selecione
 **Liquid d1-2B** na função correspondente em **Preparar IA**.
 
 Para instalar também o OpenMed PII, execute o instalador sem `--ocr-only` ou `--d1-only`.
@@ -212,20 +246,20 @@ Para transcrição com separação de vozes (CUDA BF16 quando disponível ou CPU
 primeira captura e o encerra junto com o Pluma Health Desktop. O instalador verifica o ambiente PyTorch e extrai
 os pesos antes do uso. Execute o instalador novamente se você só tem os arquivos `.nemo`.
 A instalação pode usar
-`PEP_LOCAL_NEMOTRON_DIR` para trocar o diretório padrão. Ao iniciar o aplicativo, use a mesma
+`PLUMA_NEMOTRON_DIR` para trocar o diretório padrão. Ao iniciar o aplicativo, use a mesma
 variável ou `--nemotron-directory` para indicar esse diretório.
 
 Em hosts com GPU, ao iniciar uma nova captura com o Nemotron descarregado, o servidor aguarda as tarefas de
 inferência que usam a GPU, solicita o descarregamento do Strata configurado e verifica a
 disponibilidade da reserva de VRAM antes de iniciar o processo auxiliar. A variável
-`PEP_LOCAL_GPU_HANDOFF_TIMEOUT_MS` ajusta o prazo para a troca, de 30 segundos por padrão
+`PLUMA_GPU_HANDOFF_TIMEOUT_MS` ajusta o prazo para a troca, de 30 segundos por padrão
 e até 90 segundos. A falta de memória livre aparece como erro ao iniciar a captura.
 Se o Strata Desktop estiver usando toda a VRAM, descarregue o Inkling no Strata antes de
 iniciar a captura.
 
 O refinamento reutiliza o áudio já processado pelo encoder. Para manter apenas a transcrição
-greedy, inicie o servidor com `PEP_LOCAL_REFINEMENT_ENABLED=0`. A variável
-`PEP_LOCAL_FUNNEL1_CONFIG` aceita um objeto JSON com os limiares que deseja ajustar, por exemplo
+greedy, inicie o servidor com `PLUMA_REFINEMENT_ENABLED=0`. A variável
+`PLUMA_FUNNEL1_CONFIG` aceita um objeto JSON com os limiares que deseja ajustar, por exemplo
 `{"dTie":0.06}`. Uma configuração inválida registra um erro local e mantém a captura greedy.
 O tempo limite de cada decodificação B1 começa quando recebe a reserva de execução. Ao parar a captura, um
 limite independente encerra a espera por todos os refinamentos pendentes e conserva os finais
@@ -252,8 +286,8 @@ o caminho `/api/integrations/google-calendar/callback`. Use HTTPS para clientes 
 Para uso local no mesmo computador, o Google aceita HTTP em loopback com porta fixa. O endereço
 precisa ser acessível pelo navegador que abre o consentimento. [Regras de retorno do Google](https://developers.google.com/identity/protocols/oauth2/web-server#uri-validation)
 
-Forneça `MEDSUITE_GOOGLE_CALENDAR_CLIENT_ID`, `MEDSUITE_GOOGLE_CALENDAR_CLIENT_SECRET` e
-`MEDSUITE_GOOGLE_CALENDAR_REDIRECT_URI` no ambiente de inicialização do servidor ou do processo
+Forneça `PLUMA_GOOGLE_CALENDAR_CLIENT_ID`, `PLUMA_GOOGLE_CALENDAR_CLIENT_SECRET` e
+`PLUMA_GOOGLE_CALENDAR_REDIRECT_URI` no ambiente de inicialização do servidor ou do processo
 Electron. Guarde o segredo no mecanismo de configuração do host. Mantenha o segredo fora da
 linha de comando, do repositório e da configuração do Electron.
 
@@ -269,7 +303,7 @@ nova identidade do dispositivo, conecte o Google Agenda novamente.
 
 ## Cópias e restauração
 
-Configurações permite gerar, baixar e verificar um snapshot `.pepvault`. Cópias automáticas
+Configurações permite gerar, baixar e verificar um snapshot `.plumavault`. Cópias automáticas
 guardam somente o arquivo já criptografado; não precisam de uma senha adicional em variável de
 ambiente. Em **Configurações → Backup e dados**, combine rotinas por intervalo, após concluir
 atendimentos, diariamente em horário e fuso definidos ou no encerramento normal do aplicativo.
@@ -292,9 +326,9 @@ na restauração" na lista de cópias. Para uma cópia externa maior, use a rest
 Pluma Health Desktop fechado.
 
 Para recuperar em um novo arquivo com o aplicativo fechado, execute o binário do servidor embutido
-(`pep-local` / `pep-local.exe`):
+(`pluma-health` / `pluma-health.exe`):
 
-`pep-local.exe --restore-source copia.pepvault --restore-as-new --vault recuperacao/novo.pepvault`
+`pluma-health.exe --restore-source copia.plumavault --restore-as-new --vault recuperacao/novo.plumavault`
 
 Crie uma pasta de destino vazia antes de executar o comando. Cada pasta comporta um único cofre.
 Forneça pela entrada padrão um objeto JSON com o campo `passphrase`.
@@ -303,8 +337,8 @@ Não coloque senhas nos argumentos, histórico do terminal, arquivos `.env` ou s
 ## Recuperação administrativa
 
 1. Feche o Pluma Health Desktop (ou o servidor que usa o cofre).
-2. Execute `pep-local.exe --recover-admin --vault clinic.pepvault --confirm-local-recovery` (ou
-   `bun run recover:admin -- --confirm-local-recovery --vault clinic.pepvault` no repositório).
+2. Execute `pluma-health.exe --recover-admin --vault clinic.plumavault --confirm-local-recovery` (ou
+   `bun run recover:admin -- --confirm-local-recovery --vault clinic.plumavault` no repositório).
 3. Forneça pela entrada padrão um objeto JSON com `recoveryPassphrase`, `email`, `newPassword` e
    `reason`. Use um meio protegido de entrada; não grave as senhas em arquivo nem em comandos do
    histórico.

@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
-import { chartExportSchema } from "@medsuite/contracts/chart-export";
-import { NativePatientOutputSchema } from "@medsuite/contracts/native-patient";
-import { consultationOutputSchema, consultationSchema } from "@medsuite/contracts/consultation";
+import { chartExportSchema } from "@pluma/contracts/chart-export";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
+import { consultationOutputSchema, consultationSchema } from "@pluma/contracts/consultation";
 import {
   encounterDocumentSchema,
   letterheadSchema,
-} from "@medsuite/contracts/clinical/encounter-documents";
+} from "@pluma/contracts/clinical/encounter-documents";
 import { createNativeHttpFixture } from "./native-http-helpers";
 
 const readConsultation = Schema.decodeUnknownSync(consultationOutputSchema);

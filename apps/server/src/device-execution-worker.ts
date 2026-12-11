@@ -9,16 +9,16 @@ import {
   DeviceExecutionReply,
   deviceExecutionMaxInput,
   deviceExecutionMaxOutput,
-} from "@medsuite/contracts/ai/device-execution";
-import { ocrMaxBytes } from "@medsuite/contracts/ai/ocr";
+} from "@pluma/contracts/ai/device-execution";
+import { ocrMaxBytes } from "@pluma/contracts/ai/ocr";
 import {
   localTextRedactor,
   type DeidentifierDetector,
   type DecisionModel,
   type LocalTranscriptionBackend,
-} from "@medsuite/ai-pipeline";
-import { GpuScheduler, makeGpuSchedulerLayer } from "@medsuite/server-runtime/gpu-scheduler";
-import { NativeOcr, makeOcrLayer } from "@medsuite/server-runtime/ocr";
+} from "@pluma/ai-pipeline";
+import { GpuScheduler, makeGpuSchedulerLayer } from "@pluma/server-runtime/gpu-scheduler";
+import { NativeOcr, makeOcrLayer } from "@pluma/server-runtime/ocr";
 import {
   defaultLocalAiDirectory,
   findPythonBinary,
@@ -26,13 +26,13 @@ import {
   makeD1DecisionBackend,
   makeOpenMedPiiBackend,
   type LocalAiRuntimeOptions,
-} from "@medsuite/server-runtime/local-ai-backends";
+} from "@pluma/server-runtime/local-ai-backends";
 
 import {
   makeNemotronBackend,
   hasNemotronInstallation,
   type NemotronInstallation,
-} from "@medsuite/server-runtime/nemotron-transcription";
+} from "@pluma/server-runtime/nemotron-transcription";
 import { makeDeviceTranscription } from "./device-transcription";
 
 export interface DeviceWorkerOptions extends LocalAiRuntimeOptions {
@@ -150,7 +150,10 @@ function makeDeviceExecutor(options: DeviceWorkerOptions) {
               requiredFreeBytes: item.requiredFreeBytes,
               job: item.job
                 ? {
-                    phase: item.job.phase,
+                    phase:
+                      item.job.phase === "verifying" || item.job.phase === "extracting"
+                        ? ("installing" as const)
+                        : item.job.phase,
                     completedBytes: item.job.completedBytes,
                     totalBytes: item.job.totalBytes,
                   }
