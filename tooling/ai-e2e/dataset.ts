@@ -99,7 +99,7 @@ function candidateSeedDirectories(): string[] {
   );
   try {
     for (const entry of readdirSync(tmpdir(), { withFileTypes: true })) {
-      if (entry.isDirectory() && entry.name.startsWith("pluma-nemotron-verification.")) {
+      if (entry.isDirectory() && /^(?:pep|pluma)-nemotron-verification\./u.test(entry.name)) {
         directories.push(join(tmpdir(), entry.name, "dataset"));
       }
     }

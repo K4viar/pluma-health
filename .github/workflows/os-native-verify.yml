@@ -203,7 +203,7 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          state="$RUNNER_TEMP/pep-smoke-keychain"
+          state="$RUNNER_TEMP/pluma-smoke-keychain"
           mkdir "$state"
           security list-keychains -d user | sed -E 's/^[[:space:]]*"(.+)"$/\1/' > "$state/list"
           { security default-keychain -d user 2>/dev/null || true; } |
@@ -227,7 +227,7 @@ jobs:
         if: always() && runner.os == 'macOS'
         shell: bash
         run: |
-          state="$RUNNER_TEMP/pep-smoke-keychain"
+          state="$RUNNER_TEMP/pluma-smoke-keychain"
           keychain="$state/smoke.keychain-db"
           if [[ ! -f "$keychain" ]]; then exit 0; fi
           status=0
