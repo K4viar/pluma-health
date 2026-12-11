@@ -3,7 +3,7 @@
 ## Primeiro uso (Pluma Health Desktop)
 
 O **Pluma Health Desktop (Electron)** é o servidor principal do prontuário em Windows, Linux e macOS.
-Ele inicia automaticamente o servidor embutido (`pep-local`), o motor clínico Lean nativo
+Ele inicia automaticamente o servidor embutido (`pluma-health`), o motor clínico Lean nativo
 (`medcalc_native`) e a interface gráfica em uma janela dedicada.
 
 Ao abrir o aplicativo pela primeira vez, crie o cofre com uma senha mestra e guarde a chave de
