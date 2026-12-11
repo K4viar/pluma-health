@@ -72,13 +72,15 @@ Shared Linux CI runners still validate common code and build Android. Workflow t
 After the required release gates pass, download the Windows and signed Android artifacts from the
 same tag, generate `SHA256SUMS.txt`, and publish the GitHub prerelease as an authenticated maintainer.
 
-Android distribution uses `.github/workflows/android-release.yml`. A separate job builds the unsigned
-APK; only the signing job uses the `android-release` GitHub Environment, restricted to alpha tags
-and manual approval. Configure `PLUMA_ANDROID_KEYSTORE_B64`, `PLUMA_ANDROID_STORE_PASSWORD`, and the
-public certificate fingerprint environment variable `PLUMA_ANDROID_CERT_SHA256` (lowercase SHA-256
-of the DER certificate). The distribution key alias is `pluma-health-release`. The signer verifies
-alignment and the pinned certificate before uploading the signed artifact. Never distribute a debug
-or unsigned APK. Local signing uses `PLUMA_ANDROID_KEYSTORE` and `PLUMA_ANDROID_STORE_PASSWORD`.
+Android distribution uses `.github/workflows/android-release.yml`. Protect the `android-release`
+GitHub Environment with required approval and allow alpha tags. Allow the `main` branch for
+manual signed rebuilds. On `main`, dispatch **Android release** with the existing `v*-alpha*` tag
+as `release_tag`. Both paths build the selected tag and sign under the same approval. Configure
+`PLUMA_ANDROID_KEYSTORE_B64`, `PLUMA_ANDROID_STORE_PASSWORD`, and the environment variable
+`PLUMA_ANDROID_CERT_SHA256` (lowercase SHA-256 of the DER certificate). Use the alias
+`pluma-health-release`. Publish the APK and checksum from `android-signed-<tag>` after the workflow
+verifies alignment and the pinned certificate. `android-signing-input` is the unsigned handoff
+between jobs. Local signing uses `PLUMA_ANDROID_KEYSTORE` and `PLUMA_ANDROID_STORE_PASSWORD`.
 The 0.0.2-alpha release starts a new Android signing identity: uninstall 0.0.1-alpha before installing
 it. Keep the new key backed up offline and reuse it in subsequent releases.
 
