@@ -51,7 +51,7 @@
     "build": "bun run build:standalone && bun run build:desktop",
     "package:desktop": "bunx electron-builder@26.18.0 --config packaging/electron-builder.yml --publish never",
     "typecheck": "bun check",
-    "lint": "bun tooling/check-comments.mjs && bunx --package bun@1.4.5-canary.20261125.1 bun lint --no-script --max-warnings=0 && bun run lint:compiler",
+    "lint": "bun tooling/check-file-modes.mjs && bun tooling/check-comments.mjs && bunx --package bun@1.4.5-canary.20261125.1 bun lint --no-script --max-warnings=0 && bun run lint:compiler",
     "cloud:build": "bun tooling/build-standalone.ts --outfile output/cloud-release/pep-local && podman build -f packaging/cloud/Containerfile -t pluma-cloud:staging .",
     "cloud:smoke": "bun tooling/cloud-smoke.ts",
     "cloud:test-bridge": "bun tooling/test-device-execution.ts",
