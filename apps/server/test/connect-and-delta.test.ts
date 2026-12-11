@@ -7,6 +7,8 @@ import {
 import { DeltaJobSummarySchema, DeltaVaultStatusSchema } from "@pluma/contracts/vault-delta";
 import { createNativeHttpFixture } from "../bun-test/native-http-helpers";
 import { discoverServerEndpoints } from "../src/network-endpoints";
+import { Hono } from "hono";
+import { registerNativeRequestSecurity } from "../src/native-request-security";
 
 const fixtures: Awaited<ReturnType<typeof createNativeHttpFixture>>[] = [];
 afterEach(async () => {
@@ -14,6 +16,51 @@ afterEach(async () => {
 });
 
 describe("one-time QR connect routes and multi-vault delta endpoints", () => {
+  test("Tailscale HTTPS keeps external PDF import separate from direct local signing", async () => {
+    const fixture = await createNativeHttpFixture();
+    fixtures.push(fixture);
+    const local = "http://127.0.0.1:8787";
+    const remote = "https://clinica.example.ts.net:4433";
+    const app = new Hono();
+    const security = registerNativeRequestSecurity(app, {
+      runtime: fixture.runtime,
+      baseUrl: local,
+      webOrigin: local,
+      extraOrigins: [remote, "https://other.example.ts.net"],
+      resolveClientIp: () => "127.0.0.1",
+    });
+    app.get("/qa-boundary", (c) =>
+      c.json({
+        local: security.isDirectLocalSigningClient(c),
+        external: security.isExternalSigningClient(c),
+        secure: security.secureCookie(c),
+      }),
+    );
+    const inspect = (origin: string, headers: Record<string, string> = {}) =>
+      app.request(origin + "/qa-boundary", {
+        headers: { Host: new URL(origin).host, Origin: origin, ...headers },
+      });
+    expect(await (await inspect(local)).json()).toEqual({
+      local: true,
+      external: true,
+      secure: false,
+    });
+    expect(await (await inspect(remote, { "X-Forwarded-For": "100.64.0.2" })).json()).toEqual({
+      local: false,
+      external: true,
+      secure: true,
+    });
+    expect(await (await inspect(local, { "X-Forwarded-For": "100.64.0.2" })).json()).toEqual({
+      local: false,
+      external: false,
+      secure: false,
+    });
+    expect(
+      await (await inspect(remote, { Origin: "https://other.example.ts.net" })).json(),
+    ).toEqual({ local: false, external: false, secure: true });
+    expect((await inspect("https://unconfigured.example.ts.net")).status).toBe(403);
+  });
+
   test("advertises secure Tailscale and LAN origins without publishing plaintext routes", () => {
     const discovered = discoverServerEndpoints({
       baseUrl: "https://clinica.example.ts.net",
@@ -30,6 +77,15 @@ describe("one-time QR connect routes and multi-vault delta endpoints", () => {
       ["lan", "https://clinica.local"],
     ]);
     expect(discovered.authorizedHosts).not.toContain("192.168.15.42:8787");
+
+    const tailscale = "https://clinica.example.ts.net:4433";
+    const viaServe = discoverServerEndpoints({
+      baseUrl: "http://127.0.0.1:8787",
+      requestHost: new URL(tailscale).host,
+      extraOrigins: [tailscale],
+    });
+    expect(viaServe.endpoints.find((endpoint) => endpoint.isDefault)?.httpBaseUrl).toBe(tailscale);
+    expect(viaServe.connectRoutes.map((route) => route.url)).toEqual([tailscale]);
   });
 
   test("returns connectRoutes on pairing token creation and consumes one-time token cleanly", async () => {

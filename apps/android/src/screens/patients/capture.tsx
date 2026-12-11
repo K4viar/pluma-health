@@ -1,3 +1,4 @@
+import { consultationAllowsAi } from "@pluma/contracts/consultation";
 import {
   idleVoiceCaptureAtom,
   type VoiceCapture,
@@ -338,7 +339,8 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CapturePr
   const encounter = records.data?.consultations.find(
     (item) => item.patientId === patientId && item.id === encounterId,
   );
-  const allowed = allowedRole && encounter?.status === "in_progress";
+  const manual = !consultationAllowsAi(encounter?.aiPreference);
+  const allowed = !manual && allowedRole && encounter?.status === "in_progress";
   const { client, voice, connection, feed, error } = useEncounterLink(
     hub,
     encounterId,
@@ -368,7 +370,9 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CapturePr
       )}
       {!allowed && (!allowedRole || !records.isPending) && (
         <Message error>
-          {records.error?.message ?? "A captura exige um atendimento ativo e acesso clínico."}
+          {manual
+            ? "Este atendimento está no modo sem IA. Continue na evolução manual."
+            : (records.error?.message ?? "A captura exige um atendimento ativo e acesso clínico.")}
         </Message>
       )}
       {allowed && (

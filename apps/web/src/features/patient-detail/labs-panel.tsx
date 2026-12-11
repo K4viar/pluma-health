@@ -93,11 +93,13 @@ function parseMeasurement(form: LabForm) {
 export function LabsPanel({
   patientId,
   consultationId = null,
+  allowOcr = true,
   canWrite,
   onSaved,
 }: {
   patientId: string;
   consultationId?: string | null;
+  allowOcr?: boolean;
   canWrite: boolean;
   onSaved: () => Promise<void>;
 }) {
@@ -201,7 +203,7 @@ export function LabsPanel({
       <SectionHeader
         title="Exames laboratoriais"
         action={
-          canWrite ? (
+          canWrite && allowOcr ? (
             <LabImport
               key={`${epoch}:${patientId}:${consultationId}`}
               patientId={patientId}

@@ -1,0 +1,136 @@
+name: Android release
+
+on:
+  push:
+    tags:
+      - "v*-alpha*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing alpha tag to rebuild and sign
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'K4viar/pluma-health' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      release_tag: ${{ steps.source.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release source
+        id: source
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+          git merge-base --is-ancestor HEAD origin/main
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-workspace
+      - name: Verify version and install Android SDK
+        run: |
+          test "v$(bun -p 'require("./apps/android/package.json").version')" = "$RELEASE_TAG"
+          test -x "$JAVA_HOME_17_X64/bin/java"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          python3 -B tooling/ci-run-selection.py android-sdk
+      - name: Cache Gradle dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/**/*.gradle', 'apps/android/android/gradle.properties', 'apps/android/android/gradle/wrapper/gradle-wrapper.properties', 'bun.lock') }}
+      - name: Build unsigned distribution APK
+        working-directory: apps/android/android
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleRelease -PplumaUnsignedRelease --max-workers=2 --console=plain --info 2>&1 | tee "$RUNNER_TEMP/android-build.log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'could not resolve plugin artifact|Could not (GET|HEAD|resolve|download)|Could not find org\.gradle\.toolchains' "$RUNNER_TEMP/android-build.log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 15))"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-signing-input
+          path: apps/android/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-release
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-signing-input
+          path: unsigned
+      - name: Prepare signing tools
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdkmanager 'build-tools;37.0.0'
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
+      - name: Sign and verify APK
+        env:
+          PLUMA_ANDROID_CERT_SHA256: ${{ vars.PLUMA_ANDROID_CERT_SHA256 }}
+          PLUMA_ANDROID_KEYSTORE_B64: ${{ secrets.PLUMA_ANDROID_KEYSTORE_B64 }}
+          PLUMA_ANDROID_STORE_PASSWORD: ${{ secrets.PLUMA_ANDROID_STORE_PASSWORD }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$PLUMA_ANDROID_KEYSTORE_B64" || -z "$PLUMA_ANDROID_STORE_PASSWORD" || ! "$PLUMA_ANDROID_CERT_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+            echo '::error::Configure a keystore, password, and certificate SHA-256 in the android-release environment.'
+            exit 1
+          fi
+          umask 077
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s' "$PLUMA_ANDROID_KEYSTORE_B64" | base64 --decode > "$keydir/release.p12"
+          unset PLUMA_ANDROID_KEYSTORE_B64
+          mkdir -p signed
+          apk="signed/Pluma-Health-${RELEASE_TAG#v}-android.apk"
+          zipalign -P 16 -f 4 unsigned/app-release-unsigned.apk "$keydir/aligned.apk"
+          apksigner sign --ks "$keydir/release.p12" --ks-key-alias pluma-health-release --ks-pass env:PLUMA_ANDROID_STORE_PASSWORD --key-pass env:PLUMA_ANDROID_STORE_PASSWORD --out "$apk" "$keydir/aligned.apk"
+          unset PLUMA_ANDROID_STORE_PASSWORD
+          zipalign -c -P 16 4 "$apk"
+          verify_signer() {
+            apksigner verify --print-certs "$@" "$apk" | sed -nE 's/^V[0-9.]+ Signer( #[0-9]+)?: certificate SHA-256 digest: ([a-f0-9]{64})$/\2/p'
+          }
+          fingerprint=$(verify_signer)
+          test "$fingerprint" = "$PLUMA_ANDROID_CERT_SHA256"
+          fingerprint=$(verify_signer --min-sdk-version 24 --max-sdk-version 27)
+          test "$fingerprint" = "$PLUMA_ANDROID_CERT_SHA256"
+          aapt2 dump badging "$apk" > "$keydir/badging.txt"
+          grep -F "versionName='${RELEASE_TAG#v}'" "$keydir/badging.txt"
+          grep -E "^native-code: .*'arm64-v8a'" "$keydir/badging.txt"
+          rm -f "$apk.idsig"
+          (cd signed && sha256sum -- "$(basename "$apk")" > SHA256SUMS-android.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-signed-${{ needs.build.outputs.release_tag }}
+          path: signed/
+          if-no-files-found: error

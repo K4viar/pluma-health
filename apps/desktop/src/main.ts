@@ -184,6 +184,7 @@ function extractCliArgs(): string[] {
     "--host",
     "--port",
     "--public-url",
+    "--tailscale-serve-port",
     "--web-origin",
     "--checkpoint",
     "--snapshot-directory",

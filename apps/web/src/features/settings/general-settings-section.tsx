@@ -7,11 +7,9 @@ import { usePerformanceMode } from "@pluma/ui";
 import { useId, useState } from "react";
 import { ClinicalMacrosDialog } from "../../components/clinical-editor-macros-dialog";
 import { Button, Field, Panel, Select } from "../../components/ui/primitives";
-import type { getEnvironment, getSettingsStatus } from "../../lib/api";
 import { useClinicalMacros, useEditorPreferences } from "../../lib/editor-preferences";
 import { NativeBackupPanel } from "../native-backup-panel";
 import { CalendarPanel } from "./calendar-integration-panel";
-import { EndpointSettings, NetworkSettings } from "./local-access-settings";
 import { SecuritySection } from "./security-section";
 import { settingsRoles } from "./users-panel";
 
@@ -156,59 +154,50 @@ function EditorSettingsPanel() {
 
 export function GeneralSettingsSection({
   canBindCalendar,
-  canMintToken,
   connected,
-  environment,
-  status,
   user,
 }: {
   canBindCalendar: boolean;
-  canMintToken: boolean;
   connected: boolean;
-  environment: Awaited<ReturnType<typeof getEnvironment>> | undefined;
-  status: Awaited<ReturnType<typeof getSettingsStatus>> | undefined;
   user: UserSession | null | undefined;
 }) {
   return (
     <>
       <AppearanceSettingsPanel />
       <EditorSettingsPanel />
-      <div className="grid gap-3 md:gap-4 xl:grid-cols-2">
-        <Panel>
-          <h2 className="text-sm font-semibold md:text-base">Sessão ativa</h2>
-          <dl className="mt-2 divide-y divide-clinical-border/60 text-xs">
+      <Panel>
+        <h2 className="text-sm font-semibold md:text-base">Sessão ativa</h2>
+        <dl className="mt-2 divide-y divide-clinical-border/60 text-xs">
+          <div className="flex items-baseline justify-between gap-3 py-1.5">
+            <dt className="text-clinical-muted">Profissional</dt>
+            <dd className="text-right font-medium text-clinical-text">{user?.name ?? "—"}</dd>
+          </div>
+          {user?.crm ? (
             <div className="flex items-baseline justify-between gap-3 py-1.5">
-              <dt className="text-clinical-muted">Profissional</dt>
-              <dd className="text-right font-medium text-clinical-text">{user?.name ?? "—"}</dd>
+              <dt className="text-clinical-muted">CRM / UF</dt>
+              <dd className="text-right font-medium text-clinical-text">{user.crm}</dd>
             </div>
-            {user?.crm ? (
-              <div className="flex items-baseline justify-between gap-3 py-1.5">
-                <dt className="text-clinical-muted">CRM / UF</dt>
-                <dd className="text-right font-medium text-clinical-text">{user.crm}</dd>
-              </div>
-            ) : null}
-            {user?.specialty ? (
-              <div className="flex items-baseline justify-between gap-3 py-1.5">
-                <dt className="text-clinical-muted">Especialidade</dt>
-                <dd className="text-right font-medium text-clinical-text">{user.specialty}</dd>
-              </div>
-            ) : null}
+          ) : null}
+          {user?.specialty ? (
             <div className="flex items-baseline justify-between gap-3 py-1.5">
-              <dt className="text-clinical-muted">Perfil de acesso</dt>
-              <dd className="text-right font-medium text-clinical-text">
-                {settingsRoles.find((role) => role.value === user?.role)?.label ?? "—"}
-              </dd>
+              <dt className="text-clinical-muted">Especialidade</dt>
+              <dd className="text-right font-medium text-clinical-text">{user.specialty}</dd>
             </div>
-            <div className="flex items-baseline justify-between gap-3 py-1.5">
-              <dt className="text-clinical-muted">Conexão em tempo real</dt>
-              <dd className="text-right font-medium text-clinical-text">
-                {connected ? "Conectado" : "Reconectando ao servidor"}
-              </dd>
-            </div>
-          </dl>
-        </Panel>
-        <NetworkSettings status={status} />
-      </div>
+          ) : null}
+          <div className="flex items-baseline justify-between gap-3 py-1.5">
+            <dt className="text-clinical-muted">Perfil de acesso</dt>
+            <dd className="text-right font-medium text-clinical-text">
+              {settingsRoles.find((role) => role.value === user?.role)?.label ?? "—"}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 py-1.5">
+            <dt className="text-clinical-muted">Conexão em tempo real</dt>
+            <dd className="text-right font-medium text-clinical-text">
+              {connected ? "Conectado" : "Reconectando ao servidor"}
+            </dd>
+          </div>
+        </dl>
+      </Panel>
       {user ? <SecuritySection key={user.id} user={user} /> : null}
       <Panel>
         <h2 className="text-sm font-semibold md:text-base">Assinatura digital ICP-Brasil</h2>
@@ -243,7 +232,6 @@ export function GeneralSettingsSection({
           </p>
         </div>
       </Panel>
-      <EndpointSettings environment={environment} canMintToken={canMintToken} />
       <CalendarPanel canBind={canBindCalendar} />
       <Panel>
         <h2 className="text-lg font-semibold">Documentação</h2>
@@ -255,14 +243,6 @@ export function GeneralSettingsSection({
             rel="noreferrer"
           >
             Segurança e lacunas de conformidade
-          </a>
-          <a
-            className="text-clinical-primary underline underline-offset-2"
-            href="/docs/access-local.md"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Configuração LAN/Tailscale
           </a>
         </div>
       </Panel>

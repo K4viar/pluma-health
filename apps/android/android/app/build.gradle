@@ -32,8 +32,8 @@ android {
         applicationId "br.com.plumahealth.alpha"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "0.0.1-alpha"
+        versionCode 2
+        versionName "0.0.2-alpha"
     }
     // Explicit disposable test-only source set. Never changes release trust or package identity.
     if (project.hasProperty("plumaSyntheticTlsDir")) {
@@ -60,7 +60,7 @@ android {
 
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     doFirst {
-        if (!System.getenv("PLUMA_ANDROID_KEYSTORE") || !System.getenv("PLUMA_ANDROID_STORE_PASSWORD")) {
+        if (!project.hasProperty("plumaUnsignedRelease") && (!System.getenv("PLUMA_ANDROID_KEYSTORE") || !System.getenv("PLUMA_ANDROID_STORE_PASSWORD"))) {
             throw new GradleException("A versão de distribuição exige PLUMA_ANDROID_KEYSTORE e PLUMA_ANDROID_STORE_PASSWORD.")
         }
     }

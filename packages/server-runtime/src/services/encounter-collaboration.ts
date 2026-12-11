@@ -1,3 +1,4 @@
+import { requireEncounterAi } from "../native-clinical/encounters";
 import { createHash, randomBytes } from "node:crypto";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { DateTimeString } from "@pluma/contracts/schema";
@@ -83,9 +84,10 @@ const makeCollaboration = Effect.gen(function* () {
   const clinical = yield* NativeClinicalService;
   const rooms = yield* YjsRoomManager;
   const captures = new Map<string, CaptureIdentity>();
-  const check = (actor: NativeActor, id: string, write: boolean) =>
+  const check = (actor: NativeActor, id: string, write: boolean, forCapture = false) =>
     clinical.perform(actor, (repo) => {
       const { encounter, patient } = encounterContext(repo, id, write);
+      if (forCapture) requireEncounterAi(encounter);
       return {
         vaultId: vaultAccessId(repo.context.vault),
         encounterId: EncounterId.make(encounter.id),
@@ -100,7 +102,7 @@ const makeCollaboration = Effect.gen(function* () {
     ),
     captureSession: (actor: NativeActor, sessionId: string, sessionExpiry: number, id: string) =>
       Effect.gen(function* () {
-        const scope = yield* check(actor, id, true);
+        const scope = yield* check(actor, id, true, true);
         const now = Date.now();
         for (const [key, capture] of captures) if (capture.expiresAt <= now) captures.delete(key);
         if (captures.size >= 64)
@@ -119,7 +121,7 @@ const makeCollaboration = Effect.gen(function* () {
         const saved = captures.get(tokenHash(token));
         if (!saved || saved.expiresAt <= Date.now() || saved.scope.encounterId !== id)
           return yield* Effect.fail(new AppError("Sessão de captura inválida.", 401));
-        const scope = yield* check(saved.actor, id, true);
+        const scope = yield* check(saved.actor, id, true, true);
         if (scope.vaultId !== saved.scope.vaultId)
           return yield* Effect.fail(new AppError("Sessão de captura encerrada.", 401));
         return saved;

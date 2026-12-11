@@ -14,6 +14,7 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   await signInAsAdmin(page);
   await openMainNavigation(page, "Configurações");
   await expect(page.getByRole("heading", { name: "Configurações" })).toBeVisible();
+  await page.getByRole("button", { name: "Acesso local e Tailscale", exact: true }).click();
   await page.getByRole("button", { name: "Testar conexão" }).click();
   await expect(page.getByText("Servidor disponível.")).toBeVisible();
   await page.getByRole("button", { name: "Documentos", exact: true }).click();

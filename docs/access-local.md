@@ -22,6 +22,28 @@ controlada**, fechando todas as conexões WebSocket com código `1001`, desconec
 todos os clientes Web e Android e encerrando o motor Lean, os processos auxiliares de IA e o SQLite
 WAL.
 
+## Acesso privado pelo Tailscale Serve
+
+No computador servidor, abra **Configurações → Acesso local e Tailscale** com a conta
+administradora. Inicialize o cofre e o perfil local antes de configurar o acesso remoto.
+
+1. Conecte o servidor e o celular à mesma Tailnet. Habilite o MagicDNS e os certificados HTTPS.
+2. No servidor, consulte `tailscale serve status` e escolha uma porta HTTPS livre. Selecione a porta
+   no Pluma e copie o comando gerado, por exemplo `tailscale serve --bg --https=443 http://127.0.0.1:8787`.
+   Execute-o no servidor. Use uma porta exclusiva para o Pluma e mantenha o Funnel desativado nessa porta.
+3. Reinicie o servidor com `--tailscale-serve-port 443`, ou inclua `"tailscaleServePort": 443` no
+   `desktop-config.json` e reabra o Desktop. Use a mesma porta escolhida no passo anterior.
+4. Abra o endereço HTTPS exibido nas configurações em outro dispositivo da Tailnet. Para parear,
+   abra **Conectar celular (QR)** e gere um link de uso único. O endereço HTTPS configurado entra no
+   QR do navegador e do Android. A entrada no prontuário continua exigindo a conta Pluma.
+
+O servidor continua escutando no endereço local. O Serve restringe o acesso à Tailnet e termina o
+HTTPS no próprio computador. Se a rota estiver indisponível na abertura, o Pluma inicia com acesso
+local. Restabeleça o Serve e reinicie o Pluma para anunciar a rota no QR. Para remover o acesso, desligue a rota com
+`tailscale serve --https=443 --set-path=/ off`, retire a opção do Pluma e reinicie-o. O perfil
+com TLS híbrido obrigatório usa a configuração Caddy abaixo.
+[Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
+
 ## Acesso remoto com TLS híbrido
 
 Inicialize o cofre e o administrador no próprio computador. Para atender à rede local ou à
@@ -49,7 +71,7 @@ Para desenvolver no repositório, use a versão do Bun definida em `.bun-version
 `bun run dev:desktop` para abrir o Electron com o servidor embutido. Para rodar servidor e Vite
 separadamente, use `bun run dev` com `PLUMA_WEB_ORIGIN=http://127.0.0.1:5173`.
 
-Em **Configurações → Equipe e sessões**, o QR Code envia ao celular um token de uso único e
+O botão **Conectar celular (QR)** envia ao celular um token de uso único e
 os endereços configurados. O celular usa esses endereços para validar o token e abrir o login.
 O pareamento não cadastra um dispositivo para sincronização nem cria uma sessão clínica.
 

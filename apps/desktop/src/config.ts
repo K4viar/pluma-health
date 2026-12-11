@@ -8,6 +8,7 @@ export interface DesktopServerConfig {
   readonly host?: string | undefined;
   readonly port?: number | undefined;
   readonly publicUrl?: string | undefined;
+  readonly tailscaleServePort?: number | undefined;
   readonly webOrigin?: string | undefined;
   readonly checkpointPath?: string | undefined;
   readonly snapshotDirectory?: string | undefined;
@@ -74,6 +75,9 @@ const DesktopConfigFileSchema = Schema.Struct({
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65535)),
   ),
   publicUrl: Schema.optional(NonEmptyConfigString),
+  tailscaleServePort: Schema.optional(
+    Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(65535)),
+  ),
   webOrigin: Schema.optional(NonEmptyConfigString),
   checkpointPath: Schema.optional(NonEmptyConfigString),
   snapshotDirectory: Schema.optional(NonEmptyConfigString),
@@ -88,6 +92,13 @@ function validateDesktopConfig(config: DesktopServerConfig): DesktopServerConfig
     config.publicUrl !== undefined
       ? validateHttpOrigin(config.publicUrl, "Origem pública")
       : undefined;
+  const tailscaleServePort = config.tailscaleServePort;
+  if (
+    tailscaleServePort !== undefined &&
+    (validatePort(tailscaleServePort) === 0 || publicUrl || config.remoteUrl)
+  ) {
+    throw new Error("Configure o Tailscale Serve com uma porta HTTPS válida no servidor local.");
+  }
   const webOrigin =
     config.webOrigin !== undefined ? validateHttpOrigin(config.webOrigin, "Origem web") : undefined;
   const vaultPath =
@@ -123,6 +134,7 @@ function validateDesktopConfig(config: DesktopServerConfig): DesktopServerConfig
     ...(host !== undefined ? { host } : {}),
     ...(port !== undefined ? { port } : {}),
     ...(publicUrl !== undefined ? { publicUrl } : {}),
+    ...(tailscaleServePort !== undefined ? { tailscaleServePort } : {}),
     ...(webOrigin !== undefined ? { webOrigin } : {}),
     ...(checkpointPath !== undefined ? { checkpointPath } : {}),
     ...(snapshotDirectory !== undefined ? { snapshotDirectory } : {}),
@@ -140,6 +152,7 @@ export function parseDesktopCliArgs(args: readonly string[]): DesktopServerConfi
       host: { type: "string" },
       port: { type: "string" },
       "public-url": { type: "string" },
+      "tailscale-serve-port": { type: "string" },
       "web-origin": { type: "string" },
       checkpoint: { type: "string" },
       "snapshot-directory": { type: "string" },
@@ -174,6 +187,9 @@ export function parseDesktopCliArgs(args: readonly string[]): DesktopServerConfi
     ...(values.host !== undefined ? { host: values.host } : {}),
     ...(parsedPort !== undefined ? { port: parsedPort } : {}),
     ...(values["public-url"] !== undefined ? { publicUrl: values["public-url"] } : {}),
+    ...(values["tailscale-serve-port"] !== undefined
+      ? { tailscaleServePort: Number(values["tailscale-serve-port"]) }
+      : {}),
     ...(values["web-origin"] !== undefined ? { webOrigin: values["web-origin"] } : {}),
     ...(values.checkpoint !== undefined ? { checkpointPath: values.checkpoint } : {}),
     ...(values["snapshot-directory"] !== undefined
@@ -231,6 +247,8 @@ export function buildServerCliArgs(config: DesktopServerConfig): string[] {
   if (config.host !== undefined) args.push("--host", config.host);
   if (config.port !== undefined) args.push("--port", String(config.port));
   if (config.publicUrl !== undefined) args.push("--public-url", config.publicUrl);
+  if (config.tailscaleServePort !== undefined)
+    args.push("--tailscale-serve-port", String(config.tailscaleServePort));
   if (config.webOrigin !== undefined) args.push("--web-origin", config.webOrigin);
   if (config.checkpointPath !== undefined) args.push("--checkpoint", config.checkpointPath);
   if (config.snapshotDirectory !== undefined) {

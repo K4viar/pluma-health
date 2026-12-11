@@ -36,18 +36,15 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
   const resolveClientIp = input.resolveClientIp ?? defaultResolveClientIp;
   const publicUrl = new URL(input.baseUrl);
   const webUrl = new URL(input.webOrigin);
-  const secureCookie = publicUrl.protocol === "https:";
   const origins = new Set([publicUrl.origin, webUrl.origin]);
   const hosts = new Set([publicUrl.host]);
   const loopback = ["127.0.0.1", "localhost", "[::1]"];
   const localOrigins = new Set<string>();
   const localHosts = new Set<string>();
-  // A reverse proxy or tunnel can make a remote peer appear to be loopback.
-  // Local-only signing also requires the direct local host/origin, not a forwarded request.
-  const isDirectLocalSigningClient = (c: Context) => {
+  const isLoopbackClient = (c: Context) => {
     const origin = c.req.header("origin");
     return (
-      isLoopbackClient(c) &&
+      isLoopbackAddress(resolveClientIp(c)) &&
       localHosts.has(c.req.header("host") ?? "") &&
       (!origin || localOrigins.has(origin)) &&
       ![
@@ -59,8 +56,6 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
       ].some((header) => c.req.header(header) !== undefined)
     );
   };
-  const isLoopbackClient = (c: Context) =>
-    loopback.includes(publicUrl.hostname) && isLoopbackAddress(resolveClientIp(c));
   for (const url of [publicUrl, webUrl]) {
     if (!loopback.includes(url.hostname)) continue;
     for (const name of loopback) {
@@ -81,6 +76,12 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
     for (const host of discovered.authorizedHosts) hosts.add(host);
     for (const discoveredOrigin of discovered.authorizedOrigins) origins.add(discoveredOrigin);
   }
+  const secureHosts = new Set(
+    [...origins]
+      .filter((origin) => origin.startsWith("https://"))
+      .map((origin) => new URL(origin).host),
+  );
+  const secureCookie = (c: Context) => secureHosts.has(c.req.header("host") ?? "");
 
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
@@ -151,16 +152,15 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
   // External import only handles a reviewed PDF, never a native private key or PIN.
   // Permit authenticated HTTPS hub clients without extending native signing privileges.
   const isExternalSigningClient = (c: Context) =>
-    isDirectLocalSigningClient(c) ||
-    (secureCookie &&
-      c.req.header("host") === publicUrl.host &&
-      (c.req.header("origin") === publicUrl.origin ||
+    isLoopbackClient(c) ||
+    (secureCookie(c) &&
+      (c.req.header("origin") === "https://" + c.req.header("host") ||
         (c.req.method === "GET" && !c.req.header("origin"))));
   return {
     secureCookie,
     origins,
     isLoopbackClient,
-    isDirectLocalSigningClient,
+    isDirectLocalSigningClient: isLoopbackClient,
     isExternalSigningClient,
     resolveClientIp,
   };

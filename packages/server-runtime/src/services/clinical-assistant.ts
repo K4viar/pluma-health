@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { clinicDate, clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
+import { requireEncounterAi } from "../native-clinical/encounters";
 import { patientPii } from "./patient-pii";
 import { clinicalNoteEvidence, richTextToPlainText } from "@pluma/shared/rich-text";
 import {
@@ -92,6 +93,7 @@ function chartContext(
   semantic = false,
 ) {
   const { patient, encounter } = linkedPatient(repo, patientId, consultationId);
+  if (encounter) requireEncounterAi(encounter);
   const contextPii: AssistantContext["contextPii"] = { clinicianNames: [repo.context.actor.name] };
   const sources: AssistantCitation[] = [];
   const semanticSources: SemanticSource[] = [];
@@ -787,6 +789,8 @@ const makeClinicalAssistant = Effect.gen(function* () {
               if (signal.aborted || vaultAccessId(repo.context.vault) !== prepared.vaultId)
                 throw cancelled();
               const thread = ownedThread(repo, threadId);
+              if (thread.consultationId)
+                requireEncounterAi(repo.encounters.get(thread.consultationId));
               const base = { effort: input.effort, quickAction: input.quickAction };
               const createdAt = repo.context.now(thread.updatedAt);
               const updatedAt = repo.context.now(createdAt);
@@ -856,6 +860,8 @@ const makeClinicalAssistant = Effect.gen(function* () {
               repo.context.writePermission("assistantThread");
               if (signal.aborted || vaultAccessId(repo.context.vault) !== prepared.vaultId)
                 throw cancelled();
+              if (input.consultationId)
+                requireEncounterAi(repo.encounters.get(input.consultationId));
               return proposal;
             });
           }),

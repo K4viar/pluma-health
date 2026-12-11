@@ -171,7 +171,7 @@ export function PopoverLayer({
           onBlur={onBlur}
           onClick={(event) => {
             if (event.target instanceof Element && event.target.closest("[data-popover-close]"))
-              setOpen(false);
+              dismissWithFocus();
           }}
         >
           {children}

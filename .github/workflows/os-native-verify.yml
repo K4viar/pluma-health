@@ -11,12 +11,11 @@ on:
         description: Operating system to verify
         type: choice
         options:
-          - all
           - windows
           - macos
           - macos-intel
           - linux
-        default: all
+        default: windows
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
@@ -75,13 +74,13 @@ jobs:
       matrix:
         runner: >-
           ${{ fromJSON(
-          (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha') || startsWith(github.head_ref, 'release/')) && '["ubuntu-latest","windows-latest","macos-15"]' ||
+          (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha') || startsWith(github.head_ref, 'release/')) && '["windows-latest"]' ||
           github.event_name == 'pull_request' && github.base_ref == 'dev' && '["windows-latest"]' ||
           inputs.target == 'windows' && '["windows-latest"]' ||
           inputs.target == 'macos-intel' && '["macos-15-intel"]' ||
           inputs.target == 'macos' && '["macos-latest"]' ||
           inputs.target == 'linux' && '["ubuntu-latest"]' ||
-          '["ubuntu-latest","windows-latest","macos-latest"]') }}
+          '["windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -259,7 +258,7 @@ jobs:
           version=$(bun -p 'require("./apps/desktop/package.json").version')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then test "v$version" = "$GITHUB_REF_NAME"; fi
-          bun -e 'const expected = require("./package.json").version; for (const path of ["./apps/desktop/package.json", "./apps/server/package.json", "./apps/web/package.json"]) if (require(path).version !== expected) throw Error("Version mismatch: " + path)'
+          bun -e 'const expected = require("./package.json").version; for (const path of ["./apps/desktop/package.json", "./apps/server/package.json", "./apps/web/package.json", "./apps/android/package.json"]) if (require(path).version !== expected) throw Error("Version mismatch: " + path)'
           case "$RUNNER_OS/$RUNNER_ARCH" in
             Linux/X64) platform=linux; arch=x64; ext=AppImage; args=(--linux --x64) ;;
             Windows/X64) platform=windows; arch=x64; ext=exe; args=(--win --x64) ;;

@@ -36,6 +36,7 @@ import { createNativeApp } from "./native-app";
 import { cleanupAbandonedA1Imports } from "./native-local-certificate";
 import { startBunListener } from "./bun-listener";
 import { registerStaticSite } from "./static-site";
+import { resolveTailscaleServeOrigin, TailscaleServeError } from "./tailscale-serve";
 import {
   protectedInput,
   recoverNativeAdministrator,
@@ -49,6 +50,7 @@ export interface NativeServerOptions {
   hostname?: string;
   port?: number;
   publicUrl?: string;
+  tailscaleServePort?: number;
   webOrigin?: string;
   checkpointPath?: string;
   snapshotDirectory?: string;
@@ -193,6 +195,28 @@ export async function startNativeApplication(options: NativeServerOptions) {
   );
   if (remoteAccess && !publicUrl?.startsWith("https://"))
     throw new Error("Informe a origem HTTPS principal em --public-url.");
+  const tailscalePort = options.tailscaleServePort;
+  if (tailscalePort !== undefined) {
+    if (
+      !Number.isInteger(tailscalePort) ||
+      tailscalePort < 1 ||
+      tailscalePort > 65535 ||
+      hostname !== "127.0.0.1" ||
+      port === 0 ||
+      deploymentMode !== "local" ||
+      publicUrl
+    ) {
+      throw new TailscaleServeError(
+        "Use --tailscale-serve-port com o servidor local em 127.0.0.1 e uma porta fixa, sem --public-url.",
+      );
+    }
+    try {
+      extraOrigins.push(await resolveTailscaleServeOrigin(port, tailscalePort));
+    } catch (error) {
+      if (!(error instanceof TailscaleServeError)) throw error;
+      process.stderr.write(`Tailscale: ${error.message}\n`);
+    }
+  }
   const nemotronDirectory = resolve(
     options.nemotronDirectory ??
       defaultStoragePath(
@@ -384,7 +408,7 @@ export async function startNativeApplication(options: NativeServerOptions) {
       ...(options.desktopShell ? { desktopShell: true } : {}),
       ...(managedResources && { managedResources }),
     });
-    await registerStaticSite(app, baseUrl);
+    await registerStaticSite(app, [baseUrl, ...extraOrigins]);
     readyApp.value = app;
     Effect.runSync(
       analytics.record({ event: "app_started", durationMs: performance.now() - startedAt }),
@@ -430,6 +454,7 @@ export async function runServerCli(): Promise<void> {
       host: { type: "string" },
       port: { type: "string" },
       "public-url": { type: "string" },
+      "tailscale-serve-port": { type: "string" },
       "web-origin": { type: "string" },
       checkpoint: { type: "string" },
       "snapshot-directory": { type: "string" },
@@ -453,7 +478,7 @@ export async function runServerCli(): Promise<void> {
     }
   if (values.help) {
     process.stdout.write(
-      "pluma-health [--deployment local|self-hosted|hosted-staging] [--vault clinic.plumavault] [--host 127.0.0.1] [--port 8787] [--public-url ORIGEM] [--web-origin ORIGEM] [--checkpoint MINIMO.plumacheckpoint] [--snapshot-directory PASTA] [--nemotron-directory PASTA] [--local-ai-directory PASTA] [--desktop-shell] [--no-open] [--shutdown-on-stdin-close]\nSenhas são fornecidas pela interface, nunca por argumentos ou arquivos .env.\n",
+      "pluma-health [--deployment local|self-hosted|hosted-staging] [--vault clinic.plumavault] [--host 127.0.0.1] [--port 8787] [--public-url ORIGEM | --tailscale-serve-port PORTA] [--web-origin ORIGEM] [--checkpoint MINIMO.plumacheckpoint] [--snapshot-directory PASTA] [--nemotron-directory PASTA] [--local-ai-directory PASTA] [--desktop-shell] [--no-open] [--shutdown-on-stdin-close]\nSenhas são fornecidas pela interface, nunca por argumentos ou arquivos .env.\n",
     );
     return;
   }
@@ -562,6 +587,9 @@ export async function runServerCli(): Promise<void> {
     hostname: values.host ?? process.env.PLUMA_HOST ?? "127.0.0.1",
     port: Number(values.port ?? process.env.PLUMA_PORT ?? 8787),
     ...(values["public-url"] ? { publicUrl: values["public-url"] } : {}),
+    ...(values["tailscale-serve-port"] !== undefined
+      ? { tailscaleServePort: Number(values["tailscale-serve-port"]) }
+      : {}),
     ...((values["web-origin"] ?? process.env.PLUMA_WEB_ORIGIN)
       ? { webOrigin: values["web-origin"] ?? process.env.PLUMA_WEB_ORIGIN! }
       : {}),
@@ -616,9 +644,11 @@ export async function runServerCli(): Promise<void> {
   }
 }
 if (import.meta.main)
-  void runServerCli().catch(() => {
+  void runServerCli().catch((error: unknown) => {
     process.stderr.write(
-      "Não foi possível iniciar o Pluma Health. Confira o arquivo de trabalho e se outro servidor já usa este cofre.\n",
+      error instanceof TailscaleServeError
+        ? `${error.message}\n`
+        : "Não foi possível iniciar o Pluma Health. Confira o arquivo de trabalho e se outro servidor já usa este cofre.\n",
     );
     process.exitCode = 1;
   });

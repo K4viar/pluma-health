@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
-import { Badge, Button, Panel } from "../../components/ui/primitives";
+import { useState } from "react";
+import { Badge, Button, Field, Input, Panel } from "../../components/ui/primitives";
 import { clientRuntime } from "../../connection/runtime";
 import type { getEnvironment, getSettingsStatus } from "../../lib/api";
 import { ConnectPhoneDialogButton } from "./connect-qr-card";
@@ -47,16 +48,20 @@ export function NetworkSettings({
 
 export function EndpointSettings({
   environment,
+  status,
   canMintToken = false,
 }: {
   environment: Awaited<ReturnType<typeof getEnvironment>> | undefined;
+  status: Awaited<ReturnType<typeof getSettingsStatus>> | undefined;
   canMintToken?: boolean;
 }) {
+  const localOrigin = status?.network.mode === "localhost" ? status.network.origin : undefined;
+  const tailscaleConfigured = environment?.environment.capabilities.tailscaleAccess === true;
   return (
     <Panel>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Acesso local e failover de rede</h2>
+          <h2 className="text-lg font-semibold">Acesso local e Tailscale</h2>
           <p className="mt-1 text-sm text-clinical-muted">
             Ambiente: {environment?.environment.label ?? "—"} · Versão:{" "}
             {environment?.environment.serverVersion ?? "—"} · Status:{" "}
@@ -75,7 +80,87 @@ export function EndpointSettings({
           />
         ))}
       </div>
+      {canMintToken && localOrigin && !tailscaleConfigured ? (
+        <TailscaleSetup localOrigin={localOrigin} />
+      ) : null}
+      <a
+        className="mt-4 inline-block text-sm text-clinical-primary underline underline-offset-2"
+        href="/docs/access-local.md"
+        target="_blank"
+        rel="noreferrer"
+      >
+        Guia de acesso remoto
+      </a>
     </Panel>
+  );
+}
+
+function TailscaleSetup({ localOrigin }: { localOrigin: string }) {
+  const [portInput, setPortInput] = useState("443");
+  const port = Number(portInput);
+  const valid = Number.isInteger(port) && port >= 1 && port <= 65535;
+  const command = `tailscale serve --bg --https=${port} ${localOrigin}`;
+  const copy = useMutation({ mutationFn: copyText });
+  return (
+    <section
+      aria-label="Configurar Tailscale HTTPS"
+      className="mt-4 grid gap-3 border-t border-clinical-border pt-4 text-sm"
+    >
+      <h3 className="font-semibold">Configurar Tailscale HTTPS</h3>
+      <ol className="grid list-decimal gap-2 pl-5 text-clinical-muted">
+        <li>
+          Conecte o computador e o celular à mesma Tailnet. Habilite o MagicDNS e os certificados
+          HTTPS.
+        </li>
+        <li>
+          No computador servidor, confira <code>tailscale serve status</code> e escolha uma porta
+          livre no Serve.
+        </li>
+      </ol>
+      <div className="max-w-48">
+        <Field label="Porta HTTPS no Tailscale">
+          <Input
+            type="number"
+            min={1}
+            max={65535}
+            value={portInput}
+            onChange={(event) => {
+              setPortInput(event.target.value);
+              copy.reset();
+            }}
+          />
+        </Field>
+      </div>
+      {valid ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="min-w-0 break-all rounded bg-clinical-surface-subtle p-2 text-xs">
+              {command}
+            </code>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => copy.mutate(command)}
+            >
+              {copy.isSuccess ? "Comando copiado" : "Copiar comando"}
+            </Button>
+          </div>
+          <p className="text-clinical-muted">
+            Execute o comando no servidor. Reinicie o Pluma com{" "}
+            <code>--tailscale-serve-port {port}</code> ou inclua{" "}
+            <code>{`"tailscaleServePort": ${port}`}</code> no <code>desktop-config.json</code>.
+          </p>
+        </>
+      ) : (
+        <p role="alert">Informe uma porta entre 1 e 65535.</p>
+      )}
+      {copy.error ? (
+        <p role="alert" className="text-clinical-danger-ink">
+          {copy.error.message}
+        </p>
+      ) : null}
+    </section>
   );
 }
 

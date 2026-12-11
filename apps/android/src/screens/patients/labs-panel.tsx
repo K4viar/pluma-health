@@ -1,3 +1,4 @@
+import { consultationAllowsAi } from "@pluma/contracts/consultation";
 import {
   CorrectLabResultInput,
   CreateLabResultInput,
@@ -93,7 +94,7 @@ export function LabsPanel({ hub, patient, encounter, canWrite }: PatientPanelPro
   });
   return (
     <Section title="Resultados laboratoriais">
-      {canWrite && editing === undefined && (
+      {canWrite && consultationAllowsAi(encounter?.aiPreference) && editing === undefined && (
         <LabImport
           key={`${patient.id}:${encounter?.id ?? ""}`}
           hub={hub}

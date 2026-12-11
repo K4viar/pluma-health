@@ -2,8 +2,8 @@
 
 Pluma Health is a Brazilian Portuguese clinical workspace with MedCalc evaluation and scores
 embedded in encounters. The primary host is the **Pluma Health Desktop**
-Electron application (`apps/desktop`) for Windows, Linux, and macOS, supporting up to five
-concurrent clinicians over localhost, clinic LAN, or Tailscale.
+Electron application (`apps/desktop`) for Windows, supporting up to five
+concurrent clinicians over localhost, clinic LAN, or Tailscale. Linux and macOS desktop support is paused pending certificate-signing interoperability.
 
 Pluma Health Desktop embeds `apps/server`, the native Lean clinical engine (`medcalc_native`),
 the encrypted SQLite vault, and local AI sidecars, and renders `apps/web` inside its window.
@@ -19,8 +19,7 @@ authorized route and credential. Local inference does not require a PII model.
 
 ## Run the application
 
-Launch the packaged **Pluma Health Desktop** application (Windows NSIS `.exe`, Linux `AppImage`, or
-macOS `.dmg`), which bundles `pluma-health(.exe)` and `medcalc_native(.exe)` with embedded web assets
+Launch the packaged **Pluma Health Desktop** application (Windows NSIS `.exe`), which bundles `pluma-health(.exe)` and `medcalc_native(.exe)` with embedded web assets
 and requires no Node or Bun installation on the operator's computer.
 
 By default, the embedded server listens on `127.0.0.1:8787` and stores its vault in the operating
@@ -66,17 +65,24 @@ for Windows (NSIS), Linux (`AppImage`), and macOS (`.dmg`). Run `bun run package
 from the repository root to build the host platform's installer. Build each macOS DMG on its target architecture.
 Packaging checks that both embedded executables support the architecture of the Electron app.
 
-For alpha releases, the native smoke workflow packages and uploads the three validated desktop installers (Windows x64, Linux x64, and macOS arm64)
-from a version-matched `v*-alpha*` tag. Intel macOS is currently a separate manual verification target due to a repeated Keychain auto-unlock failure; no Intel DMG is distributed in this alpha. Workflow tokens remain read-only. After every release target passes,
-download the tag run’s `desktop-*` artifacts, verify the complete asset set, generate `SHA256SUMS.txt`,
-and publish the GitHub prerelease using an authenticated release maintainer.
+For alpha releases, the native smoke workflow packages and uploads only the Windows x64 installer
+from a version-matched `v*-alpha*` tag. Linux and macOS desktop distribution and automatic native
+smoke checks are paused; their code and explicit manual diagnostic targets remain available.
+Shared Linux CI runners still validate common code and build Android. Workflow tokens remain read-only.
+After the required release gates pass, download the Windows and signed Android artifacts from the
+same tag, generate `SHA256SUMS.txt`, and publish the GitHub prerelease as an authenticated maintainer.
 
-Include the Android release APK built from the same tagged source. With the Android SDK and JDK
-installed, set `PLUMA_ANDROID_KEYSTORE` to the protected distribution keystore and
-`PLUMA_ANDROID_STORE_PASSWORD` via a secure environment, then run `bun run --filter @pluma/android build:apk`.
-Verify the APK using Android SDK `apksigner verify --print-certs` and `aapt dump badging`.
-Keep the signing key backed up outside the repository and reuse it for all subsequent updates.
-Never distribute a debug-signed or unsigned APK.
+Android distribution uses `.github/workflows/android-release.yml`. Protect the `android-release`
+GitHub Environment with required approval and allow alpha tags. Allow the `main` branch for
+manual signed rebuilds. On `main`, dispatch **Android release** with the existing `v*-alpha*` tag
+as `release_tag`. Both paths build the selected tag and sign under the same approval. Configure
+`PLUMA_ANDROID_KEYSTORE_B64`, `PLUMA_ANDROID_STORE_PASSWORD`, and the environment variable
+`PLUMA_ANDROID_CERT_SHA256` (lowercase SHA-256 of the DER certificate). Use the alias
+`pluma-health-release`. Publish the APK and checksum from `android-signed-<tag>` after the workflow
+verifies alignment and the pinned certificate. `android-signing-input` is the unsigned handoff
+between jobs. Local signing uses `PLUMA_ANDROID_KEYSTORE` and `PLUMA_ANDROID_STORE_PASSWORD`.
+The 0.0.2-alpha release starts a new Android signing identity: uninstall 0.0.1-alpha before installing
+it. Keep the new key backed up offline and reuse it in subsequent releases.
 
 For cross-platform standalone server builds, compile `medcalc_native` on the target platform from
 the same revision and pass it with `--lean-bin`:

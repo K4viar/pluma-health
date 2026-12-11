@@ -6,6 +6,7 @@ import {
   clinicalHighlights,
   clinicalTypographyStyle,
   clinicalTemplatePolicyBlocks,
+  countClinicalTemplateFields,
   readClinicalTemplateField,
   richTextToPlainText,
 } from "@pluma/shared/rich-text";
@@ -410,6 +411,19 @@ function useCollaborativeHistory(editor: Editor | null, doc: Doc | undefined) {
   return { canUndo, canRedo };
 }
 
+function convertAiFieldsToText(editor: Editor) {
+  const fields: { position: number; size: number; label: string }[] = [];
+  editor.state.doc.descendants((node, position) => {
+    if (node.type.name !== "clinicalTemplateField") return;
+    const field = readClinicalTemplateField({ type: node.type.name, attrs: node.attrs });
+    fields.push({ position, size: node.nodeSize, label: field?.label || "Campo" });
+  });
+  const transaction = editor.state.tr;
+  for (const { position, size, label } of fields.toReversed())
+    transaction.insertText(label + ": ", position, position + size);
+  if (transaction.docChanged) editor.view.dispatch(transaction);
+}
+
 export function ClinicalEditor({
   value,
   onChange,
@@ -417,6 +431,7 @@ export function ClinicalEditor({
   yjsField = clinicalYjsField,
   onReady,
   editable = true,
+  allowDictation = true,
   placeholder,
   variables,
   ariaLabel = "Evolução detalhada",
@@ -428,12 +443,13 @@ export function ClinicalEditor({
   yjsField?: string;
   onReady?: (editor: Editor | null) => void;
   editable?: boolean;
+  allowDictation?: boolean;
   placeholder?: string;
   variables?: readonly ClinicalEditorVariable[];
   ariaLabel?: string;
   compact?: boolean;
 }) {
-  const { state: dictationState, toggle } = useLocalDictation(editable);
+  const { state: dictationState, toggle } = useLocalDictation(editable && allowDictation);
   const { preferences, updatePreferences, resetPreferences } = useEditorPreferences();
   const { macros } = useClinicalMacros();
   const [copyFeedback, setCopyFeedback] = useState("");
@@ -508,6 +524,7 @@ export function ClinicalEditor({
         canRedo: !yjsDoc && can.redo(),
         isLink: current.isActive("link"),
         isTable: current.isActive("table"),
+        aiFields: allowDictation ? 0 : countClinicalTemplateFields(current.getJSON()),
         trigger: current.isFocused ? readTrigger(current.state) : null,
         words: preferences.showWordCount ? current.storage.characterCount.words() : 0,
         characters: preferences.showWordCount ? current.storage.characterCount.characters() : 0,
@@ -964,28 +981,30 @@ export function ClinicalEditor({
             </div>
             <div className="flex items-center gap-0.5">
               <ToolbarDivider />
-              <ToolbarButton
-                active={dictationState === "listening"}
-                disabled={dictationState === "checking"}
-                onClick={() =>
-                  void toggle((text) => {
-                    if (editor.isEditable)
-                      run((chain) =>
-                        chain.insertContent({
-                          type: "paragraph",
-                          content: [{ type: "text", text }],
-                        }),
-                      );
-                  })
-                }
-                label={
-                  dictationState === "unsupported"
-                    ? "Ditado indisponível neste navegador"
-                    : "Ditado por voz"
-                }
-              >
-                {dictationState === "listening" ? <MicOff size={15} /> : <Mic size={15} />}
-              </ToolbarButton>
+              {allowDictation && (
+                <ToolbarButton
+                  active={dictationState === "listening"}
+                  disabled={dictationState === "checking"}
+                  onClick={() =>
+                    void toggle((text) => {
+                      if (editor.isEditable)
+                        run((chain) =>
+                          chain.insertContent({
+                            type: "paragraph",
+                            content: [{ type: "text", text }],
+                          }),
+                        );
+                    })
+                  }
+                  label={
+                    dictationState === "unsupported"
+                      ? "Ditado indisponível neste navegador"
+                      : "Ditado por voz"
+                  }
+                >
+                  {dictationState === "listening" ? <MicOff size={15} /> : <Mic size={15} />}
+                </ToolbarButton>
+              )}
               <ToolbarButton label="Estruturar SOAP" onClick={() => requestSoap(editor)}>
                 <WandSparkles size={15} />
               </ToolbarButton>
@@ -1163,12 +1182,17 @@ export function ClinicalEditor({
           {editable ? <span className="ml-auto">/ comandos · ; macros</span> : null}
         </div>
 
-        {dictationState === "unsupported" ? (
+        {!allowDictation && editable && formatting.aiFields > 0 && (
+          <Button type="button" variant="secondary" onClick={() => convertAiFieldsToText(editor)}>
+            Converter campos IA em texto
+          </Button>
+        )}
+        {allowDictation && dictationState === "unsupported" ? (
           <output className="mt-1 block text-xs text-clinical-warning-ink">
             Ditado local em português indisponível neste navegador.
           </output>
         ) : null}
-        {dictationState === "error" ? (
+        {allowDictation && dictationState === "error" ? (
           <p className="mt-1 text-xs text-clinical-danger-ink" role="alert">
             O ditado foi interrompido. O texto já inserido foi mantido. Confira a permissão do
             microfone e tente novamente.

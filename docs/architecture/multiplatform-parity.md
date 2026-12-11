@@ -38,6 +38,10 @@ e Android usam os recursos ativados no host. O catálogo do Strata em Recursos l
 pacotes nativos do Inkling e sugere opções conforme a memória detectada no host. A instalação
 dos modelos do catálogo externo ocorre no Strata.
 
+**Configurações → Acesso local e Tailscale** guia a configuração privada do Serve no Web e no
+Electron. A origem HTTPS do host participa do pareamento Web e Android. A instalação do APK de
+distribuição e o pareamento pela Tailnet em um aparelho físico ainda exigem verificação.
+
 O servidor embutido no Electron aplica todas as permissões e executa o motor clínico Lean nativo.
 O runtime cliente compartilha operações HTTP, escopo de acesso, processamento dos eventos e
 controle de captura. O estado de consultas da Web usa TanStack Query. A demonstração de paridade
@@ -151,7 +155,12 @@ as rotas e seções da Web. A verificação confere o inventário durante mudan�
 | Assistente Clínico               | `rota:/chat`, `rota:/chat/list`                                                                                                                                                                                                                                                                                     | `rota:assistant`                                                                                                                                                                                                                                                                                                                        |
 | Biblioteca Clínica               | `rota:/library`, `rota:/library/prompts`, `biblioteca:protocols`, `biblioteca:templates`, `biblioteca:letterheads`, `biblioteca:prompts`, `biblioteca:knowledge` | `rota:library`, `biblioteca:templates`, `biblioteca:letterheads`, `biblioteca:prompts`, `biblioteca:knowledge`, `biblioteca:memories`                                                                                                                                                                                                   |
 | MedCalc                          | `rota:/calculators`, `rota:/calculators/about`, `rota:/calculators/$calculatorId`, `rota:/calculator/$id`                                                                                                                                                                                                           | `rota:calculators`, `rota:calculator`                                                                                                                                                                                                                                                                                                   |
-| Auditoria e configurações        | `rota:/audit`, `rota:/settings`, `rota:/settings/trash`, `configuracoes:general`, `configuracoes:ai`, `configuracoes:resources`, `configuracoes:schedule`, `configuracoes:services`, `configuracoes:notifications`, `configuracoes:team`, `configuracoes:data`, `configuracoes:trash`, `configuracoes:integrations`, `configuracoes:telemetry`, `configuracoes:vault`, `configuracoes:documents` | `rota:audit`, `rota:settings`, `configuracoes:profile`, `configuracoes:clinic`, `configuracoes:schedule`, `configuracoes:services`, `configuracoes:preferences`, `configuracoes:integrations`, `configuracoes:ai`, `configuracoes:trash`, `configuracoes:team`, `configuracoes:vault`, `configuracoes:backups`, `configuracoes:pairing`, `configuracoes:telemetry` |
+| Auditoria e configurações        | `rota:/audit`, `rota:/settings`, `rota:/settings/trash`, `configuracoes:general`, `configuracoes:access`, `configuracoes:ai`, `configuracoes:resources`, `configuracoes:schedule`, `configuracoes:services`, `configuracoes:notifications`, `configuracoes:team`, `configuracoes:data`, `configuracoes:trash`, `configuracoes:integrations`, `configuracoes:telemetry`, `configuracoes:vault`, `configuracoes:documents` | `rota:audit`, `rota:settings`, `configuracoes:profile`, `configuracoes:clinic`, `configuracoes:schedule`, `configuracoes:services`, `configuracoes:preferences`, `configuracoes:integrations`, `configuracoes:ai`, `configuracoes:trash`, `configuracoes:team`, `configuracoes:vault`, `configuracoes:backups`, `configuracoes:pairing`, `configuracoes:telemetry` |
+
+O modo sem IA e o registro do apoio à decisão ficam armazenados por consulta,
+no hub. O cliente Web compartilhado pelo Electron e o Android permitem alterar
+a escolha e mantêm evolução e documentos disponíveis. A verificação do fluxo
+completo sem IA em navegador não substitui teste físico no Android.
 
 ## Verificação automatizada
 

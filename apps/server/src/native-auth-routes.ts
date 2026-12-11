@@ -110,7 +110,7 @@ export function registerNativeAuthRoutes(
     try {
       const signed = await withVault((vault) => signInWithPin(vault, body, meta));
       await syncProfiles();
-      c.header("Set-Cookie", buildSessionCookie(signed.token, { secure: secureCookie }));
+      c.header("Set-Cookie", buildSessionCookie(signed.token, { secure: secureCookie(c) }));
       return c.json({ ok: true, user: signed.user });
     } catch (error) {
       await syncProfiles().catch(() => undefined);
@@ -148,7 +148,7 @@ export function registerNativeAuthRoutes(
       try {
         const signed = await signInWithPassword(vault, body, meta);
         failures.delete(key);
-        c.header("Set-Cookie", buildSessionCookie(signed.token, { secure: secureCookie }));
+        c.header("Set-Cookie", buildSessionCookie(signed.token, { secure: secureCookie(c) }));
         return c.json({ ok: true, user: signed.user });
       } catch (error) {
         failures.set(key, {
@@ -165,7 +165,7 @@ export function registerNativeAuthRoutes(
     if (revoked) {
       await closeSessionSockets([revoked.sessionId], "Sessão encerrada");
     }
-    c.header("Set-Cookie", buildClearSessionCookie({ secure: secureCookie }));
+    c.header("Set-Cookie", buildClearSessionCookie({ secure: secureCookie(c) }));
     return c.json({ ok: true });
   };
 

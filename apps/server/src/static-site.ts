@@ -35,7 +35,10 @@ function assetType(path: string) {
   return types[extname(path)] ?? (licenseFiles.has(basename(path)) ? types[".md"] : undefined);
 }
 
-export async function registerStaticSite(app: Hono, publicOrigin?: string): Promise<void> {
+export async function registerStaticSite(app: Hono, origins: readonly string[]): Promise<void> {
+  const connections = origins
+    .flatMap((origin) => [origin, origin.replace(/^http/u, "ws")])
+    .join(" ");
   const assets = new Map<string, { file: Blob; type: string }>();
   const manifest = Bun.embeddedFiles.find(
     (file) => "name" in file && file.name === "pluma-assets-manifest.json",
@@ -96,8 +99,6 @@ export async function registerStaticSite(app: Hono, publicOrigin?: string): Prom
       return c.json({ ok: false, error: "Rota não encontrada." }, 404);
     const asset = assets.get(path) ?? (!extname(path) ? assets.get("/index.html") : undefined);
     if (!asset) return c.text("Interface indisponível. Execute a compilação da aplicação.", 503);
-    const url = new URL(publicOrigin ?? c.req.url),
-      socket = (url.protocol === "https:" ? "wss://" : "ws://") + url.host;
     return new Response(asset.file, {
       headers: {
         "Content-Type": asset.type,
@@ -108,7 +109,7 @@ export async function registerStaticSite(app: Hono, publicOrigin?: string): Prom
           "default-src 'self'; script-src 'self'" +
           (path === "/ocr/worker.min.js" ? " 'wasm-unsafe-eval'" : "") +
           "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' " +
-          socket +
+          connections +
           " wss://127.0.0.1:65156; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
       },
     });
