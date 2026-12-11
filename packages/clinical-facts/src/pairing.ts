@@ -4,10 +4,7 @@ import {
   NativePairingEventTypeSchema,
   NativePairingStateSchema,
 } from "@pluma/contracts/native-pairing";
-import type {
-  NativePairingEventType,
-  NativePairingState,
-} from "@pluma/contracts/native-pairing";
+import type { NativePairingEventType, NativePairingState } from "@pluma/contracts/native-pairing";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import type { PairingToken } from "@pluma/contracts/pairing-token";
 import { jsonValueSchema } from "@pluma/contracts/shared";

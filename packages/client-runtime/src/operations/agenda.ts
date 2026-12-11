@@ -5,10 +5,7 @@ import type {
   CreateAppointmentInput,
   UpdateAppointmentInput,
 } from "@pluma/contracts/appointment";
-import {
-  appointmentListOutputSchema,
-  appointmentOutputSchema,
-} from "@pluma/contracts/appointment";
+import { appointmentListOutputSchema, appointmentOutputSchema } from "@pluma/contracts/appointment";
 import { dashboardOutputSchema } from "@pluma/contracts/dashboard";
 import type { RpcClientNode } from "../rpc/protocol";
 

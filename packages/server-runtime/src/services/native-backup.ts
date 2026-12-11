@@ -987,7 +987,10 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                           "O cofre mudou desde a prévia. Confira novamente antes de restaurar.",
                           409,
                         );
-                      const staged = join(dirname(path), ".restore-next-" + newId() + ".plumavault");
+                      const staged = join(
+                        dirname(path),
+                        ".restore-next-" + newId() + ".plumavault",
+                      );
                       stagedCopy = await restoreVerifiedSnapshot(
                         preview.source,
                         data.passphrase,

@@ -7,10 +7,7 @@ import {
   medicalCertificateListOutputSchema,
   medicalCertificateOutputSchema,
 } from "@pluma/contracts/certificate";
-import type {
-  CreateExamRequestInput,
-  UpdateExamRequestInput,
-} from "@pluma/contracts/exam-request";
+import type { CreateExamRequestInput, UpdateExamRequestInput } from "@pluma/contracts/exam-request";
 import {
   examRequestListOutputSchema,
   examRequestOutputSchema,

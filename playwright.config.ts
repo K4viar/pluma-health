@@ -47,9 +47,7 @@ export default defineConfig({
       : [
           {
             command:
-              "bun run --filter @pluma/web dev --port " +
-              webPort +
-              " --strictPort --bypass-lock",
+              "bun run --filter @pluma/web dev --port " + webPort + " --strictPort --bypass-lock",
             url: webBaseUrl,
             timeout: 30000,
             reuseExistingServer: false,

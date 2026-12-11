@@ -71,7 +71,9 @@ describe("local storage and uninstall", () => {
         const layout = { ...base, platform };
         const name = platform === "linux" ? "pluma-health" : "Pluma Health";
         const vault = file(join(layout.dataHome, name, "clinic.plumavault"));
-        const legacy = file(join(layout.dataHome, "retired-installation", "snapshots", "backup.plumavault"));
+        const legacy = file(
+          join(layout.dataHome, "retired-installation", "snapshots", "backup.plumavault"),
+        );
         const profile = file(join(layout.appData, name, "resources", "models", "weights"));
         const other = file(join(root, "other", "backup.plumavault"));
         expect(cleanLocalData(layout, "all").failed).toEqual([]);

@@ -1,8 +1,5 @@
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import type {
-  ResultMetric,
-  ResultSection,
-} from "@pluma/medcalc-presentation/resultPresentation";
+import type { ResultMetric, ResultSection } from "@pluma/medcalc-presentation/resultPresentation";
 import { useTheme } from "../../theme";
 import { keyedContent } from "../../list-content";
 import { Message } from "../../ui";

@@ -6,10 +6,7 @@ import {
 } from "../../../../../shared/components/calculator/index";
 
 import { evaluatePpi } from "@pluma/medcalc-core/apps/functional-palliative/palliative-prognosis/modes/prognostico-paliativo-ppi/calculate";
-import {
-  parseInput,
-  ppiFields,
-} from "@pluma/medcalc-presentation/forms/prognostico-paliativo-ppi";
+import { parseInput, ppiFields } from "@pluma/medcalc-presentation/forms/prognostico-paliativo-ppi";
 
 export default function App({ meta }: CalculatorAppProps) {
   const fields = useLeanFormOptions(meta.id, ppiFields);

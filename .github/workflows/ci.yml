@@ -389,6 +389,8 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/**/*.gradle', 'apps/android/android/gradle.properties', 'apps/android/android/gradle/wrapper/gradle-wrapper.properties', 'bun.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ runner.arch }}-
       - name: Compile Android and run JVM unit tests
         working-directory: apps/android/android
         env:
@@ -396,7 +398,16 @@ jobs:
         run: |
           abis=x86_64
           if [[ "$FULL" == true ]]; then abis=x86_64,arm64-v8a; fi
-          ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:createBundleReleaseJsAndAssets -PreactNativeArchitectures="$abis" --max-workers=2 --console=plain
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:createBundleReleaseJsAndAssets -PreactNativeArchitectures="$abis" --max-workers=2 --console=plain --info 2>&1 | tee "$RUNNER_TEMP/android-ci.log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'could not resolve plugin artifact|Could not (GET|HEAD|resolve|download)|Could not find org\.gradle\.toolchains' "$RUNNER_TEMP/android-ci.log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 15))"
+          done
 
   release-gate:
     name: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'dev-gate' || 'release-gate' }}

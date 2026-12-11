@@ -6,10 +6,7 @@ import {
 } from "../../../../../shared/components/calculator/index";
 
 import { evaluateMayo } from "@pluma/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/mayo-completo-para-ucu/calculate";
-import {
-  parseInput,
-  mayoFields,
-} from "@pluma/medcalc-presentation/forms/mayo-completo-para-ucu";
+import { parseInput, mayoFields } from "@pluma/medcalc-presentation/forms/mayo-completo-para-ucu";
 
 export default function App({ meta }: CalculatorAppProps) {
   const displayFields = useLeanFormOptions(meta.id, mayoFields);

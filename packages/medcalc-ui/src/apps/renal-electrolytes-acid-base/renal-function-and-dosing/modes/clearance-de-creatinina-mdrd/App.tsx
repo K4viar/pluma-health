@@ -5,10 +5,7 @@ import {
 } from "../../../../../shared/components/calculator/index";
 
 import { evaluateMdrd } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/clearance-de-creatinina-mdrd/calculate";
-import {
-  parseInput,
-  fields,
-} from "@pluma/medcalc-presentation/forms/clearance-de-creatinina-mdrd";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/clearance-de-creatinina-mdrd";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

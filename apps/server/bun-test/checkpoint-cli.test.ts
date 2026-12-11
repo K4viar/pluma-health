@@ -98,7 +98,9 @@ test("checkpoint CLI refuses invalid inputs without leaking secrets and publishe
       expect(result.error).not.toContain("SYNTHETIC");
     }),
   );
-  expect(readdirSync(directory).filter((name) => /plumacheckpoint|partial/u.test(name))).toEqual([]);
+  expect(readdirSync(directory).filter((name) => /plumacheckpoint|partial/u.test(name))).toEqual(
+    [],
+  );
 
   append(vault);
   const published = await cli(

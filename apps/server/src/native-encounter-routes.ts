@@ -27,10 +27,7 @@ import {
   encounterUncertaintyWave,
   resolveAudioUncertainty,
 } from "@pluma/server-runtime/encounter-audio-review";
-import {
-  AcousticUncertainty,
-  AudioReviewTelemetry,
-} from "@pluma/contracts/realtime/audio-stream";
+import { AcousticUncertainty, AudioReviewTelemetry } from "@pluma/contracts/realtime/audio-stream";
 import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
 import {
   ActiveEncounterState,

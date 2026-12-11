@@ -75,7 +75,10 @@ function canonicalValue<A, I>(schema: Schema.Codec<A, I>, bytes: Uint8Array, max
 }
 
 function headerBytes(header: Omit<DeltaHeader, "signature">) {
-  return canonicalBytes({ purpose: `plumadelta-header/v${header.version}`, ...header }, headerLimit);
+  return canonicalBytes(
+    { purpose: `plumadelta-header/v${header.version}`, ...header },
+    headerLimit,
+  );
 }
 
 function packageCommitment(key: Buffer, ...parts: Buffer[]) {
@@ -85,7 +88,10 @@ function packageCommitment(key: Buffer, ...parts: Buffer[]) {
 }
 
 function packageKey(key: Buffer, commitment: Buffer) {
-  return createHmac("sha256", key).update("plumadelta-package-key/v3\0").update(commitment).digest();
+  return createHmac("sha256", key)
+    .update("plumadelta-package-key/v3\0")
+    .update(commitment)
+    .digest();
 }
 
 function publicationId(key: Buffer, unsignedHeader: Buffer): string {

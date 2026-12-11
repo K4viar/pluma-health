@@ -15,10 +15,7 @@ import {
 } from "../../../../../../shared/components/calculator/index";
 import CopyButton from "../../../../../../shared/components/ui/CopyButton";
 import { formatGestCalcCopy } from "../resultCopy";
-import {
-  METHOD_LABELS,
-  formatCivilDate,
-} from "@pluma/medcalc-presentation/instruments/gest-calc";
+import { METHOD_LABELS, formatCivilDate } from "@pluma/medcalc-presentation/instruments/gest-calc";
 
 interface ResultDisplayProps {
   dumResult: GestCalcCandidate | null;

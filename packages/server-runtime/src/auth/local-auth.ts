@@ -2,11 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Schema } from "effect";
 import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
 import type { PublicAuthProfile, UserSession } from "@pluma/contracts/auth";
-import {
-  pinCodeSchema,
-  publicAuthProfileSchema,
-  userSessionSchema,
-} from "@pluma/contracts/auth";
+import { pinCodeSchema, publicAuthProfileSchema, userSessionSchema } from "@pluma/contracts/auth";
 import type { NativeSystemEvent } from "@pluma/contracts/native-audit";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import type { Role } from "@pluma/contracts/permissions";

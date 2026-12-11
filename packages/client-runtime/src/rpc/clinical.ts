@@ -48,10 +48,7 @@ import {
   SetActiveEncounterInput,
   UpdateTranscriptSpeakerInput,
 } from "@pluma/contracts/realtime/encounter-api";
-import {
-  AcousticUncertainty,
-  AudioReviewTelemetry,
-} from "@pluma/contracts/realtime/audio-stream";
+import { AcousticUncertainty, AudioReviewTelemetry } from "@pluma/contracts/realtime/audio-stream";
 import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
 import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import { PrescriptionSafetyBlockedError, TransportError } from "@pluma/contracts/errors";

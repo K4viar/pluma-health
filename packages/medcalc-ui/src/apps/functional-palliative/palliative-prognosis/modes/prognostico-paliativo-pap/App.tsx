@@ -6,10 +6,7 @@ import {
 } from "../../../../../shared/components/calculator/index";
 
 import { evaluatePap } from "@pluma/medcalc-core/apps/functional-palliative/palliative-prognosis/modes/prognostico-paliativo-pap/calculate";
-import {
-  parseInput,
-  papFields,
-} from "@pluma/medcalc-presentation/forms/prognostico-paliativo-pap";
+import { parseInput, papFields } from "@pluma/medcalc-presentation/forms/prognostico-paliativo-pap";
 
 export default function App({ meta }: CalculatorAppProps) {
   const fields = useLeanFormOptions(meta.id, papFields);

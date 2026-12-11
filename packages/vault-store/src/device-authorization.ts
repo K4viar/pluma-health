@@ -6,7 +6,11 @@ function authorizationBytes(
   vaultId: string,
   authorization: Omit<DeviceAuthorization, "signature">,
 ) {
-  return canonicalBytes({ purpose: "plumadelta-device-authorization/v2", vaultId, ...authorization });
+  return canonicalBytes({
+    purpose: "plumadelta-device-authorization/v2",
+    vaultId,
+    ...authorization,
+  });
 }
 
 export function authorizeDevice(

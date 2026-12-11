@@ -1,9 +1,5 @@
 import { Option, Schema } from "effect";
-import {
-  readFormInteger,
-  readFormSelect,
-  type SimpleFormState,
-} from "@pluma/medcalc-presentation";
+import { readFormInteger, readFormSelect, type SimpleFormState } from "@pluma/medcalc-presentation";
 
 import { pediatricGcsInputSchema } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-pediatrica/schema";
 import {

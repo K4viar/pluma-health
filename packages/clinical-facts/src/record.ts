@@ -11,10 +11,7 @@ import { clinicalSummarySchema, vitalSignsSchema } from "@pluma/contracts/clinic
 import { patientSafetyEntrySchema } from "@pluma/contracts/patient-safety";
 import { prescriptionSchema } from "@pluma/contracts/prescription";
 import { examRequestSchema } from "@pluma/contracts/exam-request";
-import {
-  AudioArchiveGovernance,
-  patientDocumentSchema,
-} from "@pluma/contracts/patient-document";
+import { AudioArchiveGovernance, patientDocumentSchema } from "@pluma/contracts/patient-document";
 import { medicalCertificateSchema } from "@pluma/contracts/certificate";
 import { appSettingsSchema } from "@pluma/contracts/settings";
 import {

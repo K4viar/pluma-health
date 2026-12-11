@@ -1,8 +1,5 @@
 import { Schema } from "effect";
-import {
-  clinicalRecordDefinitions,
-  ClinicalRecordKindSchema,
-} from "@pluma/clinical-facts/record";
+import { clinicalRecordDefinitions, ClinicalRecordKindSchema } from "@pluma/clinical-facts/record";
 import type { ClinicalRecord } from "@pluma/clinical-facts/record";
 import { decodeClinicalRecord, getClinicalRecord, listClinicalRecords } from "./record";
 import { readNativePatient } from "./patient";

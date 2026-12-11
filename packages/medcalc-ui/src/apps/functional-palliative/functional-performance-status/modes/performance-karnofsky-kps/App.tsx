@@ -5,10 +5,7 @@ import {
 } from "../../../../../shared/components/calculator/index";
 
 import { evaluateKps } from "@pluma/medcalc-core/apps/functional-palliative/functional-performance-status/modes/performance-karnofsky-kps/calculate";
-import {
-  parseInput,
-  kpsFields,
-} from "@pluma/medcalc-presentation/forms/performance-karnofsky-kps";
+import { parseInput, kpsFields } from "@pluma/medcalc-presentation/forms/performance-karnofsky-kps";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

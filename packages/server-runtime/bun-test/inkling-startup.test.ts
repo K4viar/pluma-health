@@ -10,8 +10,7 @@ test("portable profiles retain safe defaults and enforce a bounded KV allocation
     queueTimeout: 90,
   });
   expect(
-    inklingProfile({ PLUMA_INKLING_PARALLEL: "3", PLUMA_INKLING_CONTEXT: "16384" })
-      .parallel,
+    inklingProfile({ PLUMA_INKLING_PARALLEL: "3", PLUMA_INKLING_CONTEXT: "16384" }).parallel,
   ).toBe(3);
   expect(() =>
     inklingProfile({ PLUMA_INKLING_PARALLEL: "2", PLUMA_INKLING_CONTEXT: "73728" }),

@@ -3,10 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MockLanguageModelV4 } from "ai/test";
 import { Schema } from "effect";
-import {
-  assistantThreadSchema,
-  patientOverviewSummarySchema,
-} from "@pluma/contracts/ai/assistant";
+import { assistantThreadSchema, patientOverviewSummarySchema } from "@pluma/contracts/ai/assistant";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { userListOutputSchema } from "@pluma/contracts/auth";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";

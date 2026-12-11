@@ -57,10 +57,7 @@ import {
   shouldRenderEmptySelectOption,
   type SimpleFormState,
 } from "@pluma/medcalc-presentation";
-import {
-  formatSimpleResultCopy,
-  formatSimpleResultShortCopy,
-} from "@pluma/medcalc-presentation";
+import { formatSimpleResultCopy, formatSimpleResultShortCopy } from "@pluma/medcalc-presentation";
 import { calculatorSelectClassName } from "./styles";
 import { CalculatorBooleanChoice } from "./CalculatorBooleanChoice";
 import { useAsyncClinicalEvaluation } from "./useAsyncClinicalEvaluation";

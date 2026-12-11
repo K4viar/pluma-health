@@ -6,10 +6,7 @@ import {
   clinicalFormDraftOutputSchema,
   consultationOutputSchema,
 } from "@pluma/contracts/consultation";
-import {
-  appointmentListOutputSchema,
-  appointmentOutputSchema,
-} from "@pluma/contracts/appointment";
+import { appointmentListOutputSchema, appointmentOutputSchema } from "@pluma/contracts/appointment";
 import { auditEventListOutputSchema } from "@pluma/contracts/audit";
 import {
   VersionedEncounterLabResult,

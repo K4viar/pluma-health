@@ -18,12 +18,7 @@ import {
   writeVaultMetaAtomic,
 } from "@pluma/server-runtime/vault-manager";
 import { newId } from "@pluma/shared/ids";
-import {
-  acquireVaultLease,
-  openVault,
-  publishSnapshot,
-  restoreSnapshot,
-} from "@pluma/vault-store";
+import { acquireVaultLease, openVault, publishSnapshot, restoreSnapshot } from "@pluma/vault-store";
 
 const passphraseSchema = Schema.String.check(Schema.isBetweenCodePoints(12, 1024));
 const recoveryInput = Schema.Struct({

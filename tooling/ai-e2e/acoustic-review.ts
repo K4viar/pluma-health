@@ -6,10 +6,7 @@ import { parseArgs } from "node:util";
 import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
-import {
-  AcousticUncertainty,
-  AudioReviewTelemetry,
-} from "@pluma/contracts/realtime/audio-stream";
+import { AcousticUncertainty, AudioReviewTelemetry } from "@pluma/contracts/realtime/audio-stream";
 import {
   AcceptedEncounterScore,
   EncounterTranscript,

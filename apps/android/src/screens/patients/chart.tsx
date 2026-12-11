@@ -1,10 +1,5 @@
 import type { Consultation } from "@pluma/contracts/consultation";
-import {
-  formatAge,
-  formatCpf,
-  formatDate,
-  nextReturnStartAt,
-} from "@pluma/shared/patient-display";
+import { formatAge, formatCpf, formatDate, nextReturnStartAt } from "@pluma/shared/patient-display";
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import type { RevisionEntityType } from "@pluma/contracts/revision";

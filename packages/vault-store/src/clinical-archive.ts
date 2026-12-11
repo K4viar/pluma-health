@@ -1,10 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { dirname, join } from "node:path";
 import { Schema } from "effect";
-import {
-  ClinicalArchiveProfileSchema,
-  NativeCheckpointSchema,
-} from "@pluma/contracts/vault-jobs";
+import { ClinicalArchiveProfileSchema, NativeCheckpointSchema } from "@pluma/contracts/vault-jobs";
 import { UuidString } from "@pluma/contracts/schema";
 import {
   canonicalBytes,

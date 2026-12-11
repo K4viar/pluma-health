@@ -167,8 +167,7 @@ function importViolation(file, specifier, owner, policy) {
   }
   if (!policy) return;
 
-  const [targetArea, targetName] =
-    /^(apps|packages|@pluma)\/([^/]+)/u.exec(target)?.slice(1) ?? [];
+  const [targetArea, targetName] = /^(apps|packages|@pluma)\/([^/]+)/u.exec(target)?.slice(1) ?? [];
   if (targetArea) {
     const ownerName = owner.split("/")[1];
     if (

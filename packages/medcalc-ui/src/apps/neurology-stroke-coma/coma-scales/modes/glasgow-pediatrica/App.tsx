@@ -2,11 +2,7 @@ import { useMemo, useState } from "react";
 
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
 import type { ClinicalEvaluateOptions } from "@pluma/medcalc-core/shared/clinical/index";
-import {
-  readFormInteger,
-  type SimpleFormState,
-  readFormString,
-} from "@pluma/medcalc-presentation";
+import { readFormInteger, type SimpleFormState, readFormString } from "@pluma/medcalc-presentation";
 import {
   CalculatorCanvas,
   CalculatorActionButton,

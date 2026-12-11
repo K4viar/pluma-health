@@ -92,7 +92,8 @@ const exportedManifest = Schema.Struct({
 export function cloneExportedClinic(vaultPath: string, targetDir: string) {
   const source = resolve(vaultPath);
   const directory = dirname(source);
-  if (basename(source) !== "clinic.plumavault") throw new Error("Expected exported clinic.plumavault");
+  if (basename(source) !== "clinic.plumavault")
+    throw new Error("Expected exported clinic.plumavault");
   for (const name of ["manifest.json", "vault.meta.json", "clinic.plumavault"]) {
     if (!lstatSync(join(directory, name)).isFile())
       throw new Error("Expected regular synthetic clinic files");

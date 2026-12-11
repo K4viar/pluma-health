@@ -76,8 +76,7 @@ function workerLaunch(options: WorkerOptions) {
     "LANG",
     "LC_ALL",
   ];
-  if (!options.packaged)
-    keys.push("PLUMA_DEV_UV", "PLUMA_DEV_DATA_DIR", "PLUMA_DEV_VC_RUNTIME");
+  if (!options.packaged) keys.push("PLUMA_DEV_UV", "PLUMA_DEV_DATA_DIR", "PLUMA_DEV_VC_RUNTIME");
   for (const key of keys) if (process.env[key] !== undefined) env[key] = process.env[key];
   env.PLUMA_DESKTOP_USER_DATA = options.userData;
   return { ...spec, args, env };

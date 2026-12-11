@@ -109,7 +109,9 @@ test("local encrypted auth creates profiles, issues cookies, supports PIN, survi
     }
   }
 
-  const persistentHeaders = new Headers({ cookie: `pluma-health.session=${byIdentifierEmail.token}` });
+  const persistentHeaders = new Headers({
+    cookie: `pluma-health.session=${byIdentifierEmail.token}`,
+  });
   expect(readVaultSession(vault, persistentHeaders)?.user.email).toBe(email);
   vault.close();
   expect(() => readVaultSession(vault, persistentHeaders)).toThrow("closed");
@@ -170,7 +172,8 @@ test("profile updates, PIN rotation, duplicate refusal and password change sessi
   );
   expect(revokedSessionIds).toContain(second.sessionId);
   expect(
-    readVaultSession(vault, new Headers({ cookie: `pluma-health.session=${first.token}` }))?.user.id,
+    readVaultSession(vault, new Headers({ cookie: `pluma-health.session=${first.token}` }))?.user
+      .id,
   ).toBe(admin.id);
   expect(
     readVaultSession(vault, new Headers({ cookie: `pluma-health.session=${second.token}` })),

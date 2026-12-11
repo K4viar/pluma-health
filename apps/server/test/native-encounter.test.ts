@@ -1087,9 +1087,7 @@ test("native scoped capture stages PCM, streams an interim without a row, persis
       true,
     );
     expect(count()).toBe(before);
-    const stagingName = readdirSync(api.directory).find((name) =>
-      name.startsWith("pluma-audio-"),
-    );
+    const stagingName = readdirSync(api.directory).find((name) => name.startsWith("pluma-audio-"));
     if (!stagingName) throw new Error("Missing encrypted audio stage");
     const staging = join(api.directory, stagingName);
     const [stagedFile] = readdirSync(staging);

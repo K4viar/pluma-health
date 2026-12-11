@@ -17,10 +17,7 @@ import {
   bindVerifiedSigningIdentity,
 } from "@pluma/server-runtime/native-auth";
 import type { NativeClinicalRepository } from "@pluma/server-runtime/native-clinical";
-import {
-  finishRemotePades,
-  type RemoteSigningAttempt,
-} from "@pluma/vault-crypto/remote-signing";
+import { finishRemotePades, type RemoteSigningAttempt } from "@pluma/vault-crypto/remote-signing";
 import { BirdIdSigningAttempt } from "@pluma/vault-crypto/birdid";
 import { VidaasSigningAttempt } from "@pluma/vault-crypto/vidaas";
 import {

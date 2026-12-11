@@ -5,10 +5,7 @@ import { canonicalBytes, requestTimestamp } from "@pluma/vault-crypto";
 import type { Vault } from "@pluma/vault-store";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
-import {
-  nativeSystemAuditReducer,
-  readNativeSystemAudit,
-} from "@pluma/projections/system-audit";
+import { nativeSystemAuditReducer, readNativeSystemAudit } from "@pluma/projections/system-audit";
 import { newId } from "@pluma/shared/ids";
 
 type Policy = NonNullable<NativeBackupPolicy["timestamp"]>;

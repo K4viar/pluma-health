@@ -8,10 +8,7 @@ import {
 } from "@pluma/client-runtime/rx-library";
 import { clinicalTemplateFieldLabel } from "@pluma/shared/rich-text";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
-import type {
-  ComputableScoreCard,
-  ScoreProposalCard,
-} from "@pluma/contracts/medcalc/extraction";
+import type { ComputableScoreCard, ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import type { RxProtocol } from "@pluma/contracts/rx/protocol";
 import type { JsonValue } from "@pluma/contracts/shared";

@@ -3,10 +3,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Schema } from "effect";
 import { prepareTranscriptFinal } from "@pluma/clinical-facts/record";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
-import {
-  AcousticUncertainty,
-  AudioReviewTelemetry,
-} from "@pluma/contracts/realtime/audio-stream";
+import { AcousticUncertainty, AudioReviewTelemetry } from "@pluma/contracts/realtime/audio-stream";
 import { EncounterCaptureSession } from "@pluma/contracts/realtime/encounter-api";
 import { nativeVaultReducer } from "@pluma/projections/system-audit";
 import { readVaultSession } from "@pluma/server-runtime/native-auth";

@@ -1,9 +1,5 @@
 import { clinicalReviewFields, clinicalReviewOptions } from "@pluma/client-runtime/rx-library";
-import type {
-  Consultation,
-  EncounterDraft,
-  RichTextContent,
-} from "@pluma/contracts/consultation";
+import type { Consultation, EncounterDraft, RichTextContent } from "@pluma/contracts/consultation";
 import {
   encounterDocumentKindSchema,
   encounterDocumentSchema,

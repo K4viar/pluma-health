@@ -67,12 +67,12 @@ export function makeTempFileAudioStagingLayer(parentDirectory = tmpdir()) {
       );
       return {
         open: async ({ config }) => {
-          const parent = await (directory ??= mkdtemp(
-            join(parentDirectory, "pluma-audio-"),
-          ).catch((error: unknown) => {
-            directory = undefined;
-            throw error;
-          }));
+          const parent = await (directory ??= mkdtemp(join(parentDirectory, "pluma-audio-")).catch(
+            (error: unknown) => {
+              directory = undefined;
+              throw error;
+            },
+          ));
           const path = join(parent, randomUUID());
           const key = randomBytes(32);
           const file = await open(path, "wx+", 0o600);

@@ -2,10 +2,7 @@ import {
   googleBlockLabel,
   googleCalendarReadOnlyLabel,
 } from "@pluma/client-runtime/google-calendar";
-import type {
-  ClinicLocation,
-  CreateScheduleBlockInput,
-} from "@pluma/contracts/clinical/schedule";
+import type { ClinicLocation, CreateScheduleBlockInput } from "@pluma/contracts/clinical/schedule";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarOff, Trash2 } from "lucide-react";
 import { useState } from "react";

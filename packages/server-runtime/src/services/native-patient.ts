@@ -14,10 +14,7 @@ import {
 import { listClinicalRecords } from "@pluma/projections/record";
 import { AppError } from "@pluma/shared/errors";
 import { readNativePatient } from "@pluma/projections/patient";
-import {
-  nativeVaultReducer,
-  searchNativePatientsWithAudit,
-} from "@pluma/projections/system-audit";
+import { nativeVaultReducer, searchNativePatientsWithAudit } from "@pluma/projections/system-audit";
 import { newId } from "@pluma/shared/ids";
 import { EventBusService } from "../events/event-bus";
 import { VaultLifecycleService } from "./vault-lifecycle";
