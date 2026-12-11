@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   phenytoinLevelInputSchema,
   type PhenytoinLevelInput,
-} from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/nivel-serico-total-de-fenitoina/schema";
+} from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/nivel-serico-total-de-fenitoina/schema";
 
 export const phenytoinLevelFields: SimpleCalculatorField[] = [
   { kind: "integer", name: "ageYears", label: "Idade", min: 18, max: 120, unit: "anos" },

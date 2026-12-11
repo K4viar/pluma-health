@@ -20,11 +20,11 @@ import {
 } from "../../../../../shared/components/calculator/index";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 
-import { GCS_GROUPS } from "@medsuite/medcalc-presentation/instruments/gcs";
-import { evaluateGcs } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/gcs/calculate";
+import { GCS_GROUPS } from "@pluma/medcalc-presentation/instruments/gcs";
+import { evaluateGcs } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/gcs/calculate";
 import { buildGcsInput, INITIAL_GCS_FORM_INPUT, type GcsFormInput } from "./form";
 import { CalculatorClearSelectionButton } from "../../../../../shared/components/calculator/CalculatorClearSelectionButton";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import { getGcsReviewItems } from "./presentation";
 
 const App: React.FC<CalculatorAppProps> = ({ meta }) => {

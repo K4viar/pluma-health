@@ -1,4 +1,4 @@
-import type { AppointmentStatus } from "@medsuite/contracts/appointment";
+import type { AppointmentStatus } from "@pluma/contracts/appointment";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button, Field, Select } from "../../components/ui/primitives";
 import type { ScheduleProfessional } from "../../lib/api/schedule";

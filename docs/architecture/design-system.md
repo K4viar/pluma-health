@@ -2,7 +2,7 @@
 
 Pluma Health's visual language aims for **swift clinical stillness** — human, quiet, and sharp.
 The interactive reference sheet lives at [pluma-design-sheet.html](../design/pluma-design-sheet.html),
-and `@medsuite/design-tokens` ([index.ts](../../packages/design-tokens/src/index.ts)) is the single
+and `@pluma/design-tokens` ([index.ts](../../packages/design-tokens/src/index.ts)) is the single
 source of truth for color, radius, spacing, typography, motion, and brandmark geometry across Web,
 Electron, and Android.
 

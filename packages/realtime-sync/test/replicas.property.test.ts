@@ -1,5 +1,5 @@
 import { propertyBudget } from "../../../quality/property";
-import { ClinicianId, EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
+import { ClinicianId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import * as fc from "fast-check";

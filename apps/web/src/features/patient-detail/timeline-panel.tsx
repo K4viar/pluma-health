@@ -1,5 +1,5 @@
-import type { PatientLongitudinalContext } from "@medsuite/contracts/realtime/encounter-api";
-import { labAnalyteLabel, labValueLabel } from "@medsuite/client-runtime/lab-review";
+import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
+import { labAnalyteLabel, labValueLabel } from "@pluma/client-runtime/lab-review";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";

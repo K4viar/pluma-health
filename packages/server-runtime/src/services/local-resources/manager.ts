@@ -5,8 +5,8 @@ import {
   type LocalResourceCommand,
   type LocalResourceJob,
   type LocalResourcesStatus,
-} from "@medsuite/contracts/ai/local-resources";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/ai/local-resources";
+import { AppError } from "@pluma/shared/errors";
 import { Schema } from "effect";
 import {
   existsSync,

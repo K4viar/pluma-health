@@ -19,7 +19,7 @@ import {
   useAsyncClinicalEvaluation,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateQtc } from "@medsuite/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/calculate";
+import { evaluateQtc } from "@pluma/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/calculate";
 import { parseQtcForm, INITIAL_QTC_FORM, type QtcFormInput } from "./form";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 import { formulaLabels, formulaNames, qtcCopy, qtcReview } from "./presentation";

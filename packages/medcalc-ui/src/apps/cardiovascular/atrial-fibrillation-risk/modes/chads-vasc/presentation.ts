@@ -1,7 +1,7 @@
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import { AGE_GROUP_OPTIONS, SEX_OPTIONS, RISK_FACTOR_ITEMS } from "./content";
 import type { ChadsVascDraft } from "./draft";
-import type { ChadsVascResult } from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
+import type { ChadsVascResult } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
 
 export function chadsReview(draft: ChadsVascDraft) {
   return [

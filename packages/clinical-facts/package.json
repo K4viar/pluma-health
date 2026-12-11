@@ -1,5 +1,5 @@
 {
-  "name": "@medsuite/clinical-facts",
+  "name": "@pluma/clinical-facts",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "test": "bun test bun-test"
   },
   "dependencies": {
-    "@medsuite/contracts": "workspace:*",
+    "@pluma/contracts": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

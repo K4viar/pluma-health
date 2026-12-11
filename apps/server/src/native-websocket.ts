@@ -2,16 +2,16 @@ import { upgradeWebSocket } from "@hono/bun";
 import type { Hono } from "hono";
 import type { WSContext } from "hono/ws";
 import { Cause, Deferred, Effect, Exit, Fiber, Stream, Schema } from "effect";
-import { WebSocketTickets, type NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { EventBusService } from "@medsuite/server-runtime/events";
-import type { PublishedServerEvent } from "@medsuite/server-runtime/events";
-import { WebSocketConnectionsService } from "@medsuite/server-runtime/websocket-connections";
-import { clientWebSocketMessageSchema, serverWebSocketMessageSchema } from "@medsuite/contracts/ws";
-import type { ServerWebSocketMessage, WebSocketTicketTarget } from "@medsuite/contracts/ws";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { newId } from "@medsuite/shared/ids";
-import { AppError } from "@medsuite/shared/errors";
-import type { VaultSessionInfo } from "@medsuite/server-runtime/native-auth";
+import { WebSocketTickets, type NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { EventBusService } from "@pluma/server-runtime/events";
+import type { PublishedServerEvent } from "@pluma/server-runtime/events";
+import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
+import { clientWebSocketMessageSchema, serverWebSocketMessageSchema } from "@pluma/contracts/ws";
+import type { ServerWebSocketMessage, WebSocketTicketTarget } from "@pluma/contracts/ws";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { newId } from "@pluma/shared/ids";
+import { AppError } from "@pluma/shared/errors";
+import type { VaultSessionInfo } from "@pluma/server-runtime/native-auth";
 
 const target: WebSocketTicketTarget = { purpose: "events" };
 

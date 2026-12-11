@@ -1,12 +1,12 @@
-import { clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
-import type { EncounterLabResult } from "@medsuite/contracts/realtime/encounter-api";
-import type { AcousticUncertainty } from "@medsuite/contracts/realtime/audio-stream";
-import { ClinicalFactError } from "@medsuite/clinical-facts/patient";
-import { UuidString } from "@medsuite/contracts/schema";
+import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
+import type { EncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
+import type { AcousticUncertainty } from "@pluma/contracts/realtime/audio-stream";
+import { ClinicalFactError } from "@pluma/clinical-facts/patient";
+import { UuidString } from "@pluma/contracts/schema";
 import { Schema } from "effect";
-import type { Vault } from "@medsuite/vault-store";
+import type { Vault } from "@pluma/vault-store";
 import { listClinicalRecords } from "./record";
-import type { ClinicalRecord } from "@medsuite/clinical-facts/record";
+import type { ClinicalRecord } from "@pluma/clinical-facts/record";
 
 const decodeUuid = Schema.decodeUnknownSync(UuidString);
 

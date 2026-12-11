@@ -1,4 +1,4 @@
-import { localSigningResponseTimeoutSeconds } from "@medsuite/contracts/patient-document";
+import { localSigningResponseTimeoutSeconds } from "@pluma/contracts/patient-document";
 import { isOcrExtractionPath } from "./native-ocr-routes";
 import { websocket } from "@hono/bun";
 import type { Hono } from "hono";

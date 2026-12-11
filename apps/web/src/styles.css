@@ -1,6 +1,6 @@
 @import "tailwindcss";
 @import "./fonts.css";
-@import "@medsuite/design-tokens/web.css";
+@import "@pluma/design-tokens/web.css";
 @source "../../../packages/medcalc-ui/src";
 @source "../../../packages/ui/src";
 

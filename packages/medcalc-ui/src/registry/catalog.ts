@@ -8,7 +8,7 @@ import {
   getNavigationCategoriesForCalculator,
   type CalculatorIntent,
 } from "./navigation";
-import { normalizeSearchText } from "@medsuite/medcalc-core/shared/lib/searchText";
+import { normalizeSearchText } from "@pluma/medcalc-core/shared/lib/searchText";
 
 export interface CatalogEntry {
   key: string;

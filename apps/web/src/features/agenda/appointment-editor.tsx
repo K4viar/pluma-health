@@ -1,7 +1,7 @@
-import { googleCalendarConflictLabel } from "@medsuite/client-runtime/google-calendar";
-import type { Appointment, UpdateAppointmentInput } from "@medsuite/contracts/appointment";
-import { CalculatorDateTimeInput } from "@medsuite/medcalc-ui/components/calculator";
-import { formatDate } from "@medsuite/shared/patient-display";
+import { googleCalendarConflictLabel } from "@pluma/client-runtime/google-calendar";
+import type { Appointment, UpdateAppointmentInput } from "@pluma/contracts/appointment";
+import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/components/calculator";
+import { formatDate } from "@pluma/shared/patient-display";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Field, Input, LoadingNotice, Textarea } from "../../components/ui/primitives";

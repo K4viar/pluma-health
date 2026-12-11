@@ -22,7 +22,7 @@ const templates = new Map<
   number,
   { directory: string; manifest: Promise<ChaoticClinicManifest> }
 >();
-const temp = (label: string) => mkdtempSync(join(tmpdir(), "medsuite-chaotic-" + label + "-"));
+const temp = (label: string) => mkdtempSync(join(tmpdir(), "pluma-chaotic-" + label + "-"));
 const remove = (path: string) => rmSync(path, { recursive: true, force: true });
 
 export function disposeClinicTemplates() {
@@ -36,7 +36,7 @@ function templateFor(seed: number) {
   const cached = templates.get(seed);
   if (cached) return cached.manifest;
   const directory = temp("template");
-  const manifest = populateClinic(join(directory, "clinic.pepvault"), seed).catch((error) => {
+  const manifest = populateClinic(join(directory, "clinic.plumavault"), seed).catch((error) => {
     templates.delete(seed);
     remove(directory);
     throw error;
@@ -84,7 +84,7 @@ export const clinicManifestSchema = Schema.Struct({
 
 const exportedManifest = Schema.Struct({
   ...clinicManifestSchema.fields,
-  fixture: Schema.Literal("medsuite-chaotic-clinic-v1"),
+  fixture: Schema.Literal("pluma-chaotic-clinic-v1"),
   vaultSha256: Schema.String,
   metaSha256: Schema.String,
 });
@@ -92,8 +92,9 @@ const exportedManifest = Schema.Struct({
 export function cloneExportedClinic(vaultPath: string, targetDir: string) {
   const source = resolve(vaultPath);
   const directory = dirname(source);
-  if (basename(source) !== "clinic.pepvault") throw new Error("Expected exported clinic.pepvault");
-  for (const name of ["manifest.json", "vault.meta.json", "clinic.pepvault"]) {
+  if (basename(source) !== "clinic.plumavault")
+    throw new Error("Expected exported clinic.plumavault");
+  for (const name of ["manifest.json", "vault.meta.json", "clinic.plumavault"]) {
     if (!lstatSync(join(directory, name)).isFile())
       throw new Error("Expected regular synthetic clinic files");
   }
@@ -118,11 +119,11 @@ function clone(
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (readdirSync(directory).length)
     throw new Error("A clone requires an empty target directory: " + directory);
-  const vaultPath = join(directory, "clinic.pepvault");
+  const vaultPath = join(directory, "clinic.plumavault");
   const manifest = { ...structuredClone(template), vaultPath };
   const created: string[] = [];
   try {
-    for (const name of ["clinic.pepvault", "vault.meta.json"]) {
+    for (const name of ["clinic.plumavault", "vault.meta.json"]) {
       const target = join(directory, name);
       copyFileSync(join(dirname(template.vaultPath), name), target, constants.COPYFILE_EXCL);
       created.push(target);
@@ -134,7 +135,7 @@ function clone(
     writeFileSync(
       join(directory, "manifest.json"),
       JSON.stringify(
-        { ...manifest, fixture: "medsuite-chaotic-clinic-v1", vaultSha256, metaSha256 },
+        { ...manifest, fixture: "pluma-chaotic-clinic-v1", vaultSha256, metaSha256 },
         null,
         2,
       ) + "\n",

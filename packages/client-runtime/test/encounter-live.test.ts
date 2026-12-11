@@ -13,13 +13,13 @@ import {
   type EncounterRealtimeClient,
   type EncounterRealtimeOptions,
 } from "../src";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { TransportError } from "@medsuite/contracts/errors";
-import { LiveTranscriptEvent, TranscriptFinal } from "@medsuite/contracts/realtime/audio-stream";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { TransportError } from "@pluma/contracts/errors";
+import { LiveTranscriptEvent, TranscriptFinal } from "@pluma/contracts/realtime/audio-stream";
 import { VaultLifecycleService } from "../../server-runtime/src/services/vault-lifecycle";
 import { NativeJobsService } from "../../server-runtime/src/services/native-jobs";
-import { NativeActorSchema } from "@medsuite/contracts/native-patient";
-import { plainNoteField } from "@medsuite/realtime-sync/browser";
+import { NativeActorSchema } from "@pluma/contracts/native-patient";
+import { plainNoteField } from "@pluma/realtime-sync/browser";
 import * as Y from "yjs";
 import { createNativeHttpFixture } from "../../../apps/server/bun-test/native-http-helpers";
 
@@ -154,7 +154,7 @@ async function setup(options?: Parameters<typeof createNativeHttpFixture>[0]) {
       protocols,
       headers: {
         Origin: api.origin,
-        ...(protocols.some((protocol) => protocol.startsWith("medsuite-capture."))
+        ...(protocols.some((protocol) => protocol.startsWith("pluma-capture."))
           ? {}
           : { Cookie: cookie }),
       },
@@ -412,7 +412,7 @@ test("Y.Doc sync, capture-token audio resume, expired token revocation and MedCa
   await sender.stop();
   expect(sender.getStatus()).toEqual({ state: "idle" });
   expect(dropped).toBe(true);
-  expect(negotiated).toEqual(Array(2).fill("medsuite-capture." + token));
+  expect(negotiated).toEqual(Array(2).fill("pluma-capture." + token));
   await eventually(() => expect(transcriptEvents).toContain("final:Áudio sintético completo."));
   expect(transcriptEvents.filter((event) => event.startsWith("interim:"))).toEqual([
     "interim:-123",
@@ -450,7 +450,7 @@ test("Y.Doc sync, capture-token audio resume, expired token revocation and MedCa
     expect(() => paired.connect()).toThrow("A sessão de captura foi encerrada.");
     const address = new URL(expiring.websocketPath, socketOptions.baseUrl);
     address.protocol = "ws:";
-    const socket = openSocket(address, ["medsuite-capture." + expiring.token]);
+    const socket = openSocket(address, ["pluma-capture." + expiring.token]);
     resources.push(() => socket.close());
     const result = await new Promise<string>((resolve) => {
       socket.addEventListener("open", () => resolve("open"), { once: true });

@@ -3,8 +3,8 @@ import {
   type OcrExtractionResult,
   OcrLabAnalyte,
   ocrLabAnalyteLabels,
-} from "@medsuite/contracts/ai/ocr";
-import { calendarDateSchema } from "@medsuite/contracts/shared";
+} from "@pluma/contracts/ai/ocr";
+import { calendarDateSchema } from "@pluma/contracts/shared";
 import { Effect, Schema } from "effect";
 import type { ContextPii } from "./deidentification";
 import { ModelRegistry } from "./model-registry";

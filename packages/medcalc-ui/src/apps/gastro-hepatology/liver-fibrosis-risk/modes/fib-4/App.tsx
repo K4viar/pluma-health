@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateFib4 } from "@medsuite/medcalc-core/apps/gastro-hepatology/liver-fibrosis-risk/modes/fib-4/calculate";
-import { parseInput, fib4Fields } from "@medsuite/medcalc-presentation/forms/fib-4";
+import { evaluateFib4 } from "@pluma/medcalc-core/apps/gastro-hepatology/liver-fibrosis-risk/modes/fib-4/calculate";
+import { parseInput, fib4Fields } from "@pluma/medcalc-presentation/forms/fib-4";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

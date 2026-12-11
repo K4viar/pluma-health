@@ -9,8 +9,8 @@ import {
   scheduleBlockSchema,
   scheduleConflictSchema,
   waitlistEntrySchema,
-} from "@medsuite/contracts/clinical/schedule";
-import { userListOutputSchema } from "@medsuite/contracts/auth";
+} from "@pluma/contracts/clinical/schedule";
+import { userListOutputSchema } from "@pluma/contracts/auth";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
 
 async function read<T>(response: Response, schema: Schema.Decoder<T>, status = 200) {

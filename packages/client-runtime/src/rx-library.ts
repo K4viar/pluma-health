@@ -2,7 +2,7 @@ import {
   PediatricCheckInput,
   type PediatricCheckResult,
   type RxProtocol,
-} from "@medsuite/contracts/rx/protocol";
+} from "@pluma/contracts/rx/protocol";
 import { Schema } from "effect";
 
 export const clinicalReviewFields = [

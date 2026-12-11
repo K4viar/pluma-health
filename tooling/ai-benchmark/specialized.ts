@@ -1,8 +1,8 @@
-import { EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
-import type { JsonValue } from "@medsuite/contracts/shared";
-import type { AssistantCitation, AssistantQuickAction } from "@medsuite/contracts/ai/assistant";
-import type { OcrLabAnalyte } from "@medsuite/contracts/ai/ocr";
-import { deidentifyWithDetector, reidentifyText } from "@medsuite/ai-pipeline";
+import { EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
+import type { JsonValue } from "@pluma/contracts/shared";
+import type { AssistantCitation, AssistantQuickAction } from "@pluma/contracts/ai/assistant";
+import type { OcrLabAnalyte } from "@pluma/contracts/ai/ocr";
+import { deidentifyWithDetector, reidentifyText } from "@pluma/ai-pipeline";
 import { expandedCases } from "./expanded-clinical";
 import {
   check,

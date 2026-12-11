@@ -1,4 +1,4 @@
-import { DotCircle } from "@medsuite/ui";
+import { DotCircle } from "@pluma/ui";
 import type * as React from "react";
 
 import {

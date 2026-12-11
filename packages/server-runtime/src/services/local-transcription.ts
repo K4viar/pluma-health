@@ -2,11 +2,11 @@ import {
   AiPipelineError,
   type LocalTranscriptionBackend,
   type RecognizedTurn,
-} from "@medsuite/ai-pipeline";
-import type { LocalProvider } from "@medsuite/contracts/ai/provider-config";
-import type { TranscriptFinal } from "@medsuite/clinical-facts/record";
-import { TranscriptTurnId } from "@medsuite/contracts/primitives/ids";
-import { TranscriptSpeaker } from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/ai-pipeline";
+import type { LocalProvider } from "@pluma/contracts/ai/provider-config";
+import type { TranscriptFinal } from "@pluma/clinical-facts/record";
+import { TranscriptTurnId } from "@pluma/contracts/primitives/ids";
+import { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
 import { Effect, Schema, Stream } from "effect";
 import { localEndpoint } from "./ai-settings";
 

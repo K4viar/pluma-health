@@ -1,1 +1,1 @@
-export * from "@medsuite/medcalc-presentation/instruments/trauma-imaging-rules";
+export * from "@pluma/medcalc-presentation/instruments/trauma-imaging-rules";

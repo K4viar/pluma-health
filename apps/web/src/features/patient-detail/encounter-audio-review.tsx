@@ -1,15 +1,15 @@
-import { openAudioReviewPoints } from "@medsuite/client-runtime/acoustic-review";
+import { openAudioReviewPoints } from "@pluma/client-runtime/acoustic-review";
 import {
   encounterTranscriptTimeline,
   type EncounterProposalEvent,
   type TranscriptFeed,
-} from "@medsuite/client-runtime";
+} from "@pluma/client-runtime";
 import type {
   AcousticUncertainty,
   PendingReviewItem,
-} from "@medsuite/contracts/realtime/audio-stream";
-import type { EncounterTranscript } from "@medsuite/contracts/realtime/encounter-api";
-import { Dialog } from "@medsuite/ui";
+} from "@pluma/contracts/realtime/audio-stream";
+import type { EncounterTranscript } from "@pluma/contracts/realtime/encounter-api";
+import { Dialog } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Headphones } from "lucide-react";
 import { useCallback, useRef, useState } from "react";

@@ -6,8 +6,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluatePao2Fio2 } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/relacao-pao2-fio2-ards/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/relacao-pao2-fio2-ards";
+import { evaluatePao2Fio2 } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/relacao-pao2-fio2-ards/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/relacao-pao2-fio2-ards";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

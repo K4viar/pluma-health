@@ -7,17 +7,17 @@ import {
   ProposalId,
   ProtocolId,
   TranscriptTurnId,
-} from "@medsuite/contracts/primitives/ids";
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
-import type { CloudZdrProvider } from "@medsuite/contracts/ai/provider-config";
-import type { PiiCategory } from "@medsuite/contracts/ai/deidentification";
-import { PartialScoreCard, ComputableScoreCard } from "@medsuite/contracts/medcalc/extraction";
-import { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
-import type { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
-import type { RxProtocol } from "@medsuite/contracts/rx/protocol";
-import type { AcousticUncertainty } from "@medsuite/contracts/realtime/audio-stream";
-import { createNativeLeanEngineAdapter } from "@medsuite/medcalc-core/lean/nativeEngine.bun";
-import { calculatorToolName } from "@medsuite/medcalc-core/mcp/catalog";
+} from "@pluma/contracts/primitives/ids";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
+import type { CloudZdrProvider } from "@pluma/contracts/ai/provider-config";
+import type { PiiCategory } from "@pluma/contracts/ai/deidentification";
+import { PartialScoreCard, ComputableScoreCard } from "@pluma/contracts/medcalc/extraction";
+import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
+import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
+import type { RxProtocol } from "@pluma/contracts/rx/protocol";
+import type { AcousticUncertainty } from "@pluma/contracts/realtime/audio-stream";
+import { createNativeLeanEngineAdapter } from "@pluma/medcalc-core/lean/nativeEngine.bun";
+import { calculatorToolName } from "@pluma/medcalc-core/mcp/catalog";
 import { generateText, jsonSchema, Output, streamText } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Layer, Schema, Stream } from "effect";

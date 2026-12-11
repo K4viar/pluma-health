@@ -1,4 +1,4 @@
-import type { VoiceCapturePlatform } from "@medsuite/client-runtime";
+import type { VoiceCapturePlatform } from "@pluma/client-runtime";
 import { requestMicrophone } from "../../lib/request-microphone";
 
 const targetRate = 16_000;
@@ -59,7 +59,7 @@ export class PcmFrameAccumulator {
 
 declare global {
   interface Window {
-    medsuiteTestPcmCapture?: (push: (samples: Int16Array) => void, signal: AbortSignal) => void;
+    plumaTestPcmCapture?: (push: (samples: Int16Array) => void, signal: AbortSignal) => void;
   }
 }
 
@@ -70,7 +70,7 @@ export const createBrowserPcmRecorder: VoiceCapturePlatform["openMicrophone"] = 
 }) => {
   signal.throwIfAborted();
   const frames = new PcmFrameAccumulator();
-  const inject = import.meta.env.DEV ? window.medsuiteTestPcmCapture : undefined;
+  const inject = import.meta.env.DEV ? window.plumaTestPcmCapture : undefined;
   if (inject) {
     const source = new AbortController();
     const abort = () => source.abort();
@@ -133,7 +133,7 @@ export const createBrowserPcmRecorder: VoiceCapturePlatform["openMicrophone"] = 
     ]);
     signal.throwIfAborted();
     input = context.createMediaStreamSource(media);
-    processor = new AudioWorkletNode(context, "medsuite-pcm-capture", {
+    processor = new AudioWorkletNode(context, "pluma-pcm-capture", {
       channelCount: 1,
       channelCountMode: "explicit",
       outputChannelCount: [1],

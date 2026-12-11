@@ -8,9 +8,9 @@ test.if(process.env.PLUMA_EXPECT_COMPILED_TELEMETRY === "true")(
   "official compiled server has an embedded telemetry destination but never opts in by default",
   async () => {
     const directory = mkdtempSync(join(tmpdir(), "pluma-release-telemetry-"));
-    const executable = resolve(process.env.PEP_LOCAL_TEST_STANDALONE_BIN ?? "");
+    const executable = resolve(process.env.PLUMA_TEST_STANDALONE_BIN ?? "");
     try {
-      const running = await launch(executable, directory, join(directory, "synthetic.pepvault"));
+      const running = await launch(executable, directory, join(directory, "synthetic.plumavault"));
       try {
         const request = (path: string, method = "GET", body?: unknown, cookie = "") =>
           fetch(running.origin + path, {

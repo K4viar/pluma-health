@@ -14,14 +14,14 @@ import {
   calculatorLegendClassName,
   cx,
 } from "../../../../shared/components/calculator/index";
-import { parseFiniteNumber, parsePositiveNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
-import { ageHours as toAgeHours } from "@medsuite/medcalc-core/shared/lib/units";
+import { parseFiniteNumber, parsePositiveNumber } from "@pluma/medcalc-core/shared/lib/numbers";
+import { ageHours as toAgeHours } from "@pluma/medcalc-core/shared/lib/units";
 
 import { createMeasurement, getLatestMeasurement, sortMeasurementsByAge } from "../lib/sharedState";
 import {
   type BilirubinMeasurement,
   type MeasureType,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 
 interface MeasurementLogProps {
   ageHours: number | null;

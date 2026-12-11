@@ -64,7 +64,7 @@ pluma-health/
 
 ## Layers 0–4 and application dependencies
 
-Internal imports use public `@medsuite/*` exports. The allowed edges below express ownership.
+Internal imports use public `@pluma/*` exports. The allowed edges below express ownership.
 `tooling/check-boundaries.mjs` enforces the allowed imports.
 
 | Layer | Package | Allowed workspace dependencies |
@@ -99,7 +99,7 @@ code invokes `Effect.run*`. Run `bun run check:boundaries` for changes to these 
 ## Desktop host, HTTP, events and jobs
 
 `apps/desktop` runs Electron as a single-instance desktop host. On startup, `DesktopServerManager`
-spawns the embedded server (`apps/server/src/server.ts` in dev, or bundled `pep-local(.exe)` +
+spawns the embedded server (`apps/server/src/server.ts` in dev, or bundled `pluma-health(.exe)` +
 `medcalc_native(.exe)` under `resources/server/` in packaged builds) with `--desktop-shell`,
 `--no-open`, and `--shutdown-on-stdin-close`, awaits the `native-server.ready` handshake on stdout,
 and opens a sandboxed `BrowserWindow` (`contextIsolation: true`, `nodeIntegration: false`,
@@ -234,7 +234,7 @@ is the default for generation, streaming and retries. Direct text requires an ex
 setting and an additional operator authorization for the exact credential and route. Required
 redaction failures or invalid cloud routes refuse the request before transport. There is
 no automatic Cloud ZDR fallback. The operator supplies the allowed provider, endpoint and model
-tuples in `MEDSUITE_ZDR_ALLOWLIST` and resolves cloud credentials through `MEDSUITE_ZDR_KEY_<REF>`.
+tuples in `PLUMA_ZDR_ALLOWLIST` and resolves cloud credentials through `PLUMA_ZDR_KEY_<REF>`.
 
 Unresolved acoustic spans enter the text prompts with encounter-scoped IDs. A local validator
 checks whether the clinician's note resolves the same fact and attaches clinically relevant IDs

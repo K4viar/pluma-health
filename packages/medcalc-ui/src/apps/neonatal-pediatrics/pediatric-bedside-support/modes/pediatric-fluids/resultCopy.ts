@@ -1,6 +1,6 @@
 import type { CalculatorMetadata } from "../../../../../registry/contracts";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
-import type { PediatricFluidsResult } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/pediatric-fluids/schema";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
+import type { PediatricFluidsResult } from "@pluma/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/pediatric-fluids/schema";
 
 export function formatFluidsResultCopy(
   meta: CalculatorMetadata,

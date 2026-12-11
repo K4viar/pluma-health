@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRecovery } from "@medsuite/vault-crypto";
+import { createRecovery } from "@pluma/vault-crypto";
 import { createVaultWithMasterKey, openVault, openVaultWithMasterKey } from "../src/index";
 import type { Vault } from "../src/index";
 import { readImageProof, writeImageProof } from "../src/image-proof";
@@ -42,9 +42,9 @@ function corruptByte(path: string, offset: number): void {
 }
 
 test("sealed reopen reuses a verified replay, authenticates later edits, and still enforces an independent anchor", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-sealed-anchor-"));
-  const path = join(directory, "clinic.pepvault");
-  const previousPath = join(directory, "previous.pepvault");
+  const directory = mkdtempSync(join(tmpdir(), "pluma-sealed-anchor-"));
+  const path = join(directory, "clinic.plumavault");
+  const previousPath = join(directory, "previous.plumavault");
   const vaultId = crypto.randomUUID();
   const { vmk, recovery } = await createRecovery(passphrase, vaultId);
   let held: Vault | undefined;
@@ -123,8 +123,8 @@ test("sealed reopen reuses a verified replay, authenticates later edits, and sti
 }, 15000);
 
 test("raw changes to an authenticated request prevent first certification and recertification", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-sealed-corruption-"));
-  const path = join(directory, "clinic.pepvault");
+  const directory = mkdtempSync(join(tmpdir(), "pluma-sealed-corruption-"));
+  const path = join(directory, "clinic.plumavault");
   const vaultId = crypto.randomUUID();
   const { vmk, recovery } = await createRecovery(passphrase, vaultId);
   let held: Vault | undefined;
@@ -154,7 +154,7 @@ test("raw changes to an authenticated request prevent first certification and re
     expect(receiptAt(path)).toEqual(receipt);
     expect(() => openVaultWithMasterKey(path, vmk)).toThrow("integrity");
 
-    const initialPath = join(directory, "initial.pepvault");
+    const initialPath = join(directory, "initial.plumavault");
     writeFileSync(initialPath, file);
     {
       using db = new Database(initialPath, { create: false });
@@ -176,9 +176,9 @@ test("raw changes to an authenticated request prevent first certification and re
 }, 15000);
 
 test("a committed WAL survives interruption and the old seal cannot hide its new patient", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-sealed-restart-"));
-  const path = join(directory, "clinic.pepvault");
-  const restartPath = join(directory, "restart.pepvault");
+  const directory = mkdtempSync(join(tmpdir(), "pluma-sealed-restart-"));
+  const path = join(directory, "clinic.plumavault");
+  const restartPath = join(directory, "restart.plumavault");
   const vaultId = crypto.randomUUID();
   const { vmk, recovery } = await createRecovery(passphrase, vaultId);
   let held: Vault | undefined;

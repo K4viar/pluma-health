@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Record as EffectRecord, Schema } from "effect";
-import type { ClinicalRecord, ClinicalEntity } from "@medsuite/clinical-facts/record";
-import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
-import { NativePatientSchema } from "@medsuite/contracts/native-patient";
+import type { ClinicalRecord, ClinicalEntity } from "@pluma/clinical-facts/record";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
+import { NativePatientSchema } from "@pluma/contracts/native-patient";
 import type {
   ApiKeyRecord,
   CreateApiKeyInput,
@@ -17,13 +17,13 @@ import type {
   TrashEntityType,
   TrashItemSummary,
   UpsertPatientExtendedProfileInput,
-} from "@medsuite/contracts/clinical/workspace-ops";
-import { readNativePatient, projectionKindNamespace } from "@medsuite/projections/patient";
-import { listClinicalRecords } from "@medsuite/projections/record";
-import { nativeSystemAuditReducer } from "@medsuite/projections/system-audit";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
-import type { Vault } from "@medsuite/vault-store";
+} from "@pluma/contracts/clinical/workspace-ops";
+import { readNativePatient, projectionKindNamespace } from "@pluma/projections/patient";
+import { listClinicalRecords } from "@pluma/projections/record";
+import { nativeSystemAuditReducer } from "@pluma/projections/system-audit";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
+import type { Vault } from "@pluma/vault-store";
 import { readLocalAuthState } from "../auth/local-auth";
 import type { ClinicalContext } from "./context";
 import { NativeEncounters } from "./encounters";

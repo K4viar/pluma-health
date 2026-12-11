@@ -1,4 +1,4 @@
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -16,10 +16,10 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { Schema } from "effect";
-import { NativeCheckpointSchema } from "@medsuite/contracts/vault-jobs";
-import type { SignedCheckpoint } from "@medsuite/vault-store";
-import { newId } from "@medsuite/shared/ids";
-import { AppError } from "@medsuite/shared/errors";
+import { NativeCheckpointSchema } from "@pluma/contracts/vault-jobs";
+import type { SignedCheckpoint } from "@pluma/vault-store";
+import { newId } from "@pluma/shared/ids";
+import { AppError } from "@pluma/shared/errors";
 import { readVaultMeta, writeVaultMetaAtomic } from "../vault/meta-store";
 import type { VaultMeta } from "../vault/meta-store";
 export function fileSha256(path: string): string {
@@ -58,8 +58,8 @@ const Hash = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 const maximumJournalBytes = 16 * 1024;
 const JournalSchema = Schema.Struct({
   version: Schema.Literal(3),
-  retired: Schema.String.check(Schema.isPattern(/^\.restore-retired-[a-f0-9-]{36}\.pepvault$/u)),
-  staged: Schema.String.check(Schema.isPattern(/^\.restore-next-[a-f0-9-]{36}\.pepvault$/u)),
+  retired: Schema.String.check(Schema.isPattern(/^\.restore-retired-[a-f0-9-]{36}\.plumavault$/u)),
+  staged: Schema.String.check(Schema.isPattern(/^\.restore-next-[a-f0-9-]{36}\.plumavault$/u)),
   previousSha256: Hash,
   nextSha256: Hash,
   previousMetaSha256: Hash,
@@ -162,10 +162,10 @@ export function beginVaultReplacement(
 ) {
   if (
     dirname(resolve(path)) !== dirname(resolve(staged)) ||
-    !/^\.restore-next-[a-f0-9-]{36}\.pepvault$/u.test(basename(staged))
+    !/^\.restore-next-[a-f0-9-]{36}\.plumavault$/u.test(basename(staged))
   )
     throw new AppError("Área de restauração inválida.", 400);
-  const retired = join(dirname(path), ".restore-retired-" + newId() + ".pepvault"),
+  const retired = join(dirname(path), ".restore-retired-" + newId() + ".plumavault"),
     journalPath = path + ".restore-journal";
   const retiredMeta = retired + ".meta.json";
   const stagedMeta = staged + ".meta.json";

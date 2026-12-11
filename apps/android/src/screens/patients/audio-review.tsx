@@ -1,8 +1,8 @@
 import type {
   AcousticUncertainty,
   PendingReviewItem,
-} from "@medsuite/contracts/realtime/audio-stream";
-import type { ResolveAcousticUncertaintyInput } from "@medsuite/contracts/realtime/encounter-api";
+} from "@pluma/contracts/realtime/audio-stream";
+import type { ResolveAcousticUncertaintyInput } from "@pluma/contracts/realtime/encounter-api";
 import { useEffect, useRef, useState } from "react";
 import { AppState, NativeModules } from "react-native";
 import type { Hub } from "../../hub";
@@ -10,7 +10,7 @@ import { Action, Dialog, Field, Message } from "../../ui";
 import { labelOf } from "../medcalc/form";
 
 const player: { play(wav: string): Promise<void>; stop(): void } | null =
-  NativeModules.PepReviewAudio;
+  NativeModules.PlumaReviewAudio;
 
 export function reviewTargetLabel(path: string) {
   if (path.startsWith("fields.")) return labelOf(path.slice(7));

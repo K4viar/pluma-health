@@ -6,12 +6,12 @@ import {
   useLeanDescriptor,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateLeeVasc } from "@medsuite/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/lee-vasc/calculate";
+import { evaluateLeeVasc } from "@pluma/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/lee-vasc/calculate";
 import {
   parseInput,
   leeVascFields,
   leeVascFieldHelpFromSchema,
-} from "@medsuite/medcalc-presentation/forms/lee-vasc";
+} from "@pluma/medcalc-presentation/forms/lee-vasc";
 
 const loadLeeVascDescriptor = leanFormLoader(leeVascFieldHelpFromSchema);
 

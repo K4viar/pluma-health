@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-const storageKey = "medsuite-performance-mode";
+const storageKey = "pluma-performance-mode";
 const PerformanceModeContext = createContext<{
   enabled: boolean;
   setEnabled: (enabled: boolean) => void;

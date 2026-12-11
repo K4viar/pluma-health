@@ -1,7 +1,7 @@
 import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import { parseSchemaForm } from "../index";
 
-import { goldAbeInputSchema } from "@medsuite/medcalc-core/apps/respiratory-oxygenation/gold-abe/schema";
+import { goldAbeInputSchema } from "@pluma/medcalc-core/apps/respiratory-oxygenation/gold-abe/schema";
 
 const spirometry = "Espirometria pós-broncodilatador";
 const history = "Exacerbações nos últimos 12 meses";

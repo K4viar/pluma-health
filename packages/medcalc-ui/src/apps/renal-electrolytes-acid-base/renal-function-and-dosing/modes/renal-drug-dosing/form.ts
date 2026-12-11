@@ -1,10 +1,10 @@
-import type { SimpleCalculatorField, SimpleFormState } from "@medsuite/medcalc-presentation";
-import { parseSchemaForm } from "@medsuite/medcalc-presentation";
+import type { SimpleCalculatorField, SimpleFormState } from "@pluma/medcalc-presentation";
+import { parseSchemaForm } from "@pluma/medcalc-presentation";
 
 import {
   renalDrugDosingInputSchema,
   type RenalDrugDosingInput,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/renal-drug-dosing/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/renal-drug-dosing/schema";
 
 type YesNo = "yes" | "no" | "";
 

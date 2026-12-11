@@ -1,12 +1,12 @@
-import { TransportError } from "@medsuite/contracts/errors";
-import { NativeOkSchema } from "@medsuite/contracts/native-auth";
-import { UuidString } from "@medsuite/contracts/schema";
-import { NativeBackupPolicySchema, NativeJobSummarySchema } from "@medsuite/contracts/vault-jobs";
+import { TransportError } from "@pluma/contracts/errors";
+import { NativeOkSchema } from "@pluma/contracts/native-auth";
+import { UuidString } from "@pluma/contracts/schema";
+import { NativeBackupPolicySchema, NativeJobSummarySchema } from "@pluma/contracts/vault-jobs";
 import type {
   NativeBackupPolicyInputSchema,
   NativeRestoreApplyInputSchema,
   NativeRestorePreflightInputSchema,
-} from "@medsuite/contracts/vault-jobs";
+} from "@pluma/contracts/vault-jobs";
 import { Cause, Schema } from "effect";
 import type { ClientHttpOptions } from "../rpc/client";
 import { fetchPlatform, readJson, requestJson, runHttpRequest } from "../rpc/http";

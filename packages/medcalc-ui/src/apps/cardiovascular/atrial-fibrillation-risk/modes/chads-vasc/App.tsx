@@ -33,7 +33,7 @@ import {
   RISK_LEVEL_LABELS,
   SEX_OPTIONS,
 } from "./content";
-import { evaluateChadsVasc } from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/calculate";
+import { evaluateChadsVasc } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/calculate";
 import {
   buildChadsVascInput,
   confirmAbsentChadsVascFactors,
@@ -44,7 +44,7 @@ import {
   chadsVascInputSchema,
   type ChadsVascInput,
   type ChadsVascResult,
-} from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 import { chadsCopy, chadsReview } from "./presentation";
 import { CalculatorBooleanChoice } from "../../../../../shared/components/calculator/CalculatorBooleanChoice";

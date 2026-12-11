@@ -1,4 +1,4 @@
-import type { GestCalcInput } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
+import type { GestCalcInput } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
 
 export const INITIAL_INPUT: GestCalcInput = {
   mode: "DUM",

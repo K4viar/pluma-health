@@ -5,11 +5,11 @@ import {
   useLeanFormOptions,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateEuroscoreIi } from "@medsuite/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/euroscore-ii-european-system-for-cardiac-operative-risk-evaluation/calculate";
+import { evaluateEuroscoreIi } from "@pluma/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/euroscore-ii-european-system-for-cardiac-operative-risk-evaluation/calculate";
 import {
   parseInput,
   euroscoreIiFields,
-} from "@medsuite/medcalc-presentation/forms/euroscore-ii-european-system-for-cardiac-operative-risk-evaluation";
+} from "@pluma/medcalc-presentation/forms/euroscore-ii-european-system-for-cardiac-operative-risk-evaluation";
 
 export default function App({ meta }: CalculatorAppProps) {
   const fields = useLeanFormOptions(meta.id, euroscoreIiFields);

@@ -1,5 +1,5 @@
-import type { PepAccessEndpoint } from "@medsuite/contracts/environment";
-import type { ConnectRoute } from "@medsuite/contracts/pairing-token";
+import type { PlumaAccessEndpoint } from "@pluma/contracts/environment";
+import type { ConnectRoute } from "@pluma/contracts/pairing-token";
 
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
@@ -27,20 +27,20 @@ function toAccessEndpoint(
   origin: string,
   isDefault: boolean,
   explicitLabel?: string,
-): PepAccessEndpoint {
+): PlumaAccessEndpoint {
   const url = new URL(origin);
   const host = url.hostname.toLowerCase();
   const https = url.protocol === "https:";
   const loopback = isLoopbackHost(host);
   const tailscale = host.endsWith(".ts.net") || isTailscaleCgnat(host);
-  const provider: PepAccessEndpoint["provider"] = loopback
+  const provider: PlumaAccessEndpoint["provider"] = loopback
     ? "loopback"
     : tailscale
       ? "tailscale"
       : isPrivateLanIpv4(host) || host.endsWith(".local")
         ? "lan"
         : "manual";
-  const reachability: PepAccessEndpoint["reachability"] = loopback
+  const reachability: PlumaAccessEndpoint["reachability"] = loopback
     ? "loopback"
     : tailscale
       ? "tailnet"
@@ -79,7 +79,7 @@ export interface DiscoverServerEndpointsInput {
 }
 
 export function discoverServerEndpoints(input: DiscoverServerEndpointsInput): {
-  readonly endpoints: PepAccessEndpoint[];
+  readonly endpoints: PlumaAccessEndpoint[];
   readonly connectRoutes: ConnectRoute[];
   readonly authorizedHosts: string[];
   readonly authorizedOrigins: string[];
@@ -93,7 +93,7 @@ export function discoverServerEndpoints(input: DiscoverServerEndpointsInput): {
   const primary = new URL(input.baseUrl);
   if (input.requestHost) primary.host = input.requestHost;
 
-  const seen = new Map<string, PepAccessEndpoint>();
+  const seen = new Map<string, PlumaAccessEndpoint>();
   const addEndpoint = (id: string, origin: string, isDefault = false, label?: string) => {
     try {
       const url = new URL(origin);

@@ -1,5 +1,5 @@
-import type { CreateMcpServerInput } from "@medsuite/contracts/clinical/workspace-ops";
-import { Dialog, DotCircle, Switch, useToast } from "@medsuite/ui";
+import type { CreateMcpServerInput } from "@pluma/contracts/clinical/workspace-ops";
+import { Dialog, DotCircle, Switch, useToast } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Server } from "lucide-react";
 import { useState } from "react";

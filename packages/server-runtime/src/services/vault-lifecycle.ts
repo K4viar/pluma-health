@@ -1,16 +1,16 @@
 import { Context, Effect, Layer, Semaphore } from "effect";
-import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
-import type { NativeSystemEvent } from "@medsuite/contracts/native-audit";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { VaultLifecycleError } from "@medsuite/contracts/vault";
-import type { VaultSecuritySettingsInput, VaultStatus } from "@medsuite/contracts/vault";
-import { getClinicalRecord } from "@medsuite/projections/record";
-import { validateNativeVaultOnOpen } from "@medsuite/projections/integrity";
-import { nativeSystemAuditReducer } from "@medsuite/projections/system-audit";
-import { newId } from "@medsuite/shared/ids";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
+import type { NativeSystemEvent } from "@pluma/contracts/native-audit";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { VaultLifecycleError } from "@pluma/contracts/vault";
+import type { VaultSecuritySettingsInput, VaultStatus } from "@pluma/contracts/vault";
+import { getClinicalRecord } from "@pluma/projections/record";
+import { validateNativeVaultOnOpen } from "@pluma/projections/integrity";
+import { nativeSystemAuditReducer } from "@pluma/projections/system-audit";
+import { newId } from "@pluma/shared/ids";
 import { recoverVaultCreation } from "../vault/creation";
-import { acquireVaultLease, openVault, readCheckpoint } from "@medsuite/vault-store";
-import type { Vault } from "@medsuite/vault-store";
+import { acquireVaultLease, openVault, readCheckpoint } from "@pluma/vault-store";
+import type { Vault } from "@pluma/vault-store";
 import { enrollImportedDevice, validateStoredIdentity } from "../auth/import-policy";
 import { toVaultPublicProfiles } from "../auth/local-auth";
 import { EventBusService } from "../events/event-bus";
@@ -84,7 +84,7 @@ export interface VaultLifecycleServiceShape {
 export class VaultLifecycleService extends Context.Service<
   VaultLifecycleService,
   VaultLifecycleServiceShape
->()("@pep-local/VaultLifecycleService") {}
+>()("@pluma/VaultLifecycleService") {}
 
 function recordEvent(vault: Vault, event: NativeSystemEvent): void {
   vault.appendSystem(prepareSystemAudit(event, newId()), nativeSystemAuditReducer);

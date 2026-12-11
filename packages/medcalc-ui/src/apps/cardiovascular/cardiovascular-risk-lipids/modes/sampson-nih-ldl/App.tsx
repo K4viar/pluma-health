@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateSampson } from "@medsuite/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/sampson-nih-ldl/calculate";
-import { fields, parseInput } from "@medsuite/medcalc-presentation/forms/sampson-nih-ldl";
+import { evaluateSampson } from "@pluma/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/sampson-nih-ldl/calculate";
+import { fields, parseInput } from "@pluma/medcalc-presentation/forms/sampson-nih-ldl";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -1,4 +1,4 @@
-import type { EncounterRealtimeClient, RoomPresence } from "@medsuite/client-runtime/realtime";
+import type { EncounterRealtimeClient, RoomPresence } from "@pluma/client-runtime/realtime";
 import { useEffect, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import type { Hub } from "../../hub";

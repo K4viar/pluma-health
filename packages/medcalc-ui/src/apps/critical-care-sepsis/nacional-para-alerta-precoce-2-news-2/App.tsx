@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateNews2 } from "@medsuite/medcalc-core/apps/critical-care-sepsis/nacional-para-alerta-precoce-2-news-2/calculate";
+import { evaluateNews2 } from "@pluma/medcalc-core/apps/critical-care-sepsis/nacional-para-alerta-precoce-2-news-2/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/nacional-para-alerta-precoce-2-news-2";
+} from "@pluma/medcalc-presentation/forms/nacional-para-alerta-precoce-2-news-2";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

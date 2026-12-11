@@ -9,7 +9,7 @@ Status: tested foundation, not an unlocked clinical runtime or a certification.
   Callers must include vault/fact/stream/scope/device identity, sequences and schema versions
   in context. The store must define and validate that header before it accepts durable facts.
 - Content hashes cover canonical `{context,envelope}`. The hash is not authentication by itself.
-- HKDF-SHA-256 uses the vault ID as salt and `pep-local/<purpose>` as info. Independent
+- HKDF-SHA-256 uses the vault ID as salt and `pluma-health/<purpose>` as info. Independent
   random patient keys are wrapped with a dedicated derived key. Scope, key identity, patient
   key version and wrapping version are authenticated. Retained old versions remain readable.
 - Blind indexes are HMAC-SHA-256 over `namespace || 0x00 || normalizedValue`. Namespaces

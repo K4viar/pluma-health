@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
-import { DateTimeString } from "@medsuite/contracts/schema";
-import type { QueuedJobSummary } from "@medsuite/contracts/vault-jobs";
+import { DateTimeString } from "@pluma/contracts/schema";
+import type { QueuedJobSummary } from "@pluma/contracts/vault-jobs";
 import {
   applyNativeJobUpdate,
   prepareNativeJobEvent,

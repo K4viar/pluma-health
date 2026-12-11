@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { generateDeviceKeys, signBytes } from "@medsuite/vault-crypto";
+import { generateDeviceKeys, signBytes } from "@pluma/vault-crypto";
 import { decodeDelta, encodeDelta } from "../src/delta-format";
 import { VaultError } from "../src/format";
 

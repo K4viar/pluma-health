@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   graceInputSchema,
   type GraceInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/grace-escore-infarto-do-miocardio/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/grace-escore-infarto-do-miocardio/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

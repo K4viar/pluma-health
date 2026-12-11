@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
-import { EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
-import type { AssistantCitation } from "@medsuite/contracts/ai/assistant";
+import { EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
+import type { AssistantCitation } from "@pluma/contracts/ai/assistant";
 import {
   ScribeService,
   ScribeServiceLive,
@@ -8,7 +8,7 @@ import {
   deidentifyWithDetector,
   reidentifyText,
   type SemanticSource,
-} from "@medsuite/ai-pipeline";
+} from "@pluma/ai-pipeline";
 import {
   clinicalTemplateFieldKey,
   clinicalTemplateFields,

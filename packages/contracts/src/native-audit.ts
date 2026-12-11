@@ -73,7 +73,7 @@ export const NativeSystemEventSchema = Schema.Union([
     data: Schema.Struct({
       artifactId: UuidString,
       fileName: Schema.String.check(
-        Schema.isPattern(/^[a-f0-9-]+-g[0-9]+-[a-f0-9]{64}\.(?:pepvault|pepclinical)$/u),
+        Schema.isPattern(/^[a-f0-9-]+-g[0-9]+-[a-f0-9]{64}\.(?:plumavault|plumaclinical)$/u),
       ),
       directory: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
       sha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),

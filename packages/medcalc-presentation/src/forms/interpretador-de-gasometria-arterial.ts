@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   abgInterpreterInputSchema,
   type AbgInterpreterInput,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/interpretador-de-gasometria-arterial/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/interpretador-de-gasometria-arterial/schema";
 
 export const fields: SimpleCalculatorField[] = [
   { kind: "yes-no", name: "isAdult", label: "Paciente adulto?" },

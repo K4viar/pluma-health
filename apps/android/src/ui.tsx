@@ -25,7 +25,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, type IconName } from "./icons";
-import { layout, radius, spacing } from "@medsuite/design-tokens";
+import { layout, radius, spacing } from "@pluma/design-tokens";
 import {
   AnimatedDialogCard,
   AnimatedEntrance,

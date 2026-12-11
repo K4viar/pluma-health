@@ -5,11 +5,11 @@ import {
   useLeanFormOptions,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluatePasi } from "@medsuite/medcalc-core/apps/rheumatology-dermatology/dermatology-severity/modes/gravidade-da-psoriase-pasi/calculate";
+import { evaluatePasi } from "@pluma/medcalc-core/apps/rheumatology-dermatology/dermatology-severity/modes/gravidade-da-psoriase-pasi/calculate";
 import {
   parseInput,
   pasiFields,
-} from "@medsuite/medcalc-presentation/forms/gravidade-da-psoriase-pasi";
+} from "@pluma/medcalc-presentation/forms/gravidade-da-psoriase-pasi";
 
 export default function App({ meta }: CalculatorAppProps) {
   const fields = useLeanFormOptions(meta.id, pasiFields);

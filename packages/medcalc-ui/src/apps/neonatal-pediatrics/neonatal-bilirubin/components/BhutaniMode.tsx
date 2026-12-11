@@ -26,18 +26,18 @@ import SampleResultNotices from "./SampleResultNotices";
 import {
   buildBhutaniInput,
   firstBhutaniSample,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
 import { BHUTANI_ZONE_LABELS, BHUTANI_ZONE_TITLES, MEASURE_TYPE_LABELS } from "../content";
 import {
   evaluateNeonatalBilirubin,
   loadNeonatalBilirubinChart,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/calculate";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/calculate";
 import {
   type SharedBilirubinState,
   type BhutaniZone,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
-import { neonatalBilirubinGaSchema } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
-import { parseFiniteNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+import { neonatalBilirubinGaSchema } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
+import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 import { parseBilirubinAgeFields } from "../lib/sharedState";
 
 const ThresholdChart = React.lazy(() => import("./ThresholdChart"));

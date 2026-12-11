@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateHcmRiskScd } from "@medsuite/medcalc-core/apps/cardiovascular/estratificacao-de-morte-subita-na-cardiomiopatia-hipertrofica-hcm-risk/calculate";
+import { evaluateHcmRiskScd } from "@pluma/medcalc-core/apps/cardiovascular/estratificacao-de-morte-subita-na-cardiomiopatia-hipertrofica-hcm-risk/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/estratificacao-de-morte-subita-na-cardiomiopatia-hipertrofica-hcm-risk";
+} from "@pluma/medcalc-presentation/forms/estratificacao-de-morte-subita-na-cardiomiopatia-hipertrofica-hcm-risk";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

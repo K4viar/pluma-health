@@ -1,4 +1,4 @@
-import type { RichTextContent } from "@medsuite/contracts/consultation";
+import type { RichTextContent } from "@pluma/contracts/consultation";
 import {
   clinicalFontSizes,
   clinicalFontFamilies,
@@ -8,7 +8,7 @@ import {
   clinicalTemplatePolicyBlocks,
   readClinicalTemplateField,
   richTextToPlainText,
-} from "@medsuite/shared/rich-text";
+} from "@pluma/shared/rich-text";
 import { Collaboration, isChangeOrigin } from "@tiptap/extension-collaboration";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";

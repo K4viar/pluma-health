@@ -1,14 +1,14 @@
-import { parsePositiveNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
-import { fromIsoDate } from "@medsuite/medcalc-core/shared/lib/civilDate";
+import { parsePositiveNumber } from "@pluma/medcalc-core/shared/lib/numbers";
+import { fromIsoDate } from "@pluma/medcalc-core/shared/lib/civilDate";
 import type {
   Sex,
   Population,
   MeasurementType,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
 import type {
   BmiApplicability,
   BmiEvaluationRequest,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
 
 export function buildBmiEvaluationInput({
   adultReference = "adult",

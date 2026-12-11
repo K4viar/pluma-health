@@ -16,7 +16,7 @@ describe("desktop config", () => {
   test("parses supported CLI flags and builds embedded server arguments", () => {
     const parsed = parseDesktopCliArgs([
       "--vault",
-      "/tmp/clinic.pepvault",
+      "/tmp/clinic.plumavault",
       "--host",
       "127.0.0.1",
       "--port",
@@ -26,7 +26,7 @@ describe("desktop config", () => {
       "--web-origin",
       "https://clinica.example.ts.net",
       "--checkpoint",
-      "/tmp/min.pepcheckpoint",
+      "/tmp/min.plumacheckpoint",
       "--snapshot-directory",
       "/tmp/snapshots",
       "--nemotron-directory",
@@ -36,12 +36,12 @@ describe("desktop config", () => {
     ]);
 
     expect(parsed).toEqual({
-      vaultPath: "/tmp/clinic.pepvault",
+      vaultPath: "/tmp/clinic.plumavault",
       host: "127.0.0.1",
       port: 8787,
       publicUrl: "https://clinica.example.ts.net",
       webOrigin: "https://clinica.example.ts.net",
-      checkpointPath: "/tmp/min.pepcheckpoint",
+      checkpointPath: "/tmp/min.plumacheckpoint",
       snapshotDirectory: "/tmp/snapshots",
       nemotronDirectory: "/tmp/nemotron",
       localAiDirectory: "/tmp/local-ai",
@@ -49,7 +49,7 @@ describe("desktop config", () => {
 
     expect(buildServerCliArgs(parsed)).toEqual([
       "--vault",
-      "/tmp/clinic.pepvault",
+      "/tmp/clinic.plumavault",
       "--host",
       "127.0.0.1",
       "--port",
@@ -59,7 +59,7 @@ describe("desktop config", () => {
       "--web-origin",
       "https://clinica.example.ts.net",
       "--checkpoint",
-      "/tmp/min.pepcheckpoint",
+      "/tmp/min.plumacheckpoint",
       "--snapshot-directory",
       "/tmp/snapshots",
       "--nemotron-directory",
@@ -70,7 +70,7 @@ describe("desktop config", () => {
   });
 
   test("merges persisted desktop-config.json with CLI overrides", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pep-desktop-config-"));
+    const dir = mkdtempSync(join(tmpdir(), "pluma-desktop-config-"));
     try {
       const missing = readDesktopConfigFile(join(dir, "missing.json"));
       expect(missing).toEqual({});
@@ -81,20 +81,20 @@ describe("desktop config", () => {
         JSON.stringify({
           host: "127.0.0.1",
           port: 8787,
-          snapshotDirectory: "/var/backups/pep",
+          snapshotDirectory: "/var/backups/pluma",
         }),
       );
 
       const resolved = resolveDesktopConfig({
         configPath,
-        args: ["--port", "9090", "--vault", "/tmp/override.pepvault"],
+        args: ["--port", "9090", "--vault", "/tmp/override.plumavault"],
       });
 
       expect(resolved).toEqual({
         host: "127.0.0.1",
         port: 9090,
-        snapshotDirectory: "/var/backups/pep",
-        vaultPath: "/tmp/override.pepvault",
+        snapshotDirectory: "/var/backups/pluma",
+        vaultPath: "/tmp/override.plumavault",
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -117,7 +117,7 @@ describe("desktop config", () => {
     );
     expect(() => parseDesktopCliArgs(["--web-origin", "ftp://example.com"])).toThrow(/Origem web/u);
 
-    const dir = mkdtempSync(join(tmpdir(), "pep-desktop-invalid-"));
+    const dir = mkdtempSync(join(tmpdir(), "pluma-desktop-invalid-"));
     try {
       const badJson = join(dir, "bad.json");
       writeFileSync(badJson, "{invalid");

@@ -5,7 +5,7 @@ import { parseSchemaForm } from "../index";
 import {
   raimondiComaInputSchema,
   type RaimondiComaInput,
-} from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/raimondi-coma/schema";
+} from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/raimondi-coma/schema";
 
 const componentOptionsSchema = Schema.Struct({
   oneOf: Schema.Array(

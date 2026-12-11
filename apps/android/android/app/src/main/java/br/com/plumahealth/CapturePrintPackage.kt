@@ -1,4 +1,4 @@
-package br.com.medsuite.peplocal
+package br.com.plumahealth
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -51,7 +51,7 @@ private class CapturePrint(private val context: ReactApplicationContext) :
 
     init { context.addLifecycleEventListener(this) }
 
-    override fun getName() = "PepCapturePrint"
+    override fun getName() = "PlumaCapturePrint"
 
     @SuppressLint("MissingPermission")
     @ReactMethod
@@ -87,7 +87,7 @@ private class CapturePrint(private val context: ReactApplicationContext) :
             return
         }
         recording = source
-        Thread({ readFrames(source) }, "pep-pcm-capture").start()
+        Thread({ readFrames(source) }, "pluma-pcm-capture").start()
         promise.resolve(null)
     }
 
@@ -100,12 +100,12 @@ private class CapturePrint(private val context: ReactApplicationContext) :
             while (recording === source) {
                 val bytes = source.read(frame, offset, frame.size - offset)
                 if (bytes < 0) {
-                    if (recording === source) events.emit("pep.capture.error", "A captura do microfone foi interrompida.")
+                    if (recording === source) events.emit("pluma.capture.error", "A captura do microfone foi interrompida.")
                     break
                 }
                 offset += bytes
                 if (offset == frame.size && recording === source) {
-                    events.emit("pep.capture.pcm", Base64.encodeToString(frame, Base64.NO_WRAP))
+                    events.emit("pluma.capture.pcm", Base64.encodeToString(frame, Base64.NO_WRAP))
                     frame.fill(0)
                     offset = 0
                 }

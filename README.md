@@ -20,7 +20,7 @@ authorized route and credential. Local inference does not require a PII model.
 ## Run the application
 
 Launch the packaged **Pluma Health Desktop** application (Windows NSIS `.exe`, Linux `AppImage`, or
-macOS `.dmg`), which bundles `pep-local(.exe)` and `medcalc_native(.exe)` with embedded web assets
+macOS `.dmg`), which bundles `pluma-health(.exe)` and `medcalc_native(.exe)` with embedded web assets
 and requires no Node or Bun installation on the operator's computer.
 
 By default, the embedded server listens on `127.0.0.1:8787` and stores its vault in the operating
@@ -60,7 +60,7 @@ platform runner to verify platform behavior. [Formal verification policy](docs/a
 ## Build the desktop and server distribution
 
 Run `bun run build` to build the Vite web bundle, compile the standalone server executable
-(`output/release/pep-local(.exe)` + `medcalc_native(.exe)`), and bundle the Electron main/preload
+(`output/release/pluma-health(.exe)` + `medcalc_native(.exe)`), and bundle the Electron main/preload
 scripts (`apps/desktop/dist/`). Desktop installers use [electron-builder.yml](packaging/electron-builder.yml)
 for Windows (NSIS), Linux (`AppImage`), and macOS (`.dmg`). Run `bun run package:desktop`
 from the repository root to build the host platform's installer. Build each macOS DMG on its target architecture.
@@ -72,8 +72,8 @@ download the tag run’s `desktop-*` artifacts, verify the complete asset set, g
 and publish the GitHub prerelease using an authenticated release maintainer.
 
 Include the Android release APK built from the same tagged source. With the Android SDK and JDK
-installed, set `PEP_ANDROID_KEYSTORE` to the protected distribution keystore and
-`PEP_ANDROID_STORE_PASSWORD` via a secure environment, then run `bun run --filter @medsuite/android build:apk`.
+installed, set `PLUMA_ANDROID_KEYSTORE` to the protected distribution keystore and
+`PLUMA_ANDROID_STORE_PASSWORD` via a secure environment, then run `bun run --filter @pluma/android build:apk`.
 Verify the APK using Android SDK `apksigner verify --print-certs` and `aapt dump badging`.
 Keep the signing key backed up outside the repository and reuse it for all subsequent updates.
 Never distribute a debug-signed or unsigned APK.

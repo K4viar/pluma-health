@@ -1,10 +1,10 @@
 import { Schema } from "effect";
-import { NativeJobStateSchema } from "@medsuite/contracts/vault-jobs";
-import type { NativeJobState } from "@medsuite/contracts/vault-jobs";
-import { reduceNativeJob } from "@medsuite/clinical-facts/jobs";
-import { jsonValueSchema } from "@medsuite/contracts/shared";
-import { ClinicalFactError } from "@medsuite/clinical-facts/patient";
-import type { ProjectionReducer, Vault } from "@medsuite/vault-store";
+import { NativeJobStateSchema } from "@pluma/contracts/vault-jobs";
+import type { NativeJobState } from "@pluma/contracts/vault-jobs";
+import { reduceNativeJob } from "@pluma/clinical-facts/jobs";
+import { jsonValueSchema } from "@pluma/contracts/shared";
+import { ClinicalFactError } from "@pluma/clinical-facts/patient";
+import type { ProjectionReducer, Vault } from "@pluma/vault-store";
 export const nativeJobReducer: ProjectionReducer = {
   version: 1,
   reduce(previous, record) {

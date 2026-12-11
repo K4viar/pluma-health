@@ -2,14 +2,14 @@ import { Option, Schema, SchemaAST } from "effect";
 import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import { parseSchemaForm } from "../index";
 
-import { ACID_BASE_INSTRUMENTS } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/acid-base-electrolytes/instruments";
+import { ACID_BASE_INSTRUMENTS } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/acid-base-electrolytes/instruments";
 import type { FormInputResult } from "../index";
 import {
   acidBaseElectrolytesInputSchema,
   type AcidBaseElectrolytesInput,
   type AcidBaseLaboratoryInput,
   type AcidBaseMode,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/acid-base-electrolytes/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/acid-base-electrolytes/schema";
 
 const fields: Record<keyof AcidBaseLaboratoryInput, SimpleCalculatorField> = {
   isAdult: { kind: "yes-no", name: "isAdult", label: "Paciente adulto" },

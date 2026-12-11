@@ -1,7 +1,7 @@
-import type { ClinicalWarning } from "@medsuite/medcalc-core/shared/clinical/index";
+import type { ClinicalWarning } from "@pluma/medcalc-core/shared/clinical/index";
 import { CalculatorNote } from "../../../../shared/components/calculator/index";
 
-import type { BilirubinMeasurement } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+import type { BilirubinMeasurement } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 
 const warningDisplay = {
   danger: { tone: "danger", label: "Perigo" },

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { VitalSigns } from "@medsuite/contracts/clinical-summary";
-import type { PatientLongitudinalContext } from "@medsuite/contracts/realtime/encounter-api";
+import type { VitalSigns } from "@pluma/contracts/clinical-summary";
+import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
 import {
   latestMeasurements,
   labTrends,

@@ -1,7 +1,7 @@
 import { join, isAbsolute } from "node:path";
 import { createHash, X509Certificate } from "node:crypto";
 import { Schema } from "effect";
-import { icpCertificateCpf } from "@medsuite/vault-crypto/pades-cms";
+import { icpCertificateCpf } from "@pluma/vault-crypto/pades-cms";
 
 const script = String.raw`
 $ErrorActionPreference = 'Stop'

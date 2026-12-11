@@ -1,5 +1,5 @@
-import type { EncounterConnectionState, TranscriptFeed } from "@medsuite/client-runtime/realtime";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import type { EncounterConnectionState, TranscriptFeed } from "@pluma/client-runtime/realtime";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -13,7 +13,7 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
-import { DotCircle, NoiseRings } from "@medsuite/ui";
+import { DotCircle, NoiseRings } from "@pluma/ui";
 import { useMemo, useState } from "react";
 import { Badge, Button, Panel, SectionHeader } from "../../components/ui/primitives";
 import { VoiceLevelMeter } from "../../components/voice-level-meter";

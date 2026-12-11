@@ -1,5 +1,5 @@
-import { ValidationError } from "@medsuite/contracts/errors";
-import { CreatePatientInputSchema } from "@medsuite/contracts/patient";
+import { ValidationError } from "@pluma/contracts/errors";
+import { CreatePatientInputSchema } from "@pluma/contracts/patient";
 import { Effect, Schema } from "effect";
 import { assertPatientLink } from "../rules";
 

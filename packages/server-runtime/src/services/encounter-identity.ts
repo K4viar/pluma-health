@@ -1,4 +1,4 @@
-import { EncounterId } from "@medsuite/contracts/primitives/ids";
+import { EncounterId } from "@pluma/contracts/primitives/ids";
 import { createHash } from "node:crypto";
 
 export function stableId(namespace: string, ...parts: readonly string[]): string {

@@ -2,14 +2,14 @@ import { expect, test } from "bun:test";
 import { Schema } from "effect";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import {
   assistantMemorySchema,
   documentTemplateSchema,
   knowledgeSearchHitSchema,
   savedPromptSchema,
-} from "@medsuite/contracts/clinical/library";
-import { hasClinicalTemplatePolicy } from "@medsuite/shared/rich-text";
+} from "@pluma/contracts/clinical/library";
+import { hasClinicalTemplatePolicy } from "@pluma/shared/rich-text";
 import { createNativeHttpFixture } from "./native-http-helpers";
 
 const library = "/api/library";
@@ -388,9 +388,9 @@ test("local knowledge ranks accented Portuguese terms and excludes private or re
     expect(hits[0]?.excerpt).toContain("dispneia");
     expect(await search("de um para")).toEqual([]);
     const paths = (await readdir(directory)).filter((file) =>
-      /^clinic\.pepvault(?:-wal|-shm)?$/u.test(file),
+      /^clinic\.plumavault(?:-wal|-shm)?$/u.test(file),
     );
-    expect(paths).toContain("clinic.pepvault");
+    expect(paths).toContain("clinic.plumavault");
     await Promise.all(
       paths.map(async (path) => {
         expect(

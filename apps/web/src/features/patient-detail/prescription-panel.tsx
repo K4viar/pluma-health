@@ -1,13 +1,13 @@
-import { prescriptionDispensationNotice } from "@medsuite/contracts/prescription";
-import type { RxSuggestionContext } from "@medsuite/client-runtime/rx-library";
-import { useToast } from "@medsuite/ui";
-import type { SafetyAlert } from "@medsuite/contracts/rx/proposal";
+import { prescriptionDispensationNotice } from "@pluma/contracts/prescription";
+import type { RxSuggestionContext } from "@pluma/client-runtime/rx-library";
+import { useToast } from "@pluma/ui";
+import type { SafetyAlert } from "@pluma/contracts/rx/proposal";
 import { RxLibrary, type RxDraftApplication } from "./rx-library";
-import type { PatientSafetyEntry } from "@medsuite/contracts/patient-safety";
+import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import type {
   CreatePrescriptionInput,
   PrescriptionMedication,
-} from "@medsuite/contracts/prescription";
+} from "@pluma/contracts/prescription";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FilePenLine, FilePlus2, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";

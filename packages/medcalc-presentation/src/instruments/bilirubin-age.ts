@@ -1,5 +1,5 @@
-import { parseFiniteNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
-import { parseLocalDateTime } from "@medsuite/medcalc-core/shared/lib/localDateTime";
+import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
+import { parseLocalDateTime } from "@pluma/medcalc-core/shared/lib/localDateTime";
 
 export function parseBilirubinAgeFields(days: number | string, hours: number | string) {
   const parsedDays = parseFiniteNumber(String(days));

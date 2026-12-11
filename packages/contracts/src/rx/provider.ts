@@ -48,4 +48,4 @@ export class ExternalPrescriptionProviderPort extends Context.Service<
       target: PrescriptionProviderTarget,
     ) => Effect.Effect<Uint8Array | null, PrescriptionProviderError>;
   }
->()("@medsuite/contracts/rx/ExternalPrescriptionProviderPort") {}
+>()("@pluma/contracts/rx/ExternalPrescriptionProviderPort") {}

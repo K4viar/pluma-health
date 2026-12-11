@@ -1,6 +1,6 @@
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import { Schema } from "effect";
-import { NativeSystemEventSchema } from "@medsuite/contracts/native-audit";
+import { NativeSystemEventSchema } from "@pluma/contracts/native-audit";
 import { ClinicalFactError } from "./patient";
 
 export function decodeSystemEvent(value: unknown) {

@@ -1,4 +1,4 @@
-import { countClinicalTemplateFields } from "@medsuite/shared/rich-text";
+import { countClinicalTemplateFields } from "@pluma/shared/rich-text";
 import { Schema } from "effect";
 import {
   createEncounterDocumentInputSchema,
@@ -8,10 +8,10 @@ import {
   letterheadSchema,
   type GlobalEncounterListQuery,
   type Letterhead,
-} from "@medsuite/contracts/clinical/encounter-documents";
-import { renderRichTextToHtml, withRenderedHtml } from "@medsuite/clinical-domain/payload";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/contracts/clinical/encounter-documents";
+import { renderRichTextToHtml, withRenderedHtml } from "@pluma/clinical-domain/payload";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
 import type { ClinicalContext } from "./context";
 import type { NativeEncounters } from "./encounters";
 import { NativeLibrary } from "./library";

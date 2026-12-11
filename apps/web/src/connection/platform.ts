@@ -1,4 +1,4 @@
-import type { Lifecycle } from "@medsuite/client-runtime";
+import type { Lifecycle } from "@pluma/client-runtime";
 
 export const browserLifecycle: Lifecycle = {
   isActive: () => !document.hidden,

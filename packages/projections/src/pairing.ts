@@ -1,9 +1,9 @@
 import { Schema } from "effect";
-import { NativePairingStateSchema } from "@medsuite/contracts/native-pairing";
-import { reduceNativePairing } from "@medsuite/clinical-facts/pairing";
-import { jsonValueSchema } from "@medsuite/contracts/shared";
-import { ClinicalFactError } from "@medsuite/clinical-facts/patient";
-import type { ProjectionReducer, Vault } from "@medsuite/vault-store";
+import { NativePairingStateSchema } from "@pluma/contracts/native-pairing";
+import { reduceNativePairing } from "@pluma/clinical-facts/pairing";
+import { jsonValueSchema } from "@pluma/contracts/shared";
+import { ClinicalFactError } from "@pluma/clinical-facts/patient";
+import type { ProjectionReducer, Vault } from "@pluma/vault-store";
 export const nativePairingReducer: ProjectionReducer = {
   version: 1,
   reduce(previous, record) {

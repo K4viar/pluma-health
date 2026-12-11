@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateGelf } from "@medsuite/medcalc-core/apps/oncology-hematology/criterios-gelf-linfoma-folicular/calculate";
+import { evaluateGelf } from "@pluma/medcalc-core/apps/oncology-hematology/criterios-gelf-linfoma-folicular/calculate";
 import {
   parseInput,
   gelfFields,
-} from "@medsuite/medcalc-presentation/forms/criterios-gelf-linfoma-folicular";
+} from "@pluma/medcalc-presentation/forms/criterios-gelf-linfoma-folicular";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

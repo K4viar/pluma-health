@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { clinicDate, clinicDayBoundary } from "@medsuite/clinical-domain/clinic-calendar";
+import { clinicDate, clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
 import { patientPii } from "./patient-pii";
-import { clinicalNoteEvidence, richTextToPlainText } from "@medsuite/shared/rich-text";
+import { clinicalNoteEvidence, richTextToPlainText } from "@pluma/shared/rich-text";
 import {
   ModelRegistry,
   localTextRedactor,
@@ -9,7 +9,7 @@ import {
   type AssistantContext,
   type SemanticSource,
   semanticTranscriptSource,
-} from "@medsuite/ai-pipeline";
+} from "@pluma/ai-pipeline";
 import type {
   AssistantCitation,
   AssistantDocumentAssistInput,
@@ -17,16 +17,16 @@ import type {
   AssistantThread,
   CreateAssistantThreadInput,
   SendAssistantMessageInput,
-} from "@medsuite/contracts/ai/assistant";
-import type { LibraryScope } from "@medsuite/contracts/clinical/library";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { calculatorMetadata } from "@medsuite/medcalc-core";
+} from "@pluma/contracts/ai/assistant";
+import type { LibraryScope } from "@pluma/contracts/clinical/library";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { calculatorMetadata } from "@pluma/medcalc-core";
 import {
   listEncounterTranscriptTurns,
   latestPossibleCollection,
-} from "@medsuite/projections/longitudinal";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/projections/longitudinal";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
 import { Context, Effect, Layer } from "effect";
 import { aiSettings, AiSettingsService } from "./ai-settings";
 import { measuredVitals } from "./encounter-ai";
@@ -867,6 +867,6 @@ const makeClinicalAssistant = Effect.gen(function* () {
 export class ClinicalAssistantService extends Context.Service<
   ClinicalAssistantService,
   Effect.Success<typeof makeClinicalAssistant>
->()("@medsuite/ClinicalAssistantService") {}
+>()("@pluma/ClinicalAssistantService") {}
 
 export const ClinicalAssistantLive = Layer.effect(ClinicalAssistantService, makeClinicalAssistant);

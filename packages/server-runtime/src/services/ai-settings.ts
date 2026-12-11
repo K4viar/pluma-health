@@ -4,7 +4,7 @@ import {
   makePrefixAdmission,
   type ModelRegistryOptions,
   type DecisionModel,
-} from "@medsuite/ai-pipeline";
+} from "@pluma/ai-pipeline";
 import {
   AiRole,
   defaultCalculatorDiscovery,
@@ -15,11 +15,11 @@ import {
   type ClinicianAiSettings,
   type LocalProvider,
   type PublicClinicianAiSettings,
-} from "@medsuite/contracts/ai/provider-config";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
-import { calculatorRegistry } from "@medsuite/medcalc-core";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/ai/provider-config";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
+import { calculatorRegistry } from "@pluma/medcalc-core";
+import { AppError } from "@pluma/shared/errors";
 import { Context, Effect, Layer } from "effect";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -188,11 +188,11 @@ export type PublicAiSettings = ReturnType<typeof publicSettings>;
 // A request-local override supplied only by the authenticated foreground broker.
 export const DeviceModelOverrides = Context.Reference<{
   decision?: DecisionModel;
-}>("@medsuite/DeviceModelOverrides", { defaultValue: () => ({}) });
+}>("@pluma/DeviceModelOverrides", { defaultValue: () => ({}) });
 
 const ActiveModelRegistry = Context.Reference<
   Context.Service.Shape<typeof ModelRegistry> | undefined
->("@medsuite/ActiveModelRegistry", { defaultValue: () => undefined });
+>("@pluma/ActiveModelRegistry", { defaultValue: () => undefined });
 
 export class AiSettingsService extends Context.Service<
   AiSettingsService,
@@ -218,7 +218,7 @@ export class AiSettingsService extends Context.Service<
       cacheScope?: PromptCacheScope,
     ) => Effect.Effect<A, E | ZdrPolicyViolationError, R>;
   }
->()("@medsuite/AiSettingsService") {}
+>()("@pluma/AiSettingsService") {}
 
 export function localEndpoint(baseUrl: string): URL {
   const url = URL.parse(baseUrl);
@@ -284,7 +284,7 @@ export function makeAiSettingsLayer(
 
       const affinity = makePromptCacheAffinity();
       const admission =
-        process.env.PEP_LOCAL_INKLING_AFFINITY_QUEUE === "1" && localAiOptions?.managedResources
+        process.env.PLUMA_INKLING_AFFINITY_QUEUE === "1" && localAiOptions?.managedResources
           ? makePrefixAdmission({
               concurrency: inklingProfile(process.env).parallel,
               maxPending: 16,
@@ -324,7 +324,7 @@ export function makeAiSettingsLayer(
           ...resolvedOptions,
           ...(cacheScope && { cacheSessionId: (provider) => affinity(cacheScope, provider) }),
           ...(cacheScope &&
-            process.env.PEP_LOCAL_INKLING_PREFIX_CACHE === "1" && {
+            process.env.PLUMA_INKLING_PREFIX_CACHE === "1" && {
               localPrefixEnabled: (provider) =>
                 localAiOptions?.managedResources?.isManagedAssistant(provider) === true,
             }),

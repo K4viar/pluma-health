@@ -4,7 +4,7 @@ import {
   googleBlockOnDay,
   googleCalendarConflictLabel,
   googleCalendarReadOnlyLabel,
-} from "@medsuite/client-runtime/google-calendar";
+} from "@pluma/client-runtime/google-calendar";
 import { useEffect, useState } from "react";
 import {
   Pressable,
@@ -15,8 +15,8 @@ import {
   useWindowDimensions,
   type ViewStyle,
 } from "react-native";
-import type { Appointment, AppointmentStatus } from "@medsuite/contracts/appointment";
-import type { ScheduleBlock, Weekday } from "@medsuite/contracts/clinical/schedule";
+import type { Appointment, AppointmentStatus } from "@pluma/contracts/appointment";
+import type { ScheduleBlock, Weekday } from "@pluma/contracts/clinical/schedule";
 import {
   calendarHours,
   civilDate,
@@ -28,7 +28,7 @@ import {
   timelineFraction,
   timelineStart,
   type CalendarPeriod,
-} from "@medsuite/shared/agenda-calendar";
+} from "@pluma/shared/agenda-calendar";
 import { useTheme } from "../theme";
 import { Icon } from "../icons";
 import { timeOfDay } from "./controls";

@@ -1,5 +1,5 @@
 import { Cause, Effect } from "effect";
-import { TransportError } from "@medsuite/contracts/errors";
+import { TransportError } from "@pluma/contracts/errors";
 import type { RpcMethod, RpcRequestInput } from "./protocol";
 
 type HttpErrorFactory = (status: number, body: unknown) => Error | undefined;

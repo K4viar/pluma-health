@@ -13,12 +13,12 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { Context, Effect, Layer, Schema } from "effect";
-import { newId } from "@medsuite/shared/ids";
+import { newId } from "@pluma/shared/ids";
 
 export class ServerEnvironmentIdentity extends Context.Service<
   ServerEnvironmentIdentity,
   { readonly environmentId: string }
->()("@medsuite/server/ServerEnvironmentIdentity") {}
+>()("@pluma/server/ServerEnvironmentIdentity") {}
 
 class ServerEnvironmentIdentityError extends Schema.TaggedError<ServerEnvironmentIdentityError>()(
   "ServerEnvironmentIdentityError",

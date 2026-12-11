@@ -63,7 +63,7 @@ O transporte local Strata/Inkling pode solicitar um checkpoint de prefixo em mem
 reconhecer o endpoint loopback e o modelo configurado. O checkpoint não substitui o texto
 clínico nem a instrução do médico e não reutiliza respostas clínicas.
 
-Para OpenRouter, cada entrada em `MEDSUITE_ZDR_ALLOWLIST` autoriza exatamente um
+Para OpenRouter, cada entrada em `PLUMA_ZDR_ALLOWLIST` autoriza exatamente um
 modelo sem sufixos de roteamento ou presets. O bloco `openRouter` exige
 `strictZdrVerified: true`, `approvedCredentialRef` (igual ao `apiKeyRef` da
 credencial efetivamente configurada) e `providers` com os slugs completos dos
@@ -99,7 +99,7 @@ Nenhum identificador clínico bruto nem a referência da credencial é enviado
 nesse campo. Afinidade não garante acerto de cache nem substitui ZDR.
 
 O checkpoint explícito local fica desativado por padrão. O operador pode habilitar
-`PEP_LOCAL_INKLING_PREFIX_CACHE=1` apenas no runtime gerenciado e com escopo clínico
+`PLUMA_INKLING_PREFIX_CACHE=1` apenas no runtime gerenciado e com escopo clínico
 autorizado. O motor mantém KV em memória; a afinidade não é isolamento criptográfico
 de slots e a implementação não garante limpeza por troca de profissional ou cofre.
 Não habilite o modo experimental em ambientes compartilhados até validar a limpeza

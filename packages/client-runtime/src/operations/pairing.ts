@@ -2,13 +2,13 @@ import { Schema } from "effect";
 import type {
   ConsumePairingTokenInput,
   CreatePairingTokenInput,
-} from "@medsuite/contracts/pairing-token";
+} from "@pluma/contracts/pairing-token";
 import {
   consumePairingTokenOutputSchema,
   createPairingTokenOutputSchema,
   pairingTokenListOutputSchema,
-} from "@medsuite/contracts/pairing-token";
-import { NativeOkSchema } from "@medsuite/contracts/native-auth";
+} from "@pluma/contracts/pairing-token";
+import { NativeOkSchema } from "@pluma/contracts/native-auth";
 import type { RpcClientNode } from "../rpc/protocol";
 
 export function createPairingOperations(api: RpcClientNode) {

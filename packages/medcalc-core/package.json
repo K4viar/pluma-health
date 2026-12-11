@@ -1,5 +1,5 @@
 {
-  "name": "@medsuite/medcalc-core",
+  "name": "@pluma/medcalc-core",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "effect": "catalog:",
-    "@medsuite/contracts": "workspace:*"
+    "@pluma/contracts": "workspace:*"
   },
   "scripts": {
     "typecheck": "bun check",

@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateTestosterone } from "@medsuite/medcalc-core/apps/endocrine-metabolic-nutrition/testosterona-livre-e-biodisponivel/calculate";
+import { evaluateTestosterone } from "@pluma/medcalc-core/apps/endocrine-metabolic-nutrition/testosterona-livre-e-biodisponivel/calculate";
 import {
   parseInput,
   testosteroneFields,
-} from "@medsuite/medcalc-presentation/forms/testosterona-livre-e-biodisponivel";
+} from "@pluma/medcalc-presentation/forms/testosterona-livre-e-biodisponivel";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

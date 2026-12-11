@@ -1,10 +1,10 @@
-import type { SimpleCalculatorField } from "@medsuite/medcalc-presentation";
-import { parseSchemaForm } from "@medsuite/medcalc-presentation";
+import type { SimpleCalculatorField } from "@pluma/medcalc-presentation";
+import { parseSchemaForm } from "@pluma/medcalc-presentation";
 
 import {
   pneumoniaDispositionInputSchema,
   type PneumoniaDispositionInput,
-} from "@medsuite/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/pneumonia-disposition/schema";
+} from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/pneumonia-disposition/schema";
 
 type CheckField =
   | "nursingHomeResident"

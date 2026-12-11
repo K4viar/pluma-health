@@ -1,5 +1,5 @@
-import type { ApiKeyScope } from "@medsuite/contracts/clinical/workspace-ops";
-import { Dialog, useToast } from "@medsuite/ui";
+import type { ApiKeyScope } from "@pluma/contracts/clinical/workspace-ops";
+import { Dialog, useToast } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, KeyRound, Plus } from "lucide-react";
 import { useState } from "react";

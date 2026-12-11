@@ -1,4 +1,4 @@
-import { RxCatalogOutput } from "@medsuite/contracts/rx/protocol";
+import { RxCatalogOutput } from "@pluma/contracts/rx/protocol";
 import { Schema } from "effect";
 import part0 from "./reference-alergias-e-anafilaxia.json";
 import part1 from "./reference-cardiologia-e-vascular.json";

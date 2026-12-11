@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateRass } from "@medsuite/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/rass-agitacao-sedacao/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/rass-agitacao-sedacao";
+import { evaluateRass } from "@pluma/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/rass-agitacao-sedacao/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/rass-agitacao-sedacao";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

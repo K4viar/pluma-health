@@ -2,7 +2,7 @@ import type { ObserveLocalProcess } from "../local-ai-backends";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, realpath, stat, statfs } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import type { LocalResourceId } from "@medsuite/contracts/ai/local-resources";
+import type { LocalResourceId } from "@pluma/contracts/ai/local-resources";
 import { resourcePackages, type ResourceRelease } from "./catalog";
 import {
   inOrder,

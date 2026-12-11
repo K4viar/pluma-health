@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   framinghamInputSchema,
   type FraminghamInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/framingham-risco-de-doenca-cardiovascular/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/framingham-risco-de-doenca-cardiovascular/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

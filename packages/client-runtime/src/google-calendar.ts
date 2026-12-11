@@ -1,9 +1,9 @@
-import type { Appointment } from "@medsuite/contracts/appointment";
-import type { ScheduleBlock } from "@medsuite/contracts/clinical/schedule";
+import type { Appointment } from "@pluma/contracts/appointment";
+import type { ScheduleBlock } from "@pluma/contracts/clinical/schedule";
 import type {
   GoogleCalendarDirection,
   GoogleCalendarIntegration,
-} from "@medsuite/contracts/clinical/workspace-ops";
+} from "@pluma/contracts/clinical/workspace-ops";
 
 export const googleCalendarPrivacy =
   "O Google recebe apenas os horários ocupados. Dados de pacientes, motivos e anotações ficam no Pluma Health. Ao desconectar, os blocos de horários ocupados já enviados continuam no Google Agenda. Para excluí-los, abra o calendário no Google.";

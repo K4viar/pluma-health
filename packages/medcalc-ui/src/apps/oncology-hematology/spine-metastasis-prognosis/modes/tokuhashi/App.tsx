@@ -5,8 +5,8 @@ import {
   useLeanFormOptions,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateTokuhashi } from "@medsuite/medcalc-core/apps/oncology-hematology/spine-metastasis-prognosis/modes/tokuhashi/calculate";
-import { parseInput, tokuhashiFields } from "@medsuite/medcalc-presentation/forms/tokuhashi";
+import { evaluateTokuhashi } from "@pluma/medcalc-core/apps/oncology-hematology/spine-metastasis-prognosis/modes/tokuhashi/calculate";
+import { parseInput, tokuhashiFields } from "@pluma/medcalc-presentation/forms/tokuhashi";
 
 export default function App({ meta }: CalculatorAppProps) {
   const fields = useLeanFormOptions(meta.id, tokuhashiFields);

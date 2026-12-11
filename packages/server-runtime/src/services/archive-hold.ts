@@ -1,4 +1,4 @@
-import { AppError } from "@medsuite/shared/errors";
+import { AppError } from "@pluma/shared/errors";
 
 export class ArchiveHoldConflict extends AppError {
   constructor() {

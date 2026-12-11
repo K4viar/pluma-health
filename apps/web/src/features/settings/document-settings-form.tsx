@@ -1,4 +1,4 @@
-import type { AppSettings } from "@medsuite/contracts/settings";
+import type { AppSettings } from "@pluma/contracts/settings";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";

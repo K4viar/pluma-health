@@ -1,10 +1,10 @@
-import { validateAcousticReview } from "@medsuite/ai-pipeline";
-import { reviewedTranscript, type TranscriptReviewChange } from "@medsuite/clinical-facts/record";
+import { validateAcousticReview } from "@pluma/ai-pipeline";
+import { reviewedTranscript, type TranscriptReviewChange } from "@pluma/clinical-facts/record";
 import type {
   AcousticUncertainty,
   PendingReviewItem,
-} from "@medsuite/contracts/realtime/audio-stream";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/realtime/audio-stream";
+import { AppError } from "@pluma/shared/errors";
 import type { NativeClinicalRepository } from "./native-clinical";
 import { refreshAudioReviewTelemetry } from "./audio-review-telemetry";
 

@@ -6,8 +6,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateIdealPao2 } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/pao2-ideal-pela-idade/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/pao2-ideal-pela-idade";
+import { evaluateIdealPao2 } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/pao2-ideal-pela-idade/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/pao2-ideal-pela-idade";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

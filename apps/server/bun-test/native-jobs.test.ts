@@ -2,18 +2,18 @@ import { afterEach, expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { basename, join } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
-import { userSessionSchema } from "@medsuite/contracts/auth";
-import { NativeBackupService } from "@medsuite/server-runtime/native-backup";
-import { readNativeJob } from "@medsuite/projections/jobs";
-import { NativeJobsService } from "@medsuite/server-runtime/native-jobs";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { makeNativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { prepareNativeJobEvent } from "@medsuite/clinical-facts/jobs";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { publishSnapshot } from "@medsuite/vault-store";
-import { DateTimeString } from "@medsuite/contracts/schema";
+import { userSessionSchema } from "@pluma/contracts/auth";
+import { NativeBackupService } from "@pluma/server-runtime/native-backup";
+import { readNativeJob } from "@pluma/projections/jobs";
+import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { prepareNativeJobEvent } from "@pluma/clinical-facts/jobs";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { publishSnapshot } from "@pluma/vault-store";
+import { DateTimeString } from "@pluma/contracts/schema";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
-import { NativeActorSchema } from "@medsuite/contracts/native-patient";
+import { NativeActorSchema } from "@pluma/contracts/native-patient";
 
 const fixtures: Awaited<ReturnType<typeof createNativeHttpFixture>>[] = [];
 afterEach(async () => {
@@ -172,7 +172,7 @@ test("an overdue automatic backup recovers interrupted work on the first schedul
     }),
   );
   await api.runtime.dispose();
-  const reopened = makeNativeRuntime(join(api.directory, "clinic.pepvault"));
+  const reopened = makeNativeRuntime(join(api.directory, "clinic.plumavault"));
   try {
     const job = await reopened.runPromise(
       Effect.gen(function* () {

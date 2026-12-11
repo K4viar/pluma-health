@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   ecogInputSchema,
   type EcogInput,
-} from "@medsuite/medcalc-core/apps/functional-palliative/functional-performance-status/modes/performance-ecog/schema";
+} from "@pluma/medcalc-core/apps/functional-palliative/functional-performance-status/modes/performance-ecog/schema";
 
 export const ecogOptions = [
   { value: "0", label: "0 - Totalmente ativo, sem restrição" },

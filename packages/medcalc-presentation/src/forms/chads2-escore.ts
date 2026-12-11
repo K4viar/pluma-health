@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   chads2InputSchema,
   type Chads2Input,
-} from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads2-escore/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads2-escore/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

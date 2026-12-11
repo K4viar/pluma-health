@@ -6,9 +6,9 @@ import {
   assistantThreadSchema,
   type AssistantEffort,
   type AssistantQuickAction,
-} from "@medsuite/contracts/ai/assistant";
-import { savedPromptSchema } from "@medsuite/contracts/clinical/library";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+} from "@pluma/contracts/ai/assistant";
+import { savedPromptSchema } from "@pluma/contracts/clinical/library";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useTheme } from "../theme";
 import {
   Action,

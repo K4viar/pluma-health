@@ -1,4 +1,4 @@
-appId: br.com.medsuite.peplocal
+appId: br.com.plumahealth
 productName: Pluma Health
 directories:
   app: apps/desktop
@@ -17,8 +17,8 @@ extraResources:
   - from: output/release
     to: server
     filter:
-      - pep-local
-      - pep-local.exe
+      - pluma-health
+      - pluma-health.exe
       - medcalc_native
       - medcalc_native.exe
       - nemotron/*.py
@@ -48,7 +48,7 @@ linux:
       arch:
         - x64
   category: Science;MedicalSoftware
-  icon: packaging/linux/pep-local.svg
+  icon: packaging/linux/pluma-health.svg
 mac:
   target: dmg
   category: public.app-category.medical

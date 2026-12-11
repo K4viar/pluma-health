@@ -1,4 +1,4 @@
-import type { QSofaInput } from "@medsuite/medcalc-core/apps/critical-care-sepsis/sofa/schema";
+import type { QSofaInput } from "@pluma/medcalc-core/apps/critical-care-sepsis/sofa/schema";
 
 export const CALCULATOR_MODES = [
   {

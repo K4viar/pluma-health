@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { ChartPoint, InstrumentChartModel } from "@medsuite/medcalc-presentation/resultCharts";
+import type { ChartPoint, InstrumentChartModel } from "@pluma/medcalc-presentation/resultCharts";
 import { Action, ActionRow, FilterChip, Message, Section, SelectField } from "../../ui";
 import { useTheme } from "../../theme";
 import { Row } from "../controls";

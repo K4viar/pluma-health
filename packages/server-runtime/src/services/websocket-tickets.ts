@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
-import { webSocketTicketProtocol, type WebSocketTicketTarget } from "@medsuite/contracts/ws";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { AppError } from "@medsuite/shared/errors";
+import { webSocketTicketProtocol, type WebSocketTicketTarget } from "@pluma/contracts/ws";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { AppError } from "@pluma/shared/errors";
 import { Clock, Context, Effect, Layer } from "effect";
 import { readVaultSession } from "../auth/local-auth";
 import { EncounterCollaboration } from "./encounter-collaboration";
@@ -140,6 +140,6 @@ const makeWebSocketTickets = Effect.gen(function* () {
 export class WebSocketTickets extends Context.Service<
   WebSocketTickets,
   Effect.Success<typeof makeWebSocketTickets>
->()("@medsuite/WebSocketTickets") {
+>()("@pluma/WebSocketTickets") {
   static readonly layer = Layer.effect(this, makeWebSocketTickets);
 }

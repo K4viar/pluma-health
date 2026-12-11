@@ -1,6 +1,6 @@
-import type { CalculatorInputReviewItem } from "@medsuite/medcalc-presentation";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
-import type { GestCalcResult } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
+import type { CalculatorInputReviewItem } from "@pluma/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
+import type { GestCalcResult } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
 
 export function formatGestCalcCopy(
   result: GestCalcResult,

@@ -4,8 +4,8 @@ import {
   readClinicalTemplateField,
   richTextToPlainText,
   type ClinicalTemplateField,
-} from "@medsuite/shared/rich-text";
-import type { JsonValue } from "@medsuite/contracts/shared";
+} from "@pluma/shared/rich-text";
+import type { JsonValue } from "@pluma/contracts/shared";
 
 export { protectClinicalTemplate };
 

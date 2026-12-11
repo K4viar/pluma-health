@@ -1,5 +1,5 @@
-import { fields as alvarado } from "@medsuite/medcalc-presentation/forms/alvarado-apendicite";
-import { fields as air } from "@medsuite/medcalc-presentation/forms/appendicitis-risk";
+import { fields as alvarado } from "@pluma/medcalc-presentation/forms/alvarado-apendicite";
+import { fields as air } from "@pluma/medcalc-presentation/forms/appendicitis-risk";
 
 export const patientTransferTargets = {
   "alvarado-apendicite": alvarado.filter((field) => field.name === "wbc"),

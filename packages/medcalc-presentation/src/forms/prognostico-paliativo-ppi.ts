@@ -6,7 +6,7 @@ import {
   ppiInputSchema,
   type PpiInput,
   type PpiDeliriumStatus,
-} from "@medsuite/medcalc-core/apps/functional-palliative/palliative-prognosis/modes/prognostico-paliativo-ppi/schema";
+} from "@pluma/medcalc-core/apps/functional-palliative/palliative-prognosis/modes/prognostico-paliativo-ppi/schema";
 
 const ppsBandOptions = [
   { value: "60-100", label: "PPS ≥60%" },

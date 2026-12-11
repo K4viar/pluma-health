@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateSic } from "@medsuite/medcalc-core/apps/critical-care-sepsis/sic-sepsis-induced-coagulopathy/calculate";
+import { evaluateSic } from "@pluma/medcalc-core/apps/critical-care-sepsis/sic-sepsis-induced-coagulopathy/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/sic-sepsis-induced-coagulopathy";
+} from "@pluma/medcalc-presentation/forms/sic-sepsis-induced-coagulopathy";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

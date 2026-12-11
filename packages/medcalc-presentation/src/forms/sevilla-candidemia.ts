@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   sevilleInputSchema,
   type SevilleInput,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/sevilla-candidemia/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/sevilla-candidemia/schema";
 
 export const sevilleYesNoOptions = [
   { value: "yes", label: "Sim" },

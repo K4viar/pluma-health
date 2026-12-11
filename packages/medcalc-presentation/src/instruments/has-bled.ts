@@ -1,4 +1,4 @@
-import type { HasBledInput } from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/has-bled/schema";
+import type { HasBledInput } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/has-bled/schema";
 
 export const GROUPED_ITEMS = [
   {

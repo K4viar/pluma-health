@@ -1,5 +1,5 @@
 import { Effect, Schema, Struct } from "effect";
-import { calendarDateSchema } from "@medsuite/contracts/shared";
+import { calendarDateSchema } from "@pluma/contracts/shared";
 
 import { clinicalInterpretationSchema } from "../../../shared/clinical/index";
 

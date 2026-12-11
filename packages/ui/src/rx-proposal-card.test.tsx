@@ -5,7 +5,7 @@ import {
   ProposalId,
   ProtocolId,
   type PrescriptionProposal,
-} from "@medsuite/contracts";
+} from "@pluma/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RxProposalCard } from "./index";
 

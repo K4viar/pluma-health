@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateHarveyBradshaw } from "@medsuite/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/harvey-bradshaw-para-doenca-de-crohn/calculate";
+import { evaluateHarveyBradshaw } from "@pluma/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/harvey-bradshaw-para-doenca-de-crohn/calculate";
 import {
   parseInput,
   harveyBradshawFields,
-} from "@medsuite/medcalc-presentation/forms/harvey-bradshaw-para-doenca-de-crohn";
+} from "@pluma/medcalc-presentation/forms/harvey-bradshaw-para-doenca-de-crohn";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -1,5 +1,5 @@
-import type { ClinicalFormDraft, ClinicalFormDraftType } from "@medsuite/contracts/consultation";
-import type { JsonValue } from "@medsuite/contracts/shared";
+import type { ClinicalFormDraft, ClinicalFormDraftType } from "@pluma/contracts/consultation";
+import type { JsonValue } from "@pluma/contracts/shared";
 
 export type DraftStatus = "loading" | "saved" | "unsaved" | "saving" | "recovered" | "error";
 export type FormDraftSnapshot = { payload: Record<string, JsonValue>; serialized: string };

@@ -1,5 +1,5 @@
 import { SYSTEM_FIELDS, QSOFA_FIELDS } from "./content";
-import type { SofaResult } from "@medsuite/medcalc-core/apps/critical-care-sepsis/sofa/schema";
+import type { SofaResult } from "@pluma/medcalc-core/apps/critical-care-sepsis/sofa/schema";
 
 export function getSofaResultRows(result: SofaResult) {
   if (result.mode === "qsofa")

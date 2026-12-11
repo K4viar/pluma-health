@@ -1,5 +1,5 @@
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
-import { toJsonSchema } from "@medsuite/contracts/schema-export";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
+import { toJsonSchema } from "@pluma/contracts/schema-export";
 import {
   generateText,
   jsonSchema,

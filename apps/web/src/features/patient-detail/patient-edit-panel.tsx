@@ -1,5 +1,5 @@
-import { isValidCpf, PatientSexSchema } from "@medsuite/contracts/patient";
-import { useToast } from "@medsuite/ui";
+import { isValidCpf, PatientSexSchema } from "@pluma/contracts/patient";
+import { useToast } from "@pluma/ui";
 import { Schema } from "effect";
 import { useMutation } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";

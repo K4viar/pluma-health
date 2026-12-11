@@ -21,7 +21,7 @@ import {
   useCalculatorPreferences,
   type HubReturn,
   type HubSearch,
-} from "@medsuite/medcalc-ui";
+} from "@pluma/medcalc-ui";
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";

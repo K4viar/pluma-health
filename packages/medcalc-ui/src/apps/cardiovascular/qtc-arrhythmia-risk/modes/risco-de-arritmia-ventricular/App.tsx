@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateVentricularArrhythmiaRisk } from "@medsuite/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/risco-de-arritmia-ventricular/calculate";
+import { evaluateVentricularArrhythmiaRisk } from "@pluma/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/risco-de-arritmia-ventricular/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/risco-de-arritmia-ventricular";
+} from "@pluma/medcalc-presentation/forms/risco-de-arritmia-ventricular";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

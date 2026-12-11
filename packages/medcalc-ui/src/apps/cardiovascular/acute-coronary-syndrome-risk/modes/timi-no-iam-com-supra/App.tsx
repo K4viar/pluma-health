@@ -5,8 +5,8 @@ import {
   useLeanFormOptions,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateTimiStemi } from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/timi-no-iam-com-supra/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/timi-no-iam-com-supra";
+import { evaluateTimiStemi } from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/timi-no-iam-com-supra/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/timi-no-iam-com-supra";
 
 export default function App({ meta }: CalculatorAppProps) {
   const displayFields = useLeanFormOptions(meta.id, fields);

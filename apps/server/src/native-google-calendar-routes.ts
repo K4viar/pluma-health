@@ -7,13 +7,13 @@ import {
   googleCalendarJobSchema,
   googleCalendarSettingsSchema,
   googleCalendarSyncRequestSchema,
-} from "@medsuite/contracts/clinical/workspace-ops";
+} from "@pluma/contracts/clinical/workspace-ops";
 import {
   googleCalendarCallbackPath,
   GoogleCalendarAuthService,
   GoogleCalendarSyncService,
-} from "@medsuite/server-runtime/google-calendar";
-import type { NativeRuntime } from "@medsuite/server-runtime/native-runtime";
+} from "@pluma/server-runtime/google-calendar";
+import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
 import { decodeNativeRequest } from "./native-route-access";
 
 const root = "/api/integrations/google-calendar";

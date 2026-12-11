@@ -1,12 +1,12 @@
 import { Schema } from "effect";
-import type { CreatePatientInput } from "@medsuite/contracts/patient";
+import type { CreatePatientInput } from "@pluma/contracts/patient";
 import {
   createPatientInputSchema,
   PatientSexSchema,
   isValidCpf,
   normalizeCpf,
-} from "@medsuite/contracts/patient";
-import { CalculatorDateInput } from "@medsuite/medcalc-ui/components/calculator";
+} from "@pluma/contracts/patient";
+import { CalculatorDateInput } from "@pluma/medcalc-ui/components/calculator";
 import { Field, Input, Select, Textarea } from "./ui/primitives";
 
 export const emptyPatient: CreatePatientInput = {

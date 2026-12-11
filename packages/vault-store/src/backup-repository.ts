@@ -329,7 +329,7 @@ export async function publishRepositoryImage(
     const encoded = Buffer.concat([magic, Buffer.from(JSON.stringify(manifest))]);
     // Materialize and verify the signed logical snapshot before publishing any recovery point.
     const workspace = mkdtempSync(join(dirname(source), ".repository-check-"));
-    const reconstructed = join(workspace, "vault.pepvault");
+    const reconstructed = join(workspace, "vault.plumavault");
     try {
       const maximum = statfsSync(workspace);
       const image = new RepositoryRowImage(reconstructed, maximum.bavail * maximum.bsize);

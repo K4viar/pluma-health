@@ -1,12 +1,12 @@
-import { clinicalTemplateFieldLabel } from "@medsuite/shared/rich-text";
-import type { ScribeDraftProposal, SourceConflict } from "@medsuite/contracts/ai/scribe";
-import { ProposalId, type EncounterId, type PatientId } from "@medsuite/contracts/primitives/ids";
-import type { EvidenceRef } from "@medsuite/contracts/primitives/provenance";
+import { clinicalTemplateFieldLabel } from "@pluma/shared/rich-text";
+import type { ScribeDraftProposal, SourceConflict } from "@pluma/contracts/ai/scribe";
+import { ProposalId, type EncounterId, type PatientId } from "@pluma/contracts/primitives/ids";
+import type { EvidenceRef } from "@pluma/contracts/primitives/provenance";
 import type {
   PendingReviewItem,
   TranscriptFinal,
   TranscriptSpeaker,
-} from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/contracts/realtime/audio-stream";
 import {
   acousticReviewInstructions,
   acousticClause,
@@ -28,7 +28,7 @@ import {
 } from "./semantic-fields";
 import { citationPassages, scribeCitation, supportedProse } from "./scribe-citations";
 import { createScribeSectionMerge, normalizeSectionKey } from "./scribe-section-merge";
-import type { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
+import type { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 
 export interface ScribeTranscriptTurn extends Pick<
   TranscriptFinal,
@@ -49,7 +49,7 @@ export interface ScribeInput {
   readonly templateSections?: readonly string[];
   readonly templateFieldInstructions?: Readonly<Record<string, string>>;
   readonly templateFieldKinds?: Readonly<
-    Record<string, import("@medsuite/contracts/ai/semantic-fields").SemanticFieldKind>
+    Record<string, import("@pluma/contracts/ai/semantic-fields").SemanticFieldKind>
   >;
   readonly contextPii?: ContextPii;
 }
@@ -109,7 +109,7 @@ export class ScribeService extends Context.Service<
       input: ScribeInput,
     ) => Effect.Effect<ScribeDraftProposal, AiPipelineError | ZdrPolicyViolationError>;
   }
->()("@medsuite/ai-pipeline/ScribeService") {}
+>()("@pluma/ai-pipeline/ScribeService") {}
 
 export const ScribeServiceLive = Layer.effect(
   ScribeService,

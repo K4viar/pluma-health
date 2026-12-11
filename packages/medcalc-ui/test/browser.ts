@@ -5,11 +5,11 @@ import {
   getLeanCalculatorSpec,
   getLeanEngineInfo,
   type NativeClinicalEngineAdapter,
-} from "@medsuite/medcalc-core/lean/index";
+} from "@pluma/medcalc-core/lean/index";
 import {
   createNativeLeanEngineAdapter,
   PersistentLeanNativeWorker,
-} from "@medsuite/medcalc-core/lean/native";
+} from "@pluma/medcalc-core/lean/native";
 import { createServer, type ViteDevServer } from "vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
 

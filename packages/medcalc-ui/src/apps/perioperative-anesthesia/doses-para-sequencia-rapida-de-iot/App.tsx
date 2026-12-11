@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateRsiDosing } from "@medsuite/medcalc-core/apps/perioperative-anesthesia/doses-para-sequencia-rapida-de-iot/calculate";
+import { evaluateRsiDosing } from "@pluma/medcalc-core/apps/perioperative-anesthesia/doses-para-sequencia-rapida-de-iot/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/doses-para-sequencia-rapida-de-iot";
+} from "@pluma/medcalc-presentation/forms/doses-para-sequencia-rapida-de-iot";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { NativeSessionStatus } from "@medsuite/contracts/native-auth";
-import type { VaultStatus } from "@medsuite/contracts/vault";
+import type { NativeSessionStatus } from "@pluma/contracts/native-auth";
+import type { VaultStatus } from "@pluma/contracts/vault";
 
 export const nativeKeys = {
   root: ["nativeVault"],

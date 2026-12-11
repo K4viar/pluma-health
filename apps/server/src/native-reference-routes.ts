@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import type { Hono } from "hono";
-import { clinicalReferenceQuerySchema } from "@medsuite/contracts/clinical-reference";
+import { clinicalReferenceQuerySchema } from "@pluma/contracts/clinical-reference";
 import {
   cidReferences,
   medicationReferences,

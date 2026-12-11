@@ -1,7 +1,7 @@
 import {
   LocalResourceId,
   type LocalResourceId as ResourceId,
-} from "@medsuite/contracts/ai/local-resources";
+} from "@pluma/contracts/ai/local-resources";
 import { Schema } from "effect";
 import source from "./catalog.json";
 import platforms from "./catalog-platforms.json";

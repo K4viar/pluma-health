@@ -3,6 +3,6 @@ plugins { id("com.facebook.react.settings") }
 extensions.configure(com.facebook.react.ReactSettingsExtension) {
     it.autolinkLibrariesFromCommand(["node", "node_modules/@react-native-community/cli/build/bin.js", "config"], file(".."))
 }
-rootProject.name = "PepLocal"
+rootProject.name = "PlumaHealth"
 include ":app"
 includeBuild("../node_modules/@react-native/gradle-plugin")

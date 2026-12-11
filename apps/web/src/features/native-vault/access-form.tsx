@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Download, KeyRound, Printer, ShieldCheck } from "lucide-react";
-import { PlumaMark } from "@medsuite/ui";
-import type { VaultInactivityTimeout, VaultStatus } from "@medsuite/contracts/vault";
+import { PlumaMark } from "@pluma/ui";
+import type { VaultInactivityTimeout, VaultStatus } from "@pluma/contracts/vault";
 import {
   ActivityIcon,
   Button,

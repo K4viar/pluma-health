@@ -1,6 +1,6 @@
-import type { RichTextContent } from "@medsuite/contracts/consultation";
-import type { PatientSafetyEntry } from "@medsuite/contracts/patient-safety";
-import { formatAge } from "@medsuite/shared/patient-display";
+import type { RichTextContent } from "@pluma/contracts/consultation";
+import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
+import { formatAge } from "@pluma/shared/patient-display";
 import { expect, test } from "bun:test";
 import type { Patient } from "../src/features/patient-detail/types";
 import {

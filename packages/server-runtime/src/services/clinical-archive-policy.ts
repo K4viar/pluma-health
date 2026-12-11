@@ -1,6 +1,6 @@
-import type { ClinicalArchiveProfile, DecodedFact } from "@medsuite/vault-store";
-import { StreamResolutionType } from "@medsuite/vault-store";
-import { isClinicalRecordType, readClinicalRecordPayload } from "@medsuite/clinical-facts/record";
+import type { ClinicalArchiveProfile, DecodedFact } from "@pluma/vault-store";
+import { StreamResolutionType } from "@pluma/vault-store";
+import { isClinicalRecordType, readClinicalRecordPayload } from "@pluma/clinical-facts/record";
 
 // A positive allow-list avoids accidentally exporting new categories of working data,
 // credentials, integration secrets, or system jobs when the application evolves.

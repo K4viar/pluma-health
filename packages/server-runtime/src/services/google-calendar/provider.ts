@@ -1,7 +1,7 @@
 import { Schema } from "effect";
-import { calendarDateSchema, isoDateTimeSchema } from "@medsuite/contracts/shared";
-import { googleCalendarSettingsSchema } from "@medsuite/contracts/clinical/workspace-ops";
-import { AppError } from "@medsuite/shared/errors";
+import { calendarDateSchema, isoDateTimeSchema } from "@pluma/contracts/shared";
+import { googleCalendarSettingsSchema } from "@pluma/contracts/clinical/workspace-ops";
+import { AppError } from "@pluma/shared/errors";
 
 export const googleCalendarCallbackPath = "/api/integrations/google-calendar/callback";
 export const googleConsentEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -201,7 +201,7 @@ export const providerEventSchema = Schema.Struct({
   extendedProperties: Schema.optionalKey(
     Schema.Struct({
       private: Schema.optionalKey(
-        Schema.Struct({ medsuiteAppointmentId: Schema.optionalKey(opaque) }),
+        Schema.Struct({ plumaAppointmentId: Schema.optionalKey(opaque) }),
       ),
     }),
   ),

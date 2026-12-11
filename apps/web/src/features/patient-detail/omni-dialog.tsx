@@ -1,6 +1,6 @@
-import { calculatorRegistry } from "@medsuite/medcalc-core";
-import { scoreFieldLabel } from "@medsuite/medcalc-ui";
-import type { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
+import { calculatorRegistry } from "@pluma/medcalc-core";
+import { scoreFieldLabel } from "@pluma/medcalc-ui";
+import type { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";

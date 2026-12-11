@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateScorad } from "@medsuite/medcalc-core/apps/rheumatology-dermatology/dermatology-severity/modes/gravidade-da-dermatite-atopica-scorad/calculate";
+import { evaluateScorad } from "@pluma/medcalc-core/apps/rheumatology-dermatology/dermatology-severity/modes/gravidade-da-dermatite-atopica-scorad/calculate";
 import {
   parseInput,
   scoradFields,
-} from "@medsuite/medcalc-presentation/forms/gravidade-da-dermatite-atopica-scorad";
+} from "@pluma/medcalc-presentation/forms/gravidade-da-dermatite-atopica-scorad";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

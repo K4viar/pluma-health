@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateCaprini } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/caprini-risco-de-tvp/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/caprini-risco-de-tvp";
+import { evaluateCaprini } from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/caprini-risco-de-tvp/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/caprini-risco-de-tvp";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

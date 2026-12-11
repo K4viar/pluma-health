@@ -1,12 +1,12 @@
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
-import { ValidationError } from "@medsuite/contracts/primitives/errors";
-import type { EncounterId } from "@medsuite/contracts/primitives/ids";
+import { richTextToPlainText } from "@pluma/shared/rich-text";
+import { ValidationError } from "@pluma/contracts/primitives/errors";
+import type { EncounterId } from "@pluma/contracts/primitives/ids";
 import type {
   EncounterMicCommandAction,
   EncounterMicCommandPayload,
-} from "@medsuite/contracts/realtime/protocol";
-import type { YjsRoomMetadata, YjsSyncFrame } from "@medsuite/contracts/realtime/yjs-sync";
-import type { JsonValue } from "@medsuite/contracts/shared";
+} from "@pluma/contracts/realtime/protocol";
+import type { YjsRoomMetadata, YjsSyncFrame } from "@pluma/contracts/realtime/yjs-sync";
+import type { JsonValue } from "@pluma/contracts/shared";
 import { readYjsNote } from "./yjs-note";
 import { Clock, Context, Effect, Layer, Schedule } from "effect";
 import * as Y from "yjs";
@@ -79,7 +79,7 @@ export interface YjsRoomService {
 }
 
 export class YjsRoomManager extends Context.Service<YjsRoomManager, YjsRoomService>()(
-  "@medsuite/YjsRoomManager",
+  "@pluma/YjsRoomManager",
 ) {}
 
 interface ConnectedPeer {

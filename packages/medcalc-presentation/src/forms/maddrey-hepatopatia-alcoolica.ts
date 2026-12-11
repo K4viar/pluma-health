@@ -4,7 +4,7 @@ import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import {
   maddreyInputSchema,
   type MaddreyInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/alcoholic-hepatitis-risk/modes/maddrey-hepatopatia-alcoolica/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/alcoholic-hepatitis-risk/modes/maddrey-hepatopatia-alcoolica/schema";
 
 export const maddreyFields: SimpleCalculatorField[] = [
   {

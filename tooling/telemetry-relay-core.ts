@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { Schema } from "effect";
-import { UuidString } from "@medsuite/contracts/schema";
-import { AiRole } from "@medsuite/contracts/ai/provider-config";
-import { telemetryFeatureSchema, telemetryProcessSchema } from "@medsuite/contracts/settings";
+import { UuidString } from "@pluma/contracts/schema";
+import { AiRole } from "@pluma/contracts/ai/provider-config";
+import { telemetryFeatureSchema, telemetryProcessSchema } from "@pluma/contracts/settings";
 import type { RelayQuota } from "./telemetry-quota-core";
 const numeric = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000_000_000 }));
 const optionalNumeric = Schema.optionalKey(numeric);

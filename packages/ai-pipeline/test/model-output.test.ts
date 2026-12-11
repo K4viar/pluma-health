@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CalculatorError } from "@medsuite/medcalc-core";
+import { CalculatorError } from "@pluma/medcalc-core";
 import { MockLanguageModelV4 } from "ai/test";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { AiPipelineError, requestObject, requestCalculatorTool } from "../src/model-output";

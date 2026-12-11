@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateCkdEpi } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/clearance-de-creatinina-ckd-epi/calculate";
+import { evaluateCkdEpi } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/clearance-de-creatinina-ckd-epi/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/clearance-de-creatinina-ckd-epi";
+} from "@pluma/medcalc-presentation/forms/clearance-de-creatinina-ckd-epi";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

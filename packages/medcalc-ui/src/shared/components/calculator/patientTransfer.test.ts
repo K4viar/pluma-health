@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import type { SimpleCalculatorField, SimpleFormState } from "@medsuite/medcalc-presentation";
-import { fields as alvaradoFields } from "@medsuite/medcalc-presentation/forms/alvarado-apendicite";
-import { fields as saagFields } from "@medsuite/medcalc-presentation/forms/gradiente-de-abumina-soro-ascite-gasa";
-import { gwtgHfFields } from "@medsuite/medcalc-presentation/forms/risco-de-mortalidade-na-ic-gwtg";
+import type { SimpleCalculatorField, SimpleFormState } from "@pluma/medcalc-presentation";
+import { fields as alvaradoFields } from "@pluma/medcalc-presentation/forms/alvarado-apendicite";
+import { fields as saagFields } from "@pluma/medcalc-presentation/forms/gradiente-de-abumina-soro-ascite-gasa";
+import { gwtgHfFields } from "@pluma/medcalc-presentation/forms/risco-de-mortalidade-na-ic-gwtg";
 import { patientTransferTargets as coronary } from "../../../apps/cardiovascular/acute-coronary-syndrome-risk/patientTransferTargets";
 import { patientTransferTargets as lipids } from "../../../apps/cardiovascular/cardiovascular-risk-lipids/patientTransferTargets";
 import { patientTransferTargets as heartFailure } from "../../../apps/cardiovascular/heart-failure-risk/patientTransferTargets";

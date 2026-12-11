@@ -1,17 +1,17 @@
 import type {
   ClinicalEvaluateOptions,
   ClinicalEvaluation,
-} from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-core/shared/clinical/index";
 import type { CalculatorTone } from "../../../shared/components/calculator/index";
 
-import { evaluateSofa } from "@medsuite/medcalc-core/apps/critical-care-sepsis/sofa/calculate";
+import { evaluateSofa } from "@pluma/medcalc-core/apps/critical-care-sepsis/sofa/calculate";
 import { buildSofaInput, createInitialSofaFormState, type FieldErrors } from "./formState";
 import type {
   QSofaResult,
   SofaClassicResult,
   SofaInput,
   SofaResult,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/sofa/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/sofa/schema";
 
 export type CalculatorMode = "sofa" | "qsofa";
 export type ClassicSofaReadiness = "empty" | "partial" | "complete";

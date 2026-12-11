@@ -1,6 +1,6 @@
-import { EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
-import type { JsonValue } from "@medsuite/contracts/shared";
-import { deidentifyWithDetector, reidentifyText, type ScoreSource } from "@medsuite/ai-pipeline";
+import { EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
+import type { JsonValue } from "@pluma/contracts/shared";
+import { deidentifyWithDetector, reidentifyText, type ScoreSource } from "@pluma/ai-pipeline";
 import { clinicalEnvironments } from "./environments";
 import { heldoutCases } from "./heldout-cases";
 import {

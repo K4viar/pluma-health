@@ -2,11 +2,11 @@ import { expect, spyOn, test } from "bun:test";
 import { Deferred, Effect, Schedule, Schema } from "effect";
 import { appendFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { NativeActorSchema } from "@medsuite/contracts/native-patient";
-import { VaultLifecycleError } from "@medsuite/contracts/vault";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import type { Vault } from "@medsuite/vault-store";
-import { NativeJobsService } from "@medsuite/server-runtime/native-jobs";
+import { NativeActorSchema } from "@pluma/contracts/native-patient";
+import { VaultLifecycleError } from "@pluma/contracts/vault";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import type { Vault } from "@pluma/vault-store";
+import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
 
 async function cookie(
@@ -263,7 +263,7 @@ test("preflight removes its normalized copy if the reviewed source changes durin
   const api = await fixture();
   try {
     const saved = await snapshot(api);
-    const sourcePath = join(api.directory, "changing-snapshot.pepvault");
+    const sourcePath = join(api.directory, "changing-snapshot.plumavault");
     writeFileSync(sourcePath, saved.bytes);
     const prototype: Vault = await api.runtime.runPromise(
       Effect.flatMap(VaultLifecycleService, (service) =>
@@ -275,7 +275,7 @@ test("preflight removes its normalized copy if the reviewed source changes durin
     let normalized: string | undefined;
     observer.mockImplementation(function (this: Vault, ...args) {
       const receipt = copy.call(this, ...args);
-      if (basename(this.path) === "source.pepvault") {
+      if (basename(this.path) === "source.plumavault") {
         normalized = receipt.path;
         appendFileSync(sourcePath, "SYNTHETIC_SOURCE_CHANGED");
       }
@@ -325,7 +325,7 @@ test("failed safety publication releases the staged restore database", async () 
     expect(readdirSync(api.directory).filter((name) => name.startsWith(".restore-next-"))).toEqual(
       [],
     );
-    expect(existsSync(join(api.directory, "clinic.pepvault.restore-journal"))).toBe(false);
+    expect(existsSync(join(api.directory, "clinic.plumavault.restore-journal"))).toBe(false);
     expect((await (await api.send("/api/session")).json()).authenticated).toBe(true);
     expect((await api.send("/api/patients/" + retained.id)).status).toBe(200);
     const original = await api.send("/api/vault/snapshots/" + saved.result.artifactId + "/file");

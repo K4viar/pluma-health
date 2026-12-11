@@ -1,11 +1,11 @@
 import { Schema } from "effect";
 import { expect, test } from "bun:test";
 
-import { evaluateLeanEnvelope, getLeanCatalog } from "@medsuite/medcalc-core/lean/index";
-import { clinicalInterpretationSchema } from "@medsuite/medcalc-core/shared/clinical/schema";
-import { neonatalBilirubinResultSchema } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
-import { bmiUniversalResultSchema } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
-import { fetalBiometryResultSchema } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
+import { evaluateLeanEnvelope, getLeanCatalog } from "@pluma/medcalc-core/lean/index";
+import { clinicalInterpretationSchema } from "@pluma/medcalc-core/shared/clinical/schema";
+import { neonatalBilirubinResultSchema } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
+import { bmiUniversalResultSchema } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
+import { fetalBiometryResultSchema } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
 import { createPresentationCatalog } from "../src/registry";
 import {
   hasSpecializedResult,

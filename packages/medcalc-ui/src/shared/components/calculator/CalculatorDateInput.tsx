@@ -11,7 +11,7 @@ import {
   formatPartialDateDigits,
   isoDateToDisplay,
 } from "../../utils/dateInputMask";
-import { fromIsoDate } from "@medsuite/medcalc-core/shared/lib/civilDate";
+import { fromIsoDate } from "@pluma/medcalc-core/shared/lib/civilDate";
 
 import { CalculatorField } from "./CalculatorField";
 import {

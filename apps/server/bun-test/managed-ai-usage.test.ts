@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
-import { makeModelRegistry } from "@medsuite/ai-pipeline";
-import type { CloudZdrProvider } from "@medsuite/contracts/ai/provider-config";
+import { makeModelRegistry } from "@pluma/ai-pipeline";
+import type { CloudZdrProvider } from "@pluma/contracts/ai/provider-config";
 import { generateText, jsonSchema, Output, streamText } from "ai";
 import { Effect, Schema } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";

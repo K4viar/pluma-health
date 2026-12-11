@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, Pressable, StyleSheet, Text, View, type ScrollView } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { normalizeSearchText } from "@medsuite/medcalc-core/shared/lib/searchText";
-import { createPresentationCatalog } from "@medsuite/medcalc-presentation/registry";
-import { formatInstrumentResultCopy } from "@medsuite/medcalc-presentation/resultCopy";
+import { normalizeSearchText } from "@pluma/medcalc-core/shared/lib/searchText";
+import { createPresentationCatalog } from "@pluma/medcalc-presentation/registry";
+import { formatInstrumentResultCopy } from "@pluma/medcalc-presentation/resultCopy";
 import {
   hasSpecializedResult,
   presentInstrumentResult,
-} from "@medsuite/medcalc-presentation/resultPresentation";
+} from "@pluma/medcalc-presentation/resultPresentation";
 
 import { useTheme } from "../theme";
 import { Icon } from "../icons";
 import { keyedContent } from "../list-content";
-import { specializedLimitations } from "@medsuite/medcalc-presentation/native-form";
+import { specializedLimitations } from "@pluma/medcalc-presentation/native-form";
 import type { ScreenProps } from "../navigation";
 import {
   Action,
@@ -40,8 +40,8 @@ import {
   type MeasurementRecord,
 } from "./medcalc/measurement-history";
 import { BilirubinAgeInput, GrowthAgeInput } from "./medcalc/age-input";
-import { firstBhutaniSample } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
-import { bilirubinMeasurement } from "@medsuite/medcalc-presentation/resultCharts";
+import { firstBhutaniSample } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
+import { bilirubinMeasurement } from "@pluma/medcalc-presentation/resultCharts";
 import {
   buildInput,
   activeFieldPaths,

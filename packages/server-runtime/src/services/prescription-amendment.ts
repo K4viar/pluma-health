@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { Effect } from "effect";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import type { Prescription, UpdatePrescriptionInput } from "@medsuite/contracts/prescription";
-import type { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
-import { normalizeDrugName, sharedIngredient } from "@medsuite/clinical-domain/medication-safety";
-import { evaluateProtocol, getProtocol } from "@medsuite/rx-protocols";
-import { AppError } from "@medsuite/shared/errors";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import type { Prescription, UpdatePrescriptionInput } from "@pluma/contracts/prescription";
+import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
+import { normalizeDrugName, sharedIngredient } from "@pluma/clinical-domain/medication-safety";
+import { evaluateProtocol, getProtocol } from "@pluma/rx-protocols";
+import { AppError } from "@pluma/shared/errors";
 import { prescriptionAmendmentPatient } from "./encounter-ai";
 import { vaultAccessId } from "./encounter-identity";
 import { NativeClinicalService, type NativeClinicalRepository } from "./native-clinical";

@@ -1,5 +1,5 @@
-import { TransportError } from "@medsuite/contracts/errors";
-import type { SendAssistantMessageInput, AssistantThread } from "@medsuite/contracts/ai/assistant";
+import { TransportError } from "@pluma/contracts/errors";
+import type { SendAssistantMessageInput, AssistantThread } from "@pluma/contracts/ai/assistant";
 import {
   assertAssistantAccess,
   createAssistantStreamDecoder,

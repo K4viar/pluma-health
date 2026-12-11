@@ -1,5 +1,5 @@
-import type { ClinicLocation, ServiceModality } from "@medsuite/contracts/clinical/schedule";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import type { ClinicLocation, ServiceModality } from "@pluma/contracts/clinical/schedule";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";

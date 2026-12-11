@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateGwtgHf } from "@medsuite/medcalc-core/apps/cardiovascular/heart-failure-risk/modes/risco-de-mortalidade-na-ic-gwtg/calculate";
+import { evaluateGwtgHf } from "@pluma/medcalc-core/apps/cardiovascular/heart-failure-risk/modes/risco-de-mortalidade-na-ic-gwtg/calculate";
 import {
   parseInput,
   gwtgHfFields,
-} from "@medsuite/medcalc-presentation/forms/risco-de-mortalidade-na-ic-gwtg";
+} from "@pluma/medcalc-presentation/forms/risco-de-mortalidade-na-ic-gwtg";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

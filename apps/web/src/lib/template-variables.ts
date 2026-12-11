@@ -1,7 +1,7 @@
-import type { RichTextContent } from "@medsuite/contracts/consultation";
-import type { PatientSafetyEntry } from "@medsuite/contracts/patient-safety";
-import type { JsonValue } from "@medsuite/contracts/shared";
-import { formatAge, formatCpf, formatDate } from "@medsuite/shared/patient-display";
+import type { RichTextContent } from "@pluma/contracts/consultation";
+import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
+import type { JsonValue } from "@pluma/contracts/shared";
+import { formatAge, formatCpf, formatDate } from "@pluma/shared/patient-display";
 import type { ClinicalEditorVariable } from "../components/clinical-editor";
 import type { Patient } from "../features/patient-detail/types";
 

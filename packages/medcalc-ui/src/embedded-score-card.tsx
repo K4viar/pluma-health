@@ -1,12 +1,12 @@
-import { knownInputs, reviewScoreInputs } from "@medsuite/medcalc-core/calculator-fields";
+import { knownInputs, reviewScoreInputs } from "@pluma/medcalc-core/calculator-fields";
 import type {
   ComputableScoreCard,
   EvidenceRef,
   PartialScoreCard,
   ScoreProposalCard,
   TriStateField,
-} from "@medsuite/contracts";
-import { DotCircle, NoiseRings } from "@medsuite/ui";
+} from "@pluma/contracts";
+import { DotCircle, NoiseRings } from "@pluma/ui";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { CalculatorActionButton } from "./shared/components/calculator/CalculatorActionButton";
 import {

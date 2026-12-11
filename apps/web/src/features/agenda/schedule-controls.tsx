@@ -1,5 +1,5 @@
-import type { Weekday } from "@medsuite/contracts/clinical/schedule";
-import { formatDate } from "@medsuite/shared/patient-display";
+import type { Weekday } from "@pluma/contracts/clinical/schedule";
+import { formatDate } from "@pluma/shared/patient-display";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";

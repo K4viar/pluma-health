@@ -26,13 +26,13 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pep-snapshot-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-snapshot-"));
   directories.push(directory);
   const staging = join(directory, "local");
   const destination = join(directory, "transport");
   mkdirSync(staging);
   mkdirSync(destination);
-  const vault = await createVault(join(directory, "clinic.pepvault"), passphrase);
+  const vault = await createVault(join(directory, "clinic.plumavault"), passphrase);
   handles.push(vault);
   const first = vault.append(command(), reducer);
   return { directory, staging, destination, vault, first };
@@ -67,14 +67,14 @@ test("active-vault snapshot is self-contained, immutable, sanitizes untrusted pa
     expect(bytes.includes(Buffer.from(sentinel, "utf16le"))).toBe(false);
   }
 
-  const padded = join(directory, "padded.pepvault");
+  const padded = join(directory, "padded.plumavault");
   const marker = "UNTRUSTED_PLAINTEXT_RESTORE_PADDING_9c27";
   const paddedSqlite = Buffer.concat([
     Bun.zstdDecompressSync(readFileSync(snapshot.path)),
     Buffer.from(marker),
   ]);
   writeFileSync(padded, Bun.zstdCompressSync(paddedSqlite));
-  const paddedTarget = join(directory, "sanitized.pepvault");
+  const paddedTarget = join(directory, "sanitized.plumavault");
   await restoreSnapshot(padded, passphrase, paddedTarget, { sha256: hash(padded) });
   expect(readFileSync(paddedTarget).includes(Buffer.from(marker))).toBe(false);
 
@@ -90,7 +90,7 @@ test("active-vault snapshot is self-contained, immutable, sanitizes untrusted pa
   );
   expect(hash(snapshot.path)).toBe(snapshot.sha256);
 
-  const target = join(directory, "restored.pepvault");
+  const target = join(directory, "restored.plumavault");
   const receipt = await restoreSnapshot(snapshot.path, passphrase, target, {
     sha256: snapshot.sha256,
     checkpoint: snapshot.checkpoint,
@@ -104,7 +104,7 @@ test("active-vault snapshot is self-contained, immutable, sanitizes untrusted pa
   expect(restored.readSystemState()).toEqual(identity);
   expect(restored.authSecret()).toBe(vault.authSecret());
 
-  const rollbackTarget = join(directory, "rollback.pepvault");
+  const rollbackTarget = join(directory, "rollback.plumavault");
   await expect(
     restoreSnapshot(snapshot.path, passphrase, rollbackTarget, {
       checkpoint: vault.verify().checkpoint,
@@ -118,13 +118,13 @@ test("restore and publication refuse collisions, wrong secrets, tampered ciphert
   const snapshot = await publishSnapshot(vault, staging, destination);
   const original = hash(snapshot.path);
 
-  const existing = join(directory, "existing.pepvault");
+  const existing = join(directory, "existing.plumavault");
   writeFileSync(existing, "existing owned file");
   await expect(restoreSnapshot(snapshot.path, passphrase, existing)).rejects.toThrow();
   expect(readFileSync(existing, "utf8")).toBe("existing owned file");
   await expect(restoreSnapshot(snapshot.path, passphrase, vault.path)).rejects.toThrow();
 
-  const refused = join(directory, "refused.pepvault");
+  const refused = join(directory, "refused.plumavault");
   await expect(restoreSnapshot(snapshot.path, "WRONG_SECRET", refused)).rejects.toThrow();
   await expect(
     restoreSnapshot(snapshot.path, passphrase, refused, { sha256: "0".repeat(64) }),
@@ -137,20 +137,20 @@ test("restore and publication refuse collisions, wrong secrets, tampered ciphert
   await expect(restoreSnapshot(vault.path, passphrase, refused)).rejects.toThrow();
 
   for (const suffix of ["-wal", "-shm", "-journal"]) {
-    const blocked = join(directory, "blocked" + suffix + ".pepvault");
+    const blocked = join(directory, "blocked" + suffix + ".plumavault");
     writeFileSync(blocked + suffix, "owned synthetic sidecar");
     await expect(restoreSnapshot(snapshot.path, passphrase, blocked)).rejects.toThrow();
     expect(existsSync(blocked)).toBe(false);
   }
 
-  const corrupt = join(directory, "corrupt.pepvault");
+  const corrupt = join(directory, "corrupt.plumavault");
   const archive = readFileSync(snapshot.path);
   writeFileSync(corrupt, Buffer.concat([archive, Buffer.from("trailing garbage")]));
   await expect(restoreSnapshot(corrupt, passphrase, refused)).rejects.toThrow();
   writeFileSync(corrupt, archive.subarray(0, 200));
   await expect(restoreSnapshot(corrupt, passphrase, refused)).rejects.toThrow();
 
-  const tampered = join(directory, "tampered.pepvault");
+  const tampered = join(directory, "tampered.plumavault");
   writeFileSync(tampered, Bun.zstdDecompressSync(readFileSync(snapshot.path)));
   {
     using db = new Database(tampered);
@@ -161,7 +161,7 @@ test("restore and publication refuse collisions, wrong secrets, tampered ciphert
     restoreSnapshot(tampered, passphrase, refused, { sha256: hash(tampered) }),
   ).rejects.toThrow();
 
-  const authentic = join(directory, "authentic.pepvault");
+  const authentic = join(directory, "authentic.plumavault");
   writeFileSync(authentic, readFileSync(snapshot.path));
   writeFileSync(snapshot.path, "owned synthetic collision");
   await expect(publishSnapshot(vault, staging, destination)).rejects.toThrow();
@@ -194,9 +194,9 @@ test("concurrent restores publish exactly one verified target and snapshot authe
   const current = await publishSnapshot(vault, staging, destination);
   expect(current.checkpoint).toEqual(old.checkpoint);
 
-  const tampered = join(directory, "mixed-state.pepvault");
+  const tampered = join(directory, "mixed-state.plumavault");
   writeFileSync(tampered, Bun.zstdDecompressSync(readFileSync(current.path)));
-  const oldSqlite = join(directory, "old-unpacked.pepvault");
+  const oldSqlite = join(directory, "old-unpacked.plumavault");
   writeFileSync(oldSqlite, Bun.zstdDecompressSync(readFileSync(old.path)));
   {
     using db = new Database(tampered);
@@ -205,7 +205,7 @@ test("concurrent restores publish exactly one verified target and snapshot authe
       "DELETE FROM system_chunks; INSERT INTO system_chunks SELECT * FROM old_snapshot.system_chunks; DELETE FROM system_manifest; INSERT INTO system_manifest SELECT * FROM old_snapshot.system_manifest",
     );
   }
-  const mixedTarget = join(directory, "mixed-refused.pepvault");
+  const mixedTarget = join(directory, "mixed-refused.plumavault");
   writeFileSync(tampered, Bun.zstdCompressSync(readFileSync(tampered)));
   await expect(
     restoreSnapshot(tampered, passphrase, mixedTarget, {
@@ -215,7 +215,7 @@ test("concurrent restores publish exactly one verified target and snapshot authe
   ).rejects.toThrow("integrity");
   expect(existsSync(mixedTarget)).toBe(false);
 
-  const winnerTarget = join(directory, "one-winner.pepvault");
+  const winnerTarget = join(directory, "one-winner.plumavault");
   const results = await Promise.allSettled([
     restoreSnapshot(current.path, passphrase, winnerTarget),
     restoreSnapshot(current.path, passphrase, winnerTarget),

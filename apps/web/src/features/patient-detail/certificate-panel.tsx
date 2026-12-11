@@ -1,8 +1,8 @@
-import { useToast } from "@medsuite/ui";
+import { useToast } from "@pluma/ui";
 import {
   medicalCertificateSchema,
   type CreateMedicalCertificateInput,
-} from "@medsuite/contracts/certificate";
+} from "@pluma/contracts/certificate";
 import { Schema } from "effect";
 import { useMutation } from "@tanstack/react-query";
 import { FilePenLine, FilePlus2 } from "lucide-react";

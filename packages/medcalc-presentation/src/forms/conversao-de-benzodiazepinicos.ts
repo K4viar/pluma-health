@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   benzodiazepineConversionInputSchema,
   type BenzodiazepineConversionInput,
-} from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-benzodiazepinicos/schema";
+} from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-benzodiazepinicos/schema";
 
 const benzodiazepineOptions = [
   { value: "diazepam", label: "Diazepam" },

@@ -1,7 +1,7 @@
 import { GoogleSignIn } from "../auth/google-sign-in";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
-import type { NativeUserSession } from "@medsuite/contracts/native-auth";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import type { NativeUserSession } from "@pluma/contracts/native-auth";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {

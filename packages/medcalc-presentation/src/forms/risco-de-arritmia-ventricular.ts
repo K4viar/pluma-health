@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   ventricularArrhythmiaRiskInputSchema,
   type VentricularArrhythmiaRiskInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/risco-de-arritmia-ventricular/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/risco-de-arritmia-ventricular/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

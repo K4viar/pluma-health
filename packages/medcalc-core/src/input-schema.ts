@@ -1,4 +1,4 @@
-import { toJsonSchema } from "@medsuite/contracts/schema-export";
+import { toJsonSchema } from "@pluma/contracts/schema-export";
 import type { Schema } from "effect";
 import { portedSchemas } from "./ported-schemas";
 import type { CalculatorId } from "./registry";

@@ -2,7 +2,7 @@ import {
   RxProtocol,
   type RegimenDrug,
   type RenalAdjustmentRule,
-} from "@medsuite/contracts/rx/protocol";
+} from "@pluma/contracts/rx/protocol";
 import { Schema } from "effect";
 
 type PregnancyPolicy = "block" | "review";

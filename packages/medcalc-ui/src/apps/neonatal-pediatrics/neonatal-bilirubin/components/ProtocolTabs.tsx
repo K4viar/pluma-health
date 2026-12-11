@@ -1,6 +1,6 @@
 import { CalculatorSegmentedControl } from "../../../../shared/components/calculator/index";
 
-import { type ProtocolMode } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+import { type ProtocolMode } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 
 interface ProtocolTabsProps {
   mode: ProtocolMode;

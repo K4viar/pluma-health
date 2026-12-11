@@ -3,7 +3,7 @@ import { createPrivateKey, privateEncrypt, constants } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createNativeHttpFixture } from "./native-http-helpers";
-import { extractClinicalPdfSignature } from "@medsuite/vault-crypto/clinical-pdf";
+import { extractClinicalPdfSignature } from "@pluma/vault-crypto/clinical-pdf";
 import fixture from "./fixtures/synthetic-pades.json";
 
 const dir = process.argv[2];

@@ -5,8 +5,8 @@ import {
   apiKeyRecordSchema,
   apiKeyScopeSchema,
   mcpServerConfigSchema,
-} from "@medsuite/contracts/clinical/workspace-ops";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+} from "@pluma/contracts/clinical/workspace-ops";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import type { Hub } from "../../hub";
 import type { ScreenProps } from "../../navigation";
 import { Action, Field, Message, Section, SwitchRow } from "../../ui";

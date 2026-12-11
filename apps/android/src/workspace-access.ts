@@ -1,4 +1,4 @@
-import type { ConnectionStatus } from "@medsuite/client-runtime/connection";
+import type { ConnectionStatus } from "@pluma/client-runtime/connection";
 import type { Hub } from "./hub";
 
 export function watchWorkspaceAccess(

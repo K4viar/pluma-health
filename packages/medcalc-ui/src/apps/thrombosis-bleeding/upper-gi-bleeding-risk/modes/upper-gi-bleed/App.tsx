@@ -21,14 +21,14 @@ import {
   useAsyncClinicalEvaluation,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateUpperGiBleed } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/upper-gi-bleed/calculate";
+import { evaluateUpperGiBleed } from "@pluma/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/upper-gi-bleed/calculate";
 import {
   parseUpperGiBleedForm,
   INITIAL_UPPER_GI_BLEED_FORM,
   type UpperGiBleedCheckField,
   type UpperGiBleedFormInput,
 } from "./form";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 import { getUpperGiBleedReview } from "./resultCopy";
 import { CalculatorBooleanChoice } from "../../../../../shared/components/calculator/CalculatorBooleanChoice";

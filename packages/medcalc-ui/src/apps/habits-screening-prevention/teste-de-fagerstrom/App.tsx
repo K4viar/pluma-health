@@ -5,11 +5,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateFagerstrom } from "@medsuite/medcalc-core/apps/habits-screening-prevention/teste-de-fagerstrom/calculate";
+import { evaluateFagerstrom } from "@pluma/medcalc-core/apps/habits-screening-prevention/teste-de-fagerstrom/calculate";
 import {
   parseInput,
   fagerstromFields,
-} from "@medsuite/medcalc-presentation/forms/teste-de-fagerstrom";
+} from "@pluma/medcalc-presentation/forms/teste-de-fagerstrom";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

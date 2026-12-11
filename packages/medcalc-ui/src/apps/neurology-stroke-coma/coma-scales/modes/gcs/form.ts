@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect";
-import { gcsInputSchema } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/gcs/schema";
-import type { GcsInput } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/gcs/schema";
+import { gcsInputSchema } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/gcs/schema";
+import type { GcsInput } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/gcs/schema";
 
 export type GcsFormInput = Partial<GcsInput>;
 

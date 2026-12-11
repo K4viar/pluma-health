@@ -10,7 +10,7 @@ import type {
   ClinicalEvaluateOptions,
   ClinicalEvaluation,
   SimpleCalculatorResult,
-} from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-core/shared/clinical/index";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fc from "fast-check";
 import { join } from "node:path";

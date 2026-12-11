@@ -1,4 +1,4 @@
-import { richTextToPlainText } from "@medsuite/shared/rich-text";
+import { richTextToPlainText } from "@pluma/shared/rich-text";
 
 export type RevisionDiffEntry = {
   key: string;

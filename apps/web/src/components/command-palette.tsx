@@ -1,5 +1,5 @@
-import { roleHasPermission, type Permission, type Role } from "@medsuite/contracts/permissions";
-import { Avatar, Dialog, DotCircle, usePerformanceMode } from "@medsuite/ui";
+import { roleHasPermission, type Permission, type Role } from "@pluma/contracts/permissions";
+import { Avatar, Dialog, DotCircle, usePerformanceMode } from "@pluma/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {

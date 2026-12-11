@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   apacheInputSchema,
   type ApacheInput,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/apache-ii/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/apache-ii/schema";
 
 const apacheAdmissionTypeOptions = [
   { value: "elective-postoperative", label: "Pós-operatório eletivo" },

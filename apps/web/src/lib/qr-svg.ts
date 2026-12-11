@@ -1,1 +1,1 @@
-export { encodeQrMatrix, qrMatrixToSvgPath } from "@medsuite/shared/qr-svg";
+export { encodeQrMatrix, qrMatrixToSvgPath } from "@pluma/shared/qr-svg";

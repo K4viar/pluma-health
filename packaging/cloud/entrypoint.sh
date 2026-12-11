@@ -8,7 +8,7 @@ proxy=$!
 trap 'kill "$proxy" 2>/dev/null || true' EXIT
 snapshot_dir=/data/snapshots
 if [ -f /run/secrets/pluma-vault-unlock ]; then snapshot_dir=/backups; fi
-/opt/pluma/pep-local --deployment hosted-staging --vault /data/clinic.pepvault --snapshot-directory "$snapshot_dir" --host 127.0.0.1 --port 8787 --no-open "$@" &
+/opt/pluma/pluma-health --deployment hosted-staging --vault /data/clinic.plumavault --snapshot-directory "$snapshot_dir" --host 127.0.0.1 --port 8787 --no-open "$@" &
 server=$!
 trap 'kill -TERM "$server" 2>/dev/null || true; wait "$server" || true' TERM INT
 wait "$server"

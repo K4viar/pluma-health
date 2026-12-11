@@ -1,11 +1,8 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateMeanArterialPressure } from "@medsuite/medcalc-core/apps/cardiovascular/pressao-arterial-media-pam/calculate";
-import {
-  parseInput,
-  fields,
-} from "@medsuite/medcalc-presentation/forms/pressao-arterial-media-pam";
+import { evaluateMeanArterialPressure } from "@pluma/medcalc-core/apps/cardiovascular/pressao-arterial-media-pam/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/pressao-arterial-media-pam";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

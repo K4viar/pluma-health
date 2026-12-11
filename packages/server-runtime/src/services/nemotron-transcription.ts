@@ -2,13 +2,13 @@ import {
   AiPipelineError,
   type LocalTranscriptionBackend,
   type RecognizedTurn,
-} from "@medsuite/ai-pipeline";
+} from "@pluma/ai-pipeline";
 import {
   audioStartTimeoutMs,
   Funnel1Config,
   RefinedSegment,
   TranscriptSegment,
-} from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/contracts/realtime/audio-stream";
 import { Cause, Context, Effect, Queue, Schema, Semaphore, Stream } from "effect";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -133,11 +133,11 @@ function launch(installation: NemotronInstallation, sidecarPath: string) {
   const startedAt = performance.now();
   const { asr, diar } = nemotronModelPaths(installation.models);
   const token = crypto.randomUUID();
-  const funnel = decodeFunnelConfig(process.env.PEP_LOCAL_FUNNEL1_CONFIG ?? "{}");
+  const funnel = decodeFunnelConfig(process.env.PLUMA_FUNNEL1_CONFIG ?? "{}");
   if (funnel._tag === "Failure") {
     console.error(JSON.stringify({ type: "nemotron.refinement_error", stage: "configuration" }));
   }
-  const tempDir = mkdtempSync(join(tmpdir(), "pep-nemotron-"));
+  const tempDir = mkdtempSync(join(tmpdir(), "pluma-nemotron-"));
   const spawn = () =>
     Bun.spawn(
       [installation.python, "-I", "-B", "-u", sidecarPath, "--asr", asr, "--diar", diar],
@@ -155,16 +155,16 @@ function launch(installation: NemotronInstallation, sidecarPath: string) {
           TMPDIR: tempDir,
           TEMP: tempDir,
           TMP: tempDir,
-          PEP_LOCAL_REFINEMENT_ENABLED:
-            funnel._tag === "Success" ? process.env.PEP_LOCAL_REFINEMENT_ENABLED : "0",
-          PEP_LOCAL_FUNNEL1_CONFIG:
+          PLUMA_REFINEMENT_ENABLED:
+            funnel._tag === "Success" ? process.env.PLUMA_REFINEMENT_ENABLED : "0",
+          PLUMA_FUNNEL1_CONFIG:
             funnel._tag === "Success" ? JSON.stringify(funnel.success) : undefined,
-          PEP_LOCAL_REFINEMENT_TIMEOUT_MS: process.env.PEP_LOCAL_REFINEMENT_TIMEOUT_MS,
-          PEP_LOCAL_REFINEMENT_DRAIN_MS: process.env.PEP_LOCAL_REFINEMENT_DRAIN_MS,
+          PLUMA_REFINEMENT_TIMEOUT_MS: process.env.PLUMA_REFINEMENT_TIMEOUT_MS,
+          PLUMA_REFINEMENT_DRAIN_MS: process.env.PLUMA_REFINEMENT_DRAIN_MS,
           CUDA_VISIBLE_DEVICES: process.env.CUDA_VISIBLE_DEVICES,
           HF_HUB_OFFLINE: "1",
           TRANSFORMERS_OFFLINE: "1",
-          MEDSUITE_NEMOTRON_TOKEN: token,
+          PLUMA_NEMOTRON_TOKEN: token,
         },
       },
     );

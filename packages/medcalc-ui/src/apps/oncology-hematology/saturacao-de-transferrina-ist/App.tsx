@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateTransferrinSaturation } from "@medsuite/medcalc-core/apps/oncology-hematology/saturacao-de-transferrina-ist/calculate";
+import { evaluateTransferrinSaturation } from "@pluma/medcalc-core/apps/oncology-hematology/saturacao-de-transferrina-ist/calculate";
 import {
   fields,
   parseInput,
-} from "@medsuite/medcalc-presentation/forms/saturacao-de-transferrina-ist";
+} from "@pluma/medcalc-presentation/forms/saturacao-de-transferrina-ist";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

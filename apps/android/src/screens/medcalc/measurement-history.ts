@@ -1,9 +1,9 @@
-import { firstBhutaniSample } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
-import type { BilirubinMeasurement } from "@medsuite/medcalc-presentation/resultCharts";
+import { firstBhutaniSample } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
+import type { BilirubinMeasurement } from "@pluma/medcalc-presentation/resultCharts";
 import {
   parseFiniteNumber,
   isAmbiguousThousandsGrouping,
-} from "@medsuite/medcalc-core/shared/lib/numbers";
+} from "@pluma/medcalc-core/shared/lib/numbers";
 import type { Draft } from "./form";
 
 export interface MeasurementRecord {

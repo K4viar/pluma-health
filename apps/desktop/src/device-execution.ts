@@ -11,7 +11,7 @@ import {
   deviceExecutionMaxOutput,
   type DeviceCapabilities,
   type DeviceExecutionRequest,
-} from "@medsuite/contracts/ai/device-execution";
+} from "@pluma/contracts/ai/device-execution";
 import { resolveServerLaunchSpec, type DesktopServerManagerOptions } from "./server-manager";
 
 const channels = ["status", "enable", "disable", "execute", "cancel"] as const;
@@ -76,10 +76,9 @@ function workerLaunch(options: WorkerOptions) {
     "LANG",
     "LC_ALL",
   ];
-  if (!options.packaged)
-    keys.push("MEDSUITE_DEV_UV", "MEDSUITE_DEV_DATA_DIR", "MEDSUITE_DEV_VC_RUNTIME");
+  if (!options.packaged) keys.push("PLUMA_DEV_UV", "PLUMA_DEV_DATA_DIR", "PLUMA_DEV_VC_RUNTIME");
   for (const key of keys) if (process.env[key] !== undefined) env[key] = process.env[key];
-  env.MEDSUITE_DESKTOP_USER_DATA = options.userData;
+  env.PLUMA_DESKTOP_USER_DATA = options.userData;
   return { ...spec, args, env };
 }
 

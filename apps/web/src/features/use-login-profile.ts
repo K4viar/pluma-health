@@ -1,4 +1,4 @@
-import type { PublicAuthProfile } from "@medsuite/contracts/auth";
+import type { PublicAuthProfile } from "@pluma/contracts/auth";
 import { useState } from "react";
 
 type Method = "pin" | "password";

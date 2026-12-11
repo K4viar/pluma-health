@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   candidaScoreInputSchema,
   type CandidaScoreInput,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/candida-escore/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/candida-escore/schema";
 
 export const fields: SimpleCalculatorField[] = [
   { kind: "yes-no", name: "isAdult", label: "Paciente com 18 anos ou mais?" },

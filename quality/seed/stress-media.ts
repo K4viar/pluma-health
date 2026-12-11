@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { Effect, Schema } from "effect";
-import { ClinicianId, EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
-import type { Consultation } from "@medsuite/contracts/consultation";
-import { calculateEffect } from "@medsuite/medcalc-core/engine";
-import { getLeanCalculatorSpec } from "@medsuite/medcalc-core/lean/index";
-import { createNativeLeanEngineAdapter } from "@medsuite/medcalc-core/lean/native";
-import { cageResultSchema } from "@medsuite/medcalc-core/apps/habits-screening-prevention/cage/schema";
+import { ClinicianId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
+import type { Consultation } from "@pluma/contracts/consultation";
+import { calculateEffect } from "@pluma/medcalc-core/engine";
+import { getLeanCalculatorSpec } from "@pluma/medcalc-core/lean/index";
+import { createNativeLeanEngineAdapter } from "@pluma/medcalc-core/lean/native";
+import { cageResultSchema } from "@pluma/medcalc-core/apps/habits-screening-prevention/cage/schema";
 import {
   prepareAcceptedScoreFact,
   prepareTranscriptFinal,

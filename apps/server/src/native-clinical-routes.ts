@@ -1,17 +1,17 @@
 import { Schema } from "effect";
 import type { Context, Hono } from "hono";
-import type { Permission } from "@medsuite/contracts/permissions";
-import type { NativeClinicalRepository } from "@medsuite/server-runtime/native-clinical";
-import { VersionedEncounterLabResult } from "@medsuite/contracts/realtime/encounter-api";
-import { idSchema } from "@medsuite/contracts/shared";
+import type { Permission } from "@pluma/contracts/permissions";
+import type { NativeClinicalRepository } from "@pluma/server-runtime/native-clinical";
+import { VersionedEncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
+import { idSchema } from "@pluma/contracts/shared";
 import {
   clinicalFormDraftTypeSchema,
   discardDraftInputSchema,
   consultationListQuerySchema,
-} from "@medsuite/contracts/consultation";
-import { AppError } from "@medsuite/shared/errors";
-import { clinicalRevisionListQuerySchema } from "@medsuite/contracts/revision";
-import { plaintextChartExportQuerySchema } from "@medsuite/contracts/chart-export";
+} from "@pluma/contracts/consultation";
+import { AppError } from "@pluma/shared/errors";
+import { clinicalRevisionListQuerySchema } from "@pluma/contracts/revision";
+import { plaintextChartExportQuerySchema } from "@pluma/contracts/chart-export";
 import { registerNativeReferenceRoutes } from "./native-reference-routes";
 
 export type NativeClinicalRunner = <A>(

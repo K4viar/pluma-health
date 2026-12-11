@@ -5,7 +5,7 @@ import { parseSchemaForm } from "../index";
 import {
   leeVascInputSchema,
   type LeeVascInput,
-} from "@medsuite/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/lee-vasc/schema";
+} from "@pluma/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/lee-vasc/schema";
 
 export const leeVascFields: SimpleCalculatorField[] = [
   { kind: "number", name: "ageYears", label: "Idade", unit: "anos", min: 18, max: 120, step: 1 },

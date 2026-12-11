@@ -1,10 +1,10 @@
 import { useMemo } from "react";
-import { applyLeanFormOptions, type SimpleCalculatorField } from "@medsuite/medcalc-presentation";
+import { applyLeanFormOptions, type SimpleCalculatorField } from "@pluma/medcalc-presentation";
 
 import {
   getLeanCalculatorSpec,
   type ClinicalEvaluateOptions,
-} from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-core/shared/clinical/index";
 
 import { useLeanDescriptor } from "./useLeanDescriptor";
 

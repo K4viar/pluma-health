@@ -4,10 +4,10 @@ import {
   googleBlockOnDay,
   googleCalendarConflictLabel,
   googleCalendarReadOnlyLabel,
-} from "@medsuite/client-runtime/google-calendar";
-import type { ScheduleBlock } from "@medsuite/contracts/clinical/schedule";
-import type { Appointment } from "@medsuite/contracts/appointment";
-import { civilDate } from "@medsuite/shared/agenda-calendar";
+} from "@pluma/client-runtime/google-calendar";
+import type { ScheduleBlock } from "@pluma/contracts/clinical/schedule";
+import type { Appointment } from "@pluma/contracts/appointment";
+import { civilDate } from "@pluma/shared/agenda-calendar";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";

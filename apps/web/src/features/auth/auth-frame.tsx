@@ -1,4 +1,4 @@
-import { PlumaMark } from "@medsuite/ui";
+import { PlumaMark } from "@pluma/ui";
 import { Panel } from "../../components/ui/primitives";
 
 export function AuthFrame({

@@ -1,9 +1,9 @@
 import { Schema } from "effect";
 import type { BrowserContext } from "@playwright/test";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { LabExtractionProposal } from "@medsuite/contracts/ai/ocr";
-import { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
-import { VersionedEncounterLabResult } from "@medsuite/contracts/realtime/encounter-api";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { LabExtractionProposal } from "@pluma/contracts/ai/ocr";
+import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
+import { VersionedEncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
 import { startClinicalAiFixture } from "./clinical-ai-fixture";
 import {
   createPatientAndOpen,

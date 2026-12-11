@@ -1,8 +1,8 @@
-import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
+import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import type {
   AcousticUncertainty,
   PendingReviewItem,
-} from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/contracts/realtime/audio-stream";
 
 const fieldKey = (label: string) =>
   label

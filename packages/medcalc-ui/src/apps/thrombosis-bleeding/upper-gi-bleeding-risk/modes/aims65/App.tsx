@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateAims65 } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/aims65/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/aims65";
+import { evaluateAims65 } from "@pluma/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/aims65/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/aims65";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

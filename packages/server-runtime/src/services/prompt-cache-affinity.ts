@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import type { CloudZdrProvider } from "@medsuite/contracts/ai/provider-config";
+import type { CloudZdrProvider } from "@pluma/contracts/ai/provider-config";
 
 export interface PromptCacheScope {
   readonly vaultId: string;

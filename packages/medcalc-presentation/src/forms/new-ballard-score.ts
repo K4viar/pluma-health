@@ -6,7 +6,7 @@ import {
   newBallardInputSchema,
   neuromuscularNames,
   physicalNames,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/new-ballard-score/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/new-ballard-score/schema";
 
 const scoreNames = [...neuromuscularNames, ...physicalNames];
 const optionSchema = Schema.Struct({

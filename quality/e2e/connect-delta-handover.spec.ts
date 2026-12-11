@@ -53,7 +53,7 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
     }
   });
 
-  test("exports and preflights a signed .pepdelta file from the graphical sync panel", async ({
+  test("exports and preflights a signed .plumadelta file from the graphical sync panel", async ({
     page,
   }) => {
     await signInAsAdmin(page);
@@ -67,7 +67,7 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
     const downloadPromise = page.waitForEvent("download");
     await page.getByTestId("delta-export-button").click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename().endsWith(".pepdelta")).toBe(true);
+    expect(download.suggestedFilename().endsWith(".plumadelta")).toBe(true);
     await expect(page.getByTestId("delta-export-receipt")).toContainText("SHA-256:");
 
     const downloadedPath = await download.path();

@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateChads2 } from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads2-escore/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/chads2-escore";
+import { evaluateChads2 } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads2-escore/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/chads2-escore";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

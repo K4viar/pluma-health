@@ -1,10 +1,10 @@
-import { fieldSchemas, missingInputs } from "@medsuite/medcalc-core/calculator-fields";
+import { fieldSchemas, missingInputs } from "@pluma/medcalc-core/calculator-fields";
 import { Option, Schema, Struct } from "effect";
-import { heartScoreInputSchema } from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
-import { chadsVascInputSchema } from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
-import { curb65InputSchema } from "@medsuite/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/schema";
-import type { ComputableScoreCard, ScoreProposalCard } from "@medsuite/contracts";
-import { DotCircle } from "@medsuite/ui";
+import { heartScoreInputSchema } from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
+import { chadsVascInputSchema } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
+import { curb65InputSchema } from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/schema";
+import type { ComputableScoreCard, ScoreProposalCard } from "@pluma/contracts";
+import { DotCircle } from "@pluma/ui";
 import { useMemo, useRef, useState } from "react";
 import { lazyCalculators } from "./registry/calculators";
 import { CATALOG, CATALOG_BY_KEY } from "./registry/catalog";

@@ -1,10 +1,10 @@
-import { DotCircle } from "@medsuite/ui";
+import { DotCircle } from "@pluma/ui";
 import type * as React from "react";
 
 import { CalculatorBadge } from "./CalculatorBadge";
 import { CalculatorPanel } from "./CalculatorPanel";
 import { calculatorToneStyles, cx, type CalculatorTone } from "./styles";
-import { type CalculatorInputReviewItem } from "@medsuite/medcalc-presentation";
+import { type CalculatorInputReviewItem } from "@pluma/medcalc-presentation";
 import { CalculatorInputReview } from "./CalculatorInputReview";
 
 interface CalculatorResultProps extends Omit<React.HTMLAttributes<HTMLElement>, "title"> {

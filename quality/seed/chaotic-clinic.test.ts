@@ -3,26 +3,26 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Schema } from "effect";
-import { NativePatientSearchResultSchema } from "@medsuite/contracts/native-patient";
-import { patientDocumentListOutputSchema } from "@medsuite/contracts/patient-document";
+import { NativePatientSearchResultSchema } from "@pluma/contracts/native-patient";
+import { patientDocumentListOutputSchema } from "@pluma/contracts/patient-document";
 import { populateClinic } from "./populate";
-import { sessionStatusSchema } from "@medsuite/contracts/auth";
-import { PatientLongitudinalContext } from "@medsuite/contracts/realtime/encounter-api";
-import { clinicalRevisionListOutputSchema } from "@medsuite/contracts/revision";
-import { appointmentListOutputSchema } from "@medsuite/contracts/appointment";
+import { sessionStatusSchema } from "@pluma/contracts/auth";
+import { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
+import { clinicalRevisionListOutputSchema } from "@pluma/contracts/revision";
+import { appointmentListOutputSchema } from "@pluma/contracts/appointment";
 import { createChaoticClinicVault, disposeClinicTemplates } from "./chaotic-clinic";
 import { clinicRequest, startClinicServer } from "./server";
 
 afterAll(disposeClinicTemplates);
 
 test("a closed synthetic clinic clones independently, preserves seeded cases and opens with native authentication", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "medsuite-chaotic-reopen-"));
-  const independent = mkdtempSync(join(tmpdir(), "medsuite-chaotic-regenerated-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-chaotic-reopen-"));
+  const independent = mkdtempSync(join(tmpdir(), "pluma-chaotic-regenerated-"));
   const first = await createChaoticClinicVault({ seed: 174 });
   try {
     const second = await createChaoticClinicVault({ seed: 174 });
     try {
-      const rebuilt = await populateClinic(join(independent, "clinic.pepvault"), 174);
+      const rebuilt = await populateClinic(join(independent, "clinic.plumavault"), 174);
       const scenarios = (manifest: typeof rebuilt) =>
         manifest.patients.map(({ fullName, cpf, allergies, blockingRx, encounterIds }) => ({
           fullName,

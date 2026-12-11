@@ -21,14 +21,14 @@ import {
   useAsyncClinicalEvaluation,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluatePneumoniaDisposition } from "@medsuite/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/pneumonia-disposition/calculate";
+import { evaluatePneumoniaDisposition } from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/pneumonia-disposition/calculate";
 import {
   parsePneumoniaDispositionForm,
   type PneumoniaDispositionCheckField,
   type PneumoniaDispositionFormInput,
   type PneumoniaDispositionNumericField,
 } from "./form";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 import { getPneumoniaDispositionReview } from "./resultCopy";
 import { CalculatorBooleanChoice } from "../../../../../shared/components/calculator/CalculatorBooleanChoice";

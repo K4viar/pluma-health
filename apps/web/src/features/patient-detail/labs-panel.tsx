@@ -5,7 +5,7 @@ import {
   labCollectionDateLabel,
   labValueLabel,
   labValueText,
-} from "@medsuite/client-runtime/lab-review";
+} from "@pluma/client-runtime/lab-review";
 import { useAccessScope } from "../../lib/access-scope";
 import { LabImport } from "./lab-import";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

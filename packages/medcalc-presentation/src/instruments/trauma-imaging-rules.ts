@@ -9,7 +9,7 @@ import {
   ottawaAnkleInputSchema,
   ottawaKneeInputSchema,
   type TraumaImagingRulesInput,
-} from "@medsuite/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/schema";
+} from "@pluma/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/schema";
 
 export type TraumaImagingMode = TraumaImagingRulesInput["mode"];
 export type TraumaFindingAnswer = boolean | null;

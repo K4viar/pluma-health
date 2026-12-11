@@ -70,7 +70,7 @@ if ((await executableTarget(Bun.file(leanSource))) !== leanTarget)
 
 const outfile = resolve(
   values.outfile ??
-    join(root, "output/release", platform === "windows" ? "pep-local.exe" : "pep-local"),
+    join(root, "output/release", platform === "windows" ? "pluma-health.exe" : "pluma-health"),
 );
 const leanOutput = join(dirname(outfile), leanName);
 if (outfile === leanOutput || outfile === leanSource)
@@ -111,7 +111,7 @@ async function executableTarget(file: Bun.BunFile): Promise<string | undefined> 
 }
 
 if (!values["skip-web"]) {
-  const child = Bun.spawn([process.execPath, "run", "--filter", "@medsuite/web", "build"], {
+  const child = Bun.spawn([process.execPath, "run", "--filter", "@pluma/web", "build"], {
     cwd: root,
     stdout: "inherit",
     stderr: "inherit",
@@ -161,8 +161,8 @@ function visit(directory: string, prefix: string) {
 }
 visit(dist, "");
 const metadata = outfile + ".meta.json";
-const assetManifest = resolve(outfile, "..", "pep-assets-manifest.json");
-const stage = mkdtempSync(join(tmpdir(), "pep-release-assets-"));
+const assetManifest = resolve(outfile, "..", "pluma-assets-manifest.json");
+const stage = mkdtempSync(join(tmpdir(), "pluma-release-assets-"));
 try {
   const assets = join(stage, "web");
   const entries = files.map((file) => {
@@ -174,7 +174,7 @@ try {
       sha256: createHash("sha256").update(readFileSync(destination)).digest("hex"),
     };
   });
-  const stagedManifest = join(stage, "pep-assets-manifest.json");
+  const stagedManifest = join(stage, "pluma-assets-manifest.json");
   writeFileSync(stagedManifest, JSON.stringify(entries));
   const child = Bun.spawn(
     [

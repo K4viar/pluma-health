@@ -1,15 +1,15 @@
 import { Schema } from "effect";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
-import { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
-import { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
+import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
+import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import {
   AcceptedEncounterScore,
   EncounterCaptureSession,
   EncounterTranscript,
   PatientLongitudinalContext,
-} from "@medsuite/contracts/realtime/encounter-api";
-import { YjsSnapshotCommit } from "@medsuite/contracts/realtime/yjs-sync";
+} from "@pluma/contracts/realtime/encounter-api";
+import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
 import {
   createPatientAndOpen,
   installSyntheticMicrophone,

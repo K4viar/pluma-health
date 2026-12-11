@@ -1,4 +1,4 @@
-import { parseFiniteNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
+import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 import type { SimpleCalculatorField } from "./fields";
 import { readFormString, type SimpleFormState } from "./simpleForm";
 

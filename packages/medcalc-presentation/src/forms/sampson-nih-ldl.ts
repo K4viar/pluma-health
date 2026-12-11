@@ -1,7 +1,7 @@
 import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import { parseSchemaForm } from "../index";
 
-import { sampsonInputSchema } from "@medsuite/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/sampson-nih-ldl/schema";
+import { sampsonInputSchema } from "@pluma/medcalc-core/apps/cardiovascular/cardiovascular-risk-lipids/modes/sampson-nih-ldl/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

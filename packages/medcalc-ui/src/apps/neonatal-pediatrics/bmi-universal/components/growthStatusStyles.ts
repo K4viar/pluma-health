@@ -1,5 +1,5 @@
 import type { CalculatorTone } from "../../../../shared/components/calculator/index";
-import type { NutritionalStatus } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
+import type { NutritionalStatus } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
 
 export function getGrowthStatusTone(status: NutritionalStatus): CalculatorTone {
   return growthStatusTones[status];

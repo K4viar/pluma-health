@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
-import { LabExtractionProposal, OcrExtractionResult } from "@medsuite/contracts/ai/ocr";
-import { GpuScheduler } from "@medsuite/server-runtime/gpu-scheduler";
+import { LabExtractionProposal, OcrExtractionResult } from "@pluma/contracts/ai/ocr";
+import { GpuScheduler } from "@pluma/server-runtime/gpu-scheduler";
 import { createNativeHttpFixture } from "./native-http-helpers";
 import { createOcrSidecarFixture, ocrTestUpload } from "./fixtures/ocr";
 

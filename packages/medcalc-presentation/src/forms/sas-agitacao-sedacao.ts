@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   sasInputSchema,
   type SasInput,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/sas-agitacao-sedacao/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/sas-agitacao-sedacao/schema";
 
 export const sasOptions = [
   {

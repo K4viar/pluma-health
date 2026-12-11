@@ -138,7 +138,7 @@ async function reviewOrResolve(operation: "review" | "resolve", server: string, 
   const login = await send("/api/auth/sign-in/password", "POST", { email, password });
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
   await login.body?.cancel();
-  if (!login.ok || !cookie?.startsWith("pep-local.session=")) throw new Error("authentication");
+  if (!login.ok || !cookie?.startsWith("pluma-health.session=")) throw new Error("authentication");
   headers.set("Cookie", cookie);
   try {
     const path = `/api/vault/deltas/conflicts/${streamId}`;

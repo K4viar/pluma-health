@@ -23,8 +23,8 @@ const browser = { browser: true, deny: serverLibraries };
 const clinical = { deny: [...react, "ai", "@ai-sdk", "bun:sqlite", "hono"] };
 const ui = { ...browser, allowHonoClient: true, sourceCheck: "effect" };
 const legacyNative = [
-  "@medsuite/crypto",
-  "@medsuite/db",
+  "@pluma/crypto",
+  "@pluma/db",
   "@better-auth/drizzle-adapter",
   "better-auth",
   "@hono/node-server",
@@ -66,7 +66,7 @@ const policies = {
     ...clinical,
     browser: true,
     internal: [...foundation, "medcalc-core"],
-    deny: [...clinical.deny, "@medsuite/medcalc-core/shared/clinical/index"],
+    deny: [...clinical.deny, "@pluma/medcalc-core/shared/clinical/index"],
     sourceCheck: "dom",
   },
   "packages/rx-protocols": {
@@ -167,13 +167,12 @@ function importViolation(file, specifier, owner, policy) {
   }
   if (!policy) return;
 
-  const [targetArea, targetName] =
-    /^(apps|packages|@medsuite)\/([^/]+)/u.exec(target)?.slice(1) ?? [];
+  const [targetArea, targetName] = /^(apps|packages|@pluma)\/([^/]+)/u.exec(target)?.slice(1) ?? [];
   if (targetArea) {
     const ownerName = owner.split("/")[1];
     if (
       `${targetArea}/${targetName}` === owner ||
-      (targetArea === "@medsuite" && targetName === ownerName)
+      (targetArea === "@pluma" && targetName === ownerName)
     )
       return;
     const isApp =
@@ -250,12 +249,12 @@ export function analyzeSource(file, source) {
         specifier === "electron" ||
         (specifier != null &&
           typeOnly &&
-          foundation.some((name) => matchesModule(specifier, `@medsuite/${name}`)))
+          foundation.some((name) => matchesModule(specifier, `@pluma/${name}`)))
       )
         return;
       report(
         offset,
-        `preload.ts may import only electron and type-only dependencies from @medsuite/contracts or @medsuite/shared. Found ${specifier == null ? "a non-literal specifier" : `'${specifier}'`}.`,
+        `preload.ts may import only electron and type-only dependencies from @pluma/contracts or @pluma/shared. Found ${specifier == null ? "a non-literal specifier" : `'${specifier}'`}.`,
       );
       return;
     }

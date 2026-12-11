@@ -1,7 +1,7 @@
 import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import { parseSchemaForm } from "../index";
 
-import { ciwaArInputSchema } from "@medsuite/medcalc-core/apps/critical-care-sepsis/ciwa-ar/schema";
+import { ciwaArInputSchema } from "@pluma/medcalc-core/apps/critical-care-sepsis/ciwa-ar/schema";
 
 const safety = [
   ["canCommunicate", "O paciente consegue responder de forma confiável?"],

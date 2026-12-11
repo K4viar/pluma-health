@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { deviceRoutingPolicy, setDeviceRoutingPolicy } from "../../lib/native-delegation";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { DeviceResourceCommand } from "@medsuite/contracts/ai/device-execution";
+import type { DeviceResourceCommand } from "@pluma/contracts/ai/device-execution";
 import { Button, Panel, SectionHeader } from "../../components/ui/primitives";
 import { executeNative, useNativeExecution } from "../../lib/native-execution";
 

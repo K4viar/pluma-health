@@ -5,19 +5,19 @@ import {
   OcrExtractionResult,
   OcrUploadInput,
   ocrMaxBytes,
-} from "@medsuite/contracts/ai/ocr";
-import { VersionedEncounterLabResult } from "@medsuite/contracts/realtime/encounter-api";
-import { UuidString } from "@medsuite/contracts/schema";
+} from "@pluma/contracts/ai/ocr";
+import { VersionedEncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
+import { UuidString } from "@pluma/contracts/schema";
 import {
   approveLabs,
   discardLabReview,
   labReviewScope,
   labRefinement,
   proposeLabs,
-} from "@medsuite/server-runtime/lab-review";
-import type { NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { NativeOcr } from "@medsuite/server-runtime/ocr";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/server-runtime/lab-review";
+import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { NativeOcr } from "@pluma/server-runtime/ocr";
+import { AppError } from "@pluma/shared/errors";
 import { Cause, Effect, Exit, Schema } from "effect";
 import type { Context, Hono } from "hono";
 import type { NativeClinicalRunner } from "./native-clinical-routes";

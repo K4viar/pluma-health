@@ -3,7 +3,7 @@ import type {
   ClinicLocation,
   ClinicService,
   ScheduleAvailability,
-} from "@medsuite/contracts/clinical/schedule";
+} from "@pluma/contracts/clinical/schedule";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";

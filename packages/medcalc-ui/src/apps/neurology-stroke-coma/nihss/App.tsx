@@ -28,16 +28,16 @@ import {
 import {
   NIHSS_SECTIONS,
   type NihssAssessment,
-} from "@medsuite/medcalc-presentation/instruments/nihss";
+} from "@pluma/medcalc-presentation/instruments/nihss";
 import { NIHSS_STIMULUS_ACTIONS } from "./content";
-import { evaluateNihss } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/nihss/calculate";
+import { evaluateNihss } from "@pluma/medcalc-core/apps/neurology-stroke-coma/nihss/calculate";
 import { parseNihssForm, INITIAL_NIHSS_FORM, type NihssFormAssessment } from "./form";
 import PatientMode, { type StimulusType } from "./PatientMode";
-import type { NihssResult } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
-import { NIHSS_SCORE_ITEM_IDS } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
-import type { NihssScore } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/nihss/types";
+import type { NihssResult } from "@pluma/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
+import { NIHSS_SCORE_ITEM_IDS } from "@pluma/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
+import type { NihssScore } from "@pluma/medcalc-core/apps/neurology-stroke-coma/nihss/types";
 import { CalculatorClearSelectionButton } from "../../../shared/components/calculator/CalculatorClearSelectionButton";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import CopyButton from "../../../shared/components/ui/CopyButton";
 import { getNihssReviewItems } from "./presentation";
 

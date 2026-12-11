@@ -1,10 +1,10 @@
 import {
   type AcousticUncertainty,
   AudioReviewTelemetry,
-} from "@medsuite/contracts/realtime/audio-stream";
-import { listEncounterTranscriptTurns } from "@medsuite/projections/longitudinal";
-import { getClinicalRecord } from "@medsuite/projections/record";
-import type { Vault } from "@medsuite/vault-store";
+} from "@pluma/contracts/realtime/audio-stream";
+import { listEncounterTranscriptTurns } from "@pluma/projections/longitudinal";
+import { getClinicalRecord } from "@pluma/projections/record";
+import type { Vault } from "@pluma/vault-store";
 import { Schema } from "effect";
 
 const sameTelemetry = Schema.toEquivalence(AudioReviewTelemetry);

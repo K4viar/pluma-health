@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { useSyncExternalStore } from "react";
 
-const STORAGE_KEY = "medsuite-rx-favorites";
+const STORAGE_KEY = "pluma-rx-favorites";
 const CHANGE_EVENT = `${STORAGE_KEY}:change`;
 const EMPTY_FAVORITES: readonly string[] = [];
 const idListSchema = Schema.Array(Schema.String);

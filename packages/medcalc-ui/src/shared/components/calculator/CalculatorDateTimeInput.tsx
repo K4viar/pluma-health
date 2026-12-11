@@ -11,7 +11,7 @@ import {
   formatPartialDateTimeDigits,
   isoDateTimeToDisplay,
 } from "../../utils/dateInputMask";
-import { parseLocalDateTime } from "@medsuite/medcalc-core/shared/lib/localDateTime";
+import { parseLocalDateTime } from "@pluma/medcalc-core/shared/lib/localDateTime";
 
 import { CalculatorField } from "./CalculatorField";
 import {

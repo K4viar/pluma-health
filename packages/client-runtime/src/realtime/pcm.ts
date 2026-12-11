@@ -1,16 +1,16 @@
-import type { DeviceTranscriptTurn } from "@medsuite/contracts/ai/device-execution";
+import type { DeviceTranscriptTurn } from "@pluma/contracts/ai/device-execution";
 import { Schema } from "effect";
 import {
   AudioStreamConfig,
   audioFinalizationTimeoutMs,
   audioStartTimeoutMs,
-} from "@medsuite/contracts/realtime/audio-stream";
-import { AudioStreamId } from "@medsuite/contracts/primitives/ids";
+} from "@pluma/contracts/realtime/audio-stream";
+import { AudioStreamId } from "@pluma/contracts/primitives/ids";
 import {
   encounterBinaryKind,
   type EncounterClientControl,
   type EncounterServerMessage,
-} from "@medsuite/contracts/realtime/protocol";
+} from "@pluma/contracts/realtime/protocol";
 
 type Control = typeof EncounterClientControl.Type;
 type Message = typeof EncounterServerMessage.Type;

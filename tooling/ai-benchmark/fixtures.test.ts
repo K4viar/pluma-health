@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { makeModelRegistry, ModelRegistry, type DecisionModel } from "@medsuite/ai-pipeline";
+import { makeModelRegistry, ModelRegistry, type DecisionModel } from "@pluma/ai-pipeline";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Layer } from "effect";
 import { cases } from "./clinical-cases";

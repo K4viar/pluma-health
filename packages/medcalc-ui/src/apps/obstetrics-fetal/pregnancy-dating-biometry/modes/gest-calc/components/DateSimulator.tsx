@@ -11,10 +11,10 @@ import {
   useAsyncClinicalEvaluation,
 } from "../../../../../../shared/components/calculator/index";
 
-import { fromIsoDate } from "@medsuite/medcalc-core/shared/lib/civilDate";
+import { fromIsoDate } from "@pluma/medcalc-core/shared/lib/civilDate";
 
-import { evaluateGestCalc } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/calculate";
-import type { GestCalcInput } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
+import { evaluateGestCalc } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/calculate";
+import type { GestCalcInput } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
 
 interface Props {
   input: GestCalcInput;

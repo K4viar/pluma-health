@@ -3,9 +3,9 @@ import { Schema } from "effect";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import type { Hono, Context } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
-import { UuidString } from "@medsuite/contracts/schema";
-import { buildSessionCookie, createSessionForUser } from "@medsuite/server-runtime/native-auth";
-import { AppError } from "@medsuite/shared/errors";
+import { UuidString } from "@pluma/contracts/schema";
+import { buildSessionCookie, createSessionForUser } from "@pluma/server-runtime/native-auth";
+import { AppError } from "@pluma/shared/errors";
 import { requestSessionMetadata, type NativeRouteAccess } from "./native-route-access";
 
 const callbackPath = "/api/auth/google/callback";

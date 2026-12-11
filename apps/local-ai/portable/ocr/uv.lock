@@ -9,7 +9,7 @@ supported-markers = [
 ]
 
 [[package]]
-name = "medsuite-local-ai-ocr"
+name = "pluma-local-ai-ocr"
 version = "1.0.0"
 source = { virtual = "." }
 dependencies = [

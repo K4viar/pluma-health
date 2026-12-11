@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { isValidCpf } from "@medsuite/contracts/patient";
-import type { CreatePatientInput } from "@medsuite/contracts/patient";
-import type { NativePatient } from "@medsuite/contracts/native-patient";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { isValidCpf } from "@pluma/contracts/patient";
+import type { CreatePatientInput } from "@pluma/contracts/patient";
+import type { NativePatient } from "@pluma/contracts/native-patient";
 import {
   emptyPatient,
   PatientForm,

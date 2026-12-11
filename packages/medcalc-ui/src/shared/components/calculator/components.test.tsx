@@ -6,8 +6,8 @@ import {
   getEmptySelectOptionLabel,
   shouldRenderEmptySelectOption,
   type SimpleCalculatorField,
-} from "@medsuite/medcalc-presentation";
-import type { CalculatorSuiteMode } from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-presentation";
+import type { CalculatorSuiteMode } from "@pluma/medcalc-core/shared/clinical/index";
 import type { CalculatorComponent, CalculatorMetadata } from "../../../registry/contracts";
 import { CalculatorCheckItem } from "./CalculatorCheckItem";
 import { CalculatorField } from "./CalculatorField";

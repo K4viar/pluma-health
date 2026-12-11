@@ -7,7 +7,7 @@ import {
   open,
   parseEnvelope,
   signBytes,
-} from "@medsuite/vault-crypto";
+} from "@pluma/vault-crypto";
 import { decodeDelta, encodeDelta } from "../src/delta-format";
 import type { DeltaBody, DeltaHeaderFields } from "../src/delta-format";
 import { decodeCanonical, DescriptorSchema, decodeLocalDeviceRecord } from "../src/format";
@@ -56,14 +56,14 @@ function apply(vault: Vault, file: string, directory: string) {
 async function fixture(
   work: (directory: string, source: Vault, peer: Vault) => void | Promise<void>,
 ) {
-  const directory = mkdtempSync(join(tmpdir(), "pep-delta-test-"));
+  const directory = mkdtempSync(join(tmpdir(), "pluma-delta-test-"));
   const handles: Vault[] = [];
   try {
-    const base = join(directory, "base.pepvault");
+    const base = join(directory, "base.plumavault");
     const created = await createVault(base, passphrase);
     created.close();
-    const first = join(directory, "first.pepvault");
-    const second = join(directory, "second.pepvault");
+    const first = join(directory, "first.plumavault");
+    const second = join(directory, "second.plumavault");
     copyFileSync(base, first);
     copyFileSync(base, second);
     const source = await openVault(first, passphrase);
@@ -99,10 +99,11 @@ test("synchronizes contiguous originals with an encrypted safety copy, rejects g
     expect(() => inspectDelta(peer, later.path)).toThrow(new VaultError("integrity"));
     expect(peer.verify()).toEqual(initial);
     const bytes = readFileSync(earlier.path);
+    expect(bytes.subarray(0, 11)).toEqual(Buffer.from("PLUMADELTA\x03", "ascii"));
     for (const sentinel of sentinels)
       for (const encoding of ["utf8", "utf16le"] as const)
         expect(bytes.includes(Buffer.from(sentinel, encoding))).toBeFalse();
-    const corrupted = join(directory, "corrupted.pepdelta");
+    const corrupted = join(directory, "corrupted.plumadelta");
     bytes[bytes.length - 1]! ^= 1;
     writeFileSync(corrupted, bytes, { mode: 0o600 });
     expect(() => inspectDelta(peer, corrupted)).toThrow(new VaultError("integrity"));
@@ -278,7 +279,7 @@ test("rejects a wrong vault, a self-claimed signer, and a corrupted referenced b
     const digest = createHash("sha256").update(document).digest("hex");
     for (const identifier of [source.vaultId, first.scopeId, documentId, digest])
       expect(packed.includes(Buffer.from(identifier))).toBeFalse();
-    const foreign = await createVault(join(directory, "unrelated.pepvault"), passphrase);
+    const foreign = await createVault(join(directory, "unrelated.plumavault"), passphrase);
     try {
       const before = foreign.verify();
       expect(() => inspectDelta(foreign, packed)).toThrow(new VaultError("integrity"));
@@ -396,7 +397,7 @@ function rewriteDelta(
     );
     const device = decodeLocalDeviceRecord(local.record);
     const deviceKey = deriveSubkey(master, vault.vaultId, "device-key-wrap/v1");
-    const deltaKey = deriveSubkey(master, vault.vaultId, "pepdelta/v1");
+    const deltaKey = deriveSubkey(master, vault.vaultId, "plumadelta/v1");
     let secret: Buffer | undefined;
     try {
       secret = open(deviceKey, parseEnvelope(device.privateKey), {

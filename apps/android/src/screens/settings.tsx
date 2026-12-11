@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BackHandler, Pressable, StyleSheet, Text, View } from "react-native";
-import { roleHasPermission, type Permission } from "@medsuite/contracts/permissions";
+import { roleHasPermission, type Permission } from "@pluma/contracts/permissions";
 import type { ScreenProps } from "../navigation";
 import { Action, Screen, Section } from "../ui";
 import { Icon, type IconName } from "../icons";

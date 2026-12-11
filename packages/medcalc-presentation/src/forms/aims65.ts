@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   aims65InputSchema,
   type Aims65Input,
-} from "@medsuite/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/aims65/schema";
+} from "@pluma/medcalc-core/apps/thrombosis-bleeding/upper-gi-bleeding-risk/modes/aims65/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

@@ -6,8 +6,8 @@ import { WebSocket } from "ws";
 import { startNativeApplication } from "../src/server";
 import { issueWebSocketProtocol } from "./native-http-helpers";
 test("native application closes authenticated sockets, drains HTTP, releases its vault lease and shuts down idempotently", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pep-native-shutdown-")),
-    path = join(directory, "clinic.pepvault");
+  const directory = mkdtempSync(join(tmpdir(), "pluma-native-shutdown-")),
+    path = join(directory, "clinic.plumavault");
   const app = await startNativeApplication({ vaultPath: path, port: 0 });
   let socket: WebSocket | undefined;
   const post = (route: string, body: unknown) =>

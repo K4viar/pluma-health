@@ -8,6 +8,6 @@ export default defineConfig({
   timeout: 90_000,
   expect: { timeout: 10_000 },
   reporter: "list",
-  outputDir: join(tmpdir(), "medsuite-desktop-playwright", String(process.pid)),
+  outputDir: join(tmpdir(), "pluma-desktop-playwright", String(process.pid)),
   preserveOutput: "never",
 });

@@ -1,4 +1,4 @@
-import type { SimpleFormState } from "@medsuite/medcalc-presentation";
+import type { SimpleFormState } from "@pluma/medcalc-presentation";
 
 export function getPediatricGcsReviewItems(
   form: SimpleFormState,

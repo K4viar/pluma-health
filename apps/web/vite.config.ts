@@ -18,7 +18,7 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset({ target: "19", panicThreshold: "all_errors" })] }),
     tailwindcss(),
     {
-      name: "medsuite-static-assets",
+      name: "pluma-static-assets",
       configureServer(server) {
         const assets = new Map(
           listWebAssets().map((asset) => ["/" + normalizePath(asset.name), asset]),

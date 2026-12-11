@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   goldmanInputSchema,
   type GoldmanInput,
-} from "@medsuite/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/risco-cardiaco-de-goldman/schema";
+} from "@pluma/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/risco-cardiaco-de-goldman/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

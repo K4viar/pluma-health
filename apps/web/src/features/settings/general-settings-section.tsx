@@ -1,9 +1,9 @@
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { SigningDiagnosticsPanel } from "./signing-diagnostics-panel";
 import { VidaasConnectInstall } from "./vidaas-connect-install";
-import type { UserSession } from "@medsuite/contracts/auth";
-import { ThemeToggle, useTheme } from "@medsuite/medcalc-ui";
-import { usePerformanceMode } from "@medsuite/ui";
+import type { UserSession } from "@pluma/contracts/auth";
+import { ThemeToggle, useTheme } from "@pluma/medcalc-ui";
+import { usePerformanceMode } from "@pluma/ui";
 import { useId, useState } from "react";
 import { ClinicalMacrosDialog } from "../../components/clinical-editor-macros-dialog";
 import { Button, Field, Panel, Select } from "../../components/ui/primitives";

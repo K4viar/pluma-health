@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateVancomycinAdjustment } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/ajuste-posologico-da-vancomicina/calculate";
+import { evaluateVancomycinAdjustment } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/ajuste-posologico-da-vancomicina/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/ajuste-posologico-da-vancomicina";
+} from "@pluma/medcalc-presentation/forms/ajuste-posologico-da-vancomicina";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

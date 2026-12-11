@@ -1,4 +1,4 @@
-import type { PepServerStatus } from "@medsuite/contracts/environment";
+import type { PlumaServerStatus } from "@pluma/contracts/environment";
 import { Effect, type ManagedRuntime } from "effect";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { applyServerEvent, type ServerEventCache } from "../state/server-events";
@@ -130,7 +130,7 @@ export function makeServerEventConnection({
   return { listen, renewSession };
 }
 
-function healthForStatus(status: PepServerStatus) {
+function healthForStatus(status: PlumaServerStatus) {
   switch (status) {
     case "ready":
       return true;

@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateGoldman } from "@medsuite/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/risco-cardiaco-de-goldman/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/risco-cardiaco-de-goldman";
+import { evaluateGoldman } from "@pluma/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/risco-cardiaco-de-goldman/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/risco-cardiaco-de-goldman";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -1,6 +1,6 @@
-import type { CreatePrescriptionInput } from "@medsuite/contracts/prescription";
-import { AppError } from "@medsuite/shared/errors";
-import type { SafetyAlert } from "@medsuite/contracts/rx/proposal";
+import type { CreatePrescriptionInput } from "@pluma/contracts/prescription";
+import { AppError } from "@pluma/shared/errors";
+import type { SafetyAlert } from "@pluma/contracts/rx/proposal";
 
 export function warningMessages(alerts: readonly SafetyAlert[]) {
   const blocking = alerts.filter(({ severity }) => severity === "blocking");

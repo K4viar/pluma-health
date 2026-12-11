@@ -1,7 +1,7 @@
-import type { PartialScoreCard } from "@medsuite/contracts/medcalc/extraction";
-import { MedCalcCalculator } from "@medsuite/contracts/medcalc/http";
-import { jsonValueSchema } from "@medsuite/contracts/shared";
-import { reviewScoreInputs } from "@medsuite/medcalc-core/calculator-fields";
+import type { PartialScoreCard } from "@pluma/contracts/medcalc/extraction";
+import { MedCalcCalculator } from "@pluma/contracts/medcalc/http";
+import { jsonValueSchema } from "@pluma/contracts/shared";
+import { reviewScoreInputs } from "@pluma/medcalc-core/calculator-fields";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";

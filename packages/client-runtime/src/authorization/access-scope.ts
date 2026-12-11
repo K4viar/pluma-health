@@ -1,4 +1,4 @@
-import type { SessionStatus } from "@medsuite/contracts/auth";
+import type { SessionStatus } from "@pluma/contracts/auth";
 import { Context, Effect, Layer } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
@@ -33,7 +33,7 @@ export class ClientAuthorization extends Context.Service<
     readonly pausePrivateAccess: () => void;
     readonly resumePrivateAccess: () => void;
   }
->()("@medsuite/client-runtime/ClientAuthorization") {
+>()("@pluma/client-runtime/ClientAuthorization") {
   static readonly layer = Layer.effect(
     ClientAuthorization,
     Effect.gen(function* () {

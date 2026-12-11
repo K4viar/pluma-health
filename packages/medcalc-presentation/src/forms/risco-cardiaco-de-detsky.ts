@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   detskyInputSchema,
   type DetskyInput,
-} from "@medsuite/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/risco-cardiaco-de-detsky/schema";
+} from "@pluma/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/risco-cardiaco-de-detsky/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

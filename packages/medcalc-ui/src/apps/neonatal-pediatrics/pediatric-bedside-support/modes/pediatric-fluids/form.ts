@@ -1,10 +1,10 @@
-import type { SimpleCalculatorField, SimpleFormState } from "@medsuite/medcalc-presentation";
-import { parseSchemaForm } from "@medsuite/medcalc-presentation";
+import type { SimpleCalculatorField, SimpleFormState } from "@pluma/medcalc-presentation";
+import { parseSchemaForm } from "@pluma/medcalc-presentation";
 
 import {
   pediatricFluidsInputSchema,
   type PediatricFluidsInput,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/pediatric-fluids/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/pediatric-fluids/schema";
 
 export type PediatricFluidsFormInput = {
   ageMonths: string;

@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect";
-import type { ClinicalInterpretation } from "@medsuite/medcalc-core/shared/clinical/result";
+import type { ClinicalInterpretation } from "@pluma/medcalc-core/shared/clinical/result";
 
 export interface ResultMetric {
   id: string;

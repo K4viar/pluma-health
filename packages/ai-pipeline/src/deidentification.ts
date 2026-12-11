@@ -1,7 +1,7 @@
-import { PiiCategory, type DeidentificationMap } from "@medsuite/contracts/ai/deidentification";
-import type { CloudZdrProvider } from "@medsuite/contracts/ai/provider-config";
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
-import { toJsonSchema } from "@medsuite/contracts/schema-export";
+import { PiiCategory, type DeidentificationMap } from "@pluma/contracts/ai/deidentification";
+import type { CloudZdrProvider } from "@pluma/contracts/ai/provider-config";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
+import { toJsonSchema } from "@pluma/contracts/schema-export";
 import {
   generateText,
   jsonSchema,
