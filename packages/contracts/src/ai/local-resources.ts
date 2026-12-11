@@ -30,6 +30,8 @@ export const LocalResourceJob = Schema.Struct({
   phase: Schema.Literals([
     "preparing",
     "downloading",
+    "verifying",
+    "extracting",
     "installing",
     "testing",
     "removing",
@@ -37,6 +39,7 @@ export const LocalResourceJob = Schema.Struct({
   ]),
   completedBytes: Schema.Number,
   totalBytes: Schema.Number,
+  bytesPerSecond: Schema.NullOr(Schema.Number),
   message: Schema.String,
 });
 export type LocalResourceJob = typeof LocalResourceJob.Type;
@@ -50,6 +53,7 @@ export const LocalResourceStatus = Schema.Struct({
   rollback: Schema.NullOr(Schema.String),
   occupiedBytes: Schema.Number,
   downloadBytes: Schema.Number,
+  remainingDownloadBytes: Schema.optionalKey(Schema.Number),
   requiredFreeBytes: Schema.Number,
   hardwareWarning: Schema.NullOr(Schema.String),
   verification: Schema.NullOr(LocalResourceVerification),
@@ -61,11 +65,37 @@ export const LocalResourcesStatus = Schema.Struct({
   directory: Schema.NullOr(Schema.String),
   availableDiskBytes: Schema.NullOr(Schema.Number),
   supported: Schema.Boolean,
+  installingAll: Schema.Boolean,
+  batchIds: Schema.optionalKey(Schema.Array(LocalResourceId)),
+  cancelling: Schema.optionalKey(Schema.Boolean),
   resources: Schema.Array(LocalResourceStatus),
 });
 export type LocalResourcesStatus = typeof LocalResourcesStatus.Type;
 
+const StrataModelId = Schema.Literals(["SQ-10", "SQ-15", "SQ-20"]);
+export const StrataModelCatalog = Schema.Struct({
+  hardware: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("nvidia"), vramGiB: Schema.Number }),
+    Schema.Struct({ kind: Schema.Literal("appleSilicon"), memoryGiB: Schema.Number }),
+    Schema.Struct({ kind: Schema.Literal("unknown") }),
+  ]),
+  models: Schema.Array(
+    Schema.Struct({
+      id: StrataModelId,
+      downloadBytes: Schema.Number,
+      recommendedVramGiB: Schema.Number,
+      recommendedUnifiedGiB: Schema.Number,
+    }),
+  ),
+  recommendedModel: Schema.NullOr(StrataModelId),
+});
+export type StrataModelCatalog = typeof StrataModelCatalog.Type;
+
 export const LocalResourceCommand = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("installAll"),
+    ids: Schema.optionalKey(Schema.Array(LocalResourceId)),
+  }),
   Schema.Struct({
     kind: Schema.Literal("operation"),
     id: LocalResourceId,
@@ -73,6 +103,10 @@ export const LocalResourceCommand = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("enable"), id: LocalResourceId, enabled: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("cancel"), id: LocalResourceId }),
+  Schema.Struct({
+    kind: Schema.Literal("importInkling"),
+    file: Schema.String.check(Schema.isMaxLength(1024)),
+  }),
   Schema.Struct({
     kind: Schema.Literal("directory"),
     directory: Schema.String.check(Schema.isMaxLength(200)),

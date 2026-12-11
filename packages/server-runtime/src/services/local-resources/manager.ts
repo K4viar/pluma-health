@@ -19,14 +19,18 @@ import {
 import { realpath, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { totalmem } from "node:os";
-import { catalog, supportedResources, type ResourceRelease } from "./catalog";
-import { inOrder } from "./artifacts";
+import { catalog, resourcePackages, supportedResources, type ResourceRelease } from "./catalog";
+import { importArtifact, inOrder } from "./artifacts";
+import { fetchStrataModelCatalog } from "./strata-catalog";
 import {
   dataDirectory,
   provisionNativeRuntime,
   downloadBytes,
+  remainingDownloadBytes,
+  requiredFreeBytes,
   installPaths,
   occupiedBytes,
+  finishEnvironmentRepair,
   stageInstallation,
   verifyInstallation,
   type ResourceFiles,
@@ -88,6 +92,16 @@ export class LocalResources {
   private entries: Partial<Record<LocalResourceId, Entry>> = {};
   private readonly jobs = new Map<LocalResourceId, LocalResourceJob>();
   private working: Promise<void> | undefined;
+  private installingAll = false;
+  private downloadSampleAt = 0;
+  private diskSample: { directory: string; at: number; bytes: number | null } | undefined;
+  private resourceSample = new Map<
+    LocalResourceId,
+    { installed: boolean; remaining: number; required: number }
+  >();
+  private batchIds: LocalResourceId[] = [];
+  private sharedArchives: Set<string> | undefined;
+  private stopAfterCurrent = false;
   private accepting = false;
   private readonly controller = new AbortController();
   private operation: AbortController | undefined;
@@ -143,6 +157,7 @@ export class LocalResources {
     const present = existsSync(paths.runtime) && existsSync(paths.model);
     const pythonRequired = id === "ocr" || id === "transcription" || id === "deidentification";
     return present &&
+      !existsSync(join(paths.runtime, ".venv-repair-old")) &&
       (!pythonRequired || existsSync(paths.python)) &&
       (id !== "deidentification" || existsSync(join(paths.model, "model.safetensors")))
       ? paths
@@ -150,17 +165,47 @@ export class LocalResources {
   }
 
   status(): LocalResourcesStatus {
+    const ids = supportedResources();
+    const now = performance.now();
+    const speedExpired = now - this.downloadSampleAt > 1500;
+    if (
+      !this.diskSample ||
+      this.diskSample.directory !== this.directory ||
+      now - this.diskSample.at > 2000 ||
+      !this.working
+    ) {
+      this.diskSample = {
+        directory: this.directory,
+        at: now,
+        bytes: availableDiskBytes(this.directory),
+      };
+      this.resourceSample.clear();
+    }
     return {
       directory: this.directory,
-      availableDiskBytes: availableDiskBytes(this.directory),
-      supported: true,
-      resources: supportedResources().map((id) => {
+      availableDiskBytes: this.diskSample.bytes,
+      supported: ids.length > 0,
+      installingAll: this.installingAll,
+      batchIds: this.batchIds,
+      cancelling: this.stopAfterCurrent || Boolean(this.operation?.signal.aborted),
+      resources: ids.map((id) => {
         const entry = this.entries[id];
         const { stable, previous } = catalog[id];
-        const installed = Boolean(this.installation(id, true));
+        let sample = this.resourceSample.get(id);
+        if (!sample) {
+          const remaining = remainingDownloadBytes(this.directory, id, stable);
+          sample = {
+            installed: Boolean(this.installation(id, true)),
+            remaining,
+            required: requiredFreeBytes(this.directory, id, stable, remaining),
+          };
+          this.resourceSample.set(id, sample);
+        }
+        const installed = sample.installed;
         const release = releaseFor(id, entry?.version) ?? stable;
         const lowRam = totalmem() < release.ramGib * 1024 ** 3;
         const lowVram = (this.vramMib ?? 0) < release.vramMib;
+        const job = this.jobs.get(id) ?? null;
         return {
           id,
           installed,
@@ -171,7 +216,8 @@ export class LocalResources {
             installed && entry?.version === stable.version ? (previous?.version ?? null) : null,
           occupiedBytes: installed ? (entry?.occupiedBytes ?? 0) : 0,
           downloadBytes: downloadBytes(id, stable),
-          requiredFreeBytes: downloadBytes(id, stable) + stable.workingBytes,
+          remainingDownloadBytes: sample.remaining,
+          requiredFreeBytes: sample.required,
           hardwareWarning: lowRam
             ? "RAM recomendada: " + String(release.ramGib) + " GiB."
             : lowVram
@@ -182,10 +228,14 @@ export class LocalResources {
                 : "GPU NVIDIA com " + String(release.vramMib) + " MiB de VRAM recomendada."
               : null,
           verification: installed ? (entry?.verification ?? null) : null,
-          job: this.jobs.get(id) ?? null,
+          job: job?.bytesPerSecond != null && speedExpired ? { ...job, bytesPerSecond: null } : job,
         };
       }),
     };
+  }
+
+  strataCatalog(signal: AbortSignal) {
+    return fetchStrataModelCatalog(this.vramMib, signal);
   }
 
   async command(
@@ -195,9 +245,18 @@ export class LocalResources {
   ) {
     if (input.kind === "cancel") {
       const phase = this.jobs.get(input.id)?.phase;
-      if (!this.operation || phase !== "downloading")
-        throw new AppError("Somente o download dos arquivos pode ser cancelado nesta fase.", 409);
-      this.operation.abort(new Error("Download cancelado. A instalação pode ser retomada."));
+      if (!this.operation || !phase || phase === "failed" || phase === "removing")
+        throw new AppError("Não há uma instalação cancelável em andamento.", 409);
+      if (
+        phase === "downloading" ||
+        phase === "verifying" ||
+        phase === "extracting" ||
+        phase === "installing" ||
+        phase === "preparing"
+      )
+        this.operation.abort(new Error("Instalação cancelada. A instalação pode ser retomada."));
+      else if (this.installingAll) this.stopAfterCurrent = true;
+      else throw new AppError("Aguarde o teste atual terminar.", 409);
       return this.status();
     }
     if (this.working || this.accepting)
@@ -229,6 +288,66 @@ export class LocalResources {
       }
       return this.status();
     }
+    if (input.kind === "installAll") {
+      const pending = this.status()
+        .resources.filter(
+          (item) =>
+            (!item.installed || !item.verification?.ready) &&
+            (input.ids ? input.ids.includes(item.id) : !item.hardwareWarning),
+        )
+        .toSorted((a, b) => a.downloadBytes - b.downloadBytes);
+      if (pending.length) {
+        this.batchIds = pending.map((item) => item.id);
+        this.start(
+          (signal) =>
+            inOrder(pending, async ({ id, installed, version }) => {
+              if (signal.aborted || this.stopAfterCurrent) return;
+              const current = releaseFor(id, version ?? undefined);
+              const target = installed && current ? current : catalog[id].stable;
+              await this.run(
+                id,
+                installed ? "reinstall" : "install",
+                target,
+                current,
+                probe,
+                deactivate,
+                signal,
+              );
+            }),
+          true,
+        );
+      }
+      return this.status();
+    }
+    if (input.kind === "importInkling") {
+      const id = "assistant";
+      if (!supportedResources().includes(id) || this.entries[id]?.enabled)
+        throw new AppError("Desative o Assistente antes de importar o modelo.", 409);
+      const pkg = resourcePackages.inkling;
+      const model = pkg.files.find((item) => item.name.endsWith(".strata"));
+      if (!model) throw new Error("Modelo ausente no catálogo.");
+      this.start(async (signal) => {
+        this.setJob(id, "install", "verifying");
+        try {
+          const root = await dataDirectory(this.directory);
+          await importArtifact(root, input.file, pkg, model, signal);
+          this.resourceSample.delete(id);
+          this.jobs.delete(id);
+          this.directory = root;
+          this.save();
+        } catch (error) {
+          this.jobs.set(id, {
+            action: "install",
+            phase: "failed",
+            completedBytes: 0,
+            totalBytes: 0,
+            bytesPerSecond: null,
+            message: message(error),
+          });
+        }
+      });
+      return this.status();
+    }
     const { id } = input;
     if (!supportedResources().includes(id))
       throw new AppError("Este recurso não tem um motor compatível com este sistema.", 409);
@@ -255,7 +374,9 @@ export class LocalResources {
         ? previous
         : action === "install" || action === "update"
           ? stable
-          : current;
+          : action === "remove"
+            ? (current ?? stable)
+            : current;
     if (
       !target ||
       (action === "install" && current && this.installation(id, true)) ||
@@ -272,33 +393,54 @@ export class LocalResources {
         409,
       );
     }
-    this.setJob(id, action, "preparing", 0, 0);
+    this.start((signal) => this.run(id, action, target, current, probe, deactivate, signal));
+    return this.status();
+  }
+
+  private start(work: (signal: AbortSignal) => Promise<void>, installingAll = false) {
     const operation = new AbortController();
     this.operation = operation;
-    this.working = this.execute(
-      id,
-      action,
-      target,
-      current,
-      probe,
-      deactivate,
-      AbortSignal.any([this.controller.signal, operation.signal]),
-    )
-      .catch((error: unknown) => {
-        this.setJob(
-          id,
-          action,
-          "failed",
-          0,
-          0,
-          message(operation.signal.aborted ? operation.signal.reason : error),
+    this.installingAll = installingAll;
+    if (!installingAll) this.batchIds = [];
+    this.stopAfterCurrent = false;
+    this.sharedArchives = installingAll ? new Set() : undefined;
+    this.working = work(AbortSignal.any([this.controller.signal, operation.signal])).finally(
+      async () => {
+        await inOrder([...(this.sharedArchives ?? [])], (archive) =>
+          rm(archive, { force: true }).catch(() => {}),
         );
-      })
-      .finally(() => {
+        this.sharedArchives = undefined;
+        this.installingAll = false;
+        this.stopAfterCurrent = false;
         this.operation = undefined;
         this.working = undefined;
+        this.diskSample = undefined;
+      },
+    );
+  }
+
+  private async run(
+    id: LocalResourceId,
+    action: LocalResourceAction,
+    target: ResourceRelease,
+    current: ResourceRelease | undefined,
+    probe: ResourceProbe,
+    deactivate: (id: LocalResourceId) => Promise<void>,
+    signal: AbortSignal,
+  ) {
+    this.setJob(id, action, "preparing");
+    try {
+      await this.execute(id, action, target, current, probe, deactivate, signal);
+    } catch (error) {
+      this.jobs.set(id, {
+        action,
+        phase: "failed",
+        completedBytes: 0,
+        totalBytes: 0,
+        bytesPerSecond: null,
+        message: message(signal.aborted ? signal.reason : error),
       });
-    return this.status();
+    }
   }
 
   async stop() {
@@ -310,19 +452,47 @@ export class LocalResources {
     id: LocalResourceId,
     action: LocalResourceAction,
     phase: LocalResourceJob["phase"],
-    completedBytes: number,
-    totalBytes: number,
-    diagnostic = "",
+    completedBytes = 0,
+    totalBytes = 0,
+    bytesPerSecond: number | null = null,
+    detail = "",
   ) {
-    this.jobs.set(id, { action, phase, completedBytes, totalBytes, message: diagnostic });
+    if (bytesPerSecond !== null) this.downloadSampleAt = performance.now();
+    this.jobs.set(id, {
+      action,
+      phase,
+      completedBytes,
+      totalBytes,
+      bytesPerSecond,
+      message: detail,
+    });
   }
 
   private async remove(root: string, paths: ResourceFiles, preserved?: ResourceFiles) {
-    await inOrder([paths.runtime, paths.model], async (path) => {
+    const shared =
+      paths.interpreter &&
+      paths.interpreter !== paths.runtime &&
+      paths.interpreter !== preserved?.interpreter &&
+      !supportedResources().some((id) => {
+        const { stable, previous } = catalog[id];
+        return [stable, previous].some((release) => {
+          if (!release) return false;
+          const other = installPaths(root, id, release);
+          return (
+            other.runtime !== paths.runtime &&
+            other.interpreter === paths.interpreter &&
+            existsSync(other.runtime)
+          );
+        });
+      })
+        ? paths.interpreter
+        : undefined;
+    await inOrder([paths.runtime, paths.model, ...(shared ? [shared] : [])], async (path) => {
       if (path === preserved?.runtime || path === preserved?.model || !existsSync(path)) return;
       const target = await realpath(path);
       const descendant = relative(root, target);
       if (
+        relative(path, target) !== "" ||
         descendant.startsWith("..") ||
         isAbsolute(descendant) ||
         !/^(runtimes|models)[\\/]/u.test(descendant)
@@ -345,16 +515,34 @@ export class LocalResources {
     const prior = this.entries[id];
     const paths = installPaths(root, id, target);
     if (action === "remove") {
-      this.setJob(id, action, "removing", 0, 0);
+      this.setJob(id, action, "removing");
       await deactivate(id);
       await this.remove(root, paths);
+      // Model artifacts are resource-specific. Do not discard the shared Python
+      // archive or another resource's resumable downloads.
+      const downloads = join(root, ".downloads");
+      if (existsSync(downloads) && relative(downloads, await realpath(downloads)) === "") {
+        await inOrder(resourcePackages[target.model].files, async (artifact) => {
+          const partial = join(downloads, artifact.sha256 + ".part");
+          await rm(partial, { force: true });
+          await rm(partial + ".unpack", { recursive: true, force: true });
+        });
+      }
       delete this.entries[id];
       this.save();
       if (
         (id === "ocr" || id === "transcription" || id === "deidentification") &&
         !this.entries.ocr &&
         !this.entries.transcription &&
-        !this.entries.deidentification
+        !this.entries.deidentification &&
+        !supportedResources().some((resource) => {
+          const { stable, previous } = catalog[resource];
+          return [stable, previous].some((release) => {
+            if (!release) return false;
+            const files = installPaths(root, resource, release);
+            return files.interpreter && existsSync(files.runtime);
+          });
+        })
       ) {
         const cache = join(root, ".uv-cache");
         if (existsSync(cache) && (await realpath(cache)) === cache)
@@ -365,26 +553,55 @@ export class LocalResources {
     }
     if (action === "reinstall") {
       await deactivate(id);
-      await this.remove(root, paths);
     }
-    if (action !== "test") {
-      await stageInstallation(this.host, id, target, root, signal, (phase, bytes, total) =>
-        this.setJob(id, action, phase, bytes, total),
-      );
+    const verified = new Set<string>();
+    const protectedPaths = new Set(
+      supportedResources().flatMap((other) => {
+        if (other === id || !this.entries[other]?.enabled) return [];
+        const installed = this.installation(other);
+        return installed?.interpreter ? [installed.interpreter] : [];
+      }),
+    );
+    try {
+      if (action !== "test")
+        await stageInstallation(
+          this.host,
+          id,
+          target,
+          root,
+          signal,
+          (phase, bytes, total, speed, detail) =>
+            this.setJob(id, action, phase, bytes, total, speed, detail),
+          verified,
+          this.sharedArchives,
+          action === "reinstall",
+          protectedPaths,
+        );
+      else await finishEnvironmentRepair(paths, false);
+    } catch (error) {
+      await finishEnvironmentRepair(paths, false);
+      throw error;
     }
-    this.setJob(id, action, "testing", 0, 0);
     let ready = false;
     let diagnostic: string;
     try {
-      await verifyInstallation(root, id, target, signal);
+      this.setJob(id, action, "verifying");
+      await verifyInstallation(root, id, target, signal, verified);
+      this.setJob(id, action, "testing");
       await provisionNativeRuntime(this.host, id, paths);
       diagnostic = await probe(id, paths, signal);
       ready = true;
     } catch (error) {
+      await finishEnvironmentRepair(paths, false);
+      signal.throwIfAborted();
       diagnostic = message(error);
       if (action === "update" || action === "rollback") throw error;
     }
-    signal.throwIfAborted();
+    if (signal.aborted) {
+      await finishEnvironmentRepair(paths, false);
+      signal.throwIfAborted();
+    }
+    if (ready) await finishEnvironmentRepair(paths, true);
     this.entries[id] = {
       version: target.version,
       enabled: ready && Boolean(prior?.enabled),
@@ -393,6 +610,7 @@ export class LocalResources {
     };
     this.directory = root;
     this.save();
+    this.resourceSample.delete(id);
     if (current && current.version !== target.version)
       await this.remove(root, installPaths(root, id, current), paths);
     this.jobs.delete(id);

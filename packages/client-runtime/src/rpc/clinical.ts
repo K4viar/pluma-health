@@ -15,7 +15,11 @@ import {
   PublicClinicianAiSettings,
 } from "@pluma/contracts/ai/provider-config";
 import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
-import { LocalResourceCommand, LocalResourcesStatus } from "@pluma/contracts/ai/local-resources";
+import {
+  LocalResourceCommand,
+  LocalResourcesStatus,
+  StrataModelCatalog,
+} from "@pluma/contracts/ai/local-resources";
 import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import {
   MedCalcBatchEvaluation,
@@ -124,6 +128,8 @@ export function createClinicalHttpClient(baseUrl: RpcBaseUrl, options: ClientHtt
     getAiServicesStatus: () => request("api/settings/ai/services-status", AiServicesStatus),
     inspectAiSetup: () => request("api/settings/ai/setup", AiSetupStatus),
     localResources: () => request("api/settings/local-resources", LocalResourcesStatus),
+    strataModelCatalog: () =>
+      request("api/settings/local-resources/strata-catalog", StrataModelCatalog),
     controlLocalResource: (command: typeof LocalResourceCommand.Type) =>
       request("api/settings/local-resources", LocalResourcesStatus, "$post", {
         json: Schema.encodeSync(LocalResourceCommand)(command),

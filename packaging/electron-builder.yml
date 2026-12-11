@@ -30,13 +30,21 @@ extraResources:
       - local-ai/pii_sidecar.py
       - local-ai/portable/**/*
 win:
+  icon: packaging/windows/pluma.ico
   target:
     - target: nsis
       arch:
         - x64
 nsis:
   oneClick: false
+  installerLanguages: ["pt_BR"]
+  language: "1046"
   include: packaging/uninstall.nsh
+  installerIcon: packaging/windows/pluma.ico
+  uninstallerIcon: packaging/windows/pluma.ico
+  installerHeader: packaging/windows/header.bmp
+  installerSidebar: packaging/windows/sidebar.bmp
+  uninstallerSidebar: packaging/windows/sidebar.bmp
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true

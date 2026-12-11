@@ -17,7 +17,6 @@ import type { Page } from "@playwright/test";
 import { readImageProof } from "../../packages/vault-store/src/image-proof";
 import { cloneStressClinic, sha256File } from "../seed/stress-files";
 import type { ChaoticClinicManifest } from "../seed/contract";
-import { closeHelpIfOpen } from "../e2e/helpers";
 import { click } from "./interactions";
 import { inspectPackagedClinic, launchPackagedClinic } from "./packaged-clinic";
 
@@ -101,9 +100,7 @@ async function enterDashboard(page: Page, manifest: ChaoticClinicManifest) {
   const submittedAt = performance.now();
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   const searchTrigger = page.getByRole("button", { name: "Buscar", exact: true });
-  const help = page.getByRole("heading", { name: "Ajuda rápida" });
-  await help.or(searchTrigger).first().waitFor();
-  await closeHelpIfOpen(page);
+  await searchTrigger.waitFor();
   const patient = manifest.patients[0]!;
   await searchTrigger.click();
   const patientSearch = page.getByRole("combobox", {

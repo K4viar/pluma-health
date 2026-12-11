@@ -78,16 +78,32 @@ revisa propostas de IA. Um alerta de bloqueio impede a emissão.
 
 ### Recursos portáteis no Desktop
 
-Abra **Configurações → Recursos locais** com o perfil administrador. Selecione a função clínica,
-clique em **Instalar** e aguarde o teste de prontidão. Quando aparecer **Pronto para uso**, ative
-a função na lista. O teste usa uma amostra fictícia e a instalação roda enquanto o prontuário
-continua aberto.
+No primeiro acesso com o perfil administrador no Desktop, o painel oferece **Preparar recursos
+locais**. Em **Configurações → Recursos locais**, use **Baixar e instalar selecionados** para instalar
+e testar os recursos pendentes em sequência. Os recursos recomendados para a máquina começam
+marcados; os demais são opcionais. Também é possível instalar uma função individualmente.
+O painel mostra o volume recebido, a porcentagem e a velocidade em Mbps dos arquivos
+do catálogo, além de estimativa de tempo restante durante a transferência. Verificação, extração,
+dependências e testes são etapas distintas. A fila permite identificar falhas e tentar novamente
+os recursos pendentes. É possível cancelar a preparação ou encerrar a fila após o teste atual. O prontuário
+continua disponível durante o processo. Quando aparecer **Pronto para uso**, ative a função na
+lista. Cada teste usa uma amostra fictícia.
 
 O Electron fornece o `uv` nativo (`uv.exe` no Windows). No Windows x64, o instalador
 também contém as DLLs redistribuíveis do Microsoft Visual C++, copiadas para os motores locais
 sem exigir instalação global ou privilégios administrativos. Não é necessário instalar Python,
 Git, CUDA Toolkit ou uv manualmente para os recursos gerenciados. O primeiro uso baixa o CPython portátil e instala as dependências
-fixadas no `uv.lock`. O OCR usa as bibliotecas nativas distribuídas com `tesserocr` e `pypdfium2`.
+fixadas com SHA-256 no `uv.lock`. Novas instalações compartilham o interpretador por versão
+e mantêm ambientes virtuais independentes para OCR, OpenMed e Nemotron. O cache gerenciado
+reaproveita os arquivos idênticos por hardlinks ou clonagem quando o sistema de arquivos
+permite. O tamanho instalado exibido é lógico, não o consumo físico dos arquivos compartilhados.
+O OCR usa as bibliotecas nativas distribuídas com `tesserocr` e `pypdfium2`, sem instalar
+essas bibliotecas nos perfis de IA.
+Os downloads do catálogo retomam automaticamente após falhas temporárias, com até três novas
+tentativas e timeout de inatividade de 60 segundos. Falhas de certificado ou SHA-256 não são
+ignoradas. Os downloads do catálogo e das dependências aceitam as autoridades certificadoras confiáveis
+do sistema. Em redes com proxy de inspeção HTTPS, a equipe de TI deve configurar a autoridade
+da clínica no computador host.
 O Liquid d1-2B e o OCR usam CPU. O Nemotron usa PyTorch CUDA BF16 em modo eager quando
 disponível ou CPU FP32, com
 identificação de falantes ao vivo e refinamento dos segmentos. Ao clicar em **Iniciar gravação**,
@@ -112,38 +128,56 @@ No Windows, o perfil do app e o cofre padrão ficam em `%APPDATA%\Pluma Health`,
 `$XDG_DATA_HOME/pluma-health` (padrão `~/.local/share/pluma-health`).
 É possível escolher uma pasta curta e local antes
 de instalar. A seleção rejeita OneDrive e outras pastas sincronizadas. As versões do motor e
-dos pesos são fixadas pelo catálogo do app. Atualizar, reinstalar, voltar à versão anterior e
-remover são ações manuais. Desative a função antes de trocar ou remover a versão.
+dos pesos são fixadas pelo catálogo do app. Atualizar, reparar, voltar à versão anterior e
+remover são ações manuais. O reparo verifica os artefatos e conserva os íntegros; os ambientes
+Python antigos são preservados até o teste funcional do reparo. Instalações anteriores continuam
+usando seu interpretador original. Desative a função antes de trocar ou remover a versão.
+Na fila, recursos menores têm prioridade. O instalador limita downloads e extrações de
+dependências para reduzir a concorrência com o prontuário, e informa o pacote em preparação.
+Se já possuir o Inkling SQ-10 fixado pelo catálogo, use **Já tenho o modelo Inkling SQ-10**:
+o arquivo é copiado e validado localmente, sem alterar a instalação externa; depois prepare
+o Assistente normalmente. O valor de download restante passa a descontar esse modelo.
+
+Para reproduzir o benchmark de dependências com um cache temporário aquecido, execute
+`python tooling/benchmark-portable-deps.py --uv <uv> --python <python-3.13>`.
+O benchmark instala somente as dependências do OpenMed, não baixa pesos nem acessa o cofre.
 
 Para usar um servidor de modelos administrado fora do Pluma Health, configure-o em **Preparar IA**.
 
 ### Desinstalação e dados locais
 
-A desinstalação interativa individual no Windows oferece três opções: preservar dados (padrão),
-remover IA local ou excluir os dados das pastas padrão. No macOS e Linux, use o menu do aplicativo
+A desinstalação interativa individual no Windows oferece cinco categorias independentes:
+IA local, caches e downloads parciais, configurações desktop, backups nas pastas padrão e dados
+clínicos/restantes. Todas começam desmarcadas. A tela estima o espaço por categoria e mostra
+o progresso da limpeza. No macOS e Linux, use o menu do aplicativo
 **Pluma Health → Remover dados locais antes de desinstalar…**, depois remova o aplicativo ou AppImage
 normalmente. O aplicativo encerra o servidor antes de reabrir a interface de limpeza.
 Atualizações, desinstalações silenciosas e desinstalações para todos os usuários preservam os dados.
 Para instalações de todos os usuários, cada usuário pode executar a limpeza no próprio perfil antes
 da desinstalação.
 
-A exclusão completa exige confirmação adicional, mostra os diretórios envolvidos e inclui os
-prontuários e backups existentes nesses diretórios. Exporte e verifique um backup independente antes
-de excluir. A limpeza recusa pastas redirecionadas e cofres em uso. A opção de IA não exclui
-prontuários. Pastas personalizadas fora dos diretórios indicados, backups externos e modelos de
+A exclusão de prontuários ou backups exige confirmação adicional. Exporte e verifique um backup
+independente antes de excluir. A limpeza recusa pastas redirecionadas e cofres em uso. A opção
+de IA remove modelos, ambientes e o registro correspondente das instalações padrão, preservando
+os prontuários. Caches e downloads parciais são uma categoria separada. O registro de instalações
+personalizadas é preservado.
+Pastas personalizadas fora dos diretórios indicados, backups externos e modelos de
 terceiros não são removidos automaticamente; remova recursos gerenciados em pastas personalizadas
 pelo painel de IA antes da desinstalação. A exclusão de arquivos não equivale a sanitização
 criptográfica ou certificada da mídia.
 
-### Modelo de texto no Windows
+### Modelo de texto no Strata
+
+Em **Configurações → Recursos locais**, use **Consultar catálogo do Strata** para comparar os
+pacotes nativos do Inkling disponíveis no momento. A sugestão usa a VRAM detectada na GPU NVIDIA
+ou a memória unificada do Apple Silicon. A instalação das versões do catálogo externo acontece no
+Strata. Desative o Assistente gerenciado antes de usar outro modelo para a mesma função.
 
 1. No computador que roda o Pluma Health, abra **Configurações → Preparar IA → Baixar o Strata** e
    instale o aplicativo do fornecedor. [Guia oficial do Strata](https://www.stratat.com/en/install)
 2. Se o Strata solicitar um motor na primeira abertura, selecione **Download the engine**. Em
-   **Your model** ou **Models**, selecione **Inkling-2-Mini** e a versão **Compact SQ-10**.
-   O Strata Desktop anuncia um download de cerca de 12 GB para esse pacote. Carregue o modelo
-   e mantenha o Strata aberto. O fornecedor recomenda uma placa de 12 GiB para esse pacote.
-   [Arquivos e requisitos do modelo](https://huggingface.co/strata-engine/Inkling-2-Mini-Strata)
+   **Models**, escolha e baixe um modelo adequado ao computador. Carregue o modelo e mantenha
+   o Strata aberto. [Catálogo e requisitos do Strata](https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md)
 3. Volte para **Preparar IA** no Pluma Health. Clique em **Verificar IA neste computador** e confira
    o nome que o servidor anuncia. O Pluma Health verifica as portas locais 47831, 11234 e 8080.
 4. Clique em **Preencher funções de texto sem provedor**. Confira a configuração e selecione

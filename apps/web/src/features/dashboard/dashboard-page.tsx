@@ -9,6 +9,7 @@ import { getDashboard, getSession, queryKeys } from "../../lib/api";
 import { useAppointmentActions } from "../agenda/appointment-actions";
 import { appointmentDayWindow } from "../agenda/appointment-editor";
 import { AppointmentForm } from "./appointment-form";
+import { LocalResourceOnboarding } from "./local-resource-onboarding";
 import { TodayQueue } from "./today-queue";
 
 export function DashboardPage() {
@@ -19,7 +20,8 @@ export function DashboardPage() {
   }, []);
   const [queueFilter, setQueueFilter] = useState(0);
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
-  const role = session.data?.user?.role ?? "viewer";
+  const user = session.data?.user;
+  const role = user?.role ?? "viewer";
   const canWrite = roleHasPermission(role, "clinical:write");
   const dayWindow = appointmentDayWindow(new Date(now));
   const dashboard = useQuery({
@@ -72,6 +74,9 @@ export function DashboardPage() {
         </Link>
       </div>
 
+      {user && roleHasPermission(role, "settings:manage") && (
+        <LocalResourceOnboarding key={user.id} userId={user.id} />
+      )}
       {dashboard.isLoading ? (
         <output className="grid gap-2.5 md:gap-3">
           <span className="sr-only">Carregando painel...</span>

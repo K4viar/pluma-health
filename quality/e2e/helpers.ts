@@ -40,7 +40,6 @@ export async function setupFirstAdmin(page: Page, { origin = "", axeLegacyMode =
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Concluir e abrir prontuário", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Painel do dia" })).toBeVisible();
-  await closeHelpIfOpen(page);
   await page.getByRole("button", { name: "Bloquear sessão", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/u);
 }
@@ -73,8 +72,6 @@ export async function signIn(
   await passwordInput.fill(credentials.password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Painel do dia" })).toBeVisible();
-
-  await closeHelpIfOpen(page);
 }
 
 export async function createPatientAndOpen(
@@ -156,14 +153,6 @@ export async function expectNoSeriousAccessibilityViolations(page: Page, legacyM
       targets: violation.nodes.map((node) => node.target),
     })),
   ).toEqual([]);
-}
-
-export async function closeHelpIfOpen(page: Page) {
-  const helpHeading = page.getByRole("heading", { name: "Ajuda rápida" });
-  if (await helpHeading.isVisible().catch(() => false)) {
-    await page.getByRole("button", { name: "Fechar" }).click();
-    await expect(helpHeading).toBeHidden();
-  }
 }
 
 export async function installSyntheticMicrophone(page: Page) {

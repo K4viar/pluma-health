@@ -32,6 +32,12 @@ repositório e o que ainda precisa de validação por plataforma.
 
 Nemotron seleciona CUDA quando compatível ou CPU FP32 no host. OpenMed PII usa CPU FP32. A execução dos modelos reais, incluindo refinamento de transcrição e detecção de PII sintética, foi verificada em Linux com CUDA habilitado e oculto. A instalação em Windows sem GPU e a instalação no macOS permanecem pendentes de verificação. Os clientes continuam usando os mesmos serviços locais e as regras de desidentificação não mudam.
 
+A preparação inicial, a instalação em sequência e as métricas de download dos recursos de IA
+estão disponíveis ao administrador no endereço local do host Desktop. Os clientes Web remotos
+e Android usam os recursos ativados no host. O catálogo do Strata em Recursos locais consulta os
+pacotes nativos do Inkling e sugere opções conforme a memória detectada no host. A instalação
+dos modelos do catálogo externo ocorre no Strata.
+
 O servidor embutido no Electron aplica todas as permissões e executa o motor clínico Lean nativo.
 O runtime cliente compartilha operações HTTP, escopo de acesso, processamento dos eventos e
 controle de captura. O estado de consultas da Web usa TanStack Query. A demonstração de paridade

@@ -1,4 +1,8 @@
-import { LocalResourceCommand, LocalResourcesStatus } from "@pluma/contracts/ai/local-resources";
+import {
+  LocalResourceCommand,
+  LocalResourcesStatus,
+  StrataModelCatalog,
+} from "@pluma/contracts/ai/local-resources";
 import type { Permission } from "@pluma/contracts/permissions";
 import { AppError } from "@pluma/shared/errors";
 import { Schema } from "effect";
@@ -21,11 +25,25 @@ export function registerLocalResourceRoutes(
       encode(
         resources?.manager.status() ?? {
           supported: false,
+          installingAll: false,
           directory: null,
           availableDiskBytes: null,
           resources: [],
         },
       ),
+    );
+  });
+  const encodeStrataCatalog = Schema.encodeSync(StrataModelCatalog);
+  app.get("/api/settings/local-resources/strata-catalog", async (c) => {
+    await actor(c, "settings:manage");
+    c.header("Cache-Control", "no-store");
+    if (!localClient(c) || !input.managedResources)
+      throw new AppError(
+        "Consulte o catálogo no Pluma Health Desktop no computador da clínica.",
+        403,
+      );
+    return c.json(
+      encodeStrataCatalog(await input.managedResources.manager.strataCatalog(c.req.raw.signal)),
     );
   });
   app.post("/api/settings/local-resources", async (c) => {

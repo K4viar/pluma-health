@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./native-fixture";
-import { closeHelpIfOpen, openMainNavigation, setupFirstAdmin, signInAsAdmin } from "./helpers";
+import { openMainNavigation, setupFirstAdmin, signInAsAdmin } from "./helpers";
 
 const recovery = "SYNTHETIC_BROWSER_RECOVERY_f926";
 const password = "SYNTHETIC_BROWSER_PASSWORD_abc9";
@@ -301,7 +301,6 @@ test("native browser changes recovery and access secrets through real cofre cont
     await page.getByRole("link", { name: "Cofre", exact: true }).click();
     await expect(page).toHaveURL(native.webUrl + "/settings?section=vault");
     await expect(page.getByRole("heading", { name: "Configurações", exact: true })).toBeVisible();
-    await closeHelpIfOpen(page);
     await page.getByLabel("Senha mestra atual", { exact: true }).fill(recovery);
     await page.getByLabel("Nova senha mestra", { exact: true }).fill(recovery + "NEW");
     await page.getByLabel("Confirmar nova senha mestra", { exact: true }).fill(recovery + "NEW");
