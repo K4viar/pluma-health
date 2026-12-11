@@ -32,8 +32,8 @@ android {
         applicationId "br.com.plumahealth.alpha"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "0.0.2-alpha"
+        versionCode 3
+        versionName "0.0.3-alpha"
     }
     // Explicit disposable test-only source set. Never changes release trust or package identity.
     if (project.hasProperty("plumaSyntheticTlsDir")) {

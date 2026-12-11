@@ -26,7 +26,7 @@
     },
     "apps/android": {
       "name": "@pluma/android",
-      "version": "0.0.2-alpha",
+      "version": "0.0.3-alpha",
       "dependencies": {
         "@pluma/client-runtime": "workspace:*",
         "@pluma/contracts": "workspace:*",
@@ -64,7 +64,7 @@
     },
     "apps/desktop": {
       "name": "@pluma/desktop",
-      "version": "0.0.2-alpha",
+      "version": "0.0.3-alpha",
       "dependencies": {
         "@pluma/contracts": "workspace:*",
         "@pluma/shared": "workspace:*",
@@ -78,7 +78,7 @@
     },
     "apps/server": {
       "name": "@pluma/server",
-      "version": "0.0.2-alpha",
+      "version": "0.0.3-alpha",
       "dependencies": {
         "@hono/bun": "1.0.1",
         "@pluma/ai-pipeline": "workspace:*",
@@ -106,7 +106,7 @@
     },
     "apps/web": {
       "name": "@pluma/web",
-      "version": "0.0.2-alpha",
+      "version": "0.0.3-alpha",
       "dependencies": {
         "@effect/atom-react": "catalog:",
         "@pluma/client-runtime": "workspace:*",

@@ -1,6 +1,6 @@
 {
   "name": "@pluma/android",
-  "version": "0.0.2-alpha",
+  "version": "0.0.3-alpha",
   "private": true,
   "scripts": {
     "build:apk": "cd android && ./gradlew assembleRelease",
