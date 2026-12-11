@@ -30,6 +30,8 @@ export const LocalResourceJob = Schema.Struct({
   phase: Schema.Literals([
     "preparing",
     "downloading",
+    "verifying",
+    "extracting",
     "installing",
     "testing",
     "removing",
@@ -63,6 +65,8 @@ export const LocalResourcesStatus = Schema.Struct({
   availableDiskBytes: Schema.NullOr(Schema.Number),
   supported: Schema.Boolean,
   installingAll: Schema.Boolean,
+  batchIds: Schema.optionalKey(Schema.Array(LocalResourceId)),
+  cancelling: Schema.optionalKey(Schema.Boolean),
   resources: Schema.Array(LocalResourceStatus),
 });
 export type LocalResourcesStatus = typeof LocalResourcesStatus.Type;
@@ -87,7 +91,10 @@ export const StrataModelCatalog = Schema.Struct({
 export type StrataModelCatalog = typeof StrataModelCatalog.Type;
 
 export const LocalResourceCommand = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("installAll") }),
+  Schema.Struct({
+    kind: Schema.Literal("installAll"),
+    ids: Schema.optionalKey(Schema.Array(LocalResourceId)),
+  }),
   Schema.Struct({
     kind: Schema.Literal("operation"),
     id: LocalResourceId,

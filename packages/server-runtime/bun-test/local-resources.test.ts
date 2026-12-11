@@ -1,17 +1,78 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile, readFile, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { catalog, supportedResources } from "../src/services/local-resources/catalog";
+import {
+  catalog,
+  supportedResources,
+  resourcePackages,
+} from "../src/services/local-resources/catalog";
 import {
   dataDirectory,
   downloadBytes,
   installPaths,
+  remainingDownloadBytes,
 } from "../src/services/local-resources/installation";
-import { inventoryDigest } from "../src/services/local-resources/artifacts";
+import { installPackage, inventoryDigest } from "../src/services/local-resources/artifacts";
 import { LocalResources } from "../src/services/local-resources/manager";
 
 describe("managed local resources", () => {
+  test("resumes a short download over HTTP and verifies the assembled artifact", async () => {
+    const temp = await mkdtemp(join(tmpdir(), "pluma-resume-"));
+    const content = Buffer.from("synthetic-pinned-download");
+    const hash = createHash("sha256").update(content).digest("hex");
+    const part = join(temp, ".downloads", hash + ".part");
+    let requests = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        requests++;
+        if (requests === 1) return new Response(content.subarray(0, 7));
+        expect(request.headers.get("range")).toBe("bytes=7-");
+        return new Response(content.subarray(7), {
+          status: 206,
+          headers: { "Content-Range": `bytes 7-${content.length - 1}/${content.length}` },
+        });
+      },
+    });
+    const pkg = {
+      path: "models/test",
+      files: [{ name: "weights.bin", bytes: content.length, sha256: hash, url: server.url.href }],
+    };
+    const verified = new Set<string>();
+    try {
+      await expect(
+        installPackage("", temp, pkg, new AbortController().signal, () => {}, verified),
+      ).rejects.toThrow("incompleto");
+      expect((await stat(part)).size).toBe(7);
+      await installPackage("", temp, pkg, new AbortController().signal, () => {}, verified);
+      const destination = join(temp, "models/test/weights.bin");
+      expect(await readFile(destination)).toEqual(content);
+      expect(verified.has(destination)).toBe(true);
+      expect(requests).toBe(2);
+      await expect(stat(part)).rejects.toThrow();
+    } finally {
+      await server.stop(true);
+      await rm(temp, { recursive: true, force: true });
+    }
+  });
+
+  test("space estimate deducts retained partial bytes without trusting them as verified", async () => {
+    const temp = await mkdtemp(join(tmpdir(), "pluma-space-"));
+    try {
+      const release = catalog.ocr.stable;
+      const artifact = resourcePackages[release.model].files[0]!;
+      await mkdir(join(temp, ".downloads"));
+      await writeFile(join(temp, ".downloads", artifact.sha256 + ".part"), Buffer.alloc(123));
+      expect(remainingDownloadBytes(temp, "ocr", release)).toBe(
+        downloadBytes("ocr", release) - 123,
+      );
+    } finally {
+      await rm(temp, { recursive: true, force: true });
+    }
+  });
   test("independently installs OCR, transcription and OpenMed environments", () => {
     const root = join(tmpdir(), "pluma");
     const paths = (["ocr", "transcription", "deidentification"] as const).map((id) =>

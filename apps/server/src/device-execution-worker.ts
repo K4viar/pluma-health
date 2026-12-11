@@ -150,7 +150,10 @@ function makeDeviceExecutor(options: DeviceWorkerOptions) {
               requiredFreeBytes: item.requiredFreeBytes,
               job: item.job
                 ? {
-                    phase: item.job.phase,
+                    phase:
+                      item.job.phase === "verifying" || item.job.phase === "extracting"
+                        ? ("installing" as const)
+                        : item.job.phase,
                     completedBytes: item.job.completedBytes,
                     totalBytes: item.job.totalBytes,
                   }

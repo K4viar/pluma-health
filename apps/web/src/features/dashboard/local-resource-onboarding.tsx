@@ -14,7 +14,12 @@ export function LocalResourceOnboarding({ userId }: { userId: string }) {
       return false;
     }
   });
-  const { data } = useQuery({ ...localResourceQuery, enabled: !dismissed, retry: false });
+  const { data } = useQuery({
+    ...localResourceQuery,
+    enabled: !dismissed,
+    retry: false,
+    refetchInterval: ({ state }) => (state.data?.installingAll ? 1000 : false),
+  });
   if (
     dismissed ||
     !data?.supported ||
@@ -32,7 +37,7 @@ export function LocalResourceOnboarding({ userId }: { userId: string }) {
         <div>
           <h2 className="text-sm font-semibold">Prepare os recursos locais</h2>
           <p className="mt-0.5 text-sm text-clinical-muted">
-            Baixe e teste de uma vez os recursos de IA disponíveis para este sistema. Você pode
+            Escolha, baixe e teste os recursos de IA recomendados para este computador. Você pode
             continuar usando o prontuário durante a instalação.
           </p>
         </div>

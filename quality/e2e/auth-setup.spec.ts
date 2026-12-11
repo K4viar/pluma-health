@@ -63,7 +63,7 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
   await page.route("**/api/settings/local-resources", async (route) => {
     if (route.request().method() === "POST") {
       const command: unknown = route.request().postDataJSON();
-      if (JSON.stringify(command) === JSON.stringify({ kind: "installAll" })) {
+      if (JSON.stringify(command) === JSON.stringify({ kind: "installAll", ids: ["ocr"] })) {
         resources = {
           ...initial,
           installingAll: true,
@@ -97,10 +97,10 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
   await expect(page.getByRole("link", { name: "Preparar recursos locais" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/settings\?section=resources$/u);
-  await page.getByRole("button", { name: "Baixar e instalar tudo" }).click();
+  await page.getByRole("button", { name: "Baixar e instalar selecionados" }).click();
   await expect(page.getByRole("progressbar", { name: "Progresso do download" })).toBeVisible();
   await expect(page.getByText("25 MB de 100 MB (25%)")).toBeVisible();
-  await expect(page.getByText("16 Mbps", { exact: true })).toBeVisible();
+  await expect(page.getByText(/16 Mbps/u)).toBeVisible();
   await expect.poll(() => downloadPolls.length).toBeGreaterThanOrEqual(3);
   const firstPolls = downloadPolls.slice(0, 3);
   expect(Math.max(...firstPolls) - Math.min(...firstPolls)).toBeLessThan(1600);
@@ -113,7 +113,7 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
     true,
   );
   await page.getByRole("button", { name: "Cancelar download e fila" }).click();
-  await expect(page.getByRole("button", { name: "Baixar e instalar tudo" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Baixar e instalar selecionados" })).toBeEnabled();
 
   const strata: StrataModelCatalog = {
     hardware: { kind: "nvidia", vramGiB: 12 },

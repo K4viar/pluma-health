@@ -6,6 +6,8 @@ const formatSpeed = new Intl.NumberFormat("pt-BR", { maximumSignificantDigits: 3
 export const phases = {
   preparing: "Preparando",
   downloading: "Baixando",
+  verifying: "Verificando integridade",
+  extracting: "Extraindo arquivos",
   installing: "Instalando dependências",
   testing: "Testando",
   removing: "Removendo",
@@ -65,13 +67,39 @@ export function LocalResourceProgress({
               {Math.floor((job.completedBytes / job.totalBytes) * 100)}%)
             </span>
             {job.bytesPerSecond !== null && (
-              <span>{formatSpeed.format((job.bytesPerSecond * 8) / 1_000_000)} Mbps</span>
+              <span>
+                {formatSpeed.format((job.bytesPerSecond * 8) / 1_000_000)} Mbps
+                {job.bytesPerSecond > 0 && job.completedBytes < job.totalBytes
+                  ? " · ~" +
+                    Math.max(
+                      1,
+                      Math.ceil((job.totalBytes - job.completedBytes) / job.bytesPerSecond / 60),
+                    ) +
+                    " min"
+                  : ""}
+              </span>
             )}
           </div>
-          <Button variant="secondary" disabled={cancelling} onClick={cancel}>
-            {batch ? "Cancelar download e fila" : "Cancelar download"}
-          </Button>
         </>
+      )}
+      {["preparing", "downloading", "verifying", "extracting", "installing"].includes(job.phase) ||
+      (batch && job.phase === "testing") ? (
+        <Button variant="secondary" disabled={cancelling} onClick={cancel}>
+          {cancelling
+            ? "Cancelando…"
+            : job.phase === "testing"
+              ? "Encerrar após este teste"
+              : job.phase === "downloading"
+                ? batch
+                  ? "Cancelar download e fila"
+                  : "Cancelar download"
+                : batch
+                  ? "Cancelar instalação e fila"
+                  : "Cancelar instalação"}
+        </Button>
+      ) : null}
+      {(job.phase === "verifying" || job.phase === "extracting") && (
+        <progress aria-label={phases[job.phase]} className="w-full accent-clinical-primary" />
       )}
       {job.phase === "installing" && (
         <>

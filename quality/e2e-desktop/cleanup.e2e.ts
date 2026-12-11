@@ -54,6 +54,28 @@ app.whenReady().then(()=>showCleanup(${JSON.stringify(layout)},${JSON.stringify(
         await expect(page.getByRole("checkbox")).toHaveCount(5);
         await expect(page.locator("input:checked")).toHaveCount(0);
         await expect(page.locator("#warning")).toBeHidden();
+        await expect(page.locator('[data-size="clinical"]')).toHaveText("9 B");
+        if (mode === "preserve") {
+          const browserWindow = await app.browserWindow(page);
+          for (const zoom of [1.25, 1.5]) {
+            // eslint-disable-next-line no-await-in-loop -- check one zoom level before changing to the next
+            await browserWindow.evaluate(
+              ({ webContents }, factor) => webContents.setZoomFactor(factor),
+              zoom,
+            );
+            // eslint-disable-next-line no-await-in-loop -- assert the current zoom level before changing it
+            await expect
+              .poll(() =>
+                page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+              )
+              .toBe(true);
+            // eslint-disable-next-line no-await-in-loop -- verify both actions at each zoom level
+            await expect(
+              page.getByRole("button", { name: "Continuar preservando dados" }),
+            ).toBeInViewport();
+          }
+          await browserWindow.evaluate(({ webContents }) => webContents.setZoomFactor(1));
+        }
         if (mode === "clinical") {
           await page.getByRole("checkbox", { name: /Prontuários, documentos/ }).check();
           await expect(page.locator("#warning")).toBeVisible();

@@ -67,6 +67,9 @@ export function LocalResourcesSection() {
   const [selected, select] = useState<LocalResourceId>(resource ?? "assistant");
   const [folder, editFolder] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [batchOverrides, setBatchOverrides] = useState<Partial<Record<LocalResourceId, boolean>>>(
+    {},
+  );
   const status = useQuery({
     ...localResourceQuery,
     refetchInterval: ({ state }) => {
@@ -89,7 +92,14 @@ export function LocalResourcesSection() {
   const wait = Boolean(working) || installingAll || command.isPending;
   const resources = status.data?.resources ?? [];
   const readyCount = resources.filter((item) => item.installed && item.verification?.ready).length;
-  const missingDownloadBytes = resources.reduce(
+  const pending = resources.filter((item) => !item.installed || !item.verification?.ready);
+  const selectedBatch = pending.filter((item) => batchOverrides[item.id] ?? !item.hardwareWarning);
+  const failedBatch = pending.filter(
+    (item) =>
+      status.data?.batchIds?.includes(item.id) &&
+      (item.job?.phase === "failed" || item.verification?.ready === false),
+  );
+  const missingDownloadBytes = selectedBatch.reduce(
     (bytes, item) => bytes + (item.installed ? 0 : item.downloadBytes),
     0,
   );
@@ -168,15 +178,79 @@ export function LocalResourcesSection() {
                 </output>
               </div>
               <Button
-                disabled={wait || readyCount === resources.length}
+                disabled={wait || !selectedBatch.length}
                 onClick={() => {
                   setConfirmRemove(false);
-                  command.mutate({ kind: "installAll" });
+                  command.mutate({ kind: "installAll", ids: selectedBatch.map((item) => item.id) });
                 }}
               >
-                Baixar e instalar tudo
+                Baixar e instalar selecionados
               </Button>
+              {!installingAll && failedBatch.length > 0 && (
+                <Button
+                  variant="secondary"
+                  disabled={wait}
+                  onClick={() =>
+                    command.mutate({ kind: "installAll", ids: failedBatch.map((item) => item.id) })
+                  }
+                >
+                  Tentar novamente falhas
+                </Button>
+              )}
             </div>
+            {pending.length > 0 && !installingAll && (
+              <fieldset className="grid gap-2">
+                <legend className="text-xs text-clinical-muted">
+                  Selecione os recursos. Os recomendados vêm marcados; outros são opcionais.
+                </legend>
+                {pending.map((item) => (
+                  <label key={item.id} className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-4 accent-clinical-primary"
+                      checked={batchOverrides[item.id] ?? !item.hardwareWarning}
+                      disabled={wait}
+                      onChange={(event) =>
+                        setBatchOverrides((previous) => ({
+                          ...previous,
+                          [item.id]: event.target.checked,
+                        }))
+                      }
+                    />
+                    <span>
+                      {functions[item.id].label}
+                      {item.hardwareWarning && (
+                        <span className="block text-xs text-clinical-muted">
+                          {item.hardwareWarning}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            {!!status.data.batchIds?.length && (
+              <ul aria-label="Fila de instalação" className="grid gap-1 text-sm">
+                {resources
+                  .filter((item) => status.data?.batchIds?.includes(item.id))
+                  .map((item) => (
+                    <li key={item.id} className="flex flex-wrap justify-between gap-x-2">
+                      <span>{functions[item.id].label}</span>
+                      <span className="text-clinical-muted">
+                        {item.job
+                          ? phases[item.job.phase]
+                          : item.verification?.ready
+                            ? "Pronto"
+                            : item.verification
+                              ? "Falha no teste"
+                              : installingAll
+                                ? "Aguardando"
+                                : "Pendente"}
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            )}
             {installingAll ? (
               working?.job ? (
                 <>
@@ -184,7 +258,7 @@ export function LocalResourcesSection() {
                   <LocalResourceProgress
                     job={working.job}
                     cancel={() => command.mutate({ kind: "cancel", id: working.id })}
-                    cancelling={command.isPending}
+                    cancelling={command.isPending || Boolean(status.data.cancelling)}
                     batch
                   />
                 </>
@@ -193,8 +267,8 @@ export function LocalResourcesSection() {
               )
             ) : (
               <p className="text-xs text-clinical-muted">
-                Instala e testa os recursos pendentes em sequência. Ative os que deseja usar na
-                lista abaixo.
+                Instala e testa os recursos selecionados em sequência. Se houver falhas, selecione
+                novamente apenas os pendentes. Ative os que deseja usar na lista abaixo.
               </p>
             )}
           </section>
@@ -263,7 +337,7 @@ export function LocalResourcesSection() {
                   working && working.id !== active.id ? functions[working.id].label : undefined
                 }
                 cancelDownload={() => command.mutate({ kind: "cancel", id: active.id })}
-                cancelling={command.isPending}
+                cancelling={command.isPending || Boolean(status.data.cancelling)}
                 confirmRemove={confirmRemove}
                 setConfirmRemove={setConfirmRemove}
               />

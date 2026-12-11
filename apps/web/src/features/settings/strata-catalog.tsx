@@ -36,9 +36,9 @@ export function StrataCatalog({ managedAssistantActive }: { managedAssistantActi
         <>
           <p className="text-sm text-clinical-muted">
             {hardware?.kind === "nvidia"
-              ? `GPU NVIDIA com ${hardware.vramGiB} GiB de VRAM.`
+              ? `GPU NVIDIA com ${hardware.vramGiB.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GiB de VRAM.`
               : hardware?.kind === "appleSilicon"
-                ? `Apple Silicon com ${hardware.memoryGiB} GiB de memória unificada.`
+                ? `Apple Silicon com ${hardware.memoryGiB.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GiB de memória unificada.`
                 : "Confira os requisitos no Strata para a GPU deste computador."}
             {hardware?.kind !== "unknown" && catalog.data.recommendedModel === null
               ? " Nenhuma das opções disponíveis atende à memória recomendada."
@@ -65,8 +65,9 @@ export function StrataCatalog({ managedAssistantActive }: { managedAssistantActi
             </ul>
           )}
           <p className="text-xs text-clinical-muted">
-            A sugestão usa a memória recomendada pelo fornecedor. Instale e carregue a versão
-            escolhida no Strata e conecte-a ao Pluma Health.
+            A sugestão usa a capacidade de memória recomendada pelo fornecedor; a memória livre pode
+            variar conforme os outros programas abertos. Instale e carregue a versão escolhida no
+            Strata e conecte-a ao Pluma Health.
             {managedAssistantActive &&
               " Desative o Assistente gerenciado acima antes de usar outro modelo."}
           </p>

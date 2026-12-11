@@ -54,9 +54,9 @@ export async function fetchStrataModelCatalog(
     });
   const hardware: StrataModelCatalog["hardware"] =
     vramMib !== null
-      ? { kind: "nvidia", vramGiB: Math.round(vramMib / 1024) }
+      ? { kind: "nvidia", vramGiB: vramMib / 1024 }
       : process.platform === "darwin" && process.arch === "arm64"
-        ? { kind: "appleSilicon", memoryGiB: Math.round(totalmem() / 1024 ** 3) }
+        ? { kind: "appleSilicon", memoryGiB: totalmem() / 1024 ** 3 }
         : { kind: "unknown" };
   const models = variants.flatMap(({ file, ...variant }) => {
     const entry = files.find((item) => item.path === file && item.size > 0);

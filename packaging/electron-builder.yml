@@ -37,6 +37,8 @@ win:
         - x64
 nsis:
   oneClick: false
+  installerLanguages: ["pt_BR"]
+  language: "1046"
   include: packaging/uninstall.nsh
   installerIcon: packaging/windows/pluma.ico
   uninstallerIcon: packaging/windows/pluma.ico

@@ -26,6 +26,7 @@ import {
   dataDirectory,
   provisionNativeRuntime,
   downloadBytes,
+  remainingDownloadBytes,
   installPaths,
   occupiedBytes,
   stageInstallation,
@@ -91,6 +92,11 @@ export class LocalResources {
   private working: Promise<void> | undefined;
   private installingAll = false;
   private downloadSampleAt = 0;
+  private diskSample: { directory: string; at: number; bytes: number | null } | undefined;
+  private resourceSample = new Map<LocalResourceId, { installed: boolean; remaining: number }>();
+  private batchIds: LocalResourceId[] = [];
+  private sharedArchives: Set<string> | undefined;
+  private stopAfterCurrent = false;
   private accepting = false;
   private readonly controller = new AbortController();
   private operation: AbortController | undefined;
@@ -154,16 +160,40 @@ export class LocalResources {
 
   status(): LocalResourcesStatus {
     const ids = supportedResources();
-    const speedExpired = performance.now() - this.downloadSampleAt > 1500;
+    const now = performance.now();
+    const speedExpired = now - this.downloadSampleAt > 1500;
+    if (
+      !this.diskSample ||
+      this.diskSample.directory !== this.directory ||
+      now - this.diskSample.at > 2000 ||
+      !this.working
+    ) {
+      this.diskSample = {
+        directory: this.directory,
+        at: now,
+        bytes: availableDiskBytes(this.directory),
+      };
+      this.resourceSample.clear();
+    }
     return {
       directory: this.directory,
-      availableDiskBytes: availableDiskBytes(this.directory),
+      availableDiskBytes: this.diskSample.bytes,
       supported: ids.length > 0,
       installingAll: this.installingAll,
+      batchIds: this.batchIds,
+      cancelling: this.stopAfterCurrent || Boolean(this.operation?.signal.aborted),
       resources: ids.map((id) => {
         const entry = this.entries[id];
         const { stable, previous } = catalog[id];
-        const installed = Boolean(this.installation(id, true));
+        let sample = this.resourceSample.get(id);
+        if (!sample) {
+          sample = {
+            installed: Boolean(this.installation(id, true)),
+            remaining: remainingDownloadBytes(this.directory, id, stable),
+          };
+          this.resourceSample.set(id, sample);
+        }
+        const installed = sample.installed;
         const release = releaseFor(id, entry?.version) ?? stable;
         const lowRam = totalmem() < release.ramGib * 1024 ** 3;
         const lowVram = (this.vramMib ?? 0) < release.vramMib;
@@ -178,7 +208,7 @@ export class LocalResources {
             installed && entry?.version === stable.version ? (previous?.version ?? null) : null,
           occupiedBytes: installed ? (entry?.occupiedBytes ?? 0) : 0,
           downloadBytes: downloadBytes(id, stable),
-          requiredFreeBytes: downloadBytes(id, stable) + stable.workingBytes,
+          requiredFreeBytes: sample.remaining + stable.workingBytes,
           hardwareWarning: lowRam
             ? "RAM recomendada: " + String(release.ramGib) + " GiB."
             : lowVram
@@ -206,9 +236,18 @@ export class LocalResources {
   ) {
     if (input.kind === "cancel") {
       const phase = this.jobs.get(input.id)?.phase;
-      if (!this.operation || phase !== "downloading")
-        throw new AppError("Somente o download dos arquivos pode ser cancelado nesta fase.", 409);
-      this.operation.abort(new Error("Download cancelado. A instalação pode ser retomada."));
+      if (!this.operation || !phase || phase === "failed" || phase === "removing")
+        throw new AppError("Não há uma instalação cancelável em andamento.", 409);
+      if (
+        phase === "downloading" ||
+        phase === "verifying" ||
+        phase === "extracting" ||
+        phase === "installing" ||
+        phase === "preparing"
+      )
+        this.operation.abort(new Error("Instalação cancelada. A instalação pode ser retomada."));
+      else if (this.installingAll) this.stopAfterCurrent = true;
+      else throw new AppError("Aguarde o teste atual terminar.", 409);
       return this.status();
     }
     if (this.working || this.accepting)
@@ -242,13 +281,16 @@ export class LocalResources {
     }
     if (input.kind === "installAll") {
       const pending = this.status().resources.filter(
-        (item) => !item.installed || !item.verification?.ready,
+        (item) =>
+          (!item.installed || !item.verification?.ready) &&
+          (input.ids ? input.ids.includes(item.id) : !item.hardwareWarning),
       );
       if (pending.length) {
+        this.batchIds = pending.map((item) => item.id);
         this.start(
           (signal) =>
             inOrder(pending, async ({ id, installed, version }) => {
-              if (signal.aborted) return;
+              if (signal.aborted || this.stopAfterCurrent) return;
               const current = releaseFor(id, version ?? undefined);
               const target = installed && current ? current : catalog[id].stable;
               await this.run(
@@ -317,11 +359,22 @@ export class LocalResources {
     const operation = new AbortController();
     this.operation = operation;
     this.installingAll = installingAll;
-    this.working = work(AbortSignal.any([this.controller.signal, operation.signal])).finally(() => {
-      this.installingAll = false;
-      this.operation = undefined;
-      this.working = undefined;
-    });
+    if (!installingAll) this.batchIds = [];
+    this.stopAfterCurrent = false;
+    this.sharedArchives = installingAll ? new Set() : undefined;
+    this.working = work(AbortSignal.any([this.controller.signal, operation.signal])).finally(
+      async () => {
+        await inOrder([...(this.sharedArchives ?? [])], (archive) =>
+          rm(archive, { force: true }).catch(() => {}),
+        );
+        this.sharedArchives = undefined;
+        this.installingAll = false;
+        this.stopAfterCurrent = false;
+        this.operation = undefined;
+        this.working = undefined;
+        this.diskSample = undefined;
+      },
+    );
   }
 
   private async run(
@@ -415,16 +468,25 @@ export class LocalResources {
       await deactivate(id);
       await this.remove(root, paths);
     }
+    const verified = new Set<string>();
     if (action !== "test") {
-      await stageInstallation(this.host, id, target, root, signal, (phase, bytes, total, speed) =>
-        this.setJob(id, action, phase, bytes, total, speed),
+      await stageInstallation(
+        this.host,
+        id,
+        target,
+        root,
+        signal,
+        (phase, bytes, total, speed) => this.setJob(id, action, phase, bytes, total, speed),
+        verified,
+        this.sharedArchives,
       );
     }
-    this.setJob(id, action, "testing");
+    this.setJob(id, action, "verifying");
     let ready = false;
     let diagnostic: string;
     try {
-      await verifyInstallation(root, id, target, signal);
+      await verifyInstallation(root, id, target, signal, verified);
+      this.setJob(id, action, "testing");
       await provisionNativeRuntime(this.host, id, paths);
       diagnostic = await probe(id, paths, signal);
       ready = true;
@@ -441,6 +503,7 @@ export class LocalResources {
     };
     this.directory = root;
     this.save();
+    this.resourceSample.delete(id);
     if (current && current.version !== target.version)
       await this.remove(root, installPaths(root, id, current), paths);
     this.jobs.delete(id);

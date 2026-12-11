@@ -6,16 +6,17 @@ import { DatabaseSync } from "node:sqlite";
 import {
   cleanLocalData,
   cleanupCategories,
+  estimateCleanup,
   parseCleanupSelection,
   selectProfile,
 } from "../src/data-cleanup";
 import { defaultStoragePath, localDataHome } from "@medsuite/shared/local-storage";
 
-function fixture(
+async function fixture(
   run: (
     root: string,
     layout: { appData: string; dataHome: string; platform: NodeJS.Platform },
-  ) => void,
+  ) => void | Promise<void>,
 ) {
   const root = mkdtempSync(join(tmpdir(), "pluma-cleanup-test-"));
   try {
@@ -26,7 +27,7 @@ function fixture(
     };
     mkdirSync(layout.appData);
     mkdirSync(layout.dataHome);
-    run(root, layout);
+    await run(root, layout);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -34,22 +35,22 @@ function fixture(
 
 function file(path: string) {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, "synthetic");
+  writeFileSync(path, path.endsWith("desktop-config.json") ? "{}" : "synthetic");
   return path;
 }
 
-describe("local storage and uninstall", () => {
-  test("validates checkbox selections without accepting paths or unknown categories", () => {
+describe("local storage and uninstall", async () => {
+  test("validates checkbox selections without accepting paths or unknown categories", async () => {
     expect(parseCleanupSelection([])).toEqual([]);
     expect(parseCleanupSelection(["settings", "ai", "ai"])).toEqual(["ai", "settings"]);
     for (const invalid of [null, "all", ["clinical", "../../outside"], [42], {}])
       expect(parseCleanupSelection(invalid)).toBeUndefined();
   });
 
-  test("all checkbox combinations remove exactly the selected categories", () => {
+  test("all checkbox combinations remove exactly the selected categories", async () => {
     for (const platform of ["win32", "darwin", "linux"] as const) {
       for (let mask = 0; mask < 2 ** cleanupCategories.length; mask++) {
-        fixture((root, base) => {
+        await fixture(async (root, base) => {
           const layout = {
             ...base,
             platform,
@@ -84,7 +85,7 @@ describe("local storage and uninstall", () => {
           };
           const external = file(join(root, "external", "backup.pepvault"));
           const selection = cleanupCategories.filter((_, index) => Boolean(mask & (1 << index)));
-          expect(cleanLocalData(layout, selection).failed).toEqual([]);
+          expect((await cleanLocalData(layout, selection)).failed).toEqual([]);
           for (const category of cleanupCategories)
             for (const path of files[category])
               expect(existsSync(path)).toBe(!selection.includes(category));
@@ -95,7 +96,7 @@ describe("local storage and uninstall", () => {
   }, 15_000);
 
   test("uses only the branded paths on all platforms, ignoring legacy files", () =>
-    fixture((_root, layout) => {
+    fixture(async (_root, layout) => {
       file(join(layout.appData, "MedSuite", "clinic.pepvault"));
       file(join(layout.dataHome, "pep-local", "vault.meta.json"));
       for (const platform of ["win32", "darwin", "linux"] as const) {
@@ -111,7 +112,7 @@ describe("local storage and uninstall", () => {
     }));
 
   test("AI-only preserves clinical data, settings, and custom directories", () =>
-    fixture((root, layout) => {
+    fixture(async (root, layout) => {
       const profile = join(layout.appData, "Pluma Health");
       const vault = file(join(profile, "clinic.pepvault"));
       const backup = file(join(profile, "snapshots", "backup.pepvault"));
@@ -123,16 +124,64 @@ describe("local storage and uninstall", () => {
       );
       const cache = file(join(layout.dataHome, "Pluma Health", "data", ".uv-cache", "torch.whl"));
       const external = file(join(root, "custom", "models", "weights"));
-      expect(cleanLocalData(layout, ["ai", "cache"]).failed).toEqual([]);
+      expect((await cleanLocalData(layout, ["ai", "cache"])).failed).toEqual([]);
       for (const preserved of [vault, backup, config, external])
         expect(existsSync(preserved)).toBe(true);
       for (const removed of [model, runtime, pending, cache])
         expect(existsSync(removed)).toBe(false);
     }));
 
-  test("full cleanup only removes known app directories across platforms", () => {
+  test("clinical cleanup preserves the default resource registry; AI cleanup removes it", () =>
+    fixture(async (_root, layout) => {
+      const profile = selectProfile(layout);
+      const managed = join(layout.dataHome, "Pluma Health", "data");
+      const model = file(join(managed, "models", "weights"));
+      const state = file(join(profile, "local-resources.json"));
+      writeFileSync(state, JSON.stringify({ directory: managed, entries: {} }));
+      const vault = file(join(profile, "clinic.pepvault"));
+      expect(await estimateCleanup(layout, ["ai"])).toBeGreaterThan(0);
+      expect((await cleanLocalData(layout, ["clinical"])).failed).toEqual([]);
+      expect(existsSync(vault)).toBe(false);
+      expect(existsSync(model)).toBe(true);
+      expect(existsSync(state)).toBe(true);
+      expect((await cleanLocalData(layout, ["ai"])).failed).toEqual([]);
+      expect(existsSync(model)).toBe(false);
+      expect(existsSync(state)).toBe(false);
+    }));
+
+  test("preserves custom installations and their registry even with every checkbox selected", () =>
+    fixture(async (root, layout) => {
+      const profile = selectProfile(layout);
+      const custom = join(root, "custom");
+      const model = file(join(custom, "models", "weights"));
+      const state = file(join(profile, "local-resources.json"));
+      writeFileSync(state, JSON.stringify({ directory: custom, entries: {} }));
+      expect((await cleanLocalData(layout, cleanupCategories)).failed).toEqual([]);
+      expect(existsSync(model)).toBe(true);
+      expect(existsSync(state)).toBe(true);
+    }));
+
+  test("recognizes a configured active vault with a different filename", () =>
+    fixture(async (_root, layout) => {
+      const profile = selectProfile(layout);
+      const vault = file(join(profile, "medical.db"));
+      const config = file(join(profile, "desktop-config.json"));
+      writeFileSync(config, JSON.stringify({ vaultPath: vault }));
+      const lock = new DatabaseSync(vault + ".lock");
+      try {
+        lock.exec("PRAGMA application_id=1346719820; BEGIN EXCLUSIVE");
+        expect((await cleanLocalData(layout, cleanupCategories)).failed).not.toEqual([]);
+        expect(existsSync(vault)).toBe(true);
+      } finally {
+        lock.close();
+      }
+      expect((await cleanLocalData(layout, cleanupCategories)).failed).toEqual([]);
+      expect(existsSync(vault)).toBe(false);
+    }));
+
+  test("full cleanup only removes known app directories across platforms", async () => {
     for (const platform of ["win32", "darwin", "linux"] as const)
-      fixture((root, base) => {
+      await fixture(async (root, base) => {
         const layout = { ...base, platform };
         const name = platform === "linux" ? "pluma-health" : "Pluma Health";
         const vault = file(join(layout.dataHome, name, "clinic.pepvault"));
@@ -148,7 +197,7 @@ describe("local storage and uninstall", () => {
           ".uv-cache/torch.whl",
         ].map((path) => file(join(resources, path)));
         const other = file(join(root, "other", "backup.pepvault"));
-        expect(cleanLocalData(layout, cleanupCategories).failed).toEqual([]);
+        expect((await cleanLocalData(layout, cleanupCategories)).failed).toEqual([]);
         for (const removed of [vault, ...artifacts]) expect(existsSync(removed)).toBe(false);
         expect(existsSync(other)).toBe(true);
         expect(existsSync(legacy)).toBe(true);
@@ -156,49 +205,49 @@ describe("local storage and uninstall", () => {
   });
 
   test("refuses AI-only removal if patient files were placed in an AI folder", () =>
-    fixture((_root, layout) => {
+    fixture(async (_root, layout) => {
       const vault = file(
         join(layout.dataHome, "Pluma Health", "data", "models", "clinic.pepvault"),
       );
       const other = file(join(layout.dataHome, "Pluma Health", "data", "runtimes", "runtime"));
-      expect(cleanLocalData(layout, ["ai", "cache"]).failed).not.toEqual([]);
+      expect((await cleanLocalData(layout, ["ai", "cache"])).failed).not.toEqual([]);
       expect(existsSync(vault)).toBe(true);
       expect(existsSync(other)).toBe(true);
     }));
 
   test("backup-only cleanup refuses a live vault in a snapshot directory", () =>
-    fixture((_root, layout) => {
+    fixture(async (_root, layout) => {
       const snapshot = join(selectProfile(layout), "snapshots");
       const vault = file(join(snapshot, "custom.pepvault"));
       const metadata = file(join(snapshot, "vault.meta.json"));
       const cache = file(join(selectProfile(layout), "GPUCache", "cache"));
-      expect(cleanLocalData(layout, ["backups", "cache"]).failed).not.toEqual([]);
+      expect((await cleanLocalData(layout, ["backups", "cache"])).failed).not.toEqual([]);
       for (const path of [vault, metadata, cache]) expect(existsSync(path)).toBe(true);
     }));
 
   test("redirected directories fail closed without touching external files", () =>
-    fixture((root, layout) => {
+    fixture(async (root, layout) => {
       const external = file(join(root, "external", "keep"));
       const profile = join(layout.appData, "Pluma Health");
       symlinkSync(dirname(external), profile, "junction");
       const vault = file(join(layout.dataHome, "Pluma Health", "clinic.pepvault"));
-      expect(cleanLocalData(layout, cleanupCategories).failed).not.toEqual([]);
+      expect((await cleanLocalData(layout, cleanupCategories)).failed).not.toEqual([]);
       expect(existsSync(external)).toBe(true);
       expect(existsSync(vault)).toBe(true);
     }));
 
   test("active vault lock prevents full removal", () =>
-    fixture((_root, layout) => {
+    fixture(async (_root, layout) => {
       const vault = file(join(layout.dataHome, "Pluma Health", "clinic.pepvault"));
       const lock = new DatabaseSync(vault + ".lock");
       try {
         lock.exec("BEGIN EXCLUSIVE");
-        expect(cleanLocalData(layout, cleanupCategories).failed).not.toEqual([]);
+        expect((await cleanLocalData(layout, cleanupCategories)).failed).not.toEqual([]);
         expect(existsSync(vault)).toBe(true);
       } finally {
         lock.close();
       }
-      expect(cleanLocalData(layout, cleanupCategories).failed).toEqual([]);
+      expect((await cleanLocalData(layout, cleanupCategories)).failed).toEqual([]);
       expect(existsSync(vault)).toBe(false);
     }));
 });

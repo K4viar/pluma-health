@@ -79,10 +79,13 @@ revisa propostas de IA. Um alerta de bloqueio impede a emissão.
 ### Recursos portáteis no Desktop
 
 No primeiro acesso com o perfil administrador no Desktop, o painel oferece **Preparar recursos
-locais**. Em **Configurações → Recursos locais**, use **Baixar e instalar tudo** para instalar
-e testar os recursos pendentes em sequência, ou selecione uma função e clique em **Instalar**.
+locais**. Em **Configurações → Recursos locais**, use **Baixar e instalar selecionados** para instalar
+e testar os recursos pendentes em sequência. Os recursos recomendados para a máquina começam
+marcados; os demais são opcionais. Também é possível instalar uma função individualmente.
 O painel mostra o volume recebido, a porcentagem e a velocidade em Mbps dos arquivos
-do catálogo. As dependências gerenciadas pelo `uv` aparecem na etapa de instalação. O prontuário
+do catálogo, além de estimativa de tempo restante durante a transferência. Verificação, extração,
+dependências e testes são etapas distintas. A fila permite identificar falhas e tentar novamente
+os recursos pendentes. É possível cancelar a preparação ou encerrar a fila após o teste atual. O prontuário
 continua disponível durante o processo. Quando aparecer **Pronto para uso**, ative a função na
 lista. Cada teste usa uma amostra fictícia.
 
@@ -125,18 +128,21 @@ Para usar um servidor de modelos administrado fora do Pluma Health, configure-o 
 
 ### Desinstalação e dados locais
 
-A desinstalação interativa individual no Windows oferece três opções: preservar dados (padrão),
-remover IA local ou excluir os dados das pastas padrão. No macOS e Linux, use o menu do aplicativo
+A desinstalação interativa individual no Windows oferece cinco categorias independentes:
+IA local, caches e downloads parciais, configurações desktop, backups nas pastas padrão e dados
+clínicos/restantes. Todas começam desmarcadas. A tela estima o espaço por categoria e mostra
+o progresso da limpeza. No macOS e Linux, use o menu do aplicativo
 **Pluma Health → Remover dados locais antes de desinstalar…**, depois remova o aplicativo ou AppImage
 normalmente. O aplicativo encerra o servidor antes de reabrir a interface de limpeza.
 Atualizações, desinstalações silenciosas e desinstalações para todos os usuários preservam os dados.
 Para instalações de todos os usuários, cada usuário pode executar a limpeza no próprio perfil antes
 da desinstalação.
 
-A exclusão completa exige confirmação adicional, mostra os diretórios envolvidos e inclui os
-prontuários e backups existentes nesses diretórios. Exporte e verifique um backup independente antes
-de excluir. A limpeza recusa pastas redirecionadas e cofres em uso. A opção de IA remove modelos,
-ambientes, caches e downloads parciais das pastas padrão de IA. Ela preserva os prontuários.
+A exclusão de prontuários ou backups exige confirmação adicional. Exporte e verifique um backup
+independente antes de excluir. A limpeza recusa pastas redirecionadas e cofres em uso. A opção
+de IA remove modelos, ambientes e o registro correspondente das instalações padrão, preservando
+os prontuários. Caches e downloads parciais são uma categoria separada. O registro de instalações
+personalizadas é preservado.
 Pastas personalizadas fora dos diretórios indicados, backups externos e modelos de
 terceiros não são removidos automaticamente; remova recursos gerenciados em pastas personalizadas
 pelo painel de IA antes da desinstalação. A exclusão de arquivos não equivale a sanitização

@@ -1,5 +1,5 @@
 import type { ObserveLocalProcess } from "../local-ai-backends";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { copyFile, mkdir, readdir, realpath, stat, statfs } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { LocalResourceId } from "@medsuite/contracts/ai/local-resources";
@@ -135,12 +135,14 @@ async function verifyPackage(
   path: string,
   files: (typeof resourcePackages)[keyof typeof resourcePackages]["files"],
   signal: AbortSignal,
+  verified: ReadonlySet<string>,
 ) {
   const directory = join(root, path);
   await inOrder(files, async (file) => {
     signal.throwIfAborted();
     if (!file.unpack) {
-      if ((await sha256(join(directory, file.name))) !== file.sha256)
+      const destination = join(directory, file.name);
+      if (!verified.has(destination) && (await sha256(destination, signal)) !== file.sha256)
         throw new Error("A integridade de " + file.name + " mudou. Reinstale o recurso.");
       return;
     }
@@ -150,7 +152,7 @@ async function verifyPackage(
       signal.throwIfAborted();
       if (isAbsolute(entry) || entry.startsWith(".."))
         throw new Error("O inventário do pacote contém um caminho inesperado.");
-      if ((await inventoryDigest(unpacked, join(unpacked, entry))) !== hash)
+      if ((await inventoryDigest(unpacked, join(unpacked, entry), signal)) !== hash)
         throw new Error("A integridade do pacote " + file.name + " mudou. Reinstale o recurso.");
     });
   });
@@ -178,14 +180,46 @@ export function downloadBytes(id: LocalResourceId, release: ResourceRelease) {
   }, 0);
 }
 
+function fileSize(path: string) {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+}
+
+// The size estimate is not an integrity check. Cached files still pass SHA-256
+// or archive inventory verification before being used.
+export function remainingDownloadBytes(
+  root: string,
+  id: LocalResourceId,
+  release: ResourceRelease,
+) {
+  return packagesFor(id, release).reduce(
+    (sum, pkg) =>
+      sum +
+      pkg.files.reduce((bytes, file) => {
+        const directory = join(root, pkg.path);
+        const cached = file.unpack
+          ? existsSync(join(directory, file.unpack, ".medsuite-sha256.json"))
+          : fileSize(join(directory, file.name)) === file.bytes;
+        if (cached) return bytes;
+        const partial = fileSize(join(root, ".downloads", file.sha256 + ".part"));
+        return bytes + file.bytes - (partial <= file.bytes ? partial : 0);
+      }, 0),
+    0,
+  );
+}
+
 export async function verifyInstallation(
   root: string,
   id: LocalResourceId,
   release: ResourceRelease,
   signal: AbortSignal,
+  verified: ReadonlySet<string> = new Set(),
 ) {
   await inOrder(packagesFor(id, release), (pkg) =>
-    verifyPackage(root, pkg.path, pkg.files, signal),
+    verifyPackage(root, pkg.path, pkg.files, signal, verified),
   );
 }
 
@@ -196,23 +230,31 @@ export async function stageInstallation(
   root: string,
   signal: AbortSignal,
   progress: (
-    phase: "downloading" | "installing",
+    phase: "downloading" | "installing" | "verifying" | "extracting",
     bytes: number,
     total: number,
     bytesPerSecond: number | null,
   ) => void,
+  verified = new Set<string>(),
+  sharedArchives?: Set<string>,
 ) {
   checkNativePrerequisites(host);
   const download = downloadBytes(id, release);
   const disk = await statfs(root);
-  if (disk.bavail * disk.bsize < download + release.workingBytes)
+  if (disk.bavail * disk.bsize < remainingDownloadBytes(root, id, release) + release.workingBytes)
     throw new Error("Espaço em disco insuficiente para preparar este recurso.");
   const files = installPaths(root, id, release);
   let offset = 0;
   await inOrder(packagesFor(id, release), async (pkg) => {
     const base = offset;
-    await installPackage(host.systemTar, root, pkg, signal, (bytes, speed) =>
-      progress("downloading", base + bytes, download, speed),
+    await installPackage(
+      host.systemTar,
+      root,
+      pkg,
+      signal,
+      (bytes, speed, phase) => progress(phase ?? "downloading", base + bytes, download, speed),
+      verified,
+      sharedArchives,
     );
     offset += pkg.files.reduce((bytes, file) => bytes + file.bytes, 0);
   });

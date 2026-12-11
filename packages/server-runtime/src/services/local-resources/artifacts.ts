@@ -10,6 +10,7 @@ import {
   rename,
   rm,
   stat,
+  statfs,
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
@@ -20,7 +21,11 @@ import { Schema } from "effect";
 import type { Artifact, ResourcePackage } from "./catalog";
 
 const receiptName = ".medsuite-sha256.json";
-export type DownloadProgress = (bytes: number, bytesPerSecond: number | null) => void;
+export type DownloadProgress = (
+  bytes: number,
+  bytesPerSecond: number | null,
+  phase?: "downloading" | "verifying" | "extracting",
+) => void;
 
 export function resourceDownloadTls() {
   return {
@@ -47,9 +52,9 @@ export function inOrder<A>(list: readonly A[], step: (item: A) => Promise<void>)
   return list.reduce((prior, item) => prior.then(() => step(item)), Promise.resolve());
 }
 
-export async function sha256(file: string) {
+export async function sha256(file: string, signal?: AbortSignal) {
   const hash = createHash("sha256");
-  for await (const bytes of createReadStream(file)) hash.update(bytes);
+  for await (const bytes of createReadStream(file, { signal })) hash.update(bytes);
   return hash.digest("hex");
 }
 
@@ -63,7 +68,11 @@ async function receive(
   await mkdir(join(root, ".downloads"), { recursive: true });
   const existing = existsSync(part) ? (await stat(part)).size : 0;
   const offset = existing <= item.bytes ? existing : 0;
-  progress(offset, null);
+  const hash = createHash("sha256");
+  const disk = await statfs(root);
+  if (disk.bavail * disk.bsize < item.bytes - offset)
+    throw new Error("Espaço em disco insuficiente para concluir o download.");
+  progress(offset, null, "downloading");
   if (offset < item.bytes) {
     const response = await fetch(item.url, {
       signal,
@@ -84,27 +93,42 @@ async function receive(
         );
       throw error;
     });
-    if ((response.status !== 200 && response.status !== 206) || !response.body)
+    if ((response.status !== 200 && response.status !== 206) || !response.body) {
+      await response.body?.cancel();
       throw new Error("O download foi interrompido. Tente novamente para retomá-lo.");
+    }
     const start = response.status === 206 ? offset : 0;
     if (
       response.status === 206 &&
-      !response.headers.get("content-range")?.startsWith("bytes " + String(start) + "-")
+      response.headers.get("content-range") !== `bytes ${start}-${item.bytes - 1}/${item.bytes}`
     ) {
       await response.body.cancel();
       throw new Error("O servidor devolveu um trecho inválido do download.");
     }
     let received = start;
     let sampledBytes = start;
+    let speed = 0;
+    if (start) {
+      progress(start, null, "verifying");
+      try {
+        for await (const bytes of createReadStream(part, { signal })) hash.update(bytes);
+      } catch (error) {
+        await response.body.cancel().catch(() => {});
+        throw error;
+      }
+    }
     let sampledAt = performance.now();
-    progress(start, null);
+    progress(start, null, "downloading");
     const meter = new Transform({
       transform(chunk: Buffer, _encoding, callback) {
         received += chunk.byteLength;
+        hash.update(chunk);
         const now = performance.now();
         const elapsed = now - sampledAt;
         if (elapsed >= 250 && received <= item.bytes) {
-          progress(received, ((received - sampledBytes) * 1000) / elapsed);
+          const sample = ((received - sampledBytes) * 1000) / elapsed;
+          speed = speed ? speed * 0.7 + sample * 0.3 : sample;
+          progress(received, speed, "downloading");
           sampledBytes = received;
           sampledAt = now;
         }
@@ -117,9 +141,14 @@ async function receive(
     await pipeline(response.body, meter, createWriteStream(part, { flags: start ? "a" : "w" }), {
       signal,
     });
-    progress(received, null);
+    progress(received, null, "verifying");
+  } else {
+    progress(offset, null, "verifying");
+    for await (const bytes of createReadStream(part, { signal })) hash.update(bytes);
   }
-  if ((await stat(part)).size !== item.bytes || (await sha256(part)) !== item.sha256) {
+  const size = (await stat(part)).size;
+  if (size < item.bytes) throw new Error("Download incompleto. Tente novamente para retomá-lo.");
+  if (size !== item.bytes || hash.digest("hex") !== item.sha256) {
     await rm(part, { force: true });
     throw new Error("Falha na verificação SHA-256 de " + item.name + ".");
   }
@@ -149,7 +178,7 @@ export async function runProgram(
   return out;
 }
 
-export async function inventoryDigest(directory: string, path: string) {
+export async function inventoryDigest(directory: string, path: string, signal?: AbortSignal) {
   const resolved = await realpath(path);
   const root = await realpath(directory);
   const descendant = relative(root, resolved);
@@ -162,7 +191,7 @@ export async function inventoryDigest(directory: string, path: string) {
     return "symlink:" + target;
   }
   if (!metadata.isFile()) throw new Error("O pacote contém um tipo de arquivo inesperado.");
-  return sha256(path);
+  return sha256(path, signal);
 }
 
 async function expandedFiles(directory: string, signal: AbortSignal) {
@@ -174,7 +203,7 @@ async function expandedFiles(directory: string, signal: AbortSignal) {
       if (entry.isDirectory()) return;
       if (entry.name.endsWith(".pyc") && basename(entry.parentPath) === "__pycache__") return;
       const path = join(entry.parentPath, entry.name);
-      files[relative(directory, path)] = await inventoryDigest(directory, path);
+      files[relative(directory, path)] = await inventoryDigest(directory, path, signal);
     },
   );
   return files;
@@ -187,6 +216,7 @@ async function extractPackage(
   expanded: string,
   item: Artifact,
   signal: AbortSignal,
+  keepArchive: boolean,
 ) {
   const staging = part + ".unpack";
   await rm(staging, { recursive: true, force: true });
@@ -201,7 +231,7 @@ async function extractPackage(
     );
     await mkdir(dirname(expanded), { recursive: true });
     await rename(staging, expanded);
-    await rm(part, { force: true });
+    if (!keepArchive) await rm(part, { force: true });
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
@@ -213,6 +243,8 @@ export async function installPackage(
   resource: ResourcePackage,
   signal: AbortSignal,
   progress: DownloadProgress,
+  verified = new Set<string>(),
+  sharedArchives?: Set<string>,
 ) {
   const directory = join(root, resource.path);
   let downloaded = 0;
@@ -223,21 +255,25 @@ export async function installPackage(
     const receipt = join(expanded, receiptName);
     const cached = item.unpack
       ? existsSync(receipt)
-      : existsSync(destination) && (await sha256(destination)) === item.sha256;
+      : existsSync(destination) && (await sha256(destination, signal)) === item.sha256;
     if (cached && item.unpack) await readReceipt(expanded, item);
     if (!cached) {
-      const part = await receive(root, item, signal, (bytes, speed) =>
-        progress(downloaded + bytes, speed),
+      const part = await receive(root, item, signal, (bytes, speed, phase) =>
+        progress(downloaded + bytes, speed, phase),
       );
       if (item.unpack) {
-        await extractPackage(tar, root, part, expanded, item, signal);
+        progress(downloaded + item.bytes, null, "extracting");
+        const keepArchive = Boolean(sharedArchives && resource.path.startsWith("runtimes/python/"));
+        await extractPackage(tar, root, part, expanded, item, signal, keepArchive);
+        if (keepArchive) sharedArchives?.add(part);
       } else {
         await mkdir(directory, { recursive: true });
         await rename(part, destination);
       }
     }
+    if (!item.unpack) verified.add(destination);
     downloaded += item.bytes;
-    progress(downloaded, null);
+    progress(downloaded, null, "verifying");
   });
   return directory;
 }
