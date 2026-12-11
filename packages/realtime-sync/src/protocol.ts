@@ -1,5 +1,5 @@
-import type { RealtimeEnvelope } from "@medsuite/contracts/realtime/protocol";
-import type { YjsSyncFrame } from "@medsuite/contracts/realtime/yjs-sync";
+import type { RealtimeEnvelope } from "@pluma/contracts/realtime/protocol";
+import type { YjsSyncFrame } from "@pluma/contracts/realtime/yjs-sync";
 import * as Y from "yjs";
 
 export type AudioFrame = Extract<RealtimeEnvelope, { type: "audio" }>["payload"];

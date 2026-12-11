@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   nyhaInputSchema,
   type NyhaInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/heart-failure-risk/modes/classificacao-funcional-nyha/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/heart-failure-risk/modes/classificacao-funcional-nyha/schema";
 
 export const nyhaOptions = [
   {

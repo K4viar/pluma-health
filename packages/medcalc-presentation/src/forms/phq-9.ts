@@ -4,7 +4,7 @@ import { parseLeanQuestionnaire, type LeanQuestionnaireField } from "../index";
 import {
   phq9CompleteInputSchema,
   phq9InputSchema,
-} from "@medsuite/medcalc-core/apps/habits-screening-prevention/phq-9/schema";
+} from "@pluma/medcalc-core/apps/habits-screening-prevention/phq-9/schema";
 
 export function parseInput(form: SimpleFormState, fields: readonly LeanQuestionnaireField[]) {
   const complete = parseLeanQuestionnaire(form, fields, phq9CompleteInputSchema, {

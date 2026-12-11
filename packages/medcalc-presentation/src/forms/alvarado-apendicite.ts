@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   alvaradoInputSchema,
   type AlvaradoInput,
-} from "@medsuite/medcalc-core/apps/emergency-trauma/acute-appendicitis-risk/modes/alvarado-apendicite/schema";
+} from "@pluma/medcalc-core/apps/emergency-trauma/acute-appendicitis-risk/modes/alvarado-apendicite/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

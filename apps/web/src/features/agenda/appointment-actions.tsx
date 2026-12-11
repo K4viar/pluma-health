@@ -1,4 +1,4 @@
-import type { Appointment, AppointmentStatus } from "@medsuite/contracts/appointment";
+import type { Appointment, AppointmentStatus } from "@pluma/contracts/appointment";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CalendarClock, Link2, Play, RotateCcw, UserX, XCircle } from "lucide-react";

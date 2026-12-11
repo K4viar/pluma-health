@@ -2,8 +2,8 @@ import {
   AiRole,
   aiRoleLabels,
   type PublicClinicianAiSettings,
-} from "@medsuite/contracts/ai/provider-config";
-import { useToast } from "@medsuite/ui";
+} from "@pluma/contracts/ai/provider-config";
+import { useToast } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -23,7 +23,7 @@ import {
   providerForm,
   validateAiSettings,
   type ProviderForm,
-} from "@medsuite/client-runtime/ai-settings-form";
+} from "@pluma/client-runtime/ai-settings-form";
 import { CalculatorDiscoverySettings } from "./calculator-discovery";
 import { NativeExecutionPanel } from "./native-execution-panel";
 import { AiSetupGuide } from "./ai-setup-guide";

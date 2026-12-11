@@ -3,9 +3,9 @@ import type {
   TranscriptFinal,
   TranscriptInterim,
   TranscriptRefined,
-} from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/contracts/realtime/audio-stream";
 
-import type { EncounterTranscript } from "@medsuite/contracts/realtime/encounter-api";
+import type { EncounterTranscript } from "@pluma/contracts/realtime/encounter-api";
 
 export interface TranscriptFeed {
   readonly lastFinalSequence: Readonly<Record<string, number>>;

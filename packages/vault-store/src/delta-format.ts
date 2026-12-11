@@ -1,5 +1,5 @@
-import { UuidString } from "@medsuite/contracts/schema";
-import { canonicalBytes, verifyBytes } from "@medsuite/vault-crypto";
+import { UuidString } from "@pluma/contracts/schema";
+import { canonicalBytes, verifyBytes } from "@pluma/vault-crypto";
 import {
   createCipheriv,
   createDecipheriv,
@@ -18,7 +18,7 @@ import {
 } from "./format";
 
 export const deltaFormatVersion = 3 as const;
-const magic = Buffer.from("PEPDELTA\x03", "ascii");
+const magic = Buffer.from("PLUMADELTA\x03", "ascii");
 const commitmentBytes = 32;
 const lengthBytes = 4;
 const tagBytes = 16;
@@ -75,22 +75,22 @@ function canonicalValue<A, I>(schema: Schema.Codec<A, I>, bytes: Uint8Array, max
 }
 
 function headerBytes(header: Omit<DeltaHeader, "signature">) {
-  return canonicalBytes({ purpose: `pepdelta-header/v${header.version}`, ...header }, headerLimit);
+  return canonicalBytes({ purpose: `plumadelta-header/v${header.version}`, ...header }, headerLimit);
 }
 
 function packageCommitment(key: Buffer, ...parts: Buffer[]) {
-  const mac = createHmac("sha256", key).update("pepdelta-commitment/v3\0");
+  const mac = createHmac("sha256", key).update("plumadelta-commitment/v3\0");
   for (const part of parts) mac.update(part);
   return mac.digest();
 }
 
 function packageKey(key: Buffer, commitment: Buffer) {
-  return createHmac("sha256", key).update("pepdelta-package-key/v3\0").update(commitment).digest();
+  return createHmac("sha256", key).update("plumadelta-package-key/v3\0").update(commitment).digest();
 }
 
 function publicationId(key: Buffer, unsignedHeader: Buffer): string {
   return createHmac("sha256", key)
-    .update("pepdelta-publication/v3\0")
+    .update("plumadelta-publication/v3\0")
     .update(unsignedHeader)
     .digest("hex");
 }

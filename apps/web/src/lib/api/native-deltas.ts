@@ -1,4 +1,4 @@
-import { createVaultDeltaOperations } from "@medsuite/client-runtime/operations";
+import { createVaultDeltaOperations } from "@pluma/client-runtime/operations";
 import { clientRuntime } from "../../connection/runtime";
 import { getActiveApiBaseUrl } from "./client";
 

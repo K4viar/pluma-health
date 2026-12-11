@@ -1,5 +1,5 @@
-import type { ContextPii } from "@medsuite/ai-pipeline";
-import type { NativePatient } from "@medsuite/contracts/native-patient";
+import type { ContextPii } from "@pluma/ai-pipeline";
+import type { NativePatient } from "@pluma/contracts/native-patient";
 import type { NativeClinicalRepository } from "./native-clinical";
 
 export function patientPii(repo: NativeClinicalRepository, patient: NativePatient): ContextPii {

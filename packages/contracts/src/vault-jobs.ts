@@ -26,7 +26,7 @@ const SnapshotResult = Schema.Struct({
   type: Schema.Literal("snapshot"),
   artifactId: UuidString,
   fileName: Schema.String.check(
-    Schema.isPattern(/^[a-f0-9-]+-g[0-9]+-[a-f0-9]{64}\.(?:pepvault|pepclinical)$/u),
+    Schema.isPattern(/^[a-f0-9-]+-g[0-9]+-[a-f0-9]{64}\.(?:plumavault|plumaclinical)$/u),
   ),
   sha256: Sha256,
   checkpoint: NativeCheckpointSchema,
@@ -60,7 +60,7 @@ const RestoreResult = Schema.Struct({
   previousVaultId: UuidString,
   safetyArtifactId: UuidString,
   safetyFileName: Schema.String.check(
-    Schema.isPattern(/^[a-f0-9-]+-g[0-9]+-[a-f0-9]{64}\.pepvault$/u),
+    Schema.isPattern(/^[a-f0-9-]+-g[0-9]+-[a-f0-9]{64}\.plumavault$/u),
   ),
   safetySha256: Sha256,
   sourceSha256: Sha256,

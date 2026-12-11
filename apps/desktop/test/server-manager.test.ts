@@ -5,13 +5,13 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Schema } from "effect";
-import { PlumaEnvironmentResponseSchema } from "@medsuite/contracts/environment";
-import { MedCalcEvaluation, MedCalcHealth } from "@medsuite/contracts/medcalc/http";
+import { PlumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
+import { MedCalcEvaluation, MedCalcHealth } from "@pluma/contracts/medcalc/http";
 import {
   webSocketTicketPath,
   webSocketTicketProtocol,
   webSocketTicketSchema,
-} from "@medsuite/contracts/ws";
+} from "@pluma/contracts/ws";
 import { DesktopServerManager, resolveServerLaunchSpec } from "../src/server-manager";
 
 const REPO_ROOT = resolve(import.meta.dir, "../../..");
@@ -164,7 +164,7 @@ describe("DesktopServerManager", () => {
       mkdirSync(serverDir, { recursive: true });
       const serverBin = join(
         serverDir,
-        process.platform === "win32" ? "pep-local.exe" : "pep-local",
+        process.platform === "win32" ? "pluma-health.exe" : "pluma-health",
       );
       const leanBin = join(
         serverDir,
@@ -200,7 +200,7 @@ describe("DesktopServerManager", () => {
 
   test("boots embedded server with desktopShell capability, serves native Lean MedCalc, and closes WebSockets with 1001 on stop", async () => {
     const dir = mkdtempSync(join(tmpdir(), "pluma-desktop-manager-"));
-    const vaultPath = join(dir, "clinic.pepvault");
+    const vaultPath = join(dir, "clinic.plumavault");
     const options = {
       packaged: false,
       repoRoot: REPO_ROOT,

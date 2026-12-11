@@ -1,4 +1,4 @@
-import { consultationSchema, type RichTextContent } from "@medsuite/contracts/consultation";
+import { consultationSchema, type RichTextContent } from "@pluma/contracts/consultation";
 import type { JSONContent } from "@tiptap/react";
 import { Schema } from "effect";
 

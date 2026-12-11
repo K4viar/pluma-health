@@ -5,28 +5,28 @@ import { join } from "node:path";
 import {
   clinicalFormDraftOutputSchema,
   consultationOutputSchema,
-} from "@medsuite/contracts/consultation";
+} from "@pluma/contracts/consultation";
 import {
   appointmentListOutputSchema,
   appointmentOutputSchema,
-} from "@medsuite/contracts/appointment";
-import { auditEventListOutputSchema } from "@medsuite/contracts/audit";
+} from "@pluma/contracts/appointment";
+import { auditEventListOutputSchema } from "@pluma/contracts/audit";
 import {
   VersionedEncounterLabResult,
   PatientLongitudinalContext,
-} from "@medsuite/contracts/realtime/encounter-api";
+} from "@pluma/contracts/realtime/encounter-api";
 import {
   prescriptionOutputSchema,
   prescriptionPreviewOutputSchema,
-} from "@medsuite/contracts/prescription";
-import { clinicalSummaryOutputSchema } from "@medsuite/contracts/clinical-summary";
-import { dashboardOutputSchema } from "@medsuite/contracts/dashboard";
-import { examRequestOutputSchema } from "@medsuite/contracts/exam-request";
-import { medicalCertificateOutputSchema } from "@medsuite/contracts/certificate";
-import { patientDocumentOutputSchema } from "@medsuite/contracts/patient-document";
-import { clinicalRevisionListOutputSchema } from "@medsuite/contracts/revision";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { readNativeSystemAudit } from "@medsuite/projections/system-audit";
+} from "@pluma/contracts/prescription";
+import { clinicalSummaryOutputSchema } from "@pluma/contracts/clinical-summary";
+import { dashboardOutputSchema } from "@pluma/contracts/dashboard";
+import { examRequestOutputSchema } from "@pluma/contracts/exam-request";
+import { medicalCertificateOutputSchema } from "@pluma/contracts/certificate";
+import { patientDocumentOutputSchema } from "@pluma/contracts/patient-document";
+import { clinicalRevisionListOutputSchema } from "@pluma/contracts/revision";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { readNativeSystemAudit } from "@pluma/projections/system-audit";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
 
 const fixtures: Awaited<ReturnType<typeof createNativeHttpFixture>>[] = [];

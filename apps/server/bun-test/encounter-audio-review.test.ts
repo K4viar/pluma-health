@@ -1,16 +1,16 @@
 import { expect, test } from "bun:test";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Schema } from "effect";
-import { prepareTranscriptFinal } from "@medsuite/clinical-facts/record";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
+import { prepareTranscriptFinal } from "@pluma/clinical-facts/record";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import {
   AcousticUncertainty,
   AudioReviewTelemetry,
-} from "@medsuite/contracts/realtime/audio-stream";
-import { EncounterCaptureSession } from "@medsuite/contracts/realtime/encounter-api";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { readVaultSession } from "@medsuite/server-runtime/native-auth";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
+} from "@pluma/contracts/realtime/audio-stream";
+import { EncounterCaptureSession } from "@pluma/contracts/realtime/encounter-api";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { readVaultSession } from "@pluma/server-runtime/native-auth";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { createNativeHttpFixture } from "./native-http-helpers";
 
 test("audio review returns the scoped PCM window and commits one resolution on concurrent retries", async () => {

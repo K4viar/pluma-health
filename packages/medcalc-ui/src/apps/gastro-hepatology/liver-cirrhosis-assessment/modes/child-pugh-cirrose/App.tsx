@@ -5,8 +5,8 @@ import {
   useLeanFormOptions,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateChildPugh } from "@medsuite/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/child-pugh-cirrose/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/child-pugh-cirrose";
+import { evaluateChildPugh } from "@pluma/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/child-pugh-cirrose/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/child-pugh-cirrose";
 
 export default function App({ meta }: CalculatorAppProps) {
   const displayFields = useLeanFormOptions(meta.id, fields);

@@ -1,17 +1,17 @@
 import type { SessionMarker } from "./session";
 import type { TelemetryHistory } from "./history";
 import type { ProcessMonitor } from "./processes";
-import type { GpuSchedulerSnapshot } from "@medsuite/server-runtime/gpu-scheduler";
+import type { GpuSchedulerSnapshot } from "@pluma/server-runtime/gpu-scheduler";
 import { randomUUID } from "node:crypto";
 import { freemem, totalmem } from "node:os";
-import { AiRole, type AiRole as Role } from "@medsuite/contracts/ai/provider-config";
+import { AiRole, type AiRole as Role } from "@pluma/contracts/ai/provider-config";
 import { Effect, Schema } from "effect";
 import {
   telemetryFeatureSchema,
   type TelemetryFeature,
   type TelemetryPreferences,
   type TelemetryStatus,
-} from "@medsuite/contracts/settings";
+} from "@pluma/contracts/settings";
 import { defaultPreferences, loadTelemetryPreferences } from "./preferences";
 import manifest from "../../package.json" with { type: "json" };
 

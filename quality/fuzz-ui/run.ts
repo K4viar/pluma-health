@@ -32,9 +32,9 @@ function setting(key: string, fallback: number, min: number, max: number) {
 }
 
 async function run() {
-  const seed = setting("MEDSUITE_FUZZ_SEED", 42, -2147483648, 2147483647);
-  const runsPerViewport = setting("MEDSUITE_FUZZ_RUNS", 3, 1, 10000);
-  const maxCommands = setting("MEDSUITE_FUZZ_MAX_COMMANDS", 12, 1, 1000);
+  const seed = setting("PLUMA_FUZZ_SEED", 42, -2147483648, 2147483647);
+  const runsPerViewport = setting("PLUMA_FUZZ_RUNS", 3, 1, 10000);
+  const maxCommands = setting("PLUMA_FUZZ_MAX_COMMANDS", 12, 1, 1000);
   const stats: {
     screen: Screen;
     examples: number;
@@ -43,7 +43,7 @@ async function run() {
   }[] = [];
   mkdirSync(output, { recursive: true });
   const clinic = await createChaoticClinicVault({ seed });
-  const work = mkdtempSync(join(tmpdir(), "medsuite-ui-fuzz-"));
+  const work = mkdtempSync(join(tmpdir(), "pluma-ui-fuzz-"));
   let browser: Browser | undefined;
   const summary = () =>
     writeFileSync(
@@ -152,7 +152,7 @@ async function exercise(
       },
     ]);
     await context.addInitScript((theme) => {
-      localStorage.setItem("pep-local-onboarding-seen", "true");
+      localStorage.setItem("pluma-health-onboarding-seen", "true");
       if (!localStorage.getItem("theme")) localStorage.setItem("theme", theme);
     }, screen.colorScheme);
     await context.tracing.start({ screenshots: true, snapshots: true, sources: true });

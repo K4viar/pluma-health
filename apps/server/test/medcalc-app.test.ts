@@ -8,7 +8,7 @@ import {
   createNativeLeanEngineAdapter,
   PersistentLeanNativePool,
   PersistentLeanNativeWorker,
-} from "@medsuite/medcalc-core/lean/native";
+} from "@pluma/medcalc-core/lean/native";
 
 import { API_VERSION, createMedCalcRoutes } from "../src/medcalc/app";
 

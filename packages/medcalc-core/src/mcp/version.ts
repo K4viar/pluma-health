@@ -1,4 +1,4 @@
-export { MEDCALC_API_VERSION as API_VERSION } from "@medsuite/contracts/medcalc/http";
+export { MEDCALC_API_VERSION as API_VERSION } from "@pluma/contracts/medcalc/http";
 
 export const MCP_LEGACY_BATCH_VERSION = "2025-03-26";
 export const MCP_DEFAULT_VERSION = "2025-11-25";

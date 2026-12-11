@@ -3,7 +3,7 @@ import type {
   LocalResourceId,
   LocalResourceStatus,
   LocalResourcesStatus,
-} from "@medsuite/contracts/ai/local-resources";
+} from "@pluma/contracts/ai/local-resources";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileSearch, Mic, Sparkles, Calculator, Trash2, Shield } from "lucide-react";
 import { useState } from "react";

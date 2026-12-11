@@ -31,7 +31,7 @@ import type { FieldErrors, RawQSofaFormState, RawSofaFormState } from "./formSta
 import type {
   QSofaResult,
   SofaClassicResult,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/sofa/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/sofa/schema";
 
 type SystemKey = (typeof SYSTEM_FIELDS)[number]["key"];
 

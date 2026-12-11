@@ -1,1 +1,1 @@
-export * from "@medsuite/medcalc-presentation/instruments/has-bled";
+export * from "@pluma/medcalc-presentation/instruments/has-bled";

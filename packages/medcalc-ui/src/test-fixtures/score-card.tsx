@@ -6,11 +6,11 @@ import {
   type ComputableScoreCard,
   type PartialScoreCard,
   type TriStateField,
-} from "@medsuite/contracts";
+} from "@pluma/contracts";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { EmbeddedScoreCard } from "../index";
-import { knownInputs } from "@medsuite/medcalc-core/calculator-fields";
+import { knownInputs } from "@pluma/medcalc-core/calculator-fields";
 import { recalculateScore } from "../score-card-model";
 
 const identity = {

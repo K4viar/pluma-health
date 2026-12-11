@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateCamIcu } from "@medsuite/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/cam-icu-delirium/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/cam-icu-delirium";
+import { evaluateCamIcu } from "@pluma/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/cam-icu-delirium/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/cam-icu-delirium";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

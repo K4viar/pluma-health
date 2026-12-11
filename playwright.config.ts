@@ -1,12 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 import { resolve } from "node:path";
-const useStatic = process.env.PEP_LOCAL_E2E_STATIC === "1";
-const apiPort = Number(process.env.PEP_LOCAL_TEST_API_PORT ?? 18877);
-const webPort = useStatic ? apiPort : Number(process.env.PEP_LOCAL_TEST_WEB_PORT ?? 15173);
+const useStatic = process.env.PLUMA_E2E_STATIC === "1";
+const apiPort = Number(process.env.PLUMA_TEST_API_PORT ?? 18877);
+const webPort = useStatic ? apiPort : Number(process.env.PLUMA_TEST_WEB_PORT ?? 15173);
 const apiBaseUrl = "http://127.0.0.1:" + apiPort;
 const webBaseUrl = useStatic ? apiBaseUrl : "http://127.0.0.1:" + webPort;
 const databasePath =
-  process.env.PEP_LOCAL_TEST_VAULT_PATH ?? resolve("output/e2e", "clinic.pepvault");
+  process.env.PLUMA_TEST_VAULT_PATH ?? resolve("output/e2e", "clinic.plumavault");
 export default defineConfig({
   testDir: "quality/e2e",
   testMatch: "**/*.spec.ts",
@@ -32,10 +32,10 @@ export default defineConfig({
       timeout: 30000,
       reuseExistingServer: false,
       env: {
-        PEP_LOCAL_VAULT_PATH: databasePath,
-        PEP_LOCAL_PORT: String(apiPort),
-        PEP_LOCAL_WEB_ORIGIN: webBaseUrl,
-        PEP_LOCAL_DISABLE_OS_KEYRING: "1",
+        PLUMA_VAULT_PATH: databasePath,
+        PLUMA_PORT: String(apiPort),
+        PLUMA_WEB_ORIGIN: webBaseUrl,
+        PLUMA_DISABLE_OS_KEYRING: "1",
         PLUMA_TELEMETRY_ENABLED: "false",
         PLUMA_POSTHOG_TOKEN: "",
         PLUMA_TELEMETRY_RELAY_URL: "",
@@ -47,7 +47,7 @@ export default defineConfig({
       : [
           {
             command:
-              "bun run --filter @medsuite/web dev --port " +
+              "bun run --filter @pluma/web dev --port " +
               webPort +
               " --strictPort --bypass-lock",
             url: webBaseUrl,

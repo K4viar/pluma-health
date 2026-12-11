@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateDas28Esr } from "@medsuite/medcalc-core/apps/rheumatology-dermatology/das28-rheumatoid-arthritis/modes/das-28-vhs-artrite-reumatoide/calculate";
+import { evaluateDas28Esr } from "@pluma/medcalc-core/apps/rheumatology-dermatology/das28-rheumatoid-arthritis/modes/das-28-vhs-artrite-reumatoide/calculate";
 import {
   parseInput,
   das28EsrFields,
-} from "@medsuite/medcalc-presentation/forms/das-28-vhs-artrite-reumatoide";
+} from "@pluma/medcalc-presentation/forms/das-28-vhs-artrite-reumatoide";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

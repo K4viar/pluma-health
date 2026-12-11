@@ -1,4 +1,4 @@
-import { calculatorRegistry } from "@medsuite/medcalc-core";
+import { calculatorRegistry } from "@pluma/medcalc-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Hub } from "../../hub";

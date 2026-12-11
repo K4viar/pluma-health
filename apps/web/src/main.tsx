@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import { ThemeProvider } from "@medsuite/medcalc-ui";
+import { ThemeProvider } from "@pluma/medcalc-ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";

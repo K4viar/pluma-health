@@ -1,5 +1,5 @@
-import { classifyOriginProvider } from "@medsuite/client-runtime/connection";
-import { DotCircle, Popover, WaveBars } from "@medsuite/ui";
+import { classifyOriginProvider } from "@pluma/client-runtime/connection";
+import { DotCircle, Popover, WaveBars } from "@pluma/ui";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   HelpCircle,

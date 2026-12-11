@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateNafldFibrosis } from "@medsuite/medcalc-core/apps/gastro-hepatology/liver-fibrosis-risk/modes/fibrose-da-doenca-hepatica-gordurosa-nao-alcoolica/calculate";
+import { evaluateNafldFibrosis } from "@pluma/medcalc-core/apps/gastro-hepatology/liver-fibrosis-risk/modes/fibrose-da-doenca-hepatica-gordurosa-nao-alcoolica/calculate";
 import {
   parseInput,
   nafldFibrosisFields,
-} from "@medsuite/medcalc-presentation/forms/fibrose-da-doenca-hepatica-gordurosa-nao-alcoolica";
+} from "@pluma/medcalc-presentation/forms/fibrose-da-doenca-hepatica-gordurosa-nao-alcoolica";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

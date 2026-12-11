@@ -1,4 +1,4 @@
-import { ocrReportText } from "@medsuite/client-runtime/lab-review";
+import { ocrReportText } from "@pluma/client-runtime/lab-review";
 import { useState } from "react";
 import type { Hub } from "../hub";
 import { chooseKnowledgeFile } from "../patient-files";

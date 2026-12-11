@@ -1,4 +1,4 @@
-import type { PlumaAccessEndpoint, PlumaEnvironment } from "@medsuite/contracts/environment";
+import type { PlumaAccessEndpoint, PlumaEnvironment } from "@pluma/contracts/environment";
 import { endpointToProfile, hasTrustedOrigin } from "../environment/endpoint";
 import type { ConnectionProfile } from "./model";
 

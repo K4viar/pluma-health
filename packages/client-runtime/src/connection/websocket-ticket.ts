@@ -1,10 +1,10 @@
-import { TransportError } from "@medsuite/contracts/errors";
+import { TransportError } from "@pluma/contracts/errors";
 import {
   webSocketTicketPath,
   webSocketTicketProtocol,
   webSocketTicketSchema,
   type WebSocketTicketTarget,
-} from "@medsuite/contracts/ws";
+} from "@pluma/contracts/ws";
 import { Schema } from "effect";
 import { captureOperationAccess } from "../authorization/request-access";
 import type { ClientHttpOptions } from "../rpc/client";

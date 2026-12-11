@@ -1,16 +1,16 @@
 import { Schema } from "effect";
-import { fieldSchemas } from "@medsuite/medcalc-core/calculator-fields";
-import { parseLocalDateTime } from "@medsuite/medcalc-core/shared/lib/localDateTime";
+import { fieldSchemas } from "@pluma/medcalc-core/calculator-fields";
+import { parseLocalDateTime } from "@pluma/medcalc-core/shared/lib/localDateTime";
 import {
   isAmbiguousThousandsGrouping,
   parseFiniteNumber,
-} from "@medsuite/medcalc-core/shared/lib/numbers";
-import { specializedFieldHints } from "@medsuite/medcalc-presentation/native-form";
-import { PEDIATRIC_GCS_OPTIONS_BY_AGE } from "@medsuite/medcalc-presentation/instruments/glasgow-pediatrica";
+} from "@pluma/medcalc-core/shared/lib/numbers";
+import { specializedFieldHints } from "@pluma/medcalc-presentation/native-form";
+import { PEDIATRIC_GCS_OPTIONS_BY_AGE } from "@pluma/medcalc-presentation/instruments/glasgow-pediatrica";
 import {
   CATEGORY_NAMES,
   fetalMeasurementDisplays,
-} from "@medsuite/medcalc-presentation/instruments/fetal-biometry";
+} from "@pluma/medcalc-presentation/instruments/fetal-biometry";
 
 export const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
 const isTextList = Schema.is(Schema.Array(Schema.String));

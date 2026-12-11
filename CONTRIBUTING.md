@@ -5,7 +5,7 @@ O Pluma Health é mantido com foco em segurança clínica, isolamento criptográ
 ## Segurança primeiro
 
 - **Vulnerabilidades:** nunca abra issues ou PRs públicos para falhas de segurança. Use o canal privado descrito em [SECURITY.md](SECURITY.md).
-- **Privacidade:** nunca envie dados reais de pacientes, prontuários, cofres `.pepvault`, deltas `.pepdelta`, chaves ou credenciais em commits, testes, logs ou capturas de tela. Use exclusivamente registros sintéticos e domínios `.invalid`.
+- **Privacidade:** nunca envie dados reais de pacientes, prontuários, cofres `.plumavault`, deltas `.plumadelta`, chaves ou credenciais em commits, testes, logs ou capturas de tela. Use exclusivamente registros sintéticos e domínios `.invalid`.
 
 ## Escopo das contribuições
 

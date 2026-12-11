@@ -5,7 +5,7 @@ import {
   khoranaInputSchema,
   type KhoranaCancerSite,
   type KhoranaInput,
-} from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/khorana-risco-de-tev/schema";
+} from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/khorana-risco-de-tev/schema";
 
 const khoranaCancerSiteOptions = [
   { value: "very-high-risk", label: "Estômago ou pâncreas" },

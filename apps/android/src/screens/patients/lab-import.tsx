@@ -6,8 +6,8 @@ import {
   labApproval,
   reviewRows,
   type LabReviewRow,
-} from "@medsuite/client-runtime/lab-review";
-import type { LabExtractionProposal } from "@medsuite/contracts/ai/ocr";
+} from "@pluma/client-runtime/lab-review";
+import type { LabExtractionProposal } from "@pluma/contracts/ai/ocr";
 import type { Hub } from "../../hub";
 import { chooseLabReport } from "../../patient-files";
 import { Action, Dialog, Field, Message, Section, SwitchRow } from "../../ui";

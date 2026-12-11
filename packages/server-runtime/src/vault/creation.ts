@@ -1,13 +1,13 @@
 import { linkSync, lstatSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
-import { VaultLifecycleError } from "@medsuite/contracts/vault";
-import type { acquireVaultLease } from "@medsuite/vault-store";
+import { VaultLifecycleError } from "@pluma/contracts/vault";
+import type { acquireVaultLease } from "@pluma/vault-store";
 import { readVaultMeta, syncDirectory, writeVaultMetaAtomic, type VaultMeta } from "./meta-store";
 
 type VaultLease = ReturnType<typeof acquireVaultLease>;
 const suffixes = ["", "-wal", "-shm", "-journal"];
 const entry = (path: string) => lstatSync(path, { bigint: true, throwIfNoEntry: false });
-const stagedPath = (path: string, id: string) => path + ".create-" + id + ".pepvault";
+const stagedPath = (path: string, id: string) => path + ".create-" + id + ".plumavault";
 
 function finishCreation(path: string, id: string, committed: boolean) {
   const staged = stagedPath(path, id);
@@ -51,7 +51,7 @@ export async function publishVaultCreation<A>(
   const path = lease.path;
   const staged = stagedPath(path, meta.vaultId);
   if (
-    !path.endsWith(".pepvault") ||
+    !path.endsWith(".plumavault") ||
     entry(metaPath) ||
     suffixes.some((suffix) => entry(path + suffix) || entry(staged + suffix))
   )

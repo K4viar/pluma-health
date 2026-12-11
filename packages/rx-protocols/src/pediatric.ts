@@ -1,4 +1,4 @@
-import { PediatricCheckInput, type PediatricCheckResult } from "@medsuite/contracts/rx/protocol";
+import { PediatricCheckInput, type PediatricCheckResult } from "@pluma/contracts/rx/protocol";
 import { Schema } from "effect";
 
 const decode = Schema.decodeUnknownOption(PediatricCheckInput);

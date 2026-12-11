@@ -26,7 +26,7 @@ afterEach(() => {
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "pluma-native-blobs-"));
   directories.push(directory);
-  const vault = await createVault(join(directory, "clinic.pepvault"), passphrase);
+  const vault = await createVault(join(directory, "clinic.plumavault"), passphrase);
   handles.push(vault);
   const patient = vault.append(command(), reducer);
   return { directory, vault, scopeId: patient.scopeId, blobId: crypto.randomUUID() };
@@ -87,7 +87,7 @@ test("chunked blobs round trip without plaintext, roll back failed iterations, e
   mkdirSync(local);
   mkdirSync(destination);
   const snapshot = await publishSnapshot(vault, local, destination);
-  const target = join(directory, "restored.pepvault");
+  const target = join(directory, "restored.plumavault");
   await restoreSnapshot(snapshot.path, passphrase, target);
   const restored = await openVault(target, passphrase);
   handles.push(restored);
@@ -171,7 +171,7 @@ test("blob ciphertext, missing chunk and manifest corruption fail closed before 
   vault.close();
 
   for (const mutation of ["ciphertext", "missing", "manifest"] as const) {
-    const copyPath = join(directory, `corrupt-${mutation}.pepvault`);
+    const copyPath = join(directory, `corrupt-${mutation}.plumavault`);
     copyFileSync(sourcePath, copyPath);
     const opened = await openVault(copyPath, passphrase);
     handles.push(opened);
@@ -226,7 +226,7 @@ test("audio TTL removes expired encrypted files, preserves durable references an
   mkdirSync(local);
   mkdirSync(snapshots);
   const receipt = await publishSnapshot(vault, local, snapshots);
-  const target = join(directory, "restored.pepvault");
+  const target = join(directory, "restored.plumavault");
   await restoreSnapshot(receipt.path, passphrase, target);
   const restored = await openVault(target, passphrase);
   handles.push(restored);
@@ -264,7 +264,7 @@ test("audio TTL removes expired encrypted files, preserves durable references an
   }
   const retiredSidecar = vault.path + "." + crypto.randomUUID() + "." + current + ".audio";
   const otherVaultSidecar =
-    join(directory, "another.pepvault.") + crypto.randomUUID() + "." + current + ".audio";
+    join(directory, "another.plumavault.") + crypto.randomUUID() + "." + current + ".audio";
   copyFileSync(filename(current), retiredSidecar);
   copyFileSync(filename(current), otherVaultSidecar);
 

@@ -1,4 +1,4 @@
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { Panel } from "../../components/ui/primitives";
 import { getSession, queryKeys } from "../../lib/api";

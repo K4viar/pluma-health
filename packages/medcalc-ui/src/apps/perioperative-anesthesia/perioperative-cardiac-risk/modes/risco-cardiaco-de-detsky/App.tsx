@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateDetsky } from "@medsuite/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/risco-cardiaco-de-detsky/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/risco-cardiaco-de-detsky";
+import { evaluateDetsky } from "@pluma/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/risco-cardiaco-de-detsky/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/risco-cardiaco-de-detsky";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

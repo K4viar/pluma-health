@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   vancomycinAdjustmentInputSchema,
   type VancomycinAdjustmentInput,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/ajuste-posologico-da-vancomicina/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/ajuste-posologico-da-vancomicina/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

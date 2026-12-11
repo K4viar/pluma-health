@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   ransonInputSchema,
   type RansonInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/acute-pancreatitis-risk/modes/ranson-pancreatite/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/acute-pancreatitis-risk/modes/ranson-pancreatite/schema";
 
 export const ransonFields: SimpleCalculatorField[] = [
   {

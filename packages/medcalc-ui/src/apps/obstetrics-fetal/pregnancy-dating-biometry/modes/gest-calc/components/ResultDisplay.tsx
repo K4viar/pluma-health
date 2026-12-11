@@ -2,9 +2,9 @@ import * as React from "react";
 import type {
   GestCalcCandidate,
   GestCalcResult,
-} from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
+} from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
 import { Baby, ArrowRight } from "lucide-react";
-import { type CalculatorInputReviewItem } from "@medsuite/medcalc-presentation";
+import { type CalculatorInputReviewItem } from "@pluma/medcalc-presentation";
 import {
   CalculatorBadge,
   CalculatorMetricCard,
@@ -18,7 +18,7 @@ import { formatGestCalcCopy } from "../resultCopy";
 import {
   METHOD_LABELS,
   formatCivilDate,
-} from "@medsuite/medcalc-presentation/instruments/gest-calc";
+} from "@pluma/medcalc-presentation/instruments/gest-calc";
 
 interface ResultDisplayProps {
   dumResult: GestCalcCandidate | null;

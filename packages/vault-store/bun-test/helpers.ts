@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import type { AppendCommand, ProjectionReducer } from "../src/index";
-import { newId } from "@medsuite/shared/ids";
+import { newId } from "@pluma/shared/ids";
 
 export const passphrase = "VAULT_RECOVERY_SENTINEL_6c7f4c79";
 export const sentinels: readonly [string, string, string, string, string] = [

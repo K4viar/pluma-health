@@ -56,7 +56,7 @@ import {
   toJsonSchema,
   toStandardSchema,
   updatePatientInputSchema,
-} from "@medsuite/contracts";
+} from "@pluma/contracts";
 
 const patientId = "00000000-0000-4000-8000-000000000001";
 const encounterId = "00000000-0000-4000-8000-000000000002";

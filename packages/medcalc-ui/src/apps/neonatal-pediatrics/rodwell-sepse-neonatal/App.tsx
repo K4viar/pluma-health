@@ -6,12 +6,12 @@ import {
   useLeanDescriptor,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateRodwellSepsis } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/rodwell-sepse-neonatal/calculate";
+import { evaluateRodwellSepsis } from "@pluma/medcalc-core/apps/neonatal-pediatrics/rodwell-sepse-neonatal/calculate";
 import {
   rodwellSepsisFieldsFromSchema,
   parseInput,
   rodwellSepsisFields,
-} from "@medsuite/medcalc-presentation/forms/rodwell-sepse-neonatal";
+} from "@pluma/medcalc-presentation/forms/rodwell-sepse-neonatal";
 
 const loadRodwellDescriptor = leanFormLoader(rodwellSepsisFieldsFromSchema);
 

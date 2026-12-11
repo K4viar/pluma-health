@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { NativeBackupPolicy, NativeJobSummary } from "@medsuite/contracts/vault-jobs";
-import { nativeRestoreUploadMaxBytes } from "@medsuite/contracts/vault-jobs";
-import { newId } from "@medsuite/shared/ids";
-import { ArcRings } from "@medsuite/ui";
+import type { NativeBackupPolicy, NativeJobSummary } from "@pluma/contracts/vault-jobs";
+import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
+import { newId } from "@pluma/shared/ids";
+import { ArcRings } from "@pluma/ui";
 import { Button, Field, Input, Panel } from "../components/ui/primitives";
 import { nativeBackups } from "../lib/api/native-backups";
 import { queryKeys } from "../lib/api/query-keys";
@@ -144,7 +144,7 @@ export function NativeBackupPanel() {
         <Panel>
           <h2 className="text-lg font-semibold">Histórico dos prontuários</h2>
           <p className="mt-2 text-sm text-clinical-muted">
-            Repositório clínico incremental (.pepclinical). Preserva registros concluídos,
+            Repositório clínico incremental (.plumaclinical). Preserva registros concluídos,
             documentos aprovados, adendos e arquivos clínicos. Cada alteração relevante gera uma
             versão; quando nada muda, a versão existente é verificada. Não restaura contas nem
             configurações do aplicativo.
@@ -175,7 +175,7 @@ export function NativeBackupPanel() {
       <Panel>
         <h2 className="text-lg font-semibold">Recuperação do aplicativo e do cofre</h2>
         <p className="mt-2 text-sm text-clinical-muted">
-          A cópia completa (.pepvault) restaura o cofre operacional: contas, configurações e todos
+          A cópia completa (.plumavault) restaura o cofre operacional: contas, configurações e todos
           os dados persistidos, inclusive transcrições e rascunhos. Use um destino separado do
           histórico clínico. Guarde a senha de recuperação fora deste computador.
         </p>
@@ -235,11 +235,11 @@ export function NativeBackupPanel() {
               O envio pelo navegador aceita até 64 MiB. Para cópias maiores disponíveis no servidor,
               escolha “Usar na restauração” na lista de cópias.
             </p>
-            <Field label="Arquivo de recuperação (.pepvault)">
+            <Field label="Arquivo de recuperação (.plumavault)">
               <input
                 ref={fileInput}
                 type="file"
-                accept=".pepvault"
+                accept=".plumavault"
                 disabled={restoreBusy}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -284,7 +284,7 @@ export function NativeBackupPanel() {
                     selectSource({ kind: "path", path: event.target.value });
                     if (source.kind !== "path" || draft.kind === "preflight") setPassphrase("");
                   }}
-                  placeholder="Caminho completo de uma cópia .pepvault"
+                  placeholder="Caminho completo de uma cópia .plumavault"
                 />
               </Field>
             ) : null}
@@ -431,7 +431,7 @@ function JobRow({
         {artifact ? (
           <div className="flex flex-wrap items-center gap-3">
             {job.result?.type === "snapshot" && job.result.clinicalArchive ? (
-              <span className="text-clinical-muted">Arquivo clínico seletivo (.pepclinical)</span>
+              <span className="text-clinical-muted">Arquivo clínico seletivo (.plumaclinical)</span>
             ) : job.result?.type === "snapshot" && job.result.repository ? (
               <span className="text-clinical-muted">Versão deduplicada (repositório)</span>
             ) : (
@@ -441,7 +441,7 @@ function JobRow({
               >
                 {job.result?.type === "restore"
                   ? "Baixar cópia anterior preservada"
-                  : "Baixar .pepvault"}
+                  : "Baixar .plumavault"}
               </a>
             )}
             {allowRestore && !(job.result?.type === "snapshot" && job.result.clinicalArchive) && (

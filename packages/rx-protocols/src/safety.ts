@@ -3,8 +3,8 @@ import {
   evaluatePrescriptionInteractions,
   normalizeMedicationSafetyText,
   type MedicationSafetyContext,
-} from "@medsuite/clinical-domain/medication-safety";
-import type { PrescriptionProposal, SafetyAlert } from "@medsuite/contracts/rx/proposal";
+} from "@pluma/clinical-domain/medication-safety";
+import type { PrescriptionProposal, SafetyAlert } from "@pluma/contracts/rx/proposal";
 import type { Drug } from "./catalog";
 
 export interface RxPatientContext extends MedicationSafetyContext {

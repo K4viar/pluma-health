@@ -1,4 +1,4 @@
-import { AppError } from "@medsuite/shared/errors";
+import { AppError } from "@pluma/shared/errors";
 import { Context, Deferred, Effect, Fiber, Layer, Scope, Semaphore } from "effect";
 
 export type GpuSlotId =
@@ -73,7 +73,7 @@ export class GpuScheduler extends Context.Service<
     readonly evict: (id: GpuSlotId) => Effect.Effect<boolean>;
     readonly status: () => Effect.Effect<GpuSchedulerSnapshot>;
   }
->()("@medsuite/server-runtime/GpuScheduler") {}
+>()("@pluma/server-runtime/GpuScheduler") {}
 
 interface SlotState {
   registration: GpuSlotRegistration;
@@ -132,7 +132,7 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
     const safetyMarginMib = options.safetyMarginMib ?? 768;
     const defaultIdleUnloadMs = options.defaultIdleUnloadMs ?? 60_000;
     const fallbackTotalVramMib = options.fallbackTotalVramMib ?? 11_200;
-    const configuredTimeoutMs = Number(process.env.PEP_LOCAL_GPU_HANDOFF_TIMEOUT_MS);
+    const configuredTimeoutMs = Number(process.env.PLUMA_GPU_HANDOFF_TIMEOUT_MS);
     const handoffTimeoutMs =
       options.handoffTimeoutMs ??
       (Number.isInteger(configuredTimeoutMs) && configuredTimeoutMs > 0

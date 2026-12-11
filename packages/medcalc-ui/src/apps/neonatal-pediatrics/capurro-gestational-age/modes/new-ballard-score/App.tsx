@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
-import { type SimpleCalculatorField, type SimpleFormState } from "@medsuite/medcalc-presentation";
+import { type SimpleCalculatorField, type SimpleFormState } from "@pluma/medcalc-presentation";
 import {
   CalculatorActionButton,
   CalculatorCanvas,
@@ -12,11 +12,11 @@ import {
   useLeanDescriptor,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateNewBallard } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/new-ballard-score/calculate";
+import { evaluateNewBallard } from "@pluma/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/new-ballard-score/calculate";
 import {
   newBallardFieldsFromSchema,
   parseInput,
-} from "@medsuite/medcalc-presentation/forms/new-ballard-score";
+} from "@pluma/medcalc-presentation/forms/new-ballard-score";
 
 const scoreSheet = "https://www.ballardscore.com/ScoreSheet/ScoreSheet";
 const illustrationRows: Readonly<Record<string, string>> = {

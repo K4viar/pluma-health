@@ -1,10 +1,10 @@
 import { isOcrExtractionPath } from "./native-ocr-routes";
 import type { Context, Hono } from "hono";
-import { ocrMaxBytes } from "@medsuite/contracts/ai/ocr";
+import { ocrMaxBytes } from "@pluma/contracts/ai/ocr";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
-import { nativeRestoreUploadMaxBytes } from "@medsuite/contracts/vault-jobs";
-import { MedCalcService } from "@medsuite/server-runtime/medcalc";
+import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
+import { MedCalcService } from "@pluma/server-runtime/medcalc";
 import { createMedCalcRoutes } from "./medcalc/app";
 import type { CreateNativeAppInput } from "./native-app";
 import { discoverServerEndpoints } from "./network-endpoints";

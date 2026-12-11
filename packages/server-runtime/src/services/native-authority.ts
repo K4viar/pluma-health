@@ -1,6 +1,6 @@
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { AppError } from "@medsuite/shared/errors";
-import type { Vault } from "@medsuite/vault-store";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { AppError } from "@pluma/shared/errors";
+import type { Vault } from "@pluma/vault-store";
 import { readLocalAuthState } from "../auth/local-auth";
 
 export function currentVaultActor(vault: Vault, actor: NativeActor): NativeActor {

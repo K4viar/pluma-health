@@ -1,28 +1,28 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Context, Hono } from "hono";
 import { Schema } from "effect";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { AppError } from "@medsuite/shared/errors";
-import { encodeQrMatrix } from "@medsuite/shared/qr-svg";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { AppError } from "@pluma/shared/errors";
+import { encodeQrMatrix } from "@pluma/shared/qr-svg";
 import {
   prepareClinicalSigningInput,
   clinicalSigningAuthorization,
   clinicalSigningPoll,
   type SigningSourceKind,
   type ClinicalSigningProvider,
-} from "@medsuite/contracts/patient-document";
+} from "@pluma/contracts/patient-document";
 import {
   readVaultSession,
   readLocalAuthState,
   bindVerifiedSigningIdentity,
-} from "@medsuite/server-runtime/native-auth";
-import type { NativeClinicalRepository } from "@medsuite/server-runtime/native-clinical";
+} from "@pluma/server-runtime/native-auth";
+import type { NativeClinicalRepository } from "@pluma/server-runtime/native-clinical";
 import {
   finishRemotePades,
   type RemoteSigningAttempt,
-} from "@medsuite/vault-crypto/remote-signing";
-import { BirdIdSigningAttempt } from "@medsuite/vault-crypto/birdid";
-import { VidaasSigningAttempt } from "@medsuite/vault-crypto/vidaas";
+} from "@pluma/vault-crypto/remote-signing";
+import { BirdIdSigningAttempt } from "@pluma/vault-crypto/birdid";
+import { VidaasSigningAttempt } from "@pluma/vault-crypto/vidaas";
 import {
   prepareClinicalPdf,
   renderClinicalSourcePdfWithLayout,
@@ -33,14 +33,14 @@ import {
   ClinicalPdfLayoutError,
   type ClinicalPdfPart,
   type ClinicalPdfOptions,
-} from "@medsuite/vault-crypto/clinical-pdf";
+} from "@pluma/vault-crypto/clinical-pdf";
 import {
   createPadesCms,
   icpCertificateCpf,
   verifySerproDetached,
   verifyExternalClinicalPades,
-} from "@medsuite/vault-crypto/pades-cms";
-import { discoverIcpTrust } from "@medsuite/vault-crypto/icp-trust";
+} from "@pluma/vault-crypto/pades-cms";
+import { discoverIcpTrust } from "@pluma/vault-crypto/icp-trust";
 import {
   listWindowsCertificates,
   WindowsSigningError,
@@ -57,7 +57,7 @@ import {
 import type { NativeClinicalRunner } from "./native-clinical-routes";
 import { readRemoteSigningConfiguration, type VidaasConfiguration } from "./native-vidaas-config";
 import { archiveSigningEvidence } from "./native-signing-evidence";
-import { unsignedDocumentFooter } from "@medsuite/contracts/settings";
+import { unsignedDocumentFooter } from "@pluma/contracts/settings";
 
 type Prepared = Awaited<ReturnType<typeof prepareClinicalPdf>>;
 function authority(r: NativeClinicalRepository, c: Context, config: VidaasConfiguration | null) {

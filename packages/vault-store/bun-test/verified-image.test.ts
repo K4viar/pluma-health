@@ -19,7 +19,7 @@ function changeOnDisk(path: string, offset: number) {
 
 test("a physical receipt covers the full held database and refuses uncheckpointed WAL state", () => {
   const directory = mkdtempSync(join(tmpdir(), "pluma-verified-image-"));
-  const path = join(directory, "test.pepvault");
+  const path = join(directory, "test.plumavault");
   try {
     let last: VerifiedImage | null;
     {
@@ -51,7 +51,7 @@ test("a physical receipt covers the full held database and refuses uncheckpointe
       expect(last?.digest).not.toBe(first?.digest);
       expect(last && capture()?.unchangedFrom(last)).toBe(true);
     }
-    const copy = join(directory, "copy.pepvault");
+    const copy = join(directory, "copy.plumavault");
     copyFileSync(path, copy);
     using other = new Database(copy);
     const copied = other.transaction(() => VerifiedImage.capture(other, copy)).immediate();
@@ -65,7 +65,7 @@ test("a physical receipt covers the full held database and refuses uncheckpointe
 
 test("capture sees raw disk changes even on a cached page and holds the writer reservation", () => {
   const directory = mkdtempSync(join(tmpdir(), "pluma-verified-image-lock-"));
-  const path = join(directory, "test.pepvault");
+  const path = join(directory, "test.plumavault");
   try {
     using db = new Database(path, { create: true });
     db.exec("PRAGMA journal_mode=WAL");

@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   sapsIiInputSchema,
   type SapsIiInput,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/saps-ii-gravidade-em-cti/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/saps-ii-gravidade-em-cti/schema";
 
 const sapsIiChronicDiseaseOptions = [
   { value: "none", label: "Nenhuma" },

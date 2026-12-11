@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateBisap } from "@medsuite/medcalc-core/apps/gastro-hepatology/acute-pancreatitis-risk/modes/bisap-mortalidade-de-pancreatite/calculate";
+import { evaluateBisap } from "@pluma/medcalc-core/apps/gastro-hepatology/acute-pancreatitis-risk/modes/bisap-mortalidade-de-pancreatite/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/bisap-mortalidade-de-pancreatite";
+} from "@pluma/medcalc-presentation/forms/bisap-mortalidade-de-pancreatite";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

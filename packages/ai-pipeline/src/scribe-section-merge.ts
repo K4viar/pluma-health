@@ -1,6 +1,6 @@
-import type { SourceConflict } from "@medsuite/contracts/ai/scribe";
-import type { EncounterId } from "@medsuite/contracts/primitives/ids";
-import type { EvidenceRef } from "@medsuite/contracts/primitives/provenance";
+import type { SourceConflict } from "@pluma/contracts/ai/scribe";
+import type { EncounterId } from "@pluma/contracts/primitives/ids";
+import type { EvidenceRef } from "@pluma/contracts/primitives/provenance";
 import { concordantScribeClaims, protectScribeNotes } from "./scribe-note-conflicts";
 
 export function normalizeSectionKey(label: string) {

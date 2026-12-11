@@ -1,6 +1,6 @@
-import type { AppointmentStatus } from "@medsuite/contracts/appointment";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { civilDate } from "@medsuite/shared/agenda-calendar";
+import type { AppointmentStatus } from "@pluma/contracts/appointment";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { civilDate } from "@pluma/shared/agenda-calendar";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, ListPlus, Settings2 } from "lucide-react";

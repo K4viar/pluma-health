@@ -1,14 +1,14 @@
-import type { Consultation } from "@medsuite/contracts/consultation";
+import type { Consultation } from "@pluma/contracts/consultation";
 import {
   formatAge,
   formatCpf,
   formatDate,
   nextReturnStartAt,
-} from "@medsuite/shared/patient-display";
-import { localCalendarDay } from "@medsuite/shared/agenda-calendar";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import type { RevisionEntityType } from "@medsuite/contracts/revision";
-import { patientExtendedProfileSchema } from "@medsuite/contracts/clinical/workspace-ops";
+} from "@pluma/shared/patient-display";
+import { localCalendarDay } from "@pluma/shared/agenda-calendar";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import type { RevisionEntityType } from "@pluma/contracts/revision";
+import { patientExtendedProfileSchema } from "@pluma/contracts/clinical/workspace-ops";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
@@ -43,7 +43,7 @@ import {
   labAnalyteLabel,
   labCollectionDateLabel,
   labValueLabel,
-} from "@medsuite/client-runtime/lab-review";
+} from "@pluma/client-runtime/lab-review";
 import { AppointmentForm } from "../daybook";
 import type { PatientPanelProps } from "./types";
 

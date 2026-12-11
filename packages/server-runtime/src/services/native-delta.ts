@@ -1,6 +1,6 @@
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import type { Permission } from "@medsuite/contracts/permissions";
-import { DateTimeString } from "@medsuite/contracts/schema";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import type { Permission } from "@pluma/contracts/permissions";
+import { DateTimeString } from "@pluma/contracts/schema";
 import {
   DeltaApplyInputSchema,
   DeltaConflictReviewSchema,
@@ -8,23 +8,23 @@ import {
   DeltaPreflightInputSchema,
   DeltaResolutionFactSchema,
   DeltaResolveInputSchema,
-} from "@medsuite/contracts/vault-delta";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { projectionKindNamespace } from "@medsuite/projections/patient";
-import { decodeClinicalRecord } from "@medsuite/projections/record";
+} from "@pluma/contracts/vault-delta";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { projectionKindNamespace } from "@pluma/projections/patient";
+import { decodeClinicalRecord } from "@pluma/projections/record";
 import type { EventBusService } from "../events/event-bus";
 import { clinicalRecordChange } from "../native-clinical/context";
-import { validateDeltaGraph } from "@medsuite/projections/integrity";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { AppError } from "@medsuite/shared/errors";
+import { validateDeltaGraph } from "@pluma/projections/integrity";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { AppError } from "@pluma/shared/errors";
 import {
   applyDelta,
   exportDelta,
   inspectDelta,
   StreamResolutionType,
   VaultError,
-} from "@medsuite/vault-store";
-import type { AppendResult, Vault } from "@medsuite/vault-store";
+} from "@pluma/vault-store";
+import type { AppendResult, Vault } from "@pluma/vault-store";
 import { Effect, Schema } from "effect";
 import { mkdirSync } from "node:fs";
 import { basename } from "node:path";
@@ -165,7 +165,7 @@ export function makeDeltaOperations(
         const range = decodeInput(DeltaExportInputSchema, input);
         mkdirSync(exportDirectory, { recursive: true, mode: 0o700 });
         const delta = exportDelta(vault, { directory: exportDirectory, ...range });
-        return { path: delta.path, fileName: delta.sha256 + ".pepdelta", sha256: delta.sha256 };
+        return { path: delta.path, fileName: delta.sha256 + ".plumadelta", sha256: delta.sha256 };
       }),
     upload: (authority: DeltaAuthority, body: ReadableStream<Uint8Array> | null) =>
       Effect.gen(function* () {

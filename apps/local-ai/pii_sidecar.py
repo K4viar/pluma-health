@@ -389,7 +389,7 @@ def main():
             raise RuntimeError("OpenMed PII não identificou o e-mail fictício.")
         print(f"{engine.device.upper()} {engine.dtype_name}", flush=True)
         return
-    token = os.environ.get("MEDSUITE_LOCAL_AI_TOKEN")
+    token = os.environ.get("PLUMA_LOCAL_AI_TOKEN")
     if not token:
         raise RuntimeError("Token do sidecar OpenMed PII ausente.")
     engine = OpenMedPiiEngine(args.model)

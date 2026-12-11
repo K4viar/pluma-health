@@ -8,13 +8,13 @@ import { EncounterAudioService } from "./encounter-audio";
 import { EncounterAiService } from "./encounter-ai";
 import { EncounterCollaboration } from "./encounter-collaboration";
 import { EncounterFocusService } from "./encounter-focus";
-import { prepareNativeJobEvent } from "@medsuite/clinical-facts/jobs";
-import { clinicalRecordEventTypes } from "@medsuite/clinical-facts/record";
-import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { DateTimeString } from "@medsuite/contracts/schema";
-import type { NativeBackupPolicy, QueuedJobSummary } from "@medsuite/contracts/vault-jobs";
+import { prepareNativeJobEvent } from "@pluma/clinical-facts/jobs";
+import { clinicalRecordEventTypes } from "@pluma/clinical-facts/record";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { DateTimeString } from "@pluma/contracts/schema";
+import type { NativeBackupPolicy, QueuedJobSummary } from "@pluma/contracts/vault-jobs";
 import {
   NativeBackupPolicyInputSchema,
   NativeJobEventTypeSchema,
@@ -24,20 +24,20 @@ import {
   NativeRestorePreflightInputSchema,
   NativeSnapshotCreateInputSchema,
   nativeRestoreUploadMaxBytes,
-} from "@medsuite/contracts/vault-jobs";
-import { validateNativeGraph } from "@medsuite/projections/integrity";
-import { readNativeJob } from "@medsuite/projections/jobs";
-import { getClinicalRecord, listClinicalRecords } from "@medsuite/projections/record";
+} from "@pluma/contracts/vault-jobs";
+import { validateNativeGraph } from "@pluma/projections/integrity";
+import { readNativeJob } from "@pluma/projections/jobs";
+import { getClinicalRecord, listClinicalRecords } from "@pluma/projections/record";
 import {
   nativeSystemAuditReducer,
   nativeVaultReducer,
   readNativeSystemAudit,
-} from "@medsuite/projections/system-audit";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/projections/system-audit";
+import { AppError } from "@pluma/shared/errors";
 import { ArchiveHoldConflict } from "./archive-hold";
 import { prepareClinicalArchive } from "./clinical-archive-work";
-import { newId } from "@medsuite/shared/ids";
-import type { SnapshotReceipt, Vault } from "@medsuite/vault-store";
+import { newId } from "@pluma/shared/ids";
+import type { SnapshotReceipt, Vault } from "@pluma/vault-store";
 import {
   expandSnapshot,
   openVault,
@@ -45,7 +45,7 @@ import {
   isClinicalArchive,
   publishSnapshot,
   restoreVerifiedSnapshot,
-} from "@medsuite/vault-store";
+} from "@pluma/vault-store";
 import { Context, Effect, Exit, Layer, Schedule, Schema, Semaphore, Stream } from "effect";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -823,7 +823,7 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                   yield* Effect.tryPromise({
                     try: async (signal) => {
                       let source: Vault | undefined, bytes: Buffer | undefined, digest: string;
-                      const expanded = join(staging, "source.pepvault");
+                      const expanded = join(staging, "source.plumavault");
                       try {
                         if (!isCurrent()) throw new AppError("Prévia cancelada.", 409);
                         if (data.uploadId) {
@@ -987,7 +987,7 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
                           "O cofre mudou desde a prévia. Confira novamente antes de restaurar.",
                           409,
                         );
-                      const staged = join(dirname(path), ".restore-next-" + newId() + ".pepvault");
+                      const staged = join(dirname(path), ".restore-next-" + newId() + ".plumavault");
                       stagedCopy = await restoreVerifiedSnapshot(
                         preview.source,
                         data.passphrase,

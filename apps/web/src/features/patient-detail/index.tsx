@@ -1,5 +1,5 @@
-import { Skeleton } from "@medsuite/ui";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { Skeleton } from "@pluma/ui";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { ActivityIcon, Panel } from "../../components/ui/primitives";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";

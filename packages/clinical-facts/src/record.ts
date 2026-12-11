@@ -1,33 +1,33 @@
-import { UuidString } from "@medsuite/contracts/schema";
-import { StoredClinicianAiSettings } from "@medsuite/contracts/ai/provider-config";
+import { UuidString } from "@pluma/contracts/schema";
+import { StoredClinicianAiSettings } from "@pluma/contracts/ai/provider-config";
 import { Effect, Record as EffectRecord, Schema } from "effect";
-import { appointmentSchema } from "@medsuite/contracts/appointment";
+import { appointmentSchema } from "@pluma/contracts/appointment";
 import {
   consultationSchema,
   encounterDraftRecordSchema,
   clinicalFormDraftRecordSchema,
-} from "@medsuite/contracts/consultation";
-import { clinicalSummarySchema, vitalSignsSchema } from "@medsuite/contracts/clinical-summary";
-import { patientSafetyEntrySchema } from "@medsuite/contracts/patient-safety";
-import { prescriptionSchema } from "@medsuite/contracts/prescription";
-import { examRequestSchema } from "@medsuite/contracts/exam-request";
+} from "@pluma/contracts/consultation";
+import { clinicalSummarySchema, vitalSignsSchema } from "@pluma/contracts/clinical-summary";
+import { patientSafetyEntrySchema } from "@pluma/contracts/patient-safety";
+import { prescriptionSchema } from "@pluma/contracts/prescription";
+import { examRequestSchema } from "@pluma/contracts/exam-request";
 import {
   AudioArchiveGovernance,
   patientDocumentSchema,
-} from "@medsuite/contracts/patient-document";
-import { medicalCertificateSchema } from "@medsuite/contracts/certificate";
-import { appSettingsSchema } from "@medsuite/contracts/settings";
+} from "@pluma/contracts/patient-document";
+import { medicalCertificateSchema } from "@pluma/contracts/certificate";
+import { appSettingsSchema } from "@pluma/contracts/settings";
 import {
   encounterDocumentSchema,
   letterheadSchema,
-} from "@medsuite/contracts/clinical/encounter-documents";
+} from "@pluma/contracts/clinical/encounter-documents";
 import {
   assistantMemorySchema,
   documentTemplateSchema,
   knowledgeDocumentSchema,
   savedPromptSchema,
-} from "@medsuite/contracts/clinical/library";
-import { assistantThreadSchema } from "@medsuite/contracts/ai/assistant";
+} from "@pluma/contracts/clinical/library";
+import { assistantThreadSchema } from "@pluma/contracts/ai/assistant";
 import {
   clinicLocationSchema,
   clinicServiceSchema,
@@ -35,7 +35,7 @@ import {
   scheduleAvailabilitySchema,
   scheduleBlockSchema,
   waitlistEntrySchema,
-} from "@medsuite/contracts/clinical/schedule";
+} from "@pluma/contracts/clinical/schedule";
 import {
   apiKeyRecordSchema,
   googleCalendarBindingSchema,
@@ -45,14 +45,14 @@ import {
   patientExtendedProfileSchema,
   patientGroupSchema,
   pendingItemSchema,
-} from "@medsuite/contracts/clinical/workspace-ops";
-import { NativeActorSchema, NativeRevisionSchema } from "@medsuite/contracts/native-patient";
-import type { NativeActor, NativeRevision } from "@medsuite/contracts/native-patient";
-import { jsonValueSchema } from "@medsuite/contracts/shared";
-import type { JsonValue } from "@medsuite/contracts/shared";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+} from "@pluma/contracts/clinical/workspace-ops";
+import { NativeActorSchema, NativeRevisionSchema } from "@pluma/contracts/native-patient";
+import type { NativeActor, NativeRevision } from "@pluma/contracts/native-patient";
+import { jsonValueSchema } from "@pluma/contracts/shared";
+import type { JsonValue } from "@pluma/contracts/shared";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { ClinicalFactError } from "./patient";
-import { NativeBackupPolicySchema } from "@medsuite/contracts/vault-jobs";
+import { NativeBackupPolicySchema } from "@pluma/contracts/vault-jobs";
 
 import { AcceptedScoreFactSchema, LabResultSchema, TranscriptFinalSchema } from "./longitudinal";
 import type { AcceptedScoreFact, TranscriptFinal } from "./longitudinal";

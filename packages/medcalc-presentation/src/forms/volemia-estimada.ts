@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   estimatedBloodVolumeInputSchema,
   type EstimatedBloodVolumeInput,
-} from "@medsuite/medcalc-core/apps/endocrine-metabolic-nutrition/volemia-estimada/schema";
+} from "@pluma/medcalc-core/apps/endocrine-metabolic-nutrition/volemia-estimada/schema";
 
 export const estimatedBloodVolumeFields: SimpleCalculatorField[] = [
   {

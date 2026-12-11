@@ -105,7 +105,7 @@ def main():
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
     folder = "pluma-health" if sys.platform.startswith("linux") else "Pluma Health"
-    target = Path(os.environ.get("PEP_LOCAL_NEMOTRON_DIR") or base / folder / "nemotron").resolve()
+    target = Path(os.environ.get("PLUMA_NEMOTRON_DIR") or base / folder / "nemotron").resolve()
     models = target / "models"
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
     models.mkdir(mode=0o700, exist_ok=True)

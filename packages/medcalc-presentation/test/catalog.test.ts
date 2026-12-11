@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { getLeanCatalog } from "@medsuite/medcalc-core/lean/index";
-import { calculatorRegistry } from "@medsuite/medcalc-core/registry";
+import { getLeanCatalog } from "@pluma/medcalc-core/lean/index";
+import { calculatorRegistry } from "@pluma/medcalc-core/registry";
 import { questionnaireFieldsFromSchema } from "../src/leanQuestionnaireForm";
 import { createPresentationCatalog } from "../src/registry";
 

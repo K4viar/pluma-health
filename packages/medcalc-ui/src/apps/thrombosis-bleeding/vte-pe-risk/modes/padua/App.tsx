@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluatePadua } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/padua/calculate";
-import { parseInput, paduaFields } from "@medsuite/medcalc-presentation/forms/padua";
+import { evaluatePadua } from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/padua/calculate";
+import { parseInput, paduaFields } from "@pluma/medcalc-presentation/forms/padua";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

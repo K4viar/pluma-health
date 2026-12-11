@@ -5,19 +5,19 @@ import {
   rxSettingLabel,
   suggestReferenceProtocols,
   type RxSuggestionContext,
-} from "@medsuite/client-runtime/rx-library";
-import { clinicalTemplateFieldLabel } from "@medsuite/shared/rich-text";
-import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
+} from "@pluma/client-runtime/rx-library";
+import { clinicalTemplateFieldLabel } from "@pluma/shared/rich-text";
+import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import type {
   ComputableScoreCard,
   ScoreProposalCard,
-} from "@medsuite/contracts/medcalc/extraction";
-import type { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
-import type { RxProtocol } from "@medsuite/contracts/rx/protocol";
-import type { JsonValue } from "@medsuite/contracts/shared";
-import { EmbeddedScoreCard } from "@medsuite/medcalc-ui";
-import { DotCircle, DotSquare, keyedJsonItems, NoiseRings, RxProposalCard } from "@medsuite/ui";
-import { PrescriptionSafetyBlockedError } from "@medsuite/client-runtime";
+} from "@pluma/contracts/medcalc/extraction";
+import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
+import type { RxProtocol } from "@pluma/contracts/rx/protocol";
+import type { JsonValue } from "@pluma/contracts/shared";
+import { EmbeddedScoreCard } from "@pluma/medcalc-ui";
+import { DotCircle, DotSquare, keyedJsonItems, NoiseRings, RxProposalCard } from "@pluma/ui";
+import { PrescriptionSafetyBlockedError } from "@pluma/client-runtime";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { BookOpen, FilePlus2, Plus, Search, Sparkles } from "lucide-react";
 import { useState } from "react";

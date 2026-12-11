@@ -1,4 +1,4 @@
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,22 +7,22 @@ import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { zstdDecompressSync } from "node:zlib";
 import { Schema } from "effect";
-import { sessionStatusSchema } from "@medsuite/contracts/auth";
-import { NativePatientOutputSchema } from "@medsuite/contracts/native-patient";
+import { sessionStatusSchema } from "@pluma/contracts/auth";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import {
   VaultCreateOutputSchema,
   VaultRecoveryKeyOutputSchema,
   VaultStatusSchema,
-} from "@medsuite/contracts/vault";
-import { NativeJobSummarySchema } from "@medsuite/contracts/vault-jobs";
+} from "@pluma/contracts/vault";
+import { NativeJobSummarySchema } from "@pluma/contracts/vault-jobs";
 
 const executable = resolve(
   import.meta.dir,
   "../output/release",
-  process.platform === "win32" ? "pep-local.exe" : "pep-local",
+  process.platform === "win32" ? "pluma-health.exe" : "pluma-health",
 );
 const env = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !/^(PEP_LOCAL_|MEDSUITE_)/iu.test(name)),
+  Object.entries(process.env).filter(([name]) => !/^(PLUMA_|PLUMA_)/iu.test(name)),
 );
 const readyMessage = Schema.fromJsonString(
   Schema.Struct({ type: Schema.Literal("native-server.ready"), origin: Schema.String }),
@@ -35,7 +35,7 @@ const ciphertext = Schema.Struct({
 const keyringEnvelope = ciphertext.pipe(
   Schema.fieldsAssign(
     Schema.Struct({
-      service: Schema.Literal("pep-local.vault"),
+      service: Schema.Literal("pluma-health.vault"),
       account: Schema.NonEmptyString,
       keyId: UuidString,
     }).fields,
@@ -170,7 +170,7 @@ function api(origin: string) {
 }
 
 function sessionCookie(headers: Headers): string {
-  const value = headers.getSetCookie().find((cookie) => cookie.startsWith("pep-local.session="));
+  const value = headers.getSetCookie().find((cookie) => cookie.startsWith("pluma-health.session="));
   assert(value, "Missing session cookie");
   const [cookie] = value.split(";");
   assert(cookie);
@@ -279,9 +279,9 @@ async function smoke(root: string) {
   const restoreDirectory = join(root, "restored");
   mkdirSync(sourceDirectory);
   mkdirSync(restoreDirectory);
-  const source = join(sourceDirectory, "clinic.pepvault");
-  const restored = join(restoreDirectory, "clinic.pepvault");
-  const backup = join(root, "backup.pepvault");
+  const source = join(sourceDirectory, "clinic.plumavault");
+  const restored = join(restoreDirectory, "clinic.plumavault");
+  const backup = join(root, "backup.plumavault");
 
   const { usesKeyring, originalRecoveryKey, userId, cookie } = await withServer(
     source,
@@ -333,7 +333,7 @@ async function smoke(root: string) {
     assert(
       cleared
         .getSetCookie()
-        .some((value) => value.startsWith("pep-local.session=") && value.includes("Max-Age=0")),
+        .some((value) => value.startsWith("pluma-health.session=") && value.includes("Max-Age=0")),
     );
     assert.equal(
       (await client.read(sessionStatusSchema, "/api/session", 200)).authenticated,
@@ -439,7 +439,7 @@ try {
   try {
     // CI deletes the isolated macOS Keychain because Bun cannot delete the compiled server's item.
     const ephemeralKeychain =
-      process.platform === "darwin" && process.env["MEDSUITE_SMOKE_EPHEMERAL_KEYCHAIN"] === "1";
+      process.platform === "darwin" && process.env["PLUMA_SMOKE_EPHEMERAL_KEYCHAIN"] === "1";
     const source = join(directory, "source");
     if (!ephemeralKeychain && (await Bun.file(join(source, "vault.meta.json")).exists())) {
       const { vaultId, envelopes } = readMeta(source);

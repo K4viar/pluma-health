@@ -1,7 +1,7 @@
 import {
   getLeanCalculatorSpec,
   type ClinicalEvaluateOptions,
-} from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-core/shared/clinical/index";
 
 import type { CalculatorScoreScaleBand } from "./CalculatorScoreScale.helpers";
 import { useLeanDescriptor } from "./useLeanDescriptor";

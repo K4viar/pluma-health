@@ -1,4 +1,4 @@
-import { ClinicianId, ProposalId } from "@medsuite/contracts";
+import { ClinicianId, ProposalId } from "@pluma/contracts";
 import { Schema } from "effect";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";

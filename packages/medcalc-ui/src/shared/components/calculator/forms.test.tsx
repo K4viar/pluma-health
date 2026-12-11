@@ -19,7 +19,7 @@ import {
   readRequiredFormYesNos,
   type SimpleCalculatorField,
   type SimpleFormState,
-} from "@medsuite/medcalc-presentation";
+} from "@pluma/medcalc-presentation";
 import { CalculatorFormStatus } from "./CalculatorFormStatus";
 import { getFormStatusItems } from "./formStatus";
 

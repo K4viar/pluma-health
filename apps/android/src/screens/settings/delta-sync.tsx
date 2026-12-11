@@ -1,4 +1,4 @@
-import type { DeltaConflictReview, DeltaPreflightResult } from "@medsuite/contracts/vault-delta";
+import type { DeltaConflictReview, DeltaPreflightResult } from "@pluma/contracts/vault-delta";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ScreenProps } from "../../navigation";
@@ -65,7 +65,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
 
   return (
     <Section
-      title="Sincronização entre cofres (arquivo .pepdelta)"
+      title="Sincronização entre cofres (arquivo .plumadelta)"
       description="Exporte ou importe deltas assinados entre computadores do mesmo cofre."
       icon="database-backup"
     >
@@ -97,7 +97,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
               onChangeText={setThroughSeq}
             />
             <Save
-              label="Exportar arquivo de sincronização (.pepdelta)"
+              label="Exportar arquivo de sincronização (.plumadelta)"
               disabled={status.latestDeviceSeq === 0}
               run={() => {
                 const from = fromSeq.trim() ? Number(fromSeq.trim()) : undefined;
@@ -120,10 +120,10 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
         )}
       </Load>
 
-      <Section subtle title="Importar arquivo de sincronização (.pepdelta)">
+      <Section subtle title="Importar arquivo de sincronização (.plumadelta)">
         {!preflightJobId ? (
           <Save
-            label="Escolher e validar arquivo de sincronização (.pepdelta)"
+            label="Escolher e validar arquivo de sincronização (.plumadelta)"
             run={async () => {
               const uploaded = await hub.deltaFiles.upload();
               const job = await hub.delta.preflight({
@@ -163,7 +163,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
             />
             <Save
               label="Aplicar sincronização"
-              confirm="Aplicar este arquivo de sincronização (.pepdelta) no cofre do servidor?"
+              confirm="Aplicar este arquivo de sincronização (.plumadelta) no cofre do servidor?"
               disabled={confirmation !== "APLICAR"}
               run={() =>
                 hub.delta.apply({

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { evaluateBmiGrowthChart } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/calculate";
-import { loadNeonatalBilirubinChart } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/calculate";
-import { ageHours, mgPerDl } from "@medsuite/medcalc-core/shared/lib/units";
+import { evaluateBmiGrowthChart } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/calculate";
+import { loadNeonatalBilirubinChart } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/calculate";
+import { ageHours, mgPerDl } from "@pluma/medcalc-core/shared/lib/units";
 import { buildGrowthChartModel } from "../src/apps/neonatal-pediatrics/bmi-universal/components/growthChartModel";
 import { buildThresholdChartModel } from "../src/apps/neonatal-pediatrics/neonatal-bilirubin/lib/chartModel";
 

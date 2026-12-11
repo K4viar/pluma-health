@@ -5,8 +5,8 @@ import { Schema } from "effect";
 import {
   telemetryPreferencesSchema,
   type TelemetryPreferences,
-} from "@medsuite/contracts/settings";
-import { UuidString } from "@medsuite/contracts/schema";
+} from "@pluma/contracts/settings";
+import { UuidString } from "@pluma/contracts/schema";
 
 const stateSchema = Schema.Struct({ id: UuidString, preferences: telemetryPreferencesSchema });
 const decode = Schema.decodeUnknownSync(stateSchema, { onExcessProperty: "error" });

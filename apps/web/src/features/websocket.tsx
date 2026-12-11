@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { serverConnectionAtom, type ConnectionStatus } from "@medsuite/client-runtime";
+import { serverConnectionAtom, type ConnectionStatus } from "@pluma/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { clientRuntime } from "../connection/runtime";

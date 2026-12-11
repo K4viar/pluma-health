@@ -6,11 +6,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateBicarbonateReplacement } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/reposicao-de-bicarbonato/calculate";
+import { evaluateBicarbonateReplacement } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/reposicao-de-bicarbonato/calculate";
 import {
   bicarbonateReplacementFields,
   parseInput,
-} from "@medsuite/medcalc-presentation/forms/reposicao-de-bicarbonato";
+} from "@pluma/medcalc-presentation/forms/reposicao-de-bicarbonato";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

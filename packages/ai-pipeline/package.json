@@ -1,5 +1,5 @@
 {
-  "name": "@medsuite/ai-pipeline",
+  "name": "@pluma/ai-pipeline",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -15,10 +15,10 @@
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "catalog:",
-    "@medsuite/contracts": "workspace:*",
-    "@medsuite/medcalc-core": "workspace:*",
-    "@medsuite/rx-protocols": "workspace:*",
-    "@medsuite/shared": "workspace:*",
+    "@pluma/contracts": "workspace:*",
+    "@pluma/medcalc-core": "workspace:*",
+    "@pluma/rx-protocols": "workspace:*",
+    "@pluma/shared": "workspace:*",
     "ai": "catalog:",
     "effect": "catalog:"
   },

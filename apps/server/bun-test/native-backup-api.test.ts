@@ -1,17 +1,17 @@
-import { NativeActorSchema } from "@medsuite/contracts/native-patient";
-import { plumaEnvironmentResponseSchema } from "@medsuite/contracts/environment";
-import { VaultLifecycleError } from "@medsuite/contracts/vault";
-import { makeNativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { NativeBackupService } from "@medsuite/server-runtime/native-backup";
-import { readNativeJob } from "@medsuite/projections/jobs";
-import { nativeGraphPolicy } from "@medsuite/projections/integrity";
-import { openVault, verifyClinicalArchive } from "@medsuite/vault-store";
-import { prepareTranscriptFinal } from "@medsuite/clinical-facts/record";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { TranscriptTurnId } from "@medsuite/contracts/primitives/ids";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { NativeJobsService } from "@medsuite/server-runtime/native-jobs";
+import { NativeActorSchema } from "@pluma/contracts/native-patient";
+import { plumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
+import { VaultLifecycleError } from "@pluma/contracts/vault";
+import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { NativeBackupService } from "@pluma/server-runtime/native-backup";
+import { readNativeJob } from "@pluma/projections/jobs";
+import { nativeGraphPolicy } from "@pluma/projections/integrity";
+import { openVault, verifyClinicalArchive } from "@pluma/vault-store";
+import { prepareTranscriptFinal } from "@pluma/clinical-facts/record";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { TranscriptTurnId } from "@pluma/contracts/primitives/ids";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
 import { afterEach, expect, test } from "bun:test";
 import { Effect, Schedule, Schema } from "effect";
 import {
@@ -25,8 +25,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readNativePatient } from "@medsuite/projections/patient";
-import { VaultManager, vaultMetaPath } from "@medsuite/server-runtime/vault-manager";
+import { readNativePatient } from "@pluma/projections/patient";
+import { VaultManager, vaultMetaPath } from "@pluma/server-runtime/vault-manager";
 import { restoreNativeCopy } from "../src/native-maintenance";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
 
@@ -70,7 +70,7 @@ async function snapshot(api: Awaited<ReturnType<typeof fixture>>) {
   if (job.result?.type !== "snapshot") throw new Error("Synthetic snapshot missing");
   const file = await api.send("/api/vault/snapshots/" + job.result.artifactId + "/file");
   expect(file.status).toBe(200);
-  expect(file.headers.get("content-disposition")).toContain(".pepvault");
+  expect(file.headers.get("content-disposition")).toContain(".plumavault");
   expect(file.headers.get("cache-control")).toBe("no-store");
   return { result: job.result, bytes: new Uint8Array(await file.arrayBuffer()) };
 }
@@ -133,12 +133,12 @@ test("native snapshot jobs restore only after bound preflight, safety publicatio
   const job = await completed(api, (await applied.json()).jobId);
   expect(job.status).toBe("succeeded");
   if (job.result?.type !== "restore") throw new Error("Synthetic restore result missing");
-  const publishedPath = join(api.directory, "published.pepvault");
+  const publishedPath = join(api.directory, "published.plumavault");
   const copied = Bun.spawnSync([
     process.execPath,
     "-e",
     'require("node:fs").copyFileSync(process.argv[1], process.argv[2])',
-    join(api.directory, "clinic.pepvault"),
+    join(api.directory, "clinic.plumavault"),
     publishedPath,
   ]);
   expect(copied.exitCode).toBe(0);
@@ -345,7 +345,7 @@ test("exported backup after master password rotation and recovery key regenerati
   expect(newRecoveryKey).not.toBe(oldRecoveryKey);
 
   const exported = await snapshot(api);
-  const sameDirectory = join(api.directory, "same-directory.pepvault");
+  const sameDirectory = join(api.directory, "same-directory.plumavault");
   const originalMeta = vaultMetaPath(sameDirectory);
   const originalMetaBefore = readFileSync(originalMeta);
   const sameDirectorySource = join(api.directory, exported.result.fileName);
@@ -356,8 +356,8 @@ test("exported backup after master password rotation and recovery key regenerati
   expect(existsSync(sameDirectory)).toBe(false);
   expect(readFileSync(originalMeta)).toEqual(originalMetaBefore);
   const cleanDir = mkdtempSync(join(tmpdir(), "pluma-clean-restore-http-"));
-  const exportedFile = join(cleanDir, "exported.pepvault");
-  const restoredVaultPath = join(cleanDir, "restored.pepvault");
+  const exportedFile = join(cleanDir, "exported.plumavault");
+  const restoredVaultPath = join(cleanDir, "restored.plumavault");
   const restoredManager = new VaultManager(restoredVaultPath);
   try {
     writeFileSync(exportedFile, exported.bytes);
@@ -415,7 +415,7 @@ test("offline replica is retried from its original encrypted artifact after reop
   expect(existsSync(primary)).toBe(true);
   await api.runtime.dispose();
   mkdirSync(destination);
-  const reopened = makeNativeRuntime(join(api.directory, "clinic.pepvault"));
+  const reopened = makeNativeRuntime(join(api.directory, "clinic.plumavault"));
   try {
     await reopened.runPromise(
       Effect.gen(function* () {
@@ -671,8 +671,8 @@ test("selective automatic archive preserves approved versions and amendments, ex
       fileName: done.result.fileName,
     },
   });
-  expect(readdirSync(primary).filter((name) => name.endsWith(".pepclinical"))).toHaveLength(1);
-  expect(readdirSync(mirror).filter((name) => name.endsWith(".pepclinical"))).toHaveLength(1);
+  expect(readdirSync(primary).filter((name) => name.endsWith(".plumaclinical"))).toHaveLength(1);
+  expect(readdirSync(mirror).filter((name) => name.endsWith(".plumaclinical"))).toHaveLength(1);
   await expect(verifyClinicalArchive(replica, "WRONG_SYNTHETIC_PASSPHRASE")).rejects.toThrow();
   const repository = join(mirror, ".pluma-clinical-v1", info.vaultId);
   const object = readdirSync(repository, { recursive: true, withFileTypes: true }).find((entry) =>
@@ -689,7 +689,7 @@ test("selective automatic archive preserves approved versions and amendments, ex
     409,
   );
   const full = await snapshot(api);
-  expect(full.result.fileName.endsWith(".pepvault")).toBe(true);
+  expect(full.result.fileName.endsWith(".plumavault")).toBe(true);
   expect(full.result.pendingReplicas).toBe(0);
   expect(existsSync(join(api.directory, "full-recovery", full.result.fileName))).toBe(true);
   expect(existsSync(join(primary, full.result.fileName))).toBe(false);
@@ -774,7 +774,7 @@ test("clinical history and full recovery run independently at disjoint destinati
     nativeSyntheticPassphrase,
   );
   expect(info.parent).toBe(saved.result.sha256);
-  expect(readdirSync(clinical).filter((name) => name.endsWith(".pepclinical"))).toHaveLength(2);
+  expect(readdirSync(clinical).filter((name) => name.endsWith(".plumaclinical"))).toHaveLength(2);
   rmSync(join(clinical, changed.result.fileName));
   const missing = await api.send("/api/vault/snapshots", "POST", {
     requestId: crypto.randomUUID(),
@@ -782,5 +782,5 @@ test("clinical history and full recovery run independently at disjoint destinati
   });
   expect(missing.status).toBe(202);
   expect((await completed(api, (await missing.json()).jobId)).status).toBe("failed");
-  expect(readdirSync(clinical).filter((name) => name.endsWith(".pepclinical"))).toHaveLength(1);
+  expect(readdirSync(clinical).filter((name) => name.endsWith(".plumaclinical"))).toHaveLength(1);
 }, 30000);

@@ -5,7 +5,7 @@ import { isoDateTimeSchema } from "../shared";
 import { UuidString } from "../schema";
 
 export const webSocketTicketPath = "/api/ws-tickets";
-export const webSocketTicketProtocol = "medsuite-ws.";
+export const webSocketTicketProtocol = "pluma-ws.";
 export const webSocketTicketTargetSchema = Schema.Union([
   Schema.Struct({ purpose: Schema.Literal("events") }),
   Schema.Struct({ purpose: Schema.Literal("encounter"), encounterId: UuidString }),

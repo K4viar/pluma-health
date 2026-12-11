@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   gwtgHfInputSchema,
   type GwtgHfInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/heart-failure-risk/modes/risco-de-mortalidade-na-ic-gwtg/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/heart-failure-risk/modes/risco-de-mortalidade-na-ic-gwtg/schema";
 
 export const gwtgHfFields: SimpleCalculatorField[] = [
   { kind: "number", name: "ageYears", label: "Idade", min: 18, max: 120, step: 1, unit: "anos" },

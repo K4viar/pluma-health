@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { VaultLifecycleError } from "@medsuite/contracts/vault";
+import { VaultLifecycleError } from "@pluma/contracts/vault";
 
 export interface OsKeyringAvailability {
   readonly available: boolean;
@@ -25,7 +25,7 @@ function hasBunSecrets(): boolean {
 }
 
 function checkLinuxSecretService(): OsKeyringAvailability {
-  if (process.env.PEP_LOCAL_DISABLE_OS_KEYRING === "1") {
+  if (process.env.PLUMA_DISABLE_OS_KEYRING === "1") {
     return {
       available: false,
       reason: "Auto-desbloqueio pelo cofre do sistema desabilitado pela configuração local.",
@@ -96,7 +96,7 @@ const checkAvailability = async (): Promise<OsKeyringAvailability> => {
   }
   if (process.platform === "linux") return checkLinuxSecretService();
   if (process.platform === "darwin" || process.platform === "win32") {
-    if (process.env.PEP_LOCAL_DISABLE_OS_KEYRING === "1") {
+    if (process.env.PLUMA_DISABLE_OS_KEYRING === "1") {
       return {
         available: false,
         reason: "Auto-desbloqueio pelo cofre do sistema desabilitado pela configuração local.",

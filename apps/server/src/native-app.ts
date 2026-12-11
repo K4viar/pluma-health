@@ -1,9 +1,9 @@
 import { requireStagingAccess, stagingAccessConfig } from "./hosted-staging-access";
 import { googleLoginConfig, registerNativeGoogleAuth } from "./native-google-auth";
-import type { DeploymentMode } from "@medsuite/contracts/environment";
+import type { DeploymentMode } from "@pluma/contracts/environment";
 import { registerTelemetryRoutes } from "./telemetry/routes";
 import type { Analytics } from "./telemetry/analytics";
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -11,13 +11,13 @@ import {
   webSocketTicketPath,
   webSocketTicketSchema,
   webSocketTicketTargetSchema,
-} from "@medsuite/contracts/ws";
-import type { Permission } from "@medsuite/contracts/permissions";
-import { hasVaultSession, readVaultSession } from "@medsuite/server-runtime/native-auth";
-import { NativeClinicalService } from "@medsuite/server-runtime/native-clinical";
-import type { NativeClinicalRepository } from "@medsuite/server-runtime/native-clinical";
-import { WebSocketTickets, type NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import type { ManagedResources } from "@medsuite/server-runtime/local-resources";
+} from "@pluma/contracts/ws";
+import type { Permission } from "@pluma/contracts/permissions";
+import { hasVaultSession, readVaultSession } from "@pluma/server-runtime/native-auth";
+import { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
+import type { NativeClinicalRepository } from "@pluma/server-runtime/native-clinical";
+import { WebSocketTickets, type NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import type { ManagedResources } from "@pluma/server-runtime/local-resources";
 import { registerNativeAssistantRoutes } from "./native-assistant-routes";
 import { registerNativeBackupRoutes } from "./native-backup-routes";
 import { registerNativeClinicalRoutes } from "./native-clinical-routes";

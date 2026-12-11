@@ -1,28 +1,28 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Schema } from "effect";
-import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
-import type { PublicAuthProfile, UserSession } from "@medsuite/contracts/auth";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
+import type { PublicAuthProfile, UserSession } from "@pluma/contracts/auth";
 import {
   pinCodeSchema,
   publicAuthProfileSchema,
   userSessionSchema,
-} from "@medsuite/contracts/auth";
-import type { NativeSystemEvent } from "@medsuite/contracts/native-audit";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import type { Role } from "@medsuite/contracts/permissions";
-import { roleSchema } from "@medsuite/contracts/permissions";
-import type { VaultInactivityTimeout, VaultPublicProfile } from "@medsuite/contracts/vault";
-import { VaultInactivityTimeoutSchema } from "@medsuite/contracts/vault";
-import { nativeSystemAuditReducer } from "@medsuite/projections/system-audit";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
-import { hashPasswordOrPin, verifyPasswordOrPin } from "@medsuite/vault-crypto";
-import type { PasswordKeyEnvelope, StoredSecretHash } from "@medsuite/vault-crypto";
-import { VaultError } from "@medsuite/vault-store";
-import type { Vault } from "@medsuite/vault-store";
+} from "@pluma/contracts/auth";
+import type { NativeSystemEvent } from "@pluma/contracts/native-audit";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import type { Role } from "@pluma/contracts/permissions";
+import { roleSchema } from "@pluma/contracts/permissions";
+import type { VaultInactivityTimeout, VaultPublicProfile } from "@pluma/contracts/vault";
+import { VaultInactivityTimeoutSchema } from "@pluma/contracts/vault";
+import { nativeSystemAuditReducer } from "@pluma/projections/system-audit";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
+import { hashPasswordOrPin, verifyPasswordOrPin } from "@pluma/vault-crypto";
+import type { PasswordKeyEnvelope, StoredSecretHash } from "@pluma/vault-crypto";
+import { VaultError } from "@pluma/vault-store";
+import type { Vault } from "@pluma/vault-store";
 import { PasswordKeyEnvelopeSchema } from "../vault/meta-store";
 
-export const SESSION_COOKIE_NAME = "pep-local.session";
+export const SESSION_COOKIE_NAME = "pluma-health.session";
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const USER_PIN_MAX_ATTEMPTS = 5;
 

@@ -4,7 +4,7 @@ import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import {
   sicInputSchema,
   type SicInput,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/sic-sepsis-induced-coagulopathy/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/sic-sepsis-induced-coagulopathy/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

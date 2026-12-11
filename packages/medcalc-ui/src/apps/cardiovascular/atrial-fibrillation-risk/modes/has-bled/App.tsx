@@ -22,14 +22,14 @@ import {
 } from "../../../../../shared/components/calculator/index";
 
 import { GROUPED_ITEMS } from "./content";
-import { evaluateHasBled } from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/has-bled/calculate";
+import { evaluateHasBled } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/has-bled/calculate";
 import {
   buildHasBledInput,
   confirmAbsentHasBledFactors,
   createEmptyHasBledDraft,
   type HasBledDraft,
 } from "./draft";
-import type { HasBledResult } from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/has-bled/schema";
+import type { HasBledResult } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/has-bled/schema";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 import { hasBledCopy, hasBledInputs, hasBledReview } from "./presentation";
 import { CalculatorBooleanChoice } from "../../../../../shared/components/calculator/CalculatorBooleanChoice";

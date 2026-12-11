@@ -6,7 +6,7 @@ import {
   opioidConversionInputSchema,
   opioidIdSchema,
   type OpioidConversionInput,
-} from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-opioides/schema";
+} from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-opioides/schema";
 
 const selector = {
   kind: "select",

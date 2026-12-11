@@ -1,4 +1,4 @@
-import type { ServerWebSocketMessage } from "@medsuite/contracts/ws";
+import type { ServerWebSocketMessage } from "@pluma/contracts/ws";
 import { Context, Effect, Layer } from "effect";
 
 export type WebSocketConnectionId = string;

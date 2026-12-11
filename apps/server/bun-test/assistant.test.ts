@@ -6,9 +6,9 @@ import { Schema } from "effect";
 import {
   assistantThreadSchema,
   patientOverviewSummarySchema,
-} from "@medsuite/contracts/ai/assistant";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { userListOutputSchema } from "@medsuite/contracts/auth";
+} from "@pluma/contracts/ai/assistant";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { userListOutputSchema } from "@pluma/contracts/auth";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
 
 const threads = "/api/assistant/threads";
@@ -388,7 +388,7 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
       privateReply,
     ]);
     for (const name of readdirSync(api.directory).filter((value) =>
-      value.startsWith("clinic.pepvault"),
+      value.startsWith("clinic.plumavault"),
     )) {
       const bytes = readFileSync(join(api.directory, name));
       expect(bytes.includes(privateMessage)).toBe(false);

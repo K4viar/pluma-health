@@ -2,9 +2,9 @@ import {
   AiPipelineError,
   transcriptionEngineLayer,
   type LocalTranscriptionBackend,
-} from "@medsuite/ai-pipeline";
-import type { TranscriptFinal } from "@medsuite/clinical-facts/record";
-import type { ClinicianAiSettings, LocalProvider } from "@medsuite/contracts/ai/provider-config";
+} from "@pluma/ai-pipeline";
+import type { TranscriptFinal } from "@pluma/clinical-facts/record";
+import type { ClinicianAiSettings, LocalProvider } from "@pluma/contracts/ai/provider-config";
 import { Effect, Layer, Stream } from "effect";
 import type { ObserveLocalProcess } from "./local-ai-backends";
 import { GpuScheduler } from "./gpu-scheduler";

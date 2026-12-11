@@ -3,15 +3,15 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   createPairingTokenInputSchema,
   consumePairingTokenInputSchema,
-} from "@medsuite/contracts/pairing-token";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import type { PairingToken } from "@medsuite/contracts/pairing-token";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { prepareNativePairing } from "@medsuite/clinical-facts/pairing";
-import { findNativePairing, readNativePairings } from "@medsuite/projections/pairing";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { newId } from "@medsuite/shared/ids";
-import { AppError } from "@medsuite/shared/errors";
+} from "@pluma/contracts/pairing-token";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import type { PairingToken } from "@pluma/contracts/pairing-token";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { prepareNativePairing } from "@pluma/clinical-facts/pairing";
+import { findNativePairing, readNativePairings } from "@pluma/projections/pairing";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { newId } from "@pluma/shared/ids";
+import { AppError } from "@pluma/shared/errors";
 import { VaultLifecycleService } from "./vault-lifecycle";
 import { EventBusService } from "../events/event-bus";
 import { currentVaultActor } from "./native-authority";
@@ -35,7 +35,7 @@ export const NativePairingLive = Layer.effect(
       events = yield* EventBusService;
     const authorized = <A>(
       actor: NativeActor,
-      work: (vault: import("@medsuite/vault-store").Vault, current: NativeActor) => A,
+      work: (vault: import("@pluma/vault-store").Vault, current: NativeActor) => A,
     ) =>
       lifecycle.withVault((vault) =>
         Effect.try({
@@ -59,7 +59,7 @@ export const NativePairingLive = Layer.effect(
       create: (actor, input) =>
         Effect.gen(function* () {
           const data = Schema.decodeUnknownSync(createPairingTokenInputSchema)(input),
-            token = "pep-" + randomBytes(24).toString("base64url");
+            token = "pluma-" + randomBytes(24).toString("base64url");
           const result = yield* authorized(actor, (vault, current) => {
             const now = Date.now();
             const pairingToken: PairingToken = {
@@ -125,7 +125,7 @@ export const NativePairingLive = Layer.effect(
       consume: (input) =>
         Effect.gen(function* () {
           const data = Schema.decodeUnknownSync(consumePairingTokenInputSchema)(input);
-          if (!/^pep-[A-Za-z0-9_-]{32}$/u.test(data.token))
+          if (!/^pluma-[A-Za-z0-9_-]{32}$/u.test(data.token))
             return yield* Effect.fail(new AppError("Token de pareamento inválido.", 400));
           const result = yield* lifecycle.withVault((vault) =>
             Effect.try({

@@ -4,17 +4,17 @@ import { mkdtempSync, readFileSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
-import { NativeActorSchema } from "@medsuite/contracts/native-patient";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { clinicalRevisionListOutputSchema } from "@medsuite/contracts/revision";
+import { NativeActorSchema } from "@pluma/contracts/native-patient";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { clinicalRevisionListOutputSchema } from "@pluma/contracts/revision";
 import {
   DeltaApplyResultSchema,
   DeltaConflictReviewSchema,
   DeltaPreflightResultSchema,
   DeltaResolveResultSchema,
-} from "@medsuite/contracts/vault-delta";
-import { auditEventListOutputSchema } from "@medsuite/contracts/audit";
-import { YjsSnapshotCommit } from "@medsuite/contracts/realtime/yjs-sync";
+} from "@pluma/contracts/vault-delta";
+import { auditEventListOutputSchema } from "@pluma/contracts/audit";
+import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
 import { verifyApiKey } from "../packages/server-runtime/src/native-clinical/workspace-ops";
 import { NativeJobsService } from "../packages/server-runtime/src/services/native-jobs";
 import { VaultLifecycleService } from "../packages/server-runtime/src/services/vault-lifecycle";
@@ -110,7 +110,7 @@ async function download(api: Host, fromDeviceSeq?: number, throughDeviceSeq?: nu
   assert.equal(response.headers.get("x-content-sha256"), sha256);
   assert.equal(
     response.headers.get("content-disposition"),
-    `attachment; filename="${sha256}.pepdelta"`,
+    `attachment; filename="${sha256}.plumadelta"`,
   );
   return bytes;
 }
@@ -449,7 +449,7 @@ async function verifyConcurrentStarts(target: Host, source: Host, patientId: str
   const [local, incoming] = await Promise.all([start(target), start(source)]);
   assert.notEqual(local.id, incoming.id);
   const bytes = await download(source);
-  const artifact = join(target.directory, "concurrent-starts.pepdelta");
+  const artifact = join(target.directory, "concurrent-starts.plumadelta");
   await Bun.write(artifact, bytes);
   assert.throws(
     () =>
@@ -458,7 +458,7 @@ async function verifyConcurrentStarts(target: Host, source: Host, patientId: str
         Schema.Unknown,
         "inspect",
         "--vault",
-        join(target.directory, "clinic.pepvault"),
+        join(target.directory, "clinic.plumavault"),
         "--delta",
         artifact,
       ),
@@ -668,7 +668,7 @@ async function main() {
     assert.ok(mergedB.safetyFileName && mergedB.safetySha256);
     const safetyPath = join(a.directory, "snapshots", "delta-safety", mergedB.safetyFileName);
     assert.ok(readFileSync(safetyPath).length);
-    const safetySqlite = join(directory, "unpacked-delta-safety.pepvault");
+    const safetySqlite = join(directory, "unpacked-delta-safety.plumavault");
     await restoreSnapshot(safetyPath, nativeSyntheticPassphrase, safetySqlite, {
       sha256: mergedB.safetySha256,
     });
@@ -761,7 +761,7 @@ async function main() {
       Schema.Struct({ path: Schema.String }),
       "export",
       "--vault",
-      join(b.directory, "clinic.pepvault"),
+      join(b.directory, "clinic.plumavault"),
       "--directory",
       directory,
       "--through",
@@ -830,7 +830,7 @@ async function main() {
     );
     await verifyPrivateConflict(a, b, aStart);
     await verifyConcurrentStarts(a, b, secondPatient.id);
-    assert.ok(readdirSync(directory).some((name) => name.endsWith(".pepdelta")));
+    assert.ok(readdirSync(directory).some((name) => name.endsWith(".plumadelta")));
     console.log(
       "Verified binary HTTP transfer, session ownership, isolated credentials, CLI apply and retry, signed originals, Yjs convergence, signed conflict resolution, concurrent encounter starts, and subsequent clinical writes.",
     );

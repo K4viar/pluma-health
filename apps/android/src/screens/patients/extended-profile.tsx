@@ -1,15 +1,15 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { TransportError } from "@medsuite/contracts/errors";
+import { TransportError } from "@pluma/contracts/errors";
 import {
   patientExtendedProfileSchema,
   upsertPatientExtendedProfileInputSchema,
   type PatientExtendedProfile,
   type UpsertPatientExtendedProfileInput,
-} from "@medsuite/contracts/clinical/workspace-ops";
-import { civilDate, localCalendarDay } from "@medsuite/shared/agenda-calendar";
-import { formatDate } from "@medsuite/shared/patient-display";
+} from "@pluma/contracts/clinical/workspace-ops";
+import { civilDate, localCalendarDay } from "@pluma/shared/agenda-calendar";
+import { formatDate } from "@pluma/shared/patient-display";
 import { Action, ActionRow, Banner, Dialog, Field, Message, Section, SelectField } from "../../ui";
 import { keyedContent } from "../../list-content";
 import type { PatientPanelProps } from "./types";

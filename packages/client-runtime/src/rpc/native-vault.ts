@@ -1,24 +1,24 @@
 import { Schema } from "effect";
-import { TransportError } from "@medsuite/contracts/errors";
-import { publicAuthProfileListSchema, userSessionSchema } from "@medsuite/contracts/auth";
-import type { UpdateMyProfileInput } from "@medsuite/contracts/auth";
+import { TransportError } from "@pluma/contracts/errors";
+import { publicAuthProfileListSchema, userSessionSchema } from "@pluma/contracts/auth";
+import type { UpdateMyProfileInput } from "@pluma/contracts/auth";
 import {
   NativeInitialAdminInputSchema,
   NativeOkSchema,
   NativeSessionStatusSchema,
   NativeSetupStatusSchema,
-} from "@medsuite/contracts/native-auth";
+} from "@pluma/contracts/native-auth";
 import {
   NativePatientOutputSchema,
   NativePatientSearchResultSchema,
-} from "@medsuite/contracts/native-patient";
+} from "@pluma/contracts/native-patient";
 import type {
   NativeCorrectPatientRequest,
   NativePatientSearchInput,
   NativeRegisterPatientRequest,
-} from "@medsuite/contracts/native-patient";
-import { VaultCreateOutputSchema, VaultStatusSchema } from "@medsuite/contracts/vault";
-import type { VaultCreateInput, VaultSecuritySettingsInput } from "@medsuite/contracts/vault";
+} from "@pluma/contracts/native-patient";
+import { VaultCreateOutputSchema, VaultStatusSchema } from "@pluma/contracts/vault";
+import type { VaultCreateInput, VaultSecuritySettingsInput } from "@pluma/contracts/vault";
 import { captureOperationAccess } from "../authorization/request-access";
 import type { ClientHttpOptions } from "./client";
 import { fetchPlatform, readJson, runHttpRequest } from "./http";

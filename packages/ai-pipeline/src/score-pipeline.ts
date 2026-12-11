@@ -1,30 +1,30 @@
-import type { CalculatorReference } from "@medsuite/contracts/medcalc/catalog";
+import type { CalculatorReference } from "@pluma/contracts/medcalc/catalog";
 import type {
   ComputableScoreCard,
   PartialScoreCard,
   TriStateField,
-} from "@medsuite/contracts/medcalc/extraction";
+} from "@pluma/contracts/medcalc/extraction";
 import {
   CalculatorId,
   ProposalId,
   type EncounterId,
   type PatientId,
-} from "@medsuite/contracts/primitives/ids";
-import type { EvidenceRef } from "@medsuite/contracts/primitives/provenance";
-import type { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
-import { jsonValueSchema } from "@medsuite/contracts/shared";
+} from "@pluma/contracts/primitives/ids";
+import type { EvidenceRef } from "@pluma/contracts/primitives/provenance";
+import type { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
+import { jsonValueSchema } from "@pluma/contracts/shared";
 import {
   calculateEffect,
   calculatorRegistry,
   getCalculator,
   type CalculatorError,
   type CalculatorRegistryEntry,
-} from "@medsuite/medcalc-core";
+} from "@pluma/medcalc-core";
 import {
   getLeanCalculatorSpec,
   getLeanCatalog,
   type ClinicalEngineAdapter,
-} from "@medsuite/medcalc-core/lean/index";
+} from "@pluma/medcalc-core/lean/index";
 import { Context, Effect, Layer, Schema } from "effect";
 import type { JSONSchema7 } from "ai";
 import {
@@ -34,12 +34,12 @@ import {
   reviewScoreFields,
   scoreProposalInputSchema,
   type CalculatorInputs,
-} from "@medsuite/medcalc-core/calculator-fields";
+} from "@pluma/medcalc-core/calculator-fields";
 import {
   createLocalMedCalcMcpClient,
   type LocalMedCalcMcpClient,
-} from "@medsuite/medcalc-core/mcp/client";
-import { calculatorRoutingPurpose, calculatorToolName } from "@medsuite/medcalc-core/mcp/catalog";
+} from "@pluma/medcalc-core/mcp/client";
+import { calculatorRoutingPurpose, calculatorToolName } from "@pluma/medcalc-core/mcp/catalog";
 import {
   createScoreEvidenceTextIndex,
   scoreEvidenceRules,
@@ -68,7 +68,7 @@ export interface ScorePipelineInput {
   readonly patientId: PatientId;
   readonly sources: readonly ScoreSource[];
   readonly contextPii?: ContextPii;
-  readonly discovery?: import("@medsuite/contracts/ai/provider-config").CalculatorDiscoveryPreferences;
+  readonly discovery?: import("@pluma/contracts/ai/provider-config").CalculatorDiscoveryPreferences;
   readonly routing?: {
     readonly strategy: "hierarchical" | "direct";
     readonly limit: number | null;
@@ -428,7 +428,7 @@ export class ScorePipeline extends Context.Service<
       AiPipelineError | CalculatorError | ZdrPolicyViolationError
     >;
   }
->()("@medsuite/ai-pipeline/ScorePipeline") {}
+>()("@pluma/ai-pipeline/ScorePipeline") {}
 
 const prepareSources = (sources: readonly ScoreSource[]) =>
   sources

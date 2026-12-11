@@ -91,10 +91,10 @@ export function prepareSnapshot(
         : Buffer.from(snapshotHash, "base64url").toString("hex");
     const path = join(
       resolve(destinationDirectory),
-      vault.vaultId + "-g" + copy.checkpoint.throughGlobalSeq + "-" + snapshotId + ".pepvault",
+      vault.vaultId + "-g" + copy.checkpoint.throughGlobalSeq + "-" + snapshotId + ".plumavault",
     );
     const verifyExisting = async (signal?: AbortSignal) => {
-      const existing = join(workspace, "published.pepvault");
+      const existing = join(workspace, "published.plumavault");
       const expanded = await expandSnapshot(path, existing, { signal });
       if (!options.repository && expanded.bytes !== lstatSync(copy.path).size)
         throw new VaultError("integrity");
@@ -179,7 +179,7 @@ export async function restoreSnapshot(
   const path = restoreDestination(source, destination, options.sha256);
   const directory = mkdtempSync(join(dirname(path), ".restore-archive-"));
   try {
-    const expanded = join(directory, "archive.pepvault");
+    const expanded = join(directory, "archive.plumavault");
     const { sourceSha256, sha256 } = await expandSnapshot(source, expanded);
     if (options.sha256 !== undefined && options.sha256 !== sourceSha256)
       throw new VaultError("integrity");
@@ -199,7 +199,7 @@ export async function restoreSnapshot(
 function restoreDestination(source: string, destination: string, sha256?: string): string {
   const path = resolve(destination);
   if (
-    !path.endsWith(".pepvault") ||
+    !path.endsWith(".plumavault") ||
     existsSync(path) ||
     (sha256 !== undefined && !/^[0-9a-f]{64}$/u.test(sha256))
   )

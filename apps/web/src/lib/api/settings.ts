@@ -1,4 +1,4 @@
-import { createSettingsOperations } from "@medsuite/client-runtime/operations";
+import { createSettingsOperations } from "@pluma/client-runtime/operations";
 import { api, clinicalApi } from "./client";
 
 export const {

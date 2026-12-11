@@ -1,5 +1,5 @@
-import type { CalculatorId } from "@medsuite/medcalc-core/registry";
-import { portedMetadata } from "@medsuite/medcalc-core/ported-metadata";
+import type { CalculatorId } from "@pluma/medcalc-core/registry";
+import { portedMetadata } from "@pluma/medcalc-core/ported-metadata";
 
 type PresentationRenderer =
   { kind: "simple" | "questionnaire"; loadForm: () => Promise<unknown> } | { kind: "specialized" };

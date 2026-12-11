@@ -1,26 +1,26 @@
 import { Schema } from "effect";
-import { decodeSystemEvent, prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
-import { ClinicalFactError } from "@medsuite/clinical-facts/patient";
-import { NativeSystemAuditSchema } from "@medsuite/contracts/native-audit";
-import type { NativeSystemAudit } from "@medsuite/contracts/native-audit";
-import type { ProjectionReducer, Vault } from "@medsuite/vault-store";
+import { decodeSystemEvent, prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
+import { ClinicalFactError } from "@pluma/clinical-facts/patient";
+import { NativeSystemAuditSchema } from "@pluma/contracts/native-audit";
+import type { NativeSystemAudit } from "@pluma/contracts/native-audit";
+import type { ProjectionReducer, Vault } from "@pluma/vault-store";
 import { nativePatientReducer, projectionKindNamespace, searchNativePatients } from "./patient";
-import { NativeActorSchema, NativePatientSchema } from "@medsuite/contracts/native-patient";
-import { DeltaResolutionFactSchema } from "@medsuite/contracts/vault-delta";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import type { NativePatientSearchInput } from "@medsuite/contracts/native-patient";
-import { newId } from "@medsuite/shared/ids";
+import { NativeActorSchema, NativePatientSchema } from "@pluma/contracts/native-patient";
+import { DeltaResolutionFactSchema } from "@pluma/contracts/vault-delta";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import type { NativePatientSearchInput } from "@pluma/contracts/native-patient";
+import { newId } from "@pluma/shared/ids";
 import {
   clinicalRecordDefinitions,
   clinicalRecordJson,
   isClinicalRecordType,
   parseClinicalEntity,
-} from "@medsuite/clinical-facts/record";
-import { StreamResolutionType } from "@medsuite/vault-store";
+} from "@pluma/clinical-facts/record";
+import { StreamResolutionType } from "@pluma/vault-store";
 import { decodeClinicalRecord, nativeClinicalRecordReducer } from "./record";
-import { isNativeJobType } from "@medsuite/clinical-facts/jobs";
+import { isNativeJobType } from "@pluma/clinical-facts/jobs";
 import { nativeJobReducer } from "./jobs";
-import { isNativePairingType } from "@medsuite/clinical-facts/pairing";
+import { isNativePairingType } from "@pluma/clinical-facts/pairing";
 import { nativePairingReducer } from "./pairing";
 
 export const nativeSystemAuditReducer: ProjectionReducer = {

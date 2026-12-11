@@ -2,16 +2,16 @@ import { Schema } from "effect";
 import {
   clinicalRecordDefinitions,
   ClinicalRecordKindSchema,
-} from "@medsuite/clinical-facts/record";
-import type { ClinicalRecord } from "@medsuite/clinical-facts/record";
+} from "@pluma/clinical-facts/record";
+import type { ClinicalRecord } from "@pluma/clinical-facts/record";
 import { decodeClinicalRecord, getClinicalRecord, listClinicalRecords } from "./record";
 import { readNativePatient } from "./patient";
 import { nativeVaultReducer } from "./system-audit";
-import type { Vault } from "@medsuite/vault-store";
-import { AppError } from "@medsuite/shared/errors";
-import { validateDocumentPayload } from "@medsuite/clinical-domain/payload";
+import type { Vault } from "@pluma/vault-store";
+import { AppError } from "@pluma/shared/errors";
+import { validateDocumentPayload } from "@pluma/clinical-domain/payload";
 
-export const nativeGraphPolicy = "medsuite/native-graph/v2";
+export const nativeGraphPolicy = "pluma/native-graph/v2";
 
 export function validateNativeVaultOnOpen(vault: Vault, forceFull = false) {
   return vault.validateOnOpen(

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { accessScopeAtom } from "@medsuite/client-runtime";
+import { accessScopeAtom } from "@pluma/client-runtime";
 import type { QueryClient } from "@tanstack/react-query";
 import { getNativeExecution, nativeExecutionKey } from "./native-execution";
 import { setDeviceRoutingPolicy } from "./native-delegation";

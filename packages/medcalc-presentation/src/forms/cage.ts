@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   cageInputSchema,
   type CageInput,
-} from "@medsuite/medcalc-core/apps/habits-screening-prevention/cage/schema";
+} from "@pluma/medcalc-core/apps/habits-screening-prevention/cage/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

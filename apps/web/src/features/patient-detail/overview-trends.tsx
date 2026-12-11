@@ -1,4 +1,4 @@
-import { labCollectionDateLabel, labValueLabel } from "@medsuite/client-runtime/lab-review";
+import { labCollectionDateLabel, labValueLabel } from "@pluma/client-runtime/lab-review";
 import { useId, useState } from "react";
 import { Button, Field, Select } from "../../components/ui/primitives";
 import type { TrendSeries } from "./overview-data";

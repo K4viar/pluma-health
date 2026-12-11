@@ -1,5 +1,5 @@
-import type { PlumaAccessEndpoint } from "@medsuite/contracts/environment";
-import type { ConnectRoute } from "@medsuite/contracts/pairing-token";
+import type { PlumaAccessEndpoint } from "@pluma/contracts/environment";
+import type { ConnectRoute } from "@pluma/contracts/pairing-token";
 
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 

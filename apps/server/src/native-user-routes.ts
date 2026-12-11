@@ -5,9 +5,9 @@ import {
   resetUserPasswordInputSchema,
   sessionListOutputSchema,
   updateUserRoleInputSchema,
-} from "@medsuite/contracts/auth";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { ActorIdString } from "@medsuite/contracts/schema";
+} from "@pluma/contracts/auth";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { ActorIdString } from "@pluma/contracts/schema";
 import {
   createLocalUser,
   listLocalUserSessions,
@@ -15,10 +15,10 @@ import {
   resetLocalUserPassword,
   revokeLocalSessionById,
   updateLocalUserRole,
-} from "@medsuite/server-runtime/native-auth";
-import type { NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { WebSocketConnectionsService } from "@medsuite/server-runtime/websocket-connections";
-import type { Vault } from "@medsuite/vault-store";
+} from "@pluma/server-runtime/native-auth";
+import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
+import type { Vault } from "@pluma/vault-store";
 
 type Access = <A>(
   c: Context,

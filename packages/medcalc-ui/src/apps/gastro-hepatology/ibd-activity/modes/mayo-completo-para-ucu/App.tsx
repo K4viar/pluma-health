@@ -5,11 +5,11 @@ import {
   useLeanFormOptions,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateMayo } from "@medsuite/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/mayo-completo-para-ucu/calculate";
+import { evaluateMayo } from "@pluma/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/mayo-completo-para-ucu/calculate";
 import {
   parseInput,
   mayoFields,
-} from "@medsuite/medcalc-presentation/forms/mayo-completo-para-ucu";
+} from "@pluma/medcalc-presentation/forms/mayo-completo-para-ucu";
 
 export default function App({ meta }: CalculatorAppProps) {
   const displayFields = useLeanFormOptions(meta.id, mayoFields);

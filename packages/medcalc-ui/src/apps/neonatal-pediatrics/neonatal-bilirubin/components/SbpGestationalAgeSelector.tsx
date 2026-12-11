@@ -2,7 +2,7 @@ import {
   CalculatorField,
   CalculatorNumberInput,
 } from "../../../../shared/components/calculator/index";
-import { parseFiniteNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
+import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 
 interface SbpGestationalAgeSelectorProps {
   ga: number | null;

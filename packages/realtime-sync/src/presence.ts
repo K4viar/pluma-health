@@ -1,9 +1,9 @@
 import type {
   EncounterClientRole,
   EncounterRecordingPhase,
-} from "@medsuite/contracts/realtime/protocol";
-import type { DateTimeString } from "@medsuite/contracts/schema";
-import type { YjsPresenceState } from "@medsuite/contracts/realtime/yjs-sync";
+} from "@pluma/contracts/realtime/protocol";
+import type { DateTimeString } from "@pluma/contracts/schema";
+import type { YjsPresenceState } from "@pluma/contracts/realtime/yjs-sync";
 
 export interface PresenceDetails {
   readonly status: Exclude<YjsPresenceState["status"], "disconnected">;

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
-import type { ArchiveAudioFormat } from "@medsuite/contracts/patient-document";
+import type { ArchiveAudioFormat } from "@pluma/contracts/patient-document";
 import opus from "@audio/encode-opus";
 import flac from "@audio/encode-flac";
 import { pcmWave } from "./local-transcription";

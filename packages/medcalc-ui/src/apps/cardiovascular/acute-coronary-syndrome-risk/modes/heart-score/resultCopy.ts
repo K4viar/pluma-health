@@ -1,7 +1,7 @@
 import {
   formatClinicalResultCopy,
   type ClinicalResultCopyInput,
-} from "@medsuite/medcalc-presentation";
+} from "@pluma/medcalc-presentation";
 import { CURRENT_GUIDELINE_NOTE, LIMITATIONS } from "./content";
 
 export function formatHeartResultCopy(input: ClinicalResultCopyInput): string {

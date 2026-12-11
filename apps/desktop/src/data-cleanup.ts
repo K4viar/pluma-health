@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { storageFolderName } from "@medsuite/shared/local-storage";
+import { storageFolderName } from "@pluma/shared/local-storage";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 interface StorageLayout {
@@ -63,11 +63,11 @@ function verifyInactiveVaults(path: string, scope: "ai" | "all"): void {
       verifyInactiveVaults(child, scope);
       continue;
     }
-    if (scope === "ai" && /(?:\.pepvault(?:$|[.-])|^vault\.meta\.json$)/iu.test(entry.name))
+    if (scope === "ai" && /(?:\.plumavault(?:$|[.-])|^vault\.meta\.json$)/iu.test(entry.name))
       throw new Error(
         "A pasta de IA contém dados clínicos; nenhum arquivo será removido: " + child,
       );
-    if (scope === "all" && entry.name.endsWith(".pepvault.lock")) {
+    if (scope === "all" && entry.name.endsWith(".plumavault.lock")) {
       const db = new DatabaseSync(child, { open: true, timeout: 0 });
       try {
         db.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE; ROLLBACK");

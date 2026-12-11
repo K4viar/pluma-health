@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   harveyBradshawInputSchema,
   type HarveyBradshawInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/harvey-bradshaw-para-doenca-de-crohn/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/ibd-activity/modes/harvey-bradshaw-para-doenca-de-crohn/schema";
 
 const wellBeingOptions = [
   { value: "0", label: "Muito bem (0)" },

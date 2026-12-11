@@ -1,9 +1,9 @@
 import { Effect, Layer } from "effect";
-import { TranscriptTurnId } from "@medsuite/contracts/primitives/ids";
-import type { AcousticUncertainty } from "@medsuite/contracts/realtime/audio-stream";
-import type { RichTextContent } from "@medsuite/contracts/clinical/encounter";
-import type { OcrExtractionResult } from "@medsuite/contracts/ai/ocr";
-import type { JsonValue } from "@medsuite/contracts/shared";
+import { TranscriptTurnId } from "@pluma/contracts/primitives/ids";
+import type { AcousticUncertainty } from "@pluma/contracts/realtime/audio-stream";
+import type { RichTextContent } from "@pluma/contracts/clinical/encounter";
+import type { OcrExtractionResult } from "@pluma/contracts/ai/ocr";
+import type { JsonValue } from "@pluma/contracts/shared";
 import {
   ClinicalAssistantPipeline,
   ClinicalAssistantPipelineLive,
@@ -20,7 +20,7 @@ import {
   type RxSuggestionInput,
   type ScoreSource,
   type ScribeTranscriptTurn,
-} from "@medsuite/ai-pipeline";
+} from "@pluma/ai-pipeline";
 import { protectClinicalTemplate } from "../../packages/shared/src/rich-text";
 import type { Case, Field } from "./clinical-cases";
 

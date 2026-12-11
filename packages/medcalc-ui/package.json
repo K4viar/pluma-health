@@ -1,5 +1,5 @@
 {
-  "name": "@medsuite/medcalc-ui",
+  "name": "@pluma/medcalc-ui",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,10 +11,10 @@
     "./components/calculator": "./src/shared/components/calculator/index.ts"
   },
   "dependencies": {
-    "@medsuite/contracts": "workspace:*",
-    "@medsuite/medcalc-core": "workspace:*",
-    "@medsuite/medcalc-presentation": "workspace:*",
-    "@medsuite/ui": "workspace:*",
+    "@pluma/contracts": "workspace:*",
+    "@pluma/medcalc-core": "workspace:*",
+    "@pluma/medcalc-presentation": "workspace:*",
+    "@pluma/ui": "workspace:*",
     "@tanstack/history": "1.162.5",
     "@tanstack/react-router": "catalog:",
     "fuse.js": "7.5.0",

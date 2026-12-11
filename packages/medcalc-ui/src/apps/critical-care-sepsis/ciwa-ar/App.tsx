@@ -5,8 +5,8 @@ import {
   useLeanFormOptions,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateCiwaAr } from "@medsuite/medcalc-core/apps/critical-care-sepsis/ciwa-ar/calculate";
-import { fields, parseInput } from "@medsuite/medcalc-presentation/forms/ciwa-ar";
+import { evaluateCiwaAr } from "@pluma/medcalc-core/apps/critical-care-sepsis/ciwa-ar/calculate";
+import { fields, parseInput } from "@pluma/medcalc-presentation/forms/ciwa-ar";
 
 export default function App({ meta }: CalculatorAppProps) {
   const displayFields = useLeanFormOptions(meta.id, fields);

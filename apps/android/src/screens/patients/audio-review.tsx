@@ -1,8 +1,8 @@
 import type {
   AcousticUncertainty,
   PendingReviewItem,
-} from "@medsuite/contracts/realtime/audio-stream";
-import type { ResolveAcousticUncertaintyInput } from "@medsuite/contracts/realtime/encounter-api";
+} from "@pluma/contracts/realtime/audio-stream";
+import type { ResolveAcousticUncertaintyInput } from "@pluma/contracts/realtime/encounter-api";
 import { useEffect, useRef, useState } from "react";
 import { AppState, NativeModules } from "react-native";
 import type { Hub } from "../../hub";

@@ -9,7 +9,7 @@ import {
   yearsInputSchema,
   wellsDvtInputSchema,
   type VteDiagnosticInput,
-} from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/vte-diagnostic/schema";
+} from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/vte-diagnostic/schema";
 
 export type VteDiagnosticMode = VteDiagnosticInput["mode"];
 export type VteDiagnosticBooleanField =

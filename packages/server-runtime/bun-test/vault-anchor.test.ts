@@ -3,10 +3,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Effect, ManagedRuntime } from "effect";
-import { preparePatientRegistration } from "@medsuite/clinical-facts/patient";
-import type { VaultLifecycleError } from "@medsuite/contracts/vault";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { openVault, publishCheckpoint } from "@medsuite/vault-store";
+import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
+import type { VaultLifecycleError } from "@pluma/contracts/vault";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { openVault, publishCheckpoint } from "@pluma/vault-store";
 import { VaultLifecycleService, makeVaultLifecycleLayer } from "../src/services/vault-lifecycle";
 import {
   VaultManager,
@@ -40,8 +40,8 @@ function location() {
   directories.push(directory);
   return {
     directory,
-    path: join(directory, "clinic.pepvault"),
-    checkpointPath: join(directory, "minimum.pepcheckpoint"),
+    path: join(directory, "clinic.plumavault"),
+    checkpointPath: join(directory, "minimum.plumacheckpoint"),
   };
 }
 

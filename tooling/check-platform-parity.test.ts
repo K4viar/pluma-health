@@ -11,7 +11,7 @@ const row = (webKeys: string, androidKeys: string) =>
   "| Fluxos | " + webKeys + " | " + androidKeys + " |\n";
 
 test("the parity inventory requires nested routes and clinical sections on both clients", () => {
-  const root = mkdtempSync(join(tmpdir(), "medsuite-parity-"));
+  const root = mkdtempSync(join(tmpdir(), "pluma-parity-"));
   const web = "apps/web/src/";
   const android = "apps/android/src/";
   const docs = "docs/architecture/multiplatform-parity.md";

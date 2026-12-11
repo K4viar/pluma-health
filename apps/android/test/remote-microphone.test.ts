@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { DateTimeString } from "@medsuite/contracts/schema";
+import { DateTimeString } from "@pluma/contracts/schema";
 import {
   createEncounterRealtimeClient,
   summarizeEncounterPeers,
-} from "@medsuite/client-runtime/realtime";
-import type { RoomPresence } from "@medsuite/client-runtime/realtime";
+} from "@pluma/client-runtime/realtime";
+import type { RoomPresence } from "@pluma/client-runtime/realtime";
 import { createAndroidFixture, eventually } from "./hub-fixture";
 
 await import("./native-modules");

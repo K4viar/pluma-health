@@ -52,4 +52,4 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor("medsuite-pcm-capture", PcmCaptureProcessor);
+registerProcessor("pluma-pcm-capture", PcmCaptureProcessor);

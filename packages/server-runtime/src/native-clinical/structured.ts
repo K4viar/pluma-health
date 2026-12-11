@@ -2,19 +2,19 @@ import { Schema } from "effect";
 import {
   upsertClinicalSummaryInputSchema,
   createVitalSignsInputSchema,
-} from "@medsuite/contracts/clinical-summary";
+} from "@pluma/contracts/clinical-summary";
 import {
   createPatientSafetyEntryInputSchema,
   updatePatientSafetyEntryInputSchema,
-} from "@medsuite/contracts/patient-safety";
+} from "@pluma/contracts/patient-safety";
 import {
   CorrectLabResultInput,
   CreateLabResultInput,
-} from "@medsuite/contracts/realtime/encounter-api";
-import { listPatientLabs, versionedLabResult } from "@medsuite/projections/longitudinal";
-import { newId } from "@medsuite/shared/ids";
-import { AppError } from "@medsuite/shared/errors";
-import { calculateBmi } from "@medsuite/clinical-domain/payload";
+} from "@pluma/contracts/realtime/encounter-api";
+import { listPatientLabs, versionedLabResult } from "@pluma/projections/longitudinal";
+import { newId } from "@pluma/shared/ids";
+import { AppError } from "@pluma/shared/errors";
+import { calculateBmi } from "@pluma/clinical-domain/payload";
 import type { ClinicalContext } from "./context";
 import type { NativeEncounters } from "./encounters";
 export class NativeStructuredRecords {

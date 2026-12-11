@@ -1,4 +1,4 @@
-import { canonicalBytes, signBytes, verifyBytes } from "@medsuite/vault-crypto";
+import { canonicalBytes, signBytes, verifyBytes } from "@pluma/vault-crypto";
 import { VaultError } from "./format";
 import type { DeviceAuthorization } from "./format";
 
@@ -6,7 +6,7 @@ function authorizationBytes(
   vaultId: string,
   authorization: Omit<DeviceAuthorization, "signature">,
 ) {
-  return canonicalBytes({ purpose: "pepdelta-device-authorization/v2", vaultId, ...authorization });
+  return canonicalBytes({ purpose: "plumadelta-device-authorization/v2", vaultId, ...authorization });
 }
 
 export function authorizeDevice(

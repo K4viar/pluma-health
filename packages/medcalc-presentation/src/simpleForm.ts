@@ -1,4 +1,4 @@
-import { parseFiniteNumber } from "@medsuite/medcalc-core/shared/lib/numbers";
+import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 
 export type SimpleFormValue = string | boolean | undefined;
 export type SimpleFormState = Record<string, SimpleFormValue>;

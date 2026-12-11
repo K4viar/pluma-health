@@ -1,5 +1,5 @@
-import { traumaImagingRulesResultSchema } from "@medsuite/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/schema";
-import { vteDiagnosticResultSchema } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/vte-diagnostic/schema";
+import { traumaImagingRulesResultSchema } from "@pluma/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/schema";
+import { vteDiagnosticResultSchema } from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/vte-diagnostic/schema";
 import { metric, score, section, validatedPresenter } from "./model";
 
 const traumaModeLabels = {

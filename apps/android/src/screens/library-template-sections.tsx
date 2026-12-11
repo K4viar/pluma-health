@@ -3,7 +3,7 @@ import {
   clinicalTemplateFields,
   clinicalTemplateFieldKinds,
   type ClinicalTemplateFieldKind,
-} from "@medsuite/shared/rich-text";
+} from "@pluma/shared/rich-text";
 import {
   createTemplateSection,
   appendTemplateSectionField,
@@ -11,7 +11,7 @@ import {
   removeTemplateSectionField,
   updateTemplateSection,
   type TemplateSection,
-} from "@medsuite/client-runtime/template-sections";
+} from "@pluma/client-runtime/template-sections";
 import { Action, ActionRow, Field, Message, Section, SelectField } from "../ui";
 
 export function TemplateSections({

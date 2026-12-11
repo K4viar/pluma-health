@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Schema } from "effect";
-import type { ClinicianAiSettings } from "@medsuite/contracts/ai/provider-config";
+import type { ClinicianAiSettings } from "@pluma/contracts/ai/provider-config";
 import {
   PlumaApiClient,
   runSequential,
@@ -438,7 +438,7 @@ async function main(): Promise<void> {
     const expectRefinement = refinement
       ? refinement === "on"
       : preflight.aiSettings.stt?.kind === "nemotron" &&
-        (!values.spawn || (process.env.PEP_LOCAL_REFINEMENT_ENABLED ?? "1") === "1");
+        (!values.spawn || (process.env.PLUMA_REFINEMENT_ENABLED ?? "1") === "1");
     let medcalc: MedCalcStageResult | undefined;
     let zdr: ZdrStageResult | undefined;
     let caseResults: CaseStageResult[] = [];

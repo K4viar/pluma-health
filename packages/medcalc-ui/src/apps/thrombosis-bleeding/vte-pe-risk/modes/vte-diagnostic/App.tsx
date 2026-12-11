@@ -22,7 +22,7 @@ import {
   useAsyncClinicalEvaluation,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateVteDiagnostic } from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/vte-diagnostic/calculate";
+import { evaluateVteDiagnostic } from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/vte-diagnostic/calculate";
 import {
   parseVteDiagnosticForm,
   changeDimerUnit,

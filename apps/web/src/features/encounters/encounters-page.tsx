@@ -2,9 +2,9 @@ import { listLibraryTemplates } from "../../lib/api/library";
 import type {
   EncounterModality,
   GlobalEncounterListQuery,
-} from "@medsuite/contracts/clinical/encounter-documents";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { DropdownMenu, DropdownMenuItem, Skeleton, useToast } from "@medsuite/ui";
+} from "@pluma/contracts/clinical/encounter-documents";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { DropdownMenu, DropdownMenuItem, Skeleton, useToast } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {

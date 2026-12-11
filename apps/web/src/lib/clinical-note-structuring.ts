@@ -1,4 +1,4 @@
-import type { RichTextContent } from "@medsuite/contracts/consultation";
+import type { RichTextContent } from "@pluma/contracts/consultation";
 
 const sections = [
   {

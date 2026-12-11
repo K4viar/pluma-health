@@ -1,4 +1,4 @@
-package br.com.medsuite.peplocal
+package br.com.plumahealth
 
 import android.app.Activity
 import android.content.Intent
@@ -118,7 +118,7 @@ class SnapshotFiles(private val context: ReactApplicationContext) : ReactContext
             Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
         } else {
             Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
-                .putExtra(Intent.EXTRA_TITLE, "pluma-health-${active.artifact}.pepvault")
+                .putExtra(Intent.EXTRA_TITLE, "pluma-health-${active.artifact}.plumavault")
         }
         intent.addCategory(Intent.CATEGORY_OPENABLE)
         activity.runOnUiThread {
@@ -164,7 +164,7 @@ class SnapshotFiles(private val context: ReactApplicationContext) : ReactContext
             Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
         } else {
             Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
-                .putExtra(Intent.EXTRA_TITLE, "pluma-health-sync.pepdelta")
+                .putExtra(Intent.EXTRA_TITLE, "pluma-health-sync.plumadelta")
         }
         intent.addCategory(Intent.CATEGORY_OPENABLE)
         activity.runOnUiThread {

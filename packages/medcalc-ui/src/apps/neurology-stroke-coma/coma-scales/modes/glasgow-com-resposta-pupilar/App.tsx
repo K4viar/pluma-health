@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateGcsp } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-com-resposta-pupilar/calculate";
+import { evaluateGcsp } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/glasgow-com-resposta-pupilar/calculate";
 import {
   parseInput,
   gcspFields,
-} from "@medsuite/medcalc-presentation/forms/glasgow-com-resposta-pupilar";
+} from "@pluma/medcalc-presentation/forms/glasgow-com-resposta-pupilar";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -3,32 +3,32 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import explorer from "./docs.html.txt" with { type: "text" };
-import { getCalculator, priorityCalculators } from "@medsuite/medcalc-core/registry";
+import { getCalculator, priorityCalculators } from "@pluma/medcalc-core/registry";
 
 import type {
   LeanCatalogResponse,
   LeanEngineEnvelope,
   NativeClinicalEngineAdapter,
-} from "@medsuite/medcalc-core/lean/index";
+} from "@pluma/medcalc-core/lean/index";
 import {
   evaluateLeanJson,
   getLeanCalculatorSpec,
   getLeanCatalog,
   getLeanEngineInfo,
-} from "@medsuite/medcalc-core/lean/index";
-import { LeanNativeRpcError } from "@medsuite/medcalc-core/lean/native";
-import { withAbort } from "@medsuite/medcalc-core/lean/withAbort";
+} from "@pluma/medcalc-core/lean/index";
+import { LeanNativeRpcError } from "@pluma/medcalc-core/lean/native";
+import { withAbort } from "@pluma/medcalc-core/lean/withAbort";
 
-import { isJsonObject, parseExactJson } from "@medsuite/medcalc-core/mcp/json";
-import { createMedCalcMcpHandler } from "@medsuite/medcalc-core/mcp/handler";
+import { isJsonObject, parseExactJson } from "@pluma/medcalc-core/mcp/json";
+import { createMedCalcMcpHandler } from "@pluma/medcalc-core/mcp/handler";
 import {
   API_VERSION,
   MCP_LEGACY_BATCH_VERSION,
   supportsMcpHttpVersion,
-} from "@medsuite/medcalc-core/mcp/version";
+} from "@pluma/medcalc-core/mcp/version";
 import { BATCH_MAX_ITEMS, buildMcpToolsResponse, buildOpenApiSpec } from "./openapi";
 
-export { API_VERSION } from "@medsuite/medcalc-core/mcp/version";
+export { API_VERSION } from "@pluma/medcalc-core/mcp/version";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const decodeBatch = Schema.decodeUnknownResult(

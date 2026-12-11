@@ -1,7 +1,7 @@
 import type {
   PlumaAccessEndpoint,
   PlumaEnvironmentResponse,
-} from "@medsuite/contracts/environment";
+} from "@pluma/contracts/environment";
 import { describe, expect, it } from "bun:test";
 import { createConnectionRegistry, resolveConnectionProfile } from "../src/connection/index";
 

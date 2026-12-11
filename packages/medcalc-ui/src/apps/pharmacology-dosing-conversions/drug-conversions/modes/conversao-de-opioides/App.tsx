@@ -9,11 +9,11 @@ import {
   useLeanDescriptor,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateOpioidConversion } from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-opioides/calculate";
+import { evaluateOpioidConversion } from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-opioides/calculate";
 import {
   opioidFieldsFromSchema,
   parseInput,
-} from "@medsuite/medcalc-presentation/forms/conversao-de-opioides";
+} from "@pluma/medcalc-presentation/forms/conversao-de-opioides";
 
 const loadOpioidDescriptor = leanFormLoader(opioidFieldsFromSchema);
 

@@ -1,12 +1,12 @@
 import { Schema } from "effect";
-import { auditEventListOutputSchema } from "@medsuite/contracts/audit";
-import { plumaEnvironmentResponseSchema } from "@medsuite/contracts/environment";
-import type { AppSettings, TelemetryPreferences } from "@medsuite/contracts/settings";
+import { auditEventListOutputSchema } from "@pluma/contracts/audit";
+import { plumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
+import type { AppSettings, TelemetryPreferences } from "@pluma/contracts/settings";
 import {
   appSettingsSchema,
   settingsStatusSchema,
   telemetryStatusSchema,
-} from "@medsuite/contracts/settings";
+} from "@pluma/contracts/settings";
 import type { RpcClientNode } from "../rpc/protocol";
 import type { ClinicalHttpClient } from "../rpc/clinical";
 

@@ -1,10 +1,10 @@
-import type { SimpleCalculatorField } from "@medsuite/medcalc-presentation";
-import { parseSchemaForm } from "@medsuite/medcalc-presentation";
+import type { SimpleCalculatorField } from "@pluma/medcalc-presentation";
+import { parseSchemaForm } from "@pluma/medcalc-presentation";
 import {
   gestCalcInputSchema,
   type CalculationMode,
   type GestCalcInput,
-} from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
+} from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/gest-calc/schema";
 
 export interface GestCalcFormInput {
   mode: CalculationMode;

@@ -1,15 +1,15 @@
 import { createHash, X509Certificate } from "node:crypto";
-import type { NativeBackupPolicy } from "@medsuite/contracts/vault-jobs";
-import { AppError } from "@medsuite/shared/errors";
-import { canonicalBytes, requestTimestamp } from "@medsuite/vault-crypto";
-import type { Vault } from "@medsuite/vault-store";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
+import type { NativeBackupPolicy } from "@pluma/contracts/vault-jobs";
+import { AppError } from "@pluma/shared/errors";
+import { canonicalBytes, requestTimestamp } from "@pluma/vault-crypto";
+import type { Vault } from "@pluma/vault-store";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
 import {
   nativeSystemAuditReducer,
   readNativeSystemAudit,
-} from "@medsuite/projections/system-audit";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/projections/system-audit";
+import { newId } from "@pluma/shared/ids";
 
 type Policy = NonNullable<NativeBackupPolicy["timestamp"]>;
 export function validateTimestampPolicy(policy: Policy): Buffer[] {

@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import type {
   CreateLetterheadInput,
   Letterhead,
-} from "@medsuite/contracts/clinical/encounter-documents";
+} from "@pluma/contracts/clinical/encounter-documents";
 import {
   Button,
   EmptyState,

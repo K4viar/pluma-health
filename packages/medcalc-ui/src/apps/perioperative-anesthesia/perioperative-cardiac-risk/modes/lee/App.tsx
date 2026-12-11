@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateLee } from "@medsuite/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/lee/calculate";
-import { parseInput, leeFields } from "@medsuite/medcalc-presentation/forms/lee";
+import { evaluateLee } from "@pluma/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/lee/calculate";
+import { parseInput, leeFields } from "@pluma/medcalc-presentation/forms/lee";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

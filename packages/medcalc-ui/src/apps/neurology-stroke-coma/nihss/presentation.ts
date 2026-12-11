@@ -1,6 +1,6 @@
-import { NIHSS_SECTIONS } from "@medsuite/medcalc-presentation/instruments/nihss";
+import { NIHSS_SECTIONS } from "@pluma/medcalc-presentation/instruments/nihss";
 import type { NihssFormAssessment } from "./form";
-import { NIHSS_SCORE_ITEM_IDS } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
+import { NIHSS_SCORE_ITEM_IDS } from "@pluma/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
 import type { CalculatorReviewItem } from "../../../shared/components/calculator/formStatus";
 
 export function getNihssReviewItems(assessment: NihssFormAssessment) {

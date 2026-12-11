@@ -1,11 +1,11 @@
-import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, useToast } from "@medsuite/ui";
+import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CalculatorDateTimeInput } from "@medsuite/medcalc-ui/components/calculator";
+import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/components/calculator";
 import {
   patientSafetyEntrySchema,
   type PatientSafetyEntry,
-} from "@medsuite/contracts/patient-safety";
+} from "@pluma/contracts/patient-safety";
 import { Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 import {

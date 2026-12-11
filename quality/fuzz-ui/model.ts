@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import * as fc from "fast-check";
 import { Schema } from "effect";
-import { PatientLongitudinalContext } from "@medsuite/contracts/realtime/encounter-api";
+import { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
 import { openMainNavigation } from "../e2e/helpers";
 import type { ChaoticClinicManifest } from "../seed/contract";
 import { formattedCpf, inspectLayout, inspectPatient } from "./oracle";

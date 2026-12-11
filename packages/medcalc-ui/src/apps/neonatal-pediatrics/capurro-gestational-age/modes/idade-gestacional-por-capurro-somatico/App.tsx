@@ -1,16 +1,16 @@
 import {
   getLeanCalculatorSpec,
   type ClinicalEvaluateOptions,
-} from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-core/shared/clinical/index";
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
 
 import { CapurroForm } from "../CapurroForm";
-import { evaluateCapurroSomatic } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/idade-gestacional-por-capurro-somatico/calculate";
-import { metadata } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/idade-gestacional-por-capurro-somatico/metadata";
+import { evaluateCapurroSomatic } from "@pluma/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/idade-gestacional-por-capurro-somatico/calculate";
+import { metadata } from "@pluma/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/idade-gestacional-por-capurro-somatico/metadata";
 import {
   capurroSomaticFormFromSchema,
   parseInput,
-} from "@medsuite/medcalc-presentation/forms/idade-gestacional-por-capurro-somatico";
+} from "@pluma/medcalc-presentation/forms/idade-gestacional-por-capurro-somatico";
 
 async function loadCapurroSomaticForm(options?: ClinicalEvaluateOptions) {
   const descriptor = await getLeanCalculatorSpec(metadata.id, options);

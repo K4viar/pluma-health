@@ -18,7 +18,7 @@ import { pipeline } from "node:stream/promises";
 import { Schema } from "effect";
 import type { Artifact, ResourcePackage } from "./catalog";
 
-const receiptName = ".medsuite-sha256.json";
+const receiptName = ".pluma-sha256.json";
 const receiptSchema = Schema.decodeUnknownSync(
   Schema.Struct({
     archiveSha256: Schema.String,

@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   asthmaControlInputSchema,
   type AsthmaControlInput,
-} from "@medsuite/medcalc-core/apps/respiratory-oxygenation/classificacao-do-controle-da-asma-gina-2025/schema";
+} from "@pluma/medcalc-core/apps/respiratory-oxygenation/classificacao-do-controle-da-asma-gina-2025/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

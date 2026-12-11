@@ -2,7 +2,7 @@ import {
   AiPipelineError,
   createLlamaSystemOneDecisionModel,
   type DecisionModel,
-} from "@medsuite/ai-pipeline";
+} from "@pluma/ai-pipeline";
 import { Effect, Schema } from "effect";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";

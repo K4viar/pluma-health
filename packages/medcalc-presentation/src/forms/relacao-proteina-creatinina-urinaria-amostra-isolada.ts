@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   urineProteinCreatinineInputSchema,
   type UrineProteinCreatinineInput,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/relacao-proteina-creatinina-urinaria-amostra-isolada/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/relacao-proteina-creatinina-urinaria-amostra-isolada/schema";
 
 export function buildUrineProteinCreatinineInput(
   form: SimpleFormState,

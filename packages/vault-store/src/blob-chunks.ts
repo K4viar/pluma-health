@@ -1,5 +1,5 @@
-import { UuidString } from "@medsuite/contracts/schema";
-import { hashEnvelope, open, parseEnvelope, type EncryptedEnvelope } from "@medsuite/vault-crypto";
+import { UuidString } from "@pluma/contracts/schema";
+import { hashEnvelope, open, parseEnvelope, type EncryptedEnvelope } from "@pluma/vault-crypto";
 import { Schema } from "effect";
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync, writeSync } from "node:fs";

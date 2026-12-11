@@ -1,4 +1,4 @@
-import { maxPatientDocumentBytes } from "@medsuite/contracts/patient-document";
+import { maxPatientDocumentBytes } from "@pluma/contracts/patient-document";
 
 type Evidence = { chain: readonly string[]; crls: readonly string[] };
 type Archive = (fileName: string, title: string, bytes: Buffer) => string;

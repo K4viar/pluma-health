@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import type { Context, Hono } from "hono";
-import { idSchema } from "@medsuite/contracts/shared";
-import { libraryScopeSchema } from "@medsuite/contracts/clinical/library";
+import { idSchema } from "@pluma/contracts/shared";
+import { libraryScopeSchema } from "@pluma/contracts/clinical/library";
 import type { NativeClinicalRunner } from "./native-clinical-routes";
 
 const base = "/api/library";

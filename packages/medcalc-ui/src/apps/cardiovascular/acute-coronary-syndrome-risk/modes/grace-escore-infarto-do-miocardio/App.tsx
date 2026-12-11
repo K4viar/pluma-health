@@ -5,11 +5,11 @@ import {
   useLeanFormOptions,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateGrace } from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/grace-escore-infarto-do-miocardio/calculate";
+import { evaluateGrace } from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/grace-escore-infarto-do-miocardio/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/grace-escore-infarto-do-miocardio";
+} from "@pluma/medcalc-presentation/forms/grace-escore-infarto-do-miocardio";
 
 export default function App({ meta }: CalculatorAppProps) {
   const displayFields = useLeanFormOptions(meta.id, fields);

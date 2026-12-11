@@ -33,7 +33,7 @@ import {
 } from "./formState";
 import { buildSofaAppModel, evaluateSofaForm, type CalculatorMode } from "./model";
 import { ClassicResultPanel, QSofaForm, QSofaResultPanel, SofaClassicForm } from "./panels";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import CopyButton from "../../../shared/components/ui/CopyButton";
 import { getClassicInputReview, getQSofaInputReview } from "./inputReview";
 import { getSofaResultRows } from "./resultCopy";

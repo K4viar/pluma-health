@@ -5,9 +5,9 @@ import {
   googleBlockOnDay,
   googleCalendarConflictLabel,
   googleCalendarReadOnlyLabel,
-} from "@medsuite/client-runtime/google-calendar";
-import type { Appointment, AppointmentStatus } from "@medsuite/contracts/appointment";
-import type { ScheduleBlock, Weekday } from "@medsuite/contracts/clinical/schedule";
+} from "@pluma/client-runtime/google-calendar";
+import type { Appointment, AppointmentStatus } from "@pluma/contracts/appointment";
+import type { ScheduleBlock, Weekday } from "@pluma/contracts/clinical/schedule";
 import {
   civilDate,
   calendarHours as hours,
@@ -16,7 +16,7 @@ import {
   minutesOfTime as timeMinutes,
   timelineFraction,
   layoutDayAppointments,
-} from "@medsuite/shared/agenda-calendar";
+} from "@pluma/shared/agenda-calendar";
 import type { CSSProperties } from "react";
 import { appointmentStatuses } from "./appointment-actions";
 import { formatAppointmentTime, localDateTimeInput } from "./appointment-editor";

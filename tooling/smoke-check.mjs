@@ -1,5 +1,5 @@
-const apiBaseUrl = process.env.PEP_LOCAL_SMOKE_API_URL ?? "http://127.0.0.1:8787";
-const webBaseUrl = process.env.PEP_LOCAL_SMOKE_WEB_URL ?? "http://127.0.0.1:5173";
+const apiBaseUrl = process.env.PLUMA_SMOKE_API_URL ?? "http://127.0.0.1:8787";
+const webBaseUrl = process.env.PLUMA_SMOKE_WEB_URL ?? "http://127.0.0.1:5173";
 
 const checks = [];
 

@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { PublicAuthProfile } from "@medsuite/contracts/auth";
-import type { Role } from "@medsuite/contracts/permissions";
-import type { VaultStatus } from "@medsuite/contracts/vault";
+import type { PublicAuthProfile } from "@pluma/contracts/auth";
+import type { Role } from "@pluma/contracts/permissions";
+import type { VaultStatus } from "@pluma/contracts/vault";
 import { Icon } from "./icons";
 import { useTheme } from "./theme";
 import {
@@ -127,7 +127,7 @@ export function Login({
         <View style={styles.stack}>
           <Field
             label="Token de pareamento"
-            placeholder="pep-..."
+            placeholder="pluma-..."
             autoCapitalize="none"
             autoCorrect={false}
             secureTextEntry

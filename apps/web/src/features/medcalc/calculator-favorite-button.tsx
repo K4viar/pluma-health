@@ -1,4 +1,4 @@
-import { toggleFavorite } from "@medsuite/medcalc-ui";
+import { toggleFavorite } from "@pluma/medcalc-ui";
 import { Star } from "lucide-react";
 import { Button } from "../../components/ui/primitives";
 

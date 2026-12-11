@@ -1,17 +1,17 @@
 import { Cause, Context, Deferred, Effect, Layer, Queue, type Scope, Stream } from "effect";
 import { createHash } from "node:crypto";
-import { canonicalBytes } from "@medsuite/vault-crypto";
-import { QueuedJobResultSchema } from "@medsuite/contracts/vault-jobs";
+import { canonicalBytes } from "@pluma/vault-crypto";
+import { QueuedJobResultSchema } from "@pluma/contracts/vault-jobs";
 import type {
   QueuedJobResult,
   QueuedJobSummary,
   QueuedJobType,
   NativeJobState,
   NativeJobEventType,
-} from "@medsuite/contracts/vault-jobs";
-import type { JobProgress } from "@medsuite/contracts/jobs";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+} from "@pluma/contracts/vault-jobs";
+import type { JobProgress } from "@pluma/contracts/jobs";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { Schema } from "effect";
 import {
   applyNativeJobUpdate,
@@ -19,18 +19,18 @@ import {
   nativeJobKinds,
   prepareNativeJobEvent,
   type NativeJobUpdate,
-} from "@medsuite/clinical-facts/jobs";
-import { OpenEncounterConflict } from "@medsuite/projections/integrity";
+} from "@pluma/clinical-facts/jobs";
+import { OpenEncounterConflict } from "@pluma/projections/integrity";
 import { ArchiveHoldConflict } from "./archive-hold";
-import { readNativeJob, readNativeJobs } from "@medsuite/projections/jobs";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
-import type { Vault } from "@medsuite/vault-store";
+import { readNativeJob, readNativeJobs } from "@pluma/projections/jobs";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
+import type { Vault } from "@pluma/vault-store";
 import { VaultLifecycleService } from "./vault-lifecycle";
 import { EventBusService } from "../events/event-bus";
 import { currentVaultActor } from "./native-authority";
-import { DateTimeString } from "@medsuite/contracts/schema";
+import { DateTimeString } from "@pluma/contracts/schema";
 
 export class JobQueueFullError extends AppError {
   constructor() {

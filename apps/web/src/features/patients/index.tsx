@@ -1,6 +1,6 @@
-import type { PatientGroup } from "@medsuite/contracts/clinical/workspace-ops";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { Dialog } from "@medsuite/ui";
+import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { Dialog } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { UserRoundPlus, UsersRound } from "lucide-react";

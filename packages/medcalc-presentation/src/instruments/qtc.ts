@@ -1,5 +1,5 @@
 import { Struct } from "effect";
-import { qtcFormulaResultSchema } from "@medsuite/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/schema";
+import { qtcFormulaResultSchema } from "@pluma/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/schema";
 
 export const formulaLabels = {
   bazett: "Bazett",

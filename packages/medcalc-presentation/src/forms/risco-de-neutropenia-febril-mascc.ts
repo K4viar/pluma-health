@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   masccInputSchema,
   type MasccInput,
-} from "@medsuite/medcalc-core/apps/oncology-hematology/risco-de-neutropenia-febril-mascc/schema";
+} from "@pluma/medcalc-core/apps/oncology-hematology/risco-de-neutropenia-febril-mascc/schema";
 
 const burdenOptions = [
   { value: "none-or-mild", label: "Sem sintomas ou sintomas leves" },

@@ -1,15 +1,15 @@
 import { Schema } from "effect";
-import { ClinicalFactError } from "@medsuite/clinical-facts/patient";
+import { ClinicalFactError } from "@pluma/clinical-facts/patient";
 import {
   ClinicalRecordKindSchema,
   clinicalRecordJson,
   parseClinicalEntity,
   reduceClinicalRecord,
-} from "@medsuite/clinical-facts/record";
-import type { ClinicalRecord, ClinicalRecordKind } from "@medsuite/clinical-facts/record";
-import { NativeActorSchema, NativeRevisionSchema } from "@medsuite/contracts/native-patient";
-import { DateTimeString, UuidString } from "@medsuite/contracts/schema";
-import type { ProjectionReducer, Vault } from "@medsuite/vault-store";
+} from "@pluma/clinical-facts/record";
+import type { ClinicalRecord, ClinicalRecordKind } from "@pluma/clinical-facts/record";
+import { NativeActorSchema, NativeRevisionSchema } from "@pluma/contracts/native-patient";
+import { DateTimeString, UuidString } from "@pluma/contracts/schema";
+import type { ProjectionReducer, Vault } from "@pluma/vault-store";
 const RecordSchema = Schema.Struct({
   kind: ClinicalRecordKindSchema,
   entityId: UuidString,

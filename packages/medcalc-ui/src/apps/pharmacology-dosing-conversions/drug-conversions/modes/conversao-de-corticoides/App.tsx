@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateCorticosteroidConversion } from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-corticoides/calculate";
-import { parseInput, fields } from "@medsuite/medcalc-presentation/forms/conversao-de-corticoides";
+import { evaluateCorticosteroidConversion } from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-corticoides/calculate";
+import { parseInput, fields } from "@pluma/medcalc-presentation/forms/conversao-de-corticoides";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -1,6 +1,6 @@
-import type { EncounterRealtimeClient } from "@medsuite/client-runtime/realtime";
-import { AudioStreamId } from "@medsuite/contracts/primitives/ids";
-import type { AudioStreamConfig } from "@medsuite/contracts/realtime/audio-stream";
+import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
+import { AudioStreamId } from "@pluma/contracts/primitives/ids";
+import type { AudioStreamConfig } from "@pluma/contracts/realtime/audio-stream";
 import { executeNative, getNativeExecution } from "./native-execution";
 
 const defaults: AudioStreamConfig = {

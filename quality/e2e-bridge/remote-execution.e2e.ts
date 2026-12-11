@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { createHash, X509Certificate } from "node:crypto";
-import type { DeviceExecutionBridge } from "@medsuite/contracts/ai/device-execution";
+import type { DeviceExecutionBridge } from "@pluma/contracts/ai/device-execution";
 
 declare global {
   interface Window {
@@ -92,7 +92,7 @@ test("remote Electron grants bounded local inference only after native approval"
     expect(
       await page.evaluate(() => ({
         bridge: Boolean(window.plumaExecution),
-        host: Reflect.has(window, "medsuiteDesktop"),
+        host: Reflect.has(window, "plumaDesktop"),
         node: Reflect.has(window, "require"),
       })),
     ).toEqual({ bridge: true, host: false, node: false });

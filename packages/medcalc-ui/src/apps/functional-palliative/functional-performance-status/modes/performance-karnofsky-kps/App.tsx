@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateKps } from "@medsuite/medcalc-core/apps/functional-palliative/functional-performance-status/modes/performance-karnofsky-kps/calculate";
+import { evaluateKps } from "@pluma/medcalc-core/apps/functional-palliative/functional-performance-status/modes/performance-karnofsky-kps/calculate";
 import {
   parseInput,
   kpsFields,
-} from "@medsuite/medcalc-presentation/forms/performance-karnofsky-kps";
+} from "@pluma/medcalc-presentation/forms/performance-karnofsky-kps";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

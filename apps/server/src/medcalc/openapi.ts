@@ -1,13 +1,13 @@
-import { toJsonSchema } from "@medsuite/contracts/schema-export";
-import { publicInstrumentDocSchema } from "@medsuite/medcalc-core/registry/documentationTypes";
-import type { LeanCatalogResponse } from "@medsuite/medcalc-core/lean/index";
+import { toJsonSchema } from "@pluma/contracts/schema-export";
+import { publicInstrumentDocSchema } from "@pluma/medcalc-core/registry/documentationTypes";
+import type { LeanCatalogResponse } from "@pluma/medcalc-core/lean/index";
 import {
   MCP_BATCH_MAX_ITEMS,
   MCP_HTTP_VERSIONS,
   MCP_LEGACY_BATCH_VERSION,
-} from "@medsuite/medcalc-core/mcp/version";
+} from "@pluma/medcalc-core/mcp/version";
 
-import { buildMcpToolsResponse } from "@medsuite/medcalc-core/mcp/catalog";
+import { buildMcpToolsResponse } from "@pluma/medcalc-core/mcp/catalog";
 export { buildMcpToolsResponse };
 
 type JsonSchema = Record<string, unknown>;

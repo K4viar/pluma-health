@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { authorizationIdentity, serverConnectionAtom } from "@medsuite/client-runtime";
-import { ArcRings } from "@medsuite/ui";
+import { authorizationIdentity, serverConnectionAtom } from "@pluma/client-runtime";
+import { ArcRings } from "@pluma/ui";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";

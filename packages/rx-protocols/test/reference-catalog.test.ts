@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { RxProtocol } from "@medsuite/contracts/rx/protocol";
+import { RxProtocol } from "@pluma/contracts/rx/protocol";
 import { Schema } from "effect";
 import { listProtocols } from "../src";
 

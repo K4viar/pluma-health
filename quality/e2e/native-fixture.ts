@@ -18,7 +18,7 @@ export const test = base.extend<{
 }>({
   fixtureServer: ["clinical", { option: true }],
   native: async ({ browser, fixtureServer }, use) => {
-    const useStatic = process.env.PEP_LOCAL_E2E_STATIC === "1";
+    const useStatic = process.env.PLUMA_E2E_STATIC === "1";
     const directory = mkdtempSync(join(tmpdir(), "pluma-native-browser-"));
     const port = await freePort();
     const webUrl = `http://127.0.0.1:${port}`;
@@ -47,7 +47,7 @@ export const test = base.extend<{
           String(apiPort),
           "--no-open",
           "--vault",
-          join(directory, "clinic.pepvault"),
+          join(directory, "clinic.plumavault"),
           "--web-origin",
           webUrl,
         ],
@@ -56,7 +56,7 @@ export const test = base.extend<{
           signal: controller.signal,
           env: {
             ...process.env,
-            PEP_LOCAL_DISABLE_OS_KEYRING: "1",
+            PLUMA_DISABLE_OS_KEYRING: "1",
             PLUMA_TELEMETRY_ENABLED: "false",
             PLUMA_POSTHOG_TOKEN: "",
             PLUMA_TELEMETRY_RELAY_URL: "",
@@ -95,7 +95,7 @@ export const test = base.extend<{
             [
               "run",
               "--filter",
-              "@medsuite/web",
+              "@pluma/web",
               "dev",
               "--port",
               String(port),

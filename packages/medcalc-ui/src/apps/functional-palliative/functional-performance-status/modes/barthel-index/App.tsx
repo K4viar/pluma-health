@@ -1,8 +1,8 @@
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
 import { LeanQuestionnaireApp } from "../../../../../shared/components/calculator/LeanQuestionnaireApp";
 
-import { evaluateBarthelIndex } from "@medsuite/medcalc-core/apps/functional-palliative/functional-performance-status/modes/barthel-index/calculate";
-import { parseInput } from "@medsuite/medcalc-presentation/forms/barthel-index";
+import { evaluateBarthelIndex } from "@pluma/medcalc-core/apps/functional-palliative/functional-performance-status/modes/barthel-index/calculate";
+import { parseInput } from "@pluma/medcalc-presentation/forms/barthel-index";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

@@ -1,16 +1,16 @@
 import {
   getLeanCalculatorSpec,
   type ClinicalEvaluateOptions,
-} from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-core/shared/clinical/index";
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
 
 import { CapurroForm } from "../CapurroForm";
-import { evaluateCapurroNeurologic } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/ig-por-capurro-neurologico/calculate";
-import { metadata } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/ig-por-capurro-neurologico/metadata";
+import { evaluateCapurroNeurologic } from "@pluma/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/ig-por-capurro-neurologico/calculate";
+import { metadata } from "@pluma/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/ig-por-capurro-neurologico/metadata";
 import {
   capurroNeurologicFormFromSchema,
   parseInput,
-} from "@medsuite/medcalc-presentation/forms/ig-por-capurro-neurologico";
+} from "@pluma/medcalc-presentation/forms/ig-por-capurro-neurologico";
 
 async function loadCapurroNeurologicForm(options?: ClinicalEvaluateOptions) {
   const descriptor = await getLeanCalculatorSpec(metadata.id, options);

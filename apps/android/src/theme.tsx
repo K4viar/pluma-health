@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { useColorScheme } from "react-native";
-import { layout, palette, printColors, radius, spacing, themes } from "@medsuite/design-tokens";
+import { layout, palette, printColors, radius, spacing, themes } from "@pluma/design-tokens";
 import { platform } from "./hub";
 
 export type ThemePreference = "system" | "light" | "dark";

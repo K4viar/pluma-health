@@ -2,17 +2,17 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createVault, openVault, publishCheckpoint } from "@medsuite/vault-store";
-import type { Vault } from "@medsuite/vault-store";
-import { preparePatientRegistration } from "@medsuite/clinical-facts/patient";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
-import { makeNativeRuntime } from "@medsuite/server-runtime/native-runtime";
+import { createVault, openVault, publishCheckpoint } from "@pluma/vault-store";
+import type { Vault } from "@pluma/vault-store";
+import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
 import {
   buildVaultMetaForKey,
   createSystemOsKeyring,
   vaultMetaPath,
   writeVaultMetaAtomic,
-} from "@medsuite/server-runtime/vault-manager";
+} from "@pluma/server-runtime/vault-manager";
 import { createNativeApp } from "../src/native-app";
 
 const directories: string[] = [];
@@ -29,7 +29,7 @@ afterEach(() => {
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "pluma-checkpoint-cli-"));
   directories.push(directory);
-  const path = join(directory, "clinic.pepvault");
+  const path = join(directory, "clinic.plumavault");
   const vault = await createVault(path, passphrase);
   handles.push(vault);
   return { directory, path, vault };
@@ -85,7 +85,7 @@ test("checkpoint CLI refuses invalid inputs without leaking secrets and publishe
       JSON.stringify({ passphrase }),
     ],
     [
-      ["verify", "--vault", path, "--anchor", join(directory, "missing.pepcheckpoint")],
+      ["verify", "--vault", path, "--anchor", join(directory, "missing.plumacheckpoint")],
       JSON.stringify({ passphrase }),
     ],
   ] as const;
@@ -98,7 +98,7 @@ test("checkpoint CLI refuses invalid inputs without leaking secrets and publishe
       expect(result.error).not.toContain("SYNTHETIC");
     }),
   );
-  expect(readdirSync(directory).filter((name) => /pepcheckpoint|partial/u.test(name))).toEqual([]);
+  expect(readdirSync(directory).filter((name) => /plumacheckpoint|partial/u.test(name))).toEqual([]);
 
   append(vault);
   const published = await cli(
@@ -109,7 +109,7 @@ test("checkpoint CLI refuses invalid inputs without leaking secrets and publishe
   expect(published.error).toBe("");
   const receipt = JSON.parse(published.output);
   expect(receipt.sha256).toMatch(/^[a-f0-9]{64}$/u);
-  expect(receipt.path.endsWith(".pepcheckpoint")).toBe(true);
+  expect(receipt.path.endsWith(".plumacheckpoint")).toBe(true);
   const verified = await cli(
     ["verify", "--vault", path, "--anchor", receipt.path],
     JSON.stringify({ passphrase }),

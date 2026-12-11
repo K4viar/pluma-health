@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Context, Effect, Layer } from "effect";
-import type { GoogleCalendarIntegration } from "@medsuite/contracts/clinical/workspace-ops";
-import { AppError } from "@medsuite/shared/errors";
-import type { Vault } from "@medsuite/vault-store";
+import type { GoogleCalendarIntegration } from "@pluma/contracts/clinical/workspace-ops";
+import { AppError } from "@pluma/shared/errors";
+import type { Vault } from "@pluma/vault-store";
 import { EventBusService } from "../../events/event-bus";
 import { ClinicalContext } from "../../native-clinical/context";
 import { VaultLifecycleService } from "../vault-lifecycle";

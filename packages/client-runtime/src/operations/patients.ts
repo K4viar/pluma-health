@@ -1,12 +1,12 @@
-import type { CreatePatientInput, UpdatePatientInput } from "@medsuite/contracts/patient";
+import type { CreatePatientInput, UpdatePatientInput } from "@pluma/contracts/patient";
 import {
   patientListOutputSchema,
   patientOutputSchema,
   createPatientInputSchema,
-} from "@medsuite/contracts/patient";
+} from "@pluma/contracts/patient";
 import { Schema } from "effect";
-import { NativePatientOutputSchema } from "@medsuite/contracts/native-patient";
-import { TransportError } from "@medsuite/contracts/errors";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
+import { TransportError } from "@pluma/contracts/errors";
 import type { RpcBaseUrl, RpcClientNode } from "../rpc/protocol";
 import { captureOperationAccess, type AccessEpoch } from "../authorization/request-access";
 

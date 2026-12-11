@@ -1,10 +1,10 @@
 import {
   createConnectionRegistry,
   resolveConnectionProfile,
-} from "@medsuite/client-runtime/connection";
-import { createClinicalHttpClient, createRpcClient } from "@medsuite/client-runtime/rpc";
-import type { PlumaEnvironmentResponse } from "@medsuite/contracts/environment";
-import { configureMedCalcBaseUrl } from "@medsuite/medcalc-core/lean/http";
+} from "@pluma/client-runtime/connection";
+import { createClinicalHttpClient, createRpcClient } from "@pluma/client-runtime/rpc";
+import type { PlumaEnvironmentResponse } from "@pluma/contracts/environment";
+import { configureMedCalcBaseUrl } from "@pluma/medcalc-core/lean/http";
 import { clientRuntime } from "../../connection/runtime";
 import { fetchWithNativeDelegation } from "../native-delegation";
 import { setAccessEndpoint } from "../access-scope";

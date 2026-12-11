@@ -1,11 +1,11 @@
 import { Result, Schema } from "effect";
 import { formValidationIssues } from "./validation-issues";
 
-import { parseLocalDateTime } from "@medsuite/medcalc-core/shared/lib/localDateTime";
+import { parseLocalDateTime } from "@pluma/medcalc-core/shared/lib/localDateTime";
 import {
   isAmbiguousThousandsGrouping,
   parseFiniteNumber,
-} from "@medsuite/medcalc-core/shared/lib/numbers";
+} from "@pluma/medcalc-core/shared/lib/numbers";
 import type { SimpleCalculatorField } from "./fields";
 import type { FormInputIssue, FormInputResult } from "./formInputResult";
 import { readFormDate, type SimpleFormState } from "./simpleForm";

@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   mdrdInputSchema,
   type MdrdInput,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/clearance-de-creatinina-mdrd/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/clearance-de-creatinina-mdrd/schema";
 
 export const fields: SimpleCalculatorField[] = [
   { kind: "integer", name: "ageYears", label: "Idade", unit: "anos", min: 18, max: 120 },

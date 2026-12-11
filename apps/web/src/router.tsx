@@ -1,4 +1,4 @@
-import { parseCalculatorSearch, parseHubSearch } from "@medsuite/medcalc-ui";
+import { parseCalculatorSearch, parseHubSearch } from "@pluma/medcalc-ui";
 import {
   createRootRoute,
   createRoute,

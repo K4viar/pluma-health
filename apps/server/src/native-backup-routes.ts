@@ -1,20 +1,20 @@
-import { isClinicalArchive, isRepositoryManifest } from "@medsuite/vault-store";
-import { UuidString } from "@medsuite/contracts/schema";
-import { NativeJobSummarySchema } from "@medsuite/contracts/vault-jobs";
+import { isClinicalArchive, isRepositoryManifest } from "@pluma/vault-store";
+import { UuidString } from "@pluma/contracts/schema";
+import { NativeJobSummarySchema } from "@pluma/contracts/vault-jobs";
 import type { Context, Hono } from "hono";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { resolve } from "node:path";
-import { NativeBackupService } from "@medsuite/server-runtime/native-backup";
-import { NativeJobsService } from "@medsuite/server-runtime/native-jobs";
-import type { NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import type { DeltaAuthority } from "@medsuite/server-runtime/native-backup";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
+import { NativeBackupService } from "@pluma/server-runtime/native-backup";
+import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
+import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import type { DeltaAuthority } from "@pluma/server-runtime/native-backup";
+import type { NativeActor } from "@pluma/contracts/native-patient";
 import {
   NativeRestorePreflightInputSchema,
   NativeBackupPolicyInputSchema,
-} from "@medsuite/contracts/vault-jobs";
-import { AppError } from "@medsuite/shared/errors";
-import { DeltaResolveResultSchema, DeltaVaultStatusSchema } from "@medsuite/contracts/vault-delta";
+} from "@pluma/contracts/vault-jobs";
+import { AppError } from "@pluma/shared/errors";
+import { DeltaResolveResultSchema, DeltaVaultStatusSchema } from "@pluma/contracts/vault-delta";
 function localHostRequest(c: Context, baseUrl: string): boolean {
   if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(baseUrl).hostname)) return false;
   const env: unknown = c.env;

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { TelemetryPreferences } from "@medsuite/contracts/settings";
+import type { TelemetryPreferences } from "@pluma/contracts/settings";
 import type { ScreenProps } from "../../navigation";
 import { Action, Message, Section, SwitchRow } from "../../ui";
 import { Load } from "../controls";

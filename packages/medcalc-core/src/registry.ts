@@ -1,4 +1,4 @@
-import type { ClinicalTrigger } from "@medsuite/contracts/medcalc/catalog";
+import type { ClinicalTrigger } from "@pluma/contracts/medcalc/catalog";
 import { portedMetadata, publicMetadata } from "./ported-metadata";
 import { portedSchemas } from "./ported-schemas";
 import { calculatorCategorySchema, type CalculatorMetadata } from "./registry/contracts";

@@ -5,22 +5,22 @@ import {
   decodeRecordAccessFact,
   reducePatientFact,
   reduceRecordAccess,
-} from "@medsuite/clinical-facts/patient";
-import type { PatientFact, RecordAccessFact } from "@medsuite/clinical-facts/patient";
+} from "@pluma/clinical-facts/patient";
+import type { PatientFact, RecordAccessFact } from "@pluma/clinical-facts/patient";
 import {
   NativePatientSchema,
   NativeRecordAccessSchema,
   NativePatientSearchInputSchema,
-} from "@medsuite/contracts/native-patient";
+} from "@pluma/contracts/native-patient";
 import type {
   NativePatient,
   NativeRecordAccess,
   NativePatientSearchInput,
   NativePatientSearchResult,
-} from "@medsuite/contracts/native-patient";
-import { normalizeCpf } from "@medsuite/contracts/patient";
-import type { DecodedFact, Projection, ProjectionReducer, Vault } from "@medsuite/vault-store";
-import { VaultError } from "@medsuite/vault-store";
+} from "@pluma/contracts/native-patient";
+import { normalizeCpf } from "@pluma/contracts/patient";
+import type { DecodedFact, Projection, ProjectionReducer, Vault } from "@pluma/vault-store";
+import { VaultError } from "@pluma/vault-store";
 import { listClinicalRecords } from "./record";
 
 export const patientCpfNamespace = "patient-cpf/v1";

@@ -11,7 +11,7 @@ const sentinel = "SYNTHETIC_AUTH_SECRET_8a23fe";
 async function fixture(resources: DisposableStack) {
   const directory = mkdtempSync(join(tmpdir(), "pluma-vault-system-"));
   resources.defer(() => rmSync(directory, { recursive: true, force: true }));
-  const path = join(directory, "clinic.pepvault");
+  const path = join(directory, "clinic.plumavault");
   const vault = await createVault(path, passphrase);
   resources.defer(() => vault.close());
   return { vault, path, directory };
@@ -75,7 +75,7 @@ test("tampered system state is refused on live reads and reopen across every tab
     "UPDATE system_chunks SET chunk_index=chunk_index+1",
   ];
   for (let index = 0; index < statements.length; index += 1) {
-    const copyPath = join(directory, `tamper-${index}.pepvault`);
+    const copyPath = join(directory, `tamper-${index}.plumavault`);
     copyFileSync(path, copyPath);
     const opened = await openVault(copyPath, passphrase);
     resources.defer(() => opened.close());
@@ -96,7 +96,7 @@ test("recovery rewrap requires current secret, preserves keys, and rejects commi
   vault.replaceSystemState(vault.readSystemState().revision, { sentinel });
   const before = vault.readSystemState();
 
-  const raceCopy = join(directory, "race.pepvault");
+  const raceCopy = join(directory, "race.plumavault");
   vault.close();
   copyFileSync(path, raceCopy);
 

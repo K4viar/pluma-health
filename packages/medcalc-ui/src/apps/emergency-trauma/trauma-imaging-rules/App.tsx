@@ -19,7 +19,7 @@ import {
   CalculatorResultNavigation,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateTraumaImagingRules } from "@medsuite/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/calculate";
+import { evaluateTraumaImagingRules } from "@pluma/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/calculate";
 import {
   parseTraumaImagingForm,
   confirmUnmarkedFindingsAbsent,
@@ -32,12 +32,12 @@ import {
   type TraumaImagingFormInput,
 } from "./form";
 import CopyButton from "../../../shared/components/ui/CopyButton";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import { getTraumaFindingReview } from "./resultCopy";
 import { CalculatorBooleanChoice } from "../../../shared/components/calculator/CalculatorBooleanChoice";
 
 import PecarnApp from "./pecarn-head-trauma/App";
-import { metadata as pecarnMetadata } from "@medsuite/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/pecarn-head-trauma/metadata";
+import { metadata as pecarnMetadata } from "@pluma/medcalc-core/apps/emergency-trauma/trauma-imaging-rules/pecarn-head-trauma/metadata";
 
 const MODES = [
   { value: "canadian-ct-head", label: "CT Head" },

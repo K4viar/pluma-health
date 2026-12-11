@@ -15,7 +15,7 @@ afterEach(() => {
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "pluma-verification-cache-"));
   directories.push(directory);
-  const vault = await createVault(join(directory, "clinic.pepvault"), passphrase);
+  const vault = await createVault(join(directory, "clinic.plumavault"), passphrase);
   handles.push(vault);
   return vault;
 }

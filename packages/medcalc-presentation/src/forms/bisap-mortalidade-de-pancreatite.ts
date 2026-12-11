@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   bisapInputSchema,
   type BisapInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/acute-pancreatitis-risk/modes/bisap-mortalidade-de-pancreatite/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/acute-pancreatitis-risk/modes/bisap-mortalidade-de-pancreatite/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

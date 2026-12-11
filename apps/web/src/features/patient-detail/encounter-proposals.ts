@@ -1,4 +1,4 @@
-import type { AcceptedEncounterScore } from "@medsuite/contracts/realtime/encounter-api";
+import type { AcceptedEncounterScore } from "@pluma/contracts/realtime/encounter-api";
 
 export function scoreSummary(
   score: Pick<

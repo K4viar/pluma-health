@@ -4,7 +4,7 @@ import {
   DeidentificationMap,
   LocalProvider,
   ZdrPolicyViolationError,
-} from "@medsuite/contracts";
+} from "@pluma/contracts";
 import { Schema, SchemaAST } from "effect";
 import { type Awaitable, InvariantCheck } from "./check";
 
@@ -167,7 +167,7 @@ ${identifierLines[index]}`,
     ],
     preservedText: ["dor dos dois lados", "exames das mãos"],
   },
-  { prompt: "Revisão sintética sem identificadores. Texto literal: [[pep:0]].", identifiers: [] },
+  { prompt: "Revisão sintética sem identificadores. Texto literal: [[pluma:0]].", identifiers: [] },
 ];
 const deidentifierFailures = [
   "missing",
@@ -217,7 +217,7 @@ export const wrapZdrModel: ZdrWrap = (input, transport) => {
     for (const identifier of provider.requireDeidentification ? identifiers : []) {
       let token: string;
       do {
-        token = `[[pep:${nextToken++}]]`;
+        token = `[[pluma:${nextToken++}]]`;
       } while (prompt.includes(token));
       mapping.push({ ...identifier, token });
     }

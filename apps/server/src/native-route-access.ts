@@ -1,17 +1,17 @@
 import { Cause, Effect, Exit, Schema } from "effect";
 import type { Context } from "hono";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import type { Permission } from "@medsuite/contracts/permissions";
-import type { EventBusService } from "@medsuite/server-runtime/events";
-import { readVaultSession, type SessionMetadata } from "@medsuite/server-runtime/native-auth";
-import type { NativeBackupService } from "@medsuite/server-runtime/native-backup";
-import type { NativeClinicalService } from "@medsuite/server-runtime/native-clinical";
-import type { NativePatientService } from "@medsuite/server-runtime/native-patient";
-import type { NativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { AppError } from "@medsuite/shared/errors";
-import type { Vault } from "@medsuite/vault-store";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import type { Permission } from "@pluma/contracts/permissions";
+import type { EventBusService } from "@pluma/server-runtime/events";
+import { readVaultSession, type SessionMetadata } from "@pluma/server-runtime/native-auth";
+import type { NativeBackupService } from "@pluma/server-runtime/native-backup";
+import type { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
+import type { NativePatientService } from "@pluma/server-runtime/native-patient";
+import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { AppError } from "@pluma/shared/errors";
+import type { Vault } from "@pluma/vault-store";
 
 export const authorize = (vault: Vault, headers: Headers, permission: Permission): NativeActor => {
   const active = readVaultSession(vault, headers);

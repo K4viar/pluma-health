@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
-import { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
+import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import {
   AcousticUncertainty,
   type PendingReviewItem,
-} from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/contracts/realtime/audio-stream";
 import { amendScribeReview, openAudioReviewPoints } from "../src/acoustic-review";
 
 test("audio review retains ambiguous prose for regeneration and updates only the linked section and occurrence", () => {

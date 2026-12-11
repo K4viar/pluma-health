@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { NativeSessionStatusSchema } from "@medsuite/contracts/native-auth";
+import { NativeSessionStatusSchema } from "@pluma/contracts/native-auth";
 import {
   clearNativePrivateQueries,
   nativeKeys,

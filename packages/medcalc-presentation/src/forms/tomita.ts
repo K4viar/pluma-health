@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   tomitaInputSchema,
   type TomitaInput,
-} from "@medsuite/medcalc-core/apps/oncology-hematology/spine-metastasis-prognosis/modes/tomita/schema";
+} from "@pluma/medcalc-core/apps/oncology-hematology/spine-metastasis-prognosis/modes/tomita/schema";
 
 const primaryTumorGrowthOptions = [
   { value: "1", label: "crescimento lento" },

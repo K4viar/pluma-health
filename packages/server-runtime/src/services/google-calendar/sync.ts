@@ -1,8 +1,8 @@
 import { Context, Effect, Layer, Schedule } from "effect";
-import type { GoogleCalendarSettings } from "@medsuite/contracts/clinical/workspace-ops";
-import { AppError } from "@medsuite/shared/errors";
-import { newId } from "@medsuite/shared/ids";
-import type { Vault } from "@medsuite/vault-store";
+import type { GoogleCalendarSettings } from "@pluma/contracts/clinical/workspace-ops";
+import { AppError } from "@pluma/shared/errors";
+import { newId } from "@pluma/shared/ids";
+import type { Vault } from "@pluma/vault-store";
 import { listLocalUsers } from "../../auth/local-auth";
 import { ClinicalContext } from "../../native-clinical/context";
 import { NativeJobsService } from "../native-jobs";

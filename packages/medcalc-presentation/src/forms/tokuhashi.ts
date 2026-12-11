@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   tokuhashiInputSchema,
   type TokuhashiInput,
-} from "@medsuite/medcalc-core/apps/oncology-hematology/spine-metastasis-prognosis/modes/tokuhashi/schema";
+} from "@pluma/medcalc-core/apps/oncology-hematology/spine-metastasis-prognosis/modes/tokuhashi/schema";
 
 const performanceStatusOptions = [
   { value: "0", label: "ruim, KPS 10-40%" },

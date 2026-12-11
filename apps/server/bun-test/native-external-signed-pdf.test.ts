@@ -3,8 +3,8 @@ import { createPrivateKey, sign } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPadesCms } from "@medsuite/vault-crypto/pades-cms";
-import { extractExternalClinicalPdfSignature } from "@medsuite/vault-crypto/clinical-pdf";
+import { createPadesCms } from "@pluma/vault-crypto/pades-cms";
+import { extractExternalClinicalPdfSignature } from "@pluma/vault-crypto/clinical-pdf";
 import { createNativeHttpFixture } from "./native-http-helpers";
 import fixture from "./fixtures/synthetic-pades.json";
 

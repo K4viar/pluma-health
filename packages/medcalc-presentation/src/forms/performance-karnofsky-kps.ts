@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   kpsInputSchema,
   type KpsInput,
-} from "@medsuite/medcalc-core/apps/functional-palliative/functional-performance-status/modes/performance-karnofsky-kps/schema";
+} from "@pluma/medcalc-core/apps/functional-palliative/functional-performance-status/modes/performance-karnofsky-kps/schema";
 
 export const kpsOptions = [
   { value: "100", label: "100 - Normal, sem queixas, sem evidências de doença" },

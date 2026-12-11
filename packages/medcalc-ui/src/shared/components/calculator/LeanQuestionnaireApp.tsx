@@ -1,4 +1,4 @@
-import { DotCircle } from "@medsuite/ui";
+import { DotCircle } from "@pluma/ui";
 import { useCallback } from "react";
 
 import type { CalculatorAppProps } from "../../../registry/contracts";
@@ -6,19 +6,19 @@ import type {
   ClinicalEvaluateOptions,
   ClinicalEvaluation,
   SimpleCalculatorResult,
-} from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-core/shared/clinical/index";
 
 import { CalculatorActionButton } from "./CalculatorActionButton";
 import { CalculatorCanvas } from "./CalculatorCanvas";
 import { CalculatorEmptyState } from "./CalculatorEmptyState";
-import type { FormInputResult } from "@medsuite/medcalc-presentation";
+import type { FormInputResult } from "@pluma/medcalc-presentation";
 import {
   questionnaireFieldsFromSchema,
   type LeanQuestionnaireField,
-} from "@medsuite/medcalc-presentation";
-import { getLeanCalculatorSpec } from "@medsuite/medcalc-core/shared/clinical/index";
+} from "@pluma/medcalc-presentation";
+import { getLeanCalculatorSpec } from "@pluma/medcalc-core/shared/clinical/index";
 import { SimpleCalculatorApp } from "./SimpleCalculatorApp";
-import type { SimpleFormState } from "@medsuite/medcalc-presentation";
+import type { SimpleFormState } from "@pluma/medcalc-presentation";
 import { useLeanDescriptor } from "./useLeanDescriptor";
 
 async function loadLeanQuestionnaireFields(id: string, options?: ClinicalEvaluateOptions) {

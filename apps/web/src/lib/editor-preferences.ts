@@ -1,4 +1,4 @@
-import { newId } from "@medsuite/shared/ids";
+import { newId } from "@pluma/shared/ids";
 import { Schema, Struct } from "effect";
 import { useSyncExternalStore } from "react";
 
@@ -101,11 +101,11 @@ function createLocalStore<T>(key: string, defaults: T, decode: (raw: string) => 
 }
 
 const preferencesStore = createLocalStore(
-  "medsuite-editor-preferences",
+  "pluma-editor-preferences",
   DEFAULT_EDITOR_PREFERENCES,
   (raw) => Schema.decodeUnknownSync(preferencesSchema)(JSON.parse(raw)),
 );
-const macrosStore = createLocalStore("medsuite-clinical-macros", DEFAULT_CLINICAL_MACROS, (raw) => {
+const macrosStore = createLocalStore("pluma-clinical-macros", DEFAULT_CLINICAL_MACROS, (raw) => {
   const macros = new Map(DEFAULT_CLINICAL_MACROS.map((macro) => [macro.trigger, macro]));
   const ids = new Set(DEFAULT_CLINICAL_MACROS.map(({ id }) => id));
 

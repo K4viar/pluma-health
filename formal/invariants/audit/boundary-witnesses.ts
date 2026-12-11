@@ -44,7 +44,7 @@ const manager = new DesktopServerManager({
   packaged: false,
   repoRoot: repo,
   bunExecutable: process.execPath,
-  config: { vaultPath: join(directory, "owned.pepvault"), host: "127.0.0.1", port: 0 },
+  config: { vaultPath: join(directory, "owned.plumavault"), host: "127.0.0.1", port: 0 },
 });
 try {
   const first = await manager.start();

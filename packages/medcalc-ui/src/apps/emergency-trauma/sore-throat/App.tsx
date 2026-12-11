@@ -2,7 +2,7 @@ import { Option, Schema } from "effect";
 import { useCallback, useState } from "react";
 
 import type { CalculatorAppProps } from "../../../registry/contracts";
-import { type SimpleFormState } from "@medsuite/medcalc-presentation";
+import { type SimpleFormState } from "@pluma/medcalc-presentation";
 import {
   CalculatorCanvas,
   CalculatorPanel,
@@ -10,13 +10,13 @@ import {
   SimpleCalculatorApp,
 } from "../../../shared/components/calculator/index";
 
-import { evaluateSoreThroat } from "@medsuite/medcalc-core/apps/emergency-trauma/sore-throat/calculate";
-import { SORE_THROAT_MODES } from "@medsuite/medcalc-presentation/forms/soreThroatModes";
-import { parseInput, soreThroatFields } from "@medsuite/medcalc-presentation/forms/sore-throat";
+import { evaluateSoreThroat } from "@pluma/medcalc-core/apps/emergency-trauma/sore-throat/calculate";
+import { SORE_THROAT_MODES } from "@pluma/medcalc-presentation/forms/soreThroatModes";
+import { parseInput, soreThroatFields } from "@pluma/medcalc-presentation/forms/sore-throat";
 import {
   soreThroatModeSchema,
   type SoreThroatMode,
-} from "@medsuite/medcalc-core/apps/emergency-trauma/sore-throat/schema";
+} from "@pluma/medcalc-core/apps/emergency-trauma/sore-throat/schema";
 
 export default function App({ meta, tool, onToolChange }: CalculatorAppProps) {
   const [localMode, setLocalMode] = useState<SoreThroatMode>("centor");

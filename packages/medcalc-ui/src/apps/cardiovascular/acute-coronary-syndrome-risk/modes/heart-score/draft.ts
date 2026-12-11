@@ -2,7 +2,7 @@ import { Option, Schema } from "effect";
 import {
   heartScoreInputSchema,
   type HeartScoreInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
 
 export type HeartScoreDraft = {
   [TKey in keyof HeartScoreInput]: HeartScoreInput[TKey] | null;

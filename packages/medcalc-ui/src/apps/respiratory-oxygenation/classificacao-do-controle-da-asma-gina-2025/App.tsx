@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateAsthmaControl } from "@medsuite/medcalc-core/apps/respiratory-oxygenation/classificacao-do-controle-da-asma-gina-2025/calculate";
+import { evaluateAsthmaControl } from "@pluma/medcalc-core/apps/respiratory-oxygenation/classificacao-do-controle-da-asma-gina-2025/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/classificacao-do-controle-da-asma-gina-2025";
+} from "@pluma/medcalc-presentation/forms/classificacao-do-controle-da-asma-gina-2025";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

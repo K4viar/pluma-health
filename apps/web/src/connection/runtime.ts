@@ -1,4 +1,4 @@
-import { makeClientRuntime } from "@medsuite/client-runtime";
+import { makeClientRuntime } from "@pluma/client-runtime";
 
 export const clientRuntime = makeClientRuntime((input, init) => fetch(input, init));
 

@@ -1,4 +1,4 @@
-import { COMPONENTS } from "@medsuite/medcalc-presentation/instruments/apgar-score";
+import { COMPONENTS } from "@pluma/medcalc-presentation/instruments/apgar-score";
 import type { ApgarScoreFormInput } from "./form";
 
 export function getApgarReviewItems(input: ApgarScoreFormInput) {

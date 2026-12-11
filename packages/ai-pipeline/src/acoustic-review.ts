@@ -2,7 +2,7 @@ import {
   acousticProposalReviewFields,
   type AcousticUncertainty,
   PendingReviewItem,
-} from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/contracts/realtime/audio-stream";
 import { Schema, SchemaGetter } from "effect";
 
 import {

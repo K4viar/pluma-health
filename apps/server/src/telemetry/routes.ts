@@ -2,7 +2,7 @@ import {
   telemetryPreferencesSchema,
   telemetryStatusSchema,
   type TelemetryFeature,
-} from "@medsuite/contracts/settings";
+} from "@pluma/contracts/settings";
 import { Effect, Schema } from "effect";
 import type { Hono } from "hono";
 import type { NativeRouteAccess } from "../native-route-access";

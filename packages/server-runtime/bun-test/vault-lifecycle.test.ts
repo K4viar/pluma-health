@@ -13,9 +13,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, ManagedRuntime } from "effect";
-import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
-import { readNativeSystemAudit } from "@medsuite/projections/system-audit";
-import { createVault, openVault } from "@medsuite/vault-store";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
+import { readNativeSystemAudit } from "@pluma/projections/system-audit";
+import { createVault, openVault } from "@pluma/vault-store";
 import { VaultLifecycleService, makeVaultLifecycleLayer } from "../src/services/vault-lifecycle";
 import { createInitialLocalAdmin } from "../src/auth/local-auth";
 import { beginVaultReplacement } from "../src/services/native-vault-files";
@@ -38,7 +38,7 @@ afterEach(async () => {
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "pluma-vault-lifecycle-"));
   directories.push(directory);
-  const path = join(directory, "clinic.pepvault");
+  const path = join(directory, "clinic.plumavault");
   const runtime = makeRuntime(path);
   runtimes.push(runtime);
   const service = await runtime.runPromise(VaultLifecycleService);
@@ -132,7 +132,7 @@ test("managed lifecycle creates, audits, drains active ops on lock, refuses wron
 test("concurrent status keeps a vault locked when its clinical replay fails", async () => {
   const directory = mkdtempSync(join(tmpdir(), "pluma-vault-open-status-"));
   directories.push(directory);
-  const path = join(directory, "clinic.pepvault");
+  const path = join(directory, "clinic.plumavault");
   const manager = new VaultManager(path);
   const { vault } = await manager.createVault({ masterPassword: passphrase });
   vault.appendSystem(
@@ -203,7 +203,7 @@ test("an interrupted cross-vault restore pairs the activated database with its u
   const metaPath = vaultMetaPath(path);
   const previousMeta = readFileSync(metaPath);
   const nextPassword = "SYNTHETIC_REPLACEMENT_LIFECYCLE_c834";
-  const staged = join(directory, ".restore-next-" + crypto.randomUUID() + ".pepvault");
+  const staged = join(directory, ".restore-next-" + crypto.randomUUID() + ".plumavault");
   const candidate = new VaultManager(staged, { metaPath: join(directory, "source.meta.json") });
   const { vault } = await candidate.createVault({ masterPassword: nextPassword });
   const nextCheckpoint = vault.verify().checkpoint;
@@ -252,7 +252,7 @@ test("legacy vault files without vault.meta.json fail closed on unlock", async (
 test("vault creation can retry after its metadata directory becomes available", async () => {
   const directory = mkdtempSync(join(tmpdir(), "pluma-vault-create-"));
   directories.push(directory);
-  const path = join(directory, "clinic.pepvault");
+  const path = join(directory, "clinic.plumavault");
   const metaDirectory = join(directory, "meta");
   const manager = new VaultManager(path, { metaPath: join(metaDirectory, "vault.meta.json") });
   await expect(manager.createVault({ masterPassword: passphrase })).rejects.toThrow();
@@ -308,7 +308,7 @@ test("restart rolls back only the database linked by an unfinished creation", as
   await runtime.dispose();
   const metaPath = vaultMetaPath(path);
   const journal = path + ".create-journal";
-  const staged = path + ".create-" + status.vaultId + ".pepvault";
+  const staged = path + ".create-" + status.vaultId + ".plumavault";
   const meta = readFileSync(metaPath);
   const database = readFileSync(path);
   const restart = async () => {

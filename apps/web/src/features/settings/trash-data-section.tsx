@@ -1,5 +1,5 @@
-import type { TrashEntityType } from "@medsuite/contracts/clinical/workspace-ops";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import type { TrashEntityType } from "@pluma/contracts/clinical/workspace-ops";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArchiveRestore } from "lucide-react";

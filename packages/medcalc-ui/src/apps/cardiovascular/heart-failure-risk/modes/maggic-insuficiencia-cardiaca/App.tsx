@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateMaggic } from "@medsuite/medcalc-core/apps/cardiovascular/heart-failure-risk/modes/maggic-insuficiencia-cardiaca/calculate";
+import { evaluateMaggic } from "@pluma/medcalc-core/apps/cardiovascular/heart-failure-risk/modes/maggic-insuficiencia-cardiaca/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/maggic-insuficiencia-cardiaca";
+} from "@pluma/medcalc-presentation/forms/maggic-insuficiencia-cardiaca";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

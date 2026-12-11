@@ -10,14 +10,14 @@ test("portable profiles retain safe defaults and enforce a bounded KV allocation
     queueTimeout: 90,
   });
   expect(
-    inklingProfile({ PEP_LOCAL_INKLING_PARALLEL: "3", PEP_LOCAL_INKLING_CONTEXT: "16384" })
+    inklingProfile({ PLUMA_INKLING_PARALLEL: "3", PLUMA_INKLING_CONTEXT: "16384" })
       .parallel,
   ).toBe(3);
   expect(() =>
-    inklingProfile({ PEP_LOCAL_INKLING_PARALLEL: "2", PEP_LOCAL_INKLING_CONTEXT: "73728" }),
+    inklingProfile({ PLUMA_INKLING_PARALLEL: "2", PLUMA_INKLING_CONTEXT: "73728" }),
   ).toThrow("KV budget");
-  expect(() => inklingProfile({ PEP_LOCAL_INKLING_PARALLEL: "0" })).toThrow("Invalid");
-  expect(() => inklingProfile({ PEP_LOCAL_INKLING_CONTEXT: "NaN" })).toThrow("Invalid");
+  expect(() => inklingProfile({ PLUMA_INKLING_PARALLEL: "0" })).toThrow("Invalid");
+  expect(() => inklingProfile({ PLUMA_INKLING_CONTEXT: "NaN" })).toThrow("Invalid");
 });
 
 test("cancelled caller cannot kill a shared startup still needed by another caller", async () => {

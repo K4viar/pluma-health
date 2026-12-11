@@ -1,4 +1,4 @@
-# PEP delta protocol
+# Pluma delta protocol
 
 A delta transfers a contiguous segment of one enrolled device's signed history between
 working copies of the same vault. The copies share a vault ID, vault master key (VMK), trust
@@ -13,7 +13,7 @@ vault. Subsequent delta transfers carry public device certificates.
 
 | Field in file order | Encoding |
 | --- | --- |
-| Magic | The eight ASCII bytes `PEPDELTA` followed by byte `03`. |
+| Magic | The ten ASCII bytes `PLUMADELTA` followed by byte `03`. |
 | Package commitment | 32-byte HMAC-SHA-256 of the complete plaintext with a purpose prefix. |
 | Ciphertext | AES-256-GCM of the header length, canonical signed header and canonical body. |
 | Authentication tag | 16 bytes. |
@@ -38,14 +38,14 @@ ML-DSA-65 public keys use base64url DER SPKI. Signatures are 3,309 bytes encoded
 | `referencedBlobs` | Array of `{id, sha256}` sorted by blob ID. Digests cover durable blob plaintext. |
 | `createdAt` | The last fact's authenticated UTC ISO 8601 timestamp with milliseconds. |
 | `bodySha256` | SHA-256 of the exact canonical body bytes. Fact and blob contents inside that body are already encrypted. |
-| `signature` | ML-DSA-65 signature over canonical JSON of the other fields plus `"purpose":"pepdelta-header/v3"`. |
+| `signature` | ML-DSA-65 signature over canonical JSON of the other fields plus `"purpose":"plumadelta-header/v3"`. |
 
 Canonicalization uses the same `canonicalBytes` encoding as signed vault facts. The vault
-derives the delta key from the VMK with the existing HKDF purpose `pepdelta/v1`. Under that
-key, HMAC-SHA-256 of the UTF-8 prefix `pepdelta-commitment/v3` followed by a zero byte and
+derives the delta key from the VMK with the existing HKDF purpose `plumadelta/v1`. Under that
+key, HMAC-SHA-256 of the UTF-8 prefix `plumadelta-commitment/v3` followed by a zero byte and
 the complete plaintext gives the package commitment. The plaintext includes the signed
 header and body. A second HMAC-SHA-256 under the delta key uses the UTF-8 prefix
-`pepdelta-package-key/v3`, a zero byte and the commitment to derive the package key.
+`plumadelta-package-key/v3`, a zero byte and the commitment to derive the package key.
 GCM uses an all-zero 12-byte nonce with that key and authenticates the magic and package
 commitment as associated data. Distinct plaintexts derive distinct package keys except for
 cryptographic collisions. Signing uses fresh randomness. Independently encoding the same unsigned content can produce different ciphertext.
@@ -73,7 +73,7 @@ The authenticated body is a JSON object with four required members.
 | `facts` | A canonical original `StoredFact` JSON string per sequence, including its original header, encrypted envelope, content hash and signature. |
 | `blobs` | Sorted `{id, manifest, chunks}` entries, one per header reference. The manifest is the existing canonical encrypted manifest string. Each chunk carries its original `contentHash` and canonical encrypted `record` string in zero-based index order. |
 
-Enrollment signs the canonical object `{purpose:"pepdelta-device-authorization/v2",
+Enrollment signs the canonical object `{purpose:"plumadelta-device-authorization/v2",
 vaultId, deviceId, publicKey, issuerDeviceId}` with the issuer's ML-DSA-65 key. Each
 certificate adds a `signature` field. The receiver verifies the entire chain against a
 locally authenticated root identity and checks that every previously known certificate is
@@ -98,7 +98,7 @@ starts at 1. A receiver needs the exact preceding device prefix and every refere
 predecessor. Advance a peer cursor only after that peer acknowledges the range.
 
 An export writes and fsyncs a private staging file, then publishes it using an exclusive hard
-link. The local filename uses `HMAC-SHA-256(deltaKey, "pepdelta-publication/v3" || 0x00 ||
+link. The local filename uses `HMAC-SHA-256(deltaKey, "plumadelta-publication/v3" || 0x00 ||
 canonicalUnsignedHeader)` as lowercase hex. The unsigned header includes the body digest.
 A retry in the same directory authenticates the existing file and checks this identifier
 before returning its bytes. The HTTP download uses the SHA-256 of the file in
@@ -172,9 +172,9 @@ Supply the vault passphrase as JSON on protected standard input (`{"passphrase":
 Pass paths, cursors, digests and confirmation as arguments.
 
 ```sh
-bun run vault:delta export --vault <vault.pepvault> --directory <output> --from <first> --through <last>
-bun run vault:delta inspect --vault <peer.pepvault> --delta <artifact.pepdelta>
-bun run vault:delta apply --vault <peer.pepvault> --delta <artifact.pepdelta> --directory <safety-output> --sha256 <sourceSha256> --target-stamp <targetStamp> --confirmation APLICAR
+bun run vault:delta export --vault <vault.plumavault> --directory <output> --from <first> --through <last>
+bun run vault:delta inspect --vault <peer.plumavault> --delta <artifact.plumadelta>
+bun run vault:delta apply --vault <peer.plumavault> --delta <artifact.plumadelta> --directory <safety-output> --sha256 <sourceSha256> --target-stamp <targetStamp> --confirmation APLICAR
 ```
 
 CLI apply takes the local vault lease. Shut down the hub that owns the target before applying

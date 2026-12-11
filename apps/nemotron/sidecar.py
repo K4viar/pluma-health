@@ -175,7 +175,7 @@ class LiveSession:
         self.pcm_lock = Lock()
         self.gpu = gpu if gpu is not None else GpuScheduler()
         if refinement_enabled is None:
-            refinement_enabled = os.environ.get("PEP_LOCAL_REFINEMENT_ENABLED", "1") == "1"
+            refinement_enabled = os.environ.get("PLUMA_REFINEMENT_ENABLED", "1") == "1"
         self.encoder_frames = EncoderFrames() if refinement_enabled else None
         self.output_hop = geometry.valid_out_len
         self.finished = False
@@ -287,7 +287,7 @@ async def run_server(token, models):
 
     gpu = GpuScheduler()
     active = set()
-    refinement_enabled = os.environ.get("PEP_LOCAL_REFINEMENT_ENABLED", "1") == "1"
+    refinement_enabled = os.environ.get("PLUMA_REFINEMENT_ENABLED", "1") == "1"
     decoder = None
     if refinement_enabled:
         try:
@@ -321,8 +321,8 @@ async def run_server(token, models):
 
             if decoder is not None:
                 refinements = RefinementQueue(decoder, gpu, worker, emit, decoder.config["beamSize"],
-                                              timeout_ms=refinement_timeout("PEP_LOCAL_REFINEMENT_TIMEOUT_MS"),
-                                              drain_ms=refinement_timeout("PEP_LOCAL_REFINEMENT_DRAIN_MS"))
+                                              timeout_ms=refinement_timeout("PLUMA_REFINEMENT_TIMEOUT_MS"),
+                                              drain_ms=refinement_timeout("PLUMA_REFINEMENT_DRAIN_MS"))
 
             async def publish(work):
                 captured = {}
@@ -407,7 +407,7 @@ def main():
     cli.add_argument("--asr", required=True, type=Path)
     cli.add_argument("--diar", required=True, type=Path)
     args = cli.parse_args()
-    token = os.environ.pop("MEDSUITE_NEMOTRON_TOKEN", "")
+    token = os.environ.pop("PLUMA_NEMOTRON_TOKEN", "")
     if not token or not args.asr.is_dir() or not args.diar.is_dir():
         write_status("nemotron.error", stage="configuration")
         return 1

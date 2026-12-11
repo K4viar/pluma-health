@@ -32,13 +32,13 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
     // eslint-disable-next-line @typescript-eslint/unbound-method -- The fault-injection wrapper calls the captured setter with the original Storage receiver.
     const setItem = Storage.prototype.setItem;
     Storage.prototype.getItem = function (key) {
-      if (key !== "pep-local-onboarding-seen") return getItem.call(this, key);
+      if (key !== "pluma-health-onboarding-seen") return getItem.call(this, key);
       if (window.name === "onboarding-read-failure")
         throw new DOMException("Storage unavailable", "SecurityError");
       return null;
     };
     Storage.prototype.setItem = function (key, value) {
-      if (key === "pep-local-onboarding-seen")
+      if (key === "pluma-health-onboarding-seen")
         throw new DOMException("Storage unavailable", "QuotaExceededError");
       return setItem.call(this, key, value);
     };

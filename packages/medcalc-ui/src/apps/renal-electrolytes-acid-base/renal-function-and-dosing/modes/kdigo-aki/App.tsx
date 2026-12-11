@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 
 import type { CalculatorAppProps } from "../../../../../registry/contracts";
-import { type SimpleFormState } from "@medsuite/medcalc-presentation";
+import { type SimpleFormState } from "@pluma/medcalc-presentation";
 import {
   CalculatorActionButton,
   CalculatorCanvas,
@@ -9,12 +9,12 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateKdigoAki } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/kdigo-aki/calculate";
+import { evaluateKdigoAki } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/kdigo-aki/calculate";
 import {
   buildFields,
   getUrineFields,
   parseInput,
-} from "@medsuite/medcalc-presentation/forms/kdigo-aki";
+} from "@pluma/medcalc-presentation/forms/kdigo-aki";
 
 export default function App({ meta }: CalculatorAppProps) {
   const [form, setForm] = useState<SimpleFormState>({});

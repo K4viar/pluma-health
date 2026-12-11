@@ -2,8 +2,8 @@ import type {
   NeonatalBilirubinInput,
   NeuroRiskFactors,
   EpiRiskFactors,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
-import type { BhutaniZone } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
+import type { BhutaniZone } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 
 export const PROTOCOL_LABELS: Record<NeonatalBilirubinInput["protocol"], string> = {
   aap: "AAP 2022",

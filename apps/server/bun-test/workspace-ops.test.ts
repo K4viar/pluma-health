@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { Effect } from "effect";
-import type { Vault } from "@medsuite/vault-store";
-import { NativeClinicalService } from "@medsuite/server-runtime/native-clinical";
-import { readLocalAuthState } from "@medsuite/server-runtime/native-auth";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { verifyApiKey } from "@medsuite/server-runtime/workspace-ops";
-import type { TrashEntityType } from "@medsuite/contracts/clinical/workspace-ops";
+import type { Vault } from "@pluma/vault-store";
+import { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
+import { readLocalAuthState } from "@pluma/server-runtime/native-auth";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { verifyApiKey } from "@pluma/server-runtime/workspace-ops";
+import type { TrashEntityType } from "@pluma/contracts/clinical/workspace-ops";
 import { createNativeHttpFixture } from "./native-http-helpers";
 
 type Fixture = Awaited<ReturnType<typeof createNativeHttpFixture>>;

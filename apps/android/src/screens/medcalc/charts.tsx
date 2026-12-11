@@ -5,7 +5,7 @@ import {
   presentInstrumentChart,
   type BilirubinMeasurement,
   type ChartDisplayMode,
-} from "@medsuite/medcalc-presentation/resultCharts";
+} from "@pluma/medcalc-presentation/resultCharts";
 import type { CalculatorEngine } from "./engine";
 import { Action, Message, Section } from "../../ui";
 import { Choices } from "../controls";

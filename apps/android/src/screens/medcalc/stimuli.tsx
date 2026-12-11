@@ -1,12 +1,12 @@
 import { useContext, useState } from "react";
 import { Image, Linking, Modal, ScrollView, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import readingCard from "@medsuite/medcalc-presentation/assets/nihss/reading-sentences-ptbr.png";
+import readingCard from "@pluma/medcalc-presentation/assets/nihss/reading-sentences-ptbr.png";
 import {
   nihssPrintablePictures,
   nihssStimuli,
   type StimulusType,
-} from "@medsuite/medcalc-presentation/instruments/nihss-stimuli";
+} from "@pluma/medcalc-presentation/instruments/nihss-stimuli";
 import { Action, ClinicalVisibility, Message, Screen, Section } from "../../ui";
 import { useTheme } from "../../theme";
 import type { FieldNode } from "./form";

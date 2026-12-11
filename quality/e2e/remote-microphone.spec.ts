@@ -1,6 +1,6 @@
 import { Schema } from "effect";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { EncounterTranscript } from "@medsuite/contracts/realtime/encounter-api";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { EncounterTranscript } from "@pluma/contracts/realtime/encounter-api";
 import {
   createPatientAndOpen,
   installSyntheticMicrophone,

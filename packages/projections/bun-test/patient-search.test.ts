@@ -3,13 +3,13 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createVault, openVault } from "@medsuite/vault-store";
-import type { Vault } from "@medsuite/vault-store";
+import { createVault, openVault } from "@pluma/vault-store";
+import type { Vault } from "@pluma/vault-store";
 import {
   preparePatientCorrection,
   preparePatientRegistration,
   prepareRecordAccess,
-} from "@medsuite/clinical-facts/patient";
+} from "@pluma/clinical-facts/patient";
 import * as patients from "../src/patient";
 
 const handles: Vault[] = [];
@@ -35,7 +35,7 @@ afterEach(() => {
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "pluma-health-patient-search-"));
   directories.push(directory);
-  const path = join(directory, "clinic.pepvault");
+  const path = join(directory, "clinic.plumavault");
   const vault = await createVault(path, passphrase);
   handles.push(vault);
   setSystemTime(new Date("2026-10-29T12:00:00.000Z"));

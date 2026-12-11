@@ -1,5 +1,5 @@
 import { version as appVersion } from "../package.json";
-import { nemotronInstallationFor } from "@medsuite/server-runtime/nemotron-transcription";
+import { nemotronInstallationFor } from "@pluma/server-runtime/nemotron-transcription";
 import { runDeviceExecutionWorker } from "./device-execution-worker";
 import { provisionHostedVault, readManagedUnlockSecret } from "./hosted-vault";
 import {
@@ -10,12 +10,12 @@ import {
   readManagedUsage,
 } from "./managed-ai-usage";
 import { stagingAccessConfig } from "./hosted-staging-access";
-import { deploymentModeSchema, type DeploymentMode } from "@medsuite/contracts/environment";
+import { deploymentModeSchema, type DeploymentMode } from "@pluma/contracts/environment";
 import { makeSessionMarker } from "./telemetry/session";
 import { createHash } from "node:crypto";
 import { makeTelemetryHistory } from "./telemetry/history";
 import { makeProcessMonitor, type ProcessMonitor } from "./telemetry/processes";
-import { GpuScheduler } from "@medsuite/server-runtime/gpu-scheduler";
+import { GpuScheduler } from "@pluma/server-runtime/gpu-scheduler";
 import { makeOtlpSink } from "./telemetry/otlp";
 import { loadTelemetryPreferences } from "./telemetry/preferences";
 import { analyticsConfig, makeAnalytics } from "./telemetry/analytics";
@@ -23,15 +23,15 @@ import { parseArgs } from "node:util";
 import { homedir } from "node:os";
 import { join, resolve, basename, dirname } from "node:path";
 import { existsSync } from "node:fs";
-import { defaultStoragePath, localDataHome } from "@medsuite/shared/local-storage";
+import { defaultStoragePath, localDataHome } from "@pluma/shared/local-storage";
 import type { Hono } from "hono";
 import { Effect, Schema } from "effect";
-import { makeNativeRuntime } from "@medsuite/server-runtime/native-runtime";
-import type { GoogleCalendarOptions } from "@medsuite/server-runtime/google-calendar";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { NativeBackupService } from "@medsuite/server-runtime/native-backup";
-import { WebSocketConnectionsService } from "@medsuite/server-runtime/websocket-connections";
-import { ManagedResources } from "@medsuite/server-runtime/local-resources";
+import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
+import type { GoogleCalendarOptions } from "@pluma/server-runtime/google-calendar";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { NativeBackupService } from "@pluma/server-runtime/native-backup";
+import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
+import { ManagedResources } from "@pluma/server-runtime/local-resources";
 import { createNativeApp } from "./native-app";
 import { cleanupAbandonedA1Imports } from "./native-local-certificate";
 import { startBunListener } from "./bun-listener";
@@ -63,7 +63,7 @@ function createManagedResources(
   sidecarPath: string,
   processMonitor?: ProcessMonitor,
 ) {
-  const configDirectory = process.env.MEDSUITE_DESKTOP_USER_DATA;
+  const configDirectory = process.env.PLUMA_DESKTOP_USER_DATA;
   if (
     !options.desktopShell ||
     !(
@@ -77,7 +77,7 @@ function createManagedResources(
   const serverDirectory = dirname(process.execPath);
   const uv = packaged
     ? join(serverDirectory, process.platform === "win32" ? "uv.exe" : "uv")
-    : process.env.MEDSUITE_DEV_UV;
+    : process.env.PLUMA_DEV_UV;
   if (!uv || !existsSync(uv)) return undefined;
   const localAi = packaged
     ? join(serverDirectory, "local-ai")
@@ -87,7 +87,7 @@ function createManagedResources(
     ...(processMonitor && { observeProcess: processMonitor.track }),
     configDirectory,
     defaultDirectory:
-      process.env.MEDSUITE_DEV_DATA_DIR ??
+      process.env.PLUMA_DEV_DATA_DIR ??
       (process.platform === "win32"
         ? join(
             localDataHome(process.platform, process.env, homedir(), join),
@@ -101,7 +101,7 @@ function createManagedResources(
     piiSidecar: join(localAi, "pii_sidecar.py"),
     vcRuntime: packaged
       ? join(serverDirectory, "vc-runtime")
-      : (process.env.MEDSUITE_DEV_VC_RUNTIME ?? join(serverDirectory, "vc-runtime")),
+      : (process.env.PLUMA_DEV_VC_RUNTIME ?? join(serverDirectory, "vc-runtime")),
     nemotronSidecar: sidecarPath,
     systemTar:
       process.platform === "win32"
@@ -145,14 +145,14 @@ const ZdrAllowlist = Schema.Array(
 );
 
 function serverModelOptions() {
-  const input = process.env.MEDSUITE_ZDR_ALLOWLIST;
+  const input = process.env.PLUMA_ZDR_ALLOWLIST;
   const allowlist = input
     ? Schema.decodeUnknownSync(ZdrAllowlist, { onExcessProperty: "error" })(JSON.parse(input))
     : [];
   return {
     allowlist,
     resolveApiKey: (ref: string) =>
-      /^[A-Z0-9_]{1,64}$/u.test(ref) ? process.env["MEDSUITE_ZDR_KEY_" + ref] : undefined,
+      /^[A-Z0-9_]{1,64}$/u.test(ref) ? process.env["PLUMA_ZDR_KEY_" + ref] : undefined,
   };
 }
 export async function startNativeApplication(options: NativeServerOptions) {
@@ -160,7 +160,7 @@ export async function startNativeApplication(options: NativeServerOptions) {
   const deploymentMode = options.deploymentMode ?? (options.publicUrl ? "self-hosted" : "local");
   if (deploymentMode === "hosted-staging" && options.desktopShell)
     throw new Error("O ambiente hospedado não pode iniciar como servidor desktop.");
-  if (deploymentMode === "hosted-staging" && process.env.PEP_LOCAL_DISABLE_OS_KEYRING !== "1")
+  if (deploymentMode === "hosted-staging" && process.env.PLUMA_DISABLE_OS_KEYRING !== "1")
     throw new Error("Desative o desbloqueio pelo chaveiro no ambiente hospedado.");
   if (options.managedUnlock && deploymentMode !== "hosted-staging")
     throw new Error("Managed unlock is hosted-only");
@@ -173,17 +173,17 @@ export async function startNativeApplication(options: NativeServerOptions) {
     throw new Error("O servidor interno só escuta no próprio computador. Use o proxy HTTPS.");
   const path = resolve(options.vaultPath);
   if (
-    !path.endsWith(".pepvault") ||
+    !path.endsWith(".plumavault") ||
     path.startsWith("\\\\") ||
     /(?:^|[\\/])(?:OneDrive[^\\/]*|Dropbox|Google Drive|My Drive)(?:[\\/]|$)/iu.test(path) ||
-    /^[a-f0-9-]{36}-g[0-9]+-[a-f0-9]{64}\.pepvault$/u.test(basename(path))
+    /^[a-f0-9-]{36}-g[0-9]+-[a-f0-9]{64}\.plumavault$/u.test(basename(path))
   )
     throw new Error("Use um arquivo de trabalho local, fora de pastas sincronizadas.");
   const publicUrl = options.publicUrl ? origin(options.publicUrl) : undefined;
   if (deploymentMode === "hosted-staging" && publicUrl?.startsWith("https://"))
     stagingAccessConfig(process.env);
   const configuredWebOrigin = options.webOrigin ? origin(options.webOrigin) : undefined;
-  const extraOrigins = (process.env["PEP_LOCAL_EXTRA_ORIGINS"] ?? "")
+  const extraOrigins = (process.env["PLUMA_EXTRA_ORIGINS"] ?? "")
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean)
@@ -212,9 +212,9 @@ export async function startNativeApplication(options: NativeServerOptions) {
       ),
   );
   const googleCalendar = options.googleCalendar ?? {
-    clientId: process.env.MEDSUITE_GOOGLE_CALENDAR_CLIENT_ID ?? "",
-    clientSecret: process.env.MEDSUITE_GOOGLE_CALENDAR_CLIENT_SECRET ?? "",
-    redirectUri: process.env.MEDSUITE_GOOGLE_CALENDAR_REDIRECT_URI ?? "",
+    clientId: process.env.PLUMA_GOOGLE_CALENDAR_CLIENT_ID ?? "",
+    clientSecret: process.env.PLUMA_GOOGLE_CALENDAR_CLIENT_SECRET ?? "",
+    redirectUri: process.env.PLUMA_GOOGLE_CALENDAR_REDIRECT_URI ?? "",
   };
   const sidecarPath = Bun.embeddedFiles.length
     ? join(dirname(process.execPath), "nemotron", "sidecar.py")
@@ -222,9 +222,9 @@ export async function startNativeApplication(options: NativeServerOptions) {
   const processMonitor = makeProcessMonitor();
   const managedResources = createManagedResources(options, sidecarPath, processMonitor);
   const telemetryDirectory = join(
-    process.env.MEDSUITE_DESKTOP_USER_DATA ?? dirname(path),
+    process.env.PLUMA_DESKTOP_USER_DATA ?? dirname(path),
     ".pluma-telemetry",
-    ...(process.env.MEDSUITE_DESKTOP_USER_DATA
+    ...(process.env.PLUMA_DESKTOP_USER_DATA
       ? []
       : [createHash("sha256").update(path).digest("hex").slice(0, 32)]),
   );
@@ -408,7 +408,7 @@ export async function startNativeApplication(options: NativeServerOptions) {
 function defaultVaultPath(): string {
   return defaultStoragePath(
     localDataHome(process.platform, process.env, homedir(), join),
-    "clinic.pepvault",
+    "clinic.plumavault",
     join,
     process.platform,
   );
@@ -453,7 +453,7 @@ export async function runServerCli(): Promise<void> {
     }
   if (values.help) {
     process.stdout.write(
-      "pep-local [--deployment local|self-hosted|hosted-staging] [--vault clinic.pepvault] [--host 127.0.0.1] [--port 8787] [--public-url ORIGEM] [--web-origin ORIGEM] [--checkpoint MINIMO.pepcheckpoint] [--snapshot-directory PASTA] [--nemotron-directory PASTA] [--local-ai-directory PASTA] [--desktop-shell] [--no-open] [--shutdown-on-stdin-close]\nSenhas são fornecidas pela interface, nunca por argumentos ou arquivos .env.\n",
+      "pluma-health [--deployment local|self-hosted|hosted-staging] [--vault clinic.plumavault] [--host 127.0.0.1] [--port 8787] [--public-url ORIGEM] [--web-origin ORIGEM] [--checkpoint MINIMO.plumacheckpoint] [--snapshot-directory PASTA] [--nemotron-directory PASTA] [--local-ai-directory PASTA] [--desktop-shell] [--no-open] [--shutdown-on-stdin-close]\nSenhas são fornecidas pela interface, nunca por argumentos ou arquivos .env.\n",
     );
     return;
   }
@@ -497,7 +497,7 @@ export async function runServerCli(): Promise<void> {
       values.deployment !== "hosted-staging" ||
       !values.vault ||
       !values["snapshot-directory"] ||
-      process.env.PEP_LOCAL_DISABLE_OS_KEYRING !== "1"
+      process.env.PLUMA_DISABLE_OS_KEYRING !== "1"
     )
       throw new Error("Specify hosted workspace, vault and snapshot directory explicitly");
     const receipt = await provisionHostedVault(
@@ -532,7 +532,7 @@ export async function runServerCli(): Promise<void> {
       return;
     }
     const result = await recoverNativeAdministrator(
-      resolve(values.vault ?? process.env.PEP_LOCAL_VAULT_PATH ?? defaultVaultPath()),
+      resolve(values.vault ?? process.env.PLUMA_VAULT_PATH ?? defaultVaultPath()),
       await protectedInput(),
       values["snapshot-directory"],
     );
@@ -550,20 +550,20 @@ export async function runServerCli(): Promise<void> {
     process.stdout.write(JSON.stringify(result) + "\n");
     return;
   }
-  const nemotronDirectory = values["nemotron-directory"] ?? process.env.PEP_LOCAL_NEMOTRON_DIR;
-  const localAiDirectory = values["local-ai-directory"] ?? process.env.PEP_LOCAL_LOCAL_AI_DIR;
+  const nemotronDirectory = values["nemotron-directory"] ?? process.env.PLUMA_NEMOTRON_DIR;
+  const localAiDirectory = values["local-ai-directory"] ?? process.env.PLUMA_LOCAL_AI_DIR;
   const desktopShell = Boolean(values["desktop-shell"]);
   const app = await startNativeApplication({
-    vaultPath: values.vault ?? process.env.PEP_LOCAL_VAULT_PATH ?? defaultVaultPath(),
+    vaultPath: values.vault ?? process.env.PLUMA_VAULT_PATH ?? defaultVaultPath(),
     ...(values["managed-unlock"] && { managedUnlock: true }),
     ...(values.deployment
       ? { deploymentMode: Schema.decodeUnknownSync(deploymentModeSchema)(values.deployment) }
       : {}),
-    hostname: values.host ?? process.env.PEP_LOCAL_HOST ?? "127.0.0.1",
-    port: Number(values.port ?? process.env.PEP_LOCAL_PORT ?? 8787),
+    hostname: values.host ?? process.env.PLUMA_HOST ?? "127.0.0.1",
+    port: Number(values.port ?? process.env.PLUMA_PORT ?? 8787),
     ...(values["public-url"] ? { publicUrl: values["public-url"] } : {}),
-    ...((values["web-origin"] ?? process.env.PEP_LOCAL_WEB_ORIGIN)
-      ? { webOrigin: values["web-origin"] ?? process.env.PEP_LOCAL_WEB_ORIGIN! }
+    ...((values["web-origin"] ?? process.env.PLUMA_WEB_ORIGIN)
+      ? { webOrigin: values["web-origin"] ?? process.env.PLUMA_WEB_ORIGIN! }
       : {}),
     ...(values.checkpoint ? { checkpointPath: values.checkpoint } : {}),
     ...(values["snapshot-directory"] ? { snapshotDirectory: values["snapshot-directory"] } : {}),

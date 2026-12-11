@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateMaddrey } from "@medsuite/medcalc-core/apps/gastro-hepatology/alcoholic-hepatitis-risk/modes/maddrey-hepatopatia-alcoolica/calculate";
+import { evaluateMaddrey } from "@pluma/medcalc-core/apps/gastro-hepatology/alcoholic-hepatitis-risk/modes/maddrey-hepatopatia-alcoolica/calculate";
 import {
   parseInput,
   maddreyFields,
-} from "@medsuite/medcalc-presentation/forms/maddrey-hepatopatia-alcoolica";
+} from "@pluma/medcalc-presentation/forms/maddrey-hepatopatia-alcoolica";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

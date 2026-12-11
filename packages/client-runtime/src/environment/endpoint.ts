@@ -1,4 +1,4 @@
-import type { PlumaAccessEndpoint } from "@medsuite/contracts/environment";
+import type { PlumaAccessEndpoint } from "@pluma/contracts/environment";
 import type { ConnectionProfile } from "../connection/model";
 
 export function endpointToProfile(

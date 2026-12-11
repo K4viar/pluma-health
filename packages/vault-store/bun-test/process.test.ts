@@ -16,7 +16,7 @@ function helper(name: string) {
 
 test("forced process termination preserves acknowledged WAL commits without plaintext logs", async () => {
   const directory = mkdtempSync(join(tmpdir(), "pluma-health-vault-crash-"));
-  const path = join(directory, "crash.pepvault");
+  const path = join(directory, "crash.plumavault");
   const child = Bun.spawn([process.execPath, helper("crash"), path], {
     env: environment(directory),
     stdin: "pipe",
@@ -73,7 +73,7 @@ test("forced process termination preserves acknowledged WAL commits without plai
 for (const duplicateRequest of [true, false]) {
   test(`two native processes serialize ${duplicateRequest ? "the same request" : "conflicting unique claims"}`, async () => {
     const directory = mkdtempSync(join(tmpdir(), "pluma-health-vault-concurrent-"));
-    const path = join(directory, "concurrent.pepvault");
+    const path = join(directory, "concurrent.plumavault");
     const children: Bun.Subprocess<"pipe", "pipe", "pipe">[] = [];
     try {
       const vault = await createVault(path, passphrase);

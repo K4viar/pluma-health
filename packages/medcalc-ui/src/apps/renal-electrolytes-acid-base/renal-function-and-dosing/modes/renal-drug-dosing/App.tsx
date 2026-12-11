@@ -24,14 +24,14 @@ import {
 
 import { usePatientTransfer } from "../../../../../shared/components/calculator/patientTransferContext";
 import { PatientTransferActions } from "../../../../../shared/components/calculator/patientTransferUI";
-import { evaluateRenalDrugDosing } from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/renal-drug-dosing/calculate";
+import { evaluateRenalDrugDosing } from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/renal-drug-dosing/calculate";
 import {
   initialRenalDrugDosingFormInput,
   parseRenalDrugDosingForm,
   type RenalDrugDosingFormInput,
 } from "./form";
 import { NUMERIC_FIELDS, PATIENT_INPUT_FIELDS, SEX_ITEMS } from "./inputFields";
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 
 type ApplicabilityField =

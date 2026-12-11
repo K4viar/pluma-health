@@ -1,7 +1,7 @@
-import type { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
-import { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
-import type { PendingReviewItem } from "@medsuite/contracts/realtime/audio-stream";
-import { RxProtocolEngine, RxProtocolEngineLive, rxRoutingGroupId } from "@medsuite/rx-protocols";
+import type { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
+import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
+import type { PendingReviewItem } from "@pluma/contracts/realtime/audio-stream";
+import { RxProtocolEngine, RxProtocolEngineLive, rxRoutingGroupId } from "@pluma/rx-protocols";
 import { Context, Effect, Layer, Schema } from "effect";
 import { noulProbability, type SystemOneQuestion } from "./decision-model";
 import type { ContextPii } from "./deidentification";
@@ -27,7 +27,7 @@ type EvaluationError = Effect.Error<ReturnType<ProtocolEngine["evaluateProtocol"
 const RX_DECISION_THRESHOLD = 0.7;
 
 export class RxProtocolPort extends Context.Service<RxProtocolPort, ProtocolEngine>()(
-  "@medsuite/ai-pipeline/RxProtocolPort",
+  "@pluma/ai-pipeline/RxProtocolPort",
 ) {}
 
 export const RxProtocolPortLive = Layer.effect(RxProtocolPort, RxProtocolEngine).pipe(
@@ -63,7 +63,7 @@ export class RxSuggestionPipeline extends Context.Service<
       AiPipelineError | EvaluationError | ZdrPolicyViolationError
     >;
   }
->()("@medsuite/ai-pipeline/RxSuggestionPipeline") {}
+>()("@pluma/ai-pipeline/RxSuggestionPipeline") {}
 
 const invalid = () =>
   new AiPipelineError({

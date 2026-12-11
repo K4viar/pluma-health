@@ -17,8 +17,8 @@ import { CalculatorStack } from "./CalculatorStack";
 import { collectPatientInputs, reviewPatientTransfer } from "./patientInputs";
 import { createPatientTransferStore, type PatientTransferReceipt } from "./patientTransfer";
 import { SuiteContext, type SuiteContextValue, TransferContext } from "./patientTransferContext";
-import type { SimpleCalculatorField } from "@medsuite/medcalc-presentation";
-import type { SimpleFormState } from "@medsuite/medcalc-presentation";
+import type { SimpleCalculatorField } from "@pluma/medcalc-presentation";
+import type { SimpleFormState } from "@pluma/medcalc-presentation";
 import { calculatorSelectClassName } from "./styles";
 
 type PatientTransferProviderProps = {

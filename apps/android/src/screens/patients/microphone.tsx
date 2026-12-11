@@ -1,5 +1,5 @@
-import { idleVoiceCaptureAtom } from "@medsuite/client-runtime";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { idleVoiceCaptureAtom } from "@pluma/client-runtime";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";

@@ -1,16 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Star } from "lucide-react";
 import { useCallback, useDeferredValue, useId, useRef, useState } from "react";
-import type { DocumentTemplate } from "@medsuite/contracts/clinical/library";
-import type { RichTextContent } from "@medsuite/contracts/consultation";
-import { newId } from "@medsuite/shared/ids";
+import type { DocumentTemplate } from "@pluma/contracts/clinical/library";
+import type { RichTextContent } from "@pluma/contracts/consultation";
+import { newId } from "@pluma/shared/ids";
 import {
   clinicalTemplateFields,
   clinicalTemplateFieldKinds,
   type ClinicalTemplateFieldKind,
   countClinicalTemplateFields,
   richTextToPlainText,
-} from "@medsuite/shared/rich-text";
+} from "@pluma/shared/rich-text";
 import type { Editor } from "@tiptap/react";
 import {
   createTemplateSection,
@@ -21,7 +21,7 @@ import {
   moveTemplateSection,
   updateTemplateSection,
   type TemplateSection as Block,
-} from "@medsuite/client-runtime/template-sections";
+} from "@pluma/client-runtime/template-sections";
 import { ClinicalEditor, type ClinicalEditorVariable } from "../../components/clinical-editor";
 import {
   Button,

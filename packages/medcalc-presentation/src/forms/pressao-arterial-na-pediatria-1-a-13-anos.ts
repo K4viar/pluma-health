@@ -7,7 +7,7 @@ import { readFormString } from "../index";
 import {
   pediatricBloodPressureInputSchema,
   type PediatricBloodPressureInput,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/pressao-arterial-na-pediatria-1-a-13-anos/schema";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/pressao-arterial-na-pediatria-1-a-13-anos/schema";
 
 const [childSchema, adolescentSchema] = pediatricBloodPressureInputSchema.members;
 const ageInputSchema = Schema.Struct({

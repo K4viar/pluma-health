@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   nafldFibrosisInputSchema,
   type NafldFibrosisInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/liver-fibrosis-risk/modes/fibrose-da-doenca-hepatica-gordurosa-nao-alcoolica/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/liver-fibrosis-risk/modes/fibrose-da-doenca-hepatica-gordurosa-nao-alcoolica/schema";
 
 export const INITIAL_NAFLD_FIBROSIS_FORM_STATE: Record<keyof NafldFibrosisInput, string> = {
   hasCompatibleMasldContext: "",

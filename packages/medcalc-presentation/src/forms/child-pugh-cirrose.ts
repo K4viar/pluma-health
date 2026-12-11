@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   childPughInputSchema,
   type ChildPughInput,
-} from "@medsuite/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/child-pugh-cirrose/schema";
+} from "@pluma/medcalc-core/apps/gastro-hepatology/liver-cirrhosis-assessment/modes/child-pugh-cirrose/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

@@ -1,11 +1,11 @@
 import type { CalculatorAppProps } from "../../../registry/contracts";
 import { CalculatorCanvas, SimpleCalculatorApp } from "../../../shared/components/calculator/index";
 
-import { evaluateTash } from "@medsuite/medcalc-core/apps/emergency-trauma/tash-risco-de-transfusao-macica/calculate";
+import { evaluateTash } from "@pluma/medcalc-core/apps/emergency-trauma/tash-risco-de-transfusao-macica/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/tash-risco-de-transfusao-macica";
+} from "@pluma/medcalc-presentation/forms/tash-risco-de-transfusao-macica";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

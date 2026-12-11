@@ -2,14 +2,14 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createVault } from "@medsuite/vault-store";
-import type { Vault } from "@medsuite/vault-store";
-import { canonicalBytes } from "@medsuite/vault-crypto";
+import { createVault } from "@pluma/vault-store";
+import type { Vault } from "@pluma/vault-store";
+import { canonicalBytes } from "@pluma/vault-crypto";
 import {
   preparePatientCorrection,
   preparePatientRegistration,
   prepareRecordAccess,
-} from "@medsuite/clinical-facts/patient";
+} from "@pluma/clinical-facts/patient";
 import {
   nativePatientReducer,
   patientFactFromRecord,
@@ -39,7 +39,7 @@ const demographics = {
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "pluma-health-patient-facts-"));
   directories.push(directory);
-  const path = join(directory, "clinic.pepvault");
+  const path = join(directory, "clinic.plumavault");
   const vault = await createVault(path, "SYNTHETIC_PATIENT_RECOVERY_9ca373");
   handles.push(vault);
   return { vault, path, directory };

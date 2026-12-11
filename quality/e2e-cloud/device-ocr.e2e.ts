@@ -15,14 +15,14 @@ test("packaged browser recognizes synthetic labs on device", async ({ browser })
   const origin = "http://127.0.0.1:" + port;
   const controller = new AbortController();
   const server = runCommand(
-    resolve("output/cloud-release/pep-local"),
-    ["--port", String(port), "--no-open", "--vault", join(directory, "clinic.pepvault")],
+    resolve("output/cloud-release/pluma-health"),
+    ["--port", String(port), "--no-open", "--vault", join(directory, "clinic.plumavault")],
     {
       signal: controller.signal,
       timeout: 120000,
       env: {
         ...process.env,
-        PEP_LOCAL_DISABLE_OS_KEYRING: "1",
+        PLUMA_DISABLE_OS_KEYRING: "1",
         PLUMA_TELEMETRY_ENABLED: "false",
         PLUMA_POSTHOG_TOKEN: "",
         PLUMA_TELEMETRY_RELAY_URL: "",

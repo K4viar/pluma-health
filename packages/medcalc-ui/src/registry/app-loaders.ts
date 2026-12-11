@@ -1,5 +1,5 @@
 import type { CalculatorComponent } from "./contracts";
-import { publicMetadata } from "@medsuite/medcalc-core/ported-metadata";
+import { publicMetadata } from "@pluma/medcalc-core/ported-metadata";
 export { publicMetadata as metadataModules };
 export const appLoaders: Record<string, () => Promise<{ default: CalculatorComponent }>> = {
   "apps/cardiovascular/acute-coronary-syndrome-risk/App.tsx": () =>

@@ -4,12 +4,12 @@ import type {
   AppointmentWindow,
   CreateAppointmentInput,
   UpdateAppointmentInput,
-} from "@medsuite/contracts/appointment";
+} from "@pluma/contracts/appointment";
 import {
   appointmentListOutputSchema,
   appointmentOutputSchema,
-} from "@medsuite/contracts/appointment";
-import { dashboardOutputSchema } from "@medsuite/contracts/dashboard";
+} from "@pluma/contracts/appointment";
+import { dashboardOutputSchema } from "@pluma/contracts/dashboard";
 import type { RpcClientNode } from "../rpc/protocol";
 
 export function createAgendaOperations(api: RpcClientNode) {

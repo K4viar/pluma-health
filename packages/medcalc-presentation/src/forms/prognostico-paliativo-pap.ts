@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   papInputSchema,
   type PapInput,
-} from "@medsuite/medcalc-core/apps/functional-palliative/palliative-prognosis/modes/prognostico-paliativo-pap/schema";
+} from "@pluma/medcalc-core/apps/functional-palliative/palliative-prognosis/modes/prognostico-paliativo-pap/schema";
 
 const kpsBandOptions = [
   { value: "at-least-30", label: "KPS ≥30%" },

@@ -1,8 +1,8 @@
-import { UuidString } from "@medsuite/contracts/schema";
+import { UuidString } from "@pluma/contracts/schema";
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { Schema } from "effect";
-import { canonicalBytes, signBytes, verifyBytes } from "@medsuite/vault-crypto";
+import { canonicalBytes, signBytes, verifyBytes } from "@pluma/vault-crypto";
 import { DeviceSignature, VaultError, decodeSignedRecord, encodeSignedRecord } from "./format";
 import type { SignedCheckpoint } from "./format";
 import { verifySchema } from "./schema";
@@ -25,7 +25,7 @@ function signedBytes(body: Omit<SnapshotManifest, "signature">): Buffer {
 }
 function contentHash(sqlite: Database): string {
   verifySchema(sqlite);
-  const hash = createHash("sha256").update("pepvault-snapshot-content/v1");
+  const hash = createHash("sha256").update("plumavault-snapshot-content/v1");
   const tables = sqlite
     .query<{ name: string }, []>(
       "SELECT name FROM sqlite_schema WHERE type='table' AND name<>'snapshot_manifest' ORDER BY name",

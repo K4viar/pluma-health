@@ -1,12 +1,12 @@
 import { Schema } from "effect";
 import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import { parseSchemaForm, type ParsedFormValues } from "../index";
-import { parseLocalDateTime } from "@medsuite/medcalc-core/shared/lib/localDateTime";
+import { parseLocalDateTime } from "@pluma/medcalc-core/shared/lib/localDateTime";
 
 import {
   patientContext,
   type KdigoAkiInput,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/kdigo-aki/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/renal-function-and-dosing/modes/kdigo-aki/schema";
 
 const creatinineSection = "Creatinina sérica";
 const pediatricSection = "Avaliação pediátrica";

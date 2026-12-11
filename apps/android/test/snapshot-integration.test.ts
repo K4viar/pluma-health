@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
-import { NativeRestoreApplyInputSchema } from "@medsuite/contracts/vault-jobs";
+import { NativeRestoreApplyInputSchema } from "@pluma/contracts/vault-jobs";
 import { nativeSyntheticPassphrase } from "../../server/bun-test/native-http-helpers";
 import { createAndroidFixture, eventually } from "./hub-fixture";
 import { snapshotSelectors } from "./native-modules";

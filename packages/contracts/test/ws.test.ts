@@ -1,6 +1,6 @@
 import { Schema } from "effect";
-import type { PlumaServerEvent } from "@medsuite/contracts/server-event";
-import { clientWebSocketMessageSchema, serverWebSocketMessageSchema } from "@medsuite/contracts/ws";
+import type { PlumaServerEvent } from "@pluma/contracts/server-event";
+import { clientWebSocketMessageSchema, serverWebSocketMessageSchema } from "@pluma/contracts/ws";
 import { expect, it } from "bun:test";
 
 it("validates WebSocket v2 server envelopes and requires an explicit v2 hello", () => {

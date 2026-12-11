@@ -1,6 +1,6 @@
 import { withAsyncCleanup } from "../lib/async-cleanup";
-import type { Role } from "@medsuite/contracts/permissions";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import type { Role } from "@pluma/contracts/permissions";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
   Avatar,
   DotCircle,
@@ -11,7 +11,7 @@ import {
   PlumaMark,
   ToastProvider,
   usePerformanceMode,
-} from "@medsuite/ui";
+} from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -62,7 +62,7 @@ import { VaultAccessGate } from "./vault-access-gate";
 const clinicalShellVariant = { kind: "clinical" } satisfies AppShellVariant;
 
 const publicPaths = new Set(["/login", "/setup", "/pairing"]);
-const onboardingKey = "pep-local-onboarding-seen";
+const onboardingKey = "pluma-health-onboarding-seen";
 const isMac =
   typeof navigator !== "undefined" &&
   /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);

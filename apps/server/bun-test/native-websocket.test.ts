@@ -1,9 +1,9 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { Effect, Schema } from "effect";
-import { EventBusService } from "@medsuite/server-runtime/events";
-import { userListOutputSchema } from "@medsuite/contracts/auth";
-import { serverWebSocketMessageSchema, webSocketTicketPath } from "@medsuite/contracts/ws";
-import type { ServerWebSocketMessage } from "@medsuite/contracts/ws";
+import { EventBusService } from "@pluma/server-runtime/events";
+import { userListOutputSchema } from "@pluma/contracts/auth";
+import { serverWebSocketMessageSchema, webSocketTicketPath } from "@pluma/contracts/ws";
+import type { ServerWebSocketMessage } from "@pluma/contracts/ws";
 import {
   createNativeHttpFixture,
   issueWebSocketProtocol,

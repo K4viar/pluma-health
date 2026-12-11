@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect";
-import type { FetalMeasurementAssessment } from "@medsuite/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
+import type { FetalMeasurementAssessment } from "@pluma/medcalc-core/apps/obstetrics-fetal/pregnancy-dating-biometry/modes/fetal-biometry/schema";
 
 export const CATEGORY_ORDER = ["cabeca", "abdomen", "extremidades", "doppler"] as const;
 export const CATEGORY_NAMES = {

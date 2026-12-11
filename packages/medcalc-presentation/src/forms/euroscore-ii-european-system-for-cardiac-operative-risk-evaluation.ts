@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   euroscoreIiInputSchema,
   type EuroscoreIiInput,
-} from "@medsuite/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/euroscore-ii-european-system-for-cardiac-operative-risk-evaluation/schema";
+} from "@pluma/medcalc-core/apps/perioperative-anesthesia/perioperative-cardiac-risk/modes/euroscore-ii-european-system-for-cardiac-operative-risk-evaluation/schema";
 
 const nyhaOptions = [
   { value: "1", label: "I" },

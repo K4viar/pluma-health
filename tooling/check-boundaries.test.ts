@@ -13,7 +13,7 @@ const {
 } = await import(import.meta.resolve("./check-boundaries.mjs"));
 
 function withWorkspace(files: Record<string, string>, verify: (root: string) => void) {
-  const root = mkdtempSync(join(tmpdir(), "medsuite-boundaries-"));
+  const root = mkdtempSync(join(tmpdir(), "pluma-boundaries-"));
   try {
     for (const [file, source] of Object.entries(files)) {
       const path = join(root, file);
@@ -36,41 +36,41 @@ describe("workspace boundaries", () => {
       {
         [entry("packages/shared")]: importing("effect", "./json"),
         [entry("packages/contracts")]: importing("effect/Schema", "./schema"),
-        [entry("packages/vault-crypto")]: importing("@medsuite/shared/json", "node:crypto"),
-        [entry("packages/vault-store")]: importing("@medsuite/vault-crypto", "bun:sqlite"),
-        [entry("packages/realtime-sync")]: importing("@medsuite/contracts/ws"),
-        [entry("packages/client-runtime")]: importing("@medsuite/realtime-sync", "effect"),
-        [entry("packages/clinical-domain")]: importing("@medsuite/contracts", "@medsuite/shared"),
-        [entry("packages/clinical-facts")]: importing("@medsuite/contracts"),
+        [entry("packages/vault-crypto")]: importing("@pluma/shared/json", "node:crypto"),
+        [entry("packages/vault-store")]: importing("@pluma/vault-crypto", "bun:sqlite"),
+        [entry("packages/realtime-sync")]: importing("@pluma/contracts/ws"),
+        [entry("packages/client-runtime")]: importing("@pluma/realtime-sync", "effect"),
+        [entry("packages/clinical-domain")]: importing("@pluma/contracts", "@pluma/shared"),
+        [entry("packages/clinical-facts")]: importing("@pluma/contracts"),
         [entry("packages/projections")]: importing(
-          "@medsuite/clinical-domain",
-          "@medsuite/clinical-facts",
-          "@medsuite/vault-store",
+          "@pluma/clinical-domain",
+          "@pluma/clinical-facts",
+          "@pluma/vault-store",
         ),
-        [entry("packages/medcalc-core")]: importing("@medsuite/shared", "@medsuite/contracts"),
+        [entry("packages/medcalc-core")]: importing("@pluma/shared", "@pluma/contracts"),
         [entry("packages/rx-protocols")]: importing(
-          "@medsuite/clinical-domain",
-          "@medsuite/medcalc-core",
+          "@pluma/clinical-domain",
+          "@pluma/medcalc-core",
         ),
         [entry("packages/ai-pipeline")]: importing(
-          "@medsuite/rx-protocols",
-          "@medsuite/medcalc-core",
+          "@pluma/rx-protocols",
+          "@pluma/medcalc-core",
           "ai",
         ),
         [entry("packages/server-runtime")]: importing(
-          "@medsuite/ai-pipeline",
-          "@medsuite/realtime-sync",
-          "@medsuite/projections",
+          "@pluma/ai-pipeline",
+          "@pluma/realtime-sync",
+          "@pluma/projections",
         ),
-        [entry("apps/server")]: importing("@medsuite/server-runtime", "node:fs"),
-        [entry("apps/desktop")]: importing("@medsuite/contracts", "@medsuite/shared", "node:path"),
-        [entry("packages/ui")]: importing("@medsuite/contracts", "react"),
-        [entry("packages/medcalc-ui")]: importing("@medsuite/medcalc-core", "../../ui/src/index"),
+        [entry("apps/server")]: importing("@pluma/server-runtime", "node:fs"),
+        [entry("apps/desktop")]: importing("@pluma/contracts", "@pluma/shared", "node:path"),
+        [entry("packages/ui")]: importing("@pluma/contracts", "react"),
+        [entry("packages/medcalc-ui")]: importing("@pluma/medcalc-core", "../../ui/src/index"),
         [entry("apps/web")]: importing(
-          "@medsuite/client-runtime",
-          "@medsuite/medcalc-ui",
-          "@medsuite/medcalc-core",
-          "@medsuite/ui",
+          "@pluma/client-runtime",
+          "@pluma/medcalc-ui",
+          "@pluma/medcalc-core",
+          "@pluma/ui",
           "hono/client",
           "react-dom/client",
         ),
@@ -122,84 +122,84 @@ describe("workspace boundaries", () => {
       ["packages/shared", "node:https"],
       ["packages/shared", "node:child_process"],
       ["packages/shared", "bun:sqlite"],
-      ["packages/shared", "@medsuite/contracts"],
+      ["packages/shared", "@pluma/contracts"],
       ["packages/shared", "zod"],
       ["packages/contracts", "react"],
       ["packages/contracts", "react-dom/server"],
       ["packages/contracts", "zod/v4"],
-      ["packages/contracts", "@medsuite/shared/ids"],
-      ["packages/vault-crypto", "@medsuite/vault-store"],
-      ["packages/vault-store", "@medsuite/projections"],
-      ["packages/realtime-sync", "@medsuite/client-runtime"],
-      ["packages/client-runtime", "@medsuite/vault-store"],
-      ["packages/client-runtime", "@medsuite/vault-crypto"],
-      ["packages/client-runtime", "@medsuite/server-runtime"],
-      ["packages/client-runtime", "@medsuite/ai-pipeline"],
+      ["packages/contracts", "@pluma/shared/ids"],
+      ["packages/vault-crypto", "@pluma/vault-store"],
+      ["packages/vault-store", "@pluma/projections"],
+      ["packages/realtime-sync", "@pluma/client-runtime"],
+      ["packages/client-runtime", "@pluma/vault-store"],
+      ["packages/client-runtime", "@pluma/vault-crypto"],
+      ["packages/client-runtime", "@pluma/server-runtime"],
+      ["packages/client-runtime", "@pluma/ai-pipeline"],
       ["packages/client-runtime", "apps/server/src/index"],
       ["packages/client-runtime", "bun:sqlite"],
       ["packages/client-runtime", "fs/promises"],
-      ["packages/clinical-domain", "@medsuite/ai-pipeline"],
-      ["packages/clinical-domain", "@medsuite/server-runtime"],
-      ["packages/clinical-facts", "@medsuite/ui"],
-      ["packages/clinical-facts", "@medsuite/medcalc-ui"],
-      ["packages/projections", "@medsuite/web"],
-      ["packages/projections", "@medsuite/server"],
+      ["packages/clinical-domain", "@pluma/ai-pipeline"],
+      ["packages/clinical-domain", "@pluma/server-runtime"],
+      ["packages/clinical-facts", "@pluma/ui"],
+      ["packages/clinical-facts", "@pluma/medcalc-ui"],
+      ["packages/projections", "@pluma/web"],
+      ["packages/projections", "@pluma/server"],
       ["packages/projections", "../../../apps/server/src/index"],
       ["packages/medcalc-core", "react"],
       ["packages/medcalc-core", "react-dom/server"],
-      ["packages/medcalc-core", "@medsuite/ai-pipeline"],
+      ["packages/medcalc-core", "@pluma/ai-pipeline"],
       ["packages/medcalc-core", "@ai-sdk/openai-compatible"],
-      ["packages/medcalc-core", "@medsuite/vault-store"],
-      ["packages/medcalc-core", "@medsuite/server-runtime"],
+      ["packages/medcalc-core", "@pluma/vault-store"],
+      ["packages/medcalc-core", "@pluma/server-runtime"],
       ["packages/medcalc-core", "bun:sqlite"],
-      ["packages/medcalc-presentation", "@medsuite/medcalc-core/shared/clinical/index"],
-      ["packages/rx-protocols", "@medsuite/vault-store"],
-      ["packages/rx-protocols", "@medsuite/clinical-facts"],
-      ["packages/rx-protocols", "@medsuite/ai-pipeline"],
+      ["packages/medcalc-presentation", "@pluma/medcalc-core/shared/clinical/index"],
+      ["packages/rx-protocols", "@pluma/vault-store"],
+      ["packages/rx-protocols", "@pluma/clinical-facts"],
+      ["packages/rx-protocols", "@pluma/ai-pipeline"],
       ["packages/rx-protocols", "react"],
       ["packages/rx-protocols", "bun:sqlite"],
-      ["packages/ai-pipeline", "@medsuite/vault-store"],
-      ["packages/ai-pipeline", "@medsuite/clinical-facts"],
-      ["packages/ai-pipeline", "@medsuite/projections"],
-      ["packages/ai-pipeline", "@medsuite/server-runtime"],
+      ["packages/ai-pipeline", "@pluma/vault-store"],
+      ["packages/ai-pipeline", "@pluma/clinical-facts"],
+      ["packages/ai-pipeline", "@pluma/projections"],
+      ["packages/ai-pipeline", "@pluma/server-runtime"],
       ["packages/ai-pipeline", "bun:sqlite"],
       ["packages/ai-pipeline", "react"],
       ["packages/ai-pipeline", "react-dom"],
-      ["packages/ai-pipeline", "@medsuite/ui"],
-      ["packages/ai-pipeline", "@medsuite/medcalc-ui"],
+      ["packages/ai-pipeline", "@pluma/ui"],
+      ["packages/ai-pipeline", "@pluma/medcalc-ui"],
       ["packages/ai-pipeline", "../../../apps/server/src/index"],
       ["packages/server-runtime", "react"],
       ["packages/server-runtime", "react-dom"],
-      ["packages/server-runtime", "@medsuite/ui"],
-      ["packages/server-runtime", "@medsuite/medcalc-ui"],
-      ["packages/server-runtime", "@medsuite/client-runtime"],
+      ["packages/server-runtime", "@pluma/ui"],
+      ["packages/server-runtime", "@pluma/medcalc-ui"],
+      ["packages/server-runtime", "@pluma/client-runtime"],
       ["packages/server-runtime", "apps/server/src/index"],
       ["apps/server", "react"],
       ["apps/server", "react-dom"],
-      ["apps/server", "@medsuite/ui"],
-      ["apps/server", "@medsuite/medcalc-ui"],
-      ["apps/server", "@medsuite/db"],
+      ["apps/server", "@pluma/ui"],
+      ["apps/server", "@pluma/medcalc-ui"],
+      ["apps/server", "@pluma/db"],
       ["apps/server", "../../web/src/index"],
-      ["apps/server", "@medsuite/desktop"],
+      ["apps/server", "@pluma/desktop"],
       ["apps/desktop", "react"],
       ["apps/desktop", "react-dom"],
-      ["apps/desktop", "@medsuite/vault-store"],
-      ["apps/desktop", "@medsuite/server-runtime"],
-      ["apps/desktop", "@medsuite/ai-pipeline"],
-      ["apps/desktop", "@medsuite/web"],
-      ["apps/desktop", "@medsuite/android"],
-      ["apps/desktop", "@medsuite/server"],
-      ["apps/desktop", "@medsuite/ui"],
-      ["apps/desktop", "@medsuite/medcalc-ui"],
+      ["apps/desktop", "@pluma/vault-store"],
+      ["apps/desktop", "@pluma/server-runtime"],
+      ["apps/desktop", "@pluma/ai-pipeline"],
+      ["apps/desktop", "@pluma/web"],
+      ["apps/desktop", "@pluma/android"],
+      ["apps/desktop", "@pluma/server"],
+      ["apps/desktop", "@pluma/ui"],
+      ["apps/desktop", "@pluma/medcalc-ui"],
       ["apps/desktop", "../../server/src/index"],
-      ["packages/ui", "@medsuite/client-runtime"],
-      ["packages/ui", "@medsuite/vault-crypto"],
-      ["packages/medcalc-ui", "@medsuite/ai-pipeline"],
-      ["packages/medcalc-ui", "@medsuite/server"],
+      ["packages/ui", "@pluma/client-runtime"],
+      ["packages/ui", "@pluma/vault-crypto"],
+      ["packages/medcalc-ui", "@pluma/ai-pipeline"],
+      ["packages/medcalc-ui", "@pluma/server"],
       ["packages/medcalc-ui", "bun:sqlite"],
-      ["apps/web", "@medsuite/server-runtime/rpc"],
-      ["apps/web", "@medsuite/vault-store"],
-      ["apps/web", "@medsuite/rx-protocols"],
+      ["apps/web", "@pluma/server-runtime/rpc"],
+      ["apps/web", "@pluma/vault-store"],
+      ["apps/web", "@pluma/rx-protocols"],
       ["apps/web", "node:fs"],
       ["apps/web", "../../server/src/index"],
     ] as const) {
@@ -274,10 +274,10 @@ describe("source analysis", () => {
         "apps/desktop/src/preload.ts",
         [
           'import { contextBridge } from "electron";',
-          'import type { User } from "@medsuite/contracts";',
-          'import { type Id } from "@medsuite/shared/ids";',
-          'export type { Session } from "@medsuite/contracts/session";',
-          'type Shared = import("@medsuite/shared").Shared;',
+          'import type { User } from "@pluma/contracts";',
+          'import { type Id } from "@pluma/shared/ids";',
+          'export type { Session } from "@pluma/contracts/session";',
+          'type Shared = import("@pluma/shared").Shared;',
         ].join("\n"),
       ),
     ).toEqual([]);
@@ -289,16 +289,16 @@ describe("source analysis", () => {
       'import type { ReadStream } from "fs";',
       'import "bun:sqlite";',
       'import type { Manager } from "./server-manager";',
-      'import "@medsuite/desktop/main";',
+      'import "@pluma/desktop/main";',
       'import "electron/main";',
       'import "effect";',
-      'import type { User } from "@medsuite/contracts-extra";',
-      'import "@medsuite/contracts";',
-      'import {} from "@medsuite/shared";',
-      'import { type Id, makeId } from "@medsuite/shared/ids";',
+      'import type { User } from "@pluma/contracts-extra";',
+      'import "@pluma/contracts";',
+      'import {} from "@pluma/shared";',
+      'import { type Id, makeId } from "@pluma/shared/ids";',
       'export * from "./main";',
       'type Main = typeof import("./main");',
-      'const shared = import("@medsuite/shared");',
+      'const shared = import("@pluma/shared");',
       'const local = require("./main");',
       'import local = require("./main");',
       "const local = import(moduleName);",
@@ -311,18 +311,18 @@ describe("source analysis", () => {
 
   test("rejects every syntax form of a forbidden dependency", () => {
     for (const source of [
-      'import type { Vault } from "@medsuite/vault-store";',
-      'export type { Vault } from "@medsuite/vault-store";',
-      'export * from "@medsuite/vault-store";',
-      'type Vault = import("@medsuite/vault-store").Vault;',
-      'const load = () => import(/* select adapter */ "@medsuite/vault-store");',
-      "const load = () => import(`@medsuite/vault-store`);",
-      'const vault = require("@medsuite/vault-store");',
-      'import vault = require("@medsuite/vault-store");',
-      'import "@medsuite/vault-\\u0073tore";',
+      'import type { Vault } from "@pluma/vault-store";',
+      'export type { Vault } from "@pluma/vault-store";',
+      'export * from "@pluma/vault-store";',
+      'type Vault = import("@pluma/vault-store").Vault;',
+      'const load = () => import(/* select adapter */ "@pluma/vault-store");',
+      "const load = () => import(`@pluma/vault-store`);",
+      'const vault = require("@pluma/vault-store");',
+      'import vault = require("@pluma/vault-store");',
+      'import "@pluma/vault-\\u0073tore";',
     ]) {
       const errors = analyzeSource(entry("packages/ai-pipeline"), source);
-      expect(errors, source).toEqual([expect.stringContaining("Found '@medsuite/vault-store'")]);
+      expect(errors, source).toEqual([expect.stringContaining("Found '@pluma/vault-store'")]);
     }
   });
 
@@ -384,16 +384,16 @@ describe("source analysis", () => {
     expect(
       analyzeSource(
         "packages/medcalc-core/src/calculator.test.ts",
-        importing("bun:test", "@medsuite/ai-pipeline"),
+        importing("bun:test", "@pluma/ai-pipeline"),
       ),
-    ).toEqual([expect.stringContaining("Found '@medsuite/ai-pipeline'")]);
+    ).toEqual([expect.stringContaining("Found '@pluma/ai-pipeline'")]);
   });
 
   test("ignores comments, strings, and lookalike module names", () => {
     expect(
       analyzeSource(
         "apps/web/src/screen.tsx",
-        '/* import "@medsuite/server"; Effect.runSync(program); */\n' +
+        '/* import "@pluma/server"; Effect.runSync(program); */\n' +
           'const docs = "ManagedRuntime";\n' +
           'import "vite-plus-example";\n' +
           "Effect.runSyncExample(program);",
@@ -410,16 +410,16 @@ describe("source analysis", () => {
       process.execPath,
       fileURLToPath(new URL("./check-boundaries.mjs", import.meta.url)),
     ];
-    withWorkspace({ [file]: importing("@medsuite/clinical-domain") }, (root) => {
+    withWorkspace({ [file]: importing("@pluma/clinical-domain") }, (root) => {
       const passing = Bun.spawnSync(command, { cwd: root });
       expect(passing.exitCode).toBe(0);
       expect(passing.stdout.toString()).toContain("Boundary check passed.");
 
-      writeFileSync(join(root, file), '\nimport "@medsuite/vault-store";');
+      writeFileSync(join(root, file), '\nimport "@pluma/vault-store";');
       const failing = Bun.spawnSync(command, { cwd: root });
       expect(failing.exitCode).toBe(1);
       expect(failing.stderr.toString()).toContain(`${file}:2:`);
-      expect(failing.stderr.toString()).toContain("Found '@medsuite/vault-store'");
+      expect(failing.stderr.toString()).toContain("Found '@pluma/vault-store'");
     });
   });
 });

@@ -3,13 +3,13 @@ import {
   AiRole,
   aiRoleLabels,
   type PublicClinicianAiSettings,
-} from "@medsuite/contracts/ai/provider-config";
+} from "@pluma/contracts/ai/provider-config";
 import {
   emptyProvider,
   providerForm,
   validateAiSettings,
   type ProviderForm,
-} from "@medsuite/client-runtime/ai-settings-form";
+} from "@pluma/client-runtime/ai-settings-form";
 import { useQuery } from "@tanstack/react-query";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";

@@ -1,6 +1,6 @@
-import type { EncounterProposalEvent } from "@medsuite/client-runtime";
-import { amendScribeReview } from "@medsuite/client-runtime/acoustic-review";
-import { TransportError } from "@medsuite/contracts/errors";
+import type { EncounterProposalEvent } from "@pluma/client-runtime";
+import { amendScribeReview } from "@pluma/client-runtime/acoustic-review";
+import { TransportError } from "@pluma/contracts/errors";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Button, LoadingNotice } from "../../components/ui/primitives";

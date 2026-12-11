@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   estimatedAverageGlucoseInputSchema,
   type EstimatedAverageGlucoseInput,
-} from "@medsuite/medcalc-core/apps/endocrine-metabolic-nutrition/diabetes-acute-metabolic/modes/glicemia-media-estimada-pela-hba1c/schema";
+} from "@pluma/medcalc-core/apps/endocrine-metabolic-nutrition/diabetes-acute-metabolic/modes/glicemia-media-estimada-pela-hba1c/schema";
 
 export const INITIAL_ESTIMATED_AVERAGE_GLUCOSE_FORM_STATE: Record<
   keyof EstimatedAverageGlucoseInput,

@@ -4,21 +4,21 @@ import type {
   NativePatient,
   NativePatientSearchInput,
   NativePatientSearchResult,
-} from "@medsuite/contracts/native-patient";
+} from "@pluma/contracts/native-patient";
 import {
   ClinicalFactError,
   preparePatientCorrection,
   preparePatientRegistration,
   prepareRecordAccess,
-} from "@medsuite/clinical-facts/patient";
-import { listClinicalRecords } from "@medsuite/projections/record";
-import { AppError } from "@medsuite/shared/errors";
-import { readNativePatient } from "@medsuite/projections/patient";
+} from "@pluma/clinical-facts/patient";
+import { listClinicalRecords } from "@pluma/projections/record";
+import { AppError } from "@pluma/shared/errors";
+import { readNativePatient } from "@pluma/projections/patient";
 import {
   nativeVaultReducer,
   searchNativePatientsWithAudit,
-} from "@medsuite/projections/system-audit";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/projections/system-audit";
+import { newId } from "@pluma/shared/ids";
 import { EventBusService } from "../events/event-bus";
 import { VaultLifecycleService } from "./vault-lifecycle";
 import { currentVaultActor } from "./native-authority";

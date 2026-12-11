@@ -1,8 +1,8 @@
 import { Result, Schema } from "effect";
-import { formValidationIssues, type FormInputResult } from "@medsuite/medcalc-presentation";
-import type { NihssAssessmentInput } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
-import { nihssAssessmentSchema } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
-import type { NihssScore } from "@medsuite/medcalc-core/apps/neurology-stroke-coma/nihss/types";
+import { formValidationIssues, type FormInputResult } from "@pluma/medcalc-presentation";
+import type { NihssAssessmentInput } from "@pluma/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
+import { nihssAssessmentSchema } from "@pluma/medcalc-core/apps/neurology-stroke-coma/nihss/schema";
+import type { NihssScore } from "@pluma/medcalc-core/apps/neurology-stroke-coma/nihss/types";
 
 type NihssScoreItem = Exclude<keyof NihssAssessmentInput, "untestableJustification">;
 

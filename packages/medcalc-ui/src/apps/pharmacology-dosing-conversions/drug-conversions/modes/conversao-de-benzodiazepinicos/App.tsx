@@ -4,11 +4,11 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateBenzodiazepineConversion } from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-benzodiazepinicos/calculate";
+import { evaluateBenzodiazepineConversion } from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-benzodiazepinicos/calculate";
 import {
   parseInput,
   fields,
-} from "@medsuite/medcalc-presentation/forms/conversao-de-benzodiazepinicos";
+} from "@pluma/medcalc-presentation/forms/conversao-de-benzodiazepinicos";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

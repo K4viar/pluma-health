@@ -5,7 +5,7 @@ import {
   classicFisherSchema,
   modifiedFisherSchema,
   type FisherInput,
-} from "@medsuite/medcalc-core/apps/neurology-stroke-coma/fisher-hemorragia-subaracnoide/schema";
+} from "@pluma/medcalc-core/apps/neurology-stroke-coma/fisher-hemorragia-subaracnoide/schema";
 
 const fisherOptions = [
   { value: "1", label: "Fisher 1 - sem sangue subaracnoideo visível" },

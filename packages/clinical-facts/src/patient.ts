@@ -8,17 +8,17 @@ import {
   NativeRecordAccessSchema,
   NativeRegisterPatientInputSchema,
   NativeRevisionSchema,
-} from "@medsuite/contracts/native-patient";
+} from "@pluma/contracts/native-patient";
 import type {
   NativeActor,
   NativePatient,
   NativePatientDemographics,
   NativeRecordAccess,
-} from "@medsuite/contracts/native-patient";
-import { normalizeCpf } from "@medsuite/contracts/patient";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import type { Permission } from "@medsuite/contracts/permissions";
-import { DateTimeString, UuidString } from "@medsuite/contracts/schema";
+} from "@pluma/contracts/native-patient";
+import { normalizeCpf } from "@pluma/contracts/patient";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import type { Permission } from "@pluma/contracts/permissions";
+import { DateTimeString, UuidString } from "@pluma/contracts/schema";
 
 const messages = {
   "invalid-fact": "Fato clínico inválido ou versão não suportada.",

@@ -21,5 +21,5 @@ dependencies and the following bundled materials retain their respective terms.
 - Windows x64 packages include Microsoft Visual C++ Redistributable app-local DLLs from a
   licensed Visual Studio build toolchain, subject to Microsoft's redistribution terms.
   See [Redistributing Visual C++ files](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files).
-  Build Windows releases on a licensed toolchain or set `MEDSUITE_VC_REDIST_DIR` to its
+  Build Windows releases on a licensed toolchain or set `PLUMA_VC_REDIST_DIR` to its
   official x64 CRT redistributable directory. The release build fails if the DLLs are missing.

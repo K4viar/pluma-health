@@ -1,4 +1,4 @@
-import { roleSchema, type Role } from "@medsuite/contracts/permissions";
+import { roleSchema, type Role } from "@pluma/contracts/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";

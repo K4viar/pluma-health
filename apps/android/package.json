@@ -1,5 +1,5 @@
 {
-  "name": "@medsuite/android",
+  "name": "@pluma/android",
   "version": "0.0.1-alpha",
   "private": true,
   "scripts": {
@@ -7,12 +7,12 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@medsuite/client-runtime": "workspace:*",
-    "@medsuite/contracts": "workspace:*",
-    "@medsuite/design-tokens": "workspace:*",
-    "@medsuite/medcalc-core": "workspace:*",
-    "@medsuite/medcalc-presentation": "workspace:*",
-    "@medsuite/shared": "workspace:*",
+    "@pluma/client-runtime": "workspace:*",
+    "@pluma/contracts": "workspace:*",
+    "@pluma/design-tokens": "workspace:*",
+    "@pluma/medcalc-core": "workspace:*",
+    "@pluma/medcalc-presentation": "workspace:*",
+    "@pluma/shared": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "base-64": "1.0.0",
     "core-js-pure": "3.51.0",

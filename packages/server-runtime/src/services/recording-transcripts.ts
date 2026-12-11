@@ -1,11 +1,11 @@
-import { prepareClinicalRecord, prepareTranscriptFinal } from "@medsuite/clinical-facts/record";
-import { BlobId, TranscriptTurnId } from "@medsuite/contracts/primitives/ids";
+import { prepareClinicalRecord, prepareTranscriptFinal } from "@pluma/clinical-facts/record";
+import { BlobId, TranscriptTurnId } from "@pluma/contracts/primitives/ids";
 import type {
   TranscriptFinal,
   TranscriptInterim,
   TranscriptRefined,
-} from "@medsuite/contracts/realtime/audio-stream";
-import { nativeVaultReducer } from "@medsuite/projections/system-audit";
+} from "@pluma/contracts/realtime/audio-stream";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
 import type { ClinicalContext } from "../native-clinical/context";
 import { refreshAudioReviewTelemetry } from "./audio-review-telemetry";
 import { stableId } from "./encounter-identity";

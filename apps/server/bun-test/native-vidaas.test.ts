@@ -11,15 +11,15 @@ import { Effect, Schema } from "effect";
 import { join } from "node:path";
 import { readdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { NativeBackupService } from "@medsuite/server-runtime/native-backup";
-import { NativeJobsService } from "@medsuite/server-runtime/native-jobs";
-import { NativeActorSchema } from "@medsuite/contracts/native-patient";
-import { verifyClinicalArchive } from "@medsuite/vault-store";
-import { VaultLifecycleService } from "@medsuite/server-runtime/vault";
-import { validateNativeGraph } from "@medsuite/projections/integrity";
-import { readLocalAuthState } from "@medsuite/server-runtime/native-auth";
-import { verifyExternalClinicalPades } from "@medsuite/vault-crypto/pades-cms";
-import { extractClinicalPdfSignature } from "@medsuite/vault-crypto/clinical-pdf";
+import { NativeBackupService } from "@pluma/server-runtime/native-backup";
+import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
+import { NativeActorSchema } from "@pluma/contracts/native-patient";
+import { verifyClinicalArchive } from "@pluma/vault-store";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
+import { validateNativeGraph } from "@pluma/projections/integrity";
+import { readLocalAuthState } from "@pluma/server-runtime/native-auth";
+import { verifyExternalClinicalPades } from "@pluma/vault-crypto/pades-cms";
+import { extractClinicalPdfSignature } from "@pluma/vault-crypto/clinical-pdf";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
 import { readVidaasConfiguration, type VidaasConfiguration } from "../src/native-vidaas-config";
 import { unlockA1, unlockA1File } from "../src/native-local-certificate";
@@ -469,7 +469,7 @@ test.each(["operator", "self-enrollment", "qr"])(
         ),
       );
       expect(job.status).toBe("succeeded");
-      const manifest = readdirSync(archiveDir).find((name) => name.endsWith(".pepclinical"));
+      const manifest = readdirSync(archiveDir).find((name) => name.endsWith(".plumaclinical"));
       if (!manifest) throw new Error("Missing archive manifest");
       const blobs = new Map<string, Buffer[]>();
       await verifyClinicalArchive(join(archiveDir, manifest), nativeSyntheticPassphrase, {

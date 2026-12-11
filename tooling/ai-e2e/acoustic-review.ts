@@ -3,18 +3,18 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
+import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import {
   AcousticUncertainty,
   AudioReviewTelemetry,
-} from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/contracts/realtime/audio-stream";
 import {
   AcceptedEncounterScore,
   EncounterTranscript,
-} from "@medsuite/contracts/realtime/encounter-api";
-import { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
+} from "@pluma/contracts/realtime/encounter-api";
+import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import { Effect, Schema } from "effect";
 import { createNativeHttpFixture } from "../../apps/server/bun-test/native-http-helpers";
 import { prepareTranscriptFinal } from "../../packages/clinical-facts/src/record";

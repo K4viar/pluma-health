@@ -3,15 +3,15 @@ import {
   NativePairingEventSchema,
   NativePairingEventTypeSchema,
   NativePairingStateSchema,
-} from "@medsuite/contracts/native-pairing";
+} from "@pluma/contracts/native-pairing";
 import type {
   NativePairingEventType,
   NativePairingState,
-} from "@medsuite/contracts/native-pairing";
-import type { NativeActor } from "@medsuite/contracts/native-patient";
-import type { PairingToken } from "@medsuite/contracts/pairing-token";
-import { jsonValueSchema } from "@medsuite/contracts/shared";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+} from "@pluma/contracts/native-pairing";
+import type { NativeActor } from "@pluma/contracts/native-patient";
+import type { PairingToken } from "@pluma/contracts/pairing-token";
+import { jsonValueSchema } from "@pluma/contracts/shared";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { ClinicalFactError } from "./patient";
 export function isNativePairingType(type: string): boolean {
   return Schema.is(NativePairingEventTypeSchema)(type);

@@ -1,5 +1,5 @@
-import type { AudioStreamId, EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
-import type { AudioStreamConfig } from "@medsuite/contracts/realtime/audio-stream";
+import type { AudioStreamId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
+import type { AudioStreamConfig } from "@pluma/contracts/realtime/audio-stream";
 import { Context, Effect, Layer, Schema } from "effect";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, open, rm } from "node:fs/promises";
@@ -24,7 +24,7 @@ export interface StagedAudio {
 export class AudioStagingSink extends Context.Service<
   AudioStagingSink,
   { readonly open: (metadata: AudioStreamMetadata) => Promise<StagedAudio> }
->()("@medsuite/AudioStagingSink") {}
+>()("@pluma/AudioStagingSink") {}
 
 export class AudioStagingError extends Schema.TaggedError<AudioStagingError>()(
   "AudioStagingError",
@@ -68,7 +68,7 @@ export function makeTempFileAudioStagingLayer(parentDirectory = tmpdir()) {
       return {
         open: async ({ config }) => {
           const parent = await (directory ??= mkdtemp(
-            join(parentDirectory, "medsuite-audio-"),
+            join(parentDirectory, "pluma-audio-"),
           ).catch((error: unknown) => {
             directory = undefined;
             throw error;

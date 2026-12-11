@@ -1,9 +1,9 @@
-import { AudioStreamSequenceError, ValidationError } from "@medsuite/contracts/primitives/errors";
-import type { AudioStreamId } from "@medsuite/contracts/primitives/ids";
+import { AudioStreamSequenceError, ValidationError } from "@pluma/contracts/primitives/errors";
+import type { AudioStreamId } from "@pluma/contracts/primitives/ids";
 import {
   AudioStreamConfig,
   type TranscriptInterim,
-} from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/contracts/realtime/audio-stream";
 import { Clock, Context, Effect, Layer, Schedule, Schema, Semaphore } from "effect";
 import {
   AudioStagingSink,
@@ -50,7 +50,7 @@ export interface AudioStreamService {
 }
 
 export class AudioStreamManager extends Context.Service<AudioStreamManager, AudioStreamService>()(
-  "@medsuite/AudioStreamManager",
+  "@pluma/AudioStreamManager",
 ) {}
 
 interface AudioStreamState {

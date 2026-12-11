@@ -2,7 +2,7 @@ import {
   idleVoiceCaptureAtom,
   type VoiceCapture,
   type VoiceCapturePlatform,
-} from "@medsuite/client-runtime";
+} from "@pluma/client-runtime";
 import {
   createEncounterRealtimeClient,
   encounterTranscriptTimeline,
@@ -13,10 +13,10 @@ import {
   type EncounterRealtimeClient,
   type RoomPresence,
   type TranscriptFeed,
-} from "@medsuite/client-runtime/realtime";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import type { TranscriptSpeaker } from "@medsuite/contracts/realtime/audio-stream";
-import type { EncounterClientRole } from "@medsuite/contracts/realtime/protocol";
+} from "@pluma/client-runtime/realtime";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
+import type { EncounterClientRole } from "@pluma/contracts/realtime/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import {

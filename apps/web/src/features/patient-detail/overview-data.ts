@@ -1,6 +1,6 @@
-import { localCalendarDay } from "@medsuite/shared/agenda-calendar";
-import type { VitalSigns } from "@medsuite/contracts/clinical-summary";
-import type { PatientLongitudinalContext } from "@medsuite/contracts/realtime/encounter-api";
+import { localCalendarDay } from "@pluma/shared/agenda-calendar";
+import type { VitalSigns } from "@pluma/contracts/clinical-summary";
+import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
 
 type Lab = PatientLongitudinalContext["labs"][number];
 

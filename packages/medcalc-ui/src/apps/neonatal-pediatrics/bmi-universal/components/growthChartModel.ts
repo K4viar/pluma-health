@@ -1,8 +1,8 @@
-import type { BmiGrowthChart } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
+import type { BmiGrowthChart } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
 import type {
   MeasurementType,
   NutritionalStatus,
-} from "@medsuite/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/types";
 
 function getMeasurementLabel(type: MeasurementType): string {
   return measurementLabels[type];

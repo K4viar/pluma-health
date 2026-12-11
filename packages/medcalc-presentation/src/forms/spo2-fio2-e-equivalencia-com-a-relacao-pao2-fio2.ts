@@ -5,7 +5,7 @@ import { ardsAltitudeFields, ardsAltitudeFormOptions } from "./ardsAltitude";
 import {
   spo2Fio2InputSchema,
   type Spo2Fio2Input,
-} from "@medsuite/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/spo2-fio2-e-equivalencia-com-a-relacao-pao2-fio2/schema";
+} from "@pluma/medcalc-core/apps/renal-electrolytes-acid-base/acid-base-oxygenation/modes/spo2-fio2-e-equivalencia-com-a-relacao-pao2-fio2/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

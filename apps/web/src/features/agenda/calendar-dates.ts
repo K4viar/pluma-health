@@ -1,9 +1,9 @@
-import type { AppointmentStatus } from "@medsuite/contracts/appointment";
+import type { AppointmentStatus } from "@pluma/contracts/appointment";
 import {
   calendarDays as sharedCalendarDays,
   civilDate,
   moveCalendarPeriod,
-} from "@medsuite/shared/agenda-calendar";
+} from "@pluma/shared/agenda-calendar";
 
 export type AgendaView = "Lista" | "Dia" | "Semana" | "Mês";
 

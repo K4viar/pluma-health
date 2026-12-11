@@ -2,7 +2,7 @@ import {
   clinicalReviewFields,
   clinicalReviewOptions,
   type RxSuggestionContext,
-} from "@medsuite/client-runtime/rx-library";
+} from "@pluma/client-runtime/rx-library";
 import {
   clinicalTemplateFields,
   clinicalTemplateFieldKey,
@@ -10,8 +10,8 @@ import {
   countClinicalTemplateFields,
   hasClinicalTemplatePolicy,
   richTextToPlainText,
-} from "@medsuite/shared/rich-text";
-import { useToast } from "@medsuite/ui";
+} from "@pluma/shared/rich-text";
+import { useToast } from "@pluma/ui";
 import type { RefObject } from "react";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
 import { readRichText, toEditorContent } from "../../lib/rich-text";
@@ -22,8 +22,8 @@ import type {
   EncounterDraft,
   RichTextContent,
   SaveEncounterDraftInput,
-} from "@medsuite/contracts/consultation";
-import type { PatientSafetyEntry } from "@medsuite/contracts/patient-safety";
+} from "@pluma/contracts/consultation";
+import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { ChevronDown, ChevronUp, Save } from "lucide-react";
@@ -38,8 +38,8 @@ import {
   type Ref,
 } from "react";
 import type { Editor, EditorEvents, JSONContent } from "@tiptap/react";
-import type { EncounterRealtimeClient } from "@medsuite/client-runtime";
-import type { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
+import type { EncounterRealtimeClient } from "@pluma/client-runtime";
+import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import { ClinicalEditor } from "../../components/clinical-editor";
 import { useConfirmDialog } from "../../components/confirm-dialog";
 import {
@@ -65,7 +65,7 @@ import {
   updateConsultation,
 } from "../../lib/api";
 import { consultationDraftLabel } from "./helpers";
-import { scribeSectionBlocks } from "@medsuite/client-runtime/acoustic-review";
+import { scribeSectionBlocks } from "@pluma/client-runtime/acoustic-review";
 import { getAccessEpoch } from "../../lib/access-scope";
 import { structureClinicalNote } from "../../lib/clinical-note-structuring";
 import {

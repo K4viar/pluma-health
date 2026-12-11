@@ -1,5 +1,5 @@
-import type { ClinicalFormDraftType } from "@medsuite/contracts/consultation";
-import { jsonValueSchema, type JsonValue } from "@medsuite/contracts/shared";
+import type { ClinicalFormDraftType } from "@pluma/contracts/consultation";
+import { jsonValueSchema, type JsonValue } from "@pluma/contracts/shared";
 import { Schema } from "effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
@@ -11,7 +11,7 @@ import {
   saveClinicalFormDraft,
 } from "../../lib/api";
 import { getAccessEpoch } from "../../lib/access-scope";
-import { stableJsonStringify } from "@medsuite/shared/json";
+import { stableJsonStringify } from "@pluma/shared/json";
 
 import {
   clearClinicalFormDraft,

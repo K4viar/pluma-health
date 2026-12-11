@@ -5,7 +5,7 @@ import {
   EmptyState as SharedEmptyState,
   NoiseRings,
   WaveBars,
-} from "@medsuite/ui";
+} from "@pluma/ui";
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,

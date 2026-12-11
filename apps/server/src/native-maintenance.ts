@@ -1,29 +1,29 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { Schema } from "effect";
-import { prepareSystemAudit } from "@medsuite/clinical-facts/system-audit";
-import { validateNativeGraph } from "@medsuite/projections/integrity";
-import { nativeSystemAuditReducer } from "@medsuite/projections/system-audit";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
+import { validateNativeGraph } from "@pluma/projections/integrity";
+import { nativeSystemAuditReducer } from "@pluma/projections/system-audit";
 import {
   prepareImportedIdentity,
   readVaultSyncedMeta,
   recoverLocalAdminPassword,
   toVaultPublicProfiles,
   validateStoredIdentity,
-} from "@medsuite/server-runtime/native-auth";
+} from "@pluma/server-runtime/native-auth";
 import {
   buildVaultMetaForKey,
   createSystemOsKeyring,
   vaultMetaPath,
   writeVaultMetaAtomic,
-} from "@medsuite/server-runtime/vault-manager";
-import { newId } from "@medsuite/shared/ids";
+} from "@pluma/server-runtime/vault-manager";
+import { newId } from "@pluma/shared/ids";
 import {
   acquireVaultLease,
   openVault,
   publishSnapshot,
   restoreSnapshot,
-} from "@medsuite/vault-store";
+} from "@pluma/vault-store";
 
 const passphraseSchema = Schema.String.check(Schema.isBetweenCodePoints(12, 1024));
 const recoveryInput = Schema.Struct({

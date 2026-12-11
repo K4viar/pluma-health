@@ -1,7 +1,7 @@
-import { formatClinicalResultCopy } from "@medsuite/medcalc-presentation";
+import { formatClinicalResultCopy } from "@pluma/medcalc-presentation";
 import { parseQtcForm, type QtcFormInput } from "./form";
-import type { QtcResult } from "@medsuite/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/schema";
-import { formulaLabels, formulaNames } from "@medsuite/medcalc-presentation/instruments/qtc";
+import type { QtcResult } from "@pluma/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/schema";
+import { formulaLabels, formulaNames } from "@pluma/medcalc-presentation/instruments/qtc";
 
 export { formulaLabels, formulaNames };
 

@@ -19,7 +19,7 @@ import {
   useAsyncClinicalEvaluation,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluatePediatricFluids } from "@medsuite/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/pediatric-fluids/calculate";
+import { evaluatePediatricFluids } from "@pluma/medcalc-core/apps/neonatal-pediatrics/pediatric-bedside-support/modes/pediatric-fluids/calculate";
 import { parsePediatricFluidsForm, type PediatricFluidsFormInput } from "./form";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 import { formatFluidsResultCopy } from "./resultCopy";

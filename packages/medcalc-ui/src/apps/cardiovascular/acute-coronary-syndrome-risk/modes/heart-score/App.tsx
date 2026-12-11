@@ -24,12 +24,12 @@ import {
 } from "../../../../../shared/components/calculator/index";
 
 import { CURRENT_GUIDELINE_NOTE, getHeartPresentation, LIMITATIONS, SCORE_GROUPS } from "./content";
-import { evaluateHeartScore } from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/calculate";
+import { evaluateHeartScore } from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/calculate";
 import { buildHeartScoreInput, createEmptyHeartScoreDraft, type HeartScoreDraft } from "./draft";
 import {
   heartScoreInputSchema,
   type HeartScoreInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
 import { focusCalculatorInput } from "../../../../../shared/components/calculator/calculatorFocus";
 import CopyButton from "../../../../../shared/components/ui/CopyButton";
 import { formatHeartResultCopy } from "./resultCopy";

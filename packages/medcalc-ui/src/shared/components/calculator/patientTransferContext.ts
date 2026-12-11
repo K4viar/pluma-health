@@ -5,8 +5,8 @@ import type {
   PatientTransferReceipt,
 } from "./patientTransfer";
 import { applyPatientTransfer } from "./patientInputs";
-import type { SimpleCalculatorField } from "@medsuite/medcalc-presentation";
-import type { SimpleFormState } from "@medsuite/medcalc-presentation";
+import type { SimpleCalculatorField } from "@pluma/medcalc-presentation";
+import type { SimpleFormState } from "@pluma/medcalc-presentation";
 import type { CalculatorAppProps } from "../../../registry/contracts";
 
 export type TransferContextValue = {

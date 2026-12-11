@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   appendicitisRiskInputSchema,
   type AppendicitisRiskInput,
-} from "@medsuite/medcalc-core/apps/emergency-trauma/acute-appendicitis-risk/modes/appendicitis-risk/schema";
+} from "@pluma/medcalc-core/apps/emergency-trauma/acute-appendicitis-risk/modes/appendicitis-risk/schema";
 
 export const fields: SimpleCalculatorField[] = [
   { kind: "yes-no", name: "vomiting", label: "Vômitos" },

@@ -1,4 +1,4 @@
-import type { PlumaServerStatus } from "@medsuite/contracts/environment";
+import type { PlumaServerStatus } from "@pluma/contracts/environment";
 import { Effect, type ManagedRuntime } from "effect";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { applyServerEvent, type ServerEventCache } from "../state/server-events";

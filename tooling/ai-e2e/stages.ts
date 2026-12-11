@@ -8,7 +8,7 @@ import {
   deidentifyWithModel,
   makeModelRegistry,
   reidentifyText,
-} from "@medsuite/ai-pipeline";
+} from "@pluma/ai-pipeline";
 import { makeGpuScheduler } from "../../packages/server-runtime/src/services/gpu-scheduler";
 import { hasNemotronModels } from "../../packages/server-runtime/src/services/nemotron-transcription";
 import {
@@ -18,20 +18,20 @@ import {
 import {
   PublicClinicianAiSettings,
   type CloudZdrProvider,
-} from "@medsuite/contracts/ai/provider-config";
-import { ScribeDraftProposal } from "@medsuite/contracts/ai/scribe";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { ScoreProposalCard } from "@medsuite/contracts/medcalc/extraction";
+} from "@pluma/contracts/ai/provider-config";
+import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import {
   MedCalcHealth,
   MedCalcCatalog,
   MedCalcPriorityCatalog,
   MedCalcBatchEvaluation,
   MedCalcCalculator,
-} from "@medsuite/contracts/medcalc/http";
-import { NativePatientOutputSchema } from "@medsuite/contracts/native-patient";
-import { VaultStatusSchema } from "@medsuite/contracts/vault";
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
+} from "@pluma/contracts/medcalc/http";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
+import { VaultStatusSchema } from "@pluma/contracts/vault";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import {
   AcceptedEncounterScore,
   ApprovedPrescription,
@@ -40,13 +40,13 @@ import {
   EncounterTranscript,
   PatientLongitudinalContext,
   VersionedEncounterLabResult,
-} from "@medsuite/contracts/realtime/encounter-api";
-import { YjsSnapshotCommit } from "@medsuite/contracts/realtime/yjs-sync";
-import { PrescriptionProposal } from "@medsuite/contracts/rx/proposal";
+} from "@pluma/contracts/realtime/encounter-api";
+import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
+import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import {
   AudioReviewTelemetry,
   type AcousticUncertainty,
-} from "@medsuite/contracts/realtime/audio-stream";
+} from "@pluma/contracts/realtime/audio-stream";
 import { generateText } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Schema } from "effect";
@@ -205,7 +205,7 @@ const mockUsage = {
 const mockFinishReason = { unified: "stop", raw: "stop" } as const;
 
 function defaultNemotronDirectory(): string {
-  const fromEnv = process.env.PEP_LOCAL_NEMOTRON_DIR?.trim();
+  const fromEnv = process.env.PLUMA_NEMOTRON_DIR?.trim();
   if (fromEnv) return fromEnv;
   return defaultStoragePath(
     localDataHome(process.platform, process.env, homedir(), join),

@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { AiRole, type AiRole as Role } from "@medsuite/contracts/ai/provider-config";
-import { ZdrPolicyViolationError } from "@medsuite/contracts/primitives/errors";
+import { AiRole, type AiRole as Role } from "@pluma/contracts/ai/provider-config";
+import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import { Schema } from "effect";
 
 const monthAt = (date: Date) => date.toISOString().slice(0, 7);

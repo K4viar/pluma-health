@@ -4,8 +4,8 @@ import { Schema } from "effect";
 import {
   ClinicalArchiveProfileSchema,
   NativeCheckpointSchema,
-} from "@medsuite/contracts/vault-jobs";
-import { UuidString } from "@medsuite/contracts/schema";
+} from "@pluma/contracts/vault-jobs";
+import { UuidString } from "@pluma/contracts/schema";
 import {
   canonicalBytes,
   deriveSubkey,
@@ -13,7 +13,7 @@ import {
   seal,
   unlockRecovery,
   verifyBytes,
-} from "@medsuite/vault-crypto";
+} from "@pluma/vault-crypto";
 import { directory, publishBytes, readRegular } from "./backup-repository";
 import { checkpointBytes, VaultError } from "./format";
 import type { DecodedFact } from "./format";
@@ -315,7 +315,7 @@ function decryptObject(root: string, manifest: Manifest, ref: Ref, key: Buffer) 
 
 export function isClinicalArchive(path: string): boolean {
   // Filename is not proof of format; verify the authenticated manifest before use.
-  return path.endsWith(".pepclinical");
+  return path.endsWith(".plumaclinical");
 }
 
 export function publishClinicalArchive(
@@ -484,7 +484,7 @@ export function publishClinicalArchive(
           identity.checkpoint.throughGlobalSeq +
           "-" +
           sha256 +
-          ".pepclinical",
+          ".plumaclinical",
       );
       signal?.throwIfAborted();
       publishBytes(path, encoded);

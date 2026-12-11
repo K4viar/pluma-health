@@ -1,6 +1,6 @@
-import type { SessionStatus } from "@medsuite/contracts/auth";
-import type { JobProgress, JobSummary } from "@medsuite/contracts/jobs";
-import type { PlumaServerEvent } from "@medsuite/contracts/server-event";
+import type { SessionStatus } from "@pluma/contracts/auth";
+import type { JobProgress, JobSummary } from "@pluma/contracts/jobs";
+import type { PlumaServerEvent } from "@pluma/contracts/server-event";
 import type { ServerRuntimeEvent } from "../connection/supervisor";
 import type { createQueryKeys } from "./query-keys";
 

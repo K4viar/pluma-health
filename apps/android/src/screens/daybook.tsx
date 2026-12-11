@@ -5,24 +5,24 @@ import {
   googleBlockOnDay,
   googleCalendarConflictLabel,
   googleCalendarReadOnlyLabel,
-} from "@medsuite/client-runtime/google-calendar";
+} from "@pluma/client-runtime/google-calendar";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { consultationSchema } from "@medsuite/contracts/consultation";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { consultationSchema } from "@pluma/contracts/consultation";
 import {
   calendarDays,
   calendarDayWindow,
   civilDate,
   moveCalendarPeriod,
-} from "@medsuite/shared/agenda-calendar";
+} from "@pluma/shared/agenda-calendar";
 import {
   appointmentSchema,
   type Appointment,
   type AppointmentStatus,
-} from "@medsuite/contracts/appointment";
+} from "@pluma/contracts/appointment";
 import {
   availableSlotSchema,
   clinicLocationSchema,
@@ -32,7 +32,7 @@ import {
   holidayOverrideSchema,
   waitlistEntrySchema,
   type WaitlistEntry,
-} from "@medsuite/contracts/clinical/schedule";
+} from "@pluma/contracts/clinical/schedule";
 import type { ScreenProps } from "../navigation";
 import { Icon } from "../icons";
 import { useTheme } from "../theme";

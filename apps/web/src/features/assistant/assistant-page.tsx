@@ -1,5 +1,5 @@
 import { withAsyncCleanup } from "../../lib/async-cleanup";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, MessageCircle, Plus, Search, Trash2 } from "lucide-react";

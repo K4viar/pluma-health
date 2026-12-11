@@ -2,8 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createVault, openVault, publishCheckpoint } from "@medsuite/vault-store";
-import type { Vault } from "@medsuite/vault-store";
+import { createVault, openVault, publishCheckpoint } from "@pluma/vault-store";
+import type { Vault } from "@pluma/vault-store";
 import { spawnSync } from "node:child_process";
 
 const directories: string[] = [];
@@ -20,7 +20,7 @@ afterEach(() => {
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "pluma-snapshot-cli-"));
   directories.push(directory);
-  const path = join(directory, "clinic.pepvault");
+  const path = join(directory, "clinic.plumavault");
   const local = join(directory, "local");
   const transport = join(directory, "transport");
   mkdirSync(local);
@@ -65,7 +65,7 @@ test("snapshot CLI captures read-only, restores independently with stdin recover
   const receipt = JSON.parse(created.output);
   expect(receipt.sha256).toMatch(/^[a-f0-9]{64}$/u);
   const before = readFileSync(receipt.path).toString("hex");
-  const target = join(directory, "restored.pepvault");
+  const target = join(directory, "restored.plumavault");
   const anchor = publishCheckpoint(vault, directory);
   const restored = await cli([
     "restore",
@@ -100,8 +100,8 @@ test("snapshot CLI captures read-only, restores independently with stdin recover
 test("snapshot CLI refuses wrong secrets, malformed/ambiguous arguments and non-regular sources without blocking", async () => {
   const { directory, path, local, transport } = await fixture();
   const args = ["create", "--vault", path, "--local-directory", local, "--directory", transport];
-  const pipeSource = join(directory, "pipe.pepvault");
-  const refusedTarget = join(directory, "refused-pipe.pepvault");
+  const pipeSource = join(directory, "pipe.plumavault");
+  const refusedTarget = join(directory, "refused-pipe.plumavault");
   if (process.platform === "win32") mkdirSync(pipeSource);
   else expect(spawnSync("mkfifo", [pipeSource]).status).toBe(0);
 
@@ -113,7 +113,7 @@ test("snapshot CLI refuses wrong secrets, malformed/ambiguous arguments and non-
     [[...args, "--vault", path], JSON.stringify({ passphrase })],
     [[...args, "--passphrase", passphrase], JSON.stringify({ passphrase })],
     [
-      [...args, "--destination", join(directory, "unexpected.pepvault")],
+      [...args, "--destination", join(directory, "unexpected.plumavault")],
       JSON.stringify({ passphrase }),
     ],
     [
@@ -122,9 +122,9 @@ test("snapshot CLI refuses wrong secrets, malformed/ambiguous arguments and non-
         "--snapshot",
         path,
         "--destination",
-        join(directory, "refused.pepvault"),
+        join(directory, "refused.plumavault"),
         "--anchor",
-        join(directory, "missing.pepcheckpoint"),
+        join(directory, "missing.plumacheckpoint"),
       ],
       JSON.stringify({ passphrase }),
     ],

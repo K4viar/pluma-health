@@ -1,5 +1,5 @@
-import type { PlumaServerEvent } from "@medsuite/contracts/server-event";
-import type { Permission } from "@medsuite/contracts/permissions";
+import type { PlumaServerEvent } from "@pluma/contracts/server-event";
+import type { Permission } from "@pluma/contracts/permissions";
 import { Context, Effect, Layer, PubSub, Scope, Stream } from "effect";
 
 export type EventAudience =

@@ -4,7 +4,7 @@ import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import {
   das28EsrInputSchema,
   type Das28EsrInput,
-} from "@medsuite/medcalc-core/apps/rheumatology-dermatology/das28-rheumatoid-arthritis/modes/das-28-vhs-artrite-reumatoide/schema";
+} from "@pluma/medcalc-core/apps/rheumatology-dermatology/das28-rheumatoid-arthritis/modes/das-28-vhs-artrite-reumatoide/schema";
 
 export const INITIAL_DAS28_ESR_FORM_STATE: Record<keyof Das28EsrInput, string> = {
   tenderJointCount28: "",

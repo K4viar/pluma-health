@@ -770,7 +770,7 @@ wheels = [
 ]
 
 [[package]]
-name = "medsuite-local-ai-cpu"
+name = "pluma-local-ai-cpu"
 version = "1.0.0"
 source = { virtual = "." }
 dependencies = [

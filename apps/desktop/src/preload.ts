@@ -1,4 +1,4 @@
-import type { DeviceExecutionBridge } from "@medsuite/contracts/ai/device-execution";
+import type { DeviceExecutionBridge } from "@pluma/contracts/ai/device-execution";
 import { contextBridge, ipcRenderer } from "electron";
 
 interface DesktopHostInfo {
@@ -19,12 +19,12 @@ if (process.argv.includes("--pluma-remote-execution")) {
   };
   contextBridge.exposeInMainWorld("plumaExecution", bridge);
 } else
-  contextBridge.exposeInMainWorld("medsuiteDesktop", {
+  contextBridge.exposeInMainWorld("plumaDesktop", {
     isDesktopHost: true,
     platform: process.platform,
-    getHostInfo: (): Promise<DesktopHostInfo> => ipcRenderer.invoke("medsuite:get-host-info"),
+    getHostInfo: (): Promise<DesktopHostInfo> => ipcRenderer.invoke("pluma:get-host-info"),
     ...(process.platform === "win32" && {
       downloadVidaasConnect: (): Promise<"saved" | "cancelled"> =>
-        ipcRenderer.invoke("medsuite:download-vidaas-connect"),
+        ipcRenderer.invoke("pluma:download-vidaas-connect"),
     }),
   });

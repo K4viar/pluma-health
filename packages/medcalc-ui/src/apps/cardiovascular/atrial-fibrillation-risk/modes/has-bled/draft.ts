@@ -2,7 +2,7 @@ import { Option, Schema } from "effect";
 import {
   hasBledInputSchema,
   type HasBledInput,
-} from "@medsuite/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/has-bled/schema";
+} from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/has-bled/schema";
 
 export type HasBledDraft = {
   [TKey in keyof HasBledInput]: HasBledInput[TKey] | null;

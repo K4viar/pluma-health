@@ -1,14 +1,14 @@
 import { Effect, Schema } from "effect";
-import { userListOutputSchema } from "@medsuite/contracts/auth";
-import { appointmentOutputSchema } from "@medsuite/contracts/appointment";
-import { consultationOutputSchema } from "@medsuite/contracts/consultation";
-import { NativePatientOutputSchema } from "@medsuite/contracts/native-patient";
-import { EncounterId, PatientId } from "@medsuite/contracts/primitives/ids";
+import { userListOutputSchema } from "@pluma/contracts/auth";
+import { appointmentOutputSchema } from "@pluma/contracts/appointment";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
+import { EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
 import {
   PatientLongitudinalContext,
   VersionedEncounterLabResult,
-} from "@medsuite/contracts/realtime/encounter-api";
-import { evaluateProtocol } from "@medsuite/rx-protocols";
+} from "@pluma/contracts/realtime/encounter-api";
+import { evaluateProtocol } from "@pluma/rx-protocols";
 import type { ChaoticClinicManifest } from "./contract";
 import { clinicRequest, sessionCookie, startSeedServer } from "./server";
 

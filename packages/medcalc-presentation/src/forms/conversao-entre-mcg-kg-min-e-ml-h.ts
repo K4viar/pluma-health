@@ -5,7 +5,7 @@ import { parseSchemaForm } from "../index";
 import {
   infusionConversionInputSchema,
   type InfusionConversionInput,
-} from "@medsuite/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-entre-mcg-kg-min-e-ml-h/schema";
+} from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/infusion-conversions/modes/conversao-entre-mcg-kg-min-e-ml-h/schema";
 
 export const weightField: SimpleCalculatorField = {
   kind: "number",

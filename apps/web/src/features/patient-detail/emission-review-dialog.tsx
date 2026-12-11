@@ -1,4 +1,4 @@
-import type { SafetyAlert } from "@medsuite/contracts/rx/proposal";
+import type { SafetyAlert } from "@pluma/contracts/rx/proposal";
 import type { ReactNode } from "react";
 import { useId, useRef } from "react";
 import { AlertTriangle } from "lucide-react";

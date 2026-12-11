@@ -1,8 +1,8 @@
-import type { AuditEntityType, AuditEvent } from "@medsuite/contracts/audit";
+import type { AuditEntityType, AuditEvent } from "@pluma/contracts/audit";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { roleHasPermission } from "@medsuite/contracts/permissions";
-import { useToast } from "@medsuite/ui";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { useToast } from "@pluma/ui";
 import { FileClock } from "lucide-react";
 import { useState } from "react";
 import { getSession, listAuditEvents, queryKeys } from "../lib/api";

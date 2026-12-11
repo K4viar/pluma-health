@@ -1,1 +1,1 @@
-export * from "@medsuite/medcalc-presentation/instruments/vte-diagnostic";
+export * from "@pluma/medcalc-presentation/instruments/vte-diagnostic";

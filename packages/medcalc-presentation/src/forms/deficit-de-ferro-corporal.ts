@@ -4,7 +4,7 @@ import type { SimpleCalculatorField, SimpleFormState } from "../index";
 import {
   ironDeficitInputSchema,
   type IronDeficitInput,
-} from "@medsuite/medcalc-core/apps/endocrine-metabolic-nutrition/deficit-de-ferro-corporal/schema";
+} from "@pluma/medcalc-core/apps/endocrine-metabolic-nutrition/deficit-de-ferro-corporal/schema";
 
 export const INITIAL_IRON_DEFICIT_FORM_STATE: Record<keyof IronDeficitInput, string> = {
   weightKg: "",

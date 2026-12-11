@@ -4,8 +4,8 @@ import {
   SimpleCalculatorApp,
 } from "../../../../../shared/components/calculator/index";
 
-import { evaluateEcog } from "@medsuite/medcalc-core/apps/functional-palliative/functional-performance-status/modes/performance-ecog/calculate";
-import { parseInput, ecogFields } from "@medsuite/medcalc-presentation/forms/performance-ecog";
+import { evaluateEcog } from "@pluma/medcalc-core/apps/functional-palliative/functional-performance-status/modes/performance-ecog/calculate";
+import { parseInput, ecogFields } from "@pluma/medcalc-presentation/forms/performance-ecog";
 
 export default function App({ meta }: CalculatorAppProps) {
   return (

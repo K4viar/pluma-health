@@ -5,7 +5,7 @@ import {
   ropeAgeBandSchema,
   ropeInputSchema,
   type RopeInput,
-} from "@medsuite/medcalc-core/apps/neurology-stroke-coma/risco-de-embolia-paradoxal-rope/schema";
+} from "@pluma/medcalc-core/apps/neurology-stroke-coma/risco-de-embolia-paradoxal-rope/schema";
 
 export const ropeFields: SimpleCalculatorField[] = [
   {

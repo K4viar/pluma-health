@@ -4,7 +4,7 @@ import { parseSchemaForm } from "../index";
 import {
   simplifiedPesiInputSchema,
   type SimplifiedPesiInput,
-} from "@medsuite/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/pesi-simplificado-gravidade-do-tep/schema";
+} from "@pluma/medcalc-core/apps/thrombosis-bleeding/vte-pe-risk/modes/pesi-simplificado-gravidade-do-tep/schema";
 
 export const fields: SimpleCalculatorField[] = [
   {

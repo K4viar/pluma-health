@@ -8,7 +8,7 @@ import {
   soreThroatModeSchema,
   type SoreThroatInput,
   type SoreThroatMode,
-} from "@medsuite/medcalc-core/apps/emergency-trauma/sore-throat/schema";
+} from "@pluma/medcalc-core/apps/emergency-trauma/sore-throat/schema";
 const ageField: SimpleCalculatorField = {
   kind: "integer",
   name: "ageYears",

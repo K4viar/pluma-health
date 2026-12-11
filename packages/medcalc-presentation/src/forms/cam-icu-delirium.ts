@@ -7,7 +7,7 @@ import {
   camIcuInputSchema,
   camIcuRassScoreSchema,
   type CamIcuInput,
-} from "@medsuite/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/cam-icu-delirium/schema";
+} from "@pluma/medcalc-core/apps/critical-care-sepsis/sedation-delirium/modes/cam-icu-delirium/schema";
 const rassOptions = [
   { value: "-5", label: "-5 Inacordável" },
   { value: "-4", label: "-4 Sedação profunda" },

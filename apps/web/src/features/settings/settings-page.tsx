@@ -1,4 +1,4 @@
-import { roleHasPermission, type Permission } from "@medsuite/contracts/permissions";
+import { roleHasPermission, type Permission } from "@pluma/contracts/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
