@@ -19,7 +19,7 @@ export function cleanupTargets(layout: StorageLayout, scope: "ai" | "all"): stri
   const managed = layout.platform === "win32" ? join(dataRoot, "data") : join(profile, "resources");
   if (scope === "ai")
     return [
-      ...["models", "runtimes", ".uv-cache"].map((name) => join(managed, name)),
+      ...["models", "runtimes", ".uv-cache", ".downloads"].map((name) => join(managed, name)),
       ...["local-ai", "nemotron"].map((name) => join(dataRoot, name)),
     ];
   return [profile, dataRoot];

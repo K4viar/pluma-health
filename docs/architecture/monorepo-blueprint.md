@@ -108,6 +108,10 @@ Windows, Linux, and macOS), `before-quit`, or `SIGINT`/`SIGTERM`, Electron close
 `SIGTERM` so the embedded server drains HTTP, closes all WebSockets with code `1001`, disposes
 `medcalc_native` and local AI sidecars, and closes SQLite WAL cleanly.
 
+Desktop startup and uninstall cleanup share a per-profile Electron lock outside the profile
+directory. Windows holds Electron's lockfile open during cleanup, so keeping it outside the
+profile lets an exclusive cleanup delete the profile.
+
 `Bun.serve()` owns WebSockets. Hono owns Pluma and MedCalc REST, OpenAPI and MCP. Hono checks
 host, origin and session, decodes ingress with Effect Schema and encodes public responses.
 Effect services in `server-runtime` enforce role, patient and encounter access and own

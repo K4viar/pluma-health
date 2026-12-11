@@ -21,6 +21,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { localDataHome } from "@medsuite/shared/local-storage";
 import { cleanLocalData, cleanupTargets, selectProfile } from "./data-cleanup";
+import { acquireDesktopInstance } from "./desktop-instance";
 import {
   isAllowedSameOriginNavigation,
   isAllowedSameOriginPopup,
@@ -504,11 +505,7 @@ const layout = {
 };
 const cleanupMode = app.isPackaged && app.commandLine.hasSwitch("pluma-uninstall-cleanup");
 const customProfile = app.commandLine.hasSwitch("user-data-dir");
-if (!customProfile) {
-  const profile = selectProfile(layout);
-  mkdirSync(profile, { recursive: true });
-  app.setPath("userData", profile);
-}
+const profile = customProfile ? app.getPath("userData") : selectProfile(layout);
 
 async function showCleanup(): Promise<number> {
   const choice = await dialog.showMessageBox({
@@ -555,28 +552,25 @@ async function showCleanup(): Promise<number> {
   return result.failed.length ? 1 : 0;
 }
 
-const hasSingleInstanceLock = app.requestSingleInstanceLock();
-if (!hasSingleInstanceLock) {
+if (cleanupMode && customProfile) {
+  app.exit(1);
+} else if (!acquireDesktopInstance(app, layout.appData, profile)) {
   app.exit(cleanupMode ? 1 : 0);
 } else if (cleanupMode) {
-  // Keep the normal profile's single-instance lock but isolate the cleanup
-  // process's Chromium writes from the directories it may delete.
-  if (customProfile) {
-    app.exit(1);
-  } else {
-    const temporary = mkdtempSync(join(tmpdir(), "pluma-cleanup-"));
-    app.setPath("userData", temporary);
-    app.setPath("sessionData", temporary);
-    void app
-      .whenReady()
-      .then(showCleanup)
-      .then((code) => app.exit(code))
-      .catch((error: unknown) => {
-        dialog.showErrorBox("Falha na limpeza", String(error));
-        app.exit(1);
-      });
-  }
+  const temporary = mkdtempSync(join(tmpdir(), "pluma-cleanup-"));
+  app.setPath("userData", temporary);
+  app.setPath("sessionData", temporary);
+  void app
+    .whenReady()
+    .then(showCleanup)
+    .then((code) => app.exit(code))
+    .catch((error: unknown) => {
+      dialog.showErrorBox("Falha na limpeza", String(error));
+      app.exit(1);
+    });
 } else {
+  mkdirSync(profile, { recursive: true });
+  app.setPath("userData", profile);
   app.on("second-instance", () => {
     if (isQuitting) {
       if (!relaunchRequested) {

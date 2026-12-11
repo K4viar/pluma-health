@@ -58,11 +58,16 @@ describe("local storage and uninstall", () => {
       const config = file(join(profile, "desktop-config.json"));
       const model = file(join(layout.dataHome, "Pluma Health", "data", "models", "weights"));
       const runtime = file(join(layout.dataHome, "Pluma Health", "data", "runtimes", "runtime"));
+      const pending = file(
+        join(layout.dataHome, "Pluma Health", "data", ".downloads", "asset.part"),
+      );
+      const cache = file(join(layout.dataHome, "Pluma Health", "data", ".uv-cache", "torch.whl"));
       const external = file(join(root, "custom", "models", "weights"));
       expect(cleanLocalData(layout, "ai").failed).toEqual([]);
       for (const preserved of [vault, backup, config, external])
         expect(existsSync(preserved)).toBe(true);
-      for (const removed of [model, runtime]) expect(existsSync(removed)).toBe(false);
+      for (const removed of [model, runtime, pending, cache])
+        expect(existsSync(removed)).toBe(false);
     }));
 
   test("full cleanup only removes known app directories across platforms", () => {
@@ -72,10 +77,19 @@ describe("local storage and uninstall", () => {
         const name = platform === "linux" ? "pluma-health" : "Pluma Health";
         const vault = file(join(layout.dataHome, name, "clinic.pepvault"));
         const legacy = file(join(layout.dataHome, "pep-local", "snapshots", "backup.pepvault"));
-        const profile = file(join(layout.appData, name, "resources", "models", "weights"));
+        const resources =
+          platform === "win32"
+            ? join(layout.dataHome, name, "data")
+            : join(layout.appData, name, "resources");
+        const artifacts = [
+          "models/weights",
+          "runtimes/.venv",
+          ".downloads/asset.part",
+          ".uv-cache/torch.whl",
+        ].map((path) => file(join(resources, path)));
         const other = file(join(root, "other", "backup.pepvault"));
         expect(cleanLocalData(layout, "all").failed).toEqual([]);
-        for (const removed of [vault, profile]) expect(existsSync(removed)).toBe(false);
+        for (const removed of [vault, ...artifacts]) expect(existsSync(removed)).toBe(false);
         expect(existsSync(other)).toBe(true);
         expect(existsSync(legacy)).toBe(true);
       });
