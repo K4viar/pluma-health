@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'"
+    />
+    <title>Pluma Health — dados locais</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fdfcfa;
+        --surface: #fff;
+        --fg: #183b3a;
+        --muted: #496665;
+        --border: #dce7e3;
+        --accent: #086563;
+        --danger: #9e342a;
+        --warning: #fff4e8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #172322;
+          --surface: #213130;
+          --fg: #e6f2ef;
+          --muted: #b1c8c4;
+          --border: #405b57;
+          --accent: #83d3c8;
+          --danger: #ffada2;
+          --warning: #3c2d26;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          14px/1.45 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 660px;
+        margin: auto;
+        padding: 24px 28px 12px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      header img {
+        width: 48px;
+        height: 48px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0;
+      }
+      header p,
+      p {
+        margin: 0;
+        color: var(--muted);
+      }
+      fieldset {
+        border: 0;
+        margin: 16px 0;
+        padding: 0;
+      }
+      legend {
+        font-weight: 650;
+        margin-bottom: 8px;
+      }
+      label {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--surface);
+        margin-bottom: 7px;
+        cursor: pointer;
+      }
+      label:focus-within {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      input {
+        accent-color: var(--accent);
+        width: 18px;
+        height: 18px;
+        margin: 2px 0 0;
+        flex-shrink: 0;
+      }
+      strong {
+        display: block;
+        font-size: 14px;
+      }
+      small {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 2px;
+      }
+      .clinical strong {
+        color: var(--danger);
+      }
+      #warning {
+        background: var(--warning);
+        border-radius: 8px;
+        padding: 10px 12px;
+        color: var(--danger);
+        margin: 10px 0;
+        font-size: 12px;
+      }
+      footer {
+        position: sticky;
+        bottom: 0;
+        display: flex;
+        justify-content: flex-end;
+        gap: 9px;
+        background: var(--bg);
+        border-top: 1px solid var(--border);
+        padding: 13px 28px;
+      }
+      button {
+        font: inherit;
+        font-weight: 600;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 9px 17px;
+        color: var(--fg);
+        background: var(--surface);
+        cursor: pointer;
+      }
+      button[type="submit"] {
+        background: #086563;
+        color: white;
+        border-color: #086563;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+      button:disabled {
+        opacity: 0.55;
+      }
+    </style>
+  </head>
+  <body>
+    <form id="cleanup">
+      <main>
+        <header>
+          <img src="pluma-logo.svg" alt="" />
+          <div>
+            <h1>Dados locais do Pluma Health</h1>
+            <p>Escolha o que deseja remover.</p>
+          </div>
+        </header>
+        <p>
+          Nenhuma opção vem marcada. Se continuar sem selecionar nada, seus dados serão preservados.
+        </p>
+        <fieldset>
+          <legend>Remover apenas os itens selecionados</legend>
+          <label
+            ><input type="checkbox" name="category" value="ai" /><span
+              ><strong>Recursos de IA local</strong
+              ><small
+                >Modelos, runtimes e instalações locais de IA, OCR e transcrição. Será necessário
+                baixá-los novamente.</small
+              ></span
+            ></label
+          >
+          <label
+            ><input type="checkbox" name="category" value="cache" /><span
+              ><strong>Arquivos temporários e caches</strong
+              ><small
+                >Downloads incompletos, cache de dependências e cache gráfico do aplicativo.</small
+              ></span
+            ></label
+          >
+          <label
+            ><input type="checkbox" name="category" value="settings" /><span
+              ><strong>Configurações do aplicativo desktop</strong
+              ><small
+                >Preferências da janela e arquivo de configuração, incluindo caminhos
+                personalizados. Não apaga os arquivos externos.</small
+              ></span
+            ></label
+          >
+          <label class="clinical"
+            ><input type="checkbox" name="category" value="backups" /><span
+              ><strong>Backups locais padrão</strong
+              ><small
+                >Apaga os backups nas pastas de snapshots padrão. Backups externos não são
+                removidos.</small
+              ></span
+            ></label
+          >
+          <label class="clinical"
+            ><input type="checkbox" name="category" value="clinical" /><span
+              ><strong>Prontuários, documentos e demais dados</strong
+              ><small
+                >Exclui os dados restantes nas pastas padrão, inclusive credenciais e preferências
+                do navegador. Preserva as categorias desmarcadas.</small
+              ></span
+            ></label
+          >
+        </fieldset>
+        <p id="warning" hidden role="status">
+          Atenção: exporte e verifique um backup independente antes de excluir prontuários ou
+          backups. A exclusão é irreversível.
+        </p>
+        <p>
+          <small
+            >Arquivos externos às pastas padrão, inclusive backups externos e recursos de outros
+            programas, são preservados. Feche outros servidores antes da limpeza. Não é uma
+            eliminação segura certificada.</small
+          >
+        </p>
+      </main>
+      <footer>
+        <button type="button" id="cancel">Cancelar</button
+        ><button type="submit" id="continue">Continuar preservando dados</button>
+      </footer>
+    </form>
+    <script src="cleanup-renderer.js"></script>
+  </body>
+</html>

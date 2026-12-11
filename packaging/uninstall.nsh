@@ -41,8 +41,9 @@
   ${ifNot} ${isUpdated}
     ${ifNot} ${Silent}
       ${if} $installMode != "all"
+        InitPluginsDir
         ClearErrors
-        ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --pluma-uninstall-cleanup' $0
+        ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --pluma-uninstall-cleanup --pluma-cleanup-parent="$PLUGINSDIR"' $0
         ${if} ${Errors}
           MessageBox MB_OK|MB_ICONSTOP "Não foi possível abrir as opções de limpeza. Seus dados foram preservados."
           Abort

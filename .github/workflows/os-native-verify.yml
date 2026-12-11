@@ -28,6 +28,8 @@ on:
       - "packaging/electron-builder.yml"
       - "packaging/native-resources.cjs"
       - "packaging/linux/**"
+      - "packaging/windows/**"
+      - "docs/design/pluma-health-logo.svg"
       - "packaging/uninstall.nsh"
       - "apps/server/package.json"
       - "apps/server/src/server.ts"
