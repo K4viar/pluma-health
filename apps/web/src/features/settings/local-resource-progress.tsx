@@ -111,7 +111,10 @@ export function LocalResourceProgress({
         </>
       )}
       {job.message && (
-        <p role="alert" className="whitespace-pre-wrap break-words">
+        <p
+          role={job.phase === "failed" ? "alert" : "status"}
+          className="whitespace-pre-wrap break-words"
+        >
           {job.message}
         </p>
       )}

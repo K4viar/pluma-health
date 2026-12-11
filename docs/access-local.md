@@ -93,8 +93,15 @@ O Electron fornece o `uv` nativo (`uv.exe` no Windows). No Windows x64, o instal
 também contém as DLLs redistribuíveis do Microsoft Visual C++, copiadas para os motores locais
 sem exigir instalação global ou privilégios administrativos. Não é necessário instalar Python,
 Git, CUDA Toolkit ou uv manualmente para os recursos gerenciados. O primeiro uso baixa o CPython portátil e instala as dependências
-fixadas no `uv.lock`. O OCR usa as bibliotecas nativas distribuídas com `tesserocr` e `pypdfium2`.
-Os downloads do catálogo e das dependências aceitam as autoridades certificadoras confiáveis
+fixadas com SHA-256 no `uv.lock`. Novas instalações compartilham o interpretador por versão
+e mantêm ambientes virtuais independentes para OCR, OpenMed e Nemotron. O cache gerenciado
+reaproveita os arquivos idênticos por hardlinks ou clonagem quando o sistema de arquivos
+permite. O tamanho instalado exibido é lógico, não o consumo físico dos arquivos compartilhados.
+O OCR usa as bibliotecas nativas distribuídas com `tesserocr` e `pypdfium2`, sem instalar
+essas bibliotecas nos perfis de IA.
+Os downloads do catálogo retomam automaticamente após falhas temporárias, com até três novas
+tentativas e timeout de inatividade de 60 segundos. Falhas de certificado ou SHA-256 não são
+ignoradas. Os downloads do catálogo e das dependências aceitam as autoridades certificadoras confiáveis
 do sistema. Em redes com proxy de inspeção HTTPS, a equipe de TI deve configurar a autoridade
 da clínica no computador host.
 O Liquid d1-2B e o OCR usam CPU. O Nemotron usa PyTorch CUDA BF16 em modo eager quando
@@ -121,8 +128,19 @@ No Windows, o perfil do app e o cofre padrão ficam em `%APPDATA%\Pluma Health`,
 `$XDG_DATA_HOME/pluma-health` (padrão `~/.local/share/pluma-health`).
 É possível escolher uma pasta curta e local antes
 de instalar. A seleção rejeita OneDrive e outras pastas sincronizadas. As versões do motor e
-dos pesos são fixadas pelo catálogo do app. Atualizar, reinstalar, voltar à versão anterior e
-remover são ações manuais. Desative a função antes de trocar ou remover a versão.
+dos pesos são fixadas pelo catálogo do app. Atualizar, reparar, voltar à versão anterior e
+remover são ações manuais. O reparo verifica os artefatos e conserva os íntegros; os ambientes
+Python antigos são preservados até o teste funcional do reparo. Instalações anteriores continuam
+usando seu interpretador original. Desative a função antes de trocar ou remover a versão.
+Na fila, recursos menores têm prioridade. O instalador limita downloads e extrações de
+dependências para reduzir a concorrência com o prontuário, e informa o pacote em preparação.
+Se já possuir o Inkling SQ-10 fixado pelo catálogo, use **Já tenho o modelo Inkling SQ-10**:
+o arquivo é copiado e validado localmente, sem alterar a instalação externa; depois prepare
+o Assistente normalmente. O valor de download restante passa a descontar esse modelo.
+
+Para reproduzir o benchmark de dependências com um cache temporário aquecido, execute
+`python tooling/benchmark-portable-deps.py --uv <uv> --python <python-3.13>`.
+O benchmark instala somente as dependências do OpenMed, não baixa pesos nem acessa o cofre.
 
 Para usar um servidor de modelos administrado fora do Pluma Health, configure-o em **Preparar IA**.
 

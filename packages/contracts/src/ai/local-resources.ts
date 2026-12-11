@@ -53,6 +53,7 @@ export const LocalResourceStatus = Schema.Struct({
   rollback: Schema.NullOr(Schema.String),
   occupiedBytes: Schema.Number,
   downloadBytes: Schema.Number,
+  remainingDownloadBytes: Schema.optionalKey(Schema.Number),
   requiredFreeBytes: Schema.Number,
   hardwareWarning: Schema.NullOr(Schema.String),
   verification: Schema.NullOr(LocalResourceVerification),
@@ -102,6 +103,10 @@ export const LocalResourceCommand = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("enable"), id: LocalResourceId, enabled: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("cancel"), id: LocalResourceId }),
+  Schema.Struct({
+    kind: Schema.Literal("importInkling"),
+    file: Schema.String.check(Schema.isMaxLength(1024)),
+  }),
   Schema.Struct({
     kind: Schema.Literal("directory"),
     directory: Schema.String.check(Schema.isMaxLength(200)),

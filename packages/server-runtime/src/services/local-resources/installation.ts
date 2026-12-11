@@ -1,14 +1,14 @@
 import type { ObserveLocalProcess } from "../local-ai-backends";
 import { existsSync, statSync } from "node:fs";
-import { copyFile, mkdir, readdir, realpath, stat, statfs } from "node:fs/promises";
+import { copyFile, mkdir, readdir, realpath, rename, rm, stat, statfs } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { LocalResourceId } from "@medsuite/contracts/ai/local-resources";
 import { resourcePackages, type ResourceRelease } from "./catalog";
 import {
   inOrder,
   installPackage,
-  inventoryDigest,
-  readReceipt,
+  managedDirectory,
+  verifyArchive,
   runProgram,
   sha256,
 } from "./artifacts";
@@ -18,6 +18,7 @@ export interface ResourceFiles {
   runtime: string;
   model: string;
   python: string;
+  interpreter?: string;
 }
 
 export interface ResourceHost {
@@ -35,6 +36,30 @@ export interface ResourceHost {
 
 function runtimeSuffix(id: LocalResourceId) {
   return id === "ocr" ? "-ocr" : id === "deidentification" ? "-pii" : "";
+}
+
+function pythonResource(id: LocalResourceId) {
+  return id === "ocr" || id === "transcription" || id === "deidentification";
+}
+
+// Virtual environments contain absolute interpreter paths. Build at the final
+// path and retain the old environment until the functional probe succeeds.
+export async function finishEnvironmentRepair(files: ResourceFiles, commit: boolean) {
+  if (!files.interpreter) return;
+  const environment = join(files.runtime, ".venv");
+  const previous = join(files.runtime, ".venv-repair-old");
+  if (!existsSync(previous)) return;
+  await managedDirectory(files.root, files.runtime);
+  if (commit) {
+    await rm(previous, { recursive: true, force: true });
+  } else {
+    await rm(environment, { recursive: true, force: true });
+    await rename(previous, environment);
+  }
+}
+
+function interpreterPath(root: string, release: ResourceRelease) {
+  return join(root, resourcePackages[release.runtime].path + "-shared");
 }
 
 const vcRuntimeNames = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"] as const;
@@ -62,7 +87,7 @@ export async function provisionNativeRuntime(
       : id === "assistant"
         ? [join(files.runtime, "engine"), join(files.runtime, "control", "python")]
         : [
-            join(files.runtime, "python"),
+            join(files.interpreter ?? files.runtime, "python"),
             dirname(files.python),
             join(files.runtime, ".venv", "Lib", "site-packages", "torch", "lib"),
           ];
@@ -87,6 +112,11 @@ export function installPaths(
     root,
     runtime,
     model: join(root, resourcePackages[release.model].path),
+    ...(pythonResource(id) && {
+      interpreter: existsSync(join(runtime, ".medsuite-sha256.json"))
+        ? runtime
+        : interpreterPath(root, release),
+    }),
     python:
       process.platform === "win32"
         ? join(runtime, ".venv", "Scripts", "python.exe")
@@ -147,14 +177,7 @@ async function verifyPackage(
       return;
     }
     const unpacked = join(directory, file.unpack);
-    const receipt = await readReceipt(unpacked, file);
-    await inOrder(Object.entries(receipt), async ([entry, hash]) => {
-      signal.throwIfAborted();
-      if (isAbsolute(entry) || entry.startsWith(".."))
-        throw new Error("O inventário do pacote contém um caminho inesperado.");
-      if ((await inventoryDigest(unpacked, join(unpacked, entry), signal)) !== hash)
-        throw new Error("A integridade do pacote " + file.name + " mudou. Reinstale o recurso.");
-    });
+    if (!verified.has(unpacked)) await verifyArchive(unpacked, file, signal);
   });
 }
 
@@ -169,9 +192,15 @@ export async function occupiedBytes(directory: string) {
   return bytes;
 }
 
-function packagesFor(id: LocalResourceId, release: ResourceRelease) {
+function packagesFor(id: LocalResourceId, release: ResourceRelease, root?: string, legacy = false) {
   const runtime = resourcePackages[release.runtime];
-  return [{ ...runtime, path: runtime.path + runtimeSuffix(id) }, resourcePackages[release.model]];
+  const oldPath = runtime.path + runtimeSuffix(id);
+  const sharedPath = runtime.path + "-shared";
+  const useLegacy = legacy && root && existsSync(join(root, oldPath, ".medsuite-sha256.json"));
+  return [
+    { ...runtime, path: pythonResource(id) && !useLegacy ? sharedPath : oldPath },
+    resourcePackages[release.model],
+  ];
 }
 
 export function downloadBytes(id: LocalResourceId, release: ResourceRelease) {
@@ -195,7 +224,7 @@ export function remainingDownloadBytes(
   id: LocalResourceId,
   release: ResourceRelease,
 ) {
-  return packagesFor(id, release).reduce(
+  return packagesFor(id, release, root, true).reduce(
     (sum, pkg) =>
       sum +
       pkg.files.reduce((bytes, file) => {
@@ -211,6 +240,24 @@ export function remainingDownloadBytes(
   );
 }
 
+export function requiredFreeBytes(
+  root: string,
+  id: LocalResourceId,
+  release: ResourceRelease,
+  remaining = remainingDownloadBytes(root, id, release),
+) {
+  const files = installPaths(root, id, release);
+  return (
+    remaining +
+    (pythonResource(id) &&
+    existsSync(files.python) &&
+    existsSync(join(root, ".uv-cache")) &&
+    remaining === 0
+      ? 256_000_000
+      : release.workingBytes)
+  );
+}
+
 export async function verifyInstallation(
   root: string,
   id: LocalResourceId,
@@ -218,7 +265,7 @@ export async function verifyInstallation(
   signal: AbortSignal,
   verified: ReadonlySet<string> = new Set(),
 ) {
-  await inOrder(packagesFor(id, release), (pkg) =>
+  await inOrder(packagesFor(id, release, root, true), (pkg) =>
     verifyPackage(root, pkg.path, pkg.files, signal, verified),
   );
 }
@@ -234,37 +281,47 @@ export async function stageInstallation(
     bytes: number,
     total: number,
     bytesPerSecond: number | null,
+    detail?: string,
   ) => void,
   verified = new Set<string>(),
   sharedArchives?: Set<string>,
+  repair = false,
+  protectedPaths: ReadonlySet<string> = new Set(),
 ) {
   checkNativePrerequisites(host);
   const download = downloadBytes(id, release);
   const disk = await statfs(root);
-  if (disk.bavail * disk.bsize < remainingDownloadBytes(root, id, release) + release.workingBytes)
-    throw new Error("Espaço em disco insuficiente para preparar este recurso.");
   const files = installPaths(root, id, release);
+  await finishEnvironmentRepair(files, false);
+  if (disk.bavail * disk.bsize < requiredFreeBytes(root, id, release))
+    throw new Error("Espaço em disco insuficiente para preparar este recurso.");
   let offset = 0;
-  await inOrder(packagesFor(id, release), async (pkg) => {
+  await inOrder(packagesFor(id, release, root, true), async (pkg) => {
     const base = offset;
     await installPackage(
       host.systemTar,
       root,
       pkg,
       signal,
-      (bytes, speed, phase) => progress(phase ?? "downloading", base + bytes, download, speed),
+      (bytes, speed, phase, detail) =>
+        progress(phase ?? "downloading", base + bytes, download, speed, detail),
       verified,
       sharedArchives,
+      protectedPaths,
     );
     offset += pkg.files.reduce((bytes, file) => bytes + file.bytes, 0);
   });
   await provisionNativeRuntime(host, id, files);
-  if (id === "transcription" || id === "ocr" || id === "deidentification") {
+  if (pythonResource(id)) {
     progress("installing", download, download, null);
+    await managedDirectory(root, files.runtime);
+    const environment = join(files.runtime, ".venv");
+    if (repair && existsSync(environment))
+      await rename(environment, join(files.runtime, ".venv-repair-old"));
     const executable =
       process.platform === "win32"
-        ? join(files.runtime, "python", "python.exe")
-        : join(files.runtime, "python", "bin", "python3.13");
+        ? join(files.interpreter ?? files.runtime, "python", "python.exe")
+        : join(files.interpreter ?? files.runtime, "python", "bin", "python3.13");
     const smi =
       Bun.which("nvidia-smi") ??
       (process.platform === "win32"
@@ -277,8 +334,25 @@ export async function stageInstallation(
       process.platform !== "darwin" &&
       smi &&
       existsSync(smi)
-        ? await runProgram([smi, "-L"], { cwd: root, signal }).then(
-            (output) => /GPU \d+:/u.test(output),
+        ? await runProgram(
+            [
+              smi,
+              "--query-gpu=compute_cap,driver_version,memory.total",
+              "--format=csv,noheader,nounits",
+            ],
+            { cwd: root, signal },
+          ).then(
+            (output) =>
+              output.split("\n").some((line) => {
+                const [capability, driver, memory] = line
+                  .split(",")
+                  .map((value) => Number.parseFloat(value.trim()));
+                return (
+                  (capability ?? 0) >= 8 &&
+                  (driver ?? 0) >= 595.45 &&
+                  (memory ?? 0) >= release.vramMib
+                );
+              }),
             () => false,
           )
         : false;
@@ -302,12 +376,17 @@ export async function stageInstallation(
       "--project",
       project,
       "--link-mode",
-      "copy",
-      "--quiet",
+      process.platform === "darwin" ||
+      (process.platform === "linux" && disk.type >>> 0 === 0x9123683e)
+        ? "clone"
+        : "hardlink",
+      "--no-progress",
     ];
     if (id === "transcription") args.push("--extra", "speech");
     if (id === "deidentification") args.push("--extra", "pii");
-    await runProgram(args, {
+    if (id === "ocr" && !(process.platform === "darwin" && process.arch === "x64"))
+      args.push("--extra", "ocr");
+    const options = {
       cwd: files.runtime,
       env: {
         PATH: process.env.PATH,
@@ -318,9 +397,43 @@ export async function stageInstallation(
         TMP: process.env.TMP,
         UV_CACHE_DIR: join(root, ".uv-cache"),
         UV_PROJECT_ENVIRONMENT: join(files.runtime, ".venv"),
+        UV_CONCURRENT_DOWNLOADS: "4",
+        UV_CONCURRENT_INSTALLS: "2",
+        UV_CONCURRENT_BUILDS: "1",
       },
       signal,
-    });
+      onDiagnostic: (line: string) => {
+        const match =
+          /^\s*(Downloading|Downloaded|Building|Built)\s+([a-zA-Z0-9_.-]+)(?:\s|$)/u.exec(line);
+        if (match)
+          progress(
+            "installing",
+            download,
+            download,
+            null,
+            (match[1] === "Downloading"
+              ? "Baixando "
+              : match[1] === "Downloaded"
+                ? "Recebido: "
+                : match[1] === "Building"
+                  ? "Preparando "
+                  : "Preparado: ") + match[2],
+          );
+      },
+    };
+    if (repair && existsSync(join(root, ".uv-cache"))) {
+      try {
+        await runProgram([...args, "--offline"], options);
+      } catch {
+        signal.throwIfAborted();
+        const available = await statfs(root);
+        if (available.bavail * available.bsize < release.workingBytes)
+          throw new Error(
+            "O cache não contém todas as dependências. Libere espaço antes de baixá-las novamente.",
+          );
+        await runProgram(args, options);
+      }
+    } else await runProgram(args, options);
   }
   await provisionNativeRuntime(host, id, files);
   return files;

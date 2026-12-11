@@ -66,6 +66,7 @@ export function LocalResourcesSection() {
   const { resource } = useSearch({ from: "/settings" });
   const [selected, select] = useState<LocalResourceId>(resource ?? "assistant");
   const [folder, editFolder] = useState<string | null>(null);
+  const [inklingFile, setInklingFile] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [batchOverrides, setBatchOverrides] = useState<Partial<Record<LocalResourceId, boolean>>>(
     {},
@@ -100,7 +101,8 @@ export function LocalResourcesSection() {
       (item.job?.phase === "failed" || item.verification?.ready === false),
   );
   const missingDownloadBytes = selectedBatch.reduce(
-    (bytes, item) => bytes + (item.installed ? 0 : item.downloadBytes),
+    (bytes, item) =>
+      bytes + (item.remainingDownloadBytes ?? (item.installed ? 0 : item.downloadBytes)),
     0,
   );
   const active = resources.find((item) => item.id === selected) ?? resources[0];
@@ -348,6 +350,33 @@ export function LocalResourcesSection() {
               (item) => item.id === "assistant" && item.enabled,
             )}
           />
+          {resources.some((item) => item.id === "assistant" && !item.enabled) && (
+            <details className="rounded-lg border border-clinical-border p-3">
+              <summary className="cursor-pointer text-sm font-medium">
+                Já tenho o modelo Inkling SQ-10
+              </summary>
+              <p className="my-2 text-sm text-clinical-muted">
+                Informe o caminho completo do arquivo original. O Pluma verificará e copiará o
+                modelo sem alterar os arquivos do Strata. Depois, instale o Assistente para preparar
+                o restante.
+              </p>
+              <Field label="Caminho do arquivo Inkling">
+                <Input
+                  value={inklingFile}
+                  onChange={(event) => setInklingFile(event.target.value)}
+                  placeholder="Caminho de Inkling-2-Mini-SQ-10.strata"
+                />
+              </Field>
+              <Button
+                variant="secondary"
+                className="mt-2"
+                disabled={wait || !inklingFile.trim()}
+                onClick={() => command.mutate({ kind: "importInkling", file: inklingFile.trim() })}
+              >
+                Importar modelo existente
+              </Button>
+            </details>
+          )}
         </div>
       )}
     </Panel>
@@ -396,10 +425,15 @@ function ResourceDetail({
       <dl className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-x-4 gap-y-1 text-sm">
         <dt className="text-clinical-muted">Versão ativa</dt>
         <dd>{item.version ?? "Nenhuma"}</dd>
-        <dt className="text-clinical-muted">Espaço instalado (sem cache compartilhado)</dt>
+        <dt className="text-clinical-muted">
+          Tamanho lógico instalado (sem cache ou Python compartilhado)
+        </dt>
         <dd>{dataSize(item.occupiedBytes)}</dd>
         <dt className="text-clinical-muted">Download dos arquivos do catálogo</dt>
-        <dd>{dataSize(item.downloadBytes)} + dependências, quando aplicável</dd>
+        <dd>
+          {dataSize(item.remainingDownloadBytes ?? item.downloadBytes)} restantes + dependências,
+          quando aplicável
+        </dd>
         <dt className="text-clinical-muted">
           Espaço livre necessário (estimativa com dependências e temporários)
         </dt>
@@ -469,7 +503,7 @@ function ResourceDetail({
               Testar
             </Button>
             <Button variant="secondary" disabled={!canChange} onClick={() => run("reinstall")}>
-              Reinstalar
+              Reparar
             </Button>
             {item.update && (
               <Button disabled={!canChange} onClick={() => run("update")}>
@@ -491,9 +525,16 @@ function ResourceDetail({
             </Button>
           </>
         ) : (
-          <Button disabled={wait} onClick={() => run("install")}>
-            Instalar
-          </Button>
+          <>
+            <Button disabled={wait} onClick={() => run("install")}>
+              Instalar
+            </Button>
+            {item.job?.phase === "failed" && (
+              <Button variant="secondary" disabled={wait} onClick={() => setConfirmRemove(true)}>
+                Descartar instalação incompleta
+              </Button>
+            )}
+          </>
         )}
       </div>
       {confirmRemove && (

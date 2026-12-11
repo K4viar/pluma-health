@@ -773,13 +773,13 @@ wheels = [
 name = "medsuite-local-ai-cpu"
 version = "1.0.0"
 source = { virtual = "." }
-dependencies = [
+
+[package.optional-dependencies]
+ocr = [
     { name = "pillow" },
     { name = "pypdfium2" },
     { name = "tesserocr" },
 ]
-
-[package.optional-dependencies]
 pii = [
     { name = "safetensors" },
     { name = "tokenizers" },
@@ -798,18 +798,18 @@ speech = [
 [package.metadata]
 requires-dist = [
     { name = "nemo-toolkit", extras = ["asr"], marker = "extra == 'speech'", url = "https://github.com/NVIDIA-NeMo/Speech/archive/4bf07836dfaa2138d55b05f3fdd3692872885e7d.tar.gz" },
-    { name = "pillow", specifier = "==13.0.0" },
+    { name = "pillow", marker = "extra == 'ocr'", specifier = "==13.0.0" },
     { name = "pyarrow", marker = "extra == 'speech'", specifier = "==26.0.1" },
-    { name = "pypdfium2", specifier = "==5.15.2" },
+    { name = "pypdfium2", marker = "extra == 'ocr'", specifier = "==5.15.2" },
     { name = "safetensors", marker = "extra == 'pii'", specifier = "==0.8.0" },
-    { name = "tesserocr", specifier = "==2.13.0" },
+    { name = "tesserocr", marker = "extra == 'ocr'", specifier = "==2.13.0" },
     { name = "tokenizers", marker = "extra == 'pii'", specifier = "==0.23.3" },
     { name = "torch", marker = "extra == 'pii'", specifier = "==2.13.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torch", marker = "extra == 'speech'", specifier = "==2.13.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "transformers", marker = "extra == 'pii'", specifier = "==5.24.1" },
     { name = "websockets", marker = "extra == 'speech'", specifier = "==16.0" },
 ]
-provides-extras = ["speech", "pii"]
+provides-extras = ["ocr", "speech", "pii"]
 
 [[package]]
 name = "ml-dtypes"
