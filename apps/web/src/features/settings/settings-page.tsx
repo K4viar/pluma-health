@@ -16,6 +16,7 @@ import {
   Trash2,
   UserRound,
   Users,
+  Wifi,
 } from "lucide-react";
 import {
   getAppSettings,
@@ -43,9 +44,11 @@ import { nativeVault } from "../../lib/api/native-vault";
 import { useAccessScope } from "../../lib/access-scope";
 import { vaultStatusKey } from "../../lib/native-private-state";
 import { VaultDeltaPanel } from "./vault-delta-panel";
+import { EndpointSettings, NetworkSettings } from "./local-access-settings";
 
 type SettingsSectionId =
   | "general"
+  | "access"
   | "schedule"
   | "services"
   | "notifications"
@@ -61,6 +64,7 @@ type SettingsSectionId =
 
 const dailySections = [
   { id: "general", label: "Perfil", icon: UserRound },
+  { id: "access", label: "Acesso local e Tailscale", icon: Wifi },
   { id: "schedule", label: "Agenda e disponibilidade", icon: CalendarClock },
   { id: "services", label: "Serviços", icon: BriefcaseMedical },
   { id: "notifications", label: "Notificações", icon: Bell },
@@ -94,6 +98,7 @@ const adminSectionPermission = new Map<SettingsSectionId, Permission>(
 
 function resolveSettingsSection(raw: string | null): SettingsSectionId {
   switch (raw) {
+    case "access":
     case "schedule":
     case "services":
     case "notifications":
@@ -164,12 +169,12 @@ export function SettingsPage() {
   const status = useQuery({
     queryKey: queryKeys.settingsStatus,
     queryFn: getSettingsStatus,
-    enabled: authenticated && activeSection === "general",
+    enabled: authenticated && activeSection === "access",
   });
   const environment = useQuery({
     queryKey: queryKeys.environment,
     queryFn: ({ signal }) => getEnvironment(signal),
-    enabled: authenticated && activeSection === "general",
+    enabled: authenticated && activeSection === "access",
     staleTime: 60_000,
   });
   const settings = useQuery({
@@ -254,12 +259,20 @@ export function SettingsPage() {
               {activeSection === "general" ? (
                 <GeneralSettingsSection
                   canBindCalendar={canBindCalendar}
-                  canMintToken={manage}
                   connected={socket.status === "connected"}
-                  environment={environment.data}
-                  status={status.data}
                   user={user}
                 />
+              ) : null}
+
+              {activeSection === "access" ? (
+                <>
+                  <EndpointSettings
+                    environment={environment.data}
+                    status={status.data}
+                    canMintToken={manage}
+                  />
+                  <NetworkSettings status={status.data} />
+                </>
               ) : null}
 
               {activeSection === "schedule" ? <ScheduleSettingsSection /> : null}

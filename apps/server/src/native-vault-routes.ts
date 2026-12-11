@@ -104,7 +104,7 @@ export function registerNativeVaultRoutes(
 
     if (created.prepared) {
       const { user, token } = created.prepared;
-      c.header("Set-Cookie", buildSessionCookie(token, { secure: secureCookie }));
+      c.header("Set-Cookie", buildSessionCookie(token, { secure: secureCookie(c) }));
       return c.json({ status: created.status, recoveryKey: created.recoveryKey, user }, 201);
     }
 

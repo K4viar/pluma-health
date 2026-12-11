@@ -6,8 +6,9 @@ do SQLite permanece legível. Após o desbloqueio, o host desktop autorizado pro
 em memória. Proteja o computador host e restrinja o acesso físico e de rede (LAN ou Tailscale).
 
 O cofre v10 usa AES-256-GCM para criptografar o conteúdo e ML-DSA-65 para assinar o histórico
-e os artefatos de recuperação e sincronização. O perfil remoto usa TLS 1.3 com a troca de
+e os artefatos de recuperação e sincronização. O perfil remoto Caddy exige TLS 1.3 com a troca de
 chaves híbrida `X25519MLKEM768`. A autenticação do servidor segue o certificado configurado.
+O perfil privado Tailscale Serve usa o HTTPS do Tailscale.
 A validação formal FIPS 140-3 exige um módulo criptográfico validado para o ambiente de execução.
 [Cofre e recuperação](architecture/vault-and-recovery.md) · [Acesso remoto](access-local.md)
 

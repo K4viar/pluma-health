@@ -198,6 +198,7 @@ function ConnectionStatusSection({
           </Button>
           <Link
             to="/settings"
+            search={{ section: "access" }}
             data-popover-close
             className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-clinical-primary hover:bg-clinical-surface-subtle focus-visible:outline-2"
           >

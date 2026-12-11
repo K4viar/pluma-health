@@ -14,9 +14,31 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
   }) => {
     await signInAsAdmin(page);
 
+    const status = page.getByTestId("header-status-dot");
+    const connectDialog = page.getByRole("dialog", { name: "Conectar celular ao servidor" });
+    await status.click();
+    await page.getByRole("button", { name: "Conectar celular (QR)", exact: true }).click();
+    await expect(connectDialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(connectDialog).toBeHidden();
+    await expect(status).toBeFocused();
     await openMainNavigation(page, "Configurações");
-    await page.getByRole("button", { name: "Equipe e pareamento", exact: true }).click();
-    await page.getByTestId("generate-connect-qr").click();
+    await page.getByRole("group", { name: "Tema" }).getByRole("button", { name: "Escuro" }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await status.press("Enter");
+    await page.getByRole("button", { name: "Conectar celular (QR)", exact: true }).press("Enter");
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/u);
+    await connectDialog.getByRole("link", { name: "Configurar acesso local e Tailscale" }).click();
+    await expect(connectDialog).toBeHidden();
+    await expect(page).toHaveURL(/\/settings\?section=access$/u);
+    const tailscale = page.getByRole("region", { name: "Configurar Tailscale HTTPS" });
+    await tailscale.getByLabel("Porta HTTPS no Tailscale").fill("4443");
+    await expect(tailscale).toContainText(
+      /tailscale serve --bg --https=4443 http:\/\/127\.0\.0\.1:\d+/u,
+    );
+
+    await page.getByTestId("open-server-connect-qr").click();
+    await connectDialog.getByTestId("generate-connect-qr").click();
 
     const qrSvg = page.getByTestId("server-connect-qr");
     await expect(qrSvg).toBeVisible();
@@ -24,6 +46,8 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
 
     const connectUrl = await page.getByTestId("server-connect-link").inputValue();
     expect(connectUrl).toContain("/pairing#connect=");
+    await connectDialog.getByRole("button", { name: "Fechar" }).click();
+    await expect(page.getByTestId("open-server-connect-qr")).toBeFocused();
 
     const phoneContext = await browser.newContext({
       ...(baseURL ? { baseURL } : {}),
