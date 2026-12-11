@@ -22,12 +22,7 @@ function isPrivateLanIpv4(ip: string): boolean {
   return a === 10 || (a === 172 && (b ?? 0) >= 16 && (b ?? 0) <= 31) || (a === 192 && b === 168);
 }
 
-function toAccessEndpoint(
-  id: string,
-  origin: string,
-  isDefault: boolean,
-  explicitLabel?: string,
-): PepAccessEndpoint {
+function toAccessEndpoint(id: string, origin: string): PepAccessEndpoint {
   const url = new URL(origin);
   const host = url.hostname.toLowerCase();
   const https = url.protocol === "https:";
@@ -45,21 +40,19 @@ function toAccessEndpoint(
     : tailscale
       ? "tailnet"
       : "lan";
-  const label =
-    explicitLabel ??
-    (loopback
-      ? "Neste computador"
-      : tailscale
+  const label = loopback
+    ? "Neste computador"
+    : tailscale
+      ? https
+        ? "Tailscale HTTPS"
+        : "Tailscale"
+      : provider === "lan"
         ? https
-          ? "Tailscale HTTPS"
-          : "Tailscale"
-        : provider === "lan"
-          ? https
-            ? "Rede local (HTTPS)"
-            : "Rede local (LAN)"
-          : https
-            ? "Endereço HTTPS"
-            : "Rede local");
+          ? "Rede local (HTTPS)"
+          : "Rede local (LAN)"
+        : https
+          ? "Endereço HTTPS"
+          : "Rede local";
   return {
     id,
     label,
@@ -68,7 +61,6 @@ function toAccessEndpoint(
     wsBaseUrl: url.origin.replace(/^http/u, "ws"),
     reachability,
     status: "available",
-    ...(isDefault ? { isDefault: true } : {}),
   };
 }
 
@@ -89,31 +81,32 @@ export function discoverServerEndpoints(input: DiscoverServerEndpointsInput): {
     readonly tailscaleAccess: boolean;
   };
 } {
-  const base = new URL(input.baseUrl);
-  const primary = new URL(input.baseUrl);
-  if (input.requestHost) primary.host = input.requestHost;
-
   const seen = new Map<string, PepAccessEndpoint>();
-  const addEndpoint = (id: string, origin: string, isDefault = false, label?: string) => {
+  const addEndpoint = (id: string, origin: string) => {
     try {
       const url = new URL(origin);
       if (url.protocol !== "https:" && !isLoopbackHost(url.hostname)) return;
       const normalized = url.origin;
       if (seen.has(normalized)) return;
-      seen.set(normalized, toAccessEndpoint(id, normalized, isDefault, label));
+      seen.set(normalized, toAccessEndpoint(id, normalized));
     } catch {
       return;
     }
   };
 
-  addEndpoint("native-primary", primary.origin, true);
-  addEndpoint("native-configured", base.origin, false);
+  addEndpoint("native-primary", input.baseUrl);
 
   for (const [index, raw] of (input.extraOrigins ?? []).entries()) {
-    addEndpoint(`configured-${index + 1}`, raw, false);
+    addEndpoint(`configured-${index + 1}`, raw);
   }
 
-  const allEndpoints = [...seen.values()];
+  const endpoints = [...seen.values()];
+  const primary =
+    endpoints.find((endpoint) => new URL(endpoint.httpBaseUrl).host === input.requestHost) ??
+    endpoints[0];
+  const allEndpoints = primary
+    ? [{ ...primary, isDefault: true }, ...endpoints.filter((endpoint) => endpoint !== primary)]
+    : endpoints;
   const hasRemote = allEndpoints.some((endpoint) => endpoint.provider !== "loopback");
   const lanAccess = allEndpoints.some((endpoint) => endpoint.provider === "lan");
   const tailscaleAccess = allEndpoints.some((endpoint) => endpoint.provider === "tailscale");
@@ -137,7 +130,10 @@ export function discoverServerEndpoints(input: DiscoverServerEndpointsInput): {
   }
 
   return {
-    endpoints: allEndpoints,
+    endpoints:
+      input.requestHost && primary?.provider !== "loopback"
+        ? allEndpoints.filter((endpoint) => endpoint.provider !== "loopback")
+        : allEndpoints,
     connectRoutes,
     authorizedHosts,
     authorizedOrigins,

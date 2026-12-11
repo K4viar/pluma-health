@@ -30,6 +30,15 @@ describe("one-time QR connect routes and multi-vault delta endpoints", () => {
       ["lan", "https://clinica.local"],
     ]);
     expect(discovered.authorizedHosts).not.toContain("192.168.15.42:8787");
+
+    const tailscale = "https://clinica.example.ts.net:4433";
+    const viaServe = discoverServerEndpoints({
+      baseUrl: "http://127.0.0.1:8787",
+      requestHost: new URL(tailscale).host,
+      extraOrigins: [tailscale],
+    });
+    expect(viaServe.endpoints.find((endpoint) => endpoint.isDefault)?.httpBaseUrl).toBe(tailscale);
+    expect(viaServe.connectRoutes.map((route) => route.url)).toEqual([tailscale]);
   });
 
   test("returns connectRoutes on pairing token creation and consumes one-time token cleanly", async () => {

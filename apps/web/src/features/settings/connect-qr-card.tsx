@@ -7,11 +7,12 @@ import {
   type RouteOrderPreference,
 } from "@medsuite/client-runtime/connection";
 import type { ConnectRoute, ConnectRouteProvider } from "@medsuite/contracts/pairing-token";
+import { Dialog } from "@medsuite/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Check, Copy, QrCode, RefreshCw, Smartphone, Wifi } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { ActivityIcon, Badge, Button, Field, Input, Select } from "../../components/ui/primitives";
-import { useDialogFocus } from "../../components/use-dialog-focus";
 import { createPairingToken, getEnvironment, queryKeys } from "../../lib/api";
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../../lib/qr-svg";
 import { loadRoutePreference, saveRoutePreference } from "../../lib/saved-routes";
@@ -59,13 +60,14 @@ function buildConnectQr(input: {
 export function ConnectDeviceQrCard({
   canMintToken,
   compact = false,
+  onOpenAccess,
 }: {
   canMintToken: boolean;
   compact?: boolean;
+  onOpenAccess?: () => void;
 }) {
   const client = useQueryClient();
   const [deviceLabel, setDeviceLabel] = useState("");
-  const [extraUrl, setExtraUrl] = useState("");
   const [preference, setPreference] = useState<RouteOrderPreference>(loadRoutePreference);
   const [scheme, setScheme] = useState<"web" | "app">("web");
   const [minted, setMinted] = useState<{
@@ -109,18 +111,7 @@ export function ConnectDeviceQrCard({
     const currentRoute: ConnectRoute[] = currentOrigin
       ? [{ url: currentOrigin, provider: classifyOriginProvider(currentOrigin) }]
       : [];
-    const customOrigin = normalizeRouteOrigin(extraUrl);
-    const customRoute: ConnectRoute[] = customOrigin
-      ? [
-          {
-            url: customOrigin,
-            provider: classifyOriginProvider(customOrigin),
-            label: "Endereço informado",
-          },
-        ]
-      : [];
     const merged = deduplicateConnectRoutes([
-      ...customRoute,
       ...(minted?.routes ?? []),
       ...discovered,
       ...currentRoute,
@@ -133,11 +124,10 @@ export function ConnectDeviceQrCard({
       merged.filter((route) => route.provider !== "loopback"),
       preference,
     );
-  }, [environmentQuery.data?.endpoints, extraUrl, minted?.routes, preference]);
+  }, [environmentQuery.data?.endpoints, minted?.routes, preference]);
 
   const localOnly =
     envRoutes.length > 0 && envRoutes.every((route) => route.provider === "loopback");
-  const extraUrlInvalid = extraUrl.trim().length > 0 && normalizeRouteOrigin(extraUrl) === null;
   const serverLabel = environmentQuery.data?.environment.label ?? "Pluma Health";
 
   const qrResult = useMemo(() => {
@@ -166,9 +156,7 @@ export function ConnectDeviceQrCard({
     <div className="grid gap-4" data-testid="server-connect-qr-card">
       <div className="grid gap-2">
         <p className="text-sm text-clinical-muted">
-          Escaneie uma única vez no celular para vincular o aparelho ao servidor principal. Os
-          caminhos de rede detectados (Tailscale e fallback LAN) vão juntos no QR Code, sem precisar
-          digitar links manualmente.
+          O QR Code inclui os endereços de acesso configurados no servidor.
         </p>
         <div className="flex flex-wrap items-center gap-1.5" aria-label="Caminhos incluídos no QR">
           <Wifi size={14} className="text-clinical-muted" aria-hidden="true" />
@@ -182,10 +170,20 @@ export function ConnectDeviceQrCard({
           })}
         </div>
         {localOnly ? (
-          <output className="block rounded-md border border-clinical-warning/35 bg-clinical-warning-surface px-3 py-2 text-xs text-clinical-warning-ink">
-            Para conectar pelo celular, configure o proxy HTTPS e inicie o Pluma Health com o
-            endereço do proxy em <code>--public-url</code>.
-          </output>
+          <div className="grid gap-1 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface px-3 py-2 text-xs text-clinical-warning-ink">
+            <p>
+              Este endereço funciona somente neste computador. Configure o acesso HTTPS para
+              conectar o celular.
+            </p>
+            <Link
+              to="/settings"
+              search={{ section: "access" }}
+              onClick={onOpenAccess}
+              className="w-fit font-semibold underline underline-offset-2"
+            >
+              Configurar acesso local e Tailscale
+            </Link>
+          </div>
         ) : null}
       </div>
 
@@ -216,14 +214,6 @@ export function ConnectDeviceQrCard({
             <option value="tailscale-first">Tailscale primeiro</option>
           </Select>
         </Field>
-        <Field label="Endereço HTTPS adicional (opcional, ex.: Tailscale Serve)">
-          <Input
-            type="url"
-            placeholder="https://clinica.tailnet.ts.net"
-            value={extraUrl}
-            onChange={(event) => setExtraUrl(event.target.value)}
-          />
-        </Field>
         <Field label="Formato do QR Code">
           <Select
             value={scheme}
@@ -235,17 +225,11 @@ export function ConnectDeviceQrCard({
         </Field>
       </div>
 
-      {extraUrlInvalid ? (
-        <p role="alert" className="text-xs text-clinical-danger-ink">
-          Informe apenas a origem (ex.: https://clinica.tailnet.ts.net), sem caminho ou senha.
-        </p>
-      ) : null}
-
       {canMintToken ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            disabled={createToken.isPending || extraUrlInvalid}
+            disabled={createToken.isPending}
             onClick={() => createToken.mutate()}
             data-testid="generate-connect-qr"
           >
@@ -348,28 +332,12 @@ export function ConnectPhoneModal({
   canMintToken: boolean;
   onClose: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useDialogFocus(dialogRef, onClose, open);
-
-  if (!open) return null;
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby={titleId}
-      aria-modal="true"
-      className="m-auto max-h-[92dvh] w-[min(94vw,42rem)] overflow-y-auto rounded-xl border border-clinical-border bg-clinical-surface p-5 text-clinical-text shadow-xl backdrop:bg-black/55"
-    >
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 id={titleId} tabIndex={-1} data-dialog-initial-focus className="text-lg font-semibold">
-          Conectar celular ao servidor
-        </h2>
-        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-          Fechar
-        </Button>
+    <Dialog open={open} title="Conectar celular ao servidor" onClose={onClose}>
+      <div className="p-4 sm:p-5">
+        <ConnectDeviceQrCard canMintToken={canMintToken} compact onOpenAccess={onClose} />
       </div>
-      <ConnectDeviceQrCard canMintToken={canMintToken} compact />
-    </dialog>
+    </Dialog>
   );
 }
 
