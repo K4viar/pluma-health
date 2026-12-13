@@ -130,9 +130,7 @@ export function ConnectDeviceQrCard({
   return (
     <div className="grid gap-4" data-testid="server-connect-qr-card">
       <div className="grid gap-2">
-        {environmentQuery.isPending ? (
-          <output>Verificando endereços do servidor…</output>
-        ) : null}
+        {environmentQuery.isPending ? <output>Verificando endereços do servidor…</output> : null}
         {envRoutes.length > 0 ? (
           <div
             className="flex flex-wrap items-center gap-1.5"
