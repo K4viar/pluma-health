@@ -247,12 +247,16 @@ export function DesktopAudioBar({
             (item) => item.kind === "audioinput" && item.deviceId && item.deviceId !== "default",
           );
           setMicrophones(inputs);
-          setHasMicrophone(items.some((item) => item.kind === "audioinput"));
+          const available = items.some((item) => item.kind === "audioinput");
+          setHasMicrophone(available);
           setDevice((previous) =>
             inputs.some((item) => item.deviceId === previous) ? previous : "",
           );
-          if (!items.some((item) => item.kind === "audioinput"))
-            setDeviceError("Nenhum microfone encontrado. Conecte um dispositivo ou use o celular.");
+          setDeviceError(
+            available
+              ? ""
+              : "Nenhum microfone encontrado. Conecte um dispositivo ou use o celular.",
+          );
 
           return undefined;
         },
@@ -298,7 +302,6 @@ export function DesktopAudioBar({
             remoteRecordingActive ||
             (phase === "idle" &&
               (!connected ||
-                hasMicrophone === false ||
                 (archiveFormat !== "temporary" && (!hasConsent || !attested || !retentionValid))))
           }
           onClick={() => {
