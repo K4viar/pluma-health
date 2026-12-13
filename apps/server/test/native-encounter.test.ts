@@ -1241,8 +1241,9 @@ test("an expired capture grant finalizes the audio already accepted by the hub",
   expect(capture.events.some(({ type }) => type === "transcript")).toBe(false);
 }, 15000);
 
-test("Nemotron reports insufficient GPU memory on audio.start without acknowledging capture", async () => {
+test("audio is accepted and sealed before Nemotron has GPU capacity", async () => {
   const directory = mkdtempSync(join(tmpdir(), "pluma-nemotron-capacity-"));
+  const capacity = Promise.withResolvers<void>();
   try {
     for (const model of ["nemotron-3.5-asr-streaming-0.6b", "Nemotron-3-Diarization"]) {
       const path = join(directory, "models", model);
@@ -1259,7 +1260,7 @@ test("Nemotron reports insufficient GPU memory on audio.start without acknowledg
           models: join(directory, "models"),
         }),
         sidecarPath,
-        resolveNemotronVramMib: () => Effect.succeed(3500),
+        resolveNemotronVramMib: () => Effect.promise(() => capacity.promise).pipe(Effect.as(3500)),
       },
       gpu: {
         handoffTimeoutMs: 35,
@@ -1272,8 +1273,9 @@ test("Nemotron reports insufficient GPU memory on audio.start without acknowledg
     const client = await api.open();
     client.send("join", { clientId: 123, deviceKind: "desktop" });
     await reaches(() => client.binary.length, 2);
+    const streamId = crypto.randomUUID();
     client.send("audio.start", {
-      streamId: crypto.randomUUID(),
+      streamId,
       config: {
         sampleRateHz: 16000,
         channels: 1,
@@ -1282,13 +1284,29 @@ test("Nemotron reports insufficient GPU memory on audio.start without acknowledg
         ttlSeconds: 300,
       },
     });
-    await reaches(() => client.events.some(({ type }) => type === "error"), true);
-    expect(client.events.find(({ type }) => type === "error")?.payload).toMatchObject({
-      code: "GpuVramUnavailableError",
-      message: expect.stringContaining("3500 MiB"),
+    const acked = (sequence: number) =>
+      client.events.some(
+        ({ type, payload }) => type === "audio.ack" && payload?.["lastAckedSequence"] === sequence,
+      );
+    await reaches(() => acked(-1), true);
+    const frame = Buffer.alloc(41 + 8000, 55);
+    frame[0] = 4;
+    frame.write(streamId, 1, "ascii");
+    frame.writeUInt32BE(0, 37);
+    client.socket.send(frame);
+    await reaches(() => acked(0), true);
+    client.send("audio.stop", { streamId });
+    capacity.resolve();
+    await reaches(() => client.events.some(({ type }) => type === "audio.stopped"), true);
+    expect(client.events.find(({ type }) => type === "audio.stopped")?.payload).toMatchObject({
+      streamId,
+      warning: expect.stringContaining("transcrição"),
     });
-    expect(client.events.some(({ type }) => type === "audio.ack")).toBe(false);
+    expect(await api.inVault((vault) => Effect.sync(() => vault.readBlob(streamId)))).toEqual(
+      frame.subarray(41),
+    );
   } finally {
+    capacity.resolve();
     rmSync(directory, { recursive: true, force: true });
   }
 });
@@ -1320,8 +1338,24 @@ test("a local OpenAI-compatible STT ends a turn at a pause and keeps final turns
       models: {
         models: {
           scribe: responses({ sections: [] }, { sections: [] }),
-          score_router: responses({ ids: [] }, { ids: [] }),
+          score_extractor: responses({ fields: [] }, { fields: [] }),
           rx_selector: responses({ ids: [] }, { ids: [] }),
+        },
+        decisionModels: {
+          score_router: {
+            decide: (_state, questions) =>
+              Effect.succeed(
+                Object.fromEntries(
+                  Object.keys(questions).map((key) => [
+                    key,
+                    {
+                      type: "noul" as const,
+                      noul: key === "respiratory-oxygenation" || key === "curb-65" ? 0.99 : 0.1,
+                    },
+                  ]),
+                ),
+              ),
+          },
         },
       },
     });
@@ -1396,8 +1430,26 @@ test("a local OpenAI-compatible STT ends a turn at a pause and keeps final turns
       expect(jobs.map(({ status: jobStatus }) => jobStatus)).toEqual(["succeeded", "succeeded"]);
       expect(jobs.find((job) => job.type === "encounter.proposals")?.result).toEqual({
         type: "proposals",
-        scoreRouting: "unconfigured",
+        scoreRouting: "evaluated",
       });
+      const rejoined = await api.open({ id: consultation.id });
+      rejoined.send("join", { clientId: 124, deviceKind: "desktop" });
+      await reaches(() => rejoined.events.some(({ type }) => type === "proposal.generation"), true);
+      expect(rejoined.events).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: "proposal",
+            payload: {
+              kind: "score",
+              proposal: expect.objectContaining({ calculatorId: "curb-65" }),
+            },
+          }),
+          expect.objectContaining({
+            type: "proposal.generation",
+            payload: expect.objectContaining({ status: "ready", encounterId: consultation.id }),
+          }),
+        ]),
+      );
       const transcript = await api.send("/api/encounters/" + consultation.id + "/transcripts");
       expect(await transcript.json()).toMatchObject([
         {

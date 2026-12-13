@@ -377,7 +377,7 @@ test("clinician completes one linked encounter from note through clinical docume
   expect(await documentTabs.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
     await documentTabs.evaluate((element) => element.clientWidth),
   );
-  await page.getByRole("link", { name: "Ir para ferramentas e condutas" }).click();
+  await page.getByRole("button", { name: "Condutas", exact: true }).click();
   await expect(tools).toBeFocused();
   await tools.getByRole("button", { name: "Receitas", exact: true }).click();
   await expect(tools.getByRole("heading", { name: "Receitas", exact: true })).toBeInViewport();

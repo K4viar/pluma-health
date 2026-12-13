@@ -1,6 +1,10 @@
 import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
 import { AudioStreamId } from "@pluma/contracts/primitives/ids";
-import type { AudioStreamConfig } from "@pluma/contracts/realtime/audio-stream";
+import {
+  audioStartTimeoutMs,
+  type AudioStreamConfig,
+} from "@pluma/contracts/realtime/audio-stream";
+import type { DeviceTranscriptTurn } from "@pluma/contracts/ai/device-execution";
 import { executeNative, getNativeExecution } from "./native-execution";
 
 const defaults: AudioStreamConfig = {
@@ -24,18 +28,18 @@ export function withNativeAudio(
         sequence: number;
         tail: Promise<void>;
         queued: number;
+        frameLimit: number;
+        turns: (typeof DeviceTranscriptTurn.Type)[];
         failed: boolean;
         starting: boolean;
       }
     | undefined;
-  const abort = async (current: NonNullable<typeof active>) => {
+  const cancelRecognition = async (current: NonNullable<typeof active>) => {
     current.abort.abort();
-    client.audio.abortDevice?.();
     await executeNative(
       { kind: "transcription_cancel", sessionId: current.id },
       AbortSignal.timeout(5000),
     ).catch(() => undefined);
-    if (active === current) active = undefined;
   };
   return {
     ...client,
@@ -58,6 +62,8 @@ export function withNativeAudio(
           sequence: 0,
           tail: Promise.resolve(),
           queued: 0,
+          frameLimit: Math.ceil(audioStartTimeoutMs / config.frameDurationMs),
+          turns: [] as (typeof DeviceTranscriptTurn.Type)[],
           failed: false,
           starting: true,
         };
@@ -67,16 +73,23 @@ export function withNativeAudio(
           current.abort.signal.throwIfAborted();
           if (!status?.enabled || !status.capabilities.transcription)
             throw new Error("Autorize e instale o Nemotron neste computador.");
-          await executeNative(
+          current.tail = executeNative(
             { kind: "transcription_start", sessionId: current.id },
             current.abort.signal,
+          ).then(
+            () => undefined,
+            () => {
+              current.failed = true;
+            },
           );
           current.abort.signal.throwIfAborted();
           await client.audio.start({ ...config, execution: "device" });
           current.abort.signal.throwIfAborted();
           current.starting = false;
         } catch (error) {
-          await abort(current);
+          client.audio.abortDevice?.();
+          await cancelRecognition(current);
+          if (active === current) active = undefined;
           throw error;
         }
         return undefined;
@@ -84,62 +97,78 @@ export function withNativeAudio(
       async pushPcmChunk(pcm) {
         const current = active;
         if (!current) return client.audio.pushPcmChunk(pcm);
-        if (current.failed || current.queued >= 120) {
+        if (!current.failed && current.queued >= current.frameLimit) {
           current.failed = true;
-          throw new Error("Fila local de áudio cheia.");
+          void cancelRecognition(current);
         }
+        const write = client.audio.pushPcmChunk(pcm, current.turns.splice(0));
+        if (current.failed) return write;
         const bytes = new Uint8Array(pcm.byteLength);
         if (pcm instanceof Int16Array) {
           const view = new DataView(bytes.buffer);
           for (let i = 0; i < pcm.length; i++) view.setInt16(i * 2, pcm[i]!, true);
         } else bytes.set(pcm);
         current.queued++;
-        const task = current.tail.then(async () => {
-          if (current.failed) throw new Error("Captura local interrompida.");
-          const result = await executeNative(
-            {
-              kind: "transcription_frame",
-              sessionId: current.id,
-              sequence: current.sequence,
-              pcm: bytes.toBase64(),
-            },
-            current.abort.signal,
-          );
-          if (result.kind !== "transcription_frame") throw new Error("Resposta local inválida.");
-          await client.audio.pushPcmChunk(bytes, result.turns);
-          current.sequence++;
-          return undefined;
-        });
-        current.tail = task.catch(() => {
-          current.failed = true;
-        });
-        try {
-          await task;
-        } finally {
-          current.queued--;
-          bytes.fill(0);
-        }
-        return undefined;
+        current.tail = current.tail
+          .then(async () => {
+            if (current.failed) return undefined;
+            const result = await executeNative(
+              {
+                kind: "transcription_frame",
+                sessionId: current.id,
+                sequence: current.sequence,
+                pcm: bytes.toBase64(),
+              },
+              current.abort.signal,
+            );
+            if (result.kind !== "transcription_frame") throw new Error("Resposta local inválida.");
+            current.turns.push(...result.turns);
+            if (current.turns.length > 128) {
+              current.turns.length = 0;
+              throw new Error("Limite de trechos da transcrição local atingido.");
+            }
+            current.sequence++;
+            return undefined;
+          })
+          .catch(() => {
+            current.failed = true;
+            void cancelRecognition(current);
+          })
+          .finally(() => {
+            current.queued--;
+            bytes.fill(0);
+          });
+        return write;
       },
       async stop() {
         const current = active;
         if (!current) return client.audio.stop();
         if (current.starting) {
-          await abort(current);
+          client.audio.abortDevice?.();
+          await cancelRecognition(current);
+          if (active === current) active = undefined;
           return undefined;
         }
         try {
           await current.tail;
-          if (current.failed) throw new Error("Captura local interrompida.");
-          const result = await executeNative(
-            { kind: "transcription_finish", sessionId: current.id },
-            current.abort.signal,
+          if (!current.failed) {
+            try {
+              const result = await executeNative(
+                { kind: "transcription_finish", sessionId: current.id },
+                current.abort.signal,
+              );
+              if (result.kind !== "transcription_finish")
+                throw new Error("Resposta local inválida.");
+              current.turns.push(...result.turns);
+            } catch {
+              current.failed = true;
+              await cancelRecognition(current);
+            }
+          }
+          await client.audio.stop(
+            current.failed ? [] : current.turns,
+            current.failed ? true : undefined,
           );
-          if (result.kind !== "transcription_finish") throw new Error("Resposta local inválida.");
-          await client.audio.stop(result.turns);
-        } catch (error) {
-          await abort(current);
-          throw error;
         } finally {
           if (active === current) active = undefined;
         }

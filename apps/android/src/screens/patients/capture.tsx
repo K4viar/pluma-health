@@ -11,6 +11,7 @@ import {
   summarizeEncounterPeers,
   updateTranscriptFeed,
   type EncounterConnectionState,
+  type EncounterProposalGeneration,
   type EncounterRealtimeClient,
   type RoomPresence,
   type TranscriptFeed,
@@ -20,14 +21,9 @@ import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
 import type { EncounterClientRole } from "@pluma/contracts/realtime/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import {
-  AppState,
-  DeviceEventEmitter,
-  NativeModules,
-  PermissionsAndroid,
-  ScrollView,
-} from "react-native";
+import { AppState, DeviceEventEmitter, NativeModules, ScrollView } from "react-native";
 import type { Hub } from "../../hub";
+import { requireDevicePermission } from "../../device-permissions";
 import type { ScreenProps } from "../../navigation";
 import { Action, Badge, Message, Screen, Section } from "../../ui";
 import { appendNoteBlock } from "./note-edit";
@@ -40,15 +36,11 @@ export const nativeCapturePrint: {
   cancelPrint(): void;
 } = NativeModules.PlumaCapturePrint;
 
-const openNativeMicrophone: VoiceCapturePlatform["openMicrophone"] = async ({
+function openNativeMicrophone({
   signal,
   onFrame,
   onError,
-}) => {
-  const permission = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-  signal.throwIfAborted();
-  if (permission !== PermissionsAndroid.RESULTS.GRANTED)
-    throw new Error("Permita o uso do microfone nas configurações do Android.");
+}: Parameters<VoiceCapturePlatform["openMicrophone"]>[0]) {
   let startPending: Promise<void> | undefined;
   let closed = false;
   const frames = DeviceEventEmitter.addListener("pluma.capture.pcm", (frame: unknown) => {
@@ -78,7 +70,7 @@ const openNativeMicrophone: VoiceCapturePlatform["openMicrophone"] = async ({
       nativeCapturePrint.stopCapture();
     },
   };
-};
+}
 
 type EncounterLinkState = {
   client: EncounterRealtimeClient | undefined;
@@ -89,6 +81,7 @@ type EncounterLinkState = {
   remoteMicrophones: readonly RoomPresence[];
   remoteRecorder: RoomPresence | undefined;
   recording: boolean;
+  proposalGeneration?: EncounterProposalGeneration["status"];
   error: string;
 };
 
@@ -129,8 +122,22 @@ function createEncounterLinkStore(
       clientRole: role,
       ...(captureToken !== undefined && { captureToken }),
     });
+    let requestingMicrophonePermission = false;
     const capture = enableAudio
-      ? hub.makeVoiceCapture(realtime, { openMicrophone: openNativeMicrophone })
+      ? hub.makeVoiceCapture(realtime, {
+          async openMicrophone(options) {
+            requestingMicrophonePermission = true;
+            try {
+              await requireDevicePermission("microphone", options.signal);
+              if (AppState.currentState !== "active") {
+                throw new Error("Volte ao Pluma Health para iniciar a gravação.");
+              }
+              return openNativeMicrophone(options);
+            } finally {
+              requestingMicrophonePermission = false;
+            }
+          },
+        })
       : undefined;
     publish({ ...idleEncounterLink, client: realtime, voice: capture });
     const peerMap = new Map<number, RoomPresence>();
@@ -172,10 +179,15 @@ function createEncounterLinkStore(
       if (event.encounterId === encounterId)
         publish({ ...value, feed: updateTranscriptFeed(value.feed, event) });
     });
+    const generation = realtime.onProposalGeneration((event) => {
+      if (event.encounterId === encounterId)
+        publish({ ...value, proposalGeneration: event.status });
+    });
     const errors = realtime.onError((problem) => publish({ ...value, error: problem.message }));
     const app = AppState.addEventListener("change", (phase) => {
-      if (phase !== "active") void capture?.stop();
-      else if (captureToken !== undefined) realtime.revalidateCaptureAccess();
+      if (phase === "active") {
+        if (captureToken !== undefined) realtime.revalidateCaptureAccess();
+      } else if (!requestingMicrophonePermission) void capture?.stop();
     });
     realtime.connect();
     return () => {
@@ -184,6 +196,7 @@ function createEncounterLinkStore(
       presence();
       commands();
       transcripts();
+      generation();
       errors();
       if (capture) void capture.dispose();
       realtime.dispose();
@@ -395,13 +408,9 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CapturePr
           {error && <Message error>{error}</Message>}
           {state.error && <Message error>{state.error}</Message>}
           {state.warning && <Message>{state.warning}</Message>}
-          {state.phase === "starting" && (
-            <Message activity="wave-ping">
-              Preparando microfone e motor de transcrição. Aguarde para falar.
-            </Message>
-          )}
+          {state.phase === "starting" && <Message activity="wave-ping">Abrindo microfone…</Message>}
           {state.phase === "recording" && (
-            <Message activity="wave">Motor pronto · Gravando</Message>
+            <Message activity="wave">Gravando · você já pode falar</Message>
           )}
           {state.phase === "stopping" && (
             <Message activity="wave-upload">Finalizando gravação…</Message>

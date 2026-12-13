@@ -71,15 +71,19 @@ Para desenvolver no repositório, use a versão do Bun definida em `.bun-version
 `bun run dev:desktop` para abrir o Electron com o servidor embutido. Para rodar servidor e Vite
 separadamente, use `bun run dev` com `PLUMA_WEB_ORIGIN=http://127.0.0.1:5173`.
 
-O botão **Conectar celular (QR)** envia ao celular um token de uso único e
-os endereços configurados. O celular usa esses endereços para validar o token e abrir o login.
-O pareamento não cadastra um dispositivo para sincronização nem cria uma sessão clínica.
+O botão **Conectar celular (QR)** usa os endereços HTTPS anunciados pelo servidor. Quando o
+acesso está restrito ao computador, o painel abre o caminho para configurar a rede. No Android,
+toque em **Escanear QR Code** e permita o acesso à câmera. Pela câmera do sistema, abra o link
+HTTPS e escolha **Abrir no app Android** ou continue pelo navegador. Depois de confirmar o
+servidor e validar o token de uso único, entre com sua conta da clínica. O pareamento prepara o
+acesso inicial. O login cria a sessão clínica.
 
 ## Captura no celular
 
 Na consulta, abra o endereço de captura no celular pela mesma rede autorizada (no navegador móvel
-ou no aplicativo Android). No fluxo com QR, o código abre `/capture/:encounterId` com um token
-temporário da consulta. Use HTTPS para liberar o microfone no navegador do celular. O token dá
+ou no aplicativo Android). No fluxo com QR, o código abre `/capture/:encounterId` por HTTPS com um
+token temporário da consulta. No Android, escaneie pela tela de captura ou abra o app pelo link
+da página. O acesso ao microfone é solicitado ao iniciar a gravação. O token dá
 acesso à captura de áudio, ao rascunho colaborativo e à transcrição da consulta. Gravações no
 prontuário e aprovações exigem a sessão do profissional. Ao expirar o token ou ao fechar o Pluma Health
 Desktop, o celular descarta os dados clínicos da tela.

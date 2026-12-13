@@ -4,6 +4,7 @@ import {
   BackHandler,
   DeviceEventEmitter,
   Keyboard,
+  NativeModules,
   StatusBar,
   StyleSheet,
   View,
@@ -15,12 +16,14 @@ import { PlumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
 import {
   classifyOriginProvider,
   createConnectionSupervisor,
-  deduplicateConnectRoutes,
+  mobileConnectRoutes,
+  parseCaptureLink,
   parseConnectLink,
   parseSavedRoutes,
   probeConnectRoutes,
   resolveConnectionProfile,
   serializeSavedRoutes,
+  type CaptureLink,
   type RouteOrderPreference,
 } from "@pluma/client-runtime/connection";
 import type { ConnectBundle, ConnectRoute } from "@pluma/contracts/pairing-token";
@@ -34,6 +37,9 @@ import { Action, AuthFrame, Banner, ClinicalVisibility, Field, Message } from ".
 import { Workspace } from "./workspace";
 import { watchWorkspaceAccess } from "./workspace-access";
 import { ScopedCapture } from "./scoped-capture";
+import { requireDevicePermission } from "./device-permissions";
+
+const qrScanner: { scan(): Promise<string | null> } = NativeModules.PlumaQrScanner;
 
 type Gate =
   | { kind: "checking"; message?: string }
@@ -88,10 +94,8 @@ function loadSavedRoutes(): ConnectRoute[] {
   return parseSavedRoutes(platform.getSavedRoutes?.());
 }
 
-function saveRoutes(routes: readonly ConnectRoute[]): ConnectRoute[] {
-  const unique = deduplicateConnectRoutes(routes);
-  platform.setSavedRoutes?.(serializeSavedRoutes(unique));
-  return unique;
+function saveConnection(origin: string, routes: readonly ConnectRoute[]) {
+  platform.setConnection(origin, serializeSavedRoutes(routes));
 }
 
 function loadRoutePreference(): RouteOrderPreference {
@@ -248,15 +252,18 @@ function Access({
     void (async () => {
       const environment = await hub.request("/api/environment", PlumaEnvironmentResponseSchema);
       if (cancelled) return;
-      const httpsRoutes: ConnectRoute[] = environment.endpoints
-        .filter((endpoint) => endpoint.httpBaseUrl.startsWith("https://"))
-        .map((endpoint) => ({
+      const httpsRoutes = mobileConnectRoutes(
+        environment.endpoints.map((endpoint) => ({
           url: endpoint.httpBaseUrl,
           provider: endpoint.provider,
           label: endpoint.label,
-        }));
+        })),
+      );
       if (httpsRoutes.length) {
-        saveRoutes([...httpsRoutes, ...loadSavedRoutes()]);
+        const existing = loadSavedRoutes().filter((route) =>
+          httpsRoutes.some((endpoint) => endpoint.url === route.url),
+        );
+        saveConnection(hub.origin, [...existing, ...httpsRoutes]);
       }
       const profile = resolveConnectionProfile({
         environment: environment.environment,
@@ -442,24 +449,6 @@ function Access({
   );
 }
 
-type CaptureLink = { origin: string; encounterId: string; captureToken: string };
-
-function readCaptureLink(text: string): CaptureLink | null {
-  let url: URL;
-  try {
-    url = new URL(text.trim());
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "https:" || url.username || url.password || url.hash) return null;
-  const match = /^\/capture\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.exec(
-    url.pathname,
-  );
-  const query = /^\?captureToken=([A-Za-z0-9_-]{43})$/.exec(url.search);
-  if (!match?.[1] || !query?.[1]) return null;
-  return { origin: url.origin, encounterId: match[1], captureToken: query[1] };
-}
-
 function HubEntry() {
   const [initialActivity] = useState(Date.now);
   const lastActiveRef = useRef(initialActivity);
@@ -479,81 +468,67 @@ function HubEntry() {
   const [captureHub, setCaptureHub] = useState<Hub | null>(null);
   const [pendingConnect, setPendingConnect] = useState<ConnectBundle | null>(null);
 
-  const connectWithBundle = useCallback(async (bundle: ConnectBundle) => {
-    const httpsRoutes = bundle.endpoints.filter((route) => route.url.startsWith("https://"));
-    if (!httpsRoutes.length) {
-      throw new Error(
-        "O link do QR não contém um endereço HTTPS. Configure Tailscale HTTPS ou um proxy HTTPS na clínica.",
-      );
-    }
-    const probed = await probeConnectRoutes(httpsRoutes, {
-      fetch,
-      requireHttps: true,
-      preference: loadRoutePreference(),
-    });
-    const chosen = probed.active ?? httpsRoutes[0]!;
-    const next = makeHub(chosen.url);
-    try {
-      await next.vault.status();
-      if (bundle.token) {
-        try {
+  const connectWithBundle = useCallback(
+    async (bundle: ConnectBundle) => {
+      const { active } = await probeConnectRoutes(bundle.endpoints, { fetch, requireHttps: true });
+      if (!active)
+        throw new Error(
+          "Nenhum endereço do QR respondeu. Confira o Wi-Fi da clínica ou a conexão com o Tailscale.",
+        );
+      const next = makeHub(active.url);
+      try {
+        await next.vault.status();
+        if (bundle.token) {
           await next.pairing.consumePairingToken({
             token: bundle.token,
             deviceName: "Pluma Health Android",
           });
-        } catch {
-          // Token may already be consumed on retry; proceed if the server responded cleanly.
         }
+      } catch (error) {
+        next.dispose();
+        throw error;
       }
-    } catch (error) {
-      next.dispose();
-      throw error;
-    }
-    saveRoutes([...httpsRoutes, ...loadSavedRoutes()]);
-    platform.setOrigin(next.origin);
-    setPendingConnect(null);
-    setAddress(next.origin);
-    setHub((previous) => {
-      previous?.dispose();
-      return next;
-    });
-  }, []);
+      hub?.dispose();
+      platform.clearCookies();
+      saveConnection(next.origin, bundle.endpoints);
+      setPendingConnect(null);
+      setAddress(next.origin);
+      setHub(next);
+    },
+    [hub],
+  );
 
-  useEffect(() => {
-    const receive = () => {
-      const text = platform.takeCaptureLink();
-      if (!text) return;
-      const connectBundle = parseConnectLink(text);
-      if (connectBundle) {
-        const openConnect = () => {
-          hub?.invalidate();
-          setCapture(null);
-          setCaptureHub(null);
-          setCaptureEntry(false);
-          setPendingConnect(connectBundle);
-        };
-        const activeHub = captureHub ?? hub;
-        if (activeHub) void activeHub.afterCapture(openConnect);
-        else openConnect();
-        return;
-      }
-      const incoming = readCaptureLink(text);
-      if (!incoming) return;
+  const stageLink = useCallback(
+    (text: string, captureOnly = false) => {
+      const incoming = parseCaptureLink(text);
+      const bundle = captureOnly ? null : parseConnectLink(text);
+      if (!incoming && !bundle) return false;
       const open = () => {
         hub?.invalidate();
+        setAddress("");
         setCaptureHub(null);
         setCaptureEntry(false);
-        setPendingConnect(null);
+        setPendingConnect(bundle);
         setCapture(incoming);
       };
       const activeHub = captureHub ?? hub;
       if (activeHub) void activeHub.afterCapture(open);
       else open();
+      return true;
+    },
+    [hub, captureHub],
+  );
+
+  useEffect(() => {
+    if (submit.pending) return undefined;
+    const receive = () => {
+      const text = platform.takeCaptureLink();
+      if (text) stageLink(text);
     };
     const subscription = DeviceEventEmitter.addListener("plumaCaptureLink", receive);
     receive();
     return () => subscription.remove();
-  }, [hub, captureHub]);
+  }, [stageLink, submit.pending]);
   useEffect(() => () => captureHub?.dispose(), [captureHub]);
   const closeCapture = useCallback(() => {
     setCapture(null);
@@ -562,13 +537,14 @@ function HubEntry() {
   useEffect(() => {
     if ((!capture && !captureEntry && !pendingConnect) || captureHub) return undefined;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (submit.pending) return true;
       closeCapture();
       setCaptureEntry(false);
       setPendingConnect(null);
       return true;
     });
     return () => subscription.remove();
-  }, [capture, captureEntry, pendingConnect, captureHub, closeCapture]);
+  }, [capture, captureEntry, pendingConnect, captureHub, closeCapture, submit.pending]);
   if (pendingConnect) {
     const primaryHttpsRoute = pendingConnect.endpoints.find((route) =>
       route.url.startsWith("https://"),
@@ -580,7 +556,7 @@ function HubEntry() {
         title="Conectar ao servidor"
         subtitle={
           pendingConnect.label
-            ? `Vincular este aparelho a ${pendingConnect.label} com fallback automático de rotas.`
+            ? `Confirme os endereços de ${pendingConnect.label} antes de conectar.`
             : "Confirme se estes endereços pertencem ao servidor da sua clínica."
         }
         {...(displayOrigin ? { origin: displayOrigin } : {})}
@@ -646,7 +622,7 @@ function HubEntry() {
         switchOrigin={(nextOrigin) => {
           const next = makeHub(nextOrigin);
           hub.dispose();
-          platform.setOrigin(next.origin);
+          saveConnection(next.origin, loadSavedRoutes());
           setAddress(next.origin);
           setHub(next);
         }}
@@ -659,7 +635,8 @@ function HubEntry() {
         disconnect={() => {
           hub.dispose();
           platform.clearCookies();
-          platform.setOrigin("");
+          saveConnection("", []);
+          setAddress("");
           setHub(null);
         }}
       />
@@ -670,10 +647,30 @@ function HubEntry() {
       title={captureEntry ? "Captura de consulta" : "Conectar à clínica"}
       subtitle={
         captureEntry
-          ? "Cole o link HTTPS temporário gerado no atendimento para gravar áudio e notas."
+          ? "Escaneie o QR Code ou cole o link temporário gerado no atendimento."
           : "Pluma Health · Prontuário local criptografado"
       }
     >
+      <Action
+        fullWidth
+        size="lg"
+        label="Escanear QR Code"
+        disabled={submit.pending}
+        onPress={() =>
+          void submit.run(async () => {
+            Keyboard.dismiss();
+            await requireDevicePermission("camera");
+            const text = await qrScanner.scan();
+            if (text && !stageLink(text, captureEntry)) {
+              throw new Error(
+                captureEntry
+                  ? "Escaneie o QR Code gerado no atendimento."
+                  : "Escaneie um QR Code de conexão ou captura gerado no Pluma Health.",
+              );
+            }
+          })
+        }
+      />
       <Field
         label={
           captureEntry ? "Link HTTPS de captura" : "Link do QR Code ou endereço HTTPS do servidor"
@@ -684,7 +681,7 @@ function HubEntry() {
         helper={
           captureEntry
             ? "O acesso permanece restrito a este atendimento."
-            : "Cole o link do QR Code gerado no computador (salva Tailscale e LAN de uma vez) ou informe o endereço HTTPS."
+            : "Cole o link do QR Code ou informe o endereço HTTPS da clínica."
         }
         autoCapitalize="none"
         autoCorrect={false}
@@ -703,20 +700,7 @@ function HubEntry() {
         disabled={!address.trim() || submit.pending}
         onPress={() =>
           void submit.run(async () => {
-            const connectBundle = parseConnectLink(address);
-            if (connectBundle) {
-              setAddress("");
-              setCaptureEntry(false);
-              await connectWithBundle(connectBundle);
-              return;
-            }
-            const incoming = readCaptureLink(address);
-            if (incoming) {
-              setAddress("");
-              setCaptureEntry(false);
-              setCapture(incoming);
-              return;
-            }
+            if (stageLink(address, captureEntry)) return;
             if (captureEntry) throw new Error("Cole o link HTTPS de captura gerado na consulta.");
             const next = makeHub(address);
             try {
@@ -725,11 +709,9 @@ function HubEntry() {
               next.dispose();
               throw error;
             }
-            saveRoutes([
+            saveConnection(next.origin, [
               { url: next.origin, provider: classifyOriginProvider(next.origin) },
-              ...loadSavedRoutes(),
             ]);
-            platform.setOrigin(next.origin);
             setHub(next);
           })
         }
@@ -750,7 +732,7 @@ function HubEntry() {
           variant="ghost"
           size="sm"
           icon="mic"
-          label="Entrar apenas com link de captura (QR)"
+          label="Abrir captura de consulta"
           onPress={() => {
             setAddress("");
             setCaptureEntry(true);

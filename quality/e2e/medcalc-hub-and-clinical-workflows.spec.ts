@@ -304,14 +304,43 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   await expect(page.getByText("1 sinais", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Parear celular (QR Code)" }).click();
+  await expect(page.getByRole("region", { name: "Pareamento do celular" })).toContainText(
+    "configure um endereço HTTPS",
+  );
+  const remoteOrigin = "https://clinica.example.ts.net";
+  await page.route("**/api/environment", async (route) => {
+    const response = await route.fetch();
+    const environment = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...environment,
+        endpoints: [
+          ...environment.endpoints,
+          {
+            id: "synthetic-tailnet",
+            label: "Tailscale HTTPS",
+            provider: "tailscale",
+            httpBaseUrl: remoteOrigin,
+            wsBaseUrl: remoteOrigin.replace("https:", "wss:"),
+            reachability: "tailnet",
+            status: "available",
+          },
+        ],
+      },
+    });
+  });
+  await page.getByRole("button", { name: "Tentar novamente" }).click();
   const qr = page.getByTestId("mobile-capture-qr").and(page.locator("svg"));
   await expect(qr).toBeVisible();
   await expect(qr.locator("path")).toHaveAttribute("d", /\S/u);
   const captureLink = page.getByLabel("Link de captura", { exact: true });
   await expect(captureLink).toHaveValue(/\?captureToken=[^&\s]+/u);
   const capture = new URL(await captureLink.inputValue());
+  expect(capture.origin).toBe(remoteOrigin);
   expect(capture.pathname).toBe(`/capture/${consultation.id}`);
   expect(capture.searchParams.get("captureToken")).toBeTruthy();
+  await page.unroute("**/api/environment");
 
   await encounterTools.getByRole("button", { name: "Propostas IA", exact: true }).click();
   const aiSidebar = page.getByRole("complementary", { name: "Propostas de IA" });

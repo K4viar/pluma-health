@@ -211,7 +211,11 @@ export class AiSettingsService extends Context.Service<
       actor: NativeActor,
       input: ClinicianAiSettings,
     ) => Effect.Effect<PublicAiSettings, unknown>;
-    readonly hasProposalRoles: (config: ClinicianAiSettings) => boolean;
+    readonly proposalRoles: (config: ClinicianAiSettings) => {
+      readonly scribe: boolean;
+      readonly score: boolean;
+      readonly rx: boolean;
+    };
     readonly withSettings: <A, E, R>(
       config: ClinicianAiSettings,
       program: Effect.Effect<A, E, R>,
@@ -406,19 +410,22 @@ export function makeAiSettingsLayer(
                   ),
                 ),
               ),
-          hasProposalRoles: (config) =>
-            Boolean(
-              localAiOptions?.managedResources?.manager.installation("assistant") ||
-              localAiOptions?.managedResources?.manager.installation("scores") ||
-              config.scribe ||
-              config.score_router ||
-              config.rx_selector ||
-              options.models?.scribe ||
-              options.models?.score_router ||
-              options.models?.rx_selector ||
-              options.decisionModels?.score_router ||
-              options.decisionModels?.rx_selector,
-            ),
+          proposalRoles: (config) => {
+            const effective = localAiOptions?.managedResources?.overlay(config) ?? config;
+            return {
+              scribe: Boolean(effective.scribe || options.models?.scribe),
+              score: Boolean(
+                effective.score_router ||
+                options.models?.score_router ||
+                options.decisionModels?.score_router,
+              ),
+              rx: Boolean(
+                effective.rx_selector ||
+                options.models?.rx_selector ||
+                options.decisionModels?.rx_selector,
+              ),
+            };
+          },
           get: (actor) =>
             clinical.perform(actor, ({ context }) => {
               const config = aiSettings(context);

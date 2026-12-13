@@ -88,7 +88,7 @@ describe("one-time QR connect routes and multi-vault delta endpoints", () => {
     expect(viaServe.connectRoutes.map((route) => route.url)).toEqual([tailscale]);
   });
 
-  test("returns connectRoutes on pairing token creation and consumes one-time token cleanly", async () => {
+  test("omits phone routes on a local-only host and consumes the manual token once", async () => {
     const fixture = await createNativeHttpFixture();
     fixtures.push(fixture);
 
@@ -100,7 +100,7 @@ describe("one-time QR connect routes and multi-vault delta endpoints", () => {
     const created = Schema.decodeUnknownSync(createPairingTokenOutputSchema)(
       await createRes.json(),
     );
-    expect(created.connectRoutes?.length).toBeGreaterThan(0);
+    expect(created.connectRoutes).toBeUndefined();
 
     const consumeRes = await fixture.send(
       "/api/pairing-tokens/consume",

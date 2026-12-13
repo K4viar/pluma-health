@@ -66,7 +66,7 @@ object HubCookies : CookieJarContainer {
 
 object CaptureLinks {
     private var pending: String? = null
-    @Synchronized fun remember(value: String) { if (value.length <= 2048) pending = value }
+    @Synchronized fun remember(value: String) { if (value.length <= 4096) pending = value }
     @Synchronized fun take(): String? = pending.also { pending = null }
 }
 
@@ -92,8 +92,8 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
     fun getOrigin(): String = preferences.getString("origin", "") ?: ""
 
     @ReactMethod
-    fun setOrigin(origin: String) {
-        preferences.edit().putString("origin", origin).apply()
+    fun setConnection(origin: String, routesJson: String) {
+        preferences.edit().putString("origin", origin).putString("savedRoutes", routesJson).apply()
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
@@ -107,11 +107,6 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
 
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getSavedRoutes(): String = preferences.getString("savedRoutes", "") ?: ""
-
-    @ReactMethod
-    fun setSavedRoutes(routesJson: String) {
-        preferences.edit().putString("savedRoutes", routesJson).apply()
-    }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getRoutePreference(): String = preferences.getString("routePreference", "auto") ?: "auto"
@@ -153,6 +148,6 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
 
 class HubPlatformPackage : ReactPackage {
     override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> =
-        listOf(HubPlatform(context), SnapshotFiles(context))
+        listOf(HubPlatform(context), SnapshotFiles(context), QrScanner(context))
     override fun createViewManagers(context: ReactApplicationContext): List<ViewManager<*, *>> = emptyList()
 }

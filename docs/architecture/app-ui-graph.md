@@ -83,7 +83,7 @@ flowchart LR
 
   LiveEnc --> NoteEd["ConsultationPanel + ClinicalEditor (Yjs + Tiptap)\n[Modelos] [Toolbar + Ditado + SOAP] [Salvar] [Descartar]"]
   LiveEnc --> Transcripts["EncounterTranscripts\n[Parear celular QR] [Abrir captura] [Falante]"]
-  LiveEnc --> AiSide["EncounterAiSidebar (colapsada por padrão;\nabre com proposta pendente ou ação explícita)\n[Scribe] [Escores] [Prescrições]"]
+  LiveEnc --> AiSide["EncounterAiSidebar (abre por Revisar propostas ou Propostas IA)\n[Scribe] [Escores] [Prescrições]"]
   LiveEnc --> Conducts["Condutas vinculadas\nLabs · Sinais · Receitas · Exames · Atestados"]
   LiveEnc --> CompleteBar["Concluir atendimento\n[Revisar e concluir] -> [Confirmar conclusão]"]
 
@@ -269,7 +269,7 @@ The controls below are available after opening the corresponding disclosure.
 | Button / Control | Component | Gate / Condition | Leads to / Effect |
 | --- | --- | --- | --- |
 | `Iniciar atendimento` | `ClosedEncounterWorkspace` | `clinical:write`, no active encounter | `POST /api/consultations/start` starts the evolution with the selected template or uses the `isDefault` template when the request omits a choice. |
-| Dock `Transcrição` / `Propostas IA` / `Condutas rápidas` | `ActiveEncounterWorkspace` | Active encounter | Default is editor + `Transcrição`; `Propostas IA` starts hidden and auto-opens when a new AI proposal arrives (or on explicit selection). |
+| Dock `Transcrição` / `Propostas IA` / `Condutas rápidas` | `ActiveEncounterWorkspace` | Active encounter | The workspace starts with Evolução and Transcrição. **Etapas do atendimento** links Gravação, Evolução, Revisar propostas, Condutas and Revisar e concluir. The navigation shows automatic proposal status and lets the clinician choose when to open the review pane. |
 | Condutas `Sinais` / `Labs` / `Receitas` / `Exames` / `Atestados` | `ActiveEncounterWorkspace` | `recordsState === "ready"` | Internal tabs: only the active conduct is visible while inactive panels stay mounted with `hidden`, preserving `useClinicalFormDraft` autosave timers, `useBlocker` navigation guards, and ephemeral `Labs` / OCR import state across conduct switches. |
 | `Assistente Clínico` | `ActiveEncounterWorkspace` | `clinical:write` | Navigates to `/chat` with `?patientId&consultationId` (confirms before interrupting active desktop audio recording; `/chat` links back to the consultation and preserves the consultation context when creating a thread). |
 | `Informações` → gestação, amamentação, creatinina instável e terapia renal substitutiva | `ConsultationPanel` | `clinical:write` | Saves the reviewed status for this encounter through `PATCH /api/consultations/:id`. The Rx engine reads the signed clinical record on proposal and approval. |
@@ -288,7 +288,7 @@ The controls below are available after opening the corresponding disclosure.
 | `Salvar documento` (`Ctrl+S` / `Cmd+S`) | `AdditionalDocument` | `clinical:write`, the open document has unsaved changes and a title | Saves the additional document with its expected revision. |
 | `Descartar rascunho pessoal` | `ConsultationPanel` | `dirty` + `window.confirm` | Deletes the clinician’s protected draft and restores personal fields from the current saved consultation. Shared note text stays in the editor. |
 | `Parear celular (QR Code)` → `Copiar link`, `Gerar novo QR Code`, `Fechar` | `EncounterTranscripts` | `clinical:write` | `POST /api/encounters/:id/capture-session` → renders SVG QR for `/capture/:id?captureToken=...` |
-| `Iniciar gravação` / `Cancelar início da gravação` | Desktop and mobile audio capture | Active encounter and microphone permission | Waits for the Nemotron session (up to 240 s) before delivering PCM. Stopping saves the final refinements and releases the last GPU lease before Scribe generation. |
+| `Iniciar gravação` / `Cancelar início da gravação` / `Parar gravação` | Desktop and mobile audio capture | Active encounter and microphone permission | Starts capturing as soon as encrypted audio staging opens. Nemotron reads the staged frames when ready. Stopping finalizes transcription and queues the configured Scribe, score and prescription proposals for clinician review. The workspace shows the result, including failures, and reloads the latest automatic proposals within the same vault access. |
 | `Abrir captura de áudio` | `EncounterTranscripts` | `clinical:write` | Opens `/capture/$encounterId` in new tab (`_blank`, session auth) |
 | `Papel clínico do trecho` for voices identified by Nemotron, or `Falante do trecho` | `EncounterTranscripts` | `clinical:write` | `PATCH /api/encounters/:id/transcripts/:turnId` records a clinical role. The turn keeps its acoustic speaker ID. |
 | Pending audio count, marked Scribe sections, score fields and prescription items | Encounter workspace | Recording stopped, `clinical:write`, pending clinical review | Opens `Revisar ponto de áudio`. `Ponto anterior` and `Próximo ponto` navigate open points. `Ouvir trecho` requests `GET /api/encounters/:id/uncertainties/:point/audio`. Confirming, replacing, editing or ignoring a point persists it via `PATCH /api/encounters/:id/uncertainties/:point`. A linked score refreshes via `POST /api/encounters/:id/scores/review`. |
@@ -472,6 +472,8 @@ engine.
 
 | Entry / Action | Source | Gate | Effect and reverse path |
 | --- | --- | --- | --- |
+| `Escanear QR Code` | `App.tsx`, `QrScanner.kt` | Android camera permission on first scan | Reads the server or encounter QR locally and shows the HTTPS origin for confirmation. Cancellation returns to the connection form. A server token must validate before the app saves the routes or opens login. |
+| `Iniciar gravação` | `screens/patients/capture.tsx` | Connected encounter or scoped capture, Android microphone permission on first recording | Starts PCM capture after permission is granted. A refusal leaves the recording idle. |
 | Calculator fields, `Editar dados`, `Resultado`, `Nova avaliação` | `screens/medcalc.tsx`, `screens/medcalc/*` | Connected authenticated session (`records:read`) | Evaluates via the server's native Lean engine (`/api/medcalc/*`). Native graph controls expose points, series and tables; neonatal bilirubin keeps an editable measurement history. NIHSS stimuli open from the relevant item and return to the scoring form. |
 | `Calcular para revisão`, `Confirmar aprovação do escore` | `screens/patients/score-completion.tsx` | Connected encounter and `clinical:write` | Requests the inputs required by the selected descriptor branch, previews the native result, and submits the reviewed fields for server verification and explicit approval. Editing an answer clears the preview. |
 | Copy / share calculator result | `screens/medcalc/result-actions.tsx` | Completed result available | Shows inputs, result, versions, warnings and references for review, then copies to the sensitive clipboard or opens the Android share chooser. Cancellation preserves the form. |

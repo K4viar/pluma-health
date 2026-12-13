@@ -111,15 +111,13 @@ export function discoverServerEndpoints(input: DiscoverServerEndpointsInput): {
   const lanAccess = allEndpoints.some((endpoint) => endpoint.provider === "lan");
   const tailscaleAccess = allEndpoints.some((endpoint) => endpoint.provider === "tailscale");
 
-  const connectCandidates = hasRemote
-    ? allEndpoints.filter((endpoint) => endpoint.provider !== "loopback")
-    : allEndpoints;
-
-  const connectRoutes: ConnectRoute[] = connectCandidates.map((endpoint) => ({
-    url: endpoint.httpBaseUrl,
-    provider: endpoint.provider,
-    label: endpoint.label,
-  }));
+  const connectRoutes: ConnectRoute[] = allEndpoints
+    .filter((endpoint) => endpoint.provider !== "loopback")
+    .map((endpoint) => ({
+      url: endpoint.httpBaseUrl,
+      provider: endpoint.provider,
+      label: endpoint.label,
+    }));
 
   const authorizedOrigins: string[] = [];
   const authorizedHosts: string[] = [];

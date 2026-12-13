@@ -83,7 +83,14 @@ export function classifyOriginProvider(origin: string): ConnectRouteProvider {
     const { hostname } = new URL(origin);
     const lower = hostname.toLowerCase();
     const bare = lower.replace(/^\[|\]$/gu, "");
-    if (bare === "localhost" || bare === "::1" || isLoopbackIpv4(bare)) {
+    if (
+      bare === "localhost" ||
+      bare.endsWith(".localhost") ||
+      bare === "::1" ||
+      bare === "::" ||
+      bare === "0.0.0.0" ||
+      isLoopbackIpv4(bare)
+    ) {
       return "loopback";
     }
     if (bare.endsWith(".ts.net") || isTailscaleCgnatIp(bare)) {
@@ -168,17 +175,26 @@ export function prioritizeConnectRoutes(
   );
 }
 
+export function mobileConnectRoutes(routes: readonly ConnectRoute[]): ConnectRoute[] {
+  return deduplicateConnectRoutes(routes).filter(
+    (route) =>
+      route.url.startsWith("https://") &&
+      route.provider !== "loopback" &&
+      classifyOriginProvider(route.url) !== "loopback",
+  );
+}
+
 export function encodeConnectLink(
   input: {
     token?: string | undefined;
     endpoints: readonly ConnectRoute[];
     label?: string | undefined;
-    scheme?: "web" | "app";
   },
-  preference: RouteOrderPreference = "auto",
+  preference?: RouteOrderPreference,
 ): string {
-  const ordered = prioritizeConnectRoutes(input.endpoints, preference);
-  if (!ordered.length) throw new Error("Nenhum endereço de servidor disponível para o QR Code.");
+  const routes = mobileConnectRoutes(input.endpoints);
+  const ordered = preference ? prioritizeConnectRoutes(routes, preference) : routes;
+  if (!ordered.length) throw new Error("Configure um endereço HTTPS para conectar o celular.");
   const token = input.token?.trim();
   const bundle: ConnectBundle = Schema.decodeUnknownSync(connectBundleSchema)({
     v: 1,
@@ -187,7 +203,6 @@ export function encodeConnectLink(
     endpoints: ordered,
   });
   const encoded = encodeBase64Url(JSON.stringify(bundle));
-  if (input.scheme === "app") return `plumahealth://connect#connect=${encoded}`;
   const primary = ordered[0]!.url;
   return `${primary}/pairing#connect=${encoded}`;
 }
@@ -201,45 +216,20 @@ export function parseConnectLink(raw: string): ConnectBundle | null {
   } catch {
     return null;
   }
-  const isCustomAppScheme = url.protocol === "plumahealth:" && url.hostname === "connect";
-  const isHttpPairing =
-    (url.protocol === "https:" || url.protocol === "http:") &&
-    !url.username &&
-    !url.password &&
-    url.pathname === "/pairing";
-  if (!isCustomAppScheme && !isHttpPairing) return null;
+  if (url.username || url.password || url.search) return null;
+  if (url.protocol !== "https:" || url.pathname !== "/pairing") return null;
 
-  const fragmentParams = new URLSearchParams(url.hash.replace(/^#/u, ""));
-  const queryParams = url.searchParams;
-  const payloadParam = fragmentParams.get("connect") ?? queryParams.get("connect");
-  if (payloadParam) {
-    const decodedText = decodeBase64Url(payloadParam);
-    if (!decodedText) return null;
-    try {
-      const parsed: unknown = JSON.parse(decodedText);
-      const bundle = Schema.decodeUnknownSync(connectBundleSchema)(parsed);
-      const validEndpoints = deduplicateConnectRoutes(bundle.endpoints);
-      if (!validEndpoints.length) return null;
-      return {
-        ...bundle,
-        endpoints: validEndpoints,
-      };
-    } catch {
-      return null;
-    }
+  const payload = /^#connect=([A-Za-z0-9_-]+)$/u.exec(url.hash)?.[1];
+  const decoded = payload && decodeBase64Url(payload);
+  if (!decoded) return null;
+  try {
+    const bundle = Schema.decodeUnknownSync(connectBundleSchema)(JSON.parse(decoded));
+    const endpoints = mobileConnectRoutes(bundle.endpoints);
+    if (!endpoints.some((route) => route.url === url.origin)) return null;
+    return { ...bundle, endpoints };
+  } catch {
+    return null;
   }
-
-  const directToken = fragmentParams.get("token") ?? queryParams.get("token");
-  if (isHttpPairing && directToken && directToken.trim().length >= 24) {
-    const origin = normalizeRouteOrigin(url.origin);
-    if (!origin) return null;
-    return {
-      v: 1,
-      token: directToken.trim(),
-      endpoints: [{ url: origin, provider: classifyOriginProvider(origin) }],
-    };
-  }
-  return null;
 }
 
 export function serializeSavedRoutes(routes: readonly ConnectRoute[]): string {
@@ -266,9 +256,12 @@ export async function probeConnectRoutes(
     preference?: RouteOrderPreference;
   },
 ): Promise<{ active: ConnectRoute | null; results: RouteProbeResult[] }> {
-  const candidates = prioritizeConnectRoutes(routes, options.preference ?? "auto").filter(
-    (route) => (options.requireHttps ? route.url.startsWith("https://") : true),
-  );
+  const unique = options.requireHttps
+    ? mobileConnectRoutes(routes)
+    : deduplicateConnectRoutes(routes);
+  const candidates = options.preference
+    ? prioritizeConnectRoutes(unique, options.preference)
+    : unique;
   const timeoutMs = options.timeoutMs ?? 2500;
   const results: RouteProbeResult[] = [];
   let active: ConnectRoute | null = null;
@@ -284,6 +277,7 @@ export async function probeConnectRoutes(
         signal: controller.signal,
         credentials: "omit",
         cache: "no-store",
+        redirect: "error",
       });
       const latencyMs = Math.max(1, Date.now() - started);
       if (response.ok) {

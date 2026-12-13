@@ -7,6 +7,7 @@ import {
   type TranscriptFeed,
 } from "@pluma/client-runtime";
 import type { EncounterTranscript } from "@pluma/contracts/realtime/encounter-api";
+import { mobileConnectRoutes, prioritizeConnectRoutes } from "@pluma/client-runtime/connection";
 import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
 import { WaveBars } from "@pluma/ui";
 import { Link } from "@tanstack/react-router";
@@ -26,9 +27,17 @@ import { browserLifecycle, createBrowserWebSocket } from "../../connection/platf
 import { clientRuntime } from "../../connection/runtime";
 import { getAccessEpoch, useAccessScope } from "../../lib/access-scope";
 import { getBrowserDeviceKind } from "../../lib/active-encounter-sync";
-import { clinicalApi, connectionRegistry, getActiveApiBaseUrl, queryKeys } from "../../lib/api";
+import {
+  clinicalApi,
+  connectionRegistry,
+  getActiveApiBaseUrl,
+  getEnvironment,
+  queryKeys,
+} from "../../lib/api";
 
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../../lib/qr-svg";
+import { loadRoutePreference } from "../../lib/saved-routes";
+import { copyText } from "../settings/copy-text";
 import { formatDateTime } from "./helpers";
 
 export type { EncounterProposalEvent };
@@ -254,8 +263,20 @@ export function MobileCapturePairing({ encounterId }: { encounterId: string }) {
   const [copyMessage, setCopyMessage] = useState("");
   const session = useMutation({
     mutationFn: async () => {
+      const environment = await getEnvironment();
+      const routes = mobileConnectRoutes(
+        environment.endpoints.map((endpoint) => ({
+          url: endpoint.httpBaseUrl,
+          provider: endpoint.provider,
+          label: endpoint.label,
+        })),
+      );
+      const remote =
+        routes.find((route) => route.url === window.location.origin) ??
+        prioritizeConnectRoutes(routes, loadRoutePreference())[0];
+      if (!remote) return null;
       const { token, expiresAt } = await clinicalApi.createCaptureSession(encounterId);
-      const url = `${window.location.origin}/capture/${encounterId}?captureToken=${encodeURIComponent(token)}`;
+      const url = `${remote.url}/capture/${encounterId}?captureToken=${encodeURIComponent(token)}`;
       return { url, expiresAt, ...qrMatrixToSvgPath(encodeQrMatrix(url)) };
     },
   });
@@ -299,6 +320,15 @@ export function MobileCapturePairing({ encounterId }: { encounterId: string }) {
               {session.error.message}
             </p>
           ) : null}
+          {session.isSuccess && !pairing ? (
+            <output className="text-sm text-clinical-muted">
+              Para capturar pelo celular, configure um endereço HTTPS em{" "}
+              <Link to="/settings" search={{ section: "access" }} className="underline">
+                Acesso local e Tailscale
+              </Link>
+              .
+            </output>
+          ) : null}
           {pairing ? (
             <>
               {/* eslint-disable jsx-a11y/prefer-tag-over-role -- The pairing QR is inline SVG geometry; its image role and accessible name describe the generated code. */}
@@ -322,7 +352,7 @@ export function MobileCapturePairing({ encounterId }: { encounterId: string }) {
                 variant="secondary"
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(pairing.url);
+                    await copyText(pairing.url);
                     setCopyMessage("Link copiado.");
                   } catch {
                     setCopyMessage(
@@ -338,7 +368,7 @@ export function MobileCapturePairing({ encounterId }: { encounterId: string }) {
           ) : null}
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" disabled={session.isPending} onClick={generate}>
-              Gerar novo QR Code
+              {pairing ? "Gerar novo QR Code" : "Tentar novamente"}
             </Button>
             <Button variant="ghost" onClick={close}>
               Fechar

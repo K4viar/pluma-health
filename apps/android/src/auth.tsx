@@ -110,7 +110,7 @@ export function Login({
             variant="ghost"
             size="sm"
             icon="mic"
-            label="Link de captura"
+            label="Captura por QR Code"
             onPress={openCapture}
           />
           <Action

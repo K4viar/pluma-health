@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { ScribeDraftProposal } from "../ai/scribe";
 import { ScoreProposalCard } from "../medcalc/extraction";
-import { AudioStreamId } from "../primitives/ids";
+import { AudioStreamId, EncounterId, PatientId } from "../primitives/ids";
 import { PrescriptionProposal } from "../rx/proposal";
 import { UuidString, DateTimeString, NonEmptyString } from "../schema";
 import { DeviceTranscriptTurn } from "../ai/device-execution";
@@ -31,6 +31,24 @@ const proposalMessage = Schema.Struct({
     Schema.Struct({ kind: Schema.Literal("rx"), proposal: PrescriptionProposal }),
   ]),
 });
+const proposalGenerationMessage = Schema.Struct({
+  version,
+  type: Schema.Literal("proposal.generation"),
+  payload: Schema.Struct({
+    encounterId: EncounterId,
+    patientId: PatientId,
+    status: Schema.Literals([
+      "generating",
+      "ready",
+      "empty",
+      "partial",
+      "failed",
+      "unconfigured",
+      "no_transcript",
+      "transcription_failed",
+    ]),
+  }),
+});
 
 export const RealtimeEnvelope = Schema.Union([
   Schema.Struct({ version, type: Schema.Literal("audio"), payload: audioFrame }),
@@ -38,6 +56,7 @@ export const RealtimeEnvelope = Schema.Union([
   Schema.Struct({ version, type: Schema.Literal("presence"), payload: YjsPresenceState }),
   transcriptMessage,
   proposalMessage,
+  proposalGenerationMessage,
   Schema.Struct({
     version,
     type: Schema.Literal("error"),
@@ -126,6 +145,7 @@ export const EncounterClientControl = Schema.Union([
     ...version1,
     type: Schema.Literal("audio.stop"),
     streamId,
+    deviceIncomplete: Schema.optionalKey(Schema.Literal(true)),
     deviceTurns: Schema.optionalKey(
       Schema.Array(DeviceTranscriptTurn).check(Schema.isMaxLength(128)),
     ),
@@ -182,6 +202,7 @@ export const EncounterServerMessage = Schema.Union([
   }),
   transcriptMessage,
   proposalMessage,
+  proposalGenerationMessage,
   Schema.Struct({
     ...version1,
     type: Schema.Literal("error"),
