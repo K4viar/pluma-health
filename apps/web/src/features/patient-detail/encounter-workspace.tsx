@@ -585,25 +585,6 @@ function ActiveEncounterWorkspace({
         </div>
       </header>
 
-      {canWrite && aiAllowed && (
-        <div
-          id="encounter-recording"
-          tabIndex={-1}
-          className="grid min-w-0 gap-2 scroll-mt-28 focus-visible:outline-2 lg:scroll-mt-48"
-        >
-          <DesktopAudioBar
-            client={live.client}
-            connected={connected}
-            encounterId={active.id}
-            patientDocuments={patientDocuments}
-            suggestTranscription={suggestTranscription}
-            remoteMicrophones={live.remoteMicrophones}
-            remoteRecorder={live.remoteRecorder}
-            onRecordingChange={setDesktopRecording}
-          />
-        </div>
-      )}
-
       <nav
         aria-label="Etapas do atendimento"
         className="sticky top-11 z-[5] flex flex-wrap items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1 lg:top-36"
@@ -660,6 +641,25 @@ function ActiveEncounterWorkspace({
           </output>
         )}
       </nav>
+
+      {canWrite && aiAllowed && (
+        <div
+          id="encounter-recording"
+          tabIndex={-1}
+          className="grid min-w-0 gap-2 scroll-mt-28 focus-visible:outline-2 lg:scroll-mt-48"
+        >
+          <DesktopAudioBar
+            client={live.client}
+            connected={connected}
+            encounterId={active.id}
+            patientDocuments={patientDocuments}
+            suggestTranscription={suggestTranscription}
+            remoteMicrophones={live.remoteMicrophones}
+            remoteRecorder={live.remoteRecorder}
+            onRecordingChange={setDesktopRecording}
+          />
+        </div>
+      )}
       <div className="grid min-w-0 items-start gap-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,27rem)]">
         <section
           ref={evolutionRef}
