@@ -1,8 +1,10 @@
 export * from "./encounter";
 export {
+  encounterProposalGenerationLabel,
   isPeerRecording,
   isRemoteMicrophonePeer,
   summarizeEncounterPeers,
+  type EncounterProposalGeneration,
 } from "./encounter-state";
 export {
   encounterTranscriptTimeline,

@@ -1,4 +1,5 @@
 import { clinicalReviewFields, clinicalReviewOptions } from "@pluma/client-runtime/rx-library";
+import { encounterProposalGenerationLabel } from "@pluma/client-runtime/realtime";
 import {
   consultationAiPreferenceOptions,
   consultationAllowsAi,
@@ -37,11 +38,13 @@ function EncounterEditor({
   encounter,
   draft,
   section,
+  onReviewProposals,
 }: {
   props: PatientPanelProps;
   encounter: Consultation;
   draft: EncounterDraft | null;
   section: "editor" | "proposals" | "documents";
+  onReviewProposals: () => void;
 }) {
   const { hub, patient, open, canWrite } = props;
   const queries = useQueryClient();
@@ -136,10 +139,29 @@ function EncounterEditor({
               conduta: form.plan,
             }}
             recording={link.recording}
+            generatingAutomatically={link.proposalGeneration === "generating"}
             editable={editable}
           />
         ))}
       <View style={{ display: section === "editor" ? "flex" : "none" }}>
+        {canWrite && aiAllowed && (
+          <Section title="Gravação do atendimento">
+            <Action
+              label="Abrir captura de áudio"
+              disabled={!editable}
+              onPress={() =>
+                open({ name: "capture", patientId: patient.id, encounterId: encounter.id })
+              }
+            />
+            <RemoteMicSyncCard link={link} />
+            <Message>
+              {link.proposalGeneration
+                ? encounterProposalGenerationLabel[link.proposalGeneration]
+                : "Ao parar a gravação, a IA prepara propostas para sua revisão."}
+            </Message>
+            <Action label="Revisar propostas" secondary onPress={onReviewProposals} />
+          </Section>
+        )}
         <Section title="Atendimento em andamento">
           <Section title="Uso de IA">
             <Message>
@@ -255,18 +277,6 @@ function EncounterEditor({
           {link.error && <Message error>{link.error}</Message>}
           {canWrite && (
             <>
-              {aiAllowed && (
-                <>
-                  <RemoteMicSyncCard link={link} />
-                  <Action
-                    label="Abrir captura de áudio"
-                    disabled={!editable}
-                    onPress={() =>
-                      open({ name: "capture", patientId: patient.id, encounterId: encounter.id })
-                    }
-                  />
-                </>
-              )}
               <Action
                 label="Proteger rascunho pessoal"
                 secondary
@@ -551,8 +561,10 @@ export function ConsultationPanel({
           <TabBar
             label="Seções do atendimento"
             tabs={[
-              { id: "editor", label: "Editor" },
-              ...(canWrite ? [{ id: "proposals", label: "Propostas" } as const] : []),
+              { id: "editor", label: "Evolução" },
+              ...(canWrite && consultationAllowsAi(selected.aiPreference)
+                ? [{ id: "proposals", label: "Propostas IA" } as const]
+                : []),
               { id: "documents", label: "Documentos" },
             ]}
             value={section === "summary" ? "editor" : section}
@@ -564,6 +576,7 @@ export function ConsultationPanel({
             encounter={selected}
             draft={draft.data?.draft ?? null}
             section={section === "summary" ? "editor" : section}
+            onReviewProposals={() => selectSection("proposals")}
           />
           {section === "documents" ? (
             <EncounterDocuments props={props} encounter={selected} />

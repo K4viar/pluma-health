@@ -34,6 +34,7 @@ export function EncounterProposals({
   manualSections,
   editable,
   recording,
+  generatingAutomatically,
 }: {
   props: PatientPanelProps;
   client: EncounterRealtimeClient;
@@ -41,6 +42,7 @@ export function EncounterProposals({
   manualSections: Readonly<Record<string, string>>;
   editable: boolean;
   recording: boolean;
+  generatingAutomatically: boolean;
 }) {
   const { hub, patient, open, user } = props;
   const discovery = useCalculatorDiscovery(hub, user.id, editable);
@@ -313,7 +315,7 @@ export function EncounterProposals({
       <Action
         label="Gerar rascunho Scribe"
         secondary
-        disabled={!editable || generating}
+        disabled={!editable || generating || generatingAutomatically}
         onPress={() => scribe.mutate(startProposal())}
       />
       {scribe.error && !cancelled && <Message error>{scribe.error.message}</Message>}
@@ -379,6 +381,7 @@ export function EncounterProposals({
         disabled={
           !editable ||
           generating ||
+          generatingAutomatically ||
           missingRouter ||
           discovery.preferences.isPending ||
           discovery.preferences.data?.enabled === false
@@ -496,7 +499,7 @@ export function EncounterProposals({
       <Action
         label="Sugerir prescrições"
         secondary
-        disabled={!editable || generating}
+        disabled={!editable || generating || generatingAutomatically}
         onPress={() => rx.mutate(startProposal())}
       />
       {rx.error && !cancelled && <Message error>{rx.error.message}</Message>}

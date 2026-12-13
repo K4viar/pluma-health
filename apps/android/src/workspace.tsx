@@ -545,7 +545,21 @@ function ShellBody({
     () =>
       void hub.afterCapture(() => {
         setTransition("pop");
-        setHistory((previous) => (previous.length > 1 ? previous.slice(0, -1) : previous));
+        setHistory((previous) => {
+          if (previous.length < 2) return previous;
+          const current = previous.at(-1);
+          const parent = previous.at(-2);
+          if (
+            current?.name === "capture" &&
+            parent?.name === "chart" &&
+            parent.patientId === current.patientId
+          )
+            return [
+              ...previous.slice(0, -2),
+              { ...parent, encounterId: current.encounterId, initialTab: "consultation" },
+            ];
+          return previous.slice(0, -1);
+        });
       }),
     [hub],
   );
@@ -997,7 +1011,7 @@ function ShellBody({
           {onOpenCapture ? (
             <Row
               icon="mic"
-              title="Abrir link de captura (QR)"
+              title="Abrir captura por QR Code"
               detail="Vincular gravação móvel a um atendimento"
               last
               onPress={() => {

@@ -1,4 +1,4 @@
-import { parseConnectLink } from "@pluma/client-runtime/connection";
+import { encodeConnectLink, parseConnectLink } from "@pluma/client-runtime/connection";
 import type { ConnectBundle, ConnectRoute } from "@pluma/contracts/pairing-token";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -6,6 +6,7 @@ import { CheckCircle2, KeyRound, Mic, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ActivityIcon, Badge, Button, Field, Input } from "../../components/ui/primitives";
 import { consumePairingToken } from "../../lib/api";
+import { androidAppLink } from "../../lib/android-app-link";
 import { loadSavedRoutes, saveConnectRoutes } from "../../lib/saved-routes";
 import { AuthFrame } from "./auth-frame";
 import { authErrorMessage } from "./auth-error";
@@ -19,10 +20,8 @@ function readInitialConnectBundle(): ConnectBundle | null {
 }
 
 export function PairingPage() {
-  const [bundle] = useState<ConnectBundle | null>(readInitialConnectBundle);
-  const [savedRoutes, setSavedRoutes] = useState<ConnectRoute[]>(() =>
-    bundle ? saveConnectRoutes(bundle.endpoints) : loadSavedRoutes(),
-  );
+  const [bundle, setBundle] = useState<ConnectBundle | null>(readInitialConnectBundle);
+  const [savedRoutes, setSavedRoutes] = useState<ConnectRoute[]>(loadSavedRoutes);
   const [token, setToken] = useState(() => bundle?.token ?? "");
   const [deviceName, setDeviceName] = useState(() =>
     bundle
@@ -32,15 +31,16 @@ export function PairingPage() {
       : "",
   );
   const [linkPaste, setLinkPaste] = useState("");
-  const [linkError, setLinkError] = useState("");
+  const [linkError, setLinkError] = useState(() =>
+    window.location.hash && !bundle ? "Gere um novo QR Code no servidor da clínica." : "",
+  );
   const routeOnlyConnected = Boolean(bundle && !bundle.token);
 
   useEffect(() => {
-    if (!bundle) return;
     if (window.location.hash || window.location.search) {
-      window.history.replaceState(null, "", window.location.pathname);
+      window.history.replaceState(window.history.state, "", window.location.pathname);
     }
-  }, [bundle]);
+  }, []);
 
   const pairingMutation = useMutation({
     mutationFn: () =>
@@ -48,20 +48,27 @@ export function PairingPage() {
         token: token.trim(),
         deviceName: deviceName.trim() || undefined,
       }),
+    onSuccess: () => {
+      if (bundle) setSavedRoutes(saveConnectRoutes(bundle.endpoints));
+    },
   });
 
   const isLinked = routeOnlyConnected || Boolean(pairingMutation.data);
 
-  function applyPastedLink(raw: string) {
-    setLinkPaste(raw);
-    const parsed = parseConnectLink(raw);
+  function applyPastedLink() {
+    const parsed = parseConnectLink(linkPaste);
     if (!parsed) {
-      setLinkError(raw.trim() ? "Link de conexão inválido." : "");
+      setLinkError("Informe o link HTTPS do QR Code de conexão.");
       return;
     }
     setLinkError("");
-    setSavedRoutes(saveConnectRoutes(parsed.endpoints));
-    if (parsed.token) setToken(parsed.token);
+    const link = encodeConnectLink(parsed);
+    if (new URL(link).origin !== window.location.origin) {
+      window.location.assign(link);
+      return;
+    }
+    setBundle(parsed);
+    setToken(parsed.token ?? "");
   }
 
   return (
@@ -70,6 +77,14 @@ export function PairingPage() {
       title={isLinked ? "Servidor conectado" : "Conectar ao servidor"}
     >
       <div className="grid gap-4" data-testid="pairing-page">
+        {bundle && /Android/iu.test(navigator.userAgent) && !pairingMutation.data ? (
+          <a
+            className="btn-primary inline-flex w-fit items-center rounded-md px-3 py-2"
+            href={androidAppLink("connect", encodeConnectLink(bundle))}
+          >
+            Abrir no app Android
+          </a>
+        ) : null}
         {savedRoutes.length > 0 ? (
           <div className="grid gap-2 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-3 text-xs">
             <div className="flex items-center gap-1.5 font-medium text-clinical-text">
@@ -113,12 +128,18 @@ export function PairingPage() {
                 className="btn-primary inline-flex min-h-10 items-center gap-1.5 rounded-md px-3 text-sm font-medium"
                 to="/login"
                 search={{ next: "/microphone" }}
+                onClick={() => {
+                  if (routeOnlyConnected && bundle) saveConnectRoutes(bundle.endpoints);
+                }}
               >
                 <Mic size={15} /> Entrar e usar como microfone
               </Link>
               <Link
                 className="inline-flex min-h-10 items-center rounded-md border border-clinical-border bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle"
                 to="/login"
+                onClick={() => {
+                  if (routeOnlyConnected && bundle) saveConnectRoutes(bundle.endpoints);
+                }}
               >
                 Entrar no prontuário
               </Link>
@@ -133,13 +154,23 @@ export function PairingPage() {
             }}
           >
             {!bundle ? (
-              <Field label="Colar link do QR Code (opcional)">
-                <Input
-                  value={linkPaste}
-                  placeholder="https://.../pairing#connect=..."
-                  onChange={(event) => applyPastedLink(event.target.value)}
-                />
-              </Field>
+              <div className="grid gap-2">
+                <Field label="Link do QR Code">
+                  <Input
+                    value={linkPaste}
+                    placeholder="https://.../pairing#connect=..."
+                    onChange={(event) => setLinkPaste(event.target.value)}
+                  />
+                </Field>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={!linkPaste.trim()}
+                  onClick={applyPastedLink}
+                >
+                  Abrir link de conexão
+                </Button>
+              </div>
             ) : null}
             {linkError ? (
               <p className="text-xs text-clinical-danger-ink" role="alert">
@@ -174,8 +205,7 @@ export function PairingPage() {
               {pairingMutation.isPending ? "Validando conexão..." : "Validar e conectar"}
             </Button>
             <p className="text-sm text-clinical-muted">
-              O pareamento acontece uma única vez para salvar os endereços do servidor. Depois da
-              validação, selecione seu perfil local para entrar.
+              Após validar o token, entre com sua conta da clínica.
             </p>
           </form>
         )}

@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { SignedPdfActions } from "../signed-pdf-actions";
 import { VidaasSigningPanel } from "../vidaas-signing-panel";
 import type { RxSuggestionContext } from "@pluma/client-runtime/rx-library";
+import { encounterProposalGenerationLabel } from "@pluma/client-runtime";
 import {
   clinicalTemplateFields,
   countClinicalTemplateFields,
@@ -318,6 +319,7 @@ function ActiveEncounterWorkspace({
   const [dock, setDock] = useState<"ai" | "transcript" | "conduct">("transcript");
   const [conduct, setConduct] = useState<Conduct>("Sinais");
   const toolsRef = useRef<HTMLElement>(null);
+  const evolutionRef = useRef<HTMLElement>(null);
   const aiPreference = useMutation({
     mutationFn: (value: ConsultationAiPreference) =>
       updateConsultation(active.id, { expectedUpdatedAt: active.updatedAt, aiPreference: value }),
@@ -336,13 +338,6 @@ function ActiveEncounterWorkspace({
   });
   const visibleDock = aiAllowed ? dock : "conduct";
   const [desktopRecording, setDesktopRecording] = useState(false);
-  const seenProposalIds = useRef<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    const fresh = Object.keys(live.proposals).filter((id) => !seenProposalIds.current.has(id));
-    if (fresh.length === 0) return;
-    seenProposalIds.current = new Set([...seenProposalIds.current, ...fresh]);
-    setDock("ai");
-  }, [live.proposals]);
   useImperativeHandle(calculatorActionsRef, () => ({
     calculate: async (calculatorId, signal) => {
       if (!aiAllowed) throw new Error("Este atendimento está no modo sem IA.");
@@ -491,7 +486,13 @@ function ActiveEncounterWorkspace({
     connected &&
     !documentBusy &&
     !documentDirty &&
+    !desktopRecording &&
     !live.recording;
+  const generation = live.proposalGeneration;
+  const openTools = (next: "ai" | "transcript" | "conduct") => {
+    setDock(next);
+    toolsRef.current?.focus();
+  };
   const document =
     tab.kind === "document" ? documents.data?.documents.find(({ id }) => id === tab.id) : undefined;
   const tabs = [
@@ -543,7 +544,6 @@ function ActiveEncounterWorkspace({
           </div>
         </div>
         <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
-          {aiAllowed && <EncounterAudioReviewControl review={audioReview} />}
           {canWrite && aiAllowed && (
             <Button
               size="sm"
@@ -582,35 +582,87 @@ function ActiveEncounterWorkspace({
           >
             <Printer size={14} /> Assinar e imprimir
           </Button>
-          {canWrite && (
-            <Button
-              size="sm"
-              className="shrink-0 whitespace-nowrap"
-              disabled={!canReviewCompletion}
-              onClick={() => setConfirmingCompletion(true)}
-            >
-              <CheckCircle2 size={14} /> Revisar e concluir
-            </Button>
-          )}
         </div>
       </header>
 
-      <div className="sticky top-11 lg:top-36 z-[5] flex flex-wrap gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1 xl:hidden">
-        <a
-          href="#encounter-evolution"
-          className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-medium text-clinical-primary focus-visible:outline-2"
+      {canWrite && aiAllowed && (
+        <div
+          id="encounter-recording"
+          tabIndex={-1}
+          className="grid min-w-0 gap-2 scroll-mt-28 focus-visible:outline-2 lg:scroll-mt-48"
         >
-          Ir para registro
-        </a>
-        <a
-          href="#encounter-tools"
-          className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-medium text-clinical-primary focus-visible:outline-2"
+          <DesktopAudioBar
+            client={live.client}
+            connected={connected}
+            encounterId={active.id}
+            patientDocuments={patientDocuments}
+            suggestTranscription={suggestTranscription}
+            remoteMicrophones={live.remoteMicrophones}
+            remoteRecorder={live.remoteRecorder}
+            onRecordingChange={setDesktopRecording}
+          />
+        </div>
+      )}
+
+      <nav
+        aria-label="Etapas do atendimento"
+        className="sticky top-11 z-[5] flex flex-wrap items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1 lg:top-36"
+      >
+        {canWrite && aiAllowed && (
+          <a
+            href="#encounter-recording"
+            className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-medium text-clinical-primary focus-visible:outline-2"
+          >
+            Gravação
+          </a>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={async () => {
+            if (tab.kind === "evolution" || (await selectTab({ kind: "evolution" })))
+              evolutionRef.current?.focus();
+          }}
         >
-          Ir para ferramentas e condutas
-        </a>
-      </div>
+          Evolução
+        </Button>
+        {canWrite && aiAllowed && (
+          <Button
+            size="sm"
+            variant={generation === "ready" || generation === "partial" ? "secondary" : "ghost"}
+            onClick={() => openTools("ai")}
+          >
+            <Sparkles size={14} /> Revisar propostas
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={() => openTools("conduct")}>
+          Condutas
+        </Button>
+        {canWrite && (
+          <Button
+            size="sm"
+            disabled={!canReviewCompletion}
+            onClick={() => setConfirmingCompletion(true)}
+          >
+            <CheckCircle2 size={14} /> Revisar e concluir
+          </Button>
+        )}
+        {canWrite && aiAllowed && (
+          <output
+            data-testid="encounter-proposal-generation"
+            className="px-2 text-xs text-clinical-muted"
+          >
+            {desktopRecording || live.recording
+              ? "Você pode escrever a evolução durante a gravação."
+              : generation
+                ? encounterProposalGenerationLabel[generation]
+                : "Ao parar a gravação, a IA prepara propostas para sua revisão."}
+          </output>
+        )}
+      </nav>
       <div className="grid min-w-0 items-start gap-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,27rem)]">
         <section
+          ref={evolutionRef}
           id="encounter-evolution"
           tabIndex={-1}
           className="min-w-0 scroll-mt-28 lg:scroll-mt-48 rounded-md focus-visible:outline-2"
@@ -793,7 +845,7 @@ function ActiveEncounterWorkspace({
                 confirmingCompletion
                   ? {
                       canConfirm: canReviewCompletion,
-                      recording: live.recording,
+                      recording: desktopRecording || live.recording,
                       signedDocuments: signedDocs,
                       onClose: () => setConfirmingCompletion(false),
                       onEdit: () => {
@@ -882,18 +934,6 @@ function ActiveEncounterWorkspace({
                 {documentAction.error.message}
               </p>
             )}
-            {canWrite && aiAllowed && (
-              <DesktopAudioBar
-                client={live.client}
-                connected={connected}
-                encounterId={active.id}
-                patientDocuments={patientDocuments}
-                suggestTranscription={suggestTranscription}
-                remoteMicrophones={live.remoteMicrophones}
-                remoteRecorder={live.remoteRecorder}
-                onRecordingChange={setDesktopRecording}
-              />
-            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div aria-label="Registros vinculados" className="flex flex-wrap gap-1">
                 <Badge tone="slate">{linkedVitals.length} sinais</Badge>
@@ -901,15 +941,6 @@ function ActiveEncounterWorkspace({
                 <Badge tone="slate">{linkedExamRequests.length} exames</Badge>
                 <Badge tone="slate">{linkedCertificates.length} atestados</Badge>
               </div>
-              {canWrite && (
-                <Button
-                  variant="secondary"
-                  disabled={!canReviewCompletion}
-                  onClick={() => setConfirmingCompletion(true)}
-                >
-                  Revisar e concluir
-                </Button>
-              )}
             </div>
           </div>
         </section>
@@ -931,8 +962,8 @@ function ActiveEncounterWorkspace({
             <div className="flex flex-wrap gap-1">
               {(
                 [
-                  { id: "ai", label: "Propostas IA" },
                   { id: "transcript", label: "Transcrição" },
+                  { id: "ai", label: "Propostas IA" },
                   { id: "conduct", label: "Condutas rápidas" },
                 ] as const
               )
@@ -993,12 +1024,14 @@ function ActiveEncounterWorkspace({
           )}
           {aiAllowed && (
             <div hidden={visibleDock !== "ai"}>
+              <EncounterAudioReviewControl review={audioReview} />
               <EncounterAiSidebar
                 audioReview={audioReview}
                 encounterId={active.id}
                 liveProposals={live.proposals}
                 receiveProposal={live.receiveProposal}
                 canInsert={connected && canWrite}
+                generatingAutomatically={generation === "generating"}
                 canPrescribe={canWrite && safetyState === "ready" && recordsState === "ready"}
                 isEditorReady={() => Boolean(noteActions.current?.canEdit())}
                 prepareProposals={async () => {

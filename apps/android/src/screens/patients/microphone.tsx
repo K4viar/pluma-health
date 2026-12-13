@@ -139,7 +139,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
   const statusHeadline = localBusy
     ? {
         idle: "Pronto para gravar",
-        starting: "Preparando microfone e transcrição…",
+        starting: "Abrindo microfone…",
         recording: "Gravando e sincronizando ao vivo",
         stopping: "Finalizando e salvando transcrição…",
       }[voiceState.phase]

@@ -98,7 +98,7 @@ export function MicrophoneModePage() {
   const statusHeadline = mic.localBusy
     ? {
         idle: "Pronto para gravar",
-        starting: "Preparando microfone e transcrição...",
+        starting: "Abrindo microfone…",
         recording: "Gravando e sincronizando ao vivo",
         stopping: "Finalizando e salvando transcrição...",
       }[mic.voiceState.phase]

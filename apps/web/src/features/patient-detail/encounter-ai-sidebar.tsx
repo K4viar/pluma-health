@@ -57,6 +57,7 @@ export function EncounterAiSidebar({
   liveProposals,
   receiveProposal,
   canInsert,
+  generatingAutomatically,
   canPrescribe,
   isEditorReady,
   prepareProposals,
@@ -72,6 +73,7 @@ export function EncounterAiSidebar({
   liveProposals: Readonly<Record<string, EncounterProposalEvent>>;
   receiveProposal: (event: EncounterProposalEvent) => void;
   canInsert: boolean;
+  generatingAutomatically: boolean;
   canPrescribe: boolean;
   isEditorReady: () => boolean;
   prepareProposals: () => Promise<void>;
@@ -170,7 +172,7 @@ export function EncounterAiSidebar({
             <Button
               variant="secondary"
               data-testid="scribe-merge-button"
-              disabled={propose.isPending || !canInsert}
+              disabled={propose.isPending || generatingAutomatically || !canInsert}
               onClick={() => startProposal("scribe")}
             >
               Gerar rascunho clínico
@@ -179,6 +181,7 @@ export function EncounterAiSidebar({
               variant="secondary"
               disabled={
                 propose.isPending ||
+                generatingAutomatically ||
                 !canInsert ||
                 missingScore ||
                 !discoveryEnabled ||
@@ -190,7 +193,7 @@ export function EncounterAiSidebar({
             </Button>
             <Button
               variant="secondary"
-              disabled={propose.isPending || !canInsert || missingRx}
+              disabled={propose.isPending || generatingAutomatically || !canInsert || missingRx}
               onClick={() => startProposal("rx")}
             >
               Sugerir prescrições

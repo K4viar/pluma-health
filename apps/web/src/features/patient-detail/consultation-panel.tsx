@@ -1019,7 +1019,7 @@ function EncounterNoteEditor({
             </div>
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2 border-t border-clinical-border bg-clinical-surface py-2 lg:sticky lg:bottom-0 lg:z-[4]">
+        <div className="sticky bottom-0 z-[4] flex flex-wrap items-center gap-2 border-t border-clinical-border bg-clinical-surface py-2">
           <Button disabled={!canSave} onClick={() => saveMutation.mutate(false)}>
             {saveMutation.isPending ? (
               <ActivityIcon kind="upload" size={16} className="text-current" />

@@ -48,10 +48,26 @@ export async function executeNative(request: DeviceExecutionRequest, signal: Abo
   const cancel = () => void bridge.cancel(id).catch(() => {});
   signal.addEventListener("abort", cancel, { once: true });
   try {
-    const reply = Schema.decodeUnknownSync(DeviceExecutionReply, { onExcessProperty: "error" })(
-      await bridge.execute({ id, request }),
-    );
-    signal.throwIfAborted();
+    const decodeReply = Schema.decodeUnknownSync(DeviceExecutionReply, {
+      onExcessProperty: "error",
+    });
+    const deadline = performance.now() + 15_000;
+    const send = async (): Promise<typeof DeviceExecutionReply.Type> => {
+      const reply = decodeReply(await bridge.execute({ id, request }));
+      signal.throwIfAborted();
+      if (
+        !reply.ok &&
+        reply.code === "backpressure" &&
+        request.kind === "transcription_frame" &&
+        performance.now() < deadline
+      ) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+        signal.throwIfAborted();
+        return send();
+      }
+      return reply;
+    };
+    const reply = await send();
     if (!reply.ok)
       throw new Error(
         reply.code === "busy"

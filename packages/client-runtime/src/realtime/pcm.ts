@@ -3,7 +3,6 @@ import { Schema } from "effect";
 import {
   AudioStreamConfig,
   audioFinalizationTimeoutMs,
-  audioStartTimeoutMs,
 } from "@pluma/contracts/realtime/audio-stream";
 import { AudioStreamId } from "@pluma/contracts/primitives/ids";
 import {
@@ -30,7 +29,7 @@ export interface PcmAudioStreamSender {
   start(config?: AudioStreamConfig): Promise<void>;
   /** Resolves when the frame enters the local queue. Use stop to await delivery and finalization. */
   pushPcmChunk(pcm: Int16Array | Uint8Array, turns?: Turns): Promise<void>;
-  stop(turns?: Turns): Promise<void>;
+  stop(turns?: Turns, deviceIncomplete?: true): Promise<void>;
   abortDevice?(): void;
   getStatus(): PcmAudioStatus;
 }
@@ -56,6 +55,7 @@ interface Recording {
   config: AudioStreamConfig;
   frames: Map<number, { bytes: Uint8Array<ArrayBuffer>; turns?: Turns }>;
   finalTurns?: Turns;
+  deviceIncomplete?: true;
   nextSequence: number;
   lastAck: number;
   delivery: Delivery;
@@ -115,11 +115,7 @@ export function bindAudioSender(transport: {
       reply,
       timeout: setTimeout(
         () => transport.interrupt(),
-        reply === "stop"
-          ? audioFinalizationTimeoutMs + 5_000
-          : reply === "start"
-            ? audioStartTimeoutMs + 5_000
-            : 15_000,
+        reply === "stop" ? audioFinalizationTimeoutMs + 5_000 : 15_000,
       ),
     };
     try {
@@ -159,6 +155,7 @@ export function bindAudioSender(transport: {
               ...control,
               type: "audio.stop",
               ...(recording.finalTurns && { deviceTurns: recording.finalTurns }),
+              ...(recording.deviceIncomplete && { deviceIncomplete: true }),
             },
             "stop",
           );
@@ -222,7 +219,7 @@ export function bindAudioSender(transport: {
         reset(new Error("Captura de dispositivo interrompida."));
       }
     },
-    async stop(turns) {
+    async stop(turns, deviceIncomplete) {
       if (failure) throw failure;
       if (!recording) return;
       if (recording.delivery.kind === "new") {
@@ -234,6 +231,7 @@ export function bindAudioSender(transport: {
       if (turns && new TextEncoder().encode(JSON.stringify(turns)).length > 180_000)
         throw new Error("Lote de transcrição excede limite.");
       if (turns) recording.finalTurns = turns;
+      if (deviceIncomplete) recording.deviceIncomplete = true;
       recording.stop ??= Promise.withResolvers<void>();
       const done = recording.stop.promise;
       if (recording.delivery.kind === "awaiting" && recording.delivery.reply === "start") {

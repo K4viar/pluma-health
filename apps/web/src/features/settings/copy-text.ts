@@ -1,15 +1,7 @@
 export async function copyText(value: string): Promise<void> {
-  if (navigator.clipboard?.writeText) {
+  try {
     await navigator.clipboard.writeText(value);
-    return;
+  } catch {
+    throw new Error("Não foi possível copiar. Selecione e copie o texto manualmente.");
   }
-  const input = document.createElement("textarea");
-  input.value = value;
-  input.style.position = "fixed";
-  input.style.opacity = "0";
-  document.body.append(input);
-  input.select();
-  const copied = document.execCommand("copy");
-  input.remove();
-  if (!copied) throw new Error("Selecione e copie o texto manualmente.");
 }

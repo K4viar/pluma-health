@@ -34,11 +34,10 @@ import {
 
 export const platform: {
   getOrigin(): string;
-  setOrigin(origin: string): void;
+  setConnection(origin: string, routesJson: string): void;
   getThemePreference?(): string;
   setThemePreference?(theme: "system" | "light" | "dark"): void;
   getSavedRoutes?(): string;
-  setSavedRoutes?(routesJson: string): void;
   getRoutePreference?(): string;
   setRoutePreference?(preference: "auto" | "tailscale-first" | "lan-first"): void;
   clearCookies(): boolean;

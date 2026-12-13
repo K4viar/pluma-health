@@ -288,113 +288,6 @@ export function DesktopAudioBar({
       aria-label="Gravação de áudio no computador"
       className="grid gap-2 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-clinical-text shadow-sm"
     >
-      {phase === "idle" && !remoteRecordingActive && (
-        <div className="grid gap-2">
-          <Field label="Armazenamento do áudio">
-            <Select
-              value={archiveFormat}
-              onChange={(event) => {
-                setArchiveFormat(
-                  event.target.value === "temporary"
-                    ? "temporary"
-                    : Schema.decodeUnknownSync(ArchiveAudioFormat)(event.target.value),
-                );
-                setAttested(false);
-              }}
-            >
-              <option value="temporary">Temporário — somente transcrição</option>
-              <option value="opus-12">Opus 12 kbps</option>
-              <option value="opus-16">Opus 16 kbps</option>
-              <option value="opus-24">Opus 24 kbps</option>
-              <option value="opus-32">Opus 32 kbps</option>
-              <option value="opus-64">Opus 64 kbps</option>
-              <option value="flac">FLAC — sem perdas</option>
-              <option value="pcm">PCM — WAV</option>
-            </Select>
-          </Field>
-          {archiveFormat !== "temporary" && (
-            <>
-              <Field label="PDF de autorização assinada deste atendimento">
-                <Select
-                  value={consentId}
-                  onChange={(event) => {
-                    setConsentId(event.target.value);
-                    setAttested(false);
-                  }}
-                >
-                  <option value="">Selecione um documento autorizado</option>
-                  {consentDocuments.map((document) => (
-                    <option key={document.id} value={document.id}>
-                      {document.title}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Política de guarda do áudio">
-                <Select
-                  value={retentionMode}
-                  onChange={(event) => {
-                    setRetentionMode(event.target.value === "review" ? "review" : "indefinite");
-                    setAttested(false);
-                  }}
-                >
-                  <option value="indefinite">Indefinida — sem expiração programada</option>
-                  <option value="review">Revisar necessidade de guarda em uma data</option>
-                </Select>
-              </Field>
-              {retentionMode === "review" && (
-                <Field label="Data de revisão da guarda">
-                  <input
-                    type="date"
-                    value={reviewDate}
-                    onChange={(event) => {
-                      setReviewDate(event.target.value);
-                      setAttested(false);
-                    }}
-                  />
-                </Field>
-              )}
-              <Field label="Justificativa da guarda">
-                <textarea
-                  rows={2}
-                  maxLength={500}
-                  value={retentionReason}
-                  onChange={(event) => {
-                    setRetentionReason(event.target.value);
-                    setAttested(false);
-                  }}
-                  className="rounded-md border border-clinical-border bg-clinical-surface p-2"
-                />
-              </Field>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={attested}
-                  onChange={(event) => setAttested(event.target.checked)}
-                />
-                Confirmo que conferi a autorização assinada, informei a finalidade clínica e de
-                defesa de direitos, a política de guarda selecionada e que a recusa não prejudica o
-                atendimento.
-              </label>
-              <p className="text-xs text-clinical-muted">
-                O áudio será documento complementar ao prontuário e será incluído nas cópias. O
-                sistema não valida a assinatura do PDF. Esta opção não permite exclusão automática.
-              </p>
-            </>
-          )}
-        </div>
-      )}
-      {nativeStatus.data?.enabled && nativeStatus.data.capabilities.transcription && (
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            disabled={phase !== "idle"}
-            checked={useNative}
-            onChange={(event) => setUseNative(event.target.checked)}
-          />
-          Transcrever neste computador (Nemotron). O áudio ainda será enviado ao cofre para revisão.
-        </label>
-      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
@@ -489,39 +382,155 @@ export function DesktopAudioBar({
                         : hasMicrophone === null
                           ? "Verificando microfone"
                           : "Microfone disponível",
-                  starting: "Preparando microfone e motor de transcrição. Aguarde para falar.",
-                  recording: "Motor pronto · Gravando",
+                  starting: "Abrindo microfone…",
+                  recording: "Gravando · você já pode falar",
                   stopping: "Salvando transcrição…",
                 }[phase]}
         </output>
-        <Field label="Trocar microfone">
-          <Select
-            value={device}
-            onChange={(event) => setDevice(event.target.value)}
-            disabled={phase !== "idle" || remoteRecordingActive}
-          >
-            <option value="">Microfone padrão</option>
-            {microphones.map((mic, index) => (
-              <option key={mic.deviceId} value={mic.deviceId}>
-                {mic.label || `Microfone ${index + 1}`}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={share}
-            onChange={(event) => setShare(event.target.checked)}
-            disabled={
-              phase !== "idle" ||
-              remoteRecordingActive ||
-              typeof navigator.mediaDevices?.getDisplayMedia !== "function"
-            }
-          />
-          Compartilhar tela do atendimento
-        </label>
       </div>
+      <details className="text-sm">
+        <summary className="w-fit cursor-pointer rounded px-1 py-1 text-clinical-primary focus-visible:outline-2">
+          Opções de gravação
+        </summary>
+        <div className="mt-2 grid gap-3 rounded-md border border-clinical-border p-3">
+          {phase === "idle" && !remoteRecordingActive && (
+            <div className="grid gap-2">
+              <Field label="Armazenamento do áudio">
+                <Select
+                  value={archiveFormat}
+                  onChange={(event) => {
+                    setArchiveFormat(
+                      event.target.value === "temporary"
+                        ? "temporary"
+                        : Schema.decodeUnknownSync(ArchiveAudioFormat)(event.target.value),
+                    );
+                    setAttested(false);
+                  }}
+                >
+                  <option value="temporary">Temporário — somente transcrição</option>
+                  <option value="opus-12">Opus 12 kbps</option>
+                  <option value="opus-16">Opus 16 kbps</option>
+                  <option value="opus-24">Opus 24 kbps</option>
+                  <option value="opus-32">Opus 32 kbps</option>
+                  <option value="opus-64">Opus 64 kbps</option>
+                  <option value="flac">FLAC — sem perdas</option>
+                  <option value="pcm">PCM — WAV</option>
+                </Select>
+              </Field>
+              {archiveFormat !== "temporary" && (
+                <>
+                  <Field label="PDF de autorização assinada deste atendimento">
+                    <Select
+                      value={consentId}
+                      onChange={(event) => {
+                        setConsentId(event.target.value);
+                        setAttested(false);
+                      }}
+                    >
+                      <option value="">Selecione um documento autorizado</option>
+                      {consentDocuments.map((document) => (
+                        <option key={document.id} value={document.id}>
+                          {document.title}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Política de guarda do áudio">
+                    <Select
+                      value={retentionMode}
+                      onChange={(event) => {
+                        setRetentionMode(event.target.value === "review" ? "review" : "indefinite");
+                        setAttested(false);
+                      }}
+                    >
+                      <option value="indefinite">Indefinida — sem expiração programada</option>
+                      <option value="review">Revisar necessidade de guarda em uma data</option>
+                    </Select>
+                  </Field>
+                  {retentionMode === "review" && (
+                    <Field label="Data de revisão da guarda">
+                      <input
+                        type="date"
+                        value={reviewDate}
+                        onChange={(event) => {
+                          setReviewDate(event.target.value);
+                          setAttested(false);
+                        }}
+                      />
+                    </Field>
+                  )}
+                  <Field label="Justificativa da guarda">
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      value={retentionReason}
+                      onChange={(event) => {
+                        setRetentionReason(event.target.value);
+                        setAttested(false);
+                      }}
+                      className="rounded-md border border-clinical-border bg-clinical-surface p-2"
+                    />
+                  </Field>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={attested}
+                      onChange={(event) => setAttested(event.target.checked)}
+                    />
+                    Confirmo que conferi a autorização assinada, informei a finalidade clínica e de
+                    defesa de direitos, a política de guarda selecionada e que a recusa não
+                    prejudica o atendimento.
+                  </label>
+                  <p className="text-xs text-clinical-muted">
+                    O áudio será documento complementar ao prontuário e será incluído nas cópias. O
+                    sistema não valida a assinatura do PDF. Esta opção não permite exclusão
+                    automática.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+          {nativeStatus.data?.enabled && nativeStatus.data.capabilities.transcription && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                disabled={phase !== "idle"}
+                checked={useNative}
+                onChange={(event) => setUseNative(event.target.checked)}
+              />
+              Transcrever neste computador (Nemotron). O áudio ainda será enviado ao cofre para
+              revisão.
+            </label>
+          )}
+          <Field label="Trocar microfone">
+            <Select
+              value={device}
+              onChange={(event) => setDevice(event.target.value)}
+              disabled={phase !== "idle" || remoteRecordingActive}
+            >
+              <option value="">Microfone padrão</option>
+              {microphones.map((mic, index) => (
+                <option key={mic.deviceId} value={mic.deviceId}>
+                  {mic.label || `Microfone ${index + 1}`}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={share}
+              onChange={(event) => setShare(event.target.checked)}
+              disabled={
+                phase !== "idle" ||
+                remoteRecordingActive ||
+                typeof navigator.mediaDevices?.getDisplayMedia !== "function"
+              }
+            />
+            Compartilhar tela do atendimento
+          </label>
+        </div>
+      </details>
       {primaryPhone || remoteRecordingActive ? (
         <div
           data-testid="desktop-remote-mic-strip"

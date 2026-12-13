@@ -20,26 +20,35 @@ const fakeFallbackFetch: Fetch = async (input) => {
 };
 
 describe("T3-Connect-style QR connect links and voice level metering", () => {
-  test("encodes and parses fragment connect links (web and app scheme) with multi-route priority", () => {
+  test("encodes and parses HTTPS fragment connect links with multi-route priority", () => {
     const token = "pluma-abcdefghijklmnopqrstuvwxyz012345";
     const routes = [
       { url: "http://192.168.15.42:8787", provider: "lan" as const, label: "LAN" },
+      { url: "https://clinica.local", provider: "lan" as const },
       { url: "https://clinica.example.ts.net", provider: "tailscale" as const, label: "Tailscale" },
+      { url: "https://127.0.0.1:8787", provider: "loopback" as const },
     ];
 
     const autoOrder = prioritizeConnectRoutes(routes, "auto");
     expect(autoOrder.map((route) => route.url)).toEqual([
       "https://clinica.example.ts.net",
+      "https://clinica.local",
       "http://192.168.15.42:8787",
+      "https://127.0.0.1:8787",
     ]);
 
     const lanFirst = prioritizeConnectRoutes(routes, "lan-first");
     expect(lanFirst.map((route) => route.url)).toEqual([
+      "https://clinica.local",
       "http://192.168.15.42:8787",
       "https://clinica.example.ts.net",
+      "https://127.0.0.1:8787",
     ]);
 
-    const webLink = encodeConnectLink({ token, endpoints: routes, label: "Clínica Central" });
+    const webLink = encodeConnectLink(
+      { token, endpoints: routes, label: "Clínica Central" },
+      "auto",
+    );
     expect(webLink.startsWith("https://clinica.example.ts.net/pairing#connect=")).toBe(true);
     const parsedWeb = parseConnectLink(webLink);
     expect(parsedWeb).not.toBeNull();
@@ -47,17 +56,12 @@ describe("T3-Connect-style QR connect links and voice level metering", () => {
     expect(parsedWeb?.label).toBe("Clínica Central");
     expect(parsedWeb?.endpoints.map((route) => route.url)).toEqual([
       "https://clinica.example.ts.net",
-      "http://192.168.15.42:8787",
+      "https://clinica.local",
     ]);
-
-    const appLink = encodeConnectLink({
-      token,
-      endpoints: routes,
-      label: "Clínica Central",
-      scheme: "app",
-    });
-    expect(appLink.startsWith("plumahealth://connect#connect=")).toBe(true);
-    expect(parseConnectLink(appLink)?.token).toBe(token);
+    expect(
+      parseConnectLink(webLink.replace("clinica.example.ts.net", "other.example.ts.net")),
+    ).toBeNull();
+    expect(() => encodeConnectLink({ token, endpoints: [routes[0]!, routes[3]!] })).toThrow();
 
     const routeOnlyLink = encodeConnectLink({ endpoints: routes, label: "Sem token" });
     const parsedRouteOnly = parseConnectLink(routeOnlyLink);
@@ -65,7 +69,7 @@ describe("T3-Connect-style QR connect links and voice level metering", () => {
     expect(parsedRouteOnly?.endpoints.length).toBe(2);
 
     const saved = parseSavedRoutes(serializeSavedRoutes(routes));
-    expect(saved.length).toBe(2);
+    expect(saved.length).toBe(4);
     expect(classifyOriginProvider("https://clinica.example.ts.net")).toBe("tailscale");
     expect(classifyOriginProvider("http://100.88.14.9:8787")).toBe("tailscale");
     expect(classifyOriginProvider("http://192.168.15.42:8787")).toBe("lan");

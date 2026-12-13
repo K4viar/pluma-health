@@ -3,6 +3,15 @@ import type { Page } from "@playwright/test";
 export const vaultRecoveryPassphrase = "e2e-native-vault-recovery-password";
 export const apiBaseUrl = process.env.PLUMA_TEST_API_URL ?? "http://127.0.0.1:18877";
 
+export async function createManualPairingToken(page: Page, label: string): Promise<string> {
+  const response = await page.request.post(`${apiBaseUrl}/api/pairing-tokens`, {
+    headers: { Origin: new URL(page.url()).origin },
+    data: { label, ttlMinutes: 10 },
+  });
+  expect(response.status()).toBe(201);
+  return (await response.json()).token;
+}
+
 const adminName = "Dra. E2E";
 const adminPassword = vaultRecoveryPassphrase;
 

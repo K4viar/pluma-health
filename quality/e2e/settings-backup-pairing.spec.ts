@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
+  createManualPairingToken,
   expectNoSeriousAccessibilityViolations,
   openMainNavigation,
   signInAsAdmin,
@@ -49,12 +50,10 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   await usersPanel.getByRole("button", { name: "Criar usuário" }).click();
   await expect(usersPanel.getByText("Clínico E2E")).toBeVisible();
 
-  await page.getByLabel("Nome do celular (opcional)", { exact: true }).fill("Tablet E2E");
-  await page.getByRole("button", { name: "Gerar QR Code de conexão", exact: true }).click();
-  await expect(page.getByTestId("server-connect-qr")).toBeVisible();
-  const connectLink = page.getByLabel("Link de conexão única", { exact: true });
-  await expect(connectLink).toHaveValue(/\/pairing#connect=/u);
-  const connectUrl = await connectLink.inputValue();
+  await expect(
+    page.getByRole("link", { name: "Configurar acesso local e Tailscale" }),
+  ).toBeVisible();
+  const token = await createManualPairingToken(page, "Tablet E2E");
 
   await page.getByRole("button", { name: "Backup e dados", exact: true }).click();
   await page.getByRole("button", { name: "Criar cópia completa agora" }).click();
@@ -85,9 +84,9 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
 
   await page.getByRole("button", { name: "Bloquear sessão", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/u);
-  await page.goto(connectUrl);
+  await page.goto("/pairing");
   await expect(page).toHaveURL(/\/pairing$/u);
-  await expect(page.getByLabel("Token de pareamento")).toHaveValue(/^pluma-/u);
+  await page.getByLabel("Token de pareamento").fill(token);
   await page.getByLabel("Nome deste dispositivo").fill("Tablet E2E");
   await page.getByRole("button", { name: "Validar e conectar" }).click();
   await expect(page.getByText("Token validado para este acesso inicial")).toBeVisible();

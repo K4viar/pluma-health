@@ -3,7 +3,6 @@ import type { Hono } from "hono";
 import type { WSContext } from "hono/ws";
 import { AiPipelineError } from "@pluma/ai-pipeline";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import type { AudioStreamId } from "@pluma/contracts/primitives/ids";
 import {
   EncounterClientControl,
   EncounterServerMessage,
@@ -12,6 +11,7 @@ import {
 import { DateTimeString, UuidString } from "@pluma/contracts/schema";
 import type { PresenceDetails, YjsRoomConnection } from "@pluma/realtime-sync";
 import { EncounterAudioService } from "@pluma/server-runtime/encounter-audio";
+import { EncounterAiService } from "@pluma/server-runtime/encounter-ai";
 import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
 import { EncounterEvents } from "@pluma/server-runtime/encounter-events";
 import { EncounterFocusService } from "@pluma/server-runtime/encounter-focus";
@@ -49,22 +49,21 @@ export function registerNativeEncounterWebSocket(
       A,
       E,
       | EncounterAudioService
+      | EncounterAiService
       | EncounterCollaboration
       | EncounterFocusService
       | WebSocketConnectionsService
       | WebSocketTickets
     >,
-    signal?: AbortSignal,
   ) => {
-    const result = await input.runtime.runPromiseExit(program, { signal });
+    const result = await input.runtime.runPromiseExit(program);
     if (Exit.isFailure(result)) throw Cause.squash(result.cause);
     return result.value;
   };
 
   const audio = <A, E>(
     use: (service: typeof EncounterAudioService.Service) => Effect.Effect<A, E>,
-    signal?: AbortSignal,
-  ) => run(Effect.flatMap(EncounterAudioService, use), signal);
+  ) => run(Effect.flatMap(EncounterAudioService, use));
 
   app.get(
     "/ws/encounters/:encounterId",
@@ -116,11 +115,6 @@ export function registerNativeEncounterWebSocket(
       let expiresAt = initial.expiresAt;
       const connectionId = newId();
       let open = true;
-      const abortStart = new AbortController();
-      const starts = new Map<
-        AudioStreamId,
-        { cancel: AbortController; done: Promise<{ lastAckedSequence: number }> }
-      >();
       let room: YjsRoomConnection | undefined;
       let joined = false;
       let registeredFocus = false;
@@ -156,7 +150,6 @@ export function registerNativeEncounterWebSocket(
       const close = (socket: WSContext, code: number, reason: string) => {
         if (!open) return;
         open = false;
-        abortStart.abort();
         socket.close(code, reason);
       };
       const hasAccess = (socket: WSContext) => {
@@ -212,19 +205,23 @@ export function registerNativeEncounterWebSocket(
               subscription = input.runtime.runFork(
                 Effect.gen(function* () {
                   const bus = yield* EncounterEvents;
-                  yield* Stream.runForEach(Stream.fromPubSub(bus), ({ vaultId, message }) =>
-                    Effect.sync(() => {
-                      if (token && message.type !== "transcript") return;
-                      const payload =
-                        message.type === "transcript" ? message.payload : message.payload.proposal;
-                      if (
-                        joined &&
-                        vaultId === initial.scope.vaultId &&
-                        payload.encounterId === id &&
-                        payload.patientId === initial.scope.patientId
-                      )
-                        send(socket, message);
-                    }),
+                  yield* Stream.runForEach(
+                    Stream.fromPubSub(bus),
+                    ({ vaultId, actorId, message }) =>
+                      Effect.sync(() => {
+                        if (token && message.type !== "transcript") return;
+                        if (actorId && (actorId !== actor.id || !canWrite || joinedAsMicrophone))
+                          return;
+                        const payload =
+                          message.type === "proposal" ? message.payload.proposal : message.payload;
+                        if (
+                          joined &&
+                          vaultId === initial.scope.vaultId &&
+                          payload.encounterId === id &&
+                          payload.patientId === initial.scope.patientId
+                        )
+                          send(socket, message);
+                      }),
                   );
                 }),
               );
@@ -330,6 +327,22 @@ export function registerNativeEncounterWebSocket(
                     send(socket, yjsMessage(room.stateVector));
                     send(socket, yjsMessage(room.diff));
                     for (const peer of room.peers) send(socket, presenceMessage(peer));
+                    if (!token && canWrite && clientRole === "workspace") {
+                      const runState = await run(
+                        Effect.flatMap(EncounterAiService, (service) =>
+                          service.proposalGeneration(actor, scope),
+                        ),
+                      );
+                      if (runState) {
+                        for (const payload of runState.proposals)
+                          send(socket, { version: 1, type: "proposal", payload });
+                        send(socket, {
+                          version: 1,
+                          type: "proposal.generation",
+                          payload: runState.generation,
+                        });
+                      }
+                    }
                     return;
                   }
                   case "presence": {
@@ -383,11 +396,7 @@ export function registerNativeEncounterWebSocket(
                     );
                   case "audio.device-abort": {
                     if (!canWrite || token) throw new AppError("Permissão insuficiente.", 403);
-                    const pending = starts.get(message.streamId);
-                    pending?.cancel.abort();
-                    const abort = () =>
-                      audio((service) => service.abortDevice(audioAccess, message.streamId));
-                    await (pending ? pending.done.then(abort, () => undefined) : abort());
+                    await audio((service) => service.abortDevice(audioAccess, message.streamId));
                     return send(socket, {
                       version: 1,
                       type: "audio.stopped",
@@ -425,16 +434,13 @@ export function registerNativeEncounterWebSocket(
                     if (!canWrite) throw new AppError("Permissão insuficiente.", 403);
                     if (message.type === "audio.stop") {
                       pendingAudio = true;
-                      const pending = starts.get(message.streamId);
-                      pending?.cancel.abort();
-                      const stop = () =>
-                        audio((service) =>
-                          service.stop(audioAccess, message.streamId, message.deviceTurns),
-                        );
-                      void (
-                        pending
-                          ? pending.done.then(stop, () => ({ streamId: message.streamId }))
-                          : stop()
+                      void audio((service) =>
+                        service.stop(
+                          audioAccess,
+                          message.streamId,
+                          message.deviceTurns,
+                          message.deviceIncomplete,
+                        ),
                       )
                         .then((payload) =>
                           send(socket, { version: 1, type: "audio.stopped", payload }),
@@ -455,47 +461,10 @@ export function registerNativeEncounterWebSocket(
                         });
                       return;
                     }
-                    if (message.type === "audio.start") {
-                      if (starts.has(message.streamId))
-                        throw new AppError("A captura já está iniciando.", 409);
-                      const cancel = new AbortController();
-                      const signal = AbortSignal.any([abortStart.signal, cancel.signal]);
-                      const done = audio(
-                        (service) => service.start(audioAccess, message.streamId, message.config),
-                        signal,
-                      );
-                      pendingAudio = true;
-                      starts.set(message.streamId, { cancel, done });
-                      void done
-                        .then((ack) => {
-                          if (!signal.aborted)
-                            send(socket, {
-                              version: 1,
-                              type: "audio.ack",
-                              payload: { streamId: message.streamId, ...ack },
-                            });
-                          return undefined;
-                        })
-                        .catch((error: unknown) => {
-                          if (!signal.aborted)
-                            respondToError(
-                              socket,
-                              error instanceof AiPipelineError
-                                ? new AppError(
-                                    "O motor de transcrição não iniciou. Confira Configurações → Recursos locais.",
-                                    503,
-                                  )
-                                : error,
-                            );
-                        })
-                        .finally(() => {
-                          starts.delete(message.streamId);
-                          received--;
-                        });
-                      return;
-                    }
                     const ack = await audio((service) =>
-                      service.resume(audioAccess, message.streamId, message.fromSequence),
+                      message.type === "audio.start"
+                        ? service.start(audioAccess, message.streamId, message.config)
+                        : service.resume(audioAccess, message.streamId, message.fromSequence),
                     );
                     return send(socket, {
                       version: 1,
@@ -539,7 +508,6 @@ export function registerNativeEncounterWebSocket(
         },
         onClose: () => {
           open = false;
-          abortStart.abort();
           headers.delete("cookie");
           headers.delete("sec-websocket-protocol");
           if (timer) clearInterval(timer);

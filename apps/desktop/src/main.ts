@@ -47,7 +47,12 @@ let relaunchRequested = false;
 let stopPromise: Promise<void> | null = null;
 let stopCompleted = false;
 
-const ALLOWED_PERMISSIONS = new Set(["media", "audioCapture", "display-capture"]);
+const ALLOWED_PERMISSIONS = new Set([
+  "media",
+  "audioCapture",
+  "display-capture",
+  "clipboard-sanitized-write",
+]);
 const sandboxedRenderer = {
   contextIsolation: true,
   nodeIntegration: false,
