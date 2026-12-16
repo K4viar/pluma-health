@@ -32,8 +32,9 @@ function buildConnectQr(input: {
   label: string;
   preference: RouteOrderPreference;
 }) {
+  let link = "";
   try {
-    const link = encodeConnectLink(
+    link = encodeConnectLink(
       {
         token: input.token,
         endpoints: input.endpoints,
@@ -45,7 +46,7 @@ function buildConnectQr(input: {
     return { link, ...svg, error: null as string | null };
   } catch (error) {
     return {
-      link: "",
+      link,
       size: 0,
       path: "",
       error: error instanceof Error ? error.message : "Não foi possível gerar o QR Code.",
@@ -133,7 +134,7 @@ export function ConnectDeviceQrCard({
         {environmentQuery.isPending ? <output>Verificando endereços do servidor…</output> : null}
         {envRoutes.length > 0 ? (
           <div
-            className="flex flex-wrap items-center gap-1.5"
+            className="flex min-w-0 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]"
             aria-label="Caminhos incluídos no QR"
           >
             <Wifi size={14} className="text-clinical-muted" aria-hidden="true" />
@@ -225,27 +226,34 @@ export function ConnectDeviceQrCard({
         </div>
       ) : null}
 
-      {qrResult && !qrResult.error ? (
-        <div className="grid gap-4 rounded-xl border border-clinical-border bg-clinical-surface-subtle p-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center">
-          <div className="mx-auto rounded-xl border border-clinical-border bg-white p-3 text-black shadow-xs">
-            {/* eslint-disable jsx-a11y/prefer-tag-over-role -- The server connection QR is inline SVG geometry; img role exposes its accessible label. */}
-            <svg
-              role="img"
-              aria-label="QR Code de conexão única ao servidor Pluma Health"
-              data-testid="server-connect-qr"
-              viewBox={`0 0 ${qrResult.size} ${qrResult.size}`}
-              shapeRendering="crispEdges"
-              className="size-48 max-w-full"
-            >
-              <rect width={qrResult.size} height={qrResult.size} fill="#fff" />
-              <path d={qrResult.path} fill="currentColor" />
-            </svg>
-            {/* eslint-enable jsx-a11y/prefer-tag-over-role */}
-          </div>
-          <div className="grid min-w-0 gap-2.5">
+      {qrResult?.link ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-4 rounded-xl border border-clinical-border bg-clinical-surface-subtle p-4">
+          {!qrResult.error && (
+            <div className="mx-auto min-w-0 rounded-xl border border-clinical-border bg-white p-3 text-black shadow-xs">
+              {/* eslint-disable jsx-a11y/prefer-tag-over-role -- The server connection QR is inline SVG geometry; img role exposes its accessible label. */}
+              <svg
+                role="img"
+                aria-label="QR Code de conexão única ao servidor Pluma Health"
+                data-testid="server-connect-qr"
+                viewBox={`0 0 ${qrResult.size} ${qrResult.size}`}
+                shapeRendering="crispEdges"
+                width={Math.max(192, qrResult.size * 3)}
+                className="h-auto max-w-full"
+              >
+                <rect width={qrResult.size} height={qrResult.size} fill="#fff" />
+                <path d={qrResult.path} fill="currentColor" />
+              </svg>
+              {/* eslint-enable jsx-a11y/prefer-tag-over-role */}
+            </div>
+          )}
+          <div className="grid min-w-0 flex-1 basis-56 gap-2.5">
             <div className="flex items-center gap-2 text-sm font-semibold text-clinical-text">
               <Smartphone size={16} className="text-clinical-primary" />
-              <span>Escaneie o QR no app Android ou na câmera do celular</span>
+              <span>
+                {qrResult.error
+                  ? "O QR não coube. Copie o link e cole no app Android."
+                  : "Escaneie o QR no app Android ou na câmera do celular"}
+              </span>
             </div>
             <p className="text-xs text-clinical-muted">
               Confirme o endereço da clínica no celular e entre com sua conta.

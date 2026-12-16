@@ -147,6 +147,11 @@ describe("desktop config", () => {
       ),
     ).toBe(true);
     expect(isAllowedSameOriginPopup("http://127.0.0.1:8787/patients", trusted)).toBe(false);
+    expect(isAllowedSameOriginPopup(trusted + "/docs/access-local.md", trusted)).toBe(true);
+    expect(isAllowedSameOriginPopup(trusted + "/docs/other.md", trusted)).toBe(false);
+    expect(isAllowedSameOriginPopup("https://example.org/docs/access-local.md", trusted)).toBe(
+      false,
+    );
     expect(isAllowedSameOriginPopup("https://example.org/print/prescriptions/123", trusted)).toBe(
       false,
     );

@@ -34,6 +34,10 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
     await connectDialog.getByRole("link", { name: "Configurar acesso local e Tailscale" }).click();
     await expect(connectDialog).toBeHidden();
     await expect(page).toHaveURL(/\/settings\?section=access$/u);
+    await expect(
+      page.getByText("Acesso restrito a este computador", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTestId("open-server-connect-qr")).toHaveCount(0);
     const tailscale = page.getByRole("region", { name: "Configurar Tailscale HTTPS" });
     await tailscale.getByLabel("Porta HTTPS no Tailscale").fill("4443");
     await expect(tailscale).toContainText(

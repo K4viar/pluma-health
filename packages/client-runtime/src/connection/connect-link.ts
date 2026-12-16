@@ -3,7 +3,7 @@ import type {
   ConnectRoute,
   ConnectRouteProvider,
 } from "@pluma/contracts/pairing-token";
-import { connectBundleSchema, connectRouteSchema } from "@pluma/contracts/pairing-token";
+import { connectLinkSchema, connectRouteSchema } from "@pluma/contracts/pairing-token";
 import { Schema } from "effect";
 import type { Fetch } from "../rpc";
 
@@ -196,11 +196,11 @@ export function encodeConnectLink(
   const ordered = preference ? prioritizeConnectRoutes(routes, preference) : routes;
   if (!ordered.length) throw new Error("Configure um endereço HTTPS para conectar o celular.");
   const token = input.token?.trim();
-  const bundle: ConnectBundle = Schema.decodeUnknownSync(connectBundleSchema)({
+  const bundle = Schema.decodeUnknownSync(connectLinkSchema)({
     v: 1,
     ...(token ? { token } : {}),
     ...(input.label?.trim() ? { label: input.label.trim() } : {}),
-    endpoints: ordered,
+    origins: ordered.map((route) => route.url),
   });
   const encoded = encodeBase64Url(JSON.stringify(bundle));
   const primary = ordered[0]!.url;
@@ -223,9 +223,12 @@ export function parseConnectLink(raw: string): ConnectBundle | null {
   const decoded = payload && decodeBase64Url(payload);
   if (!decoded) return null;
   try {
-    const bundle = Schema.decodeUnknownSync(connectBundleSchema)(JSON.parse(decoded));
-    const endpoints = mobileConnectRoutes(bundle.endpoints);
-    if (!endpoints.some((route) => route.url === url.origin)) return null;
+    const { origins, ...bundle } = Schema.decodeUnknownSync(connectLinkSchema)(JSON.parse(decoded));
+    if (origins[0] !== url.origin) return null;
+    const endpoints = mobileConnectRoutes(
+      origins.map((origin) => ({ url: origin, provider: classifyOriginProvider(origin) })),
+    );
+    if (endpoints.length !== origins.length) return null;
     return { ...bundle, endpoints };
   } catch {
     return null;

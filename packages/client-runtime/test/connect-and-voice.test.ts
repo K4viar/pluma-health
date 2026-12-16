@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { measurePcmVoiceLevel } from "../src";
+import { encodeQrMatrix } from "@pluma/shared/qr-svg";
 import {
   classifyOriginProvider,
   encodeConnectLink,
@@ -20,6 +21,36 @@ const fakeFallbackFetch: Fetch = async (input) => {
 };
 
 describe("T3-Connect-style QR connect links and voice level metering", () => {
+  test("a phone QR carries the preferred HTTPS route and alternate clinic addresses", () => {
+    const token = "pluma-" + "x".repeat(32);
+    const endpoints = [
+      {
+        url: "https://computador-consultorio.clinica-sintetica.ts.net:8443",
+        provider: "tailscale" as const,
+        label: "Tailscale HTTPS",
+      },
+      {
+        url: "https://192.168.254.100:8443",
+        provider: "lan" as const,
+        label: "Rede local (HTTPS)",
+      },
+      {
+        url: "https://server.clinica.invalid:8443",
+        provider: "manual" as const,
+        label: "Endereço HTTPS",
+      },
+    ];
+    const link = encodeConnectLink({ token, endpoints, label: "Pluma Health" });
+    expect(encodeQrMatrix(link).length).toBeGreaterThan(0);
+    const decoded = parseConnectLink(link);
+    expect(decoded?.token).toBe(token);
+    expect(decoded?.endpoints.map(({ url, provider }) => ({ url, provider }))).toEqual(
+      endpoints.map(({ url, provider }) => ({ url, provider })),
+    );
+    expect(new URL(link).search).toBe("");
+    expect(parseConnectLink(link.replace(endpoints[0]!.url, endpoints[1]!.url))).toBeNull();
+  });
+
   test("encodes and parses HTTPS fragment connect links with multi-route priority", () => {
     const token = "pluma-abcdefghijklmnopqrstuvwxyz012345";
     const routes = [
