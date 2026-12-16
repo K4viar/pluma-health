@@ -1,4 +1,3 @@
-import { calculatorRegistry } from "@pluma/medcalc-core";
 import { scoreFieldLabel } from "@pluma/medcalc-ui";
 import type { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import { useMutation } from "@tanstack/react-query";
@@ -18,8 +17,7 @@ import { parseOmniInput } from "../../lib/omni-input";
 import type { OmniCommand } from "../../lib/omni-input";
 import type { Patient } from "./types";
 import { formatCpf, formatDate } from "./helpers";
-
-const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+import { CalculatorChoices } from "./encounter-calculators";
 
 export function OmniDialog({
   patient,
@@ -41,13 +39,6 @@ export function OmniDialog({
   const titleId = useId();
   const parsed = useMemo(() => parseOmniInput(text), [text]);
   const calculatorTerm = /^calcular(?:\s+(.*))?$/iu.exec(text.trim());
-  const matches = calculatorTerm
-    ? calculatorRegistry
-        .filter(({ id, name }) =>
-          normalize(id + " " + name).includes(normalize(calculatorTerm[1] ?? "")),
-        )
-        .slice(0, 10)
-    : [];
   const request = useAbortableRequest();
   const [cancelled, setCancelled] = useState(false);
   const calculation = useMutation({
@@ -147,22 +138,15 @@ export function OmniDialog({
             <strong>Calcular com IA a partir da consulta</strong>
             {!onCalculate ? (
               <p>Abra a consulta ativa para usar este comando.</p>
-            ) : matches.length ? (
-              matches.map(({ id, name }) => (
-                <Button
-                  key={id}
-                  variant="secondary"
-                  disabled={calculation.isPending}
-                  onClick={() => {
-                    setCancelled(false);
-                    calculation.mutate({ calculatorId: id, signal: request.start() });
-                  }}
-                >
-                  {name}
-                </Button>
-              ))
             ) : (
-              <p>Nenhuma calculadora correspondente.</p>
+              <CalculatorChoices
+                query={calculatorTerm[1] ?? ""}
+                disabled={calculation.isPending}
+                onSelect={(calculatorId) => {
+                  setCancelled(false);
+                  calculation.mutate({ calculatorId, signal: request.start() });
+                }}
+              />
             )}
             {calculation.isPending && !cancelled && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-clinical-primary/25 bg-clinical-surface-subtle p-3">

@@ -32,6 +32,40 @@ test.beforeEach(async ({ page }) => {
   await setupFirstAdmin(page);
 });
 
+test("managed assistant credentials stay out of personal provider edits", async ({ page }) => {
+  await signInAsAdmin(page);
+  const managed = {
+    managedRoles: ["scribe", "score_extractor"],
+    scribe: {
+      kind: "local",
+      baseUrl: "http://127.0.0.1:12345/v1",
+      model: "inkling",
+      hasApiKey: false,
+    },
+    score_extractor: {
+      kind: "local",
+      baseUrl: "http://127.0.0.1:12345/v1",
+      model: "inkling",
+      hasApiKey: false,
+    },
+  };
+  const writes: unknown[] = [];
+  await page.route("**/api/settings/ai", (route) => {
+    if (route.request().method() === "PUT") writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: managed });
+  });
+  await page.goto("/settings?section=ai");
+  const providers = page.getByTestId("ai-settings-section");
+  const scribe = providers.getByRole("group", { name: "Rascunho clínico" });
+  await expect(scribe).toContainText("Gerenciado pelo servidor");
+  await expect(scribe.getByRole("textbox")).toHaveCount(0);
+  const stt = providers.getByRole("group", { name: "Transcrição de áudio" });
+  await stt.getByLabel("Provedor", { exact: true }).selectOption("nemotron");
+  await providers.getByRole("button", { name: "Salvar provedores de IA" }).click();
+  await expect(providers.getByText("Provedores de IA salvos.")).toBeVisible();
+  expect(writes).toEqual([{ stt: { kind: "nemotron" } }]);
+});
+
 test("Bhutani keeps the confirmed predischarge serum sample when the trend changes", async ({
   page,
   context,
@@ -303,7 +337,8 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   await page.getByRole("button", { name: "Salvar sinais" }).click();
   await expect(page.getByText("1 sinais", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Parear celular (QR Code)" }).click();
+  await page.getByRole("button", { name: "Conectar celular (QR)" }).click();
+  await page.getByRole("button", { name: "Microfone desta consulta" }).click();
   await expect(page.getByRole("region", { name: "Pareamento do celular" })).toContainText(
     "configure um endereço HTTPS",
   );
@@ -340,6 +375,8 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   expect(capture.origin).toBe(remoteOrigin);
   expect(capture.pathname).toBe(`/capture/${consultation.id}`);
   expect(capture.searchParams.get("captureToken")).toBeTruthy();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "Pareamento do celular" })).toBeHidden();
   await page.unroute("**/api/environment");
 
   await encounterTools.getByRole("button", { name: "Propostas IA", exact: true }).click();

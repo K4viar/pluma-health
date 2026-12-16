@@ -43,6 +43,7 @@ import { ReviewedEncounterProposal } from "./reviewed-encounter-proposal";
 import type { RxDraftApplication } from "./rx-library";
 import { ScribeReviewDocument } from "./scribe-review-document";
 import { scoreSummary } from "./encounter-proposals";
+import { EncounterCalculatorPicker } from "./encounter-calculators";
 
 type ProposalKind = EncounterProposalEvent["kind"];
 const emptyMessages: Record<ProposalKind, string> = {
@@ -162,7 +163,7 @@ export function EncounterAiSidebar({
             {missingScore && missingRx
               ? "Configure a seleção de escores e prescrições para usar as sugestões."
               : missingScore
-                ? "Ative o modelo de decisão em Recursos locais ou calcule sob demanda na paleta de comandos."
+                ? "Escolha uma calculadora ou ative a seleção automática em Recursos locais."
                 : "Configure a seleção de prescrições para usar a sugestão."}{" "}
             <AiSetupLink />.
           </p>
@@ -191,6 +192,10 @@ export function EncounterAiSidebar({
             >
               Sugerir escores
             </Button>
+            <EncounterCalculatorPicker
+              disabled={propose.isPending || generatingAutomatically || !canInsert}
+              onSelect={(id) => startProposal("score", id)}
+            />
             <Button
               variant="secondary"
               disabled={propose.isPending || generatingAutomatically || !canInsert || missingRx}
@@ -201,8 +206,7 @@ export function EncounterAiSidebar({
           </div>
           {!discoveryEnabled && (
             <p className="text-sm text-clinical-muted">
-              Descoberta automática desativada. Você ainda pode calcular sob demanda na paleta de
-              comandos.
+              A descoberta automática está desativada. Você pode escolher uma calculadora acima.
             </p>
           )}
           {discovery.change.error && (

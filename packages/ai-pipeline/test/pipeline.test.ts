@@ -2249,6 +2249,70 @@ test("semantic Scribe maps lab and vital conflicts to structured_chart and keys 
   ]);
 });
 
+test("score evidence keeps a complete observation list and rejects ambiguous values, units and attribution", async () => {
+  const observation = "Sexo masculino, 46 anos, creatinina sérica de 1,4 mg/dL no exame de hoje.";
+  const notes = [
+    observation,
+    "46 anos, sexo masculino, creatinina 1.4 mg/dL.",
+    "Exame da mãe: " + observation,
+    "Resultado antigo. " + observation,
+    "Hipótese: " + observation,
+    "Sexo masculino, 46 anos, creatinina 1,4 mmol/L.",
+    "Sexo masculino, 46 anos, creatinina 1,4 mg/dL, creatinina 2,4 mg/dL.",
+    "Sexo masculino, 46 anos, nega creatinina 1,4 mg/dL.",
+    "Sexo masculino, 46 anos, creatinina 1,4 mg/dL ou 2,4 mg/dL.",
+  ];
+  const model = responses(
+    ...notes.map((text) => ({
+      fields: [
+        confirmed("ageYears", 46, text),
+        confirmed("sex", "male", text),
+        confirmed("serumCreatinineMgDl", 1.4, text),
+        confirmed("isPregnant", true, text),
+      ],
+    })),
+  );
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const results = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (pipeline) =>
+        Effect.forEach(notes, (text) =>
+          pipeline.extractCalculators(
+            {
+              encounterId,
+              patientId,
+              sources: [{ sourceKind: "manual_note", sourceId: "assessment", text }],
+            },
+            ["clearance-de-creatinina-ckd-epi"],
+          ),
+        ),
+      ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    for (const [index, [card]] of results.entries()) {
+      expect(card?.kind).toBe("partial");
+      expect(card?.fields.isPregnant?.state).toBe("Missing");
+      expect(card?.fields.hasUnstableCreatinine?.state).toBe("Missing");
+      if (index < 2) {
+        expect(card?.fields.ageYears).toMatchObject({ state: "Confirmed", value: 46 });
+        expect(card?.fields.sex).toMatchObject({ state: "Confirmed", value: "male" });
+        expect(card?.fields.serumCreatinineMgDl).toMatchObject({
+          state: "Confirmed",
+          value: 1.4,
+          evidence: { sourceKind: "manual_note", sourceId: "assessment", excerpt: notes[index] },
+        });
+      } else {
+        expect(card?.fields.serumCreatinineMgDl?.state).toBe("Missing");
+      }
+    }
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
 test("score reconciliation does not inject omitted third-party or invalidated outdated observations", async () => {
   const model = responses({ fields: [] }, { fields: [] });
   const adapter = createNativeLeanEngineAdapter();

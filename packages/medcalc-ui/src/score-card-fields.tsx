@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 
 import { getLeanCalculatorSpec } from "@pluma/medcalc-core/lean/index";
 import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
+import { calculatorLabels } from "@pluma/medcalc-presentation/calculator-labels";
 import { updateScoreInput, type FieldValue, type ScoreInputs } from "./score-card-model";
 import {
   calculatorInputClassName,
@@ -92,35 +93,9 @@ async function loadScoreFields(calculatorId: string, signal: AbortSignal) {
 }
 
 const labels: Readonly<Record<string, string>> = {
-  cutDown: "Reduzir o consumo de bebida",
-  annoyed: "Irritação com comentários sobre o modo de beber",
-  guilty: "Culpa relacionada ao consumo de álcool",
-  eyeOpener: "Beber pela manhã para se sentir melhor",
-  rassScore: "Pontuação RASS",
-  hasAcuteChangeOrFluctuation: "Alteração aguda ou flutuação",
-  saveAhaartErrorCount: "Erros no teste de atenção SAVEAHAART",
-  disorganizedThinkingErrorCount: "Erros no teste de pensamento desorganizado",
-  age: "Idade",
-  ageGroup: "Faixa etária",
-  ageYears: "Idade (anos)",
-  confusion: "Confusão",
-  congestiveHeartFailure: "Insuficiência cardíaca congestiva",
-  diabetes: "Diabetes",
-  diastolicBloodPressure: "Pressão arterial diastólica",
-  ecg: "ECG",
-  history: "História clínica",
-  hypertension: "Hipertensão arterial",
+  ...calculatorLabels,
   mode: "Modo de avaliação",
-  respiratoryRate: "Frequência respiratória",
-  riskFactors: "Fatores de risco",
-  sex: "Sexo",
-  strokeTia: "AVC ou AIT",
-  systolicBloodPressure: "Pressão arterial sistólica",
-  troponin: "Troponina",
-  unit: "Unidade",
   urea: "Ureia ou BUN",
-  value: "Valor",
-  vascularDisease: "Doença vascular",
 };
 
 export function scoreFieldLabel(id: string, field?: Field) {

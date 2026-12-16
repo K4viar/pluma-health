@@ -4,6 +4,22 @@ import { calculatorBrowser } from "../test/browser";
 
 const fixture = calculatorBrowser("score-card");
 
+test("the evidence and pending inputs use the same clinical labels and keep unreported findings blank", async () => {
+  const page = await fixture.page("#renal", { viewport: { width: 390, height: 844 } });
+  try {
+    const card = page.getByTestId("embedded-score-card");
+    const evidence = card.getByRole("region", { name: "Evidências dos campos" });
+    const pending = card.getByRole("region", { name: "Dados pendentes" });
+    for (const label of ["Creatinina sérica (mg/dL)", "Gestação", "Creatinina instável"]) {
+      await expect(evidence.getByText(label, { exact: true })).toBeVisible({ timeout: 5000 });
+      await expect(pending.getByLabel(label, { exact: true })).toHaveValue("");
+    }
+    await expect(card.getByTestId("score-insert-button")).toHaveCount(0);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 test("reviews computable evidence, opens the prefilled calculator and inserts only on click", async () => {
   const page = await fixture.page("", { viewport: { width: 390, height: 844 } });
   try {
