@@ -77,6 +77,7 @@ function SessionLayout() {
   const isPublic = publicPaths.has(location.pathname);
   const isMedCalcRoute =
     location.pathname === "/calculators" || location.pathname.startsWith("/calculators/");
+  const isPrintRoute = location.pathname.startsWith("/print/");
   const sessionQuery = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
 
   if (sessionQuery.isLoading) {
@@ -122,6 +123,12 @@ function SessionLayout() {
       {isMedCalcRoute ? (
         <PerformanceModeProvider>
           <MedCalcLayout role={role} />
+        </PerformanceModeProvider>
+      ) : isPrintRoute ? (
+        <PerformanceModeProvider>
+          <ToastProvider>
+            <PrintLayout />
+          </ToastProvider>
         </PerformanceModeProvider>
       ) : (
         <AppShell userName={session.user?.name ?? "Usuário"} role={role} />
@@ -807,6 +814,29 @@ function MedCalcLayout({ role }: { role: Role }) {
         />
       ) : null}
       {helpOpen ? <HelpDialog onClose={() => setHelpOpen(false)} /> : null}
+    </div>
+  );
+}
+
+function PrintLayout() {
+  return (
+    <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
+      <header className="no-print sticky top-0 z-10 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 py-1.5">
+          <Link
+            to="/"
+            className="btn-tactile inline-flex min-h-9 items-center gap-2 rounded-md text-sm font-medium text-clinical-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
+          >
+            <span className="grid size-6 shrink-0 place-items-center rounded-sm border border-clinical-border bg-clinical-surface">
+              <PlumaMark size={17} />
+            </span>
+            Voltar ao prontuário
+          </Link>
+        </div>
+      </header>
+      <main className="px-[var(--layout-page-gutter)] py-4 print:p-0">
+        <Outlet />
+      </main>
     </div>
   );
 }

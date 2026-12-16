@@ -25,7 +25,8 @@ flowchart TD
 
   SessionGate -->|"unauthenticated -> /login"| PublicRoutes["Public Auth Routes:\n/login · /setup · /pairing"]
   SessionGate -->|"authenticated"| WsProv["WebSocketProvider (WS /ws)"]
-  WsProv -->|"/calculators/*"| MedCalcLayout["MedCalcLayout\n[Voltar ao prontuário] [Buscar] [Tema]"]
+  WsProv -->|"/calculators/*"| MedCalcLayout["MedCalcLayout\n[Voltar ao prontuário] [Buscar]"]
+  WsProv -->|"/print/*"| PrintLayout["PrintLayout\n[Voltar ao prontuário]"]
   WsProv -->|"all other routes"| AppShell["AppShell (Sidebar + Top Header + Outlet)"]
 
   AppShell --> Dash["/ (DashboardPage)"]
@@ -43,7 +44,7 @@ flowchart TD
   AppShell --> Audit["/audit (AuditPage · admin)"]
   AppShell --> Settings["/settings & /settings/trash (SettingsPage · sub-nav)"]
   AppShell --> MobileAuth["/capture/$encounterId (session-auth capture)"]
-  AppShell --> PrintRoutes["/print/* (PrintPage)"]
+  PrintLayout --> PrintRoutes["/print/* (PrintPage)"]
   AppShell --> NotFound["/* (NotFoundPage · pt-BR)"]
 
   NativeLayout --> NativePatients["/vault/patients (NativePatientsPage)"]
@@ -139,8 +140,8 @@ flowchart LR
 | Command syntax | Parsed type | API call & side effects | Notes / gotchas |
 | --- | --- | --- | --- |
 | `pa 120/80 [fc 78] [fr 16] [sat\|spo2 98] [peso 82] [altura 176] [temp 36.8]` or `fr 16 ...` | `vitals` | `POST /api/vital-signs` (idempotent `requestId`, auto-links `consultationId` if an `in_progress` encounter exists) | Starts with `pa ` or `fr `. Every supplied field must occur once and have a valid value. Respiratory rate accepts integers from 4 to 120 irpm. Saturation accepts decimals. Sets `notes: "Criado pelo Omni local."`. |
-| `alergia <nome> [detalhes...]` | `safety` (`allergy`) | `POST /api/patient-safety` (`status: "active"`) | First token after keyword is `label`; remainder is `details`. |
-| `alerta <nome> [detalhes...]` | `safety` (`alert`) | `POST /api/patient-safety` (`status: "active"`) | First token after keyword is `label`; remainder is `details`. |
+| `alergia <nome> [detalhes...]` ou `alergia <nome>: <detalhes>` | `safety` (`allergy`) | `POST /api/patient-safety` (`status: "active"`) | Explicit separator (`:`, ` - `, ` — `) splits multi-word `label` and `details`; otherwise first token is `label` and remainder is `details`. |
+| `alerta <texto>` ou `alerta <título>: <detalhes>` | `safety` (`alert`) | `POST /api/patient-safety` (`status: "active"`) | Keeps the full phrase as `label` unless an explicit separator (`:`, ` - `, ` — `) splits `label` and `details`. |
 | `problema <nome...> [ativo\|ativa\|resolvido\|resolvida\|resolved]` | `safety` (`problem`) | `POST /api/patient-safety` (`status: "active" \| "resolved"`) | Strips status keyword from label; `details: ""`. |
 | `medicamento <nome> [detalhes...]` or `medicacao <nome> [detalhes...]` | `safety` (`medication`) | `POST /api/patient-safety` (`status: "active"`) | Records longitudinal medication in use (not a prescription). |
 | `retorno em <N> dia(s)` | `returnVisit` | `POST /api/appointments` (`durationMinutes: 30`, 09:00 local time `N` days ahead) | Links current `patientId` & `patientName`; sets `notes: "Criado pelo Omni local."`. |
@@ -367,7 +368,7 @@ immediately along with the rest of the application and shows `Conexão protegida
 | `Salvar perfil` | `MyProfilePanel` | All roles | `PATCH /api/auth/profile` |
 | `Ativar meu PIN` / `Alterar meu PIN` / `Remover PIN` | `MyPinPanel` | All roles (current password required) | `POST /api/auth/pin` / `DELETE /api/auth/pin` |
 | `Alterar senha` | `MyPasswordPanel` | All roles | `POST /api/auth/change-password` (pauses & resumes WS supervisor via `renewSession`, revokes other sessions) |
-| `Trancar cofre agora` | `VaultSecurityPanel` (`/settings?section=vault`, Administração) | `settings:manage` (`admin`) | Clears private state + `POST /api/vault/lock` |
+| `Trancar cofre` | `VaultSecurityPanel` (`/settings?section=vault`, Administração) | `settings:manage` (`admin`) | Clears private state + `POST /api/vault/lock` |
 | `Ativar auto-desbloqueio` / `Desativar auto-desbloqueio` | `VaultSecurityPanel` | `settings:manage` + master password | `POST /api/vault/os-unlock` |
 | `Tempo de inatividade` `<select>` | `VaultSecurityPanel` | `settings:manage` | `PATCH /api/vault/security` (`inactivityTimeoutMinutes`: `null \| 5 \| 15 \| 30`) |
 | `Exibir lista de perfis clicáveis na LAN` checkbox | `VaultSecurityPanel` | `settings:manage` | `PATCH /api/vault/security` (`exposeProfilesOnLan`) |
@@ -387,7 +388,7 @@ immediately along with the rest of the application and shows `Conexão protegida
 | Role `<select>` per user | `UsersPanel` | `users:manage`, `user.id !== ownId` | `PATCH /api/users/:id` |
 | `Gerenciar sessões` / `Ocultar sessões` → `Revogar sessão` | `UsersPanel` | `users:manage` | `GET /api/users/:id/sessions` → `DELETE /api/users/sessions/:id` |
 | `Redefinir senha` → `Confirmar redefinição` / `Cancelar` | `UsersPanel` | `users:manage`, `user.id !== ownId`, reason >= 5 chars | `POST /api/users/:id/reset-password` (revokes sessions & clears PIN lock) |
-| `Criar cópia criptografada` | `NativeBackupPanel` (`/settings?section=data`, Administração) | `settings:manage` | `POST /api/vault/snapshots` (queues background job) |
+| `Criar cópia completa agora` | `NativeBackupPanel` (`/settings?section=data`, Administração) | `settings:manage` | `POST /api/vault/snapshots` (queues background job) |
 | `Descartar minhas prévias pendentes` | `NativeBackupPanel` | `settings:manage` | `DELETE /api/vault/restore/transient` |
 | `Baixar .plumavault` / `Baixar cópia anterior preservada` | `NativeBackupPanel` (`JobRow`) | `settings:manage`, succeeded snapshot/restore job | Downloads `GET /api/vault/snapshots/:id/file` |
 | `Enviar arquivo criptografado` → `Validar cópia antes de restaurar` → `Restaurar cópia validada` | `NativeBackupPanel` | `settings:manage` (upload <= 64 MiB or local path, passphrase >= 12, confirmation `RESTAURAR`) | `POST /api/vault/restore/uploads` → `POST /api/vault/restore/preflight` → `POST /api/vault/restore/apply` |

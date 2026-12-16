@@ -11,6 +11,7 @@ test("renders the supplied labels and selected state", () => {
   const html = renderToStaticMarkup(
     <ToastProvider>
       <Avatar name="Álvaro de Sá" />
+      <Avatar name="Dra. Marina Silva" />
       <Dialog title="Revisão" description="Revise o cadastro" open onClose={() => {}}>
         <p>Cadastro</p>
       </Dialog>
@@ -32,6 +33,7 @@ test("renders the supplied labels and selected state", () => {
   );
   expect(html).toContain('aria-hidden="true"');
   expect(html).toContain(">ÁS</span>");
+  expect(html).toContain(">MS</span>");
   expect(html).toContain('<dialog aria-modal="true"');
   expect(html).toContain("Revise o cadastro");
   expect(html).not.toContain("Selecionar o período");

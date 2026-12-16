@@ -51,10 +51,10 @@ export function TodayQueue({
         }
       />
       <fieldset
-        className="mb-2.5 max-w-full min-w-0 overflow-x-auto border-0 p-0 pb-0.5"
+        className="mb-2.5 max-w-full min-w-0 border-0 p-0"
         aria-label="Filtros da fila de hoje"
       >
-        <div className="flex w-max min-w-full gap-1 sm:w-auto sm:flex-wrap">
+        <div className="flex flex-wrap gap-1">
           {queueFilters.map(({ label, statuses }, index) => (
             <button
               key={label}
