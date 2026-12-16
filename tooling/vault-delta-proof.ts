@@ -666,7 +666,7 @@ async function main() {
     );
     const mergedB = await apply(a, receivedB);
     assert.ok(mergedB.safetyFileName && mergedB.safetySha256);
-    const safetyPath = join(a.directory, "snapshots", "delta-safety", mergedB.safetyFileName);
+    const safetyPath = join(a.directory, "full-recovery", "delta-safety", mergedB.safetyFileName);
     assert.ok(readFileSync(safetyPath).length);
     const safetySqlite = join(directory, "unpacked-delta-safety.plumavault");
     await restoreSnapshot(safetyPath, nativeSyntheticPassphrase, safetySqlite, {
