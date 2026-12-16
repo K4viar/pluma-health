@@ -7,6 +7,14 @@ import { selectProfile } from "../../apps/desktop/src/data-cleanup";
 
 const desktop = resolve(import.meta.dir, "../../apps/desktop");
 
+function desktopEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && key !== "ELECTRON_RUN_AS_NODE") env[key] = value;
+  }
+  return env;
+}
+
 test("installed cleanup UI loads its assets and cancels without deleting data", async () => {
   const executablePath = process.env["PLUMA_DESKTOP_EXECUTABLE"];
   test.skip(
@@ -17,6 +25,7 @@ test("installed cleanup UI loads its assets and cancels without deleting data", 
   const app = await electron.launch({
     executablePath,
     args: ["--pluma-uninstall-cleanup"],
+    env: desktopEnv(),
     chromiumSandbox: true,
   });
   try {
@@ -82,7 +91,7 @@ app.setPath('userData',${JSON.stringify(userData)});app.on('window-all-closed',(
 let count=0;dialog.showMessageBox=async (_window,options)=>{fs.appendFileSync(${JSON.stringify(confirmations)},JSON.stringify(options)+'\\n');return {response:count++===0?0:1,checkboxChecked:false}};
 app.whenReady().then(()=>showCleanup(${JSON.stringify(layout)},${JSON.stringify(join(desktop, "dist"))})).then(code=>{fs.writeFileSync(${JSON.stringify(result)},String(code));app.exit(code)});`,
       );
-      const app = await electron.launch({ executablePath, args: [main] });
+      const app = await electron.launch({ executablePath, args: [main], env: desktopEnv() });
       try {
         const page = await app.firstWindow();
         await expect(page.getByRole("checkbox")).toHaveCount(5);

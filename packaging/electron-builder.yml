@@ -1,5 +1,6 @@
 appId: br.com.plumahealth
 productName: Pluma Health
+copyright: Copyright © Pluma Health
 directories:
   app: apps/desktop
   output: output/desktop
