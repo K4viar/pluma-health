@@ -1,8 +1,25 @@
 import type { UserSession } from "@pluma/contracts/auth";
 
+const roleLabels: Record<UserSession["role"], string> = {
+  admin: "Administrador",
+  clinician: "Clínico",
+  viewer: "Visualizador",
+};
+
+function formatSignatureTimestamp(timestamp: string): string {
+  const parsed = new Date(timestamp);
+  if (Number.isNaN(parsed.getTime())) return timestamp;
+  return new Intl.DateTimeFormat("pt-BR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(parsed);
+}
+
 export function makeSymbolicSignature(
   actor: Pick<UserSession, "name" | "role">,
   timestamp: string,
 ): string {
-  return `Assinado eletronicamente por ${actor.name} (${actor.role}) em ${timestamp}. Assinatura simbólica do MVP, sem validade ICP-Brasil.`;
+  const roleLabel = roleLabels[actor.role] ?? actor.role;
+  const formattedTime = formatSignatureTimestamp(timestamp);
+  return `Assinado eletronicamente por ${actor.name} (${roleLabel}) em ${formattedTime}. Assinatura simbólica do MVP, sem validade ICP-Brasil.`;
 }

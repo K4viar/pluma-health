@@ -480,6 +480,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
             <PrescriptionPanel
               canWrite={canWrite}
               patient={patient}
+              consultationId={activeEncounter?.id ?? null}
               prescriptions={prescriptions}
               safetyEntries={patientSafetyEntries}
               onSaved={refreshPrescriptions}
@@ -512,7 +513,12 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
               ) : null}
             </nav>
             <SectionAnchor id="patient-lab-results">
-              <LabsPanel patientId={patientId} canWrite={canWrite} onSaved={refreshLongitudinal} />
+              <LabsPanel
+                patientId={patientId}
+                consultationId={activeEncounter?.id ?? null}
+                canWrite={canWrite}
+                onSaved={refreshLongitudinal}
+              />
             </SectionAnchor>
             {examsQuery.isError || documentsQuery.isError ? (
               <DataState
@@ -527,6 +533,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
                 <ExamRequestPanel
                   canWrite={canWrite}
                   patient={patient}
+                  consultationId={activeEncounter?.id ?? null}
                   examRequests={examRequests}
                   patientDocuments={patientDocuments}
                   onSaved={refreshExamsAndDocuments}
@@ -548,6 +555,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
             <CertificatePanel
               canWrite={canWrite}
               patient={patient}
+              consultationId={activeEncounter?.id ?? null}
               certificates={certificates}
               onSaved={refreshCertificates}
             />

@@ -16,6 +16,7 @@ import { EmbeddedScoreCard } from "@pluma/medcalc-ui";
 import { DotCircle, DotSquare, keyedJsonItems, NoiseRings, RxProposalCard } from "@pluma/ui";
 import { PrescriptionSafetyBlockedError } from "@pluma/client-runtime";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { BookOpen, FilePlus2, Plus, Search, Sparkles } from "lucide-react";
 import { useState } from "react";
 import {
@@ -90,6 +91,7 @@ export function EncounterAiSidebar({
   const discoveryEnabled = discovery.preferences.data?.enabled !== false;
   const missingScore =
     discoveryEnabled && providers.isSuccess && providers.data.score_router?.kind !== "d1_2b";
+  const missingScoreExtractor = providers.isSuccess && !providers.data.score_extractor;
   const missingRx = providers.isSuccess && !providers.data.rx_selector;
   const request = useAbortableRequest();
   const [cancelled, setCancelled] = useState(false);
@@ -158,13 +160,15 @@ export function EncounterAiSidebar({
     <aside data-testid="ephemeral-ai-sidebar" aria-label="Propostas de IA">
       <Panel>
         <SectionHeader title="Propostas de IA" />
-        {(missingScore || missingRx) && (
+        {(missingScore || missingScoreExtractor || missingRx) && (
           <p className="mb-3 text-sm text-clinical-muted">
-            {missingScore && missingRx
+            {(missingScore || missingScoreExtractor) && missingRx
               ? "Configure a seleção de escores e prescrições para usar as sugestões."
-              : missingScore
-                ? "Escolha uma calculadora ou ative a seleção automática em Recursos locais."
-                : "Configure a seleção de prescrições para usar a sugestão."}{" "}
+              : missingScoreExtractor
+                ? "Configure a extração de escores para preencher calculadoras com IA, ou abra a calculadora diretamente no MedCalc."
+                : missingScore
+                  ? "Escolha uma calculadora ou ative a seleção automática em Recursos locais."
+                  : "Configure a seleção de prescrições para usar a sugestão."}{" "}
             <AiSetupLink />.
           </p>
         )}
@@ -275,7 +279,22 @@ export function EncounterAiSidebar({
             </p>
           ) : null}
           {propose.isSuccess && !propose.data.length && propose.variables && !cancelled ? (
-            <output className="block text-sm">{emptyMessages[propose.variables.kind]}</output>
+            propose.variables.kind === "score" && propose.variables.calculatorId ? (
+              <output className="block rounded-md border border-clinical-border bg-clinical-surface-subtle p-2.5 text-sm text-clinical-text">
+                Ainda não há dados clínicos suficientes neste atendimento para preencher esta
+                calculadora automaticamente. Registre a evolução ou sinais vitais, ou{" "}
+                <Link
+                  to="/calculators/$calculatorId"
+                  params={{ calculatorId: propose.variables.calculatorId }}
+                  className="font-medium text-clinical-primary underline underline-offset-4"
+                >
+                  abra no MedCalc
+                </Link>
+                .
+              </output>
+            ) : (
+              <output className="block text-sm">{emptyMessages[propose.variables.kind]}</output>
+            )
           ) : null}
           {[...byKind.values()].map((event) => (
             <ReviewedEncounterProposal

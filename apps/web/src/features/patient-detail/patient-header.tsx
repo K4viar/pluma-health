@@ -128,7 +128,7 @@ export function PatientHeader({
   );
   return (
     <>
-      <div className="-mx-3 -mb-2 flex min-w-0 flex-wrap items-center gap-2 bg-clinical-surface px-3 py-2 md:-mx-4 md:px-4 lg:sticky lg:top-11 lg:z-10">
+      <div className="-mx-3 -mb-2 flex min-w-0 flex-wrap items-center gap-2 bg-clinical-surface px-3 py-2 md:-mx-4 md:px-4 lg:sticky lg:top-11 lg:z-10 lg:border-b lg:border-clinical-border/60">
         <Link
           to="/"
           title="Voltar ao painel e agenda"
@@ -143,6 +143,11 @@ export function PatientHeader({
               {patient.fullName}
             </h1>
             <Badge tone="blue">{formatAge(patient.dateOfBirth)} anos</Badge>
+            {safetyState === "ready" && activeAllergies.length > 0 ? (
+              <span className="inline-flex text-[11px]">
+                <SafetyChip tone="red" label="Alergias" entries={activeAllergies} />
+              </span>
+            ) : null}
           </div>
           <p className="mt-0.5 truncate font-mono text-[11.5px] tabular-nums text-clinical-muted">
             {formatDate(patient.dateOfBirth)} · {formatCpf(patient.documentId)} ·{" "}
@@ -272,7 +277,9 @@ export function PatientHeader({
           {safetyState === "ready" ? (
             <>
               <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
-                <SafetyChip tone="red" label="Alergias" entries={activeAllergies} />
+                {activeAllergies.length === 0 ? (
+                  <SafetyChip tone="red" label="Alergias" entries={activeAllergies} />
+                ) : null}
                 <SafetyChip tone="amber" label="Alertas" entries={activeAlerts} />
                 <SafetyChip
                   tone="blue"

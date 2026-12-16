@@ -91,12 +91,7 @@ export function OmniDialog({
     >
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
-          <h2
-            id={titleId}
-            data-dialog-initial-focus
-            tabIndex={-1}
-            className="text-lg font-semibold text-clinical-text"
-          >
+          <h2 id={titleId} tabIndex={-1} className="text-lg font-semibold text-clinical-text">
             Omni local
           </h2>
           <p className="mt-1 text-sm text-clinical-muted">
