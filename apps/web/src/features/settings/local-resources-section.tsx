@@ -56,7 +56,7 @@ function lastCheck(at: string) {
 
 function label(item: LocalResourceStatus) {
   if (item.job) return phases[item.job.phase];
-  if (item.verification?.ready) return item.enabled ? "Ativo" : "Pronto para uso";
+  if (item.verification?.ready) return item.enabled ? "Ativo" : "Testado · falta ativar";
   if (item.verification) return "Falha no teste";
   return item.installed ? "Instalado · teste pendente" : "Disponível para instalar";
 }
@@ -93,6 +93,7 @@ export function LocalResourcesSection() {
   const wait = Boolean(working) || installingAll || command.isPending;
   const resources = status.data?.resources ?? [];
   const readyCount = resources.filter((item) => item.installed && item.verification?.ready).length;
+  const enabledCount = resources.filter((item) => item.enabled).length;
   const pending = resources.filter((item) => !item.installed || !item.verification?.ready);
   const selectedBatch = pending.filter((item) => batchOverrides[item.id] ?? !item.hardwareWarning);
   const failedBatch = pending.filter(
@@ -147,45 +148,62 @@ export function LocalResourcesSection() {
               />
             </section>
           )}
-          <p className="text-sm text-clinical-muted">
-            A lista exibe os motores disponíveis para este sistema. Alguns modelos requerem GPU
-            compatível; outros funcionam na CPU. Recursos não listados não têm instalação gerenciada
-            nesta plataforma.
-          </p>
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (folder !== null)
-                command.mutate(
-                  { kind: "directory", directory: folder },
-                  {
-                    onSuccess: () => editFolder(null),
-                  },
-                );
-            }}
-          >
-            <div className="min-w-56 flex-1">
-              <Field label="Pasta dos recursos">
-                <Input
-                  value={folder ?? status.data.directory ?? ""}
-                  onChange={(event) => editFolder(event.target.value)}
-                />
-              </Field>
+          {readyCount > enabledCount && !wait && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3 text-sm">
+              <p>
+                O teste terminou. Marque <strong>Ativar</strong> nas funções que deseja usar.
+              </p>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  const next = resources.find((item) => item.verification?.ready && !item.enabled);
+                  if (next) document.getElementById("activate-" + next.id)?.focus();
+                }}
+              >
+                Ir para ativação
+              </Button>
             </div>
-            <Button type="submit" variant="secondary" disabled={folder === null || wait}>
-              Salvar pasta
-            </Button>
-          </form>
+          )}
+          <details className="min-w-0">
+            <summary className="cursor-pointer text-sm font-medium text-clinical-primary">
+              Local de instalação
+            </summary>
+            <form
+              className="mt-2 flex flex-wrap items-end gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (folder !== null)
+                  command.mutate(
+                    { kind: "directory", directory: folder },
+                    {
+                      onSuccess: () => editFolder(null),
+                    },
+                  );
+              }}
+            >
+              <div className="min-w-56 flex-1">
+                <Field label="Pasta dos recursos">
+                  <Input
+                    value={folder ?? status.data.directory ?? ""}
+                    onChange={(event) => editFolder(event.target.value)}
+                  />
+                </Field>
+              </div>
+              <Button type="submit" variant="secondary" disabled={folder === null || wait}>
+                Salvar pasta
+              </Button>
+            </form>
+          </details>
           <section
             aria-label="Instalação de todos os recursos"
             className="grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface p-3 md:p-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold">Instalação completa</h3>
+                <h3 className="text-sm font-semibold">Instalação e testes</h3>
                 <output className="block text-sm text-clinical-muted">
-                  {readyCount} de {resources.length} recursos prontos para uso.
+                  {enabledCount} de {resources.length} ativos · {readyCount} testados com sucesso.
                   {!installingAll && missingDownloadBytes > 0
                     ? " Até " +
                       dataSize(missingDownloadBytes) +
@@ -312,6 +330,7 @@ export function LocalResourcesSection() {
                     <label className="flex items-center gap-1 text-xs">
                       {item.enabled ? "Ativo" : "Ativar"}
                       <input
+                        id={"activate-" + item.id}
                         type="checkbox"
                         aria-label={`Ativar ${name}`}
                         className="size-4 shrink-0 accent-clinical-primary"

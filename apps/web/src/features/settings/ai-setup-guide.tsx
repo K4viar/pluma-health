@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import type { AiSetupStatus } from "@pluma/contracts/ai/provider-config";
+import type { AiSetupStatus, PublicClinicianAiSettings } from "@pluma/contracts/ai/provider-config";
 import { DotCircle } from "@pluma/ui";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button, Field, Select } from "../../components/ui/primitives";
-import { clinicalApi } from "../../lib/api";
+import { Badge, Button, Field, Select } from "../../components/ui/primitives";
+import { clinicalApi, queryKeys } from "../../lib/api";
+import { localResourceQuery } from "./local-resource-query";
 
 const resources = [
   ["nemotron", "Nemotron", "Transcrição e separação de vozes"],
@@ -14,15 +15,32 @@ const resources = [
 ] as const;
 
 export function AiSetupGuide({
+  saved,
+  manage,
+  onUseInstalled,
   hasEmptyTextRoles,
   onFill,
 }: {
+  saved: typeof PublicClinicianAiSettings.Type;
+  manage: boolean;
+  onUseInstalled: (files: AiSetupStatus["files"]) => void;
   hasEmptyTextRoles: boolean;
   onFill: (baseUrl: string, model: string) => void;
 }) {
   const inspection = useMutation({ mutationFn: clinicalApi.inspectAiSetup });
+  const services = useQuery({
+    queryKey: queryKeys.aiServicesStatus,
+    queryFn: clinicalApi.getAiServicesStatus,
+    retry: false,
+  });
+  const local = useQuery({ ...localResourceQuery, enabled: manage, retry: false });
   const [chosen, setChosen] = useState("");
   const status = inspection.data;
+  const canUseInstalled =
+    status &&
+    ((!saved.stt && status.files.nemotron) ||
+      (!saved.deidentifier && status.files.openmed_pii) ||
+      ((!saved.score_router || !saved.rx_selector) && status.files.d1_2b));
   const ready = status?.localText.kind === "ready" ? status.localText : undefined;
   const model = ready?.models.includes(chosen)
     ? chosen
@@ -33,42 +51,79 @@ export function AiSetupGuide({
   return (
     <section
       aria-labelledby="prepare-ai-title"
-      className="grid gap-4 rounded-lg border border-clinical-border p-4"
+      className="grid min-w-0 gap-3 rounded-lg border border-clinical-border p-3"
     >
       <div>
         <h3 id="prepare-ai-title" className="font-semibold">
-          Preparar um modelo de texto local
+          IA no servidor da clínica
         </h3>
         <p className="mt-1 text-sm text-clinical-muted">
-          O Inkling 2 Mini SQ-10 é o modelo de texto usado no desenvolvimento do Pluma Health. Ele
-          pode atender o Assistente, o rascunho clínico e as sugestões de escores e prescrições.
+          {manage && local.data?.supported
+            ? "Instale, teste e ative cada recurso no computador da clínica. As funções ativas ficam disponíveis para os dispositivos conectados."
+            : "O computador da clínica executa os modelos locais. Peça ao administrador para instalar e ativar os recursos que faltam."}
         </p>
       </div>
-      <ol className="list-decimal grid gap-2 pl-5 text-sm">
-        <li>
-          <a
-            className="underline"
-            href="https://www.stratat.com/en/download"
-            target="_blank"
-            rel="noreferrer"
+      {services.isPending ? <p className="text-sm">Consultando os recursos de IA…</p> : null}
+      {services.isError ? (
+        <p className="text-sm text-clinical-danger-ink">
+          Não foi possível verificar os serviços de IA. Tente verificar novamente.
+        </p>
+      ) : null}
+      {services.data && (
+        <ul className="grid gap-x-5 sm:grid-cols-2" aria-label="Estado dos serviços de IA">
+          {services.data.services.map((item) => (
+            <li
+              key={item.id}
+              className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-t border-clinical-border py-2 text-sm"
+            >
+              <div className="min-w-0">
+                <span className="font-medium">{item.label}</span>
+                {item.state !== "unconfigured" && (
+                  <p className="break-words text-xs text-clinical-muted [overflow-wrap:anywhere]">
+                    {item.state === "disconnected" ? item.detail : item.providerLabel}
+                  </p>
+                )}
+              </div>
+              <Badge
+                tone={
+                  item.state === "connected"
+                    ? "green"
+                    : item.state === "disconnected"
+                      ? "amber"
+                      : "slate"
+                }
+              >
+                {
+                  {
+                    connected: "Disponível",
+                    configured: "Configurado",
+                    disconnected: "Indisponível",
+                    unconfigured: "Sem configuração",
+                  }[item.state]
+                }
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {manage && local.data?.supported && (
+          <Link
+            to="/settings"
+            search={{ section: "resources" }}
+            className="btn-primary inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium"
           >
-            Baixar o Strata
-          </a>{" "}
-          no computador que está rodando o Pluma Health.
-        </li>
-        <li>Abra o Strata. Se ele solicitar, clique em Download the engine.</li>
-        <li>
-          Em Models, veja quais modelos o Strata indica para o seu computador. Escolha, baixe e
-          carregue o modelo.
-        </li>
-        <li>Volte aqui, verifique a conexão e preencha as funções de texto.</li>
-      </ol>
-      <div>
+            Instalar ou ativar recursos
+          </Link>
+        )}
         <Button
           type="button"
           variant="secondary"
           disabled={inspection.isPending}
-          onClick={() => inspection.mutate()}
+          onClick={() => {
+            void services.refetch();
+            inspection.mutate();
+          }}
         >
           {inspection.isPending ? (
             <>
@@ -76,7 +131,7 @@ export function AiSetupGuide({
               <span>Verificando...</span>
             </>
           ) : (
-            "Verificar IA neste computador"
+            "Verificar IA no servidor"
           )}
         </Button>
       </div>
@@ -85,18 +140,26 @@ export function AiSetupGuide({
           A verificação falhou. Tente novamente.
         </p>
       )}
-      {status?.localText.kind === "offline" && (
+      {canUseInstalled && (
+        <div className="grid justify-items-start gap-1 text-sm">
+          <Button type="button" variant="secondary" onClick={() => onUseInstalled(status.files)}>
+            Usar recursos detectados nas funções vazias
+          </Button>
+          <p className="text-clinical-muted">Revise as funções abaixo e salve para aplicar.</p>
+        </div>
+      )}
+      {status?.localText.kind === "offline" && !saved.scribe && (
         <output className="block text-sm">
-          Nenhum servidor de modelos foi encontrado. Inicie o Strata neste computador e verifique de
-          novo.
+          Nenhum modelo de texto foi detectado. Ative o Assistente nos recursos locais ou inicie o
+          Strata no servidor da clínica.
         </output>
       )}
-      {status?.localText.kind === "no_model" && (
+      {status?.localText.kind === "no_model" && !saved.scribe && (
         <output className="block text-sm">
           O servidor local respondeu, mas ainda não anunciou um modelo. Carregue o modelo no Strata.
         </output>
       )}
-      {ready && (
+      {ready && hasEmptyTextRoles && (
         <div className="grid gap-2">
           <output className="block text-sm">Servidor local encontrado em {ready.baseUrl}.</output>
           <Field label="Modelo encontrado">
@@ -125,24 +188,20 @@ export function AiSetupGuide({
           </p>
         </div>
       )}
-      <LocalResources status={status} />
+      {status && <LocalResources status={status} />}
     </section>
   );
 }
 
-function LocalResources({ status }: { status: AiSetupStatus | undefined }) {
+function LocalResources({ status }: { status: AiSetupStatus }) {
   return (
     <details className="rounded-md border border-clinical-border p-3 text-sm">
-      <summary className="cursor-pointer font-medium">Outros recursos locais</summary>
+      <summary className="cursor-pointer font-medium">Arquivos detectados no servidor</summary>
       <ul className="mt-3 grid gap-2">
         {resources.map(([id, name, purpose]) => (
           <li key={id}>
             <strong>{name}</strong>. {purpose}.{" "}
-            {status
-              ? status.files[id]
-                ? "Arquivos encontrados."
-                : "Instalação incompleta."
-              : null}
+            {status.files[id] ? "Arquivos encontrados." : "Instalação incompleta."}
           </li>
         ))}
       </ul>
@@ -150,13 +209,6 @@ function LocalResources({ status }: { status: AiSetupStatus | undefined }) {
         Nemotron usa GPU NVIDIA compatível quando disponível ou CPU; OpenMed PII usa CPU, com
         desempenho reduzido.
       </p>
-      <Link
-        className="mt-3 inline-block underline"
-        to="/settings"
-        search={{ section: "resources", resource: "deidentification" }}
-      >
-        Instalar e testar recursos locais
-      </Link>
     </details>
   );
 }

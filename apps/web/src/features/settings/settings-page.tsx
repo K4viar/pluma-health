@@ -220,21 +220,16 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 gap-4">
       <header>
         <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
           Configurações
         </h1>
-        <p className="hidden text-sm text-clinical-muted sm:block">
-          Perfil, agenda e notificações para o uso diário. Cofre, backups, equipe, telemetria e
-          integrações ficam em Administração, restrita ao administrador. Preparar IA também fica em
-          Administração, mas pode ser acessada por quem tem escrita clínica.
-        </p>
       </header>
-      <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
         <nav
           aria-label="Seções de configurações"
-          className="flex gap-1 overflow-x-auto pb-0.5 lg:sticky lg:top-16 lg:flex-col lg:overflow-visible lg:pb-0"
+          className="flex min-w-0 gap-1 overflow-x-auto pb-0.5 lg:sticky lg:top-14 lg:max-h-[calc(100dvh-4rem)] lg:flex-col lg:overflow-y-auto lg:pb-0"
         >
           <p className="hidden px-2.5 pt-1 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:block">
             Perfil e agenda
@@ -264,7 +259,23 @@ export function SettingsPage() {
                 />
               ) : null}
 
-              {activeSection === "access" ? (
+              {activeSection === "access" && (environment.isError || status.isError) ? (
+                <Panel>
+                  <p role="alert" className="mb-2 text-sm text-clinical-danger-ink">
+                    Não foi possível consultar os endereços do servidor.
+                  </p>
+                  <Button
+                    variant="secondary"
+                    disabled={environment.isFetching || status.isFetching}
+                    onClick={() => {
+                      void environment.refetch();
+                      void status.refetch();
+                    }}
+                  >
+                    Tentar novamente
+                  </Button>
+                </Panel>
+              ) : activeSection === "access" ? (
                 <>
                   <EndpointSettings
                     environment={environment.data}
@@ -302,7 +313,7 @@ export function SettingsPage() {
                   key={new URLSearchParams(location.searchStr).get("resource") ?? "default"}
                 />
               ) : null}
-              {activeSection === "ai" ? <AiSettingsSection key={user?.id} /> : null}
+              {activeSection === "ai" ? <AiSettingsSection key={user?.id} manage={manage} /> : null}
               {activeSection === "integrations" ? <IntegrationsSection /> : null}
 
               {activeSection === "documents" ? (

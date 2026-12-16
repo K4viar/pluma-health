@@ -139,7 +139,7 @@ export function findLlamaServerBinary(localAiDir: string, explicit?: string): st
   return undefined;
 }
 
-async function reserveEphemeralPort(): Promise<number> {
+export async function reserveEphemeralPort(): Promise<number> {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,

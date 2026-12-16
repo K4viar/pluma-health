@@ -5,7 +5,7 @@ import { SharedStartup } from "../src/services/local-resources/shared-startup";
 test("portable profiles retain safe defaults and enforce a bounded KV allocation", () => {
   expect(inklingProfile({})).toEqual({
     parallel: 1,
-    maxContext: 4096,
+    maxContext: 8192,
     maxQueue: 16,
     queueTimeout: 90,
   });

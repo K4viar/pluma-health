@@ -104,6 +104,9 @@ export const plumaServerEventSchema = Schema.Union([
     tokenId: idSchema,
   }).mapFields(Struct.map(Schema.mutableKey)),
   Schema.Struct({
+    type: Schema.Literal("ai.settings.changed"),
+  }).mapFields(Struct.map(Schema.mutableKey)),
+  Schema.Struct({
     type: Schema.Literal("encounter.focus.changed"),
     encounterId: Schema.NullOr(idSchema),
     patientId: Schema.NullOr(idSchema),

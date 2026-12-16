@@ -6,35 +6,20 @@ import {
 import { Effect, Schema } from "effect";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { join } from "node:path";
-import { stopChild } from "../local-ai-backends";
+import { reserveEphemeralPort, stopChild } from "../local-ai-backends";
 import { runProgram } from "./artifacts";
 import type { ResourceFiles, ResourceHost } from "./installation";
 import { inklingProfile } from "./inkling-profile";
 import { SharedStartup } from "./shared-startup";
 
 const bind = "127.0.0.1";
-const strataPort = 16483;
 const inkling = "inkling-2-mini-sq-10";
 const chat = Schema.decodeUnknownSync(
   Schema.Struct({
     choices: Schema.Array(Schema.Struct({ message: Schema.Struct({ content: Schema.String }) })),
   }),
 );
-
-async function reservePort(port: number) {
-  return new Promise<number>((resolve, reject) => {
-    const listener = createServer();
-    listener.once("error", reject);
-    listener.listen(port, bind, () => {
-      const address = listener.address();
-      listener.close();
-      if (address && typeof address !== "string") resolve(address.port);
-      else reject(new Error("Não foi possível reservar uma porta local."));
-    });
-  });
-}
 
 interface Worker {
   child: Bun.Subprocess<"pipe", "ignore", "ignore" | "pipe">;
@@ -83,12 +68,15 @@ export class PortableProcesses {
   private readonly owner = new AbortController();
   private strataKey: string | undefined;
 
-  constructor(private readonly host: ResourceHost) {}
+  constructor(
+    private readonly host: ResourceHost,
+    private readonly strataPort: number,
+  ) {}
 
   strataProvider() {
     return {
       kind: "local" as const,
-      baseUrl: `http://${bind}:${strataPort}/v1`,
+      baseUrl: `http://${bind}:${this.strataPort}/v1`,
       model: inkling,
       apiKey: this.secret,
     };
@@ -108,7 +96,8 @@ export class PortableProcesses {
       if (!worker || worker.child.exitCode !== null) return;
       const response = await fetch(worker.base + "/unload?wait=1", {
         method: "POST",
-        headers: { Authorization: "Bearer " + worker.secret },
+        headers: { Authorization: "Bearer " + worker.secret, "Content-Type": "application/json" },
+        body: "{}",
         proxy: false,
         signal: AbortSignal.timeout(3_000),
       }).catch(() => undefined);
@@ -176,7 +165,7 @@ export class PortableProcesses {
   private async launchStrata(files: ResourceFiles, signal: AbortSignal) {
     signal.throwIfAborted();
     const runtimeProfile = inklingProfile(process.env);
-    const port = await reservePort(strataPort);
+    const port = this.strataPort;
     const configDir = join(this.host.configDirectory, "strata");
     const privateData = join(files.runtime, "data");
     await Promise.all([
@@ -357,7 +346,7 @@ export class PortableProcesses {
     signal: AbortSignal,
     apply: (model: DecisionModel) => Promise<T>,
   ) {
-    const port = await reservePort(0);
+    const port = await reserveEphemeralPort();
     const secret = crypto.randomUUID();
     const child = Bun.spawn(
       [

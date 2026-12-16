@@ -60,7 +60,7 @@ export interface NativeServerOptions {
   googleCalendar?: GoogleCalendarOptions;
 }
 
-function createManagedResources(
+async function createManagedResources(
   options: Pick<NativeServerOptions, "desktopShell">,
   sidecarPath: string,
   processMonitor?: ProcessMonitor,
@@ -79,13 +79,13 @@ function createManagedResources(
   const serverDirectory = dirname(process.execPath);
   const uv = packaged
     ? join(serverDirectory, process.platform === "win32" ? "uv.exe" : "uv")
-    : process.env.PLUMA_DEV_UV;
+    : (process.env.PLUMA_DEV_UV ?? Bun.which("uv"));
   if (!uv || !existsSync(uv)) return undefined;
   const localAi = packaged
     ? join(serverDirectory, "local-ai")
     : resolve(import.meta.dir, "../../local-ai");
   const project = join(localAi, "portable");
-  return new ManagedResources({
+  return ManagedResources.create({
     ...(processMonitor && { observeProcess: processMonitor.track }),
     configDirectory,
     defaultDirectory:
@@ -103,7 +103,8 @@ function createManagedResources(
     piiSidecar: join(localAi, "pii_sidecar.py"),
     vcRuntime: packaged
       ? join(serverDirectory, "vc-runtime")
-      : (process.env.PLUMA_DEV_VC_RUNTIME ?? join(serverDirectory, "vc-runtime")),
+      : (process.env.PLUMA_DEV_VC_RUNTIME ??
+        join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32")),
     nemotronSidecar: sidecarPath,
     systemTar:
       process.platform === "win32"
@@ -244,7 +245,7 @@ export async function startNativeApplication(options: NativeServerOptions) {
     ? join(dirname(process.execPath), "nemotron", "sidecar.py")
     : resolve(import.meta.dir, "../../nemotron/sidecar.py");
   const processMonitor = makeProcessMonitor();
-  const managedResources = createManagedResources(options, sidecarPath, processMonitor);
+  const managedResources = await createManagedResources(options, sidecarPath, processMonitor);
   const telemetryDirectory = join(
     process.env.PLUMA_DESKTOP_USER_DATA ?? dirname(path),
     ".pluma-telemetry",
@@ -496,7 +497,7 @@ export async function runServerCli(): Promise<void> {
       : resolve(import.meta.dir, "../../nemotron/sidecar.py");
     const managed = directory
       ? undefined
-      : createManagedResources({ desktopShell: true }, sidecarPath);
+      : await createManagedResources({ desktopShell: true }, sidecarPath);
     const nemotronDirectory = resolve(
       values["nemotron-directory"] ??
         defaultStoragePath(

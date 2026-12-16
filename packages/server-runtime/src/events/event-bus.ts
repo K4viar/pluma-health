@@ -36,6 +36,7 @@ function defaultAudience(event: PlumaServerEvent): EventAudience {
       return { type: "broadcast" };
     case "record.changed":
       return { type: "permission", permission: "records:read" };
+    case "ai.settings.changed":
     case "encounter.focus.changed":
       return { type: "permission", permission: "clinical:write" };
     case "audit.appended":

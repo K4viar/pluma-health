@@ -4,8 +4,9 @@ import {
   StrataModelCatalog,
 } from "@pluma/contracts/ai/local-resources";
 import type { Permission } from "@pluma/contracts/permissions";
+import { EventBusService } from "@pluma/server-runtime/events";
 import { AppError } from "@pluma/shared/errors";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { Context, Hono } from "hono";
 import type { CreateNativeAppInput } from "./native-app";
 import { decodeNativeRequest } from "./native-route-access";
@@ -61,6 +62,12 @@ export function registerLocalResourceRoutes(
         input.runtime.runPromise(resources.probe(id, files, signal), { signal }),
       (id) => input.runtime.runPromise(resources.deactivate(id)),
     );
+    if (command.kind === "enable")
+      await input.runtime.runPromise(
+        Effect.flatMap(EventBusService, (events) =>
+          events.publish({ type: "ai.settings.changed" }),
+        ),
+      );
     return c.json(encode(status));
   });
 }

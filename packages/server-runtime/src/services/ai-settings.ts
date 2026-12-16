@@ -24,6 +24,7 @@ import { Context, Effect, Layer } from "effect";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { NativeClinicalService } from "./native-clinical";
+import { EventBusService } from "../events/event-bus";
 import type { ClinicalContext } from "../native-clinical/context";
 import { stableId } from "./encounter-identity";
 import { makePromptCacheAffinity, type PromptCacheScope } from "./prompt-cache-affinity";
@@ -128,7 +129,6 @@ function saveSettings(
       },
     );
   });
-  return publicSettings(input);
 }
 
 const publicLocal = ({ apiKey, ...provider }: LocalProvider) => ({
@@ -185,6 +185,22 @@ export function publicSettings(config: ClinicianAiSettings): typeof PublicClinic
 }
 
 export type PublicAiSettings = ReturnType<typeof publicSettings>;
+
+function effectiveSettings(
+  personal: ClinicianAiSettings,
+  managed: ClinicianAiSettings,
+): PublicAiSettings {
+  const managedRoles = AiRole.literals.filter((role) => managed[role] !== undefined);
+  const settings = publicSettings({ ...personal, ...managed });
+  if (!managedRoles.length) return settings;
+  const publicManaged = Object.fromEntries(
+    managedRoles.map((role) => {
+      const provider = settings[role];
+      return [role, provider?.kind === "local" ? { ...provider, hasApiKey: false } : provider];
+    }),
+  );
+  return { ...settings, ...publicManaged, managedRoles };
+}
 // A request-local override supplied only by the authenticated foreground broker.
 export const DeviceModelOverrides = Context.Reference<{
   decision?: DecisionModel;
@@ -248,6 +264,7 @@ export function makeAiSettingsLayer(
   return Layer.effectContext(
     Effect.gen(function* () {
       const clinical = yield* NativeClinicalService;
+      const events = yield* EventBusService;
       const scheduler = yield* Effect.serviceOption(GpuScheduler);
       let openMedPiiDetector = options.openMedPiiDetector;
       let d1DecisionModel = options.d1DecisionModel;
@@ -359,6 +376,7 @@ export function makeAiSettingsLayer(
       };
 
       const fallback = make({});
+      const managedProviders = () => localAiOptions?.managedResources?.overlay({}) ?? {};
       return Context.make(ModelRegistry, {
         get: (role, pii) =>
           Effect.flatMap(ActiveModelRegistry, (registry) => (registry ?? fallback).get(role, pii)),
@@ -427,37 +445,65 @@ export function makeAiSettingsLayer(
             };
           },
           get: (actor) =>
-            clinical.perform(actor, ({ context }) => {
-              const config = aiSettings(context);
-              return publicSettings(localAiOptions?.managedResources?.overlay(config) ?? config);
-            }),
+            clinical.perform(actor, ({ context }) =>
+              effectiveSettings(aiSettings(context), managedProviders()),
+            ),
           put: (actor, input) =>
-            clinical.perform(actor, ({ context }) => {
-              if (input.score_router && input.score_router.kind !== "d1_2b")
-                throw new ZdrPolicyViolationError({
-                  message: "A seleção automática de escores exige o modelo de decisão local d1-2B.",
-                });
-              const managed = localAiOptions?.managedResources;
-              if (
-                input.deidentifier?.kind === "openmed_pii" &&
-                managed &&
-                !managed.resolveOpenMed() &&
-                !options.openMedPiiDetector
-              ) {
-                const dir = localAiOptions?.localAiDirectory ?? defaultLocalAiDirectory();
-                if (
-                  !findPythonBinary(dir) ||
-                  !existsSync(join(dir, "pii_sidecar.py")) ||
-                  !existsSync(join(dir, "models", "openmed-pii-pt", "model.safetensors"))
-                )
+            clinical
+              .perform(actor, ({ context }) => {
+                if (input.score_router && input.score_router.kind !== "d1_2b")
                   throw new ZdrPolicyViolationError({
                     message:
-                      "Instale, teste e ative OpenMed PII em Recursos locais antes de salvar.",
+                      "A seleção automática de escores exige o modelo de decisão local d1-2B.",
                   });
-              }
-              make(input);
-              return saveSettings(context, input);
-            }),
+                const managed = localAiOptions?.managedResources;
+                if (
+                  input.deidentifier?.kind === "openmed_pii" &&
+                  managed &&
+                  !managed.resolveOpenMed() &&
+                  !options.openMedPiiDetector
+                ) {
+                  const dir = localAiOptions?.localAiDirectory ?? defaultLocalAiDirectory();
+                  if (
+                    !findPythonBinary(dir) ||
+                    !existsSync(join(dir, "pii_sidecar.py")) ||
+                    !existsSync(join(dir, "models", "openmed-pii-pt", "model.safetensors"))
+                  )
+                    throw new ZdrPolicyViolationError({
+                      message:
+                        "Instale, teste e ative OpenMed PII em Recursos locais antes de salvar.",
+                    });
+                }
+                const overrides = managedProviders();
+                const managedRoles = AiRole.literals.filter(
+                  (role) => overrides[role] !== undefined,
+                );
+                if (managedRoles.some((role) => input[role] !== undefined))
+                  throw new AppError(
+                    "Uma função é controlada pelo servidor. Confira os recursos locais ativos.",
+                    409,
+                  );
+                const previous = aiSettings(context);
+                const personal = {
+                  ...input,
+                  ...Object.fromEntries(
+                    managedRoles
+                      .filter((role) => previous[role])
+                      .map((role) => [role, previous[role]]),
+                  ),
+                };
+                make(personal);
+                saveSettings(context, personal);
+                return effectiveSettings(personal, overrides);
+              })
+              .pipe(
+                Effect.tap(() =>
+                  events.publish(
+                    { type: "ai.settings.changed" },
+                    { type: "user", userId: actor.id },
+                  ),
+                ),
+              ),
           withSettings: (config, program, cacheScope) =>
             Effect.flatMap(DeviceModelOverrides, (overrides) =>
               Effect.try({

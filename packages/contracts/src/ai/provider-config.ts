@@ -138,6 +138,7 @@ const PublicProvider = Schema.Union([
 ]);
 const PublicRouterProvider = Schema.Union([PublicProvider, DecisionModelProvider]);
 export const PublicClinicianAiSettings = Schema.Struct({
+  managedRoles: Schema.optionalKey(Schema.Array(AiRole)),
   stt: Schema.optionalKey(Schema.Union([PublicLocalProvider, NemotronProvider])),
   deidentifier: Schema.optionalKey(Schema.Union([PublicProvider, OpenMedPiiProvider])),
   scribe: Schema.optionalKey(PublicProvider),

@@ -21,7 +21,7 @@ import { getAiSettings, queryKeys, updateAiSettings } from "../../lib/api";
 import {
   emptyProvider,
   providerForm,
-  validateAiSettings,
+  personalAiSettings,
   type ProviderForm,
 } from "@pluma/client-runtime/ai-settings-form";
 import { CalculatorDiscoverySettings } from "./calculator-discovery";
@@ -30,7 +30,7 @@ import { AiSetupGuide } from "./ai-setup-guide";
 
 const textRoles = ["scribe", "score_extractor", "rx_selector"] as const;
 
-export function AiSettingsSection() {
+export function AiSettingsSection({ manage }: { manage: boolean }) {
   const settings = useQuery({
     queryKey: queryKeys.aiSettings,
     queryFn: getAiSettings,
@@ -43,7 +43,7 @@ export function AiSettingsSection() {
         <div data-testid="ai-settings-section">
           <SectionHeader title="Provedores de IA" />
           {settings.data ? (
-            <AiProviderForm initial={settings.data} />
+            <AiProviderForm saved={settings.data} manage={manage} />
           ) : settings.isError ? (
             <div className="grid justify-items-start gap-2">
               <p role="alert">Não foi possível carregar os provedores de IA.</p>
@@ -61,28 +61,25 @@ export function AiSettingsSection() {
   );
 }
 
-function AiProviderForm({ initial }: { initial: typeof PublicClinicianAiSettings.Type }) {
+function AiProviderForm({
+  saved,
+  manage,
+}: {
+  saved: typeof PublicClinicianAiSettings.Type;
+  manage: boolean;
+}) {
   const cache = useQueryClient();
   const { toast } = useToast();
   const queryKey = queryKeys.aiSettings;
-  const [saved, setSaved] = useState(initial);
   const [edits, setEdits] = useState<Partial<Record<AiRole, ProviderForm>>>({});
   const emptyTextRoles = textRoles.filter(
     (role) => (edits[role] ?? providerForm(saved[role])).kind === "disabled",
   );
   const mutation = useMutation({
-    mutationFn: async () =>
-      updateAiSettings(
-        validateAiSettings(
-          Object.fromEntries(
-            AiRole.literals.map((role) => [role, edits[role] ?? providerForm(saved[role])]),
-          ),
-        ),
-      ),
+    mutationFn: async () => updateAiSettings(personalAiSettings(saved, edits)),
     onSuccess: (settings) => {
       cache.setQueryData(queryKey, settings);
       void cache.invalidateQueries({ queryKey: queryKeys.aiServicesStatus });
-      setSaved(settings);
       setEdits({});
       toast({ title: "Configurações de IA atualizadas", tone: "success" });
     },
@@ -97,6 +94,26 @@ function AiProviderForm({ initial }: { initial: typeof PublicClinicianAiSettings
       }}
     >
       <AiSetupGuide
+        manage={manage}
+        saved={saved}
+        onUseInstalled={(files) => {
+          mutation.reset();
+          const available: Partial<Record<AiRole, ProviderForm>> = {};
+          if (files.nemotron) available.stt = { kind: "nemotron" };
+          if (files.d1_2b) {
+            available.score_router = { kind: "d1_2b" };
+            available.rx_selector = { kind: "d1_2b" };
+          }
+          if (files.openmed_pii) available.deidentifier = { kind: "openmed_pii" };
+          setEdits((current) => {
+            const next = { ...current };
+            for (const role of AiRole.literals) {
+              const provider = available[role];
+              if (provider && !saved[role] && !current[role]) next[role] = provider;
+            }
+            return next;
+          });
+        }}
         hasEmptyTextRoles={emptyTextRoles.length > 0}
         onFill={(baseUrl, model) => {
           mutation.reset();
@@ -114,15 +131,23 @@ function AiProviderForm({ initial }: { initial: typeof PublicClinicianAiSettings
           }));
         }}
       />
-      <p className="text-sm text-clinical-muted">
-        O salvamento atualiza todas as funções. Informe novamente as credenciais dos provedores
-        ativos.
-      </p>
+      {AiRole.literals.some((role) => {
+        const provider = saved[role];
+        return (
+          !saved.managedRoles?.includes(role) &&
+          (provider?.kind === "cloud_zdr" || (provider?.kind === "local" && provider.hasApiKey))
+        );
+      }) && (
+        <p className="text-sm text-clinical-muted">
+          Para salvar, informe novamente as credenciais dos seus provedores pessoais ativos.
+        </p>
+      )}
       <div className="grid gap-3 xl:grid-cols-2">
         {AiRole.literals.map((role) => (
           <ProviderFields
             key={role}
             role={role}
+            managed={saved.managedRoles?.includes(role) ?? false}
             saved={saved[role]}
             value={edits[role] ?? providerForm(saved[role])}
             disabled={mutation.isPending}
@@ -133,7 +158,7 @@ function AiProviderForm({ initial }: { initial: typeof PublicClinicianAiSettings
           />
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="sticky bottom-0 z-[2] flex flex-wrap items-center gap-3 border-t border-clinical-border bg-clinical-surface py-3">
         <Button type="submit" disabled={mutation.isPending || Object.keys(edits).length === 0}>
           {mutation.isPending ? (
             <>
@@ -145,7 +170,7 @@ function AiProviderForm({ initial }: { initial: typeof PublicClinicianAiSettings
           )}
         </Button>
         {mutation.isSuccess && <output className="block">Provedores de IA salvos.</output>}
-        {mutation.isSuccess && saved.scribe && (
+        {saved.scribe && (
           <Link to="/chat" search={{ new: 1 }} className="text-sm font-medium underline">
             Testar no Assistente Clínico
           </Link>
@@ -162,25 +187,40 @@ function AiProviderForm({ initial }: { initial: typeof PublicClinicianAiSettings
 
 function ProviderFields({
   role,
+  managed,
   saved,
   value,
   disabled,
   onChange,
 }: {
   role: AiRole;
+  managed: boolean;
   saved: (typeof PublicClinicianAiSettings.Type)[AiRole];
   value: ProviderForm;
   disabled: boolean;
   onChange: (value: ProviderForm) => void;
 }) {
+  const label = role === "scribe" ? "Rascunho clínico" : aiRoleLabels[role];
+  if (managed)
+    return (
+      <fieldset className="min-w-0 rounded-md border border-clinical-border p-3">
+        <legend className="px-1 font-medium">{label}</legend>
+        <p className="text-sm text-clinical-muted">
+          Gerenciado pelo servidor ·{" "}
+          {value.kind === "nemotron"
+            ? "NVIDIA Nemotron"
+            : value.kind === "d1_2b"
+              ? "Liquid d1-2B"
+              : "Inkling 2 Mini"}
+        </p>
+      </fieldset>
+    );
   return (
     <fieldset
       disabled={disabled}
-      className="grid content-start gap-3 rounded-md border border-clinical-border-strong p-3"
+      className="grid min-w-0 content-start gap-3 rounded-md border border-clinical-border-strong p-3"
     >
-      <legend className="px-1 font-medium">
-        {role === "scribe" ? "Rascunho clínico" : aiRoleLabels[role]}
-      </legend>
+      <legend className="px-1 font-medium">{label}</legend>
       <Field label="Provedor">
         <Select
           aria-label="Provedor"

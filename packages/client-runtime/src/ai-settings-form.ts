@@ -77,6 +77,17 @@ export function providerForm(
   }
 }
 
+export function personalAiSettings(
+  saved: typeof PublicClinicianAiSettings.Type,
+  edits: Partial<Record<AiRole, ProviderForm>>,
+) {
+  const form: Partial<Record<AiRole, ProviderForm>> = {};
+  for (const role of AiRole.literals) {
+    if (!saved.managedRoles?.includes(role)) form[role] = edits[role] ?? providerForm(saved[role]);
+  }
+  return validateAiSettings(form);
+}
+
 export function validateAiSettings(
   form: Partial<Record<AiRole, ProviderForm>>,
 ): ClinicianAiSettings {

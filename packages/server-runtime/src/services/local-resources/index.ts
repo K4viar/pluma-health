@@ -9,7 +9,7 @@ import { AppError } from "@pluma/shared/errors";
 import { GpuScheduler } from "../gpu-scheduler";
 import { NativeOcr } from "../ocr-backend";
 import { nemotronVramMib, testNemotronInstallation } from "../nemotron-transcription";
-import { probeTorchVram } from "../local-ai-backends";
+import { probeTorchVram, reserveEphemeralPort } from "../local-ai-backends";
 import { LocalResources } from "./manager";
 import { PortableProcesses } from "./processes";
 import { runProgram } from "./artifacts";
@@ -26,9 +26,16 @@ export class ManagedResources {
   readonly manager: LocalResources;
   private readonly processes: PortableProcesses;
 
-  constructor(private readonly host: ResourceSidecarHost) {
+  static async create(host: ResourceSidecarHost) {
+    return new ManagedResources(host, await reserveEphemeralPort());
+  }
+
+  private constructor(
+    private readonly host: ResourceSidecarHost,
+    strataPort: number,
+  ) {
     this.manager = new LocalResources(host);
-    this.processes = new PortableProcesses(host);
+    this.processes = new PortableProcesses(host, strataPort);
   }
 
   overlay(config: ClinicianAiSettings): ClinicianAiSettings {
@@ -53,7 +60,7 @@ export class ManagedResources {
   }
 
   connectModel(provider: LocalProvider, model: InjectedModel): InjectedModel {
-    if (provider.baseUrl !== this.processes.strataProvider().baseUrl) return model;
+    if (!this.isManagedAssistant(provider)) return model;
     return withModelLease(model, async (signal, work) => {
       const assistant = this.manager.installation("assistant");
       if (!assistant) throw new AppError("Ative o Inkling em Recursos locais.", 409);
