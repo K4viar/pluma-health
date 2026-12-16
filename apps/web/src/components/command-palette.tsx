@@ -96,15 +96,6 @@ export const quickCreate: readonly NavigationTarget[] = [
   },
 ];
 
-export const sidebarLinks: readonly NavigationTarget[] = [
-  { label: "Painel", to: "/", icon: House },
-  { label: "Agenda", to: "/agenda", icon: CalendarDays },
-  { label: "Pacientes", to: "/patients", icon: Users, permission: "records:read" },
-  { label: "MedCalc", to: "/calculators", icon: Calculator },
-  { label: "Biblioteca", to: "/library", icon: BookOpen },
-  { label: "Configurações", to: "/settings", icon: Settings, permission: "settings:read" },
-];
-
 export function canSeeTarget(role: Role, target: NavigationTarget) {
   return !target.permission || roleHasPermission(role, target.permission);
 }

@@ -34,6 +34,7 @@ flowchart TD
   AppShell --> Patients["/patients (PatientsPage · Gaveta + Grupos)"]
   AppShell --> PatientDetail["/patients/$patientId?tab=... (PatientDetailPage)"]
   AppShell --> Assistant["/chat & /chat/list (AssistantPage · clinical:write)"]
+  AppShell --> Mic["/microphone (MicrophoneModePage · clinical:write)"]
   AppShell --> Library["/library & /library/prompts (LibraryHubPage)"]
   AppShell --> Pending["/pending (PendingPage)"]
   MedCalcLayout --> CalcHub["/calculators (MedCalcHubPage)"]
@@ -82,12 +83,14 @@ flowchart LR
   TabConsulta -->|"Ativa (in_progress)"| LiveEnc["ActiveEncounterWorkspace\nWS /ws/encounters/:id"]
 
   LiveEnc --> NoteEd["ConsultationPanel + ClinicalEditor (Yjs + Tiptap)\n[Modelos] [Toolbar + Ditado + SOAP] [Salvar] [Descartar]"]
-  LiveEnc --> Transcripts["EncounterTranscripts\n[Parear celular QR] [Abrir captura] [Falante]"]
+  LiveEnc --> Audio["DesktopAudioBar\n[Gravar] [Conectar celular (QR)] [Opções de gravação]"]
+  LiveEnc --> Transcripts["EncounterTranscripts\n[Abrir captura] [Falante]"]
   LiveEnc --> AiSide["EncounterAiSidebar (abre por Revisar propostas ou Propostas IA)\n[Scribe] [Escores] [Prescrições]"]
   LiveEnc --> Conducts["Condutas vinculadas\nLabs · Sinais · Receitas · Exames · Atestados"]
   LiveEnc --> CompleteBar["Concluir atendimento\n[Revisar e concluir] -> [Confirmar conclusão]"]
 
-  Transcripts -->|"/capture/:id?captureToken=..."| MobileCapture["MobileCapturePage\n16 kHz PCM + Yjs QuickNotes"]
+  Audio -->|"Microfone desta consulta"| MobileCapture["MobileCapturePage\n/capture/:id?captureToken=... · 16 kHz PCM + Yjs"]
+  Audio -->|"Conectar ao servidor da clínica"| Pairing["/pairing#connect=... · confirmação e login"]
   AiSide -->|"Score card"| ScoreDrawer["EmbeddedScoreCard\n[+ Inserir na evolução] · [Abrir calculadora completa]"]
   AiSide -->|"Rx card"| RxApprove["RxProposalCard\npreview -> approve (blocked if blocking alert)"]
 ```
@@ -182,10 +185,10 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 | --- | --- | --- |
 | `+ Novo` quick-create dropdown | Permissions per target (`clinical:write` / `patients:write`) | Opens `/encounters?new=1`, `/patients?new=1`, or `/agenda?new=1` |
 | `Ctrl+K` / `Cmd+K` and header `Buscar` icon button | Clinical shell & MedCalc | Opens global `CommandPalette` (pages, live patient search, permitted quick actions, theme, performance mode, help) |
-| Sidebar / Mobile Drawer links: `Painel` (`/`), `Agenda` (`/agenda`), `Pacientes` (`/patients`), `MedCalc` (`/calculators`), `Biblioteca` (`/library`), `Configurações` (`/settings`) | Clinical shell (`Pacientes`: `records:read`; `Configurações`: `settings:read`) | Client-side route navigation (closes mobile drawer); collapsible desktop rail (`Recolher barra lateral` / `Expandir barra lateral`). Removed links (`/encounters`, `/chat`, `/microphone`, `/pending`, `/audit`) remain as routes, reachable via `Ctrl+K` (CommandPalette pages) |
+| Sidebar and mobile drawer | Shared permission-filtered navigation groups | Painel, Agenda, Atendimentos, Pacientes, Assistente Clínico, Microfone, Biblioteca, MedCalc, Pendências, Auditoria and Configurações. Navigation closes the mobile drawer. The command palette shares the same page permissions. |
 | Native sidebar links: `Pacientes` (`/vault/patients`), `Calculadoras` (`/calculators`), `Cofre` (`/vault/settings` → `/settings`), `Painel clínico` (`/`) | Native vault shell | Client-side route navigation |
-| Dot único de estado (verde/âmbar/vermelho) no header | Clinical shell | Opens status popover with connection, microphone and session/vault details (reconnect, QR connect, open linked encounter, microphone mode); red while offline or recording, amber while connecting/transitioning |
-| `Assistente Clínico` | Clinical shell + `clinical:write` | Via `/chat` (paleta `Ctrl+K` or direct route); the floating `AssistantDock` was removed from the shell. AI provider status lives in Settings → `Preparar IA` (`/settings?section=ai`) |
+| `Dispositivos` in the header | Clinical shell | Shows the connection, recording, session and vault status. Allows reconnecting, opening the pairing QR, following the linked encounter or entering microphone mode. |
+| `Assistente Clínico` | Clinical shell + `clinical:write` | Sidebar, drawer or `Ctrl+K` opens `/chat`. Provider status is in `Preparar IA` (`/settings?section=ai`). |
 | `Avisos` (`AlertsPopover`) bell button | Clinical shell | Lists unread/recent alerts, marks single or all read (`clinical:write`), plays optional opt-in Web Audio chime, links to `/settings?section=notifications` |
 | User profile menu (sidebar footer) | Clinical & native shell | Switches theme (`Claro`/`Escuro`/`Sistema`), toggles performance mode, opens help, locks session, or locks vault (`settings:manage`) |
 | `Abrir navegação` / `Fechar navegação` | Viewport `< md` | Opens / closes `MobileNavigation` dialog |
@@ -235,7 +238,7 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 | `••• Mais ações` → `Exportar` | `clinical:write && records:read` | Opens `ExportPatientDialog`: requires purpose (>= 5 chars), checkbox, and `EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA` → `Baixar JSON legível` (`POST /api/exports/patients/:id/chart`). Includes active encounter documents linked to the exported patient and consultations. |
 | `••• Mais ações` → `Imprimir/PDF` | All roles | Opens `/print/patients/$patientId/summary` in new tab (`_blank`) |
 | `Receitas` tab (`Alt+P`) | All roles (write needs `clinical:write`) | Receives prescriptions; the header no longer has an `Emitir receita` button. |
-| `Adicionar segurança` → `Salvar` / `Fechar` | `clinical:write` & `safetyState === "ready"` | Inline `SafetyQuickAdd` → `POST /api/patient-safety` |
+| `Adicionar segurança` → `Salvar` / `Cancelar` | `clinical:write` & `safetyState === "ready"` | Patient header opens `SafetyQuickAdd` with the patient's name and CPF. Saving calls `POST /api/patient-safety`. |
 | 8 Tab buttons (`Resumo`, `Linha do tempo`, `Consulta`, `Receitas`, `Exames`, `Atestados`, `Revisões`, `Cadastro`) | All roles | Updates `?tab=...` (`replace: true`), supports Arrow/Home/End keys |
 
 #### Tab `resumo` (`patient-overview.tsx`)
@@ -287,13 +290,14 @@ The controls below are available after opening the corresponding disclosure.
 | `Salvar atendimento` (`Ctrl+S`) | `ConsultationPanel` | `canEdit()` (connected + synced) | `POST /api/encounters/:id/yjs/snapshot` → verifies sync → `PATCH /api/consultations/:id` |
 | `Salvar documento` (`Ctrl+S` / `Cmd+S`) | `AdditionalDocument` | `clinical:write`, the open document has unsaved changes and a title | Saves the additional document with its expected revision. |
 | `Descartar rascunho pessoal` | `ConsultationPanel` | `dirty` + `window.confirm` | Deletes the clinician’s protected draft and restores personal fields from the current saved consultation. Shared note text stays in the editor. |
-| `Parear celular (QR Code)` → `Copiar link`, `Gerar novo QR Code`, `Fechar` | `EncounterTranscripts` | `clinical:write` | `POST /api/encounters/:id/capture-session` → renders SVG QR for `/capture/:id?captureToken=...` |
+| `Conectar celular (QR)` | `DesktopAudioBar` | `clinical:write`, AI allowed and HTTPS available | `Microfone desta consulta` requests `POST /api/encounters/:id/capture-session`. `Conectar ao servidor da clínica` opens the server pairing card. Only administrators mint a one-time token. |
+| `Microfone` | `/microphone` | `clinical:write` | Follows the current encounter or lets the clinician choose one. Recording locks the target until capture ends. Leaving an active recording prompts for confirmation and waits for the final audio. |
 | `Iniciar gravação` / `Cancelar início da gravação` / `Parar gravação` | Desktop and mobile audio capture | Active encounter and microphone permission | Starts capturing as soon as encrypted audio staging opens. Nemotron reads the staged frames when ready. Stopping finalizes transcription and queues the configured Scribe, score and prescription proposals for clinician review. The workspace shows the result, including failures, and reloads the latest automatic proposals within the same vault access. |
 | `Abrir captura de áudio` | `EncounterTranscripts` | `clinical:write` | Opens `/capture/$encounterId` in new tab (`_blank`, session auth) |
 | `Papel clínico do trecho` for voices identified by Nemotron, or `Falante do trecho` | `EncounterTranscripts` | `clinical:write` | `PATCH /api/encounters/:id/transcripts/:turnId` records a clinical role. The turn keeps its acoustic speaker ID. |
 | Pending audio count, marked Scribe sections, score fields and prescription items | Encounter workspace | Recording stopped, `clinical:write`, pending clinical review | Opens `Revisar ponto de áudio`. `Ponto anterior` and `Próximo ponto` navigate open points. `Ouvir trecho` requests `GET /api/encounters/:id/uncertainties/:point/audio`. Confirming, replacing, editing or ignoring a point persists it via `PATCH /api/encounters/:id/uncertainties/:point`. A linked score refreshes via `POST /api/encounters/:id/scores/review`. |
 | `Gerar rascunho Scribe` → `Inserir seções sem conflito` | `EncounterAiSidebar` | `connected && clinical:write` | Persists draft → `POST /api/encounters/:id/scribe/propose`; button appends non-conflicting sections to editor |
-| `Sugerir escores` → `EmbeddedScoreCard` (`+ Inserir na evolução`, `Abrir calculadora completa` / `Fechar calculadora`, `Calcular novamente`) | `EncounterAiSidebar` + `@pluma/medcalc-ui` | `connected && clinical:write` | `POST /api/encounters/:id/scores/propose`; partial fields recalculate via the server's native Lean API (`/api/medcalc/*`); approve calls `POST /api/encounters/:id/scores/approve` and appends summary to note |
+| `Sugerir escores` or `Escolher calculadora` → `EmbeddedScoreCard` | `EncounterAiSidebar` + `@pluma/medcalc-ui` | Connected, `clinical:write` and AI allowed | `POST /api/encounters/:id/scores/propose` accepts a specific calculator even when automatic discovery is off. The picker and Omni share the same search. Partial fields recalculate on the server via `/api/medcalc/*`. Only explicit approval calls `POST /api/encounters/:id/scores/approve` and appends a summary to the note. |
 | `Sugerir prescrições` → `RxProposalCard` (`Aprovar prescrição`) | `EncounterAiSidebar` + `@pluma/ui` | `clinical:write && safetyReady && recordsReady && !blocked` | `POST /api/encounters/:id/rx/propose`; requires selected meds + quantities + warning override if warnings; calls `POST /api/prescriptions/preview` then `POST /api/encounters/:id/rx/approve` |
 | `Recarregar segurança clínica` / `Recarregar dados clínicos` | `ActiveEncounterWorkspace` | Error loading safety or records | Refetches blocked clinical queries |
 | `Revisar e concluir` → `Confirmar conclusão` / `Voltar` | `ActiveEncounterWorkspace` | `clinical:write && recordsState === "ready"` | Commits snapshot and saves consultation (requires motivo, avaliação, conduta). `POST /api/consultations/:id/complete` checks the saved revision. |
@@ -369,7 +373,7 @@ immediately along with the rest of the application and shows `Conexão protegida
 | `Exibir lista de perfis clicáveis na LAN` checkbox | `VaultSecurityPanel` | `settings:manage` | `PATCH /api/vault/security` (`exposeProfilesOnLan`) |
 | `Gerar nova chave de recuperação` → `Copiar`, `Imprimir` | `VaultSecurityPanel` | `settings:manage` + master password | `POST /api/vault/recovery-key/regenerate` |
 | `Trocar senha mestra` | `VaultSecurityPanel` | `settings:manage` | `POST /api/vault/recovery` (re-wraps same VMK) |
-| `Preparar IA` | Settings (`/settings?section=ai`, Administração) | `clinical:write` na IU e no servidor (as rotas `/api/settings/ai` autorizam `clinical:write`) | Links to the Strata download and local-resource installation guide. `Verificar IA neste computador` reads `GET /api/settings/ai/setup` for model names at the two known loopback endpoints and the presence of local model files. `Preencher funções de texto sem provedor` fills empty text roles. A test link opens a new Assistant chat after saving. |
+| `Preparar IA` | Settings (`/settings?section=ai`) | `clinical:write` | `Verificar IA no servidor` refreshes service status and checks local models. Detected resources fill empty roles on request. Managed roles are read-only. An administrator activates them in `Recursos locais` on the host. |
 | `Baixar instalador do VIDaaS Connect` | Perfil e agenda → Assinatura digital ICP-Brasil, Electron local Windows | Native save dialog; fixed official installer URL, pinned length and SHA-256; no execution or overwrite. Browser/remote and macOS show the official vendor page. |
 | `Preparar recursos locais` / `Agora não` | Dashboard (`/`) | `settings:manage`, loopback on a supported Desktop platform with pending resources | Opens `/settings?section=resources` or dismisses the setup card for this profile in the current browser. |
 | `Recursos locais` / `Baixar e instalar selecionados` | Settings (`/settings?section=resources`) | `settings:manage`, loopback on a supported Desktop platform | Lists platform-compatible resources. `GET /api/settings/local-resources` supplies free disk space, estimated requirements, readiness, remaining download bytes, speed and queue state. `POST /api/settings/local-resources` runs one operation at a time. Bulk setup defaults to hardware-recommended pending resources, prepares smaller selected resources first and tests them in sequence. Canceling preparation stops the queue; during tests the queue stops after the current test. Repair retains valid artifacts. The optional Inkling import verifies a selected local model before copying it into managed storage; activation still requires a successful test. |
@@ -451,7 +455,7 @@ Key fail-closed UI guards:
 
 | Channel | File | Events / Payloads | Client Effect |
 | --- | --- | --- | --- |
-| `WS /ws` | `apps/web/src/features/websocket.tsx` ↔ `apps/server/src/native-websocket.ts` | `server.ready`, `audit.appended`, `record.changed`, `job.created/progress/completed/failed`, session revocation | Targeted React Query invalidation (no clinical payloads on general bus); clears private client state immediately on session loss |
+| `WS /ws` | `apps/web/src/features/websocket.tsx` ↔ `apps/server/src/native-websocket.ts` | `server.ready`, `audit.appended`, `record.changed`, `encounter.focus.changed`, `ai.settings.changed`, job events and session revocation | Invalidates the affected queries and clears private state on session loss. AI settings notifications carry no provider data. Personal changes reach only the clinician's sessions. Host activation changes reach users with clinical write access. |
 | `WS /ws/encounters/:encounterId` | `encounter-live.tsx` & `mobile-capture-page.tsx` ↔ `native-encounter-websocket.ts` | Yjs binary sync (`syncStep1`, `syncStep2`, `yjsUpdate`), `presence` (`isRecordingAudio`), 16 kHz PCM frames, `transcript` (`interim`/`final`), AI `proposal` (`scribe`/`score`/`rx`) | Live collaborative Tiptap editing, live recording badge, real-time transcript feed, push-delivered AI proposal cards |
 
 ## 9. Agent Development Quick-Reference ("Where to Edit")

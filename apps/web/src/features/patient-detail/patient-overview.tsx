@@ -526,7 +526,7 @@ export function PatientOverview({
                     to="/pending"
                     search={{ patientId: patient.id }}
                   >
-                    Pendências
+                    Pendências do paciente
                   </Link>
                 }
               />

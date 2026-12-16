@@ -51,6 +51,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
   const navigate = useNavigate();
   const search = useLocation({ select: (location) => location.searchStr });
   const encounterSearch = new URLSearchParams(search);
+  const encounterId = encounterSearch.get("encounterId");
   const tabPanelRef = useRef<HTMLDivElement>(null);
   const [omniOpen, setOmniOpen] = useState(false);
   const calculatorActions = useRef<EncounterCalculatorActions>(null);
@@ -321,7 +322,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
     consultations.find((consultation) => consultation.status === "in_progress") ?? null;
 
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 md:gap-3">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <PatientHeader
         canWrite={canWrite}
         canExport={canExport}
@@ -332,6 +333,11 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
         onAttend={() => startEncounterMutation.mutate()}
         attendPending={startEncounterMutation.isPending}
         hasActiveEncounter={Boolean(activeEncounter)}
+        attending={
+          tab === "consulta" &&
+          Boolean(activeEncounter) &&
+          (!encounterId || encounterId === activeEncounter?.id)
+        }
         canScheduleFirstConsultation={consultationsQuery.isSuccess && !consultations.length}
         onSafetySaved={refreshSafety}
         onOpenOmni={() => setOmniOpen(true)}
@@ -430,7 +436,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
           ) : (
             <EncounterWorkspace
               calculatorActionsRef={calculatorActions}
-              encounterId={encounterSearch.get("encounterId")}
+              encounterId={encounterId}
               suggestTranscription={encounterSearch.get("capture") === "1"}
               reviewOnOpen={encounterSearch.get("review") === "1"}
               informationOnOpen={encounterSearch.get("info") === "1"}

@@ -384,6 +384,12 @@ function StatusDotControl({
           ? "Cofre aberto"
           : webSocketStatusLabel(ws.status);
 
+  const triggerLabel =
+    tone === "connected" && !nativeMode
+      ? micState === "connected"
+        ? "Microfone conectado"
+        : "Dispositivos"
+      : statusLabel;
   const dotClass = {
     connected: "bg-clinical-success",
     pending: "bg-clinical-warning",
@@ -393,15 +399,15 @@ function StatusDotControl({
 
   return (
     <Popover
-      label={`Estado: ${statusLabel}`}
+      label={triggerLabel === statusLabel ? statusLabel : `${triggerLabel} · ${statusLabel}`}
       title={`Estado: ${statusLabel}. Clique para ver detalhes de conexão, microfone e sessão.`}
       testId="header-status-dot"
       align="end"
       className="w-[min(22rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-11 max-sm:w-auto"
-      triggerClassName="grid size-8 cursor-pointer place-items-center hover:bg-clinical-surface-subtle md:size-7"
+      triggerClassName="flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-clinical-surface-subtle md:min-h-8"
       trigger={
         <span
-          className="relative grid size-8 place-items-center md:size-7"
+          className="relative inline-flex items-center gap-2"
           data-connection-state={connection}
           data-mic-state={micState}
           data-status-tone={tone}
@@ -409,13 +415,19 @@ function StatusDotControl({
           {tone === "recording" ? (
             <span
               aria-hidden="true"
-              className="absolute size-2.5 animate-ping rounded-full bg-clinical-danger opacity-60"
+              className="absolute size-2.5 motion-safe:animate-ping rounded-full bg-clinical-danger opacity-60"
             />
           ) : null}
           <span
             aria-hidden="true"
             className={`relative size-2.5 shrink-0 rounded-full ${dotClass}`}
           />
+          <span className="hidden sm:inline">{triggerLabel}</span>
+          {micState === "idle" ? (
+            <Wifi size={15} className="sm:hidden" aria-hidden />
+          ) : (
+            <Mic size={15} className="sm:hidden" aria-hidden />
+          )}
         </span>
       }
     >

@@ -84,11 +84,14 @@ const commands = {
     model.tab = tab;
   },
   async iniciarOuRetomarConsulta(model, { page }) {
-    await page
-      .getByRole("button", { name: /^(Atender|Retomar)$/u })
-      .first()
-      .click();
-    await expect(editorOf(page)).toBeEditable();
+    const editor = editorOf(page);
+    if (!(await editor.isVisible())) {
+      await page
+        .getByRole("button", { name: /^(Atender|Retomar)$/u })
+        .first()
+        .click();
+    }
+    await expect(editor).toBeEditable();
     model.tab = "Consulta";
   },
   async digitarOuColarTextoSujoNoYjs(model, real, value) {
@@ -207,9 +210,14 @@ const commands = {
   },
   async cliqueDuploEmAcaoAtual(model, { page }) {
     if (model.patient === null) {
-      const statusDot = page.getByTestId("header-status-dot");
-      await statusDot.dblclick();
-      await expect(statusDot).toBeVisible();
+      const search = page.getByRole("banner").getByRole("button", { name: "Buscar", exact: true });
+      await search.dblclick();
+      const dialog = page.getByRole("dialog", { name: "Busca global" });
+      await expect(dialog).toHaveCount(1);
+      await expect(dialog.getByRole("combobox")).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(search).toBeFocused();
     } else {
       const tab = page.getByRole("tab", { name: "Cadastro", exact: true });
       await tab.dblclick();

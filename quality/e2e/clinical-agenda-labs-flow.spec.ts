@@ -178,7 +178,7 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await newPending.getByLabel("Prioridade").selectOption("high");
   await newPending.getByRole("button", { name: "Criar pendência" }).click();
   await expect(page.getByText("Conferir exames do retorno", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Pendências", exact: true }).click();
+  await page.getByRole("link", { name: "Pendências do paciente", exact: true }).click();
   await expect(page).toHaveURL(/\/pending\?patientId=/u);
   await expect(page.getByText("Conferir exames do retorno", { exact: true })).toBeVisible();
   await expect(page.getByText("Pendência não vinculada", { exact: true })).toBeHidden();

@@ -261,6 +261,12 @@ const baseTabs = [
   { kind: "evolution", label: "Evolução principal" },
 ] as const;
 
+function reveal(section: HTMLElement | null) {
+  if (!section) return;
+  section.focus({ preventScroll: true });
+  section.scrollIntoView({ block: "start" });
+}
+
 function ActiveEncounterWorkspace({
   canWrite,
   patient,
@@ -301,12 +307,18 @@ function ActiveEncounterWorkspace({
   | "refreshers"
 > & { active: Consultation }) {
   const live = useEncounterLive(active.id, patient.id);
-  useReportActiveEncounter(active.id, live.client?.doc.clientID ?? null, canWrite);
+  const [desktopRecording, setDesktopRecording] = useState(false);
+  const recording = desktopRecording || live.recording;
+  useReportActiveEncounter(
+    active.id,
+    live.client?.doc.clientID ?? null,
+    canWrite && live.connection === "connected",
+  );
   const navigate = useNavigate();
   const audioReview = useEncounterAudioReview(
     active.id,
     canWrite,
-    live.recording,
+    recording,
     live.finals,
     live.proposals,
   );
@@ -337,7 +349,6 @@ function ActiveEncounterWorkspace({
     onSettled: refreshers.consultations,
   });
   const visibleDock = aiAllowed ? dock : "conduct";
-  const [desktopRecording, setDesktopRecording] = useState(false);
   useImperativeHandle(calculatorActionsRef, () => ({
     calculate: async (calculatorId, signal) => {
       if (!aiAllowed) throw new Error("Este atendimento está no modo sem IA.");
@@ -486,12 +497,11 @@ function ActiveEncounterWorkspace({
     connected &&
     !documentBusy &&
     !documentDirty &&
-    !desktopRecording &&
-    !live.recording;
+    !recording;
   const generation = live.proposalGeneration;
   const openTools = (next: "ai" | "transcript" | "conduct") => {
     setDock(next);
-    toolsRef.current?.focus();
+    requestAnimationFrame(() => reveal(toolsRef.current));
   };
   const document =
     tab.kind === "document" ? documents.data?.documents.find(({ id }) => id === tab.id) : undefined;
@@ -529,8 +539,8 @@ function ActiveEncounterWorkspace({
   }
 
   return (
-    <div className="grid min-w-0 gap-2.5 text-clinical-text">
-      <header className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-clinical-border bg-clinical-surface px-3 py-2">
+    <div className="grid min-w-0 gap-2 text-clinical-text">
+      <header className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <h2 className="break-words text-sm font-semibold md:text-base">{active.title}</h2>
@@ -549,19 +559,7 @@ function ActiveEncounterWorkspace({
               size="sm"
               variant="secondary"
               className="shrink-0 whitespace-nowrap"
-              onClick={async () => {
-                if (!(await allowTabChange())) return;
-                if (
-                  desktopRecording &&
-                  !(await confirm({
-                    title: "Interromper gravação e abrir Assistente Clínico?",
-                    description:
-                      "Abrir o Assistente Clínico sai desta tela e encerra a gravação de áudio neste computador.",
-                    confirmLabel: "Interromper e abrir",
-                    tone: "danger",
-                  }))
-                )
-                  return;
+              onClick={() => {
                 void navigate({
                   to: "/chat",
                   search: { patientId: patient.id, consultationId: active.id },
@@ -587,7 +585,7 @@ function ActiveEncounterWorkspace({
 
       <nav
         aria-label="Etapas do atendimento"
-        className="sticky top-11 z-[5] flex flex-wrap items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1 lg:top-36"
+        className="sticky top-11 z-[6] flex flex-wrap items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1 lg:top-28"
       >
         {canWrite && aiAllowed && (
           <a
@@ -602,7 +600,7 @@ function ActiveEncounterWorkspace({
           variant="ghost"
           onClick={async () => {
             if (tab.kind === "evolution" || (await selectTab({ kind: "evolution" })))
-              evolutionRef.current?.focus();
+              requestAnimationFrame(() => reveal(evolutionRef.current));
           }}
         >
           Evolução
@@ -628,16 +626,14 @@ function ActiveEncounterWorkspace({
             <CheckCircle2 size={14} /> Revisar e concluir
           </Button>
         )}
-        {canWrite && aiAllowed && (
+        {canWrite && aiAllowed && (recording || generation) && (
           <output
             data-testid="encounter-proposal-generation"
             className="px-2 text-xs text-clinical-muted"
           >
-            {desktopRecording || live.recording
+            {recording
               ? "Você pode escrever a evolução durante a gravação."
-              : generation
-                ? encounterProposalGenerationLabel[generation]
-                : "Ao parar a gravação, a IA prepara propostas para sua revisão."}
+              : generation && encounterProposalGenerationLabel[generation]}
           </output>
         )}
       </nav>
@@ -656,6 +652,7 @@ function ActiveEncounterWorkspace({
             suggestTranscription={suggestTranscription}
             remoteMicrophones={live.remoteMicrophones}
             remoteRecorder={live.remoteRecorder}
+            canStopRemote={live.canStopRemote}
             onRecordingChange={setDesktopRecording}
           />
         </div>
@@ -665,7 +662,7 @@ function ActiveEncounterWorkspace({
           ref={evolutionRef}
           id="encounter-evolution"
           tabIndex={-1}
-          className="min-w-0 scroll-mt-28 lg:scroll-mt-48 rounded-md focus-visible:outline-2"
+          className="min-w-0 scroll-mt-44 lg:scroll-mt-48 rounded-md focus-visible:outline-2"
         >
           <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1 rounded-t-lg border border-clinical-border bg-clinical-surface p-1 sm:flex-nowrap">
             <div
@@ -795,9 +792,7 @@ function ActiveEncounterWorkspace({
                       </Select>
                     </Field>
                   )}
-                  {(desktopRecording || live.recording) && (
-                    <p>Ao desativar a IA, a captura em andamento será interrompida.</p>
-                  )}
+                  {recording && <p>Ao desativar a IA, a captura em andamento será interrompida.</p>}
                   {aiPreference.isError && <p role="alert">{aiPreference.error.message}</p>}
                   {(active.aiPreference === "informed" || active.aiDecisionSupportNote) &&
                     (canWrite ? (
@@ -845,7 +840,7 @@ function ActiveEncounterWorkspace({
                 confirmingCompletion
                   ? {
                       canConfirm: canReviewCompletion,
-                      recording: desktopRecording || live.recording,
+                      recording,
                       signedDocuments: signedDocs,
                       onClose: () => setConfirmingCompletion(false),
                       onEdit: () => {
@@ -950,7 +945,7 @@ function ActiveEncounterWorkspace({
           id="encounter-tools"
           tabIndex={-1}
           aria-label="Ferramentas do atendimento"
-          className="grid min-w-0 gap-2 scroll-mt-28 lg:scroll-mt-48 rounded-md focus-visible:outline-2"
+          className="grid min-w-0 gap-2 scroll-mt-44 lg:scroll-mt-48 rounded-md focus-visible:outline-2"
         >
           <a
             href="#encounter-evolution"
@@ -958,7 +953,7 @@ function ActiveEncounterWorkspace({
           >
             Voltar ao registro do atendimento
           </a>
-          <div className="grid gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-1 xl:sticky xl:top-36 xl:z-[5]">
+          <div className="grid gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-1">
             <div className="flex flex-wrap gap-1">
               {(
                 [
@@ -973,7 +968,7 @@ function ActiveEncounterWorkspace({
                     key={id}
                     variant={visibleDock === id ? "secondary" : "ghost"}
                     aria-pressed={visibleDock === id}
-                    onClick={() => setDock(id)}
+                    onClick={() => openTools(id)}
                   >
                     {label}
                   </Button>
@@ -1011,9 +1006,8 @@ function ActiveEncounterWorkspace({
             <div hidden={visibleDock !== "transcript"}>
               <EncounterTranscripts
                 canWrite={canWrite}
-                hidePairing
                 encounterId={active.id}
-                recording={live.recording}
+                recording={recording}
                 remoteMicrophones={live.remoteMicrophones}
                 remoteRecorder={live.remoteRecorder}
                 connected={connected}

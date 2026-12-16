@@ -52,7 +52,6 @@ import {
   CommandPalette,
   navigationGroups,
   quickCreate,
-  sidebarLinks,
   targetHref,
   useCommandPaletteShortcut,
 } from "./command-palette";
@@ -465,9 +464,7 @@ function SidebarContents({
   const navigate = useNavigate();
   const performance = usePerformanceMode();
   const items = quickCreate.filter((item) => canSeeTarget(role, item));
-  const groups = native
-    ? [{ label: "Cofre", links: nativeLinks }]
-    : [{ label: "", links: sidebarLinks }];
+  const groups = native ? [{ label: "Cofre", links: nativeLinks }] : navigationGroups;
 
   return (
     <>

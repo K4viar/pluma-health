@@ -41,6 +41,14 @@ for (const theme of ["light", "dark"] as const) {
     const reason = page.getByRole("textbox", { name: "Motivo do atendimento", exact: true });
     const assessment = page.getByRole("textbox", { name: "Avaliação", exact: true });
     const plan = page.getByRole("textbox", { name: "Conduta", exact: true });
+    await expect(reason).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("link", { name: "Configurar transcrição" })).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 500));
+    const steps = page.getByRole("navigation", { name: "Etapas do atendimento" });
+    await expect(steps.getByRole("button", { name: "Revisar propostas" })).toBeInViewport();
+    await steps.getByRole("button", { name: "Revisar propostas" }).click();
+    await expect(page.getByTestId("scribe-merge-button")).toBeInViewport({ ratio: 1 });
+    await steps.getByRole("button", { name: "Evolução", exact: true }).click();
     await reason.fill("Consulta sintética");
     await reason.press("Tab");
     await expect(assessment).toBeFocused();

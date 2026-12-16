@@ -1,10 +1,10 @@
-import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, useToast } from "@pluma/ui";
+import { Dialog, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/components/calculator";
 import { patientSafetyEntrySchema, type PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import { Schema } from "effect";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -14,7 +14,6 @@ import {
   Download,
   MoreHorizontal,
   Printer,
-  X,
 } from "lucide-react";
 import {
   ActivityIcon,
@@ -46,6 +45,7 @@ export function PatientHeader({
   onAttend,
   attendPending,
   hasActiveEncounter,
+  attending,
   canScheduleFirstConsultation,
   onSafetySaved,
   onOpenOmni,
@@ -59,6 +59,7 @@ export function PatientHeader({
   onAttend: () => void;
   attendPending: boolean;
   hasActiveEncounter: boolean;
+  attending: boolean;
   canScheduleFirstConsultation: boolean;
   onSafetySaved: () => Promise<void>;
   onOpenOmni: () => void;
@@ -127,15 +128,16 @@ export function PatientHeader({
   );
   return (
     <>
-      <div className="-mx-3 -mb-2 flex min-w-0 flex-col items-start gap-1 bg-clinical-surface px-3 pt-2 pb-1.5 md:-mx-4 md:-mb-2.5 md:px-4 lg:sticky lg:top-11 lg:z-10">
+      <div className="-mx-3 -mb-2 flex min-w-0 flex-wrap items-center gap-2 bg-clinical-surface px-3 py-2 md:-mx-4 md:px-4 lg:sticky lg:top-11 lg:z-10">
         <Link
           to="/"
-          className="btn-tactile -ml-1 inline-flex min-h-6 shrink-0 items-center gap-1 rounded-sm px-1 text-xs font-medium text-clinical-muted transition-colors hover:text-clinical-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
+          title="Voltar ao painel e agenda"
+          className="btn-tactile -ml-1 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
         >
-          <ArrowLeft size={13} aria-hidden="true" />
-          Voltar ao painel e agenda
+          <ArrowLeft size={18} aria-hidden="true" />
+          <span className="sr-only">Voltar ao painel e agenda</span>
         </Link>
-        <div className="w-full min-w-0">
+        <div className="min-w-0 flex-1 basis-56">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="min-w-0 break-words font-serif text-xl leading-tight font-medium tracking-[-0.02em] text-clinical-text [overflow-wrap:anywhere] md:text-[22px]">
               {patient.fullName}
@@ -147,24 +149,24 @@ export function PatientHeader({
             {patient.phone || "sem telefone"}
           </p>
         </div>
-      </div>
-      <div className="-mx-3 min-w-0 border-b border-clinical-border bg-clinical-surface px-3 pb-2 md:-mx-4 md:px-4">
-        <div className="flex max-w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
           {canWrite ? (
             <>
-              <Button
-                size="sm"
-                className="shrink-0 whitespace-nowrap"
-                disabled={attendPending}
-                onClick={onAttend}
-              >
-                {attendPending ? (
-                  <ActivityIcon kind="load" size={14} />
-                ) : (
-                  <ClipboardList size={14} />
-                )}
-                {attendPending ? "Abrindo..." : hasActiveEncounter ? "Retomar" : "Atender"}
-              </Button>
+              {!attending && (
+                <Button
+                  size="sm"
+                  className="shrink-0 whitespace-nowrap"
+                  disabled={attendPending}
+                  onClick={onAttend}
+                >
+                  {attendPending ? (
+                    <ActivityIcon kind="load" size={14} />
+                  ) : (
+                    <ClipboardList size={14} />
+                  )}
+                  {attendPending ? "Abrindo..." : hasActiveEncounter ? "Retomar" : "Atender"}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="secondary"
@@ -175,6 +177,19 @@ export function PatientHeader({
                 <Command size={14} />
                 Omni
               </Button>
+              {safetyState === "ready" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label="Adicionar segurança"
+                  aria-haspopup="dialog"
+                  onClick={() => setSafetyAddOpen(true)}
+                >
+                  <AlertTriangle size={14} />
+                  <span className="hidden sm:inline">Adicionar segurança</span>
+                  <span className="sm:hidden">Segurança</span>
+                </Button>
+              )}
             </>
           ) : null}
           <DropdownMenu
@@ -230,6 +245,8 @@ export function PatientHeader({
             </DropdownMenuItem>
           </DropdownMenu>
         </div>
+      </div>
+      <div className="-mx-3 min-w-0 border-b border-clinical-border bg-clinical-surface px-3 pb-2 md:-mx-4 md:px-4">
         {appointmentMessage ? (
           <output className="block mt-2 text-sm text-clinical-success-ink">
             {appointmentMessage}{" "}
@@ -251,7 +268,7 @@ export function PatientHeader({
         {patient.notes ? (
           <p className="mt-2 text-sm text-clinical-warning-ink">{patient.notes}</p>
         ) : null}
-        <div className="mt-1.5 grid gap-1.5">
+        <div className="grid gap-1.5">
           {safetyState === "ready" ? (
             <>
               <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
@@ -271,21 +288,11 @@ export function PatientHeader({
                   compact
                   overviewLink={compactSafety}
                 />
-                {canWrite && !safetyAddOpen ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="min-h-6 shrink-0 whitespace-nowrap px-1.5 text-[11px]"
-                    onClick={() => setSafetyAddOpen(true)}
-                  >
-                    <AlertTriangle size={12} />
-                    Adicionar segurança
-                  </Button>
-                ) : null}
               </div>
               {canWrite && safetyAddOpen ? (
                 <SafetyQuickAdd
-                  patientId={patient.id}
+                  key={patient.id}
+                  patient={patient}
                   onClose={() => setSafetyAddOpen(false)}
                   onSaved={onSafetySaved}
                 />
@@ -592,11 +599,11 @@ function SafetyChip({
 }
 
 function SafetyQuickAdd({
-  patientId,
+  patient,
   onClose,
   onSaved,
 }: {
-  patientId: string;
+  patient: Patient;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -608,7 +615,7 @@ function SafetyQuickAdd({
     mutationFn: () =>
       createPatientSafetyEntry({
         requestId,
-        patientId,
+        patientId: patient.id,
         category,
         label,
         details,
@@ -624,52 +631,62 @@ function SafetyQuickAdd({
     },
   });
 
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
-
   return (
-    <div className="grid w-full gap-2 rounded-md border border-clinical-border bg-clinical-surface p-2 md:grid-cols-[150px_1fr_1fr_auto]">
-      <Select
-        aria-label="Tipo de segurança"
-        value={category}
-        onChange={(event) =>
-          setCategory(
-            Schema.decodeUnknownSync(patientSafetyEntrySchema.fields.category)(event.target.value),
-          )
-        }
-      >
-        <option value="allergy">Alergia</option>
-        <option value="problem">Problema</option>
-        <option value="medication">Medicamento</option>
-        <option value="alert">Alerta</option>
-      </Select>
-      <Input
-        aria-label="Nome do item de segurança"
-        value={label}
-        placeholder="Dipirona, HAS, anticoagulado..."
-        onChange={(event) => setLabel(event.target.value)}
-      />
-      <Input
-        aria-label="Detalhes do item de segurança"
-        value={details}
-        placeholder="Reação, dose, observação"
-        onChange={(event) => setDetails(event.target.value)}
-      />
-      <div className="flex gap-2">
-        <Button disabled={!label || mutation.isPending} onClick={() => mutation.mutate()}>
-          Salvar
-        </Button>
-        <Button variant="ghost" className="px-2" onClick={onClose} aria-label="Fechar">
-          <X size={16} />
-        </Button>
-      </div>
-    </div>
+    <Dialog
+      open
+      title="Adicionar segurança"
+      description={`${patient.fullName} · ${formatCpf(patient.documentId)}`}
+      onClose={() => {
+        if (!mutation.isPending) onClose();
+      }}
+    >
+      <fieldset className="grid min-w-0 gap-3 p-5" disabled={mutation.isPending}>
+        <Field label="Tipo de segurança">
+          <Select
+            value={category}
+            onChange={(event) =>
+              setCategory(
+                Schema.decodeUnknownSync(patientSafetyEntrySchema.fields.category)(
+                  event.target.value,
+                ),
+              )
+            }
+          >
+            <option value="allergy">Alergia</option>
+            <option value="problem">Problema</option>
+            <option value="medication">Medicamento</option>
+            <option value="alert">Alerta</option>
+          </Select>
+        </Field>
+        <Field label="Nome do item de segurança">
+          <Input
+            data-dialog-initial-focus
+            value={label}
+            placeholder="Dipirona, HAS, anticoagulado..."
+            onChange={(event) => setLabel(event.target.value)}
+          />
+        </Field>
+        <Field label="Detalhes do item de segurança">
+          <Input
+            value={details}
+            placeholder="Reação, dose, observação"
+            onChange={(event) => setDetails(event.target.value)}
+          />
+        </Field>
+        {mutation.error && (
+          <p role="alert" className="text-sm text-clinical-danger-ink">
+            {mutation.error.message}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button disabled={!label.trim() || mutation.isPending} onClick={() => mutation.mutate()}>
+            {mutation.isPending ? "Salvando…" : "Salvar"}
+          </Button>
+        </div>
+      </fieldset>
+    </Dialog>
   );
 }
