@@ -284,8 +284,12 @@ function Access({
               event.session.user.role !== current.current.user.role)
           )
             access.sessionChanged();
-          if (event.type === "record.changed") hub.notifyRecord(event);
-          if (event.type === "encounter.focus.changed") hub.notifyEncounterFocus(event);
+          if (
+            event.type === "record.changed" ||
+            event.type === "encounter.focus.changed" ||
+            event.type === "ai.settings.changed"
+          )
+            hub.notifyChange(event);
           if (
             event.type === "server.status" ||
             event.type === "server.status.changed" ||
@@ -546,10 +550,7 @@ function HubEntry() {
     return () => subscription.remove();
   }, [capture, captureEntry, pendingConnect, captureHub, closeCapture, submit.pending]);
   if (pendingConnect) {
-    const primaryHttpsRoute = pendingConnect.endpoints.find((route) =>
-      route.url.startsWith("https://"),
-    );
-    const displayOrigin = primaryHttpsRoute?.url ?? pendingConnect.endpoints[0]?.url;
+    const displayOrigin = pendingConnect.endpoints[0]?.url;
     return (
       <AuthFrame
         icon="key-round"
@@ -561,9 +562,9 @@ function HubEntry() {
         }
         {...(displayOrigin ? { origin: displayOrigin } : {})}
       >
-        {pendingConnect.endpoints.map((route) => (
+        {pendingConnect.endpoints.slice(1).map((route) => (
           <Message key={route.url} muted>
-            {`${route.label ?? route.provider}: ${route.url}`}
+            Endereço alternativo · {route.url}
           </Message>
         ))}
         {submit.error ? <Banner tone="danger">{submit.error}</Banner> : null}
@@ -600,7 +601,7 @@ function HubEntry() {
       <AuthFrame
         icon="mic"
         title="Conferir servidor de captura"
-        subtitle="Continue somente se o endereço abaixo pertence ao hub da sua clínica."
+        subtitle="Confirme se o endereço pertence ao servidor da sua clínica."
         origin={capture.origin}
       >
         <Action
@@ -694,7 +695,7 @@ function HubEntry() {
         fullWidth
         size="lg"
         icon={captureEntry ? "mic" : "shield"}
-        label={captureEntry ? "Abrir captura" : "Conectar ao hub"}
+        label={captureEntry ? "Abrir captura" : "Conectar à clínica"}
         loading={submit.pending}
         activity="ping"
         disabled={!address.trim() || submit.pending}

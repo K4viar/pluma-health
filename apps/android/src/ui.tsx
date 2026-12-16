@@ -635,6 +635,7 @@ export function Action({
       scaleTo={0.975}
       containerStyle={fullWidth && styles.fullWidth}
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ disabled: isDisabled, busy: Boolean(loading) }}
       disabled={isDisabled}
       onPress={onPress}

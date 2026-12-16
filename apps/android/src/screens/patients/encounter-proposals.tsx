@@ -67,6 +67,8 @@ export function EncounterProposals({
     enabled: editable,
   });
   const missingRouter = providers.isSuccess && providers.data.score_router?.kind !== "d1_2b";
+  const missingRx = providers.isSuccess && !providers.data.rx_selector;
+  const missingText = providers.isSuccess && !providers.data.scribe;
   useEffect(() => () => request.current?.abort(), []);
   function startProposal() {
     request.current?.abort();
@@ -269,16 +271,27 @@ export function EncounterProposals({
         </>
       )}
       {cancelled && <Message>Geração cancelada.</Message>}
-      {editable && missingRouter && discovery.preferences.data?.enabled !== false && (
-        <>
-          <Message>Ative o modelo de decisão ou selecione uma calculadora sob demanda.</Message>
-          <Action
-            secondary
-            label="Preparar IA"
-            onPress={() => open({ name: "settings", section: "ai" })}
-          />
-        </>
-      )}
+      {editable &&
+        (missingText ||
+          missingRx ||
+          (missingRouter && discovery.preferences.data?.enabled !== false)) && (
+          <>
+            {missingText && (
+              <Message>Configure o modelo de texto para redigir a partir da transcrição.</Message>
+            )}
+            {missingRouter && discovery.preferences.data?.enabled !== false && (
+              <Message>Ative a seleção de escores ou escolha uma calculadora manualmente.</Message>
+            )}
+            {missingRx && (
+              <Message>Configure a seleção de prescrições para receber sugestões.</Message>
+            )}
+            <Action
+              secondary
+              label="Preparar IA"
+              onPress={() => open({ name: "settings", section: "ai" })}
+            />
+          </>
+        )}
       {read.error && <Message error>{read.error.message}</Message>}
       {points.length > 0 && (
         <Action
@@ -313,7 +326,7 @@ export function EncounterProposals({
         />
       )}
       <Action
-        label="Gerar rascunho Scribe"
+        label="Gerar rascunho clínico"
         secondary
         disabled={!editable || generating || generatingAutomatically}
         onPress={() => scribe.mutate(startProposal())}
@@ -499,7 +512,7 @@ export function EncounterProposals({
       <Action
         label="Sugerir prescrições"
         secondary
-        disabled={!editable || generating || generatingAutomatically}
+        disabled={!editable || generating || generatingAutomatically || missingRx}
         onPress={() => rx.mutate(startProposal())}
       />
       {rx.error && !cancelled && <Message error>{rx.error.message}</Message>}

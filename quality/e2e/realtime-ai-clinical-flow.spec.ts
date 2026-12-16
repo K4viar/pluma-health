@@ -110,6 +110,7 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
       .getByTestId("clinical-editor-yjs")
       .locator("[contenteditable=true]");
     await expect(colleagueEditor).toBeEditable();
+    await expect(desktop.getByTestId("desktop-remote-mic-start")).toHaveCount(0);
     await expect(
       colleague.getByRole("navigation", { name: "Etapas do atendimento" }),
     ).toBeInViewport();
@@ -121,6 +122,18 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
       true,
     );
     await colleague.screenshot({ path: testInfo.outputPath("atendimento-movel-escuro.png") });
+    await colleague.getByRole("button", { name: "Revisar propostas", exact: true }).click();
+    await expect(colleague.getByTestId("scribe-merge-button")).toBeInViewport({ ratio: 1 });
+    const choose = colleague.getByRole("button", { name: "Escolher calculadora", exact: true });
+    await choose.click();
+    const search = colleague.getByRole("searchbox", { name: "Buscar calculadora", exact: true });
+    await expect(search).toBeFocused();
+    await search.fill("ckd epi");
+    await expect(
+      colleague.getByRole("button", { name: "CKD-EPI 2021", exact: true }),
+    ).toBeInViewport();
+    await colleague.keyboard.press("Escape");
+    await expect(choose).toBeFocused();
     const readPatientRecord = async () => {
       const response = await desktop.request.get(api(`/api/patients/${patientId}/longitudinal`));
       expect(response.status()).toBe(200);
@@ -142,6 +155,7 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     const quickNotes = mobile.getByTestId("mobile-quick-notes");
     const editor = desktop.getByTestId("clinical-editor-yjs").locator("[contenteditable=true]");
     await expect(quickNotes).toBeEditable();
+    await expect(desktop.getByTestId("desktop-remote-mic-start")).toBeEnabled();
     await expect(editor).toBeEditable();
     const mobileNote = "Sintomas registrados no celular.";
     const desktopNote = "Exame registrado no computador.";
@@ -267,8 +281,10 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     expect(staleScore.status(), await staleScore.text()).toBe(409);
     expect((await readPatientRecord()).acceptedScores).toEqual([]);
 
-    await desktop.keyboard.press("Control+k");
-    await desktop.getByLabel("Comando", { exact: true }).fill("calcular CURB-65");
+    await desktop.getByRole("button", { name: "Escolher calculadora", exact: true }).click();
+    await desktop
+      .getByRole("searchbox", { name: "Buscar calculadora", exact: true })
+      .fill("curb 65");
     const [freshProposal] = await Promise.all([
       desktop.waitForResponse(encounterApi + "/scores/propose"),
       desktop.getByRole("button", { name: "CURB-65 / CRB-65", exact: true }).click(),
@@ -278,10 +294,9 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
       await freshProposal.json(),
     );
     if (!freshScore) throw new Error("Expected an updated score proposal");
-    await expect(
-      desktop.getByText("Revise a proposta no painel de IA.", { exact: false }),
-    ).toBeVisible();
-    await desktop.getByRole("button", { name: "Voltar à consulta" }).click();
+    expect(freshScore.calculatorId).toBe("curb-65");
+    await expect(desktop.getByRole("dialog", { name: "Escolher calculadora" })).toBeHidden();
+    expect((await readPatientRecord()).acceptedScores).toEqual([]);
     const [scoreResponse] = await Promise.all([
       desktop.waitForResponse(encounterApi + "/scores/approve"),
       scoreCard.last().getByTestId("score-insert-button").click(),

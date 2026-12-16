@@ -22,6 +22,8 @@ import { queryKeys } from "../../lib/api/query-keys";
 import { getSession } from "../../lib/api/session";
 import { getConsultation } from "../../lib/api/clinical";
 import { createCaptureSession } from "./capture-session";
+import { RecordingNavigation } from "./recording-navigation";
+import { TranscriptionSettingsLink, useNeedsTranscription } from "./transcription-setup";
 
 const panel =
   "soft-shadow min-w-0 space-y-3 rounded-lg border border-clinical-border bg-clinical-surface p-4";
@@ -94,6 +96,7 @@ function EncounterCapture({
   });
   const manual = !consultationAllowsAi(encounter.data?.consultation.aiPreference);
   const canWrite = paired || (clinician && encounter.isSuccess && !manual);
+  const needsTranscription = useNeedsTranscription(!paired && canWrite);
   const canJoin = paired || (role !== undefined && (!clinician || canWrite));
 
   useEffect(() => (canJoin ? capture.mount() : undefined), [capture, canJoin]);
@@ -138,10 +141,11 @@ function EncounterCapture({
       </header>
       <AudioControls
         capture={voice}
-        canRecord={canWrite}
+        canRecord={canWrite && !needsTranscription}
         connection={connection}
         connectionError={error}
       />
+      {needsTranscription && <TranscriptionSettingsLink />}
       {client ? (
         <div
           className={paired && connection !== "connected" ? "hidden" : "grid gap-4 xl:grid-cols-2"}
@@ -189,6 +193,7 @@ function AudioControls({
 
   return (
     <section className={panel} aria-label="Gravação de áudio">
+      {capture && <RecordingNavigation capture={capture} />}
       <div data-testid="mobile-audio-status" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">Gravação de áudio</h2>

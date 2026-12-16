@@ -30,6 +30,7 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
     phoneContext.setDefaultTimeout(12_000);
 
     const desktop = await desktopContext.newPage();
+    await installSyntheticMicrophone(desktop);
     const api = (path: string) => native.apiUrl + path;
     const headers = { Origin: native.webUrl };
 
@@ -47,18 +48,6 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
     await desktop.getByRole("button", { name: "Bloquear sessão", exact: true }).click();
     await expect(desktop).toHaveURL(/\/login$/u);
     await signIn(desktop, clinician);
-
-    const localModel = (model: string) => ({ kind: "local", baseUrl: ai.baseUrl, model });
-    const aiCfg = await desktop.request.put(api("/api/settings/ai"), {
-      headers,
-      data: {
-        stt: localModel("whisper"),
-        scribe: localModel("scribe"),
-        score_extractor: { ...localModel("score"), calculatorTools: "structured" },
-        rx_selector: localModel("rx"),
-      },
-    });
-    expect(aiCfg.status(), await aiCfg.text()).toBe(200);
 
     const phone = await phoneContext.newPage();
     await installSyntheticMicrophone(phone);
@@ -98,6 +87,32 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
 
     const remoteStrip = desktop.getByTestId("desktop-remote-mic-strip");
     await expect(remoteStrip).toBeVisible();
+    const startOnDesktop = desktop.getByRole("button", { name: "Iniciar gravação", exact: true });
+    const startOnPhone = phone.getByTestId("microphone-primary-toggle");
+    const startRemotely = desktop.getByTestId("desktop-remote-mic-start");
+    await expect(startOnDesktop).toBeDisabled();
+    await expect(startRemotely).toBeDisabled();
+    await expect(startOnPhone).toBeDisabled();
+    await expect(phone.getByTestId("microphone-status")).toContainText("Configure a transcrição");
+    await expect(phone.getByRole("link", { name: "Configurar transcrição" })).toHaveAttribute(
+      "href",
+      "/settings?section=ai",
+    );
+
+    const localModel = (model: string) => ({ kind: "local", baseUrl: ai.baseUrl, model });
+    const aiCfg = await desktop.request.put(api("/api/settings/ai"), {
+      headers,
+      data: {
+        stt: localModel("whisper"),
+        scribe: localModel("scribe"),
+        score_extractor: { ...localModel("score"), calculatorTools: "structured" },
+        rx_selector: localModel("rx"),
+      },
+    });
+    expect(aiCfg.status(), await aiCfg.text()).toBe(200);
+    await expect(startOnDesktop).toBeEnabled();
+    await expect(startRemotely).toBeEnabled();
+    await expect(startOnPhone).toBeEnabled();
     await expect(remoteStrip).toContainText("Celular pronto como microfone");
     await expect(
       desktop.getByTestId("header-status-dot").locator("[data-mic-state='connected']"),
@@ -172,6 +187,38 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
     );
     expect(transcriptsARes.status()).toBe(200);
     expect(await transcriptsARes.json()).toEqual([]);
+
+    await desktop.getByRole("button", { name: "Iniciar gravação", exact: true }).click();
+    const stop = desktop.getByRole("button", { name: "Parar gravação", exact: true });
+    await expect(stop).toBeVisible();
+    await expect(desktop.getByTestId("live-transcript-feed")).toContainText(transcript);
+    const summary = desktop.getByRole("tab", { name: "Resumo", exact: true });
+    await summary.click();
+    const leave = desktop.getByRole("dialog", { name: "Encerrar a gravação e sair?" });
+    await expect(leave).toBeVisible();
+    await desktop.keyboard.press("Escape");
+    await expect(leave).toBeHidden();
+    await expect(stop).toBeVisible();
+    await summary.click();
+    await leave.getByRole("button", { name: "Encerrar e sair" }).click();
+    await expect(summary).toHaveAttribute("aria-selected", "true");
+    await expect(phone.getByTestId("microphone-remote-recording-banner")).toBeHidden();
+    const saved = await desktop.request.get(api(`/api/encounters/${consultA.id}/transcripts`));
+    expect(saved.status()).toBe(200);
+    expect(await saved.json()).toMatchObject([{ encounterId: consultA.id, text: transcript }]);
+    await expect(phone.getByText("Escolha uma consulta", { exact: true })).toBeVisible();
+    await expect(phone.getByText("Aguardando consulta aberta")).toBeHidden();
+    await phone
+      .getByRole("listitem")
+      .filter({ hasText: "Paciente Alfa Mic" })
+      .getByRole("button", { name: "Usar aqui" })
+      .click();
+    await expect(phone.getByTestId("microphone-active-patient")).toHaveText("Paciente Alfa Mic");
+    await expect(startOnPhone).toBeEnabled();
+    const removed = await desktop.request.put(api("/api/settings/ai"), { headers, data: {} });
+    expect(removed.status(), await removed.text()).toBe(200);
+    await expect(phone.getByRole("link", { name: "Configurar transcrição" })).toBeVisible();
+    await expect(startOnPhone).toBeDisabled();
   } finally {
     await Promise.allSettled([desktopContext.close(), phoneContext.close(), ai.close()]);
   }

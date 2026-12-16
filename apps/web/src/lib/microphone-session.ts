@@ -98,7 +98,6 @@ function createMicrophoneController(input: {
         }));
       });
       const unsubPresence = client.onPresence((peer) => {
-        if (peer.clientId === client.doc.clientID) return;
         atoms.update(state, (prev) => {
           const peers = { ...prev.peers };
           if (peer.status === "disconnected") delete peers[peer.clientId];
@@ -204,8 +203,8 @@ export function useMicrophoneMode(
   }, [voiceStateAtom, boundEncounterId]);
 
   const peerSummary = useMemo(
-    () => summarizeEncounterPeers(Object.values(session.peers)),
-    [session.peers],
+    () => summarizeEncounterPeers(Object.values(session.peers), session.client?.doc.clientID),
+    [session.peers, session.client],
   );
 
   const boundEncounter =

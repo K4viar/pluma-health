@@ -51,8 +51,11 @@ Os QR Codes para celular usam endereços HTTPS anunciados pelo hub. No Android, 
 solicita a câmera ao escanear, e a captura de áudio solicita o microfone ao iniciar a gravação.
 A leitura pela câmera do sistema oferece o botão **Abrir no app Android** no navegador.
 No emulador Android 16, a recusa da câmera permitiu tentar novamente, e a autorização abriu o
-leitor. Na captura vinculada a um atendimento HTTPS sintético, a primeira autorização de
-microfone prosseguiu até a preparação da transcrição no hub. A leitura de QR e a gravação em
+leitor. No mesmo emulador, o app validou um link de uso único por HTTPS em uma clínica sintética,
+seguiu a consulta do computador e permitiu escolher outra consulta. A tela Microfone recebeu
+as mudanças do provedor de transcrição sem novo login. Ao encerrar o servidor, o app ocultou os
+dados da consulta. Na captura vinculada a um atendimento HTTPS sintético, a primeira autorização
+de microfone prosseguiu até a preparação da transcrição no hub. A leitura de QR e a gravação em
 celular físico continuam pendentes de verificação.
 
 Ao retornar ao primeiro plano, o Android oculta o prontuário e seus diálogos até o hub

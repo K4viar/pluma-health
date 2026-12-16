@@ -39,20 +39,23 @@ export function isPeerRecording(peer: Presence): boolean {
 }
 
 export function isRemoteMicrophonePeer(peer: Presence): boolean {
-  return (
-    peer.status !== "disconnected" &&
-    (peer.clientRole === "microphone" || peer.deviceKind === "mobile")
-  );
+  return peer.status !== "disconnected" && peer.clientRole === "microphone";
 }
 
-export function summarizeEncounterPeers(peers: readonly Presence[]) {
-  const active = peers.filter((peer) => peer.status !== "disconnected");
-  const remoteMicrophones = active.filter(isRemoteMicrophonePeer);
+export function summarizeEncounterPeers(peers: readonly Presence[], clientId: number | undefined) {
+  const self = peers.find((peer) => peer.clientId === clientId && peer.status !== "disconnected");
+  const active = peers.filter(
+    (peer) => peer.clientId !== clientId && peer.status !== "disconnected",
+  );
+  const remoteMicrophones = active.filter(
+    (peer) => peer.clinicianId === self?.clinicianId && isRemoteMicrophonePeer(peer),
+  );
   const remoteRecorder = active.find(isPeerRecording);
   return {
     peers: active,
     remoteMicrophones,
     remoteRecorder,
+    canStopRemote: Boolean(self && remoteRecorder?.clinicianId === self.clinicianId),
     recording: Boolean(remoteRecorder),
   };
 }
@@ -88,7 +91,10 @@ export function makeEncounterState({
   const state = Atom.make(initial);
   const live = Atom.make((get) => {
     const { peers, ...snapshot } = get(state);
-    return { ...snapshot, ...summarizeEncounterPeers(Object.values(peers)) };
+    return {
+      ...snapshot,
+      ...summarizeEncounterPeers(Object.values(peers), snapshot.client?.doc.clientID),
+    };
   });
 
   function receiveProposal(event: EncounterProposalEvent) {
@@ -127,7 +133,6 @@ export function makeEncounterState({
         );
       }),
       room.onPresence((peer) => {
-        if (peer.clientId === room.doc.clientID) return;
         registry.update(state, (current) => {
           const peers = { ...current.peers };
           if (peer.status === "disconnected") delete peers[peer.clientId];

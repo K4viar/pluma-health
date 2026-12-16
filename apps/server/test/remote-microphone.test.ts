@@ -184,6 +184,20 @@ test("active encounter focus, presence, and remote mic commands sync across plat
   const eventsA = await openEventSocket(api.origin, cookieA);
   const eventsB = await openEventSocket(api.origin, cookieB);
 
+  const settings = await api.send(
+    "/api/settings/ai",
+    "PUT",
+    {
+      stt: { kind: "local", model: "whisper", baseUrl: "http://127.0.0.1:41234/v1" },
+    },
+    cookieA,
+  );
+  expect(settings.status).toBe(200);
+  const settingsChange = (channel: typeof eventsA) =>
+    channel.events.find((msg) => msg.event?.["type"] === "ai.settings.changed")?.event;
+  await reaches(() => Boolean(settingsChange(eventsA)), true);
+  expect(settingsChange(eventsA)).toEqual({ type: "ai.settings.changed" });
+
   const desktopFirst = await openEncounterSocket(api.origin, cookieA, first.consultation.id);
   desktopFirst.send("join", {
     clientId: 1001,
@@ -208,6 +222,7 @@ test("active encounter focus, presence, and remote mic commands sync across plat
       msg.event?.["type"] === "encounter.focus.changed" &&
       msg.event?.["encounterId"] === first.consultation.id,
   )?.event;
+  expect(settingsChange(eventsB)).toBeUndefined();
   expect(focusEventA).toEqual({
     type: "encounter.focus.changed",
     encounterId: first.consultation.id,
@@ -346,6 +361,29 @@ test("active encounter focus, presence, and remote mic commands sync across plat
     deviceKind: "mobile",
     clientRole: "workspace",
   });
+  await reaches(() => androidSecond.binary.some((frame) => frame[0] === 2), true);
+  const secondController = await openEncounterSocket(api.origin, cookieA, second.consultation.id);
+  secondController.send("join", {
+    clientId: 5005,
+    deviceKind: "desktop",
+    clientRole: "microphone",
+  });
+  await reaches(() => secondController.binary.some((frame) => frame[0] === 2), true);
+  secondController.send("mic.command", { action: "start" });
+  secondController.send("mic.command", { action: "start", targetClientId: 4004 });
+  secondController.send("presence", { status: "idle", isRecordingAudio: false, cursor: null });
+  await reaches(
+    () =>
+      androidSecond.messages.some(
+        (msg) =>
+          msg.type === "presence" &&
+          msg.payload?.["clientId"] === 5005 &&
+          msg.payload?.["status"] === "idle",
+      ),
+    true,
+  );
+  expect(androidSecond.messages.some((msg) => msg.type === "mic.command")).toBe(false);
+  secondController.socket.close();
   await reaches(
     () =>
       eventsA.events.some(
@@ -364,6 +402,17 @@ test("active encounter focus, presence, and remote mic commands sync across plat
     const state = Schema.decodeUnknownSync(ActiveEncounterState)(await res.json());
     return state.focused?.encounterId;
   }, first.consultation.id);
+
+  const stale = await api.send(
+    "/api/encounters/active",
+    "PUT",
+    { encounterId: second.consultation.id, clientId: "room:4004", deviceKind: "mobile" },
+    cookieA,
+  );
+  expect(stale.status).toBe(200);
+  expect(
+    Schema.decodeUnknownSync(ActiveEncounterState)(await stale.json()).focused?.encounterId,
+  ).toBe(first.consultation.id);
 
   desktopFirst.socket.close();
   await reaches(async () => {

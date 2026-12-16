@@ -9,10 +9,11 @@ import {
 import type { EncounterTranscript } from "@pluma/contracts/realtime/encounter-api";
 import { mobileConnectRoutes, prioritizeConnectRoutes } from "@pluma/client-runtime/connection";
 import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
-import { WaveBars } from "@pluma/ui";
+import { Dialog, WaveBars } from "@pluma/ui";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useState } from "react";
+import { Mic, QrCode, Smartphone } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Badge,
   Button,
@@ -38,6 +39,7 @@ import {
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../../lib/qr-svg";
 import { loadRoutePreference } from "../../lib/saved-routes";
 import { copyText } from "../settings/copy-text";
+import { ConnectDeviceQrCard } from "../settings/connect-qr-card";
 import { formatDateTime } from "./helpers";
 
 export type { EncounterProposalEvent };
@@ -86,7 +88,6 @@ export function EncounterTranscripts({
   recording,
   remoteMicrophones = emptyPeers,
   remoteRecorder,
-  hidePairing = false,
   canWrite,
   connected,
   finals,
@@ -96,7 +97,6 @@ export function EncounterTranscripts({
   recording: boolean;
   remoteMicrophones?: readonly RoomPresence[];
   remoteRecorder?: RoomPresence | undefined;
-  hidePairing?: boolean;
   canWrite: boolean;
   connected: boolean;
 } & Pick<TranscriptFeed, "finals" | "interims">) {
@@ -129,7 +129,6 @@ export function EncounterTranscripts({
         action={
           canWrite ? (
             <div className="flex flex-wrap items-center gap-2">
-              {!hidePairing && <MobileCapturePairing encounterId={encounterId} />}
               <Link
                 className="rounded-md border border-clinical-border-strong px-3 py-2 text-sm font-medium text-clinical-primary"
                 to="/capture/$encounterId"
@@ -257,11 +256,17 @@ export function EncounterTranscripts({
   );
 }
 
-export function MobileCapturePairing({ encounterId }: { encounterId: string }) {
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
+export function MobileCapturePairing({
+  encounterId,
+  canMintToken,
+}: {
+  encounterId: string;
+  canMintToken: boolean;
+}) {
+  const [step, setStep] = useState<"choose" | "capture" | "connect" | null>(null);
   const [copyMessage, setCopyMessage] = useState("");
   const session = useMutation({
+    gcTime: 0,
     mutationFn: async () => {
       const environment = await getEnvironment();
       const routes = mobileConnectRoutes(
@@ -285,97 +290,131 @@ export function MobileCapturePairing({ encounterId }: { encounterId: string }) {
     session.mutate();
   };
 
-  const close = () => {
+  const reset = (next: "choose" | null) => {
     session.reset();
-    setOpen(false);
-    document.getElementById(panelId + "-trigger")?.focus();
+    setStep(next);
   };
+  const close = () => reset(null);
   const pairing = session.data;
   return (
-    <div className="grid justify-items-start gap-2">
+    <>
       <Button
-        id={panelId + "-trigger"}
+        type="button"
+        data-testid="open-server-connect-qr"
         variant="secondary"
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        onClick={() => {
-          if (open) close();
-          else {
-            setOpen(true);
-            generate();
-          }
-        }}
+        onClick={() => setStep("choose")}
       >
-        Parear celular (QR Code)
+        <QrCode size={16} /> Conectar celular (QR)
       </Button>
-      {open ? (
-        <section
-          id={panelId}
-          aria-label="Pareamento do celular"
-          className="grid gap-2 rounded-md border border-clinical-border-strong p-3"
-        >
-          {session.isPending ? <LoadingNotice kind="load">Gerando QR Code…</LoadingNotice> : null}
-          {session.error ? (
-            <p className="text-sm text-clinical-danger-ink" role="alert">
-              {session.error.message}
-            </p>
-          ) : null}
-          {session.isSuccess && !pairing ? (
-            <output className="text-sm text-clinical-muted">
-              Para capturar pelo celular, configure um endereço HTTPS em{" "}
-              <Link to="/settings" search={{ section: "access" }} className="underline">
-                Acesso local e Tailscale
-              </Link>
-              .
-            </output>
-          ) : null}
-          {pairing ? (
+      <Dialog open={step !== null} title="Conectar celular" onClose={close}>
+        <div className="grid min-w-0 gap-4 p-4 sm:p-5">
+          {step === "choose" ? (
             <>
-              {/* eslint-disable jsx-a11y/prefer-tag-over-role -- The pairing QR is inline SVG geometry; its image role and accessible name describe the generated code. */}
-              <svg
-                role="img"
-                aria-label="QR Code de pareamento do celular"
-                data-testid="mobile-capture-qr"
-                viewBox={`0 0 ${pairing.size} ${pairing.size}`}
-                shapeRendering="crispEdges"
-                className="size-52 max-w-full"
-              >
-                <rect width={pairing.size} height={pairing.size} fill="#fff" />
-                <path d={pairing.path} fill="#000" />
-              </svg>
-              {/* eslint-enable jsx-a11y/prefer-tag-over-role */}
-              <p className="text-sm">Expira em {formatDateTime(pairing.expiresAt)}.</p>
-              <Field label="Link de captura">
-                <Input readOnly value={pairing.url} />
-              </Field>
-              <Button
-                variant="secondary"
-                onClick={async () => {
-                  try {
-                    await copyText(pairing.url);
-                    setCopyMessage("Link copiado.");
-                  } catch {
-                    setCopyMessage(
-                      "Não foi possível copiar automaticamente. Selecione o link para copiá-lo.",
-                    );
-                  }
-                }}
-              >
-                Copiar link
-              </Button>
-              <output className="block text-sm">{copyMessage}</output>
+              <div className="grid gap-1.5">
+                <Button
+                  onClick={() => {
+                    setStep("capture");
+                    generate();
+                  }}
+                >
+                  <Mic size={16} /> Microfone desta consulta
+                </Button>
+                <p className="text-sm text-clinical-muted">
+                  O QR temporário permite gravar áudio, editar anotações e ler a transcrição deste
+                  atendimento.
+                </p>
+              </div>
+              <div className="grid gap-1.5 border-t border-clinical-border pt-4">
+                <Button variant="secondary" onClick={() => setStep("connect")}>
+                  <Smartphone size={16} /> Conectar ao servidor da clínica
+                </Button>
+                <p className="text-sm text-clinical-muted">
+                  Entre com seu perfil no celular para abrir o prontuário e usar a função Microfone
+                  em outras consultas.
+                </p>
+              </div>
             </>
+          ) : step === "connect" ? (
+            <ConnectDeviceQrCard canMintToken={canMintToken} compact onOpenAccess={close} />
+          ) : step === "capture" ? (
+            <section aria-label="Pareamento do celular" className="grid min-w-0 gap-2">
+              {session.isPending ? (
+                <LoadingNotice kind="load">Gerando QR Code…</LoadingNotice>
+              ) : null}
+              {session.error ? (
+                <p className="text-sm text-clinical-danger-ink" role="alert">
+                  {session.error.message}
+                </p>
+              ) : null}
+              {session.isSuccess && !pairing ? (
+                <output className="text-sm text-clinical-muted">
+                  Para capturar pelo celular, configure um endereço HTTPS em{" "}
+                  <Link
+                    to="/settings"
+                    search={{ section: "access" }}
+                    onClick={close}
+                    className="underline"
+                  >
+                    Acesso local e Tailscale
+                  </Link>
+                  .
+                </output>
+              ) : null}
+              {pairing ? (
+                <>
+                  <p className="text-sm">
+                    Escaneie com o celular para usar o microfone nesta consulta. Compartilhe o link
+                    somente com quem pode acessar o atendimento.
+                  </p>
+                  {/* eslint-disable jsx-a11y/prefer-tag-over-role -- The pairing QR is inline SVG geometry; its image role and accessible name describe the generated code. */}
+                  <svg
+                    role="img"
+                    aria-label="QR Code de pareamento do celular"
+                    data-testid="mobile-capture-qr"
+                    viewBox={`0 0 ${pairing.size} ${pairing.size}`}
+                    shapeRendering="crispEdges"
+                    className="mx-auto size-56 max-w-full rounded-md bg-white p-2"
+                  >
+                    <rect width={pairing.size} height={pairing.size} fill="#fff" />
+                    <path d={pairing.path} fill="#000" />
+                  </svg>
+                  {/* eslint-enable jsx-a11y/prefer-tag-over-role */}
+                  <p className="text-sm">Expira em {formatDateTime(pairing.expiresAt)}.</p>
+                  <Field label="Link de captura">
+                    <Input readOnly value={pairing.url} />
+                  </Field>
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      try {
+                        await copyText(pairing.url);
+                        setCopyMessage("Link copiado.");
+                      } catch {
+                        setCopyMessage(
+                          "Não foi possível copiar automaticamente. Selecione o link para copiá-lo.",
+                        );
+                      }
+                    }}
+                  >
+                    Copiar link
+                  </Button>
+                  <output className="block text-sm">{copyMessage}</output>
+                </>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" disabled={session.isPending} onClick={generate}>
+                  {pairing ? "Gerar novo QR Code" : "Tentar novamente"}
+                </Button>
+              </div>
+            </section>
           ) : null}
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" disabled={session.isPending} onClick={generate}>
-              {pairing ? "Gerar novo QR Code" : "Tentar novamente"}
+          {step !== "choose" && (
+            <Button variant="ghost" onClick={() => reset("choose")}>
+              Voltar às opções
             </Button>
-            <Button variant="ghost" onClick={close}>
-              Fechar
-            </Button>
-          </div>
-        </section>
-      ) : null}
-    </div>
+          )}
+        </div>
+      </Dialog>
+    </>
   );
 }

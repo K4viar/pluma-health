@@ -80,6 +80,7 @@ type EncounterLinkState = {
   peers: readonly RoomPresence[];
   remoteMicrophones: readonly RoomPresence[];
   remoteRecorder: RoomPresence | undefined;
+  canStopRemote: boolean;
   recording: boolean;
   proposalGeneration?: EncounterProposalGeneration["status"];
   error: string;
@@ -93,6 +94,7 @@ const idleEncounterLink: EncounterLinkState = {
   peers: [],
   remoteMicrophones: [],
   remoteRecorder: undefined,
+  canStopRemote: false,
   recording: false,
   error: "",
 };
@@ -142,11 +144,10 @@ function createEncounterLinkStore(
     publish({ ...idleEncounterLink, client: realtime, voice: capture });
     const peerMap = new Map<number, RoomPresence>();
     const syncPeers = () => {
-      const summary = summarizeEncounterPeers([...peerMap.values()]);
+      const summary = summarizeEncounterPeers([...peerMap.values()], realtime.doc.clientID);
       publish({ ...value, ...summary });
     };
     const presence = realtime.onPresence((peer) => {
-      if (peer.clientId === realtime.doc.clientID) return;
       if (peer.status === "disconnected") peerMap.delete(peer.clientId);
       else peerMap.set(peer.clientId, peer);
       syncPeers();
@@ -166,7 +167,7 @@ function createEncounterLinkStore(
         });
         void capture?.dispose();
       } else {
-        const summary = summarizeEncounterPeers([...peerMap.values()]);
+        const summary = summarizeEncounterPeers([...peerMap.values()], realtime.doc.clientID);
         publish({
           ...value,
           ...summary,
@@ -342,7 +343,16 @@ export function CaptureScreen(props: CaptureProps) {
   return <CaptureWorkspace key={`${props.patientId}:${props.encounterId}`} {...props} />;
 }
 
-function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CaptureProps) {
+export function useNeedsTranscription(hub: Hub, enabled: boolean) {
+  const providers = useQuery({
+    queryKey: ["ai-settings"],
+    queryFn: hub.settings.getAiSettings,
+    enabled,
+  });
+  return enabled && providers.isSuccess && !providers.data.stt;
+}
+
+function CaptureWorkspace({ hub, user, encounterId, patientId, back, open }: CaptureProps) {
   const allowedRole = roleHasPermission(user.role, "clinical:write");
   const records = useQuery({
     queryKey: ["chart", patientId, "consultations"],
@@ -354,6 +364,7 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CapturePr
   );
   const manual = !consultationAllowsAi(encounter?.aiPreference);
   const allowed = !manual && allowedRole && encounter?.status === "in_progress";
+  const needsTranscription = useNeedsTranscription(hub, allowed);
   const { client, voice, connection, feed, error } = useEncounterLink(
     hub,
     encounterId,
@@ -422,12 +433,23 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CapturePr
             label={labels[state.phase]}
             icon={state.phase === "idle" ? "mic" : "square"}
             variant={state.phase === "idle" ? "primary" : "danger"}
-            disabled={!voice || state.phase === "stopping" || (state.phase === "idle" && !visible)}
+            disabled={
+              !voice ||
+              state.phase === "stopping" ||
+              (state.phase === "idle" && (!visible || needsTranscription))
+            }
             onPress={() => {
               if (state.phase === "idle") void voice?.start();
               else void voice?.stop();
             }}
           />
+          {needsTranscription && state.phase === "idle" && (
+            <Action
+              secondary
+              label="Configurar transcrição"
+              onPress={() => open({ name: "settings", section: "ai" })}
+            />
+          )}
         </Section>
       )}
       {visible && client && <SharedNote client={client} editable />}

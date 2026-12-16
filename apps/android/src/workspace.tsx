@@ -178,7 +178,7 @@ const routeTitles: Record<Route["name"], string> = {
   patients: "Pacientes",
   chart: "Prontuário",
   capture: "Captura móvel",
-  microphone: "Função Microfone",
+  microphone: "Microfone",
   print: "Impressão",
   calculators: "MedCalc Hub",
   calculator: "Calculadora",
@@ -339,11 +339,9 @@ function Page({ route, ...props }: ScreenProps & { route: Route }) {
 
 function MicrophoneHeaderButton({
   hub,
-  active,
   onPress,
 }: {
   hub: ScreenProps["hub"];
-  active: boolean;
   onPress: () => void;
 }) {
   const { colors } = useTheme();
@@ -359,9 +357,7 @@ function MicrophoneHeaderButton({
       ? "transitioning"
       : (mic?.connectedMicrophones ?? 0) > 0
         ? "connected"
-        : active
-          ? "mode"
-          : "idle";
+        : "idle";
 
   const visual = {
     recording: {
@@ -385,13 +381,6 @@ function MicrophoneHeaderButton({
       dotColor: colors.success,
       label: `Função Microfone · Celular conectado${mic ? ` (${mic.patientName})` : ""}`,
     },
-    mode: {
-      bg: colors.primaryTint,
-      border: colors.primaryBorder,
-      iconColor: colors.primary,
-      dotColor: colors.primary,
-      label: "Função Microfone · Modo ativo",
-    },
     idle: {
       bg: colors.surfaceSubtle,
       border: colors.border,
@@ -406,7 +395,7 @@ function MicrophoneHeaderButton({
       scaleTo={0.93}
       accessibilityRole="button"
       accessibilityLabel={visual.label}
-      accessibilityState={{ selected: active || state === "recording" }}
+      accessibilityState={{ selected: state === "recording" }}
       onPress={onPress}
       style={[styles.micStatusButton, { backgroundColor: visual.bg, borderColor: visual.border }]}
     >
@@ -630,7 +619,7 @@ function ShellBody({
             </Text>
           )}
           <View
-            accessibilityLabel={connected ? "Conectado ao hub" : "Reconectando ao hub"}
+            accessibilityLabel={connected ? "Conectado ao servidor" : "Reconectando ao servidor"}
             style={[
               styles.connectionDot,
               { backgroundColor: connected ? colors.success : colors.warning },
@@ -638,12 +627,8 @@ function ShellBody({
           />
         </View>
         <View style={styles.headerRight}>
-          {canWriteClinical ? (
-            <MicrophoneHeaderButton
-              hub={hub}
-              active={route.name === "microphone"}
-              onPress={() => open({ name: "microphone" })}
-            />
+          {canWriteClinical && route.name !== "microphone" ? (
+            <MicrophoneHeaderButton hub={hub} onPress={() => open({ name: "microphone" })} />
           ) : null}
           <IconButton icon="search" label="Busca global" onPress={() => setSearchOpen(true)} />
           {canQuickCreate ? (
@@ -1056,14 +1041,15 @@ export function Workspace({
   useEffect(() => hub.registerPrivateState(() => client.clear()), [client, hub]);
   useEffect(
     () =>
-      hub.observeEncounterFocus(() => {
-        void client.invalidateQueries({ queryKey: ["active-encounter"] });
-      }),
-    [hub, client],
-  );
-  useEffect(
-    () =>
-      hub.observeRecords((event) => {
+      hub.observeChanges((event) => {
+        if (event.type === "encounter.focus.changed") {
+          void client.invalidateQueries({ queryKey: ["active-encounter"] });
+          return;
+        }
+        if (event.type === "ai.settings.changed") {
+          void client.invalidateQueries({ queryKey: ["ai-settings"] });
+          return;
+        }
         const prefixes = changedQueries[event.entityType] ?? [];
         void client.invalidateQueries({
           predicate: (q) => {

@@ -28,7 +28,7 @@ import {
 } from "./encounter-note";
 import { richTextToPlainText } from "@pluma/shared/rich-text";
 import { Action, Field, Message, Section, SelectField, TabBar } from "../../ui";
-import { SharedNote, useEncounterLink } from "./capture";
+import { SharedNote, useEncounterLink, useNeedsTranscription } from "./capture";
 import { EncounterProposals } from "./encounter-proposals";
 import { RemoteMicSyncCard, useReportAndroidActiveEncounter } from "./remote-mic-bar";
 import type { PatientPanelProps } from "./types";
@@ -54,7 +54,12 @@ function EncounterEditor({
   const [form, setForm] = useState(() => encounterForm(draft ?? encounter));
   const needsReview = baseline?.updatedAt !== encounter.updatedAt;
   const link = useEncounterLink(hub, encounter.id, canWrite);
-  useReportAndroidActiveEncounter(hub, encounter.id, link.client?.doc.clientID ?? null, canWrite);
+  useReportAndroidActiveEncounter(
+    hub,
+    encounter.id,
+    link.client?.doc.clientID ?? null,
+    canWrite && link.connection === "connected",
+  );
   const protect = useMutation({
     mutationFn: () =>
       hub.consultations.saveEncounterDraft(encounter.id, {
@@ -114,6 +119,7 @@ function EncounterEditor({
   const aiAllowed =
     consultationAllowsAi(encounter.aiPreference) &&
     (!preference.isPending || consultationAllowsAi(preference.variables?.aiPreference));
+  const needsTranscription = useNeedsTranscription(hub, canWrite && aiAllowed);
   const aiOptions = [["", "Escolha não registrada"], ...consultationAiPreferenceOptions] as const;
   function chooseAi(value: "" | ConsultationAiPreference) {
     if (value !== "") preference.mutate({ aiPreference: value });
@@ -153,11 +159,20 @@ function EncounterEditor({
                 open({ name: "capture", patientId: patient.id, encounterId: encounter.id })
               }
             />
-            <RemoteMicSyncCard link={link} />
+            <RemoteMicSyncCard link={link} needsTranscription={needsTranscription} />
+            {needsTranscription && !link.recording && (
+              <Action
+                secondary
+                label="Configurar transcrição"
+                onPress={() => open({ name: "settings", section: "ai" })}
+              />
+            )}
             <Message>
               {link.proposalGeneration
                 ? encounterProposalGenerationLabel[link.proposalGeneration]
-                : "Ao parar a gravação, a IA prepara propostas para sua revisão."}
+                : needsTranscription && !link.recording
+                  ? "Configure a transcrição para gravar o atendimento."
+                  : "Ao parar a gravação, a IA prepara propostas para sua revisão."}
             </Message>
             <Action label="Revisar propostas" secondary onPress={onReviewProposals} />
           </Section>

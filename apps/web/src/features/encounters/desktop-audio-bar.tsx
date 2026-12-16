@@ -25,8 +25,12 @@ import { useNativeExecution } from "../../lib/native-execution";
 import { withNativeAudio } from "../../lib/native-audio";
 import { requestMicrophone } from "../../lib/request-microphone";
 import { createBrowserPcmRecorder, PcmFrameAccumulator } from "../mobile-capture/pcm-recorder";
+import { RecordingNavigation } from "../mobile-capture/recording-navigation";
+import {
+  TranscriptionSettingsLink,
+  useNeedsTranscription,
+} from "../mobile-capture/transcription-setup";
 import { MobileCapturePairing } from "../patient-detail/encounter-live";
-import { ConnectPhoneDialogButton } from "../settings/connect-qr-card";
 
 type CaptureSources = { microphone: string; display: boolean };
 const emptyPeers: readonly RoomPresence[] = [];
@@ -151,6 +155,7 @@ export function DesktopAudioBar({
   suggestTranscription,
   remoteMicrophones = emptyPeers,
   remoteRecorder,
+  canStopRemote,
   patientDocuments,
   onRecordingChange,
 }: {
@@ -160,6 +165,7 @@ export function DesktopAudioBar({
   suggestTranscription: boolean;
   remoteMicrophones?: readonly RoomPresence[];
   remoteRecorder?: RoomPresence | undefined;
+  canStopRemote: boolean;
   patientDocuments: readonly PatientDocument[];
   onRecordingChange?: (recording: boolean) => void;
 }) {
@@ -188,6 +194,8 @@ export function DesktopAudioBar({
   const nativeSelection = useRef(false);
   const sources = useRef<CaptureSources>({ microphone: "", display: false });
   const sessionQuery = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
+  const serverNeedsTranscription = useNeedsTranscription(true);
+  const needsTranscription = serverNeedsTranscription && !useNative;
   const canMintToken = Boolean(
     sessionQuery.data?.user && roleHasPermission(sessionQuery.data.user.role, "settings:manage"),
   );
@@ -290,8 +298,9 @@ export function DesktopAudioBar({
   return (
     <section
       aria-label="Gravação de áudio no computador"
-      className="grid gap-2 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-clinical-text shadow-sm"
+      className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-clinical-border bg-clinical-surface px-3 py-2 text-clinical-text"
     >
+      {capture && <RecordingNavigation capture={capture} />}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
@@ -302,6 +311,7 @@ export function DesktopAudioBar({
             remoteRecordingActive ||
             (phase === "idle" &&
               (!connected ||
+                needsTranscription ||
                 (archiveFormat !== "temporary" && (!hasConsent || !attested || !retentionValid))))
           }
           onClick={() => {
@@ -377,8 +387,9 @@ export function DesktopAudioBar({
                   ? `Salvando transcrição do ${remoteDeviceLabel}…`
                   : `Gravando pelo ${remoteDeviceLabel}`
               : {
-                  idle:
-                    hasMicrophone === false
+                  idle: needsTranscription
+                    ? "Transcrição não configurada"
+                    : hasMicrophone === false
                       ? "Sem microfone"
                       : deviceError
                         ? "Microfone indisponível"
@@ -391,7 +402,12 @@ export function DesktopAudioBar({
                 }[phase]}
         </output>
       </div>
-      <details className="text-sm">
+      {serverNeedsTranscription &&
+        (!useNative || primaryPhone) &&
+        phase === "idle" &&
+        !remoteRecordingActive && <TranscriptionSettingsLink />}
+      <MobileCapturePairing encounterId={encounterId} canMintToken={canMintToken} />
+      <details className="min-w-0 text-sm open:w-full">
         <summary className="w-fit cursor-pointer rounded px-1 py-1 text-clinical-primary focus-visible:outline-2">
           Opções de gravação
         </summary>
@@ -537,7 +553,7 @@ export function DesktopAudioBar({
       {primaryPhone || remoteRecordingActive ? (
         <div
           data-testid="desktop-remote-mic-strip"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-clinical-border bg-clinical-surface-subtle px-3 py-2 text-sm"
+          className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-clinical-border bg-clinical-surface-subtle px-3 py-2 text-sm"
         >
           <div className="flex flex-wrap items-center gap-2">
             <Smartphone size={16} className="shrink-0 text-clinical-primary" />
@@ -565,16 +581,20 @@ export function DesktopAudioBar({
                   </span>
                 </span>
               </Badge>
+            ) : serverNeedsTranscription ? (
+              <Badge tone="amber">Celular conectado</Badge>
             ) : (
               <Badge tone="green">Celular pronto como microfone</Badge>
             )}
             <span className="text-xs text-clinical-muted">
               {remoteRecordingActive
                 ? "A transcrição e o status estão sincronizados ao vivo nesta consulta."
-                : "Controle a gravação pelo celular ou diretamente por aqui."}
+                : serverNeedsTranscription
+                  ? "Configure a transcrição no servidor para gravar pelo celular."
+                  : "Controle a gravação pelo celular ou diretamente por aqui."}
             </span>
           </div>
-          {remoteRecordingActive && remotePhase !== "stopping" ? (
+          {remoteRecordingActive && canStopRemote && remotePhase !== "stopping" ? (
             <Button
               type="button"
               size="sm"
@@ -590,6 +610,7 @@ export function DesktopAudioBar({
               size="sm"
               variant="secondary"
               data-testid="desktop-remote-mic-start"
+              disabled={serverNeedsTranscription}
               onClick={() => client?.sendMicCommand("start", primaryPhone.clientId)}
             >
               <Mic size={14} /> Gravar pelo celular
@@ -597,11 +618,15 @@ export function DesktopAudioBar({
           ) : null}
         </div>
       ) : null}
-      {suggestTranscription && phase === "idle" && !remoteRecordingActive && elapsed === 0 && (
-        <p className="text-sm text-clinical-muted">
-          Inicie a gravação quando a pessoa atendida autorizar a captação.
-        </p>
-      )}
+      {suggestTranscription &&
+        !needsTranscription &&
+        phase === "idle" &&
+        !remoteRecordingActive &&
+        elapsed === 0 && (
+          <p className="text-sm text-clinical-muted">
+            Inicie a gravação quando a pessoa atendida autorizar a captação.
+          </p>
+        )}
       {phase === "recording" && silenceSeconds >= 8 ? (
         <output
           data-testid="desktop-voice-silence-warning"
@@ -610,16 +635,6 @@ export function DesktopAudioBar({
           Sem captação de voz há {silenceSeconds}s. Confira o microfone selecionado.
         </output>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <ConnectPhoneDialogButton canMintToken={canMintToken} />
-        <MobileCapturePairing encounterId={encounterId} />
-        {!primaryPhone && !remoteRecordingActive ? (
-          <span className="text-xs text-clinical-muted">
-            Conecte o celular uma única vez pelo QR acima e use a função <strong>Microfone</strong>{" "}
-            em qualquer consulta.
-          </span>
-        ) : null}
-      </div>
       {warning && <output className="text-sm">{warning}</output>}
       {(error || deviceError) && (
         <p role="alert" className="text-sm text-clinical-danger-ink">

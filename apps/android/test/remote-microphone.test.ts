@@ -20,18 +20,24 @@ test("Android hub syncs active encounter focus and bidirectional remote micropho
     });
 
     const focusEvents: Array<{ encounterId: string | null; sourceDevice: string | null }> = [];
-    const unsubscribeFocus = fixture.hub.observeEncounterFocus((event) => {
-      focusEvents.push({ encounterId: event.encounterId, sourceDevice: event.sourceDevice });
+    let providerChanges = 0;
+    const unsubscribeFocus = fixture.hub.observeChanges((event) => {
+      if (event.type === "ai.settings.changed") providerChanges++;
+      if (event.type === "encounter.focus.changed")
+        focusEvents.push({ encounterId: event.encounterId, sourceDevice: event.sourceDevice });
     });
 
-    fixture.hub.notifyEncounterFocus({
+    fixture.hub.notifyChange({
       type: "encounter.focus.changed",
       encounterId: consultation.id,
       patientId: patient.id,
       sourceDevice: "desktop",
     });
     expect(focusEvents).toEqual([{ encounterId: consultation.id, sourceDevice: "desktop" }]);
+    fixture.hub.notifyChange({ type: "ai.settings.changed" });
     unsubscribeFocus();
+    fixture.hub.notifyChange({ type: "ai.settings.changed" });
+    expect(providerChanges).toBe(1);
 
     const setDesktop = await fixture.hub.clinical.setActiveEncounter({
       encounterId: consultation.id,
@@ -60,9 +66,10 @@ test("Android hub syncs active encounter focus and bidirectional remote micropho
     });
 
     const desktopPeers = new Map<number, RoomPresence>();
+    const summary = () =>
+      summarizeEncounterPeers([...desktopPeers.values()], desktopRoom.doc.clientID);
     const receivedCommands: string[] = [];
     desktopRoom.onPresence((peer) => {
-      if (peer.clientId === desktopRoom.doc.clientID) return;
       if (peer.status === "disconnected") desktopPeers.delete(peer.clientId);
       else desktopPeers.set(peer.clientId, peer);
     });
@@ -77,9 +84,9 @@ test("Android hub syncs active encounter focus and bidirectional remote micropho
       await eventually(() => {
         expect(desktopRoom.getConnectionState()).toBe("connected");
         expect(androidMic.getConnectionState()).toBe("connected");
-        const summary = summarizeEncounterPeers([...desktopPeers.values()]);
-        expect(summary.remoteMicrophones).toHaveLength(1);
-        expect(summary.remoteMicrophones[0]?.clientRole).toBe("microphone");
+        expect(summary().remoteMicrophones).toHaveLength(1);
+        expect(summary().remoteMicrophones[0]?.clientRole).toBe("microphone");
+        expect(summary().peers).toHaveLength(1);
       });
 
       desktopRoom.sendMicCommand("start", androidMic.doc.clientID);
@@ -94,10 +101,10 @@ test("Android hub syncs active encounter focus and bidirectional remote micropho
         recordingStartedAt: startedAt,
       });
       await eventually(() => {
-        const summary = summarizeEncounterPeers([...desktopPeers.values()]);
-        expect(summary.recording).toBe(true);
-        expect(summary.remoteRecorder?.recordingPhase).toBe("recording");
-        expect(summary.remoteRecorder?.recordingStartedAt).toBe(startedAt);
+        expect(summary().recording).toBe(true);
+        expect(summary().canStopRemote).toBe(true);
+        expect(summary().remoteRecorder?.recordingPhase).toBe("recording");
+        expect(summary().remoteRecorder?.recordingStartedAt).toBe(startedAt);
       });
 
       desktopRoom.sendMicCommand("stop", androidMic.doc.clientID);

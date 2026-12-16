@@ -34,40 +34,32 @@ export function useReportAndroidActiveEncounter(
   enabled: boolean,
 ) {
   useEffect(() => {
-    if (!enabled || !encounterId) return undefined;
-    const clientId =
-      roomClientId !== null ? `room:${roomClientId}` : `android:${hub.newRequestId()}`;
-    let active = true;
-    const announce = () => {
-      if (!active) return;
+    if (!enabled || !encounterId || roomClientId === null) return undefined;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
       void hub.clinical
         .setActiveEncounter({
           encounterId,
           deviceKind: "mobile",
-          clientId,
+          clientId: `room:${roomClientId}`,
         })
         .catch(() => undefined);
-    };
-    announce();
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") announce();
     });
-    return () => {
-      active = false;
-      subscription.remove();
-      void hub.clinical.clearActiveEncounter({ encounterId, clientId }).catch(() => undefined);
-    };
+    return () => subscription.remove();
   }, [hub, encounterId, roomClientId, enabled]);
 }
 
 export function RemoteMicSyncCard({
   link,
+  needsTranscription,
 }: {
+  needsTranscription: boolean;
   link: {
     client: EncounterRealtimeClient | undefined;
     connection: string;
     remoteMicrophones: readonly RoomPresence[];
     remoteRecorder: RoomPresence | undefined;
+    canStopRemote: boolean;
   };
 }) {
   const { client, remoteMicrophones, remoteRecorder } = link;
@@ -99,7 +91,7 @@ export function RemoteMicSyncCard({
                   : "wave"
               : undefined
           }
-          tone={recordingActive ? "red" : "green"}
+          tone={recordingActive ? "red" : needsTranscription ? "amber" : "green"}
         >
           {recordingActive
             ? phase === "starting"
@@ -107,18 +99,22 @@ export function RemoteMicSyncCard({
               : phase === "stopping"
                 ? `Finalizando no ${deviceLabel}`
                 : `Gravando pelo ${deviceLabel} · ${formatDuration(elapsed)}`
-            : "Microfone conectado e pronto"}
+            : needsTranscription
+              ? "Microfone conectado"
+              : "Microfone conectado e pronto"}
         </Badge>
         {recordingActive && phase === "recording" ? (
           <VoiceLevelMeter compact active level={remoteRecorder?.audioLevel ?? 0} />
         ) : null}
       </View>
-      <Message muted>
-        {recordingActive
-          ? "A transcrição ao vivo está sendo sincronizada com este atendimento."
-          : "Inicie ou pare a gravação diretamente por aqui ou pelo outro dispositivo."}
-      </Message>
-      {recordingActive && phase !== "stopping" ? (
+      {(!needsTranscription || recordingActive) && (
+        <Message muted>
+          {recordingActive
+            ? "A transcrição ao vivo está sendo sincronizada com este atendimento."
+            : "Inicie ou pare a gravação diretamente por aqui ou pelo outro dispositivo."}
+        </Message>
+      )}
+      {recordingActive && link.canStopRemote && phase !== "stopping" ? (
         <Action
           size="sm"
           variant="danger"
@@ -132,6 +128,7 @@ export function RemoteMicSyncCard({
           variant="secondary"
           icon="mic"
           label="Gravar pelo microfone conectado"
+          disabled={needsTranscription}
           onPress={() => client?.sendMicCommand("start", primaryMic.clientId)}
         />
       ) : null}

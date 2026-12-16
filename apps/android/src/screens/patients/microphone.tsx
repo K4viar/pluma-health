@@ -10,13 +10,14 @@ import type { ScreenProps } from "../../navigation";
 import { useTheme } from "../../theme";
 import { Action, ActionRow, Badge, Banner, EmptyState, Message, Screen, Section } from "../../ui";
 import { Row } from "../controls";
-import { useEncounterLink } from "./capture";
+import { useEncounterLink, useNeedsTranscription } from "./capture";
 import { formatDuration, useSyncedDuration } from "./remote-mic-bar";
 import { VoiceLevelMeter } from "./voice-meter";
 
 export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
   const { colors } = useTheme();
   const canWrite = roleHasPermission(user.role, "clinical:write");
+  const needsTranscription = useNeedsTranscription(hub, canWrite);
   const [pinnedEncounterId, setPinnedEncounterId] = useState<string | null>(null);
   const [lockedEncounterId, setLockedEncounterId] = useState<string | null>(null);
   const [transcriptExpanded, setTranscriptExpanded] = useState(false);
@@ -151,9 +152,11 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
           : link.remoteRecorder?.deviceKind === "desktop"
             ? "Gravando pelo computador"
             : "Gravando em outro celular"
-      : link.connection === "connected"
-        ? "Microfone pronto para esta consulta"
-        : "Conectando à sala da consulta…";
+      : needsTranscription
+        ? "Configure a transcrição para usar o microfone."
+        : link.connection === "connected"
+          ? "Microfone pronto para esta consulta"
+          : "Conectando à sala da consulta…";
 
   const buttonLabel = {
     idle: "Iniciar gravação",
@@ -165,7 +168,8 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
   const buttonDisabled =
     voiceState.phase === "stopping" ||
     remoteActive ||
-    (voiceState.phase === "idle" && (!link.voice || link.connection !== "connected"));
+    (voiceState.phase === "idle" &&
+      (needsTranscription || !link.voice || link.connection !== "connected"));
 
   const buttonBg =
     voiceState.phase === "recording"
@@ -177,19 +181,9 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
   return (
     <Screen
       title="Função Microfone"
+      hideHeader={inProgress.length > 0 || Boolean(boundEncounter)}
       icon="mic"
-      subtitle="Sincroniza automaticamente com a consulta aberta em qualquer plataforma."
-      action={
-        validPinned && focused ? (
-          <Action
-            size="sm"
-            variant="secondary"
-            label="Seguir aberta"
-            disabled={localBusy}
-            onPress={() => setPinnedEncounterId(null)}
-          />
-        ) : undefined
-      }
+      subtitle="Abra uma consulta no computador para começar a gravar."
     >
       {activeQuery.error ? (
         <Section>
@@ -246,31 +240,9 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
                 {boundEncounter.modality === "telemedicine" ? "Telemedicina" : "Presencial"}
               </Badge>
             </View>
-            <Message muted>{boundEncounter.encounterTitle || "Atendimento em andamento"}</Message>
-            <Message muted>
-              {workspacePeers.length > 0
-                ? `${workspacePeers.length} ${workspacePeers.length === 1 ? "tela" : "telas"} acompanhando esta consulta ao vivo`
-                : "Nenhuma outra tela aberta nesta consulta agora"}
-            </Message>
-            <ActionRow>
-              <Action
-                size="sm"
-                variant="secondary"
-                icon="clipboard-list"
-                label="Abrir prontuário"
-                onPress={() =>
-                  open({
-                    name: "chart",
-                    patientId: boundEncounter.patientId,
-                    encounterId: boundEncounter.encounterId,
-                    initialTab: "consultation",
-                  })
-                }
-              />
-            </ActionRow>
-          </Section>
-
-          <Section title="Captura ao vivo" icon="mic">
+            {boundEncounter.encounterTitle && boundEncounter.encounterTitle !== "Atendimento" && (
+              <Message muted>{boundEncounter.encounterTitle}</Message>
+            )}
             <View style={styles.micStage}>
               <View style={styles.micOrbSlot}>
                 {livePhase !== "idle" ? (
@@ -323,6 +295,13 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
               </View>
               <Text style={[styles.duration, { color: colors.text }]}>{durationText}</Text>
               <Text style={[styles.statusHeadline, { color: colors.text }]}>{statusHeadline}</Text>
+              {needsTranscription && !localBusy && !remoteActive && (
+                <Action
+                  secondary
+                  label="Configurar transcrição"
+                  onPress={() => open({ name: "settings", section: "ai" })}
+                />
+              )}
               {localBusy ? (
                 <Text style={[styles.frameMeta, { color: colors.muted }]}>
                   {`${voiceState.acked} quadros confirmados · ${voiceState.queued} na fila`}
@@ -347,7 +326,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
                     ? "O computador está gravando esta consulta."
                     : "Outro celular está gravando esta consulta."}
                 </Message>
-                {link.remoteRecorder?.recordingPhase !== "stopping" ? (
+                {link.canStopRemote && link.remoteRecorder?.recordingPhase !== "stopping" ? (
                   <Action
                     size="sm"
                     variant="danger"
@@ -365,6 +344,36 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
             {voiceState.error || link.error ? (
               <Banner tone="danger">{voiceState.error ?? link.error}</Banner>
             ) : null}
+            <Message muted>
+              {workspacePeers.length > 0
+                ? `${workspacePeers.length} ${workspacePeers.length === 1 ? "tela" : "telas"} acompanhando esta consulta ao vivo`
+                : "Nenhuma outra tela aberta nesta consulta agora"}
+            </Message>
+            <ActionRow>
+              <Action
+                size="sm"
+                variant="secondary"
+                icon="clipboard-list"
+                label="Abrir prontuário"
+                onPress={() =>
+                  open({
+                    name: "chart",
+                    patientId: boundEncounter.patientId,
+                    encounterId: boundEncounter.encounterId,
+                    initialTab: "consultation",
+                  })
+                }
+              />
+              {validPinned && focused && (
+                <Action
+                  size="sm"
+                  variant="secondary"
+                  label="Seguir consulta aberta"
+                  disabled={localBusy}
+                  onPress={() => setPinnedEncounterId(null)}
+                />
+              )}
+            </ActionRow>
           </Section>
 
           <Section
@@ -411,7 +420,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
             ) : null}
           </Section>
         </>
-      ) : !activeQuery.isPending ? (
+      ) : activeQuery.isSuccess && inProgress.length === 0 ? (
         <EmptyState
           icon="mic"
           title="Aguardando consulta aberta"
@@ -431,14 +440,21 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
 
       {inProgress.length > 0 ? (
         <Section
-          title="Consultas em andamento"
+          title={boundEncounter ? "Consultas em andamento" : "Escolha uma consulta"}
           description={
-            inProgress.length > 1
-              ? "Toque para escolher outra consulta em andamento."
-              : "Atendimento disponível para captura de áudio."
+            localBusy
+              ? "Pare a gravação antes de trocar de consulta."
+              : "O microfone acompanha a consulta aberta no computador ou a que você escolher aqui."
           }
           icon="clipboard-list"
         >
+          {!boundEncounter && needsTranscription && (
+            <Action
+              secondary
+              label="Configurar transcrição"
+              onPress={() => open({ name: "settings", section: "ai" })}
+            />
+          )}
           {inProgress.map((item, index) => {
             const selected = item.encounterId === boundEncounter?.encounterId;
             const isFocused = focused?.encounterId === item.encounterId;
