@@ -81,6 +81,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: android-release
+    outputs:
+      apk_sha256: ${{ steps.sign.outputs.apk_sha256 }}
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -104,6 +106,7 @@ jobs:
           echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
           echo "$tools" >> "$GITHUB_PATH"
       - name: Sign and verify APK
+        id: sign
         env:
           PLUMA_ANDROID_CERT_SHA256: ${{ vars.PLUMA_ANDROID_CERT_SHA256 }}
           PLUMA_ANDROID_KEYSTORE_B64: ${{ secrets.PLUMA_ANDROID_KEYSTORE_B64 }}
@@ -138,8 +141,50 @@ jobs:
           grep -E "^native-code: .*'arm64-v8a'" "$keydir/badging.txt"
           rm -f "$apk.idsig"
           (cd signed && sha256sum -- "$(basename "$apk")" > SHA256SUMS-android.txt)
+          echo "apk_sha256=$(awk '{print $1}' signed/SHA256SUMS-android.txt)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-signed-${{ needs.build.outputs.release_tag }}
           path: signed/
           if-no-files-found: error
+
+  publish:
+    if: github.repository == 'K4viar/pluma-health' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    needs: [build, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-signed-${{ needs.build.outputs.release_tag }}
+          path: signed
+      - name: Attach signed APK to GitHub Release
+        working-directory: signed
+        env:
+          APK_SHA256: ${{ needs.sign.outputs.apk_sha256 }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
+          [[ "$APK_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          apk="Pluma-Health-${RELEASE_TAG#v}-android.apk"
+          printf '%s  %s\n' "$APK_SHA256" "$apk" > "$RUNNER_TEMP/expected.sha256"
+          cmp -s "$RUNNER_TEMP/expected.sha256" SHA256SUMS-android.txt
+          sha256sum -c "$RUNNER_TEMP/expected.sha256"
+          if view_err="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" 2>&1 >/dev/null)"; then
+            gh release upload "$RELEASE_TAG" "$apk" SHA256SUMS-android.txt --repo "$GITHUB_REPOSITORY" --clobber
+          elif grep -qi 'release not found' <<<"$view_err"; then
+            gh release create "$RELEASE_TAG" "$apk" SHA256SUMS-android.txt \
+              --repo "$GITHUB_REPOSITORY" \
+              --verify-tag \
+              --draft \
+              --prerelease \
+              --title "Pluma Health ${RELEASE_TAG#v}" \
+              --generate-notes
+          else
+            printf '%s\n' "$view_err" >&2
+            exit 1
+          fi
