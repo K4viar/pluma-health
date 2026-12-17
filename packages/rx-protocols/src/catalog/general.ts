@@ -19,7 +19,7 @@ export const general: readonly Entry[] = [
     "Crise asmática leve a moderada",
     ["asma", "sibilância", "broncoespasmo", "dispneia"],
     "Pneumologia",
-    "acute asthma attack or exacerbation (wheezing, bronchospasm, acute dyspnea in asthma)",
+    "Crise ou exacerbação aguda de asma (sibilância, broncoespasmo, dispneia aguda em paciente asmático).",
     "Reavaliar gravidade e resposta na primeira hora. Usar corticoide sistêmico se indicado pela gravidade ou resposta inicial. Rever tratamento controlador.",
     [
       drug(
@@ -45,7 +45,7 @@ export const general: readonly Entry[] = [
     "Exacerbação de DPOC ambulatorial",
     ["DPOC", "dispneia", "escarro", "bronquite crônica"],
     "Pneumologia",
-    "acute COPD exacerbation (DPOC, worsening dyspnea or purulent sputum in chronic lung disease)",
+    "Exacerbação aguda de DPOC (piora da dispneia ou escarro purulento em doença pulmonar obstrutiva crônica).",
     "Confirmar gravidade e ajustar broncodilatador de resgate. Selecionar um antibiótico separadamente apenas quando houver indicação clínica.",
     [
       prednisone,
@@ -65,7 +65,7 @@ export const general: readonly Entry[] = [
     "Hipertensão arterial sistêmica (HAS) inicial",
     ["HAS", "hipertensão", "pressão alta"],
     "Cardiologia e vascular",
-    "uncontrolled or newly diagnosed hypertension (HAS, elevated blood pressure >=140/90 mmHg needing antihypertensive treatment initiation; NOT already controlled hypertension)",
+    "Hipertensão arterial não controlada ou recém-diagnosticada (HAS, PA ≥ 140/90 mmHg com indicação de iniciar anti-hipertensivo).",
     "Confirmar indicação, potássio e função renal antes do início. Reavaliar pressão, creatinina e potássio após a introdução.",
     [
       drug("losartana potássica", "BRA", 50, "1 vez ao dia", "uso contínuo com reavaliação", {
@@ -83,7 +83,7 @@ export const general: readonly Entry[] = [
     "Diabetes mellitus tipo 2 (DM2) inicial",
     ["DM2", "diabetes", "hiperglicemia", "metformina"],
     "Endocrinologia e eletrólitos",
-    "newly diagnosed or uncontrolled type 2 diabetes mellitus (DM2 inicial, diabetes tipo 2 inicial, elevated HbA1c, or starting metformin therapy; NOT stable chronic diabetes on existing therapy)",
+    "Diabetes mellitus tipo 2 recém-diagnosticado ou descompensado (DM2 inicial, HbA1c elevada ou início de metformina).",
     "Confirmar DM2 e revisar risco de hipoperfusão, hipóxia ou lesão renal aguda antes de iniciar.",
     [
       drug(
@@ -130,7 +130,7 @@ export const general: readonly Entry[] = [
     "Doença do refluxo gastroesofágico (DRGE)",
     ["DRGE", "refluxo", "pirose", "regurgitação"],
     "Gastroenterologia e hepatologia",
-    "gastroesophageal reflux disease (DRGE, refluxo gastroesofágico, heartburn, pirose, acid regurgitation)",
+    "Doença do refluxo gastroesofágico (DRGE, pirose, azia e regurgitação ácida).",
     "Realizar teste terapêutico em sintomas típicos sem sinais de alarme. Reavaliar a necessidade após oito semanas.",
     [
       drug(
@@ -148,7 +148,7 @@ export const general: readonly Entry[] = [
     "Crise aguda de enxaqueca",
     ["enxaqueca", "cefaleia", "fotofobia"],
     "Neurologia",
-    "acute migraine headache attack (enxaqueca, throbbing headache with photophobia or nausea)",
+    "Crise aguda de enxaqueca (cefaleia pulsátil acompanhada de fotofobia ou náuseas).",
     "Confirmar crise habitual sem sinais de alarme. Selecionar o analgésico conforme resposta prévia e contraindicações.",
     [dipyrone(), ibuprofen("dose única se selecionado para a crise", "1 dia")],
     [migraine, kidney],
@@ -158,7 +158,7 @@ export const general: readonly Entry[] = [
     "Dor aguda musculoesquelética",
     ["mialgia", "entorse", "dor musculoesquelética", "lombalgia"],
     "Ortopedia e reumatologia",
-    "musculoskeletal pain (dor no quadril, dor no tornozelo, dor lombar, dor articular, dor muscular, cervicalgia, entorse, or acute joint/muscle pain) needing analgesic treatment",
+    "Dor aguda musculoesquelética (dor lombar, cervicalgia, dor articular ou muscular, quadril, tornozelo ou entorse) com indicação de analgesia.",
     "Excluir sinais de alarme. Selecionar paracetamol ou dipirona. Avaliar a necessidade do anti-inflamatório.",
     [
       drug("paracetamol", "analgésico não opioide", 500, "a cada 6 horas se dor", "até 3 dias"),
@@ -172,7 +172,7 @@ export const general: readonly Entry[] = [
     "Gastroenterite aguda com náuseas ou vômitos",
     ["gastroenterite", "diarreia", "náuseas", "vômitos", "desidratação"],
     "Gastroenterologia e hepatologia",
-    "acute gastroenteritis (acute diarrhea, vomiting, nausea, oral rehydration)",
+    "Gastroenterite aguda (diarreia aguda, vômitos ou náuseas com necessidade de reidratação oral).",
     "Classificar hidratação e aplicar o plano do Ministério da Saúde. Ondansetrona se houver vômitos persistentes durante o plano B supervisionado.",
     [
       drug(
@@ -212,7 +212,7 @@ export const general: readonly Entry[] = [
     "Anticoagulação na fibrilação atrial não valvar",
     ["fibrilação atrial", "FA", "anticoagulação", "apixabana"],
     "Cardiologia e vascular",
-    "non-valvular atrial fibrillation (fibrilação atrial, FA, irregular rhythm needing anticoagulation)",
+    "Fibrilação atrial não valvar (FA, ritmo irregular com indicação clínica de anticoagulação oral).",
     "Confirmar indicação, ausência de sangramento ativo, interações e ClCr antes de prescrever, conforme bula profissional.",
     [
       drug("apixabana", "anticoagulante", 5, "a cada 12 horas", "uso contínuo com reavaliação", {

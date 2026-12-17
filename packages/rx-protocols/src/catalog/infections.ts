@@ -14,7 +14,7 @@ export const infections: readonly Entry[] = [
     "Pneumonia adquirida na comunidade (PAC) ambulatorial",
     ["PAC", "pneumonia", "tosse", "febre"],
     "Pneumologia",
-    "community-acquired pneumonia (PAC, pneumonia comunitária, cough with fever/sputum, pulmonary infection) requiring outpatient antibiotic therapy",
+    "Pneumonia adquirida na comunidade (PAC, tosse com febre ou escarro, infecção pulmonar) com indicação de antibioticoterapia ambulatorial.",
     "Confirmar PAC de baixo risco e reavaliar em 48–72 horas. Considerar azitromicina separadamente conforme resistência local e risco de QT longo.",
     [
       drug("amoxicilina", "penicilina", 500, "a cada 8 horas", "5 dias", {
@@ -34,7 +34,7 @@ export const infections: readonly Entry[] = [
     "Cistite aguda não complicada",
     ["cistite", "ITU", "disúria", "urgência miccional", "polaciúria"],
     "Urologia",
-    "acute uncomplicated cystitis or lower urinary tract infection (dysuria, urinary urgency or frequency without fever or flank pain)",
+    "Cistite aguda não complicada ou infecção do trato urinário inferior (disúria, urgência ou frequência miccional sem febre nem dor lombar).",
     "Aplicar em mulher adulta não gestante, sem suspeita de pielonefrite. Fosfomicina é alternativa para seleção clínica separada.",
     [
       drug("nitrofurantoína", "nitrofurano", 100, "a cada 6 horas", "5 dias", {
@@ -66,7 +66,7 @@ export const infections: readonly Entry[] = [
     "Pielonefrite aguda não complicada",
     ["pielonefrite", "dor lombar", "febre", "ITU alta"],
     "Urologia",
-    "acute pyelonephritis (upper urinary tract infection with fever, chills, or flank pain)",
+    "Pielonefrite aguda (infecção do trato urinário superior com febre, calafrios ou dor lombar) com indicação de manejo ambulatorial.",
     "Confirmar estabilidade, colher urocultura e verificar sensibilidade ou resistência local antes de selecionar ciprofloxacino oral.",
     [
       drug("ciprofloxacino", "fluoroquinolona", 500, "a cada 12 horas", "7 dias", {
@@ -105,7 +105,7 @@ export const infections: readonly Entry[] = [
     "Faringoamigdalite estreptocócica",
     ["faringite", "amigdalite", "odinofagia", "estreptococo"],
     "Otorrinolaringologia e oftalmologia",
-    "acute bacterial streptococcal pharyngotonsillitis (sore throat, tonsillar exudate, odynophagia)",
+    "Faringoamigdalite bacteriana estreptocócica aguda (dor de garganta, exsudato amigdaliano, odinofagia).",
     "Confirmar estreptococo do grupo A pelo teste indicado.",
     [
       drug("amoxicilina", "penicilina", 500, "a cada 12 horas", "10 dias", {
@@ -122,7 +122,7 @@ export const infections: readonly Entry[] = [
     "Rinossinusite bacteriana aguda",
     ["sinusite", "rinossinusite", "dor facial", "secreção purulenta"],
     "Otorrinolaringologia e oftalmologia",
-    "acute bacterial rhinosinusitis (purulent nasal discharge, facial pressure or pain)",
+    "Rinossinusite bacteriana aguda (secreção nasal purulenta, pressão ou dor facial).",
     "Confirmar critérios clínicos de etiologia bacteriana e indicação de antibiótico.",
     [amoxicillinClavulanate()],
     [
@@ -135,7 +135,7 @@ export const infections: readonly Entry[] = [
     "Celulite ou erisipela ambulatorial",
     ["celulite", "erisipela", "eritema", "pele"],
     "Dermatologia",
-    "acute skin or soft tissue infection (cellulitis or erysipelas with localized erythema, warmth, swelling)",
+    "Infecção aguda de pele ou partes moles (celulite ou erisipela com eritema localizado, calor e edema).",
     "Aplicar em infecção não purulenta sem sinais sistêmicos. Reavaliar em 48–72 horas e estender se a resposta for insuficiente.",
     [
       drug("cefalexina", "cefalosporina", 500, "a cada 6 horas", "5 dias", {
