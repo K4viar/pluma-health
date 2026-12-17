@@ -24,6 +24,11 @@ export function createUserOperations(api: RpcClientNode) {
     return Schema.decodeUnknownSync(userListOutputSchema)(response);
   }
 
+  async function deleteUser(userId: string) {
+    const response = await api.api.users[":id"].$delete({ param: { id: userId } });
+    return Schema.decodeUnknownSync(NativeOkSchema)(response);
+  }
+
   async function listUserSessions(userId: string) {
     const response = await api.api.users[":id"].sessions.$get({ param: { id: userId } });
     return Schema.decodeUnknownSync(sessionListOutputSchema)(response);
@@ -46,6 +51,7 @@ export function createUserOperations(api: RpcClientNode) {
     listUsers,
     createUser,
     updateUserRole,
+    deleteUser,
     listUserSessions,
     revokeUserSession,
     resetUserPassword,

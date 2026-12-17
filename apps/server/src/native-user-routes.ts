@@ -8,8 +8,10 @@ import {
 } from "@pluma/contracts/auth";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { ActorIdString } from "@pluma/contracts/schema";
+import { AppError } from "@pluma/shared/errors";
 import {
   createLocalUser,
+  deleteLocalUser,
   listLocalUserSessions,
   listLocalUsers,
   resetLocalUserPassword,
@@ -82,6 +84,20 @@ export function registerNativeUserRoutes(
       }),
     );
     return c.json({ users: [user] });
+  });
+
+  app.delete("/api/users/:id", async (c) => {
+    const id = identifier(c);
+    const { revokedSessionIds } = await input.access(c, (vault, actor) => {
+      if (actor.id === id) {
+        throw new AppError("Não é possível remover a própria conta.", 400);
+      }
+      return deleteLocalUser(vault, actor, id);
+    });
+    input.clearUserSigning?.(id);
+    await input.syncProfiles();
+    await closeSessions(revokedSessionIds, "Usuário removido");
+    return c.json({ ok: true });
   });
 
   app.get("/api/users/:id/sessions", async (c) =>

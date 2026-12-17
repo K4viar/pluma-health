@@ -1198,7 +1198,11 @@ export function revokeLocalSessionById(
   return { sessionId: target.id, userId: target.userId };
 }
 
-export function deleteLocalUser(vault: Vault, actor: NativeActor, userId: string): void {
+export function deleteLocalUser(
+  vault: Vault,
+  actor: NativeActor,
+  userId: string,
+): { userId: string; revokedSessionIds: string[] } {
   const { revision, state } = readLocalAuthState(vault);
   const target = state.users.find((user) => user.id === userId);
   if (!target) throw new AppError("Usuário não encontrado.", 404);
@@ -1217,6 +1221,7 @@ export function deleteLocalUser(vault: Vault, actor: NativeActor, userId: string
     })),
   ];
   persistAuthState(vault, revision, state, { version: 2, users, sessions }, actor, events);
+  return { userId, revokedSessionIds: revoked.map((session) => session.id) };
 }
 
 export async function recoverLocalAdminPassword(

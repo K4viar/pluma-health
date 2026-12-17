@@ -3,9 +3,11 @@ import { formatSessionDevice } from "@pluma/shared/session-device";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
+import { useConfirmDialog } from "../../components/confirm-dialog";
 import { Button, Field, Input, LoadingNotice, Panel } from "../../components/ui/primitives";
 import {
   createUser,
+  deleteUser,
   listUserSessions,
   listUsers,
   queryKeys,
@@ -35,6 +37,7 @@ export function UsersPanel({ ownId }: { ownId: string | undefined }) {
 
 function UserManagement({ ownId }: { ownId: string }) {
   const [notice, setNotice] = useState("");
+  const { confirm, dialog } = useConfirmDialog();
   const client = useQueryClient();
   const users = useQuery({ queryKey: queryKeys.users, queryFn: listUsers });
   const [name, setName] = useState("");
@@ -100,7 +103,29 @@ function UserManagement({ ownId }: { ownId: string }) {
         : Promise.resolve(),
   });
 
-  const failure = users.error ?? sessions.error ?? create.error ?? update.error ?? revoke.error;
+  const remove = useMutation({
+    mutationFn: deleteUser,
+    onSuccess: (_, removedId) => {
+      if (selected === removedId) setSelected(null);
+      if (reset === removedId) setReset(null);
+      setNotice("Usuário removido");
+      void client.invalidateQueries({ queryKey: queryKeys.users });
+      void client.invalidateQueries({ queryKey: queryKeys.authProfiles });
+    },
+  });
+
+  const handleRemove = async (target: { id: string; name: string }) => {
+    const confirmed = await confirm({
+      title: "Remover usuário?",
+      description: `${target.name} perderá o acesso ao cofre e todas as sessões ativas serão encerradas. O histórico clínico e a auditoria serão preservados.`,
+      confirmLabel: "Remover usuário",
+      tone: "danger",
+    });
+    if (confirmed) remove.mutate(target.id);
+  };
+
+  const failure =
+    users.error ?? sessions.error ?? create.error ?? update.error ?? revoke.error ?? remove.error;
 
   return (
     <Panel>
@@ -239,12 +264,21 @@ function UserManagement({ ownId }: { ownId: string }) {
                   {selected === user.id ? "Ocultar sessões" : "Gerenciar sessões"}
                 </Button>
                 {user.id !== ownId ? (
-                  <Button
-                    variant="secondary"
-                    onClick={() => setReset(reset === user.id ? null : user.id)}
-                  >
-                    Redefinir senha
-                  </Button>
+                  <>
+                    <Button
+                      variant="secondary"
+                      onClick={() => setReset(reset === user.id ? null : user.id)}
+                    >
+                      Redefinir senha
+                    </Button>
+                    <Button
+                      variant="danger"
+                      disabled={remove.isPending}
+                      onClick={() => void handleRemove(user)}
+                    >
+                      Remover usuário
+                    </Button>
+                  </>
                 ) : null}
               </div>
             </div>
@@ -286,6 +320,7 @@ function UserManagement({ ownId }: { ownId: string }) {
           </li>
         ))}
       </ul>
+      {dialog}
     </Panel>
   );
 }

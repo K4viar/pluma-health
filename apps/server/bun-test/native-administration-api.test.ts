@@ -229,21 +229,17 @@ test("native last-administrator and current-authority guards reject unsafe or st
     role: "admin",
   });
   expect(created.status).toBe(201);
+  const second = Schema.decodeUnknownSync(userListOutputSchema)(await created.json()).users[0]!;
   const secondLogin = await api.send(
     "/api/auth/sign-in/password",
     "POST",
     { email: "second-admin@example.invalid", password: "SYNTHETIC_SECOND_ADMIN_PASSWORD_9d3e" },
     "",
   );
+  const secondCookie = cookie(secondLogin);
   expect(
-    (
-      await api.send(
-        "/api/users/" + administrator.id,
-        "PATCH",
-        { role: "viewer" },
-        cookie(secondLogin),
-      )
-    ).status,
+    (await api.send("/api/users/" + administrator.id, "PATCH", { role: "viewer" }, secondCookie))
+      .status,
   ).toBe(200);
   await expect(
     api.runtime.runPromise(
@@ -257,4 +253,44 @@ test("native last-administrator and current-authority guards reject unsafe or st
       }),
     ),
   ).rejects.toThrow("Permissões alteradas");
+  expect((await api.send("/api/users/" + administrator.id, "DELETE", undefined, "")).status).toBe(
+    401,
+  );
+  expect((await api.send("/api/users/" + second.id, "DELETE")).status).toBe(403);
+  expect(
+    (await api.send("/api/users/" + second.id, "DELETE", undefined, secondCookie)).status,
+  ).toBe(400);
+  expect(
+    (
+      await api.send(
+        "/api/users/00000000-0000-4000-8000-000000000099",
+        "DELETE",
+        undefined,
+        secondCookie,
+      )
+    ).status,
+  ).toBe(404);
+  const removed = await api.send(
+    "/api/users/" + administrator.id,
+    "DELETE",
+    undefined,
+    secondCookie,
+  );
+  expect(removed.status).toBe(200);
+  expect(await removed.json()).toEqual({ ok: true });
+  expect((await api.send("/api/users")).status).toBe(401);
+  const remaining = Schema.decodeUnknownSync(userListOutputSchema)(
+    await (await api.send("/api/users", "GET", undefined, secondCookie)).json(),
+  ).users;
+  expect(remaining.map((entry) => entry.id)).toEqual([second.id]);
+  const profiles = Schema.decodeUnknownSync(
+    Schema.Struct({ profiles: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+  )(await (await api.send("/api/auth/profiles", "GET", undefined, "")).json());
+  expect(profiles.profiles.map((entry) => entry.id)).toEqual([second.id]);
+  const removedAudit = Schema.decodeUnknownSync(auditEventListOutputSchema)(
+    await (
+      await api.send("/api/audit-events?type=UserRemoved.v1", "GET", undefined, secondCookie)
+    ).json(),
+  ).auditEvents;
+  expect(removedAudit.length).toBeGreaterThan(0);
 }, 20000);

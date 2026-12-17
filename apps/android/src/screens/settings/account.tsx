@@ -143,7 +143,18 @@ export function Clinic({ hub, user }: ScreenProps) {
     </>
   );
 }
-function TeamMember({ hub, member }: { hub: Hub; member: UserSession }) {
+function TeamMember({
+  hub,
+  member,
+  ownId,
+  onRemoved,
+}: {
+  hub: Hub;
+  member: UserSession;
+  ownId: string;
+  onRemoved: () => void;
+}) {
+  const isSelf = member.id === ownId;
   const [role, setRole] = useState(member.role),
     [pass, setPass] = useState(""),
     [reason, setReason] = useState("");
@@ -157,23 +168,46 @@ function TeamMember({ hub, member }: { hub: Hub; member: UserSession }) {
       <Save
         label="Alterar permissão"
         confirm={"Alterar as permissões de " + member.name + "?"}
-        disabled={role === member.role}
+        disabled={isSelf || role === member.role}
         run={() => hub.users.updateUserRole(member.id, { role })}
       />
-      <Field label="Nova senha do usuário" secureTextEntry value={pass} onChangeText={setPass} />
-      <Field label="Justificativa" value={reason} onChangeText={setReason} />
-      <Save
-        label="Redefinir senha"
-        confirm={"Redefinir a senha de " + member.name + " e revogar as sessões desse usuário?"}
-        disabled={pass.length < 8 || reason.trim().length < 5}
-        run={() =>
-          hub.users.resetUserPassword(member.id, { newPassword: pass, reason, clearPinLock: true })
-        }
-        done={() => {
-          setPass("");
-          setReason("");
-        }}
-      />
+      {!isSelf && (
+        <>
+          <Field
+            label="Nova senha do usuário"
+            secureTextEntry
+            value={pass}
+            onChangeText={setPass}
+          />
+          <Field label="Justificativa" value={reason} onChangeText={setReason} />
+          <Save
+            label="Redefinir senha"
+            confirm={"Redefinir a senha de " + member.name + " e revogar as sessões desse usuário?"}
+            disabled={pass.length < 8 || reason.trim().length < 5}
+            run={() =>
+              hub.users.resetUserPassword(member.id, {
+                newPassword: pass,
+                reason,
+                clearPinLock: true,
+              })
+            }
+            done={() => {
+              setPass("");
+              setReason("");
+            }}
+          />
+          <Save
+            label="Remover usuário"
+            variant="danger"
+            confirm={
+              member.name +
+              " perderá o acesso ao cofre e todas as sessões ativas serão encerradas. O histórico clínico e a auditoria serão preservados."
+            }
+            run={() => hub.users.deleteUser(member.id)}
+            done={onRemoved}
+          />
+        </>
+      )}
       <Load query={sessions}>
         {(s) => (
           <>
@@ -197,7 +231,7 @@ function TeamMember({ hub, member }: { hub: Hub; member: UserSession }) {
     </Section>
   );
 }
-export function Team({ hub }: ScreenProps) {
+export function Team({ hub, user }: ScreenProps) {
   const users = useQuery({ queryKey: ["users"], queryFn: hub.users.listUsers });
   const [selected, setSelected] = useState(""),
     [name, setName] = useState(""),
@@ -212,7 +246,12 @@ export function Team({ hub }: ScreenProps) {
             r.users.map((u) =>
               u.id === selected ? (
                 <View key={u.id}>
-                  <TeamMember hub={hub} member={u} />
+                  <TeamMember
+                    hub={hub}
+                    member={u}
+                    ownId={user.id}
+                    onRemoved={() => setSelected("")}
+                  />
                   <Action secondary label="Fechar detalhes" onPress={() => setSelected("")} />
                 </View>
               ) : (

@@ -388,6 +388,7 @@ immediately along with the rest of the application and shows `Conexão protegida
 | Role `<select>` per user | `UsersPanel` | `users:manage`, `user.id !== ownId` | `PATCH /api/users/:id` |
 | `Gerenciar sessões` / `Ocultar sessões` → `Revogar sessão` | `UsersPanel` | `users:manage` | `GET /api/users/:id/sessions` → `DELETE /api/users/sessions/:id` |
 | `Redefinir senha` → `Confirmar redefinição` / `Cancelar` | `UsersPanel` | `users:manage`, `user.id !== ownId`, reason >= 5 chars | `POST /api/users/:id/reset-password` (revokes sessions & clears PIN lock) |
+| `Remover usuário` → confirm dialog | `UsersPanel` | `users:manage`, `user.id !== ownId` | `DELETE /api/users/:id` (rejects self with `400` and last admin with `409`; revokes sessions & emits `UserRemoved.v1`) |
 | `Criar cópia completa agora` | `NativeBackupPanel` (`/settings?section=data`, Administração) | `settings:manage` | `POST /api/vault/snapshots` (queues background job) |
 | `Descartar minhas prévias pendentes` | `NativeBackupPanel` | `settings:manage` | `DELETE /api/vault/restore/transient` |
 | `Baixar .plumavault` / `Baixar cópia anterior preservada` | `NativeBackupPanel` (`JobRow`) | `settings:manage`, succeeded snapshot/restore job | Downloads `GET /api/vault/snapshots/:id/file` |
