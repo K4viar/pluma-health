@@ -516,6 +516,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
               <LabsPanel
                 patientId={patientId}
                 consultationId={activeEncounter?.id ?? null}
+                allowOcr={!consultationsQuery.isPending}
                 canWrite={canWrite}
                 onSaved={refreshLongitudinal}
               />

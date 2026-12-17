@@ -181,9 +181,29 @@ test("reviewed local OCR writes labs shared immediately with the deterministic r
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+    const isPatientConsultations = (url: string) => {
+      const parsed = new URL(url);
+      return (
+        parsed.pathname === "/api/consultations" &&
+        parsed.searchParams.get("patientId") === patientId
+      );
+    };
+    let delayedConsultations = false;
+    await page.route("**/api/consultations*", async (route) => {
+      if (!delayedConsultations && isPatientConsultations(route.request().url())) {
+        delayedConsultations = true;
+        await new Promise<void>((resolve) => setTimeout(resolve, 250));
+      }
+      await route.continue();
+    });
+    const reloadedConsultations = page.waitForResponse(
+      (res) => isPatientConsultations(res.url()) && res.ok(),
+    );
     await page.reload();
     await expect(page.locator("html")).toHaveClass(/\bdark\b/u);
     await trigger.focus();
+    await reloadedConsultations;
+    await page.unroute("**/api/consultations*");
     await page.keyboard.press("Enter");
     await expect(dialog).toBeVisible();
     await page.keyboard.press("Tab");

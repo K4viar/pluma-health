@@ -205,7 +205,7 @@ export function LabsPanel({
         action={
           canWrite && allowOcr ? (
             <LabImport
-              key={`${epoch}:${patientId}:${consultationId}`}
+              key={`${epoch}:${patientId}`}
               patientId={patientId}
               consultationId={consultationId}
               onSaved={onSaved}
