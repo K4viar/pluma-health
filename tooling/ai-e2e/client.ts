@@ -282,7 +282,14 @@ export async function spawnDisposableServer(options: {
 
   const shutdown = async () => {
     if (child.exitCode === null) {
-      child.kill("SIGTERM");
+      if (process.platform === "win32") {
+        Bun.spawnSync(["taskkill", "/T", "/F", "/PID", String(child.pid)], {
+          stdout: "ignore",
+          stderr: "ignore",
+        });
+      } else {
+        child.kill("SIGTERM");
+      }
       const exited = await Promise.race([
         child.exited.then(() => true),
         Bun.sleep(5_000).then(() => false),
@@ -292,7 +299,7 @@ export async function spawnDisposableServer(options: {
         await child.exited;
       }
     }
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   };
 
   try {
