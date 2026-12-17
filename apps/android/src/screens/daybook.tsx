@@ -7,7 +7,7 @@ import {
   googleCalendarReadOnlyLabel,
 } from "@pluma/client-runtime/google-calendar";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -329,11 +329,7 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                     />
                   }
                 >
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.filterRow}
-                  >
+                  <View style={styles.filterRow}>
                     {queueFilters.map((filter) => {
                       const count = remainingAppointments.filter(
                         (item) => !filter.statuses || filter.statuses.includes(item.status),
@@ -348,7 +344,7 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                         />
                       );
                     })}
-                  </ScrollView>
+                  </View>
 
                   {visibleAppointments.length > 0 ? (
                     <View style={styles.listStack}>
@@ -1269,7 +1265,7 @@ export function Encounters({ hub, user, open }: ScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  filterRow: { flexDirection: "row", gap: 8, paddingVertical: 2 },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingVertical: 2 },
   listStack: { gap: 10 },
   appointmentCard: {
     borderRadius: 12,

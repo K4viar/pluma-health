@@ -726,9 +726,11 @@ function ShellBody({
           <BrandMark size="sm" subtitle="Prontuário local" />
           <View style={styles.drawerHeaderRight}>
             {width >= 380 ? (
-              <Badge tone={connected ? "green" : "amber"} dot>
-                {connected ? "Online" : "Sinc."}
-              </Badge>
+              <View>
+                <Badge tone={connected ? "green" : "amber"} dot>
+                  {connected ? "Online" : "Sinc."}
+                </Badge>
+              </View>
             ) : (
               <View
                 accessibilityLabel={connected ? "Online" : "Sincronizando"}
