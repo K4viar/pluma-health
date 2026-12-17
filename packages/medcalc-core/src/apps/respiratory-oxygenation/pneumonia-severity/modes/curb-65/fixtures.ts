@@ -32,7 +32,7 @@ export const fixtures: ClinicalFixture<Curb65Input, Omit<Curb65Result, "scoreBan
         summary: "0–1: baixo risco",
         recommendationLevel: "none",
         recommendations: [
-          "CURB-65 0–1 pode apoiar alta com seguimento liderado pela atenção primária e safety net se não houver hipóxia, instabilidade ou outros fatores de gravidade.",
+          "CURB-65 0–1 pode apoiar alta com seguimento liderado pela atenção primária e orientações de sinais de alarme e retorno se não houver hipóxia, instabilidade ou outros fatores de gravidade.",
         ],
         warnings: [
           {

@@ -195,7 +195,7 @@ def evidence : ScientificEvidence :=
 
 def descriptor : CalculatorDescriptor :=
   { id := calculatorId
-    name := "CHADS2 Escore"
+    name := "CHADS₂ Escore"
     category := "cardiovascular"
     description := "Pontua o CHADS2 histórico para comparação, sem orientar a anticoagulação atual"
     clinicalVersion := clinicalVersion
