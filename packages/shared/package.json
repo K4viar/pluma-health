@@ -12,7 +12,9 @@
     "./agenda-calendar": "./src/agenda-calendar.ts",
     "./patient-display": "./src/patient-display.ts",
     "./local-storage": "./src/local-storage.ts",
-    "./qr-svg": "./src/qr-svg.ts"
+    "./qr-svg": "./src/qr-svg.ts",
+    "./session-device": "./src/session-device.ts",
+    "./audit-labels": "./src/audit-labels.ts"
   },
   "scripts": {
     "typecheck": "bun check"

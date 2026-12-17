@@ -141,6 +141,48 @@ export function clinicalTemplateFieldLabel(key: string): string {
   return key.replace(/ \[campo:[0-9a-f-]{36}\]$/iu, "");
 }
 
+const knownClinicalSectionLabels: Readonly<Partial<Record<string, string>>> = {
+  transcricao: "Transcrição",
+  transcrição: "Transcrição",
+  motivo: "Motivo",
+  avaliacao: "Avaliação",
+  avaliação: "Avaliação",
+  conduta: "Conduta",
+  nota: "Nota",
+  evolucao: "Evolução",
+  evolução: "Evolução",
+  medicamentos: "Medicamentos",
+  alergias: "Alergias",
+  problemas: "Problemas",
+  historico: "Histórico",
+  histórico: "Histórico",
+  "exame fisico": "Exame físico",
+  "exame físico": "Exame físico",
+  subjetivo: "Subjetivo",
+  objetivo: "Objetivo",
+  plano: "Plano",
+  queixa: "Queixa",
+  observacoes: "Observações",
+  observações: "Observações",
+  resumo: "Resumo",
+  diagnostico: "Diagnóstico",
+  diagnóstico: "Diagnóstico",
+  encaminhamento: "Encaminhamento",
+  exames: "Exames",
+  sintomas: "Sintomas",
+  antecedentes: "Antecedentes",
+  anamnese: "Anamnese",
+};
+
+export function clinicalSectionLabel(key: string): string {
+  const clean = clinicalTemplateFieldLabel(key).trim();
+  if (!clean) return key;
+  const normalized = clean.toLocaleLowerCase("pt-BR");
+  const mapped = knownClinicalSectionLabels[normalized];
+  if (mapped) return mapped;
+  return clean === normalized ? clean.charAt(0).toLocaleUpperCase("pt-BR") + clean.slice(1) : clean;
+}
+
 // A scope attribute travels with the block in both JSON and Yjs. It is not a text-editing lock.
 export const clinicalTemplatePolicyBlocks = [
   "paragraph",

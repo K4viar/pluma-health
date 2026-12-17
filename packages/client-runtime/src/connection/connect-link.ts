@@ -257,6 +257,7 @@ export async function probeConnectRoutes(
     requireHttps?: boolean;
     timeoutMs?: number;
     preference?: RouteOrderPreference;
+    probeAll?: boolean;
   },
 ): Promise<{ active: ConnectRoute | null; results: RouteProbeResult[] }> {
   const unique = options.requireHttps
@@ -285,8 +286,9 @@ export async function probeConnectRoutes(
       const latencyMs = Math.max(1, Date.now() - started);
       if (response.ok) {
         results.push({ route, reachable: true, latencyMs });
-        active = route;
-        break;
+        if (!active) active = route;
+        if (!options.probeAll) break;
+        continue;
       }
       results.push({
         route,
