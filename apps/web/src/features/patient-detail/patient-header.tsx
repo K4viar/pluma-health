@@ -200,7 +200,7 @@ export function PatientHeader({
           <DropdownMenu
             align="end"
             label="Mais ações"
-            triggerClassName="btn-tactile btn-surface-press inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle md:min-h-7"
+            triggerClassName="btn-tactile btn-surface-press inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle md:min-h-7"
             trigger={
               <>
                 <MoreHorizontal size={14} aria-hidden="true" />

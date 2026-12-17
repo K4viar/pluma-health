@@ -20,7 +20,7 @@ import { useAccessScope } from "../lib/access-scope";
 import { Badge, Button } from "./ui/primitives";
 
 const pillBase =
-  "btn-tactile btn-surface-press relative inline-flex min-h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 md:min-h-7 md:px-2";
+  "btn-tactile btn-surface-press relative inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 md:min-h-7 md:px-2";
 
 function webSocketStatusLabel(status: string): string {
   return (
@@ -506,7 +506,7 @@ export function HeaderStatusBar({
               aria-pressed={helpOpen}
               title="Ajuda rápida e atalhos"
               onClick={onShowHelp}
-              className={`${pillBase} size-8 px-0 md:size-7 md:px-0 ${
+              className={`${pillBase} size-9 px-0 md:size-7 md:px-0 ${
                 helpOpen
                   ? "border-clinical-primary/35 bg-clinical-primary/10 text-clinical-primary"
                   : "border-transparent text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text"
@@ -526,7 +526,7 @@ export function HeaderStatusBar({
           onClick={onLockSession}
           disabled={lockingSession}
           data-testid="header-lock-session"
-          className={`${pillBase} border-clinical-border bg-clinical-surface text-clinical-text hover:bg-clinical-surface-subtle`}
+          className={`${pillBase} min-w-9 border-clinical-border bg-clinical-surface text-clinical-text hover:bg-clinical-surface-subtle md:min-w-7`}
         >
           <LockKeyhole size={14} aria-hidden="true" />
           <span className="hidden lg:inline">{lockingSession ? "Bloqueando…" : "Bloquear"}</span>

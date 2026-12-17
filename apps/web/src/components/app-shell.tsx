@@ -324,10 +324,10 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   return (
     <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden border-r border-clinical-border bg-clinical-bg transition-[width] duration-[var(--motion-duration-normal)] ease-standard md:flex ${collapsed ? "w-14" : "w-56"}`}
+        className={`no-print fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-clinical-border bg-clinical-bg transition-[width] duration-[var(--motion-duration-normal)] ease-standard md:flex ${collapsed ? "w-14" : "w-56"}`}
       >
         <div
-          className={`flex h-11 shrink-0 items-center border-b border-clinical-border ${collapsed ? "justify-center" : "gap-2 px-2.5"}`}
+          className={`flex h-11 shrink-0 items-center overflow-hidden border-b border-clinical-border ${collapsed ? "justify-center" : "gap-2 px-2.5"}`}
         >
           {collapsed ? null : (
             <>
@@ -514,7 +514,7 @@ function SidebarContents({
       )}
 
       <nav
-        className={`min-h-0 flex-1 space-y-2 overflow-y-auto py-1 ${collapsed ? "px-1.5" : "px-2"}`}
+        className={`min-h-0 flex-1 space-y-2 overflow-x-hidden overflow-y-auto py-1 ${collapsed ? "px-1.5" : "px-2"}`}
         aria-label="Navegação principal"
       >
         {groups.map(({ label, links }) => (

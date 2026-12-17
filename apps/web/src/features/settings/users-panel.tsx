@@ -1,4 +1,5 @@
 import { roleSchema, type Role } from "@pluma/contracts/permissions";
+import { formatSessionDevice } from "@pluma/shared/session-device";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
@@ -257,9 +258,9 @@ function UserManagement({ ownId }: { ownId: string }) {
                       key={session.id}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-clinical-border bg-clinical-surface-subtle p-2 text-sm"
                     >
-                      <span>
+                      <span title={session.userAgent ?? undefined}>
                         {new Date(session.createdAt).toLocaleString("pt-BR")} ·{" "}
-                        {session.userAgent ?? "Dispositivo local"}
+                        {formatSessionDevice(session.userAgent)}
                       </span>
                       <Button
                         variant="secondary"

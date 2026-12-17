@@ -4,7 +4,7 @@ import type { NativeBackupPolicy, NativeJobSummary } from "@pluma/contracts/vaul
 import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
 import { newId } from "@pluma/shared/ids";
 import { ArcRings } from "@pluma/ui";
-import { Button, Field, Input, Panel } from "../components/ui/primitives";
+import { Button, Field, FileInput, Input, Panel } from "../components/ui/primitives";
 import { nativeBackups } from "../lib/api/native-backups";
 import { queryKeys } from "../lib/api/query-keys";
 
@@ -236,11 +236,11 @@ export function NativeBackupPanel() {
               escolha “Usar na restauração” na lista de cópias.
             </p>
             <Field label="Arquivo de recuperação (.plumavault)">
-              <input
+              <FileInput
                 ref={fileInput}
-                type="file"
                 accept=".plumavault"
                 disabled={restoreBusy}
+                fileName={source.kind === "file" ? source.file.name : null}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   selectSource(file ? { kind: "file", file } : { kind: "empty" });

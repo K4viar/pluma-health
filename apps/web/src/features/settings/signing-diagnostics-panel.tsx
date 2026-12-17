@@ -9,7 +9,7 @@ import {
 } from "@pluma/contracts/patient-document";
 import { requestSigning } from "../vidaas-signing-panel";
 import { fileToBase64 } from "../patient-detail/helpers";
-import { Button, Field, Input, Select } from "../../components/ui/primitives";
+import { Button, Field, FileInput, Input, Select } from "../../components/ui/primitives";
 
 export function SigningDiagnosticsPanel() {
   const status = useQuery({
@@ -273,11 +273,10 @@ export function SigningDiagnosticsPanel() {
             <>
               {selected === "a1" && (
                 <Field label="Certificado">
-                  <Input
-                    type="file"
+                  <FileInput
                     accept=".pfx,.p12"
-                    className="py-1"
                     disabled={smoke.isPending}
+                    fileName={pfx?.name ?? null}
                     onChange={(e) => setPfx(e.target.files?.[0] ?? null)}
                   />
                 </Field>

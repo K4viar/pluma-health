@@ -133,19 +133,18 @@ export function ConnectDeviceQrCard({
       <div className="grid gap-2">
         {environmentQuery.isPending ? <output>Verificando endereços do servidor…</output> : null}
         {envRoutes.length > 0 ? (
-          <div
-            className="flex min-w-0 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]"
-            aria-label="Caminhos incluídos no QR"
-          >
-            <Wifi size={14} className="text-clinical-muted" aria-hidden="true" />
-            {envRoutes.map((route) => {
-              const meta = providerBadgeMeta[route.provider];
-              return (
-                <Badge key={route.url} tone={meta.tone}>
-                  {route.label ?? meta.label}: {route.url}
-                </Badge>
-              );
-            })}
+          <div className="flex min-w-0 items-start gap-2" aria-label="Caminhos incluídos no QR">
+            <Wifi size={14} className="mt-1 shrink-0 text-clinical-muted" aria-hidden="true" />
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
+              {envRoutes.map((route) => {
+                const meta = providerBadgeMeta[route.provider];
+                return (
+                  <Badge key={route.url} tone={meta.tone}>
+                    {route.label ?? meta.label}: {route.url}
+                  </Badge>
+                );
+              })}
+            </div>
           </div>
         ) : null}
         {localOnly ? (
@@ -247,8 +246,8 @@ export function ConnectDeviceQrCard({
             </div>
           )}
           <div className="grid min-w-0 flex-1 basis-56 gap-2.5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-clinical-text">
-              <Smartphone size={16} className="text-clinical-primary" />
+            <div className="flex items-start gap-2 text-sm font-semibold text-clinical-text">
+              <Smartphone size={16} className="mt-0.5 shrink-0 text-clinical-primary" />
               <span>
                 {qrResult.error
                   ? "O QR não coube. Copie o link e cole no app Android."

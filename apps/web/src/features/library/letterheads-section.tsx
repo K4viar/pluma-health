@@ -8,6 +8,7 @@ import {
   Button,
   EmptyState,
   Field,
+  FileInput,
   Input,
   LoadingNotice,
   SectionHeader,
@@ -258,9 +259,9 @@ function LetterheadEditor({
             />
           </Field>
           <Field label="Logomarca">
-            <Input
-              type="file"
+            <FileInput
               accept="image/png,image/jpeg,image/webp,image/gif"
+              emptyLabel={data.logoDataUrl ? "Logomarca carregada" : "Nenhum arquivo selecionado"}
               onChange={(event) => upload(event.target.files?.[0])}
             />
           </Field>

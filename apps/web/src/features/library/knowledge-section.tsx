@@ -12,6 +12,7 @@ import {
   Button,
   EmptyState,
   Field,
+  FileInput,
   Input,
   LoadingNotice,
   SectionHeader,
@@ -257,8 +258,7 @@ function KnowledgeEditor({ onClose }: { onClose: () => void }) {
           />
         </Field>
         <Field label="Arquivo local (PDF, TXT, MD ou CSV)">
-          <Input
-            type="file"
+          <FileInput
             accept=".pdf,.txt,.md,.csv"
             disabled={reading || write.isPending}
             onChange={(event) => {

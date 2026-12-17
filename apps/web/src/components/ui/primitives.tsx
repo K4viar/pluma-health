@@ -17,7 +17,7 @@ import type {
 import { forwardRef } from "react";
 
 const buttonBase =
-  "btn-tactile inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[13px] font-medium tracking-[-0.01em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50";
+  "btn-tactile inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[13px] font-medium tracking-[-0.01em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0";
 
 export function Button({
   variant = "primary",
@@ -39,7 +39,7 @@ export function Button({
     ai: "btn-surface-press border border-clinical-accent/30 bg-clinical-accent-surface text-clinical-accent-ink hover:border-clinical-accent/55",
   }[variant];
   const sizeClass = {
-    sm: "min-h-8 px-2.5 text-xs md:min-h-7",
+    sm: "min-h-9 px-2.5 text-xs md:min-h-7",
     md: "px-3 md:min-h-8",
     icon: "btn-tactile-icon size-9 shrink-0 md:size-8 md:min-h-8",
   }[size];
@@ -68,6 +68,44 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
     );
   },
 );
+
+export const FileInput = forwardRef<
+  HTMLInputElement,
+  Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
+    fileName?: string | null | undefined;
+    buttonLabel?: string;
+    emptyLabel?: string;
+  }
+>(function FileInputLocal(
+  {
+    className = "",
+    fileName,
+    buttonLabel = "Selecionar arquivo",
+    emptyLabel = "Nenhum arquivo selecionado",
+    ...props
+  },
+  ref,
+) {
+  return (
+    <span
+      className={`flex min-h-9 w-full min-w-0 flex-wrap items-center gap-2 rounded-md border border-clinical-border-strong bg-clinical-surface px-2 py-1 text-sm text-clinical-text transition-[border-color,box-shadow] duration-[var(--motion-duration-fast)] has-[:disabled]:opacity-60 has-[:focus-visible]:border-clinical-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-clinical-primary/20 md:min-h-8 ${className}`}
+    >
+      <input ref={ref} type="file" className="sr-only" {...props} />
+      <span
+        aria-hidden="true"
+        className="inline-flex min-h-7 shrink-0 cursor-pointer items-center rounded border border-clinical-border-strong bg-clinical-surface-subtle px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-elevated"
+      >
+        {buttonLabel}
+      </span>
+      <span
+        aria-hidden="true"
+        className="min-w-0 flex-1 truncate text-xs font-normal text-clinical-muted"
+      >
+        {fileName || emptyLabel}
+      </span>
+    </span>
+  );
+});
 
 export function Textarea({
   className = "",

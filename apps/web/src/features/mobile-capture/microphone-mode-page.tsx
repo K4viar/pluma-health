@@ -295,9 +295,9 @@ export function MicrophoneModePage() {
                       aria-label={buttonActionLabel}
                       className={`relative grid size-20 cursor-pointer place-items-center rounded-full border-4 font-semibold shadow-md transition-[transform,background-color,border-color,box-shadow] duration-[var(--motion-duration-fast)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-clinical-primary disabled:cursor-not-allowed disabled:opacity-60 md:size-22 ${
                         mic.voiceState.phase === "recording"
-                          ? "border-clinical-danger/40 bg-clinical-danger text-white hover:opacity-90"
+                          ? "border-clinical-danger/40 bg-clinical-danger text-clinical-primary-foreground hover:opacity-90"
                           : mic.voiceState.phase === "starting"
-                            ? "border-clinical-warning/40 bg-clinical-warning text-white"
+                            ? "border-clinical-warning/40 bg-clinical-warning text-clinical-primary-foreground"
                             : "border-clinical-primary/30 bg-clinical-primary text-clinical-primary-foreground hover:bg-clinical-primary-hover"
                       }`}
                     >

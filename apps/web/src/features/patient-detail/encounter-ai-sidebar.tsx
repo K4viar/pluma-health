@@ -6,7 +6,7 @@ import {
   suggestReferenceProtocols,
   type RxSuggestionContext,
 } from "@pluma/client-runtime/rx-library";
-import { clinicalTemplateFieldLabel } from "@pluma/shared/rich-text";
+import { clinicalSectionLabel } from "@pluma/shared/rich-text";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import type { ComputableScoreCard, ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
@@ -598,7 +598,7 @@ function ScribeReview({
         .filter(([, field]) => field.status !== "filled")
         .map(([key, field]) => (
           <div key={key} className="grid gap-1 rounded border border-clinical-warning p-2 text-sm">
-            <strong>{clinicalTemplateFieldLabel(key)} — campo pendente</strong>
+            <strong>{clinicalSectionLabel(key)} — campo pendente</strong>
             <p>{field.reason}</p>
             {draft.pendingReview
               ?.filter((item) => item.targetPath === key)
@@ -623,7 +623,7 @@ function ScribeReview({
         >
           <div>
             <Badge tone="amber">Mantido texto manual</Badge>{" "}
-            <strong>{clinicalTemplateFieldLabel(conflict.field)}</strong>
+            <strong>{clinicalSectionLabel(conflict.field)}</strong>
           </div>
           <p>
             <strong>Texto manual</strong> · {displayValue(conflict.manualValue)}

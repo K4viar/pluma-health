@@ -207,7 +207,7 @@ export function SettingsPage() {
         type="button"
         aria-current={active ? "page" : undefined}
         onClick={() => selectSection(id)}
-        className={`flex min-h-9 shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary lg:min-h-9 lg:w-full ${
+        className={`flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary lg:min-h-9 lg:w-full lg:whitespace-normal ${
           active
             ? "bg-clinical-primary/10 text-clinical-primary"
             : "text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text"
@@ -227,24 +227,34 @@ export function SettingsPage() {
         </h1>
       </header>
       <div className="grid min-w-0 gap-4 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
-        <nav
-          aria-label="Seções de configurações"
-          className="flex min-w-0 gap-1 overflow-x-auto pb-0.5 lg:sticky lg:top-14 lg:max-h-[calc(100dvh-4rem)] lg:flex-col lg:overflow-y-auto lg:pb-0"
-        >
-          <p className="hidden px-2.5 pt-1 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:block">
-            Perfil e agenda
-          </p>
-          {dailySections.map(renderSectionButton)}
-          {visibleAdminSections.length > 0 ? (
-            <>
-              <p className="hidden items-center gap-1.5 px-2.5 pt-4 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:flex">
-                <ShieldCheck size={12} aria-hidden="true" />
-                Administração
-              </p>
-              {visibleAdminSections.map(renderSectionButton)}
-            </>
-          ) : null}
-        </nav>
+        <div className="relative min-w-0 lg:sticky lg:top-14 lg:self-start">
+          <nav
+            aria-label="Seções de configurações"
+            className="flex min-w-0 gap-1 overflow-x-auto pr-8 pb-0.5 lg:max-h-[calc(100dvh-4rem)] lg:flex-col lg:overflow-y-auto lg:pr-0 lg:pb-0"
+          >
+            <p className="hidden px-2.5 pt-1 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:block">
+              Perfil e agenda
+            </p>
+            {dailySections.map(renderSectionButton)}
+            {visibleAdminSections.length > 0 ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="mx-1 my-1.5 w-px shrink-0 bg-clinical-border lg:hidden"
+                />
+                <p className="hidden items-center gap-1.5 px-2.5 pt-4 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:flex">
+                  <ShieldCheck size={12} aria-hidden="true" />
+                  Administração
+                </p>
+                {visibleAdminSections.map(renderSectionButton)}
+              </>
+            ) : null}
+          </nav>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-clinical-bg to-transparent lg:hidden"
+          />
+        </div>
 
         <div className="grid min-w-0 gap-6">
           {!canAccessSection(activeSection) ? (
