@@ -23,6 +23,9 @@
 !macroend
 
 !macro customInstall
+  !ifdef UNINSTALL_REGISTRY_KEY
+    WriteRegStr SHCTX "${UNINSTALL_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
+  !endif
   !ifdef APP_INSTALLER_STORE_FILE
     # Match Electron Builder's shell context when it creates the cache.
     ${if} $installMode == "all"
