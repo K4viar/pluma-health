@@ -32,7 +32,11 @@ function isLoopbackAddress(address: string | null): boolean {
   );
 }
 
-export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppInput) {
+export function registerNativeRequestSecurity(
+  app: Hono,
+  input: CreateNativeAppInput,
+  requireRemoteSession?: (c: Context) => Promise<unknown>,
+) {
   const resolveClientIp = input.resolveClientIp ?? defaultResolveClientIp;
   const publicUrl = new URL(input.baseUrl);
   const webUrl = new URL(input.webOrigin);
@@ -74,7 +78,14 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
       extraOrigins: input.extraOrigins,
     });
     for (const host of discovered.authorizedHosts) hosts.add(host);
-    for (const discoveredOrigin of discovered.authorizedOrigins) origins.add(discoveredOrigin);
+    for (const discoveredOrigin of discovered.authorizedOrigins) {
+      origins.add(discoveredOrigin);
+      const parsed = new URL(discoveredOrigin);
+      if (loopback.includes(parsed.hostname)) {
+        localOrigins.add(parsed.origin);
+        localHosts.add(parsed.host);
+      }
+    }
   }
   const secureHosts = new Set(
     [...origins]
@@ -95,9 +106,23 @@ export function registerNativeRequestSecurity(app: Hono, input: CreateNativeAppI
     }
     return next();
   });
+  for (const path of ["/api/medcalc/*", "/openapi", "/openapi/", "/mcp", "/mcp/"]) {
+    app.use(path, async (c, next) => {
+      if (isLoopbackClient(c)) return next();
+      const requestOrigin = c.req.header("origin");
+      if (requestOrigin !== undefined && !origins.has(requestOrigin)) {
+        c.header("Vary", "Origin");
+        return c.json({ ok: false, error: "Origem não autorizada." }, 403);
+      }
+      if (c.req.method !== "OPTIONS" && requireRemoteSession) {
+        await requireRemoteSession(c);
+      }
+      return next();
+    });
+  }
   app.route(
     "/",
-    createMedCalcRoutes(() => input.runtime.runPromise(MedCalcService)),
+    createMedCalcRoutes(() => input.runtime.runPromise(MedCalcService), undefined, origins),
   );
   app.use("*", async (c, next) => {
     if (

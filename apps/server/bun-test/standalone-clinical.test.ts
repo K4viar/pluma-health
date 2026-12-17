@@ -218,9 +218,10 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
       ["/api/medcalc/evaluate/batch", "/mcp"].map(async (path) => {
         const oversize = await request(path, "POST", { value: "a".repeat(64 * 1024) });
         expect(oversize.status).toBe(413);
-        expect(oversize.headers.get("Access-Control-Allow-Origin")).toBe(
-          path === "/mcp" ? origin : "*",
-        );
+        expect(oversize.headers.get("Access-Control-Allow-Origin")).toBe(origin);
+        if (path.startsWith("/api/medcalc/")) {
+          expect(oversize.headers.get("Access-Control-Allow-Credentials")).toBe("true");
+        }
         expect(await oversize.json()).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
       }),
     );

@@ -56,8 +56,23 @@ export function registerNativeVaultRoutes(
         return yield* (yield* VaultLifecycleService).status;
       }),
     );
-    if (status.state !== "restoring" && !isLoopbackClient(c) && !status.exposeProfilesOnLan) {
-      return c.json({ ...status, ...(managed && { managed: true }), publicProfiles: [] });
+    const isLoopback = isLoopbackClient(c);
+    if (status.state !== "restoring" && !isLoopback) {
+      return c.json({
+        ...status,
+        ...(managed && { managed: true }),
+        ...(status.state !== "unlocked"
+          ? {
+              methods: {
+                ...status.methods,
+                osKeyring: false,
+                osKeyringAvailable: false,
+                osKeyringUnavailableReason: null,
+              },
+            }
+          : {}),
+        ...(!status.exposeProfilesOnLan ? { publicProfiles: [] } : {}),
+      });
     }
     return c.json({ ...status, ...(managed && { managed: true }) });
   });
@@ -134,6 +149,15 @@ export function registerNativeVaultRoutes(
 
   app.post("/api/vault/unlock/os", async (c) => {
     await c.req.arrayBuffer();
+    if (!isLoopbackClient(c)) {
+      return c.json(
+        {
+          ok: false,
+          error: "Desbloqueio pelo cofre do sistema disponível somente no computador principal.",
+        },
+        403,
+      );
+    }
     allowVaultVerification(c);
     return c.json(
       await execute(
