@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { formatUserError } from "@pluma/shared/errors";
 import { useState } from "react";
 import type {
   PatientDocument,
@@ -135,8 +136,8 @@ function DocumentUpload({
           ? "Vinculado ao atendimento em andamento."
           : "Vinculado ao prontuário, sem atendimento em andamento."}
       </Message>
-      {choose.error && <Message error>{choose.error.message}</Message>}
-      {upload.error && <Message error>{upload.error.message}</Message>}
+      {choose.error && <Message error>{formatUserError(choose.error)}</Message>}
+      {upload.error && <Message error>{formatUserError(upload.error)}</Message>}
       <Action
         label="Salvar documento no prontuário"
         loading={upload.isPending}

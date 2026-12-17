@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { PublicAuthProfile } from "@pluma/contracts/auth";
 import type { Role } from "@pluma/contracts/permissions";
 import type { VaultStatus } from "@pluma/contracts/vault";
+import { formatUserError } from "@pluma/shared/errors";
 import { Icon } from "./icons";
 import { useTheme } from "./theme";
 import {
@@ -19,8 +20,7 @@ import {
 } from "./ui";
 import type { Hub } from "./hub";
 
-export const friendlyError = (error: unknown) =>
-  error instanceof Error ? error.message : "Não foi possível concluir a operação.";
+export const friendlyError = (error: unknown) => formatUserError(error);
 
 function roleLabel(role: Role): string {
   return {
@@ -109,7 +109,7 @@ export function Login({
           <Action
             variant="ghost"
             size="sm"
-            icon="mic"
+            icon="link-2"
             label="Captura por QR Code"
             onPress={openCapture}
           />
@@ -275,7 +275,7 @@ export function Login({
               variant="ghost"
               size="sm"
               icon="key-round"
-              label="Pareamento LAN"
+              label="Pareamento LAN/Tailscale"
               onPress={() => setPair(true)}
             />
           </ActionRow>

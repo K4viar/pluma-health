@@ -4,7 +4,7 @@ import {
   scribeSectionBlocks,
 } from "@pluma/client-runtime/acoustic-review";
 import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
-import { clinicalTemplateFieldLabel } from "@pluma/shared/rich-text";
+import { clinicalSectionLabel } from "@pluma/shared/rich-text";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import type { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import type { PendingReviewItem } from "@pluma/contracts/realtime/audio-stream";
@@ -338,7 +338,7 @@ export function EncounterProposals({
             <Message
               key={key}
               error
-            >{`Conflito em ${clinicalTemplateFieldLabel(conflict.field)}. Valor manual preservado.`}</Message>
+            >{`Conflito em ${clinicalSectionLabel(conflict.field)}. Valor manual preservado.`}</Message>
           ))}
           {draft.generation === "sources" && (
             <Message>
@@ -348,13 +348,13 @@ export function EncounterProposals({
           {Object.entries(draft.fieldReviews ?? {})
             .filter(([, field]) => field.status !== "filled")
             .map(([key, field]) => (
-              <Section key={key} title={clinicalTemplateFieldLabel(key) + " — campo pendente"}>
+              <Section key={key} title={clinicalSectionLabel(key) + " — campo pendente"}>
                 <Message>{field.reason}</Message>
                 {mark(draft.pendingReview, key)}
               </Section>
             ))}
           {Object.entries(draft.sections).map(([heading, text]) => (
-            <Section key={heading} title={clinicalTemplateFieldLabel(heading)}>
+            <Section key={heading} title={clinicalSectionLabel(heading)}>
               <Message>{text}</Message>
               {mark(draft.pendingReview, heading)}
               {!draft.fieldReviews && !!text.trim() && draft.conflicts.length === 0 && (

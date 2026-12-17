@@ -233,8 +233,8 @@ export function PatientDirectory({
       )}
       <Section>
         <SearchField
-          label="Buscar paciente ou grupo"
-          placeholder="Buscar paciente ou grupo…"
+          label="Buscar paciente"
+          placeholder="Buscar paciente…"
           value={searchText}
           maxLength={120}
           onChangeText={(value) => {

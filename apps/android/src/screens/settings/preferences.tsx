@@ -16,7 +16,7 @@ import {
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { copyText } from "../../clipboard";
 import type { ScreenProps } from "../../navigation";
-import { platform, type Hub } from "../../hub";
+import { platform, useSavedRoutesRaw, type Hub } from "../../hub";
 import { Action, ActionRow, Badge, Field, Message, Section, SwitchRow } from "../../ui";
 import { Load, Row, Save, dateTime } from "../controls";
 const ok = Schema.Struct({ ok: Schema.Literal(true) });
@@ -86,7 +86,7 @@ function PreferenceForm({
     <Section title="Preferências de notificação">
       {(
         [
-          ["browserEnabled", "Notificações do navegador"],
+          ["browserEnabled", "Notificações no navegador (web)"],
           ["bellSoundEnabled", "Som de avisos"],
           ["dailySummaryEnabled", "Resumo diário"],
         ] as const
@@ -191,6 +191,13 @@ const routePreferenceLabels: ReadonlyArray<readonly [RouteOrderPreference, strin
   ["lan-first", "LAN"],
 ];
 
+function savedRouteTitle(route: { label?: string | undefined; provider: string }) {
+  if (route.label?.trim()) return route.label.trim();
+  if (route.provider === "tailscale") return "Tailscale HTTPS";
+  if (route.provider === "lan") return "Rede local (HTTPS)";
+  return "Endereço HTTPS";
+}
+
 export function Pairing({ hub }: ScreenProps) {
   const q = useQuery({ queryKey: ["pairing"], queryFn: hub.pairing.listPairingTokens });
   const [label, setLabel] = useState(""),
@@ -202,7 +209,8 @@ export function Pairing({ hub }: ScreenProps) {
       return saved === "lan-first" || saved === "tailscale-first" ? saved : "auto";
     }),
     [probeResults, setProbeResults] = useState<RouteProbeResult[]>([]);
-  const savedRoutes = parseSavedRoutes(platform.getSavedRoutes?.());
+  const savedRoutesRaw = useSavedRoutesRaw();
+  const savedRoutes = parseSavedRoutes(savedRoutesRaw);
   const copy = useMutation({ mutationFn: copyText });
   const probe = useMutation({
     mutationFn: () =>
@@ -210,7 +218,7 @@ export function Pairing({ hub }: ScreenProps) {
         savedRoutes.length
           ? savedRoutes
           : [{ url: hub.origin, provider: "manual", label: "Servidor atual" }],
-        { fetch, requireHttps: true, preference },
+        { fetch, requireHttps: true, preference, probeAll: true },
       ),
     onSuccess: (result) => setProbeResults(result.results),
   });
@@ -243,7 +251,7 @@ export function Pairing({ hub }: ScreenProps) {
           return (
             <Row
               key={route.url}
-              title={route.label ?? route.provider}
+              title={savedRouteTitle(route)}
               detail={route.url}
               badge={
                 result ? (

@@ -45,12 +45,20 @@ export type BadgeTone =
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "soft";
 export type ButtonSize = "sm" | "md" | "lg";
 
-export function BrandMark({ size = "sm", subtitle }: { size?: "sm" | "lg"; subtitle?: string }) {
+export function BrandMark({
+  size = "sm",
+  subtitle,
+  compact = false,
+}: {
+  size?: "sm" | "lg";
+  subtitle?: string;
+  compact?: boolean;
+}) {
   const { colors } = useTheme();
-  const box = size === "lg" ? 44 : 32;
-  const iconSize = size === "lg" ? 22 : 17;
+  const box = size === "lg" ? 44 : compact ? 28 : 32;
+  const iconSize = size === "lg" ? 22 : compact ? 15 : 17;
   return (
-    <View style={styles.brandRow}>
+    <View style={[styles.brandRow, compact && styles.brandRowCompact]}>
       <View
         style={[
           styles.brandTile,
@@ -69,10 +77,11 @@ export function BrandMark({ size = "sm", subtitle }: { size?: "sm" | "lg"; subti
           numberOfLines={1}
           style={[
             size === "lg" ? styles.brandTitleLg : styles.brandTitleSm,
+            compact && styles.brandTitleCompact,
             { color: colors.text },
           ]}
         >
-          Pluma Health
+          {compact ? "Pluma" : "Pluma Health"}
         </Text>
         {subtitle ? (
           <Text numberOfLines={1} style={[styles.brandSubtitle, { color: colors.muted }]}>
@@ -84,14 +93,23 @@ export function BrandMark({ size = "sm", subtitle }: { size?: "sm" | "lg"; subti
   );
 }
 
-export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
-  const { colors } = useTheme();
-  const parts = name.trim().split(/\s+/u).filter(Boolean);
+const avatarHonorifics = new Set(["dr", "dra", "prof", "profa", "enf", "sr", "sra"]);
+
+function avatarInitials(name: string): string {
+  const rawParts = name.trim().split(/\s+/u).filter(Boolean);
+  const firstToken = (rawParts[0] ?? "").replace(/\.$/u, "").toLowerCase();
+  const parts =
+    rawParts.length > 1 && avatarHonorifics.has(firstToken) ? rawParts.slice(1) : rawParts;
   const first = parts[0] ?? "";
   const last = parts.length > 1 ? (parts[parts.length - 1] ?? "") : "";
-  const initials = `${Array.from(first)[0] ?? ""}${Array.from(last)[0] ?? ""}`.toLocaleUpperCase(
-    "pt-BR",
+  return (
+    `${Array.from(first)[0] ?? ""}${Array.from(last)[0] ?? ""}`.toLocaleUpperCase("pt-BR") || "?"
   );
+}
+
+export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
+  const { colors } = useTheme();
+  const initials = avatarInitials(name);
   const hash = Array.from(name.trim().toLocaleLowerCase("pt-BR")).reduce(
     (value, letter) => (value * 31 + (letter.codePointAt(0) ?? 0)) >>> 0,
     0,
@@ -580,7 +598,7 @@ export function Action({
   fullWidth?: boolean | undefined;
   style?: StyleProp<ViewStyle> | undefined;
 }) {
-  const { colors } = useTheme();
+  const { colors, dark } = useTheme();
   const resolved: ButtonVariant = variant ?? (secondary ? "secondary" : "primary");
   const paletteMap: Record<
     ButtonVariant,
@@ -629,11 +647,13 @@ export function Action({
     lg: { minHeight: 48, paddingHorizontal: 18, paddingVertical: 12, fontSize: 15, icon: 17 },
   }[size];
   const isDisabled = Boolean(disabled || loading);
+  const darkDisabledPrimary = isDisabled && dark && resolved === "primary";
+  const fg = darkDisabledPrimary ? colors.muted : spec.fg;
 
   return (
     <ScalePressable
       scaleTo={0.975}
-      containerStyle={fullWidth && styles.fullWidth}
+      containerStyle={[styles.actionContainer, fullWidth && styles.fullWidth]}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: isDisabled, busy: Boolean(loading) }}
@@ -645,23 +665,25 @@ export function Action({
           minHeight: sizeSpec.minHeight,
           paddingHorizontal: sizeSpec.paddingHorizontal,
           paddingVertical: sizeSpec.paddingVertical,
-          backgroundColor: pressed ? spec.bgPressed : spec.bg,
-          borderColor: spec.border,
+          backgroundColor: darkDisabledPrimary
+            ? colors.surfaceSubtle
+            : pressed
+              ? spec.bgPressed
+              : spec.bg,
+          borderColor: darkDisabledPrimary ? colors.borderStrong : spec.border,
           borderWidth: spec.borderWidth,
-          opacity: isDisabled ? 0.48 : 1,
+          opacity: isDisabled && !darkDisabledPrimary ? (resolved === "soft" ? 0.85 : 0.58) : 1,
         },
         fullWidth && styles.fullWidth,
         style,
       ]}
     >
       {loading ? (
-        <ActivityIcon kind={activity} size={sizeSpec.icon + 2} color={spec.fg} />
+        <ActivityIcon kind={activity} size={sizeSpec.icon + 2} color={fg} />
       ) : icon ? (
-        <Icon name={icon} size={sizeSpec.icon} color={spec.fg} />
+        <Icon name={icon} size={sizeSpec.icon} color={fg} />
       ) : null}
-      <Text style={[styles.buttonText, { color: spec.fg, fontSize: sizeSpec.fontSize }]}>
-        {label}
-      </Text>
+      <Text style={[styles.buttonText, { color: fg, fontSize: sizeSpec.fontSize }]}>{label}</Text>
     </ScalePressable>
   );
 }
@@ -703,9 +725,11 @@ export function IconButton({
         ? colors.primary
         : colors.text;
   const borderColor = variant === "secondary" ? colors.borderStrong : "transparent";
+  const pad = size < 44 ? Math.ceil((44 - size) / 2) : 0;
   return (
     <ScalePressable
       scaleTo={0.92}
+      hitSlop={pad}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: Boolean(disabled), selected: Boolean(active) }}
@@ -723,7 +747,7 @@ export function IconButton({
             : bg,
           borderColor,
           borderWidth: variant === "secondary" ? 1 : 0,
-          opacity: disabled ? 0.45 : 1,
+          opacity: disabled ? 0.55 : 1,
         },
       ]}
     >
@@ -922,7 +946,7 @@ export function Banner({
     },
   }[tone];
   return (
-    <AnimatedEntrance variant="surface">
+    <AnimatedEntrance variant="surface" style={styles.bannerWrap}>
       <View
         accessibilityLiveRegion={tone === "danger" || tone === "warning" ? "polite" : "none"}
         style={[styles.banner, { backgroundColor: map.bg, borderColor: map.border }]}
@@ -1124,7 +1148,7 @@ export function SwitchRow({
         {
           borderColor: colors.border,
           backgroundColor: pressed ? colors.surfaceSubtle : "transparent",
-          opacity: disabled ? 0.5 : 1,
+          opacity: disabled ? 0.6 : 1,
         },
       ]}
     >
@@ -1411,10 +1435,12 @@ const styles = StyleSheet.create({
   pageHeaderAction: { flexShrink: 0 },
   title: { fontSize: 24, fontWeight: "600", letterSpacing: -0.5 },
   pageSubtitle: { fontSize: 14, lineHeight: 20 },
-  brandRow: { flexDirection: "row", alignItems: "center", gap: 10, minWidth: 0 },
-  brandTile: { alignItems: "center", justifyContent: "center" },
-  brandCopy: { minWidth: 0 },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 10, minWidth: 0, flexShrink: 1 },
+  brandRowCompact: { gap: 6 },
+  brandTile: { alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  brandCopy: { minWidth: 0, flexShrink: 1 },
   brandTitleSm: { fontSize: 15, fontWeight: "700", letterSpacing: -0.3 },
+  brandTitleCompact: { fontSize: 14 },
   brandTitleLg: { fontSize: 19, fontWeight: "700", letterSpacing: -0.4 },
   brandSubtitle: { fontSize: 12 },
   avatar: { alignItems: "center", justifyContent: "center", flexShrink: 0 },
@@ -1533,12 +1559,14 @@ const styles = StyleSheet.create({
   sectionHeaderAction: { flexShrink: 0 },
   heading: { fontSize: 14, fontWeight: "600", letterSpacing: -0.1 },
   sectionDescription: { fontSize: 12, lineHeight: 17 },
+  actionContainer: { maxWidth: "100%", flexShrink: 1 },
   button: {
     flexDirection: "row",
     borderRadius: radius.lg,
     gap: 8,
     justifyContent: "center",
     alignItems: "center",
+    maxWidth: "100%",
   },
   fullWidth: { width: "100%" },
   buttonText: { fontWeight: "500", letterSpacing: -0.1, textAlign: "center", flexShrink: 1 },
@@ -1584,7 +1612,9 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, minWidth: 0, fontSize: 16, paddingVertical: 8 },
   searchClear: { padding: 4 },
+  bannerWrap: { alignSelf: "stretch", width: "100%" },
   banner: {
+    alignSelf: "stretch",
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,

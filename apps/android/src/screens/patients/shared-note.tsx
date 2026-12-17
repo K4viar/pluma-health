@@ -685,7 +685,7 @@ export function SharedNote({
           key={selected.id}
           client={client}
           initial={selected}
-          currentVersion={blocks.find((block) => block.id === selected.id)?.version ?? ""}
+          currentVersion={blocks.find((block) => block.node === selected.node)?.version ?? ""}
           close={() => setSelected(undefined)}
         />
       )}

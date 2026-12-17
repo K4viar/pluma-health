@@ -417,7 +417,7 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back, open }: Cap
                 : "Aguardando conexão"}
           </Badge>
           {error && <Message error>{error}</Message>}
-          {state.error && <Message error>{state.error}</Message>}
+          {state.error && state.error !== error && <Message error>{state.error}</Message>}
           {state.warning && <Message>{state.warning}</Message>}
           {state.phase === "starting" && <Message activity="wave-ping">Abrindo microfone…</Message>}
           {state.phase === "recording" && (

@@ -83,10 +83,37 @@ export function displayValue(value: Scalar) {
   return Object.hasOwn(calculatorLabels, value) ? (calculatorLabels[value] ?? value) : value;
 }
 
+function collectModuleFieldHints(value: unknown): Hints {
+  if (!isRecord(value)) return [];
+  const candidates: unknown[] = [];
+  if (Array.isArray(value.fields)) candidates.push(...value.fields);
+  for (const [key, entry] of Object.entries(value)) {
+    if (key !== "fields" && key.endsWith("Fields") && Array.isArray(entry)) {
+      candidates.push(...entry);
+    }
+  }
+  const seen = new Set<string>();
+  const collected: Array<Hints[number]> = [];
+  for (const item of candidates) {
+    const parsed = readHints({ fields: [item] });
+    const field = parsed._tag === "Some" ? parsed.value.fields?.[0] : undefined;
+    if (!field) continue;
+    const identity = `${field.mode ?? ""}:${field.name}`;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    collected.push(field);
+  }
+  return collected;
+}
+
 export function fieldHints(calculatorId: string, value: unknown, schema?: unknown): Hints {
   const fields = specializedFieldHints[calculatorId];
-  const parsed = readHints(fields ? { fields } : value);
-  const hints = parsed._tag === "Some" ? (parsed.value.fields ?? []) : [];
+  const hints = fields
+    ? (() => {
+        const parsed = readHints({ fields });
+        return parsed._tag === "Some" ? (parsed.value.fields ?? []) : [];
+      })()
+    : collectModuleFieldHints(value);
   if (calculatorId !== "fetal-biometry") return hints;
   return [
     ...hints,

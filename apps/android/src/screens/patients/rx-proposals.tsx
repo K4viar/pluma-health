@@ -1,5 +1,6 @@
 import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { formatUserError } from "@pluma/shared/errors";
 import { useState } from "react";
 import { Action, Field, Message, Section } from "../../ui";
 import { keyedContent } from "../../list-content";
@@ -211,8 +212,8 @@ export function RxReview({
           </>
         )
       )}
-      {review.error && <Message error>{review.error.message}</Message>}
-      {approve.error && <Message error>{approve.error.message}</Message>}
+      {review.error && <Message error>{formatUserError(review.error)}</Message>}
+      {approve.error && <Message error>{formatUserError(approve.error)}</Message>}
     </Section>
   );
 }

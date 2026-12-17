@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { roleHasPermission, type Role } from "@pluma/contracts/permissions";
+import { formatSessionDevice } from "@pluma/shared/session-device";
 import type { UserSession } from "@pluma/contracts/auth";
 import type { AppSettings } from "@pluma/contracts/settings";
 import type { ScreenProps } from "../../navigation";
@@ -180,7 +181,7 @@ function TeamMember({ hub, member }: { hub: Hub; member: UserSession }) {
             {s.sessions.map((i) => (
               <View key={i.id}>
                 <Row
-                  title={i.userAgent ?? "Dispositivo"}
+                  title={formatSessionDevice(i.userAgent)}
                   detail={"Expira em " + dateTime(i.expiresAt)}
                 />
                 <Save
@@ -280,18 +281,28 @@ export function VaultSecurity({ hub }: ScreenProps) {
                   ? "Bloqueio após " + s.inactivityTimeoutMinutes + " minutos."
                   : "Bloqueio por inatividade desativado."}
               </Message>
-              {([5, 15, 30, null] as const).map((v) => (
-                <Save
-                  key={String(v)}
-                  label={v ? "Bloquear após " + v + " min" : "Desativar bloqueio por inatividade"}
-                  disabled={s.inactivityTimeoutMinutes === v}
-                  confirm="Alterar a política de bloqueio do hub?"
-                  run={() => hub.vault.setSecuritySettings({ inactivityTimeoutMinutes: v })}
-                />
-              ))}
+              {([5, 15, 30, null] as const).map((v) => {
+                const active = s.inactivityTimeoutMinutes === v;
+                return (
+                  <Save
+                    key={String(v)}
+                    variant={active ? "soft" : "secondary"}
+                    icon={active ? "check" : undefined}
+                    label={v ? "Bloquear após " + v + " min" : "Desativar bloqueio por inatividade"}
+                    disabled={active}
+                    confirm="Alterar a política de bloqueio do hub?"
+                    run={() => hub.vault.setSecuritySettings({ inactivityTimeoutMinutes: v })}
+                  />
+                );
+              })}
               <Save
-                label={s.exposeProfilesOnLan ? "Ocultar perfis na rede" : "Exibir perfis na rede"}
-                confirm="Alterar a visibilidade da lista de perfis na rede da clínica?"
+                variant="secondary"
+                label={
+                  s.exposeProfilesOnLan
+                    ? "Ocultar perfis na rede ou Tailscale"
+                    : "Exibir perfis na rede ou Tailscale"
+                }
+                confirm="Alterar a visibilidade da lista de perfis na rede local ou Tailscale?"
                 run={() =>
                   hub.vault.setSecuritySettings({ exposeProfilesOnLan: !s.exposeProfilesOnLan })
                 }
@@ -304,6 +315,7 @@ export function VaultSecurity({ hub }: ScreenProps) {
               />
               {s.methods.osKeyringAvailable && (
                 <Save
+                  variant={s.methods.osKeyring ? "secondary" : "primary"}
                   label={
                     s.methods.osKeyring
                       ? "Desativar desbloqueio pelo sistema do hub"

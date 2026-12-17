@@ -484,7 +484,7 @@ function Collection({
           <View style={styles.searchFlex}>
             <SearchField
               label="Buscar na biblioteca"
-              placeholder="Buscar por nome, categoria ou texto…"
+              placeholder="Buscar…"
               value={search.text}
               onChangeText={search.setText}
               onSubmitEditing={search.submit}

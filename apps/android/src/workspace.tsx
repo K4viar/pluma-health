@@ -11,10 +11,12 @@ import {
   Text,
   View,
   useAnimatedValue,
+  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { roleHasPermission, type Permission, type Role } from "@pluma/contracts/permissions";
+import { formatDate } from "@pluma/shared/patient-display";
 import { MedCalcCatalog } from "@pluma/contracts/medcalc/http";
 import { radius } from "@pluma/design-tokens";
 import type { PlumaServerEvent } from "@pluma/contracts/server-event";
@@ -39,6 +41,7 @@ import {
   BrandMark,
   Divider,
   IconButton,
+  Message,
   Screen,
   SearchField,
   Section,
@@ -223,13 +226,13 @@ function MenuMatches({
                   key={p.id}
                   avatar={p.fullName}
                   title={p.fullName}
-                  detail={p.dateOfBirth}
+                  detail={formatDate(p.dateOfBirth)}
                   last={index === r.patients.length - 1}
                   onPress={() => open({ name: "chart", patientId: p.id })}
                 />
               ))
             ) : (
-              <Row title="Nenhum paciente encontrado" last />
+              <Message muted>Nenhum paciente encontrado.</Message>
             )
           }
         </Load>
@@ -255,7 +258,7 @@ function MenuMatches({
                 />
               ))
             ) : (
-              <Row title="Nenhuma calculadora encontrada" last />
+              <Message muted>Nenhuma calculadora encontrada.</Message>
             );
           }}
         </Load>
@@ -592,6 +595,9 @@ function ShellBody({
 
   const route = history[history.length - 1] ?? { name: "home" };
   const isDetail = detailRoutes.has(route.name) || history.length > 1;
+  const { width } = useWindowDimensions();
+  const compactHeader = width < 360;
+  const headerIconSize = compactHeader ? 34 : 44;
   const canWriteClinical = roleHasPermission(user.role, "clinical:write");
   const canWritePatients = roleHasPermission(user.role, "patients:write");
   const canQuickCreate = canWriteClinical || canWritePatients;
@@ -602,19 +608,32 @@ function ShellBody({
       <View
         style={[
           styles.header,
+          compactHeader && styles.headerCompact,
           { backgroundColor: colors.surface, borderBottomColor: colors.border },
         ]}
       >
-        <View style={styles.headerLeft}>
+        <View style={[styles.headerLeft, compactHeader && styles.headerLeftCompact]}>
           {isDetail ? (
-            <IconButton icon="arrow-left" label="Voltar" onPress={back} />
+            <IconButton icon="arrow-left" label="Voltar" size={headerIconSize} onPress={back} />
           ) : (
-            <IconButton icon="menu" label="Abrir navegação" onPress={() => setDrawerOpen(true)} />
+            <IconButton
+              icon="menu"
+              label="Abrir navegação"
+              size={headerIconSize}
+              onPress={() => setDrawerOpen(true)}
+            />
           )}
           {route.name === "home" && !isDetail ? (
-            <BrandMark size="sm" />
+            <BrandMark size="sm" compact={compactHeader} />
           ) : (
-            <Text numberOfLines={1} style={[styles.headerTitle, { color: colors.text }]}>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.headerTitle,
+                compactHeader && styles.headerTitleCompact,
+                { color: colors.text },
+              ]}
+            >
               {routeTitles[route.name]}
             </Text>
           )}
@@ -626,11 +645,16 @@ function ShellBody({
             ]}
           />
         </View>
-        <View style={styles.headerRight}>
+        <View style={[styles.headerRight, compactHeader && styles.headerRightCompact]}>
           {canWriteClinical && route.name !== "microphone" ? (
             <MicrophoneHeaderButton hub={hub} onPress={() => open({ name: "microphone" })} />
           ) : null}
-          <IconButton icon="search" label="Busca global" onPress={() => setSearchOpen(true)} />
+          <IconButton
+            icon="search"
+            label="Busca global"
+            size={headerIconSize}
+            onPress={() => setSearchOpen(true)}
+          />
           {canQuickCreate ? (
             <IconButton
               icon="plus"
@@ -641,7 +665,12 @@ function ShellBody({
               onPress={() => setQuickCreateOpen(true)}
             />
           ) : null}
-          <IconButton icon="lock-keyhole" label="Bloquear sessão" onPress={onLock} />
+          <IconButton
+            icon="lock-keyhole"
+            label="Bloquear sessão"
+            size={headerIconSize}
+            onPress={onLock}
+          />
         </View>
       </View>
 
@@ -696,10 +725,25 @@ function ShellBody({
         <View style={[styles.drawerHeader, { borderBottomColor: colors.border }]}>
           <BrandMark size="sm" subtitle="Prontuário local" />
           <View style={styles.drawerHeaderRight}>
-            <Badge tone={connected ? "green" : "amber"} dot>
-              {connected ? "Online" : "Sinc."}
-            </Badge>
-            <IconButton icon="x" label="Fechar menu" onPress={closeModals} />
+            {width >= 380 ? (
+              <Badge tone={connected ? "green" : "amber"} dot>
+                {connected ? "Online" : "Sinc."}
+              </Badge>
+            ) : (
+              <View
+                accessibilityLabel={connected ? "Online" : "Sincronizando"}
+                style={[
+                  styles.connectionDot,
+                  { backgroundColor: connected ? colors.success : colors.warning },
+                ]}
+              />
+            )}
+            <IconButton
+              icon="x"
+              label="Fechar menu"
+              size={compactHeader ? 36 : 44}
+              onPress={closeModals}
+            />
           </View>
         </View>
 
@@ -813,7 +857,7 @@ function ShellBody({
               <Action
                 size="sm"
                 variant="secondary"
-                icon="mic"
+                icon="link-2"
                 label="Captura QR"
                 onPress={() => {
                   closeModals();
@@ -903,25 +947,28 @@ function ShellBody({
             <IconButton icon="x" label="Fechar busca" onPress={closeModals} />
           </View>
           <Screen title="Busca global" hideHeader>
-            <Section title="Páginas" icon="house">
-              {allDestinations
-                .filter(
-                  (d) =>
-                    roleHasPermission(user.role, d.permission) &&
-                    d.title
-                      .toLocaleLowerCase("pt-BR")
-                      .includes(filter.trim().toLocaleLowerCase("pt-BR")),
-                )
-                .map((d, index, arr) => (
-                  <Row
-                    key={d.route.name}
-                    icon={d.icon}
-                    title={d.title}
-                    last={index === arr.length - 1}
-                    onPress={() => open(d.route)}
-                  />
-                ))}
-            </Section>
+            {(() => {
+              const matchedPages = allDestinations.filter(
+                (d) =>
+                  roleHasPermission(user.role, d.permission) &&
+                  d.title
+                    .toLocaleLowerCase("pt-BR")
+                    .includes(filter.trim().toLocaleLowerCase("pt-BR")),
+              );
+              return matchedPages.length > 0 ? (
+                <Section title="Páginas" icon="house">
+                  {matchedPages.map((d, index, arr) => (
+                    <Row
+                      key={d.route.name}
+                      icon={d.icon}
+                      title={d.title}
+                      last={index === arr.length - 1}
+                      onPress={() => open(d.route)}
+                    />
+                  ))}
+                </Section>
+              ) : null;
+            })()}
             {searchOpen && visible && filter.trim().length >= 2 ? (
               <MenuMatches hub={hub} open={open} filter={filter.trim()} />
             ) : null}
@@ -995,7 +1042,7 @@ function ShellBody({
           ) : null}
           {onOpenCapture ? (
             <Row
-              icon="mic"
+              icon="link-2"
               title="Abrir captura por QR Code"
               detail="Vincular gravação móvel a um atendimento"
               last
@@ -1096,10 +1143,21 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     gap: 8,
   },
-  headerLeft: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 },
+  headerCompact: { paddingHorizontal: 6, gap: 4 },
+  headerLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
+  },
+  headerLeftCompact: { gap: 4 },
   headerTitle: { fontSize: 17, fontWeight: "700", letterSpacing: -0.3, flexShrink: 1 },
+  headerTitleCompact: { fontSize: 15 },
   connectionDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 },
+  headerRightCompact: { gap: 2 },
   pageSlot: { flex: 1 },
   bottomNav: {
     flexDirection: "row",
@@ -1126,22 +1184,22 @@ const styles = StyleSheet.create({
   bottomTabPillFill: { borderRadius: 14 },
   bottomTabLabel: { fontSize: 11 },
   drawerPanel: {
-    width: "84%",
+    width: "88%",
     maxWidth: 320,
     height: "100%",
     borderRightWidth: 1,
   },
   drawerHeader: {
-    height: 58,
-    paddingHorizontal: 14,
+    height: 54,
+    paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     borderBottomWidth: 1,
     gap: 8,
   },
-  drawerHeaderRight: { flexDirection: "row", alignItems: "center", gap: 6 },
-  drawerTopActions: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6, gap: 8 },
+  drawerHeaderRight: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
+  drawerTopActions: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4, gap: 6 },
   drawerSearchButton: {
     flexDirection: "row",
     alignItems: "center",

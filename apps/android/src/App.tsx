@@ -28,8 +28,9 @@ import {
 } from "@pluma/client-runtime/connection";
 import type { ConnectBundle, ConnectRoute } from "@pluma/contracts/pairing-token";
 import { Login, Setup, Unlock, friendlyError, useSubmit } from "./auth";
-import { makeHub, platform } from "./hub";
+import { makeHub, platform, savePlatformConnection, useSavedRoutesRaw } from "./hub";
 import type { Hub } from "./hub";
+import { NativeVaultHttpError } from "@pluma/client-runtime/rpc/native-vault";
 import { MotionProvider } from "./motion";
 import { ActivityIcon } from "./activity";
 import { ThemeProvider, useTheme } from "./theme";
@@ -95,7 +96,7 @@ function loadSavedRoutes(): ConnectRoute[] {
 }
 
 function saveConnection(origin: string, routes: readonly ConnectRoute[]) {
-  platform.setConnection(origin, serializeSavedRoutes(routes));
+  savePlatformConnection(origin, serializeSavedRoutes(routes));
 }
 
 function loadRoutePreference(): RouteOrderPreference {
@@ -136,7 +137,19 @@ function Access({
         next = await readGate(hub);
       }
     } catch (error) {
-      next = { kind: "offline", message: friendlyError(error) };
+      const unreachable =
+        error instanceof NativeVaultHttpError &&
+        (error.status === 0 ||
+          error.status === 404 ||
+          error.status === 502 ||
+          error.status === 503 ||
+          error.status === 504);
+      next = {
+        kind: "offline",
+        message: unreachable
+          ? "O servidor não respondeu neste endereço. Verifique a conexão ou tente uma rota alternativa."
+          : friendlyError(error),
+      };
     }
     if (sequence !== latest.current) return;
     const previous = current.current;
@@ -231,6 +244,12 @@ function Access({
     }, 1000);
     return () => clearInterval(timer);
   }, [timeout, visible, lock, lastActiveRef]);
+  const awaitingUnlock = gate.kind === "locked" || gate.kind === "restoring";
+  useEffect(() => {
+    if (!visible || !awaitingUnlock) return undefined;
+    const timer = setInterval(() => void refresh(), 4000);
+    return () => clearInterval(timer);
+  }, [visible, awaitingUnlock, refresh]);
   const identity =
     gate.kind === "ready" ? gate.user.id + "/" + gate.user.role + "/" + gate.vaultId : null;
   useEffect(() => {
@@ -330,7 +349,8 @@ function Access({
       .finally(disconnect);
   };
   const failover = useSubmit();
-  const fallbackRoutes = loadSavedRoutes().filter(
+  const savedRoutesRaw = useSavedRoutesRaw();
+  const fallbackRoutes = parseSavedRoutes(savedRoutesRaw).filter(
     (route) => route.url !== hub.origin && route.url.startsWith("https://"),
   );
   const props = { hub, refresh, disconnect: leave };

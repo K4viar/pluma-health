@@ -1,7 +1,9 @@
 import { useClinicalAlert } from "../clinical-alert";
 import { useState, type ReactNode } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { formatUserError } from "@pluma/shared/errors";
+import { formatDateTime } from "@pluma/shared/patient-display";
 import { Icon, type IconName } from "../icons";
 import { ScalePressable } from "../motion";
 import { useTheme } from "../theme";
@@ -34,7 +36,7 @@ export function Load<T>({
   if (query.isError)
     return (
       <View style={styles.errorBox}>
-        <Banner tone="danger">{query.error.message}</Banner>
+        <Banner tone="danger">{formatUserError(query.error)}</Banner>
         <Action
           size="sm"
           variant="secondary"
@@ -96,7 +98,7 @@ export function Save<T>({
           else submit();
         }}
       />
-      {mutation.error ? <Banner tone="danger">{mutation.error.message}</Banner> : null}
+      {mutation.error ? <Banner tone="danger">{formatUserError(mutation.error)}</Banner> : null}
     </View>
   );
 }
@@ -162,6 +164,8 @@ export function Row({
   last?: boolean | undefined;
 }) {
   const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const stackBadge = Boolean(badge) && width < 400;
   const body = (
     <View style={styles.rowInner}>
       {avatar ? (
@@ -174,8 +178,9 @@ export function Row({
       <View style={styles.rowCopy}>
         <Text style={[styles.rowTitle, { color: colors.text }]}>{title}</Text>
         {detail ? <Text style={[styles.rowDetail, { color: colors.muted }]}>{detail}</Text> : null}
+        {stackBadge ? <View style={styles.rowBadgeBelow}>{badge}</View> : null}
       </View>
-      {badge ? <View style={styles.rowTrailing}>{badge}</View> : null}
+      {badge && !stackBadge ? <View style={styles.rowTrailing}>{badge}</View> : null}
       {onPress ? <Icon name="chevron-right" size={17} color={colors.muted} /> : null}
     </View>
   );
@@ -223,7 +228,7 @@ export function localDay(date = new Date()) {
 }
 
 export function dateTime(value: string) {
-  return new Date(value).toLocaleString("pt-BR");
+  return formatDateTime(value);
 }
 
 export function timeOfDay(value: string) {
@@ -264,4 +269,5 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 15, fontWeight: "600" },
   rowDetail: { fontSize: 13, lineHeight: 18 },
   rowTrailing: { flexShrink: 0 },
+  rowBadgeBelow: { alignSelf: "flex-start", marginTop: 4 },
 });

@@ -16,7 +16,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { saveArchivedSignedPdf } from "../../patient-files";
 import { ClinicalSigning } from "./signing";
 import { useClinicalAlert } from "../../clinical-alert";
@@ -27,7 +27,7 @@ import {
   saveReviewedEncounter,
 } from "./encounter-note";
 import { richTextToPlainText } from "@pluma/shared/rich-text";
-import { Action, Field, Message, Section, SelectField, TabBar } from "../../ui";
+import { Action, ActionRow, Field, Message, Section, SelectField, TabBar } from "../../ui";
 import { SharedNote, useEncounterLink, useNeedsTranscription } from "./capture";
 import { EncounterProposals } from "./encounter-proposals";
 import { RemoteMicSyncCard, useReportAndroidActiveEncounter } from "./remote-mic-bar";
@@ -456,21 +456,18 @@ function EncounterDocuments({
             editable={!save.isPending}
             maxLength={200}
           />
-          <ScrollView
-            horizontal
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ gap: 8 }}
-          >
+          <ActionRow>
             {documentKinds.map(([value, label]) => (
               <Action
                 key={value}
+                size="sm"
                 label={label}
                 secondary={kind !== value}
                 disabled={save.isPending}
                 onPress={() => setKind(value)}
               />
             ))}
-          </ScrollView>
+          </ActionRow>
           <Field
             label={editing ? "Acrescentar ao documento" : "Texto do documento"}
             value={text}

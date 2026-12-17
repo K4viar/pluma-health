@@ -372,7 +372,6 @@ export function Assistant({
                 ) : null}
                 <Choices
                   label="Finalidade"
-                  scroll
                   values={quickActions}
                   value={action}
                   change={setAction}
@@ -478,7 +477,7 @@ export function Assistant({
           <View style={styles.searchFlex}>
             <SearchField
               label="Buscar conversa"
-              placeholder="Buscar no histórico…"
+              placeholder="Buscar…"
               value={search.text}
               onChangeText={search.setText}
               onSubmitEditing={search.submit}

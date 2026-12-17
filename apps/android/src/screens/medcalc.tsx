@@ -465,8 +465,16 @@ export function Control({
           instrumentId={instrumentId}
         />
       ));
+      const duplicateSingleTitle =
+        group.title !== undefined &&
+        group.fields.length === 1 &&
+        group.fields[0]?.node.label === group.title;
       return group.title ? (
-        <Section key={group.fields[0]?.name} title={group.title} subtle>
+        <Section
+          key={group.fields[0]?.name}
+          {...(duplicateSingleTitle ? {} : { title: group.title })}
+          subtle
+        >
           {content}
         </Section>
       ) : (
@@ -944,7 +952,17 @@ function Result({
   version: string;
 }) {
   const { colors } = useTheme();
-  const { title, value: primary, unit, interpretation, tone: resultTone, ...other } = value;
+  const {
+    title,
+    value: primary,
+    unit,
+    interpretation,
+    tone: resultTone,
+    level: _level,
+    metrics,
+    breakdown,
+    ...other
+  } = value;
   const presentation = presentInstrumentResult(id, value);
   const details =
     presentation?.interpretation ?? (isRecord(interpretation) ? interpretation : undefined);
@@ -1027,9 +1045,20 @@ function Result({
       {presentation ? (
         <ResultDetails sections={presentation.sections} />
       ) : (
-        Object.entries(other).map(([key, valueLocal]) => (
-          <ResultField key={key} title={labelOf(key)} value={valueLocal} />
-        ))
+        <>
+          {Array.isArray(metrics) && metrics.length > 0 ? (
+            <ResultField title="Detalhes do resultado" value={metrics} />
+          ) : null}
+          {Array.isArray(breakdown) && breakdown.length > 0 ? (
+            <ResultField title="Componentes" value={breakdown} />
+          ) : null}
+          {!(Array.isArray(metrics) && metrics.length > 0) &&
+          !(Array.isArray(breakdown) && breakdown.length > 0)
+            ? Object.entries(other).map(([key, valueLocal]) => (
+                <ResultField key={key} title={labelOf(key)} value={valueLocal} />
+              ))
+            : null}
+        </>
       )}
       <Message muted>Versão clínica {version}</Message>
     </Section>

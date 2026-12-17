@@ -79,7 +79,7 @@ export function ScopedCapture({
               </Message>
             )}
             {!!error && <Message error>{error}</Message>}
-            {!!audio.error && <Message error>{audio.error}</Message>}
+            {!!audio.error && audio.error !== error && <Message error>{audio.error}</Message>}
             {!!audio.warning && <Message>{audio.warning}</Message>}
             {connected && voice && (
               <>

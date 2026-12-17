@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { NativeModules } from "react-native";
 import { Schema } from "effect";
 import type { PlumaServerEvent } from "@pluma/contracts/server-event";
@@ -45,6 +46,28 @@ export const platform: {
   takeCaptureLink(): string | null;
   newRequestId(): string;
 } = NativeModules.PlumaHubPlatform;
+
+const connectionListeners = new Set<() => void>();
+
+export function savePlatformConnection(origin: string, routesJson: string) {
+  platform.setConnection(origin, routesJson);
+  for (const listener of connectionListeners) listener();
+}
+
+function subscribeConnection(listener: () => void) {
+  connectionListeners.add(listener);
+  return () => {
+    connectionListeners.delete(listener);
+  };
+}
+
+function readSavedRoutesRaw(): string {
+  return platform.getSavedRoutes?.() ?? "";
+}
+
+export function useSavedRoutesRaw(): string {
+  return useSyncExternalStore(subscribeConnection, readSavedRoutesRaw, readSavedRoutesRaw);
+}
 
 const snapshotPlatform: {
   choose(origin: string, artifact: string | null, deadline: number): Promise<string | null>;
@@ -106,6 +129,7 @@ export function makeHub(
   const pending = new Set<AbortController>();
   const changes = new Set<(event: WorkspaceChange) => void>();
   const denied = new Set<() => void>();
+  const transportErrors = new Set<() => void>();
   const privateState = new Set<() => void>();
   const accessEpoch = () => (disposed ? null : epoch);
   const fetchHub: Fetch = async (input, init) => {
@@ -136,7 +160,22 @@ export function makeHub(
       if (disposed || start !== epoch) throw new Error("O contexto de acesso mudou.");
       if (response.status === 401 || response.status === 423)
         for (const observer of denied) observer();
+      if (
+        !captureOnly &&
+        (response.status === 502 ||
+          response.status === 503 ||
+          response.status === 504 ||
+          (response.status === 404 &&
+            !(response.headers.get("content-type") ?? "")
+              .toLowerCase()
+              .includes("application/json")))
+      )
+        for (const observer of transportErrors) observer();
       return response;
+    } catch (error) {
+      if (!captureOnly && !disposed && start === epoch && !controller.signal.aborted)
+        for (const observer of transportErrors) observer();
+      throw error;
     } finally {
       pending.delete(controller);
       upstream?.removeEventListener("abort", cancel);
@@ -348,6 +387,7 @@ export function makeHub(
         invalidate();
         changes.clear();
         denied.clear();
+        transportErrors.clear();
         privateState.clear();
         void runtime.dispose();
       }
@@ -365,6 +405,12 @@ export function makeHub(
       denied.add(observer);
       return () => {
         denied.delete(observer);
+      };
+    },
+    observeTransportError(observer: () => void) {
+      transportErrors.add(observer);
+      return () => {
+        transportErrors.delete(observer);
       };
     },
     registerPrivateState(clear: () => void) {
