@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 from platform import machine
-from shutil import copyfile
+from shutil import copyfile, which
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -113,16 +113,33 @@ def has_transformers(python_path):
     return probe.returncode == 0
 
 
-def ensure_venv(target):
+def has_cuda_gpu():
+    if os.environ.get("CUDA_VISIBLE_DEVICES") in ("", "-1") or sys.platform == "darwin":
+        return False
+    smi = which("nvidia-smi")
+    if not smi and os.name == "nt":
+        candidate = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "nvidia-smi.exe"
+        smi = str(candidate) if candidate.is_file() else None
+    if not smi:
+        return False
+    probe = subprocess.run([smi, "-L"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return probe.returncode == 0 and "GPU " in probe.stdout
+
+
+def ensure_venv(target, force_cpu=False):
     venv_dir = target / "venv"
     python = python_in_venv(venv_dir)
     if has_transformers(python):
         return
     if not python.is_file():
         subprocess.run(["uv", "venv", str(venv_dir), "--python", "3.13.16"], check=True)
+    use_cuda = not force_cpu and has_cuda_gpu()
+    torch_index = "https://download.pytorch.org/whl/cu132" if use_cuda else "https://download.pytorch.org/whl/cpu"
+    torch_spec = "torch==2.12.0+cu132" if use_cuda else "torch==2.12.0+cpu"
+    if not use_cuda and sys.platform == "darwin":
+        torch_spec = "torch==2.12.0"
     subprocess.run(
-        ["uv", "pip", "install", "--python", str(python), "--index",
-         "https://download.pytorch.org/whl/cu132", "torch==2.12.0+cu132"],
+        ["uv", "pip", "install", "--python", str(python), "--index", torch_index, torch_spec],
         check=True,
     )
     subprocess.run(
@@ -176,6 +193,7 @@ def main():
     resources = parser.add_mutually_exclusive_group()
     resources.add_argument("--ocr-only", action="store_true")
     resources.add_argument("--d1-only", action="store_true")
+    parser.add_argument("--cpu", action="store_true")
     args = parser.parse_args()
     if os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
@@ -200,7 +218,7 @@ def main():
     with ThreadPoolExecutor(max_workers=4) as pool:
         jobs = [pool.submit(install_d1, target)]
         jobs.extend(pool.submit(fetch_file, pii_dir, item) for item in OPENMED_PII_FILES)
-        jobs.append(pool.submit(ensure_venv, target))
+        jobs.append(pool.submit(ensure_venv, target, args.cpu))
         for job in jobs:
             job.result()
 

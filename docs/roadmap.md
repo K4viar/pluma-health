@@ -4,17 +4,18 @@ Este arquivo registra funcionalidades planejadas e próximas prioridades do prod
 
 ## Próximas prioridades
 
-### 1. Gráficos de evolução clínica no Prontuário (Web/Desktop e Android)
+### 1. Assinatura digital externa (comissionamento)
 
-- **Sinais vitais seriados:** curvas temporais de PA sistólica/diastólica, FC, FR, temperatura, SatO2 e peso/IMC com faixas de referência visuais e comparação direta entre atendimentos.
-- **Exames laboratoriais seriados:** evolução temporal de creatinina/TFGe, HbA1c, hemoglobina, perfil lipídico e TSH a partir dos fatos laboratoriais estruturados do prontuário, preservando data da coleta, unidade e referência.
-- **Paridade visual:** gráficos leves e acessíveis nos temas claro e escuro, com suporte a modo performance e navegação por teclado.
+- O adaptador HTTPS opt-in do `ExternalPrescriptionProviderPort`, as rotas autenticadas, a auditoria prévia, a verificação PAdES AD-RB com arquivamento no cofre e os controles de Web/Desktop e Android já estão implementados ([rx-provider-port.md](architecture/rx-provider-port.md)).
+- Permanecem pendentes a contratação/configuração de um provedor comercial habilitado, testes com certificado ICP-Brasil real e validação independente externa (como ITI VALIDAR).
 
-### 2. Assinatura digital externa (ICP-Brasil / provedores habilitados)
+### 2. Autenticação Google OIDC em produção
 
-- Conectar um adaptador real ao `ExternalPrescriptionProviderPort` existente ([rx-provider-port.md](architecture/rx-provider-port.md)), preservando consentimento explícito, auditoria e a mesma entrega pós-assinatura (compartilhar com o paciente ou imprimir) já disponível no fechamento da consulta.
+- O fluxo de handoff PKCE via navegador do sistema no Electron remoto (`--remote-url`) e no Android já está implementado e validado com provedor OIDC sintético ([cloud-hosting.md](architecture/cloud-hosting.md)).
+- Permanece pendente o comissionamento com cliente OAuth real do Google em origem HTTPS de produção/staging.
 
-### 3. Validação em hardware físico e distribuição
+### 3. Validação em hardware físico e distribuição assinada
 
-- Verificação da captura física de microfone, seletor SAF de arquivos `.plumadelta`/`.plumavault`, abertura de links QR nativos e compartilhamento em aparelhos Android físicos.
-- Assinatura de código e notarização dos instaladores Desktop (Windows NSIS, macOS DMG e Linux AppImage).
+- Verificação da captura física de microfone, seletor SAF de arquivos `.plumadelta`/`.plumavault`, leitura de QR por câmera e compartilhamento em aparelhos Android físicos (a validação atual cobre emulador Android 16 com TLS sintético).
+- Validação em Windows realmente sem GPU nem drivers NVIDIA instalados, além de macOS e Linux em hardware alvo (a validação CPU-only em Windows usou `CUDA_VISIBLE_DEVICES=""` e `apps/local-ai/portable/cpu` em máquina com driver NVIDIA presente).
+- Provisionamento de certificados comerciais de assinatura de código (Windows Authenticode) e credenciais Apple Developer ID / notarização para os instaladores Desktop; a configuração do `electron-builder`, os entitlements macOS, o fluxo condicional de CI com `SHA256SUMS` e o auxiliar local `bun run sign:windows` já estão no repositório (a matriz de release Linux/macOS segue pausada até habilitação explícita).

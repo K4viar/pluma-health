@@ -7,10 +7,20 @@ encrypted vault. The signature metadata is symbolic and the provider reports tha
 no digital signature capability.
 
 The external registry accepts provider implementations at host construction and starts
-empty. A registered provider exposes its identifier, display name, cloud transmission
+empty. The repository includes an opt-in HTTPS adapter (`makeHttpExternalPrescriptionProvider`
+and `readExternalPrescriptionProvidersConfig`, loaded from `PLUMA_EXTERNAL_RX_PROVIDERS_CONFIG`),
+authenticated routes (`GET /api/prescriptions/external-providers` and
+`POST /api/prescriptions/:id/external/:providerId/{draft,status,fetch-signed}`), and
+matching opt-in Web/Desktop and Android controls that stay hidden when no provider is
+configured. A registered provider exposes its identifier, display name, cloud transmission
 requirement and digital signature support. Its operations create a draft, look up status
-and retrieve a signed artifact. The current application ships without an external adapter,
-credentials, or a route or client control that invokes the registry.
+and retrieve a signed artifact (HTTPS only, `redirect: "error"`, `Idempotency-Key`, and a
+streamed 12 MiB ceiling). On `fetch-signed`, the server independently verifies the returned
+PAdES AD-RB signature, trust chain, CRLs, CRM/CPF binding, and current patient/revision
+before archiving the PDF and evidence in the vault under `provider: "externalProvider"`,
+reusing the existing post-signing delivery actions. The application still ships with zero
+bundled external providers or credentials; production use requires operator commissioning
+and independent validation with a real ICP-Brasil certificate.
 
 The registry checks explicit consent for each operation, the current clinician role, the
 patient and the exact saved prescription revision. It commits a signed

@@ -119,11 +119,14 @@ export class LocalResources {
     } else {
       this.directory = host.defaultDirectory;
     }
-    const smi =
-      Bun.which("nvidia-smi") ??
-      (process.platform === "win32"
-        ? join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "nvidia-smi.exe")
-        : undefined);
+    const gpuHidden =
+      process.env.CUDA_VISIBLE_DEVICES === "" || process.env.CUDA_VISIBLE_DEVICES === "-1";
+    const smi = gpuHidden
+      ? undefined
+      : (Bun.which("nvidia-smi") ??
+        (process.platform === "win32"
+          ? join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "nvidia-smi.exe")
+          : undefined));
     if (smi && existsSync(smi)) {
       const child = Bun.spawn([smi, "--query-gpu=memory.total", "--format=csv,noheader,nounits"], {
         stdout: "pipe",

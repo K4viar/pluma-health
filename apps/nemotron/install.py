@@ -1,3 +1,4 @@
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import file_digest
 import os
@@ -59,7 +60,20 @@ def fetch_checkpoint(models, checkpoint):
         extracted.replace(target)
 
 
-def install_environment(target):
+def has_cuda_gpu():
+    if os.environ.get("CUDA_VISIBLE_DEVICES") in ("", "-1") or sys.platform == "darwin":
+        return False
+    smi = which("nvidia-smi")
+    if not smi and os.name == "nt":
+        candidate = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "nvidia-smi.exe"
+        smi = str(candidate) if candidate.is_file() else None
+    if not smi:
+        return False
+    probe = subprocess.run([smi, "-L"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return probe.returncode == 0 and "GPU " in probe.stdout
+
+
+def install_environment(target, force_cpu=False):
     speech = target / f"Speech-{SPEECH_REVISION}"
     if not speech.exists():
         with TemporaryDirectory(dir=target) as folder:
@@ -72,13 +86,16 @@ def install_environment(target):
         raise ValueError("A revisão local do NeMo Speech foi modificada.")
 
     env = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(target / "venv")}
+    use_cuda = not force_cpu and has_cuda_gpu()
     windows_overrides = ("--no-install-package", "torch", "--no-install-package", "pyarrow") if os.name == "nt" else ()
-    run("uv", "sync", "--project", str(speech), "--python", "3.13.16", "--extra", "asr", "--extra", "cu13",
+    cuda_extra = ("--extra", "cu13") if use_cuda and os.name != "nt" else ()
+    run("uv", "sync", "--project", str(speech), "--python", "3.13.16", "--extra", "asr", *cuda_extra,
         "--no-dev", "--locked", "--inexact", *windows_overrides, env=env)
     python = target / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if os.name == "nt":
-        run("uv", "pip", "install", "--python", str(python), "--index",
-            "https://download.pytorch.org/whl/cu132", "torch==2.12.0+cu132")
+        torch_index = "https://download.pytorch.org/whl/cu132" if use_cuda else "https://download.pytorch.org/whl/cpu"
+        torch_spec = "torch==2.12.0+cu132" if use_cuda else "torch==2.12.0+cpu"
+        run("uv", "pip", "install", "--python", str(python), "--index", torch_index, torch_spec)
     wheels = ("pyarrow==26.0.1",) if os.name == "nt" else ()
     run("uv", "pip", "install", "--python", str(python), "websockets==16.0", *wheels)
     run(str(python), "-c", "import torch; print('Nemotron: CUDA BF16' if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else 'Nemotron: CPU FP32')")
@@ -96,6 +113,9 @@ def acquire_install_lock(file):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cpu", action="store_true")
+    args = parser.parse_args()
     if not which("git"):
         raise RuntimeError("Instale o Git e reabra o terminal para instalar o Nemotron.")
     if os.name == "nt":
@@ -112,7 +132,7 @@ def main():
     with (target / ".install.lock").open("a+b") as lock:
         acquire_install_lock(lock)
         with ThreadPoolExecutor(max_workers=3) as pool:
-            environment = pool.submit(install_environment, target)
+            environment = pool.submit(install_environment, target, args.cpu)
             for job in [pool.submit(fetch_checkpoint, models, item) for item in CHECKPOINTS]:
                 job.result()
             environment.result()

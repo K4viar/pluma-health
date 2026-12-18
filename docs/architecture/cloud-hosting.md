@@ -84,8 +84,15 @@ recover encryption keys. Browser sign-in is available only when configured.
 
 Electron accepts --remote-url with an exact HTTPS origin. In remote mode it
 uses an origin-specific browser session and no embedded clinical server. Password
-login remains available. System-browser OAuth handoff and Android OAuth are not
-implemented.
+login remains available. Remote Electron and Android both support opt-in
+system-browser Google OIDC handoff using PKCE and one-time start tokens under
+`/api/auth/google/handoff*`. The system browser completes authorization without
+receiving a clinical session cookie; the client exchanges the matching PKCE
+verifier directly for its own session (and Android returns via the token-free
+`plumahealth://auth-return` intent filter or manual app switch). Both flows
+require HTTPS, an unlocked vault, and explicit subject-to-user-ID bindings, and
+were verified against synthetic OIDC fixtures (real Google OAuth client
+commissioning remains an operator step).
 
 ### Remote desktop execution bridge
 
