@@ -368,6 +368,7 @@ function engineErrorResponse(request: Request, error: unknown): Response {
 export function createMedCalcRoutes(
   getAdapter: () => Promise<NativeClinicalEngineAdapter>,
   mcpOrigin = process.env["MEDCALC_MCP_ORIGIN"],
+  allowedOrigins?: ReadonlySet<string>,
 ) {
   const app = new Hono();
   const mcpPaths = ["/mcp", "/mcp/"];
@@ -394,10 +395,17 @@ export function createMedCalcRoutes(
       }),
     );
   }
-  const publicCors = cors({
-    allowMethods: ["GET", "POST", "OPTIONS"],
-    allowHeaders: ["Content-Type"],
-  });
+  const publicCors = allowedOrigins
+    ? cors({
+        origin: (origin) => (allowedOrigins.has(origin) ? origin : null),
+        credentials: true,
+        allowMethods: ["GET", "POST", "OPTIONS"],
+        allowHeaders: ["Content-Type"],
+      })
+    : cors({
+        allowMethods: ["GET", "POST", "OPTIONS"],
+        allowHeaders: ["Content-Type"],
+      });
   app.use("/api/medcalc/*", publicCors);
   for (const path of openapiPaths) app.use(path, publicCors);
   const limit = bodyLimit({

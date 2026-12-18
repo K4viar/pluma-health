@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Share, StyleSheet, Text, View } from "react-native";
 import { useMutation } from "@tanstack/react-query";
+import { formatUserError } from "@pluma/shared/errors";
 import { copyText } from "../../clipboard";
 import { Action, ActionRow, Dialog, Message } from "../../ui";
 import { useTheme } from "../../theme";
@@ -33,8 +34,12 @@ export function ResultActions({ text, name }: { text: string; name: string }) {
       </ActionRow>
       <Action variant="ghost" label="Revisar texto do resultado" onPress={() => setPreview(true)} />
       {copied && <Message>Resultado, entradas utilizadas e referências copiados.</Message>}
-      {copy.error && <Message error>Não foi possível copiar: {copy.error.message}</Message>}
-      {share.error && <Message error>Não foi possível compartilhar: {share.error.message}</Message>}
+      {copy.error && (
+        <Message error>Não foi possível copiar: {formatUserError(copy.error)}</Message>
+      )}
+      {share.error && (
+        <Message error>Não foi possível compartilhar: {formatUserError(share.error)}</Message>
+      )}
       {preview && (
         <Dialog title="Texto do resultado" onClose={() => setPreview(false)}>
           <Text selectable style={[styles.preview, { color: colors.text }]}>

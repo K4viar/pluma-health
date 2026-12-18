@@ -1,4 +1,5 @@
 import { clinicalReviewFields, clinicalReviewOptions } from "@pluma/client-runtime/rx-library";
+import { encounterProposalGenerationLabel } from "@pluma/client-runtime/realtime";
 import {
   consultationAiPreferenceOptions,
   consultationAllowsAi,
@@ -15,7 +16,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { saveArchivedSignedPdf } from "../../patient-files";
 import { ClinicalSigning } from "./signing";
 import { useClinicalAlert } from "../../clinical-alert";
@@ -26,8 +27,8 @@ import {
   saveReviewedEncounter,
 } from "./encounter-note";
 import { richTextToPlainText } from "@pluma/shared/rich-text";
-import { Action, Field, Message, Section, SelectField, TabBar } from "../../ui";
-import { SharedNote, useEncounterLink } from "./capture";
+import { Action, ActionRow, Field, Message, Section, SelectField, TabBar } from "../../ui";
+import { SharedNote, useEncounterLink, useNeedsTranscription } from "./capture";
 import { EncounterProposals } from "./encounter-proposals";
 import { RemoteMicSyncCard, useReportAndroidActiveEncounter } from "./remote-mic-bar";
 import type { PatientPanelProps } from "./types";
@@ -37,11 +38,13 @@ function EncounterEditor({
   encounter,
   draft,
   section,
+  onReviewProposals,
 }: {
   props: PatientPanelProps;
   encounter: Consultation;
   draft: EncounterDraft | null;
   section: "editor" | "proposals" | "documents";
+  onReviewProposals: () => void;
 }) {
   const { hub, patient, open, canWrite } = props;
   const queries = useQueryClient();
@@ -51,7 +54,12 @@ function EncounterEditor({
   const [form, setForm] = useState(() => encounterForm(draft ?? encounter));
   const needsReview = baseline?.updatedAt !== encounter.updatedAt;
   const link = useEncounterLink(hub, encounter.id, canWrite);
-  useReportAndroidActiveEncounter(hub, encounter.id, link.client?.doc.clientID ?? null, canWrite);
+  useReportAndroidActiveEncounter(
+    hub,
+    encounter.id,
+    link.client?.doc.clientID ?? null,
+    canWrite && link.connection === "connected",
+  );
   const protect = useMutation({
     mutationFn: () =>
       hub.consultations.saveEncounterDraft(encounter.id, {
@@ -111,6 +119,7 @@ function EncounterEditor({
   const aiAllowed =
     consultationAllowsAi(encounter.aiPreference) &&
     (!preference.isPending || consultationAllowsAi(preference.variables?.aiPreference));
+  const needsTranscription = useNeedsTranscription(hub, canWrite && aiAllowed);
   const aiOptions = [["", "Escolha não registrada"], ...consultationAiPreferenceOptions] as const;
   function chooseAi(value: "" | ConsultationAiPreference) {
     if (value !== "") preference.mutate({ aiPreference: value });
@@ -136,10 +145,38 @@ function EncounterEditor({
               conduta: form.plan,
             }}
             recording={link.recording}
+            generatingAutomatically={link.proposalGeneration === "generating"}
             editable={editable}
           />
         ))}
       <View style={{ display: section === "editor" ? "flex" : "none" }}>
+        {canWrite && aiAllowed && (
+          <Section title="Gravação do atendimento">
+            <Action
+              label="Abrir captura de áudio"
+              disabled={!editable}
+              onPress={() =>
+                open({ name: "capture", patientId: patient.id, encounterId: encounter.id })
+              }
+            />
+            <RemoteMicSyncCard link={link} needsTranscription={needsTranscription} />
+            {needsTranscription && !link.recording && (
+              <Action
+                secondary
+                label="Configurar transcrição"
+                onPress={() => open({ name: "settings", section: "ai" })}
+              />
+            )}
+            <Message>
+              {link.proposalGeneration
+                ? encounterProposalGenerationLabel[link.proposalGeneration]
+                : needsTranscription && !link.recording
+                  ? "Configure a transcrição para gravar o atendimento."
+                  : "Ao parar a gravação, a IA prepara propostas para sua revisão."}
+            </Message>
+            <Action label="Revisar propostas" secondary onPress={onReviewProposals} />
+          </Section>
+        )}
         <Section title="Atendimento em andamento">
           <Section title="Uso de IA">
             <Message>
@@ -255,18 +292,6 @@ function EncounterEditor({
           {link.error && <Message error>{link.error}</Message>}
           {canWrite && (
             <>
-              {aiAllowed && (
-                <>
-                  <RemoteMicSyncCard link={link} />
-                  <Action
-                    label="Abrir captura de áudio"
-                    disabled={!editable}
-                    onPress={() =>
-                      open({ name: "capture", patientId: patient.id, encounterId: encounter.id })
-                    }
-                  />
-                </>
-              )}
               <Action
                 label="Proteger rascunho pessoal"
                 secondary
@@ -431,21 +456,18 @@ function EncounterDocuments({
             editable={!save.isPending}
             maxLength={200}
           />
-          <ScrollView
-            horizontal
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ gap: 8 }}
-          >
+          <ActionRow>
             {documentKinds.map(([value, label]) => (
               <Action
                 key={value}
+                size="sm"
                 label={label}
                 secondary={kind !== value}
                 disabled={save.isPending}
                 onPress={() => setKind(value)}
               />
             ))}
-          </ScrollView>
+          </ActionRow>
           <Field
             label={editing ? "Acrescentar ao documento" : "Texto do documento"}
             value={text}
@@ -551,8 +573,10 @@ export function ConsultationPanel({
           <TabBar
             label="Seções do atendimento"
             tabs={[
-              { id: "editor", label: "Editor" },
-              ...(canWrite ? [{ id: "proposals", label: "Propostas" } as const] : []),
+              { id: "editor", label: "Evolução" },
+              ...(canWrite && consultationAllowsAi(selected.aiPreference)
+                ? [{ id: "proposals", label: "Propostas IA" } as const]
+                : []),
               { id: "documents", label: "Documentos" },
             ]}
             value={section === "summary" ? "editor" : section}
@@ -564,6 +588,7 @@ export function ConsultationPanel({
             encounter={selected}
             draft={draft.data?.draft ?? null}
             section={section === "summary" ? "editor" : section}
+            onReviewProposals={() => selectSection("proposals")}
           />
           {section === "documents" ? (
             <EncounterDocuments props={props} encounter={selected} />

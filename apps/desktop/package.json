@@ -1,6 +1,8 @@
 {
   "name": "@pluma/desktop",
   "version": "0.0.3-alpha",
+  "description": "Prontuário eletrônico local, criptografado e assistido por IA.",
+  "author": "Pluma Health",
   "private": true,
   "type": "module",
   "main": "dist/main.js",

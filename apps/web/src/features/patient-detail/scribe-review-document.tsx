@@ -1,4 +1,4 @@
-import { clinicalTemplateFieldLabel } from "@pluma/shared/rich-text";
+import { clinicalSectionLabel } from "@pluma/shared/rich-text";
 import { scribeReviewRange } from "@pluma/client-runtime/acoustic-review";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import { EditorContent, Mark, useEditor, type JSONContent } from "@tiptap/react";
@@ -65,7 +65,7 @@ function draftDocument(draft: ScribeDraftProposal, review: EncounterAudioReview)
       {
         type: "heading",
         attrs: { level: 4 },
-        content: [{ type: "text", text: clinicalTemplateFieldLabel(section) }, ...fieldButtons],
+        content: [{ type: "text", text: clinicalSectionLabel(section) }, ...fieldButtons],
       },
       { type: "paragraph", content: fragments },
     );

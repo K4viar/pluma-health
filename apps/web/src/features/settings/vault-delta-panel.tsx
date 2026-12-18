@@ -24,6 +24,7 @@ import {
   Badge,
   Button,
   Field,
+  FileInput,
   Input,
   LoadingNotice,
   Panel,
@@ -409,13 +410,12 @@ export function VaultDeltaPanel() {
         <div className="mt-5 grid min-w-0 gap-4 border-t border-clinical-border pt-4">
           <h3 className="text-sm font-semibold">2. Importar delta de outro computador</h3>
           <Field label="Arquivo assinado (.plumadelta, até 64 MiB)">
-            <input
+            <FileInput
               ref={fileInputRef}
-              type="file"
               accept=".plumadelta"
               disabled={busy}
               data-testid="delta-file-input"
-              className="block w-full max-w-full truncate text-sm text-clinical-muted file:mr-3 file:rounded-md file:border file:border-clinical-border-strong file:bg-clinical-surface-subtle file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-clinical-text"
+              fileName={selectedFile?.name ?? null}
               onChange={(event) => {
                 const file = event.target.files?.[0] ?? null;
                 setSelectedFile(file);

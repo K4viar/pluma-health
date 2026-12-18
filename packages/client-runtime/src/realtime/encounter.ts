@@ -82,6 +82,7 @@ export interface EncounterRealtimeClient {
   onMicCommand: Subscribe<EncounterMicCommandPayload>;
   onTranscript: Subscribe<Payload<"transcript">>;
   onProposal: Subscribe<Payload<"proposal">>;
+  onProposalGeneration: Subscribe<Payload<"proposal.generation">>;
   onError: Subscribe<EncounterRealtimeError>;
 }
 
@@ -189,6 +190,9 @@ export function createEncounterRealtimeClient(
   const micCommands = eventChannel<EncounterMicCommandPayload>();
   const transcripts = eventChannel<Payload<"transcript">>();
   const proposals = eventChannel<Payload<"proposal">>();
+  const recentProposals = new Map<string, Payload<"proposal">>();
+  const generation = eventChannel<Payload<"proposal.generation">>();
+  let latestGeneration: Payload<"proposal.generation"> | undefined;
   const errors = eventChannel<EncounterRealtimeError>();
   let presence: Extract<Control, { type: "presence" }> = {
     version: 1,
@@ -243,6 +247,9 @@ export function createEncounterRealtimeClient(
     micCommands.clear();
     transcripts.clear();
     proposals.clear();
+    recentProposals.clear();
+    generation.clear();
+    latestGeneration = undefined;
   }
 
   function rejectAuthorization() {
@@ -315,8 +322,24 @@ export function createEncounterRealtimeClient(
         case "transcript":
           transcripts.emit(message.payload);
           return;
-        case "proposal":
+        case "proposal": {
+          const { kind, proposal } = message.payload;
+          const key =
+            kind === "scribe"
+              ? kind
+              : kind === "score"
+                ? `score:${proposal.calculatorId}`
+                : `rx:${proposal.protocolId}`;
+          if (recentProposals.get(key)?.proposal.proposalId === proposal.proposalId) return;
+          const oldest = recentProposals.keys().next();
+          if (recentProposals.size >= 64 && !oldest.done) recentProposals.delete(oldest.value);
+          recentProposals.set(key, message.payload);
           proposals.emit(message.payload);
+          return;
+        }
+        case "proposal.generation":
+          latestGeneration = message.payload;
+          generation.emit(message.payload);
           return;
         case "error":
           audio.receive(message);
@@ -550,7 +573,16 @@ export function createEncounterRealtimeClient(
     onPresence: presences.subscribe,
     onMicCommand: micCommands.subscribe,
     onTranscript: transcripts.subscribe,
-    onProposal: proposals.subscribe,
+    onProposal(handler) {
+      const unsubscribe = proposals.subscribe(handler);
+      for (const proposal of recentProposals.values()) handler(proposal);
+      return unsubscribe;
+    },
+    onProposalGeneration(handler) {
+      const unsubscribe = generation.subscribe(handler);
+      if (latestGeneration) handler(latestGeneration);
+      return unsubscribe;
+    },
     onError: errors.subscribe,
   };
 }

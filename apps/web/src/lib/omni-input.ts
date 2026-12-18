@@ -135,9 +135,24 @@ function parseSafety(
   title: string,
   status: "active",
 ): OmniParseResult {
-  const [, ...parts] = text.split(/\s+/u);
-  const label = parts[0] ?? "";
-  const details = parts.slice(1).join(" ");
+  const body = text.replace(/^\S+\s+/u, "").trim();
+  if (!body) {
+    return { ok: false, message: `${title} sem nome reconhecível.` };
+  }
+  const separated = /^(.+?)\s*(?::|\s+[—-]\s+)\s*(.+)$/u.exec(body);
+  let label: string;
+  let details: string;
+  if (separated) {
+    label = (separated[1] ?? "").trim();
+    details = (separated[2] ?? "").trim();
+  } else if (category === "alert") {
+    label = body;
+    details = "";
+  } else {
+    const [first = "", ...rest] = body.split(/\s+/u);
+    label = first;
+    details = rest.join(" ");
+  }
   if (!label) {
     return { ok: false, message: `${title} sem nome reconhecível.` };
   }

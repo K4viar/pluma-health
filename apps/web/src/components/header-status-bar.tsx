@@ -20,7 +20,7 @@ import { useAccessScope } from "../lib/access-scope";
 import { Badge, Button } from "./ui/primitives";
 
 const pillBase =
-  "btn-tactile btn-surface-press relative inline-flex min-h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 md:min-h-7 md:px-2";
+  "btn-tactile btn-surface-press relative inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 md:min-h-7 md:px-2";
 
 function webSocketStatusLabel(status: string): string {
   return (
@@ -384,6 +384,12 @@ function StatusDotControl({
           ? "Cofre aberto"
           : webSocketStatusLabel(ws.status);
 
+  const triggerLabel =
+    tone === "connected" && !nativeMode
+      ? micState === "connected"
+        ? "Microfone conectado"
+        : "Dispositivos"
+      : statusLabel;
   const dotClass = {
     connected: "bg-clinical-success",
     pending: "bg-clinical-warning",
@@ -393,15 +399,15 @@ function StatusDotControl({
 
   return (
     <Popover
-      label={`Estado: ${statusLabel}`}
+      label={triggerLabel === statusLabel ? statusLabel : `${triggerLabel} · ${statusLabel}`}
       title={`Estado: ${statusLabel}. Clique para ver detalhes de conexão, microfone e sessão.`}
       testId="header-status-dot"
       align="end"
       className="w-[min(22rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-11 max-sm:w-auto"
-      triggerClassName="grid size-8 cursor-pointer place-items-center hover:bg-clinical-surface-subtle md:size-7"
+      triggerClassName="flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-clinical-surface-subtle md:min-h-8"
       trigger={
         <span
-          className="relative grid size-8 place-items-center md:size-7"
+          className="relative inline-flex items-center gap-2"
           data-connection-state={connection}
           data-mic-state={micState}
           data-status-tone={tone}
@@ -409,13 +415,19 @@ function StatusDotControl({
           {tone === "recording" ? (
             <span
               aria-hidden="true"
-              className="absolute size-2.5 animate-ping rounded-full bg-clinical-danger opacity-60"
+              className="absolute size-2.5 motion-safe:animate-ping rounded-full bg-clinical-danger opacity-60"
             />
           ) : null}
           <span
             aria-hidden="true"
             className={`relative size-2.5 shrink-0 rounded-full ${dotClass}`}
           />
+          <span className="hidden sm:inline">{triggerLabel}</span>
+          {micState === "idle" ? (
+            <Wifi size={15} className="sm:hidden" aria-hidden />
+          ) : (
+            <Mic size={15} className="sm:hidden" aria-hidden />
+          )}
         </span>
       }
     >
@@ -494,7 +506,7 @@ export function HeaderStatusBar({
               aria-pressed={helpOpen}
               title="Ajuda rápida e atalhos"
               onClick={onShowHelp}
-              className={`${pillBase} size-8 px-0 md:size-7 md:px-0 ${
+              className={`${pillBase} size-9 px-0 md:size-7 md:px-0 ${
                 helpOpen
                   ? "border-clinical-primary/35 bg-clinical-primary/10 text-clinical-primary"
                   : "border-transparent text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text"
@@ -514,7 +526,7 @@ export function HeaderStatusBar({
           onClick={onLockSession}
           disabled={lockingSession}
           data-testid="header-lock-session"
-          className={`${pillBase} border-clinical-border bg-clinical-surface text-clinical-text hover:bg-clinical-surface-subtle`}
+          className={`${pillBase} min-w-9 border-clinical-border bg-clinical-surface text-clinical-text hover:bg-clinical-surface-subtle md:min-w-7`}
         >
           <LockKeyhole size={14} aria-hidden="true" />
           <span className="hidden lg:inline">{lockingSession ? "Bloqueando…" : "Bloquear"}</span>

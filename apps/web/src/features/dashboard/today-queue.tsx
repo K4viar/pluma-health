@@ -51,17 +51,17 @@ export function TodayQueue({
         }
       />
       <fieldset
-        className="mb-2.5 max-w-full min-w-0 overflow-x-auto border-0 p-0 pb-0.5"
+        className="mb-2.5 max-w-full min-w-0 border-0 p-0"
         aria-label="Filtros da fila de hoje"
       >
-        <div className="flex w-max min-w-full gap-1 sm:w-auto sm:flex-wrap">
+        <div className="flex flex-wrap gap-1">
           {queueFilters.map(({ label, statuses }, index) => (
             <button
               key={label}
               type="button"
               aria-pressed={queueFilter === index}
               onClick={() => setQueueFilter(index)}
-              className={`inline-flex min-h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-xs font-medium transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary ${queueFilter === index ? "border-clinical-primary/45 bg-clinical-primary/10 text-clinical-primary" : "border-clinical-border bg-clinical-surface-subtle text-clinical-muted hover:text-clinical-text"}`}
+              className={`inline-flex min-h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-xs font-medium transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary md:min-h-7 ${queueFilter === index ? "border-clinical-primary/45 bg-clinical-primary/10 text-clinical-primary" : "border-clinical-border bg-clinical-surface-subtle text-clinical-muted hover:text-clinical-text"}`}
             >
               {label}{" "}
               <span className="tabular-nums">
@@ -82,49 +82,54 @@ export function TodayQueue({
               <article
                 key={appointment.id}
                 aria-label={`Agendamento de ${appointment.patientName}`}
-                className={`grid gap-2 rounded-md border border-clinical-border px-2.5 py-2 md:grid-cols-[96px_minmax(0,1fr)_auto] md:items-center ${
+                className={`flex min-w-0 flex-col gap-2 rounded-md border border-clinical-border px-2.5 py-2 ${
                   next ? "border-clinical-primary/30 bg-clinical-primary/5" : ""
                 }`}
               >
-                <div className="font-medium text-clinical-text">
-                  <div className="flex items-center gap-2 tabular-nums">
-                    <Clock3 size={14} aria-hidden="true" />
-                    {formatAppointmentTime(appointment.startsAt)}
-                  </div>
-                  <div className="mt-1 text-xs font-normal text-clinical-muted">
-                    {appointment.durationMinutes} min
-                  </div>
-                  {late ? <Badge tone="amber">Atrasado</Badge> : null}
-                  {next ? <Badge tone="blue">Próximo</Badge> : null}
-                </div>
-                <div>
-                  <div className="font-medium text-clinical-text">
-                    {appointment.patientId ? (
-                      <Link
-                        to="/patients/$patientId"
-                        params={{ patientId: appointment.patientId }}
-                        className="text-clinical-primary underline underline-offset-4"
-                      >
-                        {appointment.patientName}
-                      </Link>
-                    ) : (
-                      appointment.patientName
-                    )}
-                  </div>
-                  <div className="text-sm text-clinical-muted">
-                    {appointment.reason || "Sem motivo informado"}
-                  </div>
-                  {appointment.statusReason ? (
-                    <div className="mt-1 text-xs text-clinical-muted">
-                      Motivo do status: {appointment.statusReason}
+                <div className="flex min-w-0 items-start gap-3">
+                  <div className="w-20 shrink-0 font-medium text-clinical-text">
+                    <div className="flex items-center gap-1.5 tabular-nums">
+                      <Clock3 size={14} className="shrink-0" aria-hidden="true" />
+                      {formatAppointmentTime(appointment.startsAt)}
                     </div>
-                  ) : null}
+                    <div className="mt-0.5 text-xs font-normal text-clinical-muted">
+                      {appointment.durationMinutes} min
+                    </div>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 font-medium text-clinical-text">
+                      {appointment.patientId ? (
+                        <Link
+                          to="/patients/$patientId"
+                          params={{ patientId: appointment.patientId }}
+                          className="break-words text-clinical-primary underline underline-offset-4"
+                        >
+                          {appointment.patientName}
+                        </Link>
+                      ) : (
+                        <span className="break-words">{appointment.patientName}</span>
+                      )}
+                      {late ? <Badge tone="amber">Atrasado</Badge> : null}
+                      {next ? <Badge tone="blue">Próximo</Badge> : null}
+                    </div>
+                    <div className="break-words text-sm text-clinical-muted">
+                      {appointment.reason || "Sem motivo informado"}
+                    </div>
+                    {appointment.statusReason ? (
+                      <div className="mt-1 break-words text-xs text-clinical-muted">
+                        Motivo do status: {appointment.statusReason}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
-                <AppointmentActions
-                  appointment={appointment}
-                  canWrite={canWrite}
-                  actions={actions}
-                />
+                <div className="sm:pl-[92px]">
+                  <AppointmentActions
+                    appointment={appointment}
+                    canWrite={canWrite}
+                    actions={actions}
+                    align="start"
+                  />
+                </div>
               </article>
             );
           })}

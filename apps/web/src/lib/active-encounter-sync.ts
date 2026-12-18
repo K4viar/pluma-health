@@ -5,8 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { clinicalApi, queryKeys } from "./api";
 
-const fallbackTabClientId = `tab:${crypto.randomUUID()}`;
-
 export function getBrowserDeviceKind(): ActiveEncounterDeviceKind {
   if (typeof window === "undefined") return "desktop";
   const narrow = window.matchMedia?.("(max-width: 767px)").matches ?? false;
@@ -55,11 +53,10 @@ export function useReportActiveEncounter(
   enabled: boolean,
 ) {
   useEffect(() => {
-    if (!enabled || !encounterId) return undefined;
-    const clientId = roomClientId !== null ? `room:${roomClientId}` : fallbackTabClientId;
-    let active = true;
+    if (!enabled || !encounterId || roomClientId === null) return undefined;
+    const clientId = `room:${roomClientId}`;
     const announce = () => {
-      if (!active) return;
+      if (!navigator.onLine || document.visibilityState !== "visible") return;
       void clinicalApi
         .setActiveEncounter({
           encounterId,
@@ -68,17 +65,11 @@ export function useReportActiveEncounter(
         })
         .catch(() => undefined);
     };
-    announce();
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") announce();
-    };
     window.addEventListener("focus", announce);
-    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("visibilitychange", announce);
     return () => {
-      active = false;
       window.removeEventListener("focus", announce);
-      document.removeEventListener("visibilitychange", onVisibility);
-      void clinicalApi.clearActiveEncounter({ encounterId, clientId }).catch(() => undefined);
+      document.removeEventListener("visibilitychange", announce);
     };
   }, [encounterId, roomClientId, enabled]);
 }

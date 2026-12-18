@@ -335,28 +335,20 @@ const makeYjsRoomManager = Effect.gen(function* () {
                   }, "Presença Yjs inválida."),
                 sendMicCommand: (input) =>
                   connected((time) => {
-                    const sameClinician = [...room.peers.entries()].filter(
-                      ([, candidate]) =>
-                        candidate !== joined && candidate.presence.clinicianId === clinicianId,
-                    );
-                    const targets =
-                      input.targetClientId !== undefined
-                        ? sameClinician.filter(
-                            ([candidateId]) => candidateId === input.targetClientId,
-                          )
-                        : input.action === "start"
-                          ? sameClinician.filter(
-                              ([, candidate]) =>
-                                candidate.presence.clientRole === "microphone" ||
-                                candidate.presence.deviceKind === "mobile",
-                            )
-                          : sameClinician.filter(
-                              ([, candidate]) =>
-                                candidate.presence.isRecordingAudio ||
-                                candidate.presence.recordingPhase === "starting" ||
-                                candidate.presence.recordingPhase === "recording" ||
-                                candidate.presence.clientRole === "microphone",
-                            );
+                    const targets = [...room.peers.entries()].filter(([id, candidate]) => {
+                      const { presence } = candidate;
+                      if (candidate === joined || presence.clinicianId !== clinicianId)
+                        return false;
+                      if (input.targetClientId !== undefined && input.targetClientId !== id)
+                        return false;
+                      return (
+                        presence.clientRole === "microphone" ||
+                        (input.action === "stop" &&
+                          (presence.isRecordingAudio ||
+                            presence.recordingPhase === "starting" ||
+                            presence.recordingPhase === "recording"))
+                      );
+                    });
                     if (!targets.length) return;
                     const command: EncounterMicCommandPayload = {
                       action: input.action,

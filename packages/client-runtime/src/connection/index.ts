@@ -1,4 +1,5 @@
 export * from "./connect-link";
+export * from "./capture-link";
 export * from "./model";
 export * from "./registry";
 export * from "./resolver";

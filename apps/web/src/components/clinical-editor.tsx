@@ -456,6 +456,7 @@ export function ClinicalEditor({
   const [panel, setPanel] = useState<EditorPanel | null>(null);
   const [macrosOpen, setMacrosOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
+  const [showTypography, setShowTypography] = useState(false);
   const [dismissedTrigger, setDismissedTrigger] = useState("");
   const [highlight, setHighlight] = useState({ trigger: "", index: 0 });
   const mountedRef = useRef(false);
@@ -784,108 +785,129 @@ export function ClinicalEditor({
       aria-label={focusMode ? "Modo foco da evolução" : undefined}
     >
       <div className={focusMode ? "mx-auto flex min-h-full max-w-7xl flex-col" : undefined}>
-        <div className={compact && !focusMode ? "relative z-[5]" : "sticky top-0 z-[5]"}>
+        <div
+          className={(compact || yjsDoc) && !focusMode ? "relative z-[1]" : "sticky top-0 z-[5]"}
+        >
           <fieldset
             disabled={!editable}
             aria-label="Formatação da evolução"
             className="flex min-w-0 flex-wrap items-center gap-0.5 rounded-t-md border border-b-0 border-clinical-border bg-clinical-surface-subtle/80 px-1.5 py-1 backdrop-blur-sm"
           >
-            <Select
-              aria-label="Título"
-              className="w-auto min-w-28 text-xs!"
-              value={formatting.level}
-              onChange={(event) => {
-                const level = levels.find((item) => String(item) === event.target.value);
-                run((chain) => (level ? chain.setHeading({ level }) : chain.setParagraph()));
-              }}
-            >
-              <option value="0">Texto normal</option>
-              {levels.map((level) => (
-                <option key={level} value={level}>
-                  Título {level}
-                </option>
-              ))}
-            </Select>
-            <div className="flex flex-wrap items-center gap-1">
-              <Select
-                aria-label="Fonte"
-                className="w-auto text-xs!"
-                value={formatting.typography.fontFamily ?? ""}
-                onChange={(event) =>
-                  run((chain) =>
-                    chain.setMark("clinicalTypography", { fontFamily: event.target.value || null }),
-                  )
-                }
-              >
-                <option value="">Fonte padrão</option>
-                {clinicalFontFamilies.map((font) => (
-                  <option key={font} value={font}>
-                    {font}
-                  </option>
-                ))}
-              </Select>
-              <Select
-                aria-label="Tamanho da fonte"
-                className="w-auto text-xs!"
-                value={formatting.typography.fontSize ?? ""}
-                onChange={(event) =>
-                  run((chain) =>
-                    chain.setMark("clinicalTypography", {
-                      fontSize: Number(event.target.value) || null,
-                    }),
-                  )
-                }
-              >
-                <option value="">Tamanho</option>
-                {clinicalFontSizes.map((size) => (
-                  <option key={size} value={size}>
-                    {size} px
-                  </option>
-                ))}
-              </Select>
-              <Select
-                aria-label="Cor do texto"
-                className="w-auto text-xs!"
-                value={formatting.typography.color ?? ""}
-                onChange={(event) =>
-                  run((chain) =>
-                    chain.setMark("clinicalTypography", { color: event.target.value || null }),
-                  )
-                }
-              >
-                <option value="">Cor padrão</option>
-                {clinicalTextColors.map((color, index) => (
-                  <option key={color} value={color}>
-                    {["Vermelho", "Azul", "Verde", "Marrom", "Roxo"][index]}
-                  </option>
-                ))}
-              </Select>
-              <Select
-                aria-label="Realce do texto"
-                className="w-auto text-xs!"
-                value={formatting.typography.highlight ?? ""}
-                onChange={(event) =>
-                  run((chain) =>
-                    chain.setMark("clinicalTypography", { highlight: event.target.value || null }),
-                  )
-                }
-              >
-                <option value="">Sem realce</option>
-                {clinicalHighlights.map((color, index) => (
-                  <option key={color} value={color}>
-                    {["Amarelo", "Verde", "Azul", "Rosa"][index]}
-                  </option>
-                ))}
-              </Select>
+            {yjsDoc && !focusMode && (
               <Button
                 type="button"
-                variant="ghost"
                 size="sm"
-                onClick={() => run((chain) => chain.unsetMark("clinicalTypography"))}
+                variant={showTypography ? "secondary" : "ghost"}
+                aria-expanded={showTypography}
+                onClick={() => setShowTypography(!showTypography)}
               >
-                Limpar estilo
+                Estilos
               </Button>
-            </div>
+            )}
+            {(!yjsDoc || focusMode || showTypography) && (
+              <>
+                <Select
+                  aria-label="Título"
+                  className="w-auto min-w-28 text-xs!"
+                  value={formatting.level}
+                  onChange={(event) => {
+                    const level = levels.find((item) => String(item) === event.target.value);
+                    run((chain) => (level ? chain.setHeading({ level }) : chain.setParagraph()));
+                  }}
+                >
+                  <option value="0">Texto normal</option>
+                  {levels.map((level) => (
+                    <option key={level} value={level}>
+                      Título {level}
+                    </option>
+                  ))}
+                </Select>
+                <div className="flex flex-wrap items-center gap-1">
+                  <Select
+                    aria-label="Fonte"
+                    className="w-auto text-xs!"
+                    value={formatting.typography.fontFamily ?? ""}
+                    onChange={(event) =>
+                      run((chain) =>
+                        chain.setMark("clinicalTypography", {
+                          fontFamily: event.target.value || null,
+                        }),
+                      )
+                    }
+                  >
+                    <option value="">Fonte padrão</option>
+                    {clinicalFontFamilies.map((font) => (
+                      <option key={font} value={font}>
+                        {font}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    aria-label="Tamanho da fonte"
+                    className="w-auto text-xs!"
+                    value={formatting.typography.fontSize ?? ""}
+                    onChange={(event) =>
+                      run((chain) =>
+                        chain.setMark("clinicalTypography", {
+                          fontSize: Number(event.target.value) || null,
+                        }),
+                      )
+                    }
+                  >
+                    <option value="">Tamanho</option>
+                    {clinicalFontSizes.map((size) => (
+                      <option key={size} value={size}>
+                        {size} px
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    aria-label="Cor do texto"
+                    className="w-auto text-xs!"
+                    value={formatting.typography.color ?? ""}
+                    onChange={(event) =>
+                      run((chain) =>
+                        chain.setMark("clinicalTypography", { color: event.target.value || null }),
+                      )
+                    }
+                  >
+                    <option value="">Cor padrão</option>
+                    {clinicalTextColors.map((color, index) => (
+                      <option key={color} value={color}>
+                        {["Vermelho", "Azul", "Verde", "Marrom", "Roxo"][index]}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    aria-label="Realce do texto"
+                    className="w-auto text-xs!"
+                    value={formatting.typography.highlight ?? ""}
+                    onChange={(event) =>
+                      run((chain) =>
+                        chain.setMark("clinicalTypography", {
+                          highlight: event.target.value || null,
+                        }),
+                      )
+                    }
+                  >
+                    <option value="">Sem realce</option>
+                    {clinicalHighlights.map((color, index) => (
+                      <option key={color} value={color}>
+                        {["Amarelo", "Verde", "Azul", "Rosa"][index]}
+                      </option>
+                    ))}
+                  </Select>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => run((chain) => chain.unsetMark("clinicalTypography"))}
+                  >
+                    Limpar estilo
+                  </Button>
+                </div>
+              </>
+            )}
             {[inlineTools, blockTools].map((group, index) => (
               <div key={index === 0 ? "inline" : "block"} className="flex items-center gap-0.5">
                 <ToolbarDivider />

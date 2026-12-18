@@ -1,8 +1,6 @@
 import {
-  classifyOriginProvider,
-  deduplicateConnectRoutes,
   encodeConnectLink,
-  normalizeRouteOrigin,
+  mobileConnectRoutes,
   prioritizeConnectRoutes,
   type RouteOrderPreference,
 } from "@pluma/client-runtime/connection";
@@ -32,16 +30,15 @@ function buildConnectQr(input: {
   token: string | undefined;
   endpoints: readonly ConnectRoute[];
   label: string;
-  scheme: "web" | "app";
   preference: RouteOrderPreference;
 }) {
+  let link = "";
   try {
-    const link = encodeConnectLink(
+    link = encodeConnectLink(
       {
         token: input.token,
         endpoints: input.endpoints,
         label: input.label,
-        scheme: input.scheme,
       },
       input.preference,
     );
@@ -49,7 +46,7 @@ function buildConnectQr(input: {
     return { link, ...svg, error: null as string | null };
   } catch (error) {
     return {
-      link: "",
+      link,
       size: 0,
       path: "",
       error: error instanceof Error ? error.message : "Não foi possível gerar o QR Code.",
@@ -69,11 +66,9 @@ export function ConnectDeviceQrCard({
   const client = useQueryClient();
   const [deviceLabel, setDeviceLabel] = useState("");
   const [preference, setPreference] = useState<RouteOrderPreference>(loadRoutePreference);
-  const [scheme, setScheme] = useState<"web" | "app">("web");
   const [minted, setMinted] = useState<{
     token: string;
     expiresAt: string;
-    routes: ConnectRoute[];
   } | null>(null);
   const [copiedKind, setCopiedKind] = useState<"link" | "token" | null>(null);
 
@@ -94,7 +89,6 @@ export function ConnectDeviceQrCard({
       setMinted({
         token: value.token,
         expiresAt: value.pairingToken.expiresAt,
-        routes: value.connectRoutes ?? [],
       });
       setCopiedKind(null);
       void client.invalidateQueries({ queryKey: queryKeys.pairingTokens });
@@ -107,27 +101,10 @@ export function ConnectDeviceQrCard({
       provider: endpoint.provider,
       label: endpoint.label,
     }));
-    const currentOrigin = normalizeRouteOrigin(window.location.origin);
-    const currentRoute: ConnectRoute[] = currentOrigin
-      ? [{ url: currentOrigin, provider: classifyOriginProvider(currentOrigin) }]
-      : [];
-    const merged = deduplicateConnectRoutes([
-      ...(minted?.routes ?? []),
-      ...discovered,
-      ...currentRoute,
-    ]);
-    const hasRemote = merged.some((route) => route.provider !== "loopback");
-    if (!hasRemote) {
-      return deduplicateConnectRoutes([...currentRoute, ...merged]);
-    }
-    return prioritizeConnectRoutes(
-      merged.filter((route) => route.provider !== "loopback"),
-      preference,
-    );
-  }, [environmentQuery.data?.endpoints, minted?.routes, preference]);
+    return prioritizeConnectRoutes(mobileConnectRoutes(discovered), preference);
+  }, [environmentQuery.data?.endpoints, preference]);
 
-  const localOnly =
-    envRoutes.length > 0 && envRoutes.every((route) => route.provider === "loopback");
+  const localOnly = environmentQuery.isSuccess && !envRoutes.length;
   const serverLabel = environmentQuery.data?.environment.label ?? "Pluma Health";
 
   const qrResult = useMemo(() => {
@@ -137,10 +114,9 @@ export function ConnectDeviceQrCard({
       token: minted?.token,
       endpoints: envRoutes,
       label: serverLabel,
-      scheme,
       preference,
     });
-  }, [canMintToken, envRoutes, serverLabel, minted, preference, scheme]);
+  }, [canMintToken, envRoutes, serverLabel, minted, preference]);
 
   const copyLink = useMutation({
     mutationFn: async (payload: { kind: "link" | "token"; text: string }) => {
@@ -155,25 +131,27 @@ export function ConnectDeviceQrCard({
   return (
     <div className="grid gap-4" data-testid="server-connect-qr-card">
       <div className="grid gap-2">
-        <p className="text-sm text-clinical-muted">
-          O QR Code inclui os endereços de acesso configurados no servidor.
-        </p>
-        <div className="flex flex-wrap items-center gap-1.5" aria-label="Caminhos incluídos no QR">
-          <Wifi size={14} className="text-clinical-muted" aria-hidden="true" />
-          {envRoutes.map((route) => {
-            const meta = providerBadgeMeta[route.provider];
-            return (
-              <Badge key={route.url} tone={meta.tone}>
-                {route.label ?? meta.label}: {route.url}
-              </Badge>
-            );
-          })}
-        </div>
+        {environmentQuery.isPending ? <output>Verificando endereços do servidor…</output> : null}
+        {envRoutes.length > 0 ? (
+          <div className="flex min-w-0 items-start gap-2" aria-label="Caminhos incluídos no QR">
+            <Wifi size={14} className="mt-1 shrink-0 text-clinical-muted" aria-hidden="true" />
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
+              {envRoutes.map((route) => {
+                const meta = providerBadgeMeta[route.provider];
+                return (
+                  <Badge key={route.url} tone={meta.tone}>
+                    {route.label ?? meta.label}: {route.url}
+                  </Badge>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
         {localOnly ? (
           <div className="grid gap-1 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface px-3 py-2 text-xs text-clinical-warning-ink">
             <p>
-              Este endereço funciona somente neste computador. Configure o acesso HTTPS para
-              conectar o celular.
+              Configure um endereço HTTPS para conectar o celular pela rede da clínica ou pelo
+              Tailscale.
             </p>
             <Link
               to="/settings"
@@ -187,45 +165,38 @@ export function ConnectDeviceQrCard({
         ) : null}
       </div>
 
-      <div className={`grid gap-3 ${compact ? "" : "sm:grid-cols-2"}`}>
-        {canMintToken ? (
-          <Field label="Nome do celular (opcional)">
-            <Input
-              maxLength={120}
-              placeholder="Ex.: Celular consultório 1"
-              value={deviceLabel}
-              onChange={(event) => setDeviceLabel(event.target.value)}
-            />
+      {envRoutes.length > 0 ? (
+        <div className={`grid gap-3 ${compact ? "" : "sm:grid-cols-2"}`}>
+          {canMintToken ? (
+            <Field label="Nome do celular (opcional)">
+              <Input
+                maxLength={120}
+                placeholder="Ex.: Celular consultório 1"
+                value={deviceLabel}
+                onChange={(event) => setDeviceLabel(event.target.value)}
+              />
+            </Field>
+          ) : null}
+          <Field label="Prioridade de conexão">
+            <Select
+              value={preference}
+              onChange={(event) => {
+                const value = event.target.value;
+                const next: RouteOrderPreference =
+                  value === "lan-first" || value === "tailscale-first" ? value : "auto";
+                setPreference(next);
+                saveRoutePreference(next);
+              }}
+            >
+              <option value="auto">Automático</option>
+              <option value="lan-first">Rede local (LAN) primeiro</option>
+              <option value="tailscale-first">Tailscale primeiro</option>
+            </Select>
           </Field>
-        ) : null}
-        <Field label="Prioridade de conexão">
-          <Select
-            value={preference}
-            onChange={(event) => {
-              const value = event.target.value;
-              const next: RouteOrderPreference =
-                value === "lan-first" || value === "tailscale-first" ? value : "auto";
-              setPreference(next);
-              saveRoutePreference(next);
-            }}
-          >
-            <option value="auto">Automático (Tailscale HTTPS + fallback LAN)</option>
-            <option value="lan-first">Rede local (LAN) primeiro</option>
-            <option value="tailscale-first">Tailscale primeiro</option>
-          </Select>
-        </Field>
-        <Field label="Formato do QR Code">
-          <Select
-            value={scheme}
-            onChange={(event) => setScheme(event.target.value === "app" ? "app" : "web")}
-          >
-            <option value="web">Universal (câmera do celular, navegador ou app Android)</option>
-            <option value="app">Direto para o app Android</option>
-          </Select>
-        </Field>
-      </div>
+        </div>
+      ) : null}
 
-      {canMintToken ? (
+      {canMintToken && envRoutes.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -254,32 +225,37 @@ export function ConnectDeviceQrCard({
         </div>
       ) : null}
 
-      {qrResult && !qrResult.error ? (
-        <div className="grid gap-4 rounded-xl border border-clinical-border bg-clinical-surface-subtle p-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center">
-          <div className="mx-auto rounded-xl border border-clinical-border bg-white p-3 text-black shadow-xs">
-            {/* eslint-disable jsx-a11y/prefer-tag-over-role -- The server connection QR is inline SVG geometry; img role exposes its accessible label. */}
-            <svg
-              role="img"
-              aria-label="QR Code de conexão única ao servidor Pluma Health"
-              data-testid="server-connect-qr"
-              viewBox={`0 0 ${qrResult.size} ${qrResult.size}`}
-              shapeRendering="crispEdges"
-              className="size-48 max-w-full"
-            >
-              <rect width={qrResult.size} height={qrResult.size} fill="#fff" />
-              <path d={qrResult.path} fill="currentColor" />
-            </svg>
-            {/* eslint-enable jsx-a11y/prefer-tag-over-role */}
-          </div>
-          <div className="grid min-w-0 gap-2.5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-clinical-text">
-              <Smartphone size={16} className="text-clinical-primary" />
-              <span>Aponte a câmera do celular ou cole no app Android</span>
+      {qrResult?.link ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-4 rounded-xl border border-clinical-border bg-clinical-surface-subtle p-4">
+          {!qrResult.error && (
+            <div className="mx-auto min-w-0 rounded-xl border border-clinical-border bg-white p-3 text-black shadow-xs">
+              {/* eslint-disable jsx-a11y/prefer-tag-over-role -- The server connection QR is inline SVG geometry; img role exposes its accessible label. */}
+              <svg
+                role="img"
+                aria-label="QR Code de conexão única ao servidor Pluma Health"
+                data-testid="server-connect-qr"
+                viewBox={`0 0 ${qrResult.size} ${qrResult.size}`}
+                shapeRendering="crispEdges"
+                width={Math.max(192, qrResult.size * 3)}
+                className="h-auto max-w-full"
+              >
+                <rect width={qrResult.size} height={qrResult.size} fill="#fff" />
+                <path d={qrResult.path} fill="currentColor" />
+              </svg>
+              {/* eslint-enable jsx-a11y/prefer-tag-over-role */}
+            </div>
+          )}
+          <div className="grid min-w-0 flex-1 basis-56 gap-2.5">
+            <div className="flex items-start gap-2 text-sm font-semibold text-clinical-text">
+              <Smartphone size={16} className="mt-0.5 shrink-0 text-clinical-primary" />
+              <span>
+                {qrResult.error
+                  ? "O QR não coube. Copie o link e cole no app Android."
+                  : "Escaneie o QR no app Android ou na câmera do celular"}
+              </span>
             </div>
             <p className="text-xs text-clinical-muted">
-              O celular salva a lista de rotas automaticamente e entra na tela de login do seu
-              perfil. Depois disso, basta abrir o app ou a função Microfone sem configurar endereços
-              novamente.
+              Confirme o endereço da clínica no celular e entre com sua conta.
             </p>
             <Field label="Link de conexão única">
               <Input readOnly value={qrResult.link} data-testid="server-connect-link" />

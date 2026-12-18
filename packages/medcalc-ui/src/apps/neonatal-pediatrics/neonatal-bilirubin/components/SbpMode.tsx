@@ -596,7 +596,7 @@ export default function SbpMode({ shared }: SbpModeProps) {
 
         <CalculatorChartPanel
           title="Curvas de Diretrizes SBP 2021"
-          subtitle={`SBP • IG ${gaLabel} sem • Idade da amostra ${clinicalResult?.latestMeasurement.ageHours ?? "—"}h`}
+          subtitle={`SBP • IG ${gaLabel === "não informada" ? "não informada" : `${gaLabel} sem`} • Idade da amostra ${clinicalResult?.latestMeasurement.ageHours ?? "—"}h`}
           tone="periwinkle"
         >
           {clinicalResult && chart?.ok && chart.value.protocol === "sbp" ? (

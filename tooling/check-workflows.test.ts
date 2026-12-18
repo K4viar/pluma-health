@@ -40,8 +40,31 @@ describe("GitHub Actions workflow hardening", () => {
       expect(content).not.toContain("pull_request_target");
       expect(content).toMatch(/^permissions:\r?\n {2}contents: read\r?$/mu);
       expect(content).not.toMatch(/\bwrite-all\b/u);
-      expect(content).not.toMatch(/^\s+[\w-]+:\s*write\b/mu);
+      const writeLines = [...content.matchAll(/^\s+([\w-]+:\s*write)\b/gmu)].map(
+        (match) => match[1],
+      );
+      if (file === "android-release.yml") {
+        expect(writeLines).toEqual(["contents: write"]);
+      } else {
+        expect(writeLines).toEqual([]);
+      }
     });
+
+    if (file === "android-release.yml") {
+      test(`${file} isolates contents: write inside the secret-free publish job`, () => {
+        const publishStart = content.search(/^ {2}publish:\r?$/mu);
+        expect(publishStart).toBeGreaterThan(-1);
+        const beforePublish = content.slice(0, publishStart);
+        const publishJob = content.slice(publishStart);
+        expect(beforePublish).not.toMatch(/^\s+[\w-]+:\s*write\b/mu);
+        expect(publishJob).toMatch(/^ {4}needs:\s*\[build,\s*sign\]\r?$/mu);
+        expect(publishJob).toMatch(/^ {4}permissions:\r?\n {6}contents: write\r?$/mu);
+        expect(publishJob).not.toMatch(/^\s+environment:/mu);
+        expect(publishJob).not.toContain("secrets.");
+        expect(publishJob).not.toContain("actions/checkout@");
+        expect(publishJob).toContain("sha256sum -c");
+      });
+    }
 
     test(`${file} pins every external action to a 40-char commit SHA`, () => {
       expectPinnedExternalActions(content);

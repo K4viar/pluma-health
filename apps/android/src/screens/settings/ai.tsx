@@ -7,7 +7,7 @@ import {
 import {
   emptyProvider,
   providerForm,
-  validateAiSettings,
+  personalAiSettings,
   type ProviderForm,
 } from "@pluma/client-runtime/ai-settings-form";
 import { useQuery } from "@tanstack/react-query";
@@ -134,29 +134,27 @@ function AiForm({ hub, settings }: { hub: Hub; settings: typeof PublicClinicianA
   return (
     <>
       <Message>
-        O salvamento atualiza todas as funções. Informe novamente as credenciais dos provedores
-        ativos.
+        As funções gerenciadas pelo servidor são configuradas no computador da clínica. Para salvar,
+        informe novamente as credenciais dos provedores pessoais ativos.
       </Message>
-      {AiRole.literals.map((role) => (
-        <Provider
-          key={role}
-          role={role}
-          value={edits[role] ?? providerForm(settings[role])}
-          change={(f) => setEdits({ ...edits, [role]: f })}
-        />
-      ))}
+      {AiRole.literals.map((role) =>
+        settings.managedRoles?.includes(role) ? (
+          <Section key={role} title={aiRoleLabels[role]}>
+            <Message>Gerenciado pelo servidor</Message>
+          </Section>
+        ) : (
+          <Provider
+            key={role}
+            role={role}
+            value={edits[role] ?? providerForm(settings[role])}
+            change={(f) => setEdits({ ...edits, [role]: f })}
+          />
+        ),
+      )}
       <Save
         label="Salvar provedores de IA"
         disabled={!Object.keys(edits).length}
-        run={async () =>
-          hub.settings.updateAiSettings(
-            validateAiSettings(
-              Object.fromEntries(
-                AiRole.literals.map((role) => [role, edits[role] ?? providerForm(settings[role])]),
-              ),
-            ),
-          )
-        }
+        run={async () => hub.settings.updateAiSettings(personalAiSettings(settings, edits))}
         done={() => setEdits({})}
       />
     </>

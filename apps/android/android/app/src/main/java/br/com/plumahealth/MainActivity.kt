@@ -16,7 +16,8 @@ class MainActivity : ReactActivity() {
 
     private fun receive(intent: Intent) {
         if (intent.action != Intent.ACTION_VIEW) return
-        val link = intent.dataString ?: return
+        val link = intent.getStringExtra("plumaUrl") ?: return
+        intent.removeExtra("plumaUrl")
         intent.data = null
         intent.action = Intent.ACTION_MAIN
         CaptureLinks.remember(link)

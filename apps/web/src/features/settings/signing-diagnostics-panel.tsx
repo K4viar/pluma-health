@@ -9,7 +9,7 @@ import {
 } from "@pluma/contracts/patient-document";
 import { requestSigning } from "../vidaas-signing-panel";
 import { fileToBase64 } from "../patient-detail/helpers";
-import { Button } from "../../components/ui/primitives";
+import { Button, Field, FileInput, Input, Select } from "../../components/ui/primitives";
 
 export function SigningDiagnosticsPanel() {
   const status = useQuery({
@@ -215,9 +215,8 @@ export function SigningDiagnosticsPanel() {
             Sem dados de pacientes. Autorize a assinatura de teste e valide o PDF baixado em
             validar.iti.gov.br.
           </p>
-          <label>
-            Método
-            <select
+          <Field label="Método">
+            <Select
               value={selected}
               disabled={smoke.isPending}
               onChange={(e) => {
@@ -231,14 +230,14 @@ export function SigningDiagnosticsPanel() {
               {status.data.windows && <option value="windows">VIDaaS Connect / Windows</option>}
               {status.data.a1 && <option value="a1">A1 (.pfx / .p12)</option>}
               {status.data.pkcs11 && <option value="pkcs11">A3 (PKCS#11)</option>}
-            </select>
-          </label>
+            </Select>
+          </Field>
           {!status.data.bound && (
-            <label>
-              CPF do titular
-              <input
+            <Field label="CPF do titular">
+              <Input
                 inputMode="numeric"
                 maxLength={11}
+                placeholder="Somente números"
                 value={cpf}
                 disabled={smoke.isPending}
                 onChange={(e) => {
@@ -246,48 +245,51 @@ export function SigningDiagnosticsPanel() {
                   setFingerprint("");
                 }}
               />
-            </label>
+            </Field>
           )}
           {selected === "windows" ? (
-            <label>
-              Certificado
-              <select
-                value={fingerprint}
-                disabled={smoke.isPending}
-                onChange={(e) => setFingerprint(e.target.value)}
-              >
-                <option value="">Selecione</option>
-                {testCerts.data?.certificates.map((cert) => (
-                  <option key={cert.fingerprint} value={cert.fingerprint}>
-                    {cert.subject}
-                  </option>
-                ))}
-              </select>
-              {testCerts.isError && <span role="alert">{testCerts.error.message}</span>}
-            </label>
+            <div className="grid gap-1">
+              <Field label="Certificado">
+                <Select
+                  value={fingerprint}
+                  disabled={smoke.isPending}
+                  onChange={(e) => setFingerprint(e.target.value)}
+                >
+                  <option value="">Selecione</option>
+                  {testCerts.data?.certificates.map((cert) => (
+                    <option key={cert.fingerprint} value={cert.fingerprint}>
+                      {cert.subject}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {testCerts.isError && (
+                <span className="text-xs text-clinical-danger-ink" role="alert">
+                  {testCerts.error.message}
+                </span>
+              )}
+            </div>
           ) : (
             <>
               {selected === "a1" && (
-                <label>
-                  Certificado
-                  <input
-                    type="file"
+                <Field label="Certificado">
+                  <FileInput
                     accept=".pfx,.p12"
                     disabled={smoke.isPending}
+                    fileName={pfx?.name ?? null}
                     onChange={(e) => setPfx(e.target.files?.[0] ?? null)}
                   />
-                </label>
+                </Field>
               )}
-              <label>
-                Senha / PIN
-                <input
+              <Field label="Senha / PIN">
+                <Input
                   type="password"
                   autoComplete="off"
                   value={password}
                   disabled={smoke.isPending}
                   onChange={(e) => setPassword(e.target.value)}
                 />
-              </label>
+              </Field>
             </>
           )}
           <Button

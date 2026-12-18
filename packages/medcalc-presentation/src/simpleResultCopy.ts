@@ -21,7 +21,7 @@ export function formatSimpleResultShortCopy(
   result: SimpleCalculatorResult,
   inputs: readonly CalculatorInputReviewItem[] = [],
 ): string {
-  const primaryValue = `${result.value}${result.unit ? ` ${result.unit}` : ""}`;
+  const primaryValue = `${formatReviewedValue(result.value)}${result.unit ? ` ${result.unit}` : ""}`;
   const headerParts = [`${identity.name} (v${identity.version}): ${result.title} ${primaryValue}`];
   if (result.interpretation.summary) headerParts.push(result.interpretation.summary);
   const lines = [headerParts.join(" — ")];
@@ -34,7 +34,7 @@ export function formatSimpleResultShortCopy(
     const components = selectedItems
       .map(({ label, value, unit, points }) => {
         const contribution = points === undefined ? "" : ` (${points > 0 ? "+" : ""}${points})`;
-        return `${label}: ${value}${unit ? ` ${unit}` : ""}${contribution}`;
+        return `${label}: ${formatReviewedValue(value)}${unit ? ` ${unit}` : ""}${contribution}`;
       })
       .join("; ");
     if (components && (hasPoints || components.length <= 240))
@@ -54,7 +54,7 @@ export function formatSimpleResultShortCopy(
 }
 
 const itemText = (item: { label: string; value: string | number; unit?: string | undefined }) =>
-  `${item.label}: ${item.value}${item.unit ? ` ${item.unit}` : ""}`;
+  `${item.label}: ${formatReviewedValue(item.value)}${item.unit ? ` ${item.unit}` : ""}`;
 
 export function formatSimpleResultCopy(
   identity: Pick<CalculatorMetadata, "name" | "version" | "references">,
@@ -63,7 +63,7 @@ export function formatSimpleResultCopy(
 ): string {
   const blocks = [
     `${identity.name} — versão ${identity.version}`,
-    `${result.title}: ${result.value}${result.unit ? ` ${result.unit}` : ""}`,
+    `${result.title}: ${formatReviewedValue(result.value)}${result.unit ? ` ${result.unit}` : ""}`,
   ];
   if (inputs.length)
     blocks.push(

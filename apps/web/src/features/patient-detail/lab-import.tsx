@@ -36,6 +36,7 @@ export function LabImport({
       </Button>
       {open && (
         <LabImportDialog
+          key={consultationId ?? "none"}
           patientId={patientId}
           consultationId={consultationId}
           onClose={() => setOpen(false)}

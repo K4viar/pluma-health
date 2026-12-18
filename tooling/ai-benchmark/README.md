@@ -195,7 +195,7 @@ not KV-cache reuse and is not a substitute for the ZDR or clinical review policy
 
 Run `bun tooling/ai-benchmark/cache-burst.ts --base-url http://127.0.0.1:11234/v1 --report output/cache-burst.json` against an isolated local Inkling server. Restart between slot configurations. The 26-operation diagnostic alternates two conversations, requests unrelated short work, generates independent documents (including a corrected attachment), and issues concurrent requests. Short diagnostic answers are not clinical validation.
 
-The managed runtime accepts opt-in `PLUMA_INKLING_PARALLEL` (1–4, default 1) and `PLUMA_INKLING_CONTEXT` (4096–73728, default 4096) with a combined context budget of 73728 tokens. The queue is bounded at 16 waiting requests and a 90-second timeout. The context budget is a guard, not a VRAM guarantee; validate on the target hardware.
+The managed runtime accepts `PLUMA_INKLING_PARALLEL` and `PLUMA_INKLING_CONTEXT` overrides within the limits in [inkling-profile.ts](../../packages/server-runtime/src/services/local-resources/inkling-profile.ts). Keep enough room for the clinical sources, the calculator tool schema and the generated response together. Validate GPU memory use on the target hardware.
 
 Use `--cases assistant-cache-dialogue,assistant-cache-dialogue-heavy --local-prefix-cache --stable-assistant-context` to measure the experimental stable-evidence layout. The heavy case crosses the rolling 12-message history boundary, corrects an attachment, and changes action. The physician prompt and existing evidence are preserved; default layout and Cloud ZDR remain unchanged.
 

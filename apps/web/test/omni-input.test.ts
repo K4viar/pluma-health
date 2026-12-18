@@ -50,6 +50,42 @@ describe("omni input parser", () => {
         input: { category: "allergy", label: "dipirona", details: "rash", status: "active" },
       },
     });
+    expect(parseOmniInput("alergia contraste iodado: broncoespasmo", now)).toMatchObject({
+      ok: true,
+      command: {
+        type: "safety",
+        input: {
+          category: "allergy",
+          label: "contraste iodado",
+          details: "broncoespasmo",
+          status: "active",
+        },
+      },
+    });
+    expect(parseOmniInput("alerta Risco cardiovascular elevado", now)).toMatchObject({
+      ok: true,
+      command: {
+        type: "safety",
+        input: {
+          category: "alert",
+          label: "Risco cardiovascular elevado",
+          details: "",
+          status: "active",
+        },
+      },
+    });
+    expect(parseOmniInput("alerta Risco de queda: idoso polimedicado", now)).toMatchObject({
+      ok: true,
+      command: {
+        type: "safety",
+        input: {
+          category: "alert",
+          label: "Risco de queda",
+          details: "idoso polimedicado",
+          status: "active",
+        },
+      },
+    });
     expect(parseOmniInput("problema hipertensão ativo", now)).toMatchObject({
       ok: true,
       command: {

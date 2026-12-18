@@ -64,9 +64,11 @@ export function Modal({
       }}
       onPointerDown={(event) => {
         backdropPress.current = event.target === event.currentTarget;
+        if (backdropPress.current) event.preventDefault();
       }}
       onClick={(event) => {
-        if (backdropPress.current && event.target === event.currentTarget) onClose();
+        if (backdropPress.current && event.target === event.currentTarget && event.detail <= 1)
+          onClose();
         backdropPress.current = false;
       }}
       onKeyDown={(event) => {

@@ -9,6 +9,7 @@ import {
   type UpsertPatientExtendedProfileInput,
 } from "@pluma/contracts/clinical/workspace-ops";
 import { civilDate, localCalendarDay } from "@pluma/shared/agenda-calendar";
+import { formatUserError } from "@pluma/shared/errors";
 import { formatDate } from "@pluma/shared/patient-display";
 import { Action, ActionRow, Banner, Dialog, Field, Message, Section, SelectField } from "../../ui";
 import { keyedContent } from "../../list-content";
@@ -851,8 +852,8 @@ export function ExtendedProfile({
               />
             </>
           ) : null}
-          {archive.error ? <Message error>{archive.error.message}</Message> : null}
-          {restore.error ? <Message error>{restore.error.message}</Message> : null}
+          {archive.error ? <Message error>{formatUserError(archive.error)}</Message> : null}
+          {restore.error ? <Message error>{formatUserError(restore.error)}</Message> : null}
         </Section>
       ) : null}
       {review ? (

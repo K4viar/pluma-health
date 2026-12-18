@@ -4,7 +4,7 @@ import {
   scribeSectionBlocks,
 } from "@pluma/client-runtime/acoustic-review";
 import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
-import { clinicalTemplateFieldLabel } from "@pluma/shared/rich-text";
+import { clinicalSectionLabel } from "@pluma/shared/rich-text";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import type { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import type { PendingReviewItem } from "@pluma/contracts/realtime/audio-stream";
@@ -34,6 +34,7 @@ export function EncounterProposals({
   manualSections,
   editable,
   recording,
+  generatingAutomatically,
 }: {
   props: PatientPanelProps;
   client: EncounterRealtimeClient;
@@ -41,6 +42,7 @@ export function EncounterProposals({
   manualSections: Readonly<Record<string, string>>;
   editable: boolean;
   recording: boolean;
+  generatingAutomatically: boolean;
 }) {
   const { hub, patient, open, user } = props;
   const discovery = useCalculatorDiscovery(hub, user.id, editable);
@@ -65,6 +67,8 @@ export function EncounterProposals({
     enabled: editable,
   });
   const missingRouter = providers.isSuccess && providers.data.score_router?.kind !== "d1_2b";
+  const missingRx = providers.isSuccess && !providers.data.rx_selector;
+  const missingText = providers.isSuccess && !providers.data.scribe;
   useEffect(() => () => request.current?.abort(), []);
   function startProposal() {
     request.current?.abort();
@@ -267,16 +271,27 @@ export function EncounterProposals({
         </>
       )}
       {cancelled && <Message>Geração cancelada.</Message>}
-      {editable && missingRouter && discovery.preferences.data?.enabled !== false && (
-        <>
-          <Message>Ative o modelo de decisão ou selecione uma calculadora sob demanda.</Message>
-          <Action
-            secondary
-            label="Preparar IA"
-            onPress={() => open({ name: "settings", section: "ai" })}
-          />
-        </>
-      )}
+      {editable &&
+        (missingText ||
+          missingRx ||
+          (missingRouter && discovery.preferences.data?.enabled !== false)) && (
+          <>
+            {missingText && (
+              <Message>Configure o modelo de texto para redigir a partir da transcrição.</Message>
+            )}
+            {missingRouter && discovery.preferences.data?.enabled !== false && (
+              <Message>Ative a seleção de escores ou escolha uma calculadora manualmente.</Message>
+            )}
+            {missingRx && (
+              <Message>Configure a seleção de prescrições para receber sugestões.</Message>
+            )}
+            <Action
+              secondary
+              label="Preparar IA"
+              onPress={() => open({ name: "settings", section: "ai" })}
+            />
+          </>
+        )}
       {read.error && <Message error>{read.error.message}</Message>}
       {points.length > 0 && (
         <Action
@@ -311,9 +326,9 @@ export function EncounterProposals({
         />
       )}
       <Action
-        label="Gerar rascunho Scribe"
+        label="Gerar rascunho clínico"
         secondary
-        disabled={!editable || generating}
+        disabled={!editable || generating || generatingAutomatically}
         onPress={() => scribe.mutate(startProposal())}
       />
       {scribe.error && !cancelled && <Message error>{scribe.error.message}</Message>}
@@ -323,7 +338,7 @@ export function EncounterProposals({
             <Message
               key={key}
               error
-            >{`Conflito em ${clinicalTemplateFieldLabel(conflict.field)}. Valor manual preservado.`}</Message>
+            >{`Conflito em ${clinicalSectionLabel(conflict.field)}. Valor manual preservado.`}</Message>
           ))}
           {draft.generation === "sources" && (
             <Message>
@@ -333,13 +348,13 @@ export function EncounterProposals({
           {Object.entries(draft.fieldReviews ?? {})
             .filter(([, field]) => field.status !== "filled")
             .map(([key, field]) => (
-              <Section key={key} title={clinicalTemplateFieldLabel(key) + " — campo pendente"}>
+              <Section key={key} title={clinicalSectionLabel(key) + " — campo pendente"}>
                 <Message>{field.reason}</Message>
                 {mark(draft.pendingReview, key)}
               </Section>
             ))}
           {Object.entries(draft.sections).map(([heading, text]) => (
-            <Section key={heading} title={clinicalTemplateFieldLabel(heading)}>
+            <Section key={heading} title={clinicalSectionLabel(heading)}>
               <Message>{text}</Message>
               {mark(draft.pendingReview, heading)}
               {!draft.fieldReviews && !!text.trim() && draft.conflicts.length === 0 && (
@@ -379,6 +394,7 @@ export function EncounterProposals({
         disabled={
           !editable ||
           generating ||
+          generatingAutomatically ||
           missingRouter ||
           discovery.preferences.isPending ||
           discovery.preferences.data?.enabled === false
@@ -496,7 +512,7 @@ export function EncounterProposals({
       <Action
         label="Sugerir prescrições"
         secondary
-        disabled={!editable || generating}
+        disabled={!editable || generating || generatingAutomatically || missingRx}
         onPress={() => rx.mutate(startProposal())}
       />
       {rx.error && !cancelled && <Message error>{rx.error.message}</Message>}

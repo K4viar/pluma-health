@@ -22,19 +22,28 @@ export function NetworkSettings({
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-3 py-1.5">
-          <dt className="text-clinical-muted">Driver</dt>
-          <dd className="font-mono text-right text-clinical-text">
+          <dt className="text-clinical-muted">Armazenamento</dt>
+          <dd className="min-w-0 break-all font-mono text-right text-clinical-text">
             {status?.database.driver ?? "—"}
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-3 py-1.5">
-          <dt className="text-clinical-muted">Host</dt>
-          <dd className="font-mono text-right text-clinical-text">{status?.network.host ?? "—"}</dd>
+          <dt className="text-clinical-muted">Servidor</dt>
+          <dd className="min-w-0 break-all font-mono text-right text-clinical-text">
+            {status?.network.host ?? "—"}
+          </dd>
         </div>
         <div className="flex items-baseline justify-between gap-3 py-1.5">
           <dt className="text-clinical-muted">Modo</dt>
           <dd className="text-right font-medium text-clinical-text">
-            {status?.network.mode ?? "—"}
+            {status
+              ? {
+                  localhost: "Neste computador",
+                  lan: "Rede local",
+                  tailscale: "Tailscale",
+                  custom: "Personalizado",
+                }[status.network.mode]
+              : "—"}
           </dd>
         </div>
       </dl>
@@ -57,19 +66,39 @@ export function EndpointSettings({
 }) {
   const localOrigin = status?.network.mode === "localhost" ? status.network.origin : undefined;
   const tailscaleConfigured = environment?.environment.capabilities.tailscaleAccess === true;
+  const localOnly = environment?.environment.capabilities.localOnly;
   return (
     <Panel>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Acesso local e Tailscale</h2>
           <p className="mt-1 text-sm text-clinical-muted">
-            Ambiente: {environment?.environment.label ?? "—"} · Versão:{" "}
-            {environment?.environment.serverVersion ?? "—"} · Status:{" "}
-            {environment?.status ?? "verificando"}
+            {environment
+              ? `${environment.environment.label} ${environment.environment.serverVersion} · ${
+                  {
+                    starting: "Iniciando",
+                    ready: "Em funcionamento",
+                    degraded: "Acesso limitado",
+                    locked: "Cofre bloqueado",
+                    stopping: "Encerrando",
+                    failed: "Falha no servidor",
+                  }[environment.status]
+                }`
+              : "Verificando a conexão…"}
           </p>
         </div>
-        <ConnectPhoneDialogButton canMintToken={canMintToken} />
+        {environment && !localOnly && <ConnectPhoneDialogButton canMintToken={canMintToken} />}
       </div>
+      {localOnly && (
+        <div className="mt-3 grid gap-1 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface px-3 py-2 text-sm text-clinical-warning-ink">
+          <p className="font-semibold">Acesso restrito a este computador</p>
+          <p>
+            {canMintToken
+              ? "Para conectar um celular, configure um endereço HTTPS pela rede da clínica ou pelo Tailscale. O QR Code aparecerá aqui quando o servidor anunciar o endereço."
+              : "Peça ao administrador da clínica para configurar o acesso por HTTPS. Este endereço local não funciona no celular."}
+          </p>
+        </div>
+      )}
       <div className="mt-4 grid gap-3">
         {environment?.endpoints.map((endpoint) => (
           <EndpointRow
@@ -174,7 +203,7 @@ function EndpointRow({ label, provider, url }: { label: string; provider: string
     <div className="rounded-lg border border-clinical-border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-medium">{label}</p>
-        <Badge tone={tone}>{provider}</Badge>
+        <Badge tone={tone}>{provider === "loopback" ? "Uso local" : "HTTPS"}</Badge>
       </div>
       <p className="mt-1 break-all text-clinical-muted">{url}</p>
       <div className="mt-2 flex flex-wrap gap-2">

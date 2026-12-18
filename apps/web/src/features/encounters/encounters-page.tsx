@@ -334,7 +334,7 @@ function EncountersList() {
                   }}
                 />
               )}
-              <div className="min-w-40 flex-1">
+              <div className="min-w-0 flex-1 basis-40">
                 {trashed ? (
                   <p className="font-semibold">{row.title}</p>
                 ) : (
@@ -350,61 +350,63 @@ function EncountersList() {
                   {row.patientName} · {formatDate(row.consultationDate)}
                 </p>
               </div>
-              <Badge tone={row.status === "completed" ? "slate" : "blue"}>
-                {row.status === "completed" ? "Concluído" : "Em andamento"}
-              </Badge>
-              {trashed ? (
-                canWrite && (
-                  <Button
-                    variant="secondary"
-                    disabled={change.isPending}
-                    onClick={() => change.mutate({ type: "restore", row })}
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <Badge tone={row.status === "completed" ? "slate" : "blue"}>
+                  {row.status === "completed" ? "Concluído" : "Em andamento"}
+                </Badge>
+                {trashed ? (
+                  canWrite && (
+                    <Button
+                      variant="secondary"
+                      disabled={change.isPending}
+                      onClick={() => change.mutate({ type: "restore", row })}
+                    >
+                      Restaurar
+                    </Button>
+                  )
+                ) : (
+                  <DropdownMenu
+                    label={`Ações de ${row.title}`}
+                    align="end"
+                    trigger={<MoreHorizontal size={19} aria-hidden="true" />}
+                    triggerClassName="flex size-11 items-center justify-center hover:bg-clinical-surface-subtle"
                   >
-                    Restaurar
-                  </Button>
-                )
-              ) : (
-                <DropdownMenu
-                  label={`Ações de ${row.title}`}
-                  align="end"
-                  trigger={<MoreHorizontal size={19} aria-hidden="true" />}
-                  triggerClassName="flex size-11 items-center justify-center hover:bg-clinical-surface-subtle"
-                >
-                  <DropdownMenuItem onClick={() => void open(row)}>
-                    Abrir atendimento
-                  </DropdownMenuItem>
-                  {canWrite && (
-                    <DropdownMenuItem
-                      onClick={() => {
-                        if (row.status === "in_progress") void open(row, { info: 1 });
-                        else {
+                    <DropdownMenuItem onClick={() => void open(row)}>
+                      Abrir atendimento
+                    </DropdownMenuItem>
+                    {canWrite && (
+                      <DropdownMenuItem
+                        onClick={() => {
+                          if (row.status === "in_progress") void open(row, { info: 1 });
+                          else {
+                            change.reset();
+                            setRename(row.title);
+                            setRenaming(row);
+                          }
+                        }}
+                      >
+                        Renomear
+                      </DropdownMenuItem>
+                    )}
+                    {canWrite && row.status === "in_progress" && (
+                      <DropdownMenuItem onClick={() => void open(row, { review: 1 })}>
+                        Finalizar atendimento
+                      </DropdownMenuItem>
+                    )}
+                    {canWrite && (
+                      <DropdownMenuItem
+                        onClick={() => {
                           change.reset();
-                          setRename(row.title);
-                          setRenaming(row);
-                        }
-                      }}
-                    >
-                      Renomear
-                    </DropdownMenuItem>
-                  )}
-                  {canWrite && row.status === "in_progress" && (
-                    <DropdownMenuItem onClick={() => void open(row, { review: 1 })}>
-                      Finalizar atendimento
-                    </DropdownMenuItem>
-                  )}
-                  {canWrite && (
-                    <DropdownMenuItem
-                      onClick={() => {
-                        change.reset();
-                        setReason("");
-                        setTrash([row]);
-                      }}
-                    >
-                      Enviar para lixeira
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenu>
-              )}
+                          setReason("");
+                          setTrash([row]);
+                        }}
+                      >
+                        Enviar para lixeira
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenu>
+                )}
+              </div>
             </li>
           ))}
         </ul>

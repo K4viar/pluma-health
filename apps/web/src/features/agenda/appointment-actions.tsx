@@ -108,10 +108,12 @@ export function AppointmentActions({
   appointment,
   canWrite,
   actions,
+  align = "end",
 }: {
   appointment: Appointment;
   canWrite: boolean;
   actions: ReturnType<typeof useAppointmentActions>;
+  align?: "start" | "end";
 }) {
   const { id: appointmentId, patientId, status } = appointment;
   const info = appointmentStatuses[status];
@@ -121,8 +123,10 @@ export function AppointmentActions({
 
   return (
     <>
-      <div className="grid justify-items-start gap-2 md:justify-items-end">
-        <div className="flex flex-wrap gap-2">
+      <div
+        className={`grid justify-items-start gap-2 ${align === "end" ? "md:justify-items-end" : ""}`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
           <Badge tone={info.tone}>{info.label}</Badge>
           {canWrite && patientId && (status === "scheduled" || status === "in_progress") ? (
             <Button

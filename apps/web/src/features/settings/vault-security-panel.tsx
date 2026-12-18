@@ -242,11 +242,13 @@ export function VaultSecurityPanel() {
         </div>
 
         <div className="grid gap-3 rounded-lg border border-clinical-border p-4">
-          <h3 className="font-medium text-clinical-text">Seletor de perfis na rede local (LAN)</h3>
+          <h3 className="font-medium text-clinical-text">
+            Seletor de perfis na rede local ou Tailscale
+          </h3>
           <p className="text-sm text-clinical-muted">
             Por padrão, a lista clicável de perfis fica visível apenas neste computador (127.0.0.1 /
-            ::1). Em outros equipamentos da rede local, os profissionais entram com e-mail ou nome
-            cadastrado e senha sem enumerar perfis.
+            ::1). Em outros equipamentos da rede local ou do Tailscale, os profissionais entram com
+            e-mail ou nome cadastrado e senha sem enumerar perfis.
           </p>
           <label className="flex items-start gap-3 text-sm">
             <input
@@ -257,7 +259,7 @@ export function VaultSecurityPanel() {
               onChange={(event) => lanSelectorMutation.mutate(event.target.checked)}
             />
             <span className="font-medium text-clinical-text">
-              Exibir lista de perfis clicáveis em acessos pela rede local (LAN)
+              Exibir lista de perfis clicáveis em acessos pela rede local ou Tailscale
             </span>
           </label>
           {lanSelectorMutation.error ? (
@@ -267,7 +269,7 @@ export function VaultSecurityPanel() {
           ) : null}
           {lanSelectorMutation.isSuccess ? (
             <output className="block text-sm text-clinical-primary">
-              Política de seletor de perfis na LAN atualizada.
+              Política de seletor de perfis em acessos remotos atualizada.
             </output>
           ) : null}
         </div>

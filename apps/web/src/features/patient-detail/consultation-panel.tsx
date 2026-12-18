@@ -51,7 +51,6 @@ import {
   LoadingNotice,
   Panel,
   Select,
-  SectionHeader,
   Textarea,
 } from "../../components/ui/primitives";
 import {
@@ -786,28 +785,27 @@ function EncounterNoteEditor({
     !discardMutation.isPending;
   const notePanel = (
     <Panel className={view ? "min-w-0 text-clinical-text" : "hidden"}>
-      <SectionHeader
-        title="Registro do atendimento"
-        description="Motivo, avaliação e conduta são obrigatórios para concluir. Ctrl+S salva."
-      />
-
-      <fieldset disabled={!canWrite || discardMutation.isPending} className="grid min-w-0 gap-4">
-        {view === "evolution" && (
-          <Button
-            type="button"
-            variant="secondary"
-            className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1 text-left"
-            aria-expanded={summaryExpanded}
-            aria-controls={summaryId}
-            onClick={() => setSummaryExpanded(!summaryExpanded)}
-          >
-            <span>Resumo obrigatório ({summaryCount}/3 preenchidos)</span>
-            <span className="inline-flex items-center gap-1 text-clinical-muted">
-              {summaryExpanded ? "Ocultar" : "Expandir"}
-              {summaryExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-            </span>
-          </Button>
-        )}
+      <fieldset disabled={!canWrite || discardMutation.isPending} className="grid min-w-0 gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <h3 className="text-sm font-semibold">Registro do atendimento</h3>
+          {view === "evolution" && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1 text-left"
+              aria-expanded={summaryExpanded}
+              aria-controls={summaryId}
+              onClick={() => setSummaryExpanded(!summaryExpanded)}
+            >
+              <span>Resumo obrigatório ({summaryCount}/3)</span>
+              <span className="inline-flex items-center gap-1 text-clinical-muted">
+                {summaryExpanded ? "Ocultar" : "Expandir"}
+                {summaryExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </span>
+            </Button>
+          )}
+        </div>
         <div
           id={summaryId}
           hidden={view === "evolution" && !summaryExpanded}
@@ -1019,8 +1017,12 @@ function EncounterNoteEditor({
             </div>
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2 border-t border-clinical-border bg-clinical-surface py-2 lg:sticky lg:bottom-0 lg:z-[4]">
-          <Button disabled={!canSave} onClick={() => saveMutation.mutate(false)}>
+        <div className="flex flex-wrap items-center gap-2 border-t border-clinical-border py-2">
+          <Button
+            title="Salvar atendimento (Ctrl+S)"
+            disabled={!canSave}
+            onClick={() => saveMutation.mutate(false)}
+          >
             {saveMutation.isPending ? (
               <ActivityIcon kind="upload" size={16} className="text-current" />
             ) : (

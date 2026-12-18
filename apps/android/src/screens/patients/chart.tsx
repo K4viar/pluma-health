@@ -1,5 +1,11 @@
 import type { Consultation } from "@pluma/contracts/consultation";
-import { formatAge, formatCpf, formatDate, nextReturnStartAt } from "@pluma/shared/patient-display";
+import {
+  formatAge,
+  formatCpf,
+  formatDate,
+  formatDateTime,
+  nextReturnStartAt,
+} from "@pluma/shared/patient-display";
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import type { RevisionEntityType } from "@pluma/contracts/revision";
@@ -164,7 +170,11 @@ function ClinicalHistory({
           setLimit(20);
         }}
       />
-      <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
+      <ScrollView
+        horizontal
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ gap: 8, paddingRight: 4 }}
+      >
         {["", ...new Set(rows.map((row) => row.kind))].map((value) => (
           <FilterChip
             key={value}
@@ -291,26 +301,26 @@ function RevisionsPanel({
   return (
     <Section title="Revisões">
       {extra.error && <Message error>{extra.error.message}</Message>}
-      <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
+      <ActionRow>
         {targets.map((item) => (
-          <Action
+          <FilterChip
             key={`${item.type}:${item.id}`}
             label={item.label}
-            secondary={item.id !== target.id || item.type !== target.type}
+            active={item.id === target.id && item.type === target.type}
             onPress={() => {
               setTarget(item);
               setExpanded(undefined);
             }}
           />
         ))}
-      </ScrollView>
+      </ActionRow>
       {history.isPending && <Message activity="load">Carregando revisões…</Message>}
       {history.error && <Message error>{history.error.message}</Message>}
       {history.data?.revisions.length === 0 && <Message>Nenhuma revisão disponível.</Message>}
       {history.data?.revisions.map((item) => (
         <Section key={item.id}>
           <Message>
-            {`${new Date(item.createdAt).toLocaleString("pt-BR")} · ${item.reason}`}
+            {`${formatDateTime(item.createdAt)} · ${item.reason}`}
             {item.conflictStatus === "pending-review" ? " · Aguardando conferência" : null}
           </Message>
           <Action
@@ -433,6 +443,11 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
     enabled: canRead && patient?.id === patientId,
     queryFn: () => hub.records.listPatientSafetyEntries(patientId),
   });
+  const summaryQuery = useQuery({
+    queryKey: ["chart", patientId, "summary"],
+    enabled: canRead && patient?.id === patientId,
+    queryFn: () => hub.records.getClinicalSummary(patientId),
+  });
 
   const records = useQuery({
     queryKey: ["chart", patientId, "consultations"],
@@ -530,6 +545,7 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
           />
           {canWrite && (
             <Action
+              icon="send"
               size="sm"
               secondary
               label="Exportar"
@@ -551,24 +567,35 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
             <ActionRow>
               {(
                 [
-                  ["allergy", "Alergias", "red"],
-                  ["alert", "Alertas", "amber"],
-                  ["problem", "Problemas", "blue"],
-                  ["medication", "Medicamentos", "green"],
+                  ["allergy", "Alergias", "red", summaryQuery.data?.clinicalSummary.allergies],
+                  ["alert", "Alertas", "amber", undefined],
+                  [
+                    "problem",
+                    "Problemas",
+                    "blue",
+                    summaryQuery.data?.clinicalSummary.activeProblems,
+                  ],
+                  [
+                    "medication",
+                    "Medicamentos",
+                    "green",
+                    summaryQuery.data?.clinicalSummary.currentMedications,
+                  ],
                 ] as const
-              ).map(([category, label, tone]) => {
+              ).map(([category, label, tone, summaryFallback]) => {
                 const entries = safety.data.entries.filter(
                   (entry) =>
                     entry.patientId === patientId &&
                     entry.status === "active" &&
                     entry.category === category,
                 );
+                const emptyText = summaryFallback?.trim()
+                  ? "ver resumo (sem item estruturado)"
+                  : "sem registro";
                 return (
                   <Badge key={category} tone={tone}>
                     {label}:{" "}
-                    {entries.length
-                      ? entries.map((entry) => entry.label).join(", ")
-                      : "sem registro"}
+                    {entries.length ? entries.map((entry) => entry.label).join(", ") : emptyText}
                   </Badge>
                 );
               })}

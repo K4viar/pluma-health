@@ -328,6 +328,30 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     await expect(page.getByText("Conexão em tempo real")).toBeVisible();
     await expect(page.getByText("Conectado", { exact: true })).toBeVisible();
 
+    async function checkGuide(section: string, name: string, path: string, heading: string) {
+      await page.goto(origin + "/settings?section=" + section);
+      const [guide] = await Promise.all([
+        app.waitForEvent("window", { timeout: 8000 }),
+        page.getByRole("link", { name }).click(),
+      ]);
+      await expect(guide).toHaveURL(origin + path);
+      await expect(guide.locator("body")).toContainText(heading);
+      await expectIsolatedWindow(app, guide, origin);
+      await guide.close();
+    }
+    await checkGuide(
+      "access",
+      "Guia de acesso remoto",
+      "/docs/access-local.md",
+      "Acesso privado pelo Tailscale Serve",
+    );
+    await checkGuide(
+      "general",
+      "Segurança e lacunas de conformidade",
+      "/docs/security-compliance.md",
+      "Segurança e escopo do Pluma Health",
+    );
+
     await page.goto(origin + "/settings?section=telemetry");
     await expect(page.getByRole("heading", { name: "Histórico local (30 dias)" })).toBeVisible();
     const usage = page.getByRole("checkbox", { name: /Estatísticas de utilização/ });
@@ -350,6 +374,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
       const detail = page.getByRole("region", { name: "Leitura de laudos" });
       await expect(detail.getByText("Não instalado", { exact: true })).toBeVisible();
       await expect(detail.getByRole("button", { name: /Instalar/u })).toBeEnabled();
+      await page.getByText("Local de instalação", { exact: true }).click();
       await page.getByLabel("Pasta dos recursos").fill(join(directory, "OneDrive", "Pluma Health"));
       await page.getByRole("button", { name: "Salvar pasta" }).click();
       await expect(page.getByRole("alert")).toContainText("fora do OneDrive");

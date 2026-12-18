@@ -6,6 +6,7 @@ import {
   parseFiniteNumber,
 } from "@pluma/medcalc-core/shared/lib/numbers";
 import { specializedFieldHints } from "@pluma/medcalc-presentation/native-form";
+import { calculatorLabels } from "@pluma/medcalc-presentation/calculator-labels";
 import { PEDIATRIC_GCS_OPTIONS_BY_AGE } from "@pluma/medcalc-presentation/instruments/glasgow-pediatrica";
 import {
   CATEGORY_NAMES,
@@ -69,219 +70,8 @@ export type FieldNode = BaseField &
     | { kind: "fixed"; value: Scalar }
   );
 
-const vocabulary: Readonly<Record<string, string>> = {
-  age: "Idade",
-  ageYears: "Idade (anos)",
-  ageMonths: "Idade (meses)",
-  ageHours: "Idade (h)",
-  sex: "Sexo",
-  weightKg: "Peso (kg)",
-  heightCm: "Altura (cm)",
-  gestationalAgeWeeks: "Idade gestacional (semanas)",
-  gestationalAgeDays: "Idade gestacional (dias)",
-  gaWeeks: "Idade gestacional (semanas)",
-  gaDays: "Idade gestacional (dias)",
-  birthDate: "Data de nascimento",
-  referenceDate: "Data de referência",
-  birthWeightGrams: "Peso ao nascer (g)",
-  gestationalAge: "Idade gestacional",
-  headCircumferenceCm: "Perímetro cefálico (cm)",
-  measurements: "Medidas",
-  edd: "Data provável do parto",
-  dumDate: "Data da última menstruação",
-  usgDate: "Data da ultrassonografia",
-  usgDays: "Dias na ultrassonografia",
-  usgWeeks: "Semanas na ultrassonografia",
-  manualDays: "Dias informados",
-  manualWeeks: "Semanas informadas",
-  isFirstUltrasound: "É a primeira ultrassonografia?",
-  qtMs: "Intervalo QT (ms)",
-  qrsDurationMs: "Duração do QRS (ms)",
-  rrMs: "Intervalo RR (ms)",
-  heartRate: "Frequência cardíaca (bpm)",
-  rhythmContext: "Contexto do ritmo",
-  oxygenSaturation: "Saturação de oxigênio",
-  respiratoryRate: "Frequência respiratória",
-  diastolicBloodPressure: "Pressão arterial diastólica",
-  systolicBloodPressure: "Pressão arterial sistólica",
-  diastolicMmHg: "Pressão diastólica (mmHg)",
-  systolicMmHg: "Pressão sistólica (mmHg)",
-  baselineCreatinine: "Creatinina basal",
-  currentCreatinine: "Creatinina atual",
-  recentCreatinine: "Creatinina recente",
-  serumCreatinineMgDl: "Creatinina sérica (mg/dL)",
-  mgDl: "Concentração (mg/dL)",
-  collectedAtUnixMinute: "Data e hora da coleta",
-  urineWindows: "Janelas de diurese",
-  startedKrtForAki: "Início de terapia renal substitutiva por LRA",
-  isPregnant: "Gestação",
-  urea: "Ureia",
-  glucose: "Glicemia",
-  sodium: "Sódio",
-  potassium: "Potássio",
-  bicarbonate: "Bicarbonato",
-  chloride: "Cloreto",
-  bilirubin: "Bilirrubina",
-  bilirubinTotal: "Bilirrubina total",
-  platelets: "Plaquetas",
-  albumin: "Albumina",
-  confusion: "Confusão",
-  pulse: "Pulso",
-  eye: "Abertura ocular",
-  verbal: "Resposta verbal",
-  motor: "Resposta motora",
-  appearance: "Cor",
-  grimace: "Resposta a estímulo",
-  activity: "Tônus muscular",
-  respiration: "Respiração",
-  timeMinute: "Minuto de vida",
-  operation: "Operação",
-  mode: "Modo",
-  protocol: "Protocolo",
-  phase: "Fase",
-  respiratory: "Respiratório",
-  coagulation: "Coagulação",
-  hepatic: "Hepático",
-  cardiovascular: "Cardiovascular",
-  neurologic: "Neurológico",
-  renal: "Renal",
-  inUse: "Em uso",
-  respiratorySupport: "Suporte respiratório",
-  population: "População",
-  "regular-unpaced": "Ritmo regular sem estimulação",
-  "irregular-or-ventricular-paced": "Ritmo irregular ou estimulado por marcapasso ventricular",
-  standard: "Referência geral",
-  "down-syndrome": "Síndrome de Down",
-  "turner-syndrome": "Síndrome de Turner",
-  achondroplasia: "Acondroplasia",
-  preterm: "Prematuros",
-  "williams-beuren": "Síndrome de Williams-Beuren",
-  bmi: "IMC",
-  height: "Altura",
-  weight: "Peso",
-  headCircumference: "Perímetro cefálico",
-  length: "Comprimento",
-  zscore: "Escore Z",
-  "post-endoscopy": "Pós-endoscopia",
-  "wells-pe": "Wells para TEP",
-  "wells-dvt": "Wells para TVP",
-  "age-adjusted-d-dimer": "D-dímero ajustado pela idade",
-  perc: "PERC",
-  years: "YEARS",
-  "canadian-ct-head": "Canadian CT Head Rule",
-  "canadian-c-spine": "Canadian C-Spine Rule",
-  "nexus-c-spine": "NEXUS cervical",
-  "ottawa-ankle": "Ottawa para tornozelo",
-  "ottawa-knee": "Ottawa para joelho",
-  "feu-ng-ml": "ng/mL FEU",
-  "ddu-ng-ml": "ng/mL DDU",
-  "bun-mg-dl": "BUN (mg/dL)",
-  "urea-mg-dl": "Ureia (mg/dL)",
-  "urea-mmol-l": "Ureia (mmol/L)",
-  "pao2-mm-hg": "PaO₂ (mmHg)",
-  "spo2-percent": "SpO₂ (%)",
-  ga: "Idade gestacional (semanas)",
-  measureType: "Método de medição",
-  isUnderPhototherapy: "Fototerapia em curso",
-  risk: "Fatores de risco presentes",
-  noRisk: "Ausência de fatores confirmada",
-  confirmedAbsent: "Confirmo ausência dos fatores aplicáveis",
-  factors: "Fatores de risco",
-  intermediate: "Intermediário",
-  chartType: "Tipo de curva",
-  displayMode: "Visualização",
-  pao2: "PaO₂",
-  fio2: "FiO₂",
-  score: "Pontuação",
-  totalScore: "Pontuação total",
-  severity: "Gravidade",
-  severityBand: "Faixa de gravidade",
-  warning: "Aviso",
-  summary: "Resumo",
-  assessment: "Avaliação",
-  interpretation: "Interpretação",
-  recommendationLevel: "Nível de recomendação",
-  recommendations: "Orientações",
-  warnings: "Avisos",
-  message: "Mensagem",
-  value: "Valor",
-  mean: "Média",
-  sd: "Desvio padrão",
-  zScore: "Escore Z",
-  percentile: "Percentil",
-  results: "Resultados",
-  label: "Nome",
-  unit: "Unidade",
-  scoreCompleteness: "Completude do escore",
-  untestableItems: "Itens não testáveis",
-  guidanceNotes: "Orientações",
-  untestableJustification: "Justificativa para itens não testáveis",
-  item1a: "1a. Nível de consciência",
-  item1b: "1b. Perguntas de orientação",
-  item1c: "1c. Comandos",
-  item2: "2. Melhor olhar conjugado",
-  item3: "3. Campos visuais",
-  item4: "4. Paralisia facial",
-  item5a: "5a. Motor do braço esquerdo",
-  item5b: "5b. Motor do braço direito",
-  item6a: "6a. Motor da perna esquerda",
-  item6b: "6b. Motor da perna direita",
-  item7: "7. Ataxia de membros",
-  item8: "8. Sensibilidade",
-  item9: "9. Melhor linguagem",
-  item10: "10. Disartria",
-  item11: "11. Extinção e desatenção",
-  male: "Masculino",
-  female: "Feminino",
-  M: "Masculino",
-  F: "Feminino",
-  "not-testable": "Não testável",
-  intubated: "Intubado",
-  none: "Nenhum",
-  mild: "Leve",
-  moderate: "Moderado",
-  severe: "Grave",
-  "very-severe": "Muito grave",
-  low: "Baixo",
-  high: "Alto",
-  critical: "Crítico",
-  partial: "Parcial",
-  complete: "Completo",
-  "partial-with-untestable-items": "Parcial, com itens não testáveis",
-  "pre-endoscopy": "Pré-endoscopia",
-  qsofa: "qSOFA",
-  sofa: "SOFA",
-  "crb-65": "CRB-65",
-  "curb-65": "CURB-65",
-  aap: "AAP",
-  sbp: "SBP",
-  bhutani: "Bhutani",
-  chart: "Curva",
-  adult: "Adulto",
-  olderAdult: "Idoso",
-  prepregnancy: "Pré-gestacional",
-  applicability: "Aplicabilidade",
-  IG_MANUAL: "Idade gestacional informada",
-  DUM: "Data da última menstruação",
-  USG: "Ultrassonografia",
-  "dose-to-rate": "Dose para vazão",
-  "rate-to-dose": "Vazão para dose",
-  "drops-to-rate": "Gotas/min para mL/h",
-  "rate-to-drops": "mL/h para gotas/min",
-  correctedSodiumKatz: "Sódio corrigido por Katz",
-  correctedSodiumHillier: "Sódio corrigido por Hillier",
-  serumOsmolality: "Osmolalidade sérica",
-  effectiveOsmolality: "Osmolalidade efetiva",
-  anionGap: "Ânion gap",
-  albuminCorrectedAnionGap: "Ânion gap corrigido pela albumina",
-  deltaRatio: "Delta ratio",
-  deltaGap: "Delta gap",
-  albuminCorrectedCalcium: "Cálcio corrigido pela albumina",
-  freeWaterDeficit: "Déficit de água livre",
-};
-
 export function labelOf(value: string) {
-  if (Object.hasOwn(vocabulary, value)) return vocabulary[value] ?? value;
+  if (Object.hasOwn(calculatorLabels, value)) return calculatorLabels[value] ?? value;
   const words = value.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -290,13 +80,40 @@ export function displayValue(value: Scalar) {
   if (value === null) return "Não informado";
   if (typeof value === "boolean") return value ? "Sim" : "Não";
   if (typeof value === "number") return String(value).replace(".", ",");
-  return vocabulary[value] ?? value;
+  return Object.hasOwn(calculatorLabels, value) ? (calculatorLabels[value] ?? value) : value;
+}
+
+function collectModuleFieldHints(value: unknown): Hints {
+  if (!isRecord(value)) return [];
+  const candidates: unknown[] = [];
+  if (Array.isArray(value.fields)) candidates.push(...value.fields);
+  for (const [key, entry] of Object.entries(value)) {
+    if (key !== "fields" && key.endsWith("Fields") && Array.isArray(entry)) {
+      candidates.push(...entry);
+    }
+  }
+  const seen = new Set<string>();
+  const collected: Array<Hints[number]> = [];
+  for (const item of candidates) {
+    const parsed = readHints({ fields: [item] });
+    const field = parsed._tag === "Some" ? parsed.value.fields?.[0] : undefined;
+    if (!field) continue;
+    const identity = `${field.mode ?? ""}:${field.name}`;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    collected.push(field);
+  }
+  return collected;
 }
 
 export function fieldHints(calculatorId: string, value: unknown, schema?: unknown): Hints {
   const fields = specializedFieldHints[calculatorId];
-  const parsed = readHints(fields ? { fields } : value);
-  const hints = parsed._tag === "Some" ? (parsed.value.fields ?? []) : [];
+  const hints = fields
+    ? (() => {
+        const parsed = readHints({ fields });
+        return parsed._tag === "Some" ? (parsed.value.fields ?? []) : [];
+      })()
+    : collectModuleFieldHints(value);
   if (calculatorId !== "fetal-biometry") return hints;
   return [
     ...hints,

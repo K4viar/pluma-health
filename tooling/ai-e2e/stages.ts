@@ -1159,6 +1159,11 @@ export async function runCaseStage(input: {
     else if (event.kind === "score") wsProposals.score.push(event.proposal);
     else if (event.kind === "rx") wsProposals.rx.push(event.proposal);
   });
+  let generationFinished = false;
+  desktopClient.onProposalGeneration((event) => {
+    if (event.encounterId === encounterId && event.patientId === patient.id)
+      generationFinished = event.status !== "generating";
+  });
 
   let captureSocket: WebSocket | undefined;
   let captureClient: EncounterRealtimeClient | undefined;
@@ -1519,14 +1524,13 @@ export async function runCaseStage(input: {
       const persistedTurnIds = new Set<string>(stored.map((turn) => turn.turnId));
       const routingNotes: string[] = [];
 
-      const wsAutoScribeReceived = await waitUntil(
-        () => wsProposals.scribe.length > 0,
+      await waitUntil(
+        () => wsProposals.scribe.length > 0 || generationFinished,
         proposalTimeoutMs,
         200,
         "Proposta automática do Scribe não chegou via WebSocket.",
-      )
-        .then(() => true)
-        .catch(() => false);
+      ).catch(() => undefined);
+      const wsAutoScribeReceived = wsProposals.scribe.length > 0;
 
       const scribeProposal =
         wsProposals.scribe.at(-1) ??
@@ -1585,7 +1589,7 @@ export async function runCaseStage(input: {
 
       if (wsAutoScribeReceived && scenario.targetCalculators.length > 0) {
         await waitUntil(
-          () => wsProposals.score.length > 0,
+          () => wsProposals.score.length > 0 || generationFinished,
           150_000,
           400,
           "Aguardando propostas automáticas de escores.",
@@ -2226,7 +2230,7 @@ export async function runBrowserStage(input: {
     if (input.runAi) {
       await desktop.getByRole("button", { name: "Propostas IA", exact: true }).click();
       const scribeHeading = desktop.getByRole("heading", {
-        name: "Rascunho Scribe para revisão",
+        name: "Rascunho clínico para revisão",
       });
       const autoScribeVisible = await scribeHeading
         .waitFor({ state: "visible", timeout: proposalTimeoutMs })

@@ -7,7 +7,7 @@ import {
   googleCalendarReadOnlyLabel,
 } from "@pluma/client-runtime/google-calendar";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -18,6 +18,7 @@ import {
   civilDate,
   moveCalendarPeriod,
 } from "@pluma/shared/agenda-calendar";
+import { formatDate } from "@pluma/shared/patient-display";
 import {
   appointmentSchema,
   type Appointment,
@@ -139,12 +140,12 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
     weekday: "long",
     day: "numeric",
     month: "long",
-  }).format(new Date());
+  }).format(new Date(nowMs));
 
   return (
     <Screen
       title="Painel do dia"
-      subtitle={`Hoje · próximo atendimento e fila do dia. · ${formattedToday}`}
+      subtitle={`Hoje · próximo atendimento e fila do dia · ${formattedToday}`}
     >
       <Load query={data}>
         {({ todayAppointments }) => {
@@ -328,11 +329,7 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                     />
                   }
                 >
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.filterRow}
-                  >
+                  <View style={styles.filterRow}>
                     {queueFilters.map((filter) => {
                       const count = remainingAppointments.filter(
                         (item) => !filter.statuses || filter.statuses.includes(item.status),
@@ -347,7 +344,7 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                         />
                       );
                     })}
-                  </ScrollView>
+                  </View>
 
                   {visibleAppointments.length > 0 ? (
                     <View style={styles.listStack}>
@@ -556,7 +553,7 @@ export function AppointmentForm({
               key={p.id}
               avatar={p.fullName}
               title={p.fullName}
-              detail={p.dateOfBirth}
+              detail={formatDate(p.dateOfBirth)}
               last={index === matches.data.patients.length - 1}
               onPress={() => {
                 setName(p.fullName);
@@ -568,10 +565,10 @@ export function AppointmentForm({
       ) : null}
       <View style={styles.fieldRow}>
         <View style={styles.fieldHalf}>
-          <Field label="Data (AAAA-MM-DD)" value={day} onChangeText={setDay} />
+          <Field label="Data" placeholder="AAAA-MM-DD" value={day} onChangeText={setDay} />
         </View>
         <View style={styles.fieldHalf}>
-          <Field label="Horário (HH:MM)" placeholder="09:00" value={time} onChangeText={setTime} />
+          <Field label="Horário" placeholder="09:00" value={time} onChangeText={setTime} />
         </View>
       </View>
       <Field
@@ -581,48 +578,39 @@ export function AppointmentForm({
         onChangeText={setLength}
       />
       {staff.data?.length ? (
-        <View style={styles.choiceGroup}>
-          <Message strong>Profissional</Message>
-          <SelectField
-            label="Profissional"
-            value={clinicianUserId}
-            options={staff.data.map((p) => [p.id, p.name] as const)}
-            onChange={setClinician}
-          />
-        </View>
+        <SelectField
+          label="Profissional"
+          value={clinicianUserId}
+          options={staff.data.map((p) => [p.id, p.name] as const)}
+          onChange={setClinician}
+        />
       ) : null}
-      <View style={styles.choiceGroup}>
-        <Message strong>Serviço</Message>
-        <SelectField
-          label="Serviço"
-          value={serviceId}
-          options={[
-            ["", "Sem serviço"],
-            ...(services.data ?? [])
-              .filter((s) => s.active || s.id === serviceId)
-              .map((s) => [s.id, s.name] as const),
-          ]}
-          onChange={(id) => {
-            setService(id);
-            const service = services.data?.find((s) => s.id === id);
-            if (service) setLength(String(service.durationMinutes));
-          }}
-        />
-      </View>
-      <View style={styles.choiceGroup}>
-        <Message strong>Local</Message>
-        <SelectField
-          label="Local"
-          value={locationId}
-          options={[
-            ["", "Sem local"],
-            ...(locations.data ?? [])
-              .filter((l) => l.active || l.id === locationId)
-              .map((l) => [l.id, l.name] as const),
-          ]}
-          onChange={setLocation}
-        />
-      </View>
+      <SelectField
+        label="Serviço"
+        value={serviceId}
+        options={[
+          ["", "Sem serviço"],
+          ...(services.data ?? [])
+            .filter((s) => s.active || s.id === serviceId)
+            .map((s) => [s.id, s.name] as const),
+        ]}
+        onChange={(id) => {
+          setService(id);
+          const service = services.data?.find((s) => s.id === id);
+          if (service) setLength(String(service.durationMinutes));
+        }}
+      />
+      <SelectField
+        label="Local"
+        value={locationId}
+        options={[
+          ["", "Sem local"],
+          ...(locations.data ?? [])
+            .filter((l) => l.active || l.id === locationId)
+            .map((l) => [l.id, l.name] as const),
+        ]}
+        onChange={setLocation}
+      />
       <View style={styles.choiceGroup}>
         <Message strong>Modalidade</Message>
         <Choices
@@ -828,7 +816,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
     setInitialStart(undefined);
     setEditing(null);
   }
-  const periodTitle =
+  const rawPeriodTitle =
     period === "month"
       ? monthFormatter.format(civilDate(day))
       : period === "week"
@@ -841,6 +829,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
             month: "2-digit",
             year: "numeric",
           }).format(civilDate(day));
+  const periodTitle = rawPeriodTitle.charAt(0).toLocaleUpperCase("pt-BR") + rawPeriodTitle.slice(1);
   function renderAppointment(a: Appointment) {
     const statusMeta = statuses[a.status];
     return (
@@ -976,21 +965,34 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
               onChange={changePeriod}
             />
             {visual || listScope === "day" ? (
-              <View style={styles.dateBar}>
-                <IconButton icon="chevron-left" label="Período anterior" onPress={() => move(-1)} />
-                <Action
-                  size="sm"
-                  variant="secondary"
-                  label="Hoje"
-                  onPress={() => {
-                    setDay(localDay());
-                    setOffset(0);
-                  }}
-                />
-                <IconButton icon="chevron-right" label="Próximo período" onPress={() => move(1)} />
-                <View style={styles.dateBarCenter}>
-                  <Text style={[styles.dateBarTitle, { color: colors.text }]}>{periodTitle}</Text>
+              <View
+                style={[
+                  styles.dateBar,
+                  { borderColor: colors.border, backgroundColor: colors.surfaceSubtle },
+                ]}
+              >
+                <View style={styles.dateBarNav}>
+                  <IconButton
+                    icon="chevron-left"
+                    label="Período anterior"
+                    onPress={() => move(-1)}
+                  />
+                  <Action
+                    size="sm"
+                    variant="secondary"
+                    label="Hoje"
+                    onPress={() => {
+                      setDay(localDay());
+                      setOffset(0);
+                    }}
+                  />
+                  <IconButton
+                    icon="chevron-right"
+                    label="Próximo período"
+                    onPress={() => move(1)}
+                  />
                 </View>
+                <Text style={[styles.dateBarTitle, { color: colors.text }]}>{periodTitle}</Text>
               </View>
             ) : null}
             {!visual ? (
@@ -999,7 +1001,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
                 value={listScope}
                 values={[
                   ["upcoming", "Próximos"],
-                  ["day", "Dia"],
+                  ["day", "Por dia"],
                   ["all", "Todos"],
                 ]}
                 change={(value) => {
@@ -1173,8 +1175,8 @@ export function Encounters({ hub, user, open }: ScreenProps) {
         <View style={styles.searchRow}>
           <View style={styles.searchFlex}>
             <SearchField
-              label="Buscar atendimento ou paciente"
-              placeholder="Buscar atendimento ou paciente…"
+              label="Buscar atendimento"
+              placeholder="Buscar…"
               value={term.text}
               onChangeText={term.setText}
               onSubmitEditing={term.submit}
@@ -1184,7 +1186,6 @@ export function Encounters({ hub, user, open }: ScreenProps) {
         </View>
         <Choices
           label="Situação"
-          scroll
           value={filter}
           change={setFilter}
           values={[
@@ -1264,7 +1265,7 @@ export function Encounters({ hub, user, open }: ScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  filterRow: { flexDirection: "row", gap: 8, paddingVertical: 2 },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingVertical: 2 },
   listStack: { gap: 10 },
   appointmentCard: {
     borderRadius: 12,
@@ -1288,17 +1289,17 @@ const styles = StyleSheet.create({
   appointmentPatient: { fontSize: 15, fontWeight: "600" },
   appointmentReason: { fontSize: 13, lineHeight: 18 },
   dateBar: {
-    flexDirection: "row",
+    flexDirection: "column",
     alignItems: "center",
     borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: 6,
-    paddingVertical: 6,
-    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 4,
   },
-  dateBarCenter: { flex: 1, alignItems: "center" },
-  dateBarTitle: { fontSize: 14, fontWeight: "600", textTransform: "capitalize" },
-  fieldRow: { flexDirection: "row", gap: 10 },
+  dateBarNav: { flexDirection: "row", alignItems: "center", gap: 6 },
+  dateBarTitle: { fontSize: 14, fontWeight: "600", textAlign: "center" },
+  fieldRow: { flexDirection: "row", alignItems: "flex-end", gap: 10 },
   fieldHalf: { flex: 1 },
   choiceGroup: { gap: 6 },
   slotGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

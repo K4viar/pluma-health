@@ -28,7 +28,10 @@ test("selects the smallest fitting version by byte length", () => {
   expect(encodeQrMatrix("a".repeat(230))).toHaveLength(53);
   expect(encodeQrMatrix("a".repeat(231))).toHaveLength(57);
   expect(encodeQrMatrix("a".repeat(458))).toHaveLength(73);
-  expect(() => encodeQrMatrix("a".repeat(459))).toThrow(RangeError);
+  expect(encodeQrMatrix("a".repeat(459))).toHaveLength(77);
+  expect(encodeQrMatrix("a".repeat(640))).toHaveLength(85);
+  expect(encodeQrMatrix("a".repeat(2953))).toHaveLength(177);
+  expect(() => encodeQrMatrix("a".repeat(2954))).toThrow(RangeError);
 });
 
 test("renders a deterministic SVG path with a four-module quiet zone", () => {

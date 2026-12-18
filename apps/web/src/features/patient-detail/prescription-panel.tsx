@@ -618,7 +618,7 @@ export function PrescriptionPanel({
                   !formComplete ||
                   (!form.consultationId && (form.outsideEncounterReason?.trim().length ?? 0) < 5)
                 }
-                aria-disabled={previewMutation.isPending}
+                aria-disabled={previewMutation.isPending ? true : undefined}
                 className="aria-disabled:opacity-50"
                 onClick={() => {
                   if (previewMutation.isPending) return;

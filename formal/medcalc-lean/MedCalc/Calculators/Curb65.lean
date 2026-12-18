@@ -153,11 +153,11 @@ def interpret (mode : Mode) (points : Nat) : ClinicalInterpretation :=
     | .crb => guidance .low "0: baixo risco no escore" .none
         "CRB-65 0 pode apoiar cuidado liderado pela atenção primária, com orientações claras de sinais de alarme e retorno, se não houver fator clínico de maior gravidade."
     | .curb => guidance .low "0–1: baixo risco" .none
-        "CURB-65 0–1 pode apoiar alta com seguimento liderado pela atenção primária e safety net se não houver hipóxia, instabilidade ou outros fatores de gravidade."
+        "CURB-65 0–1 pode apoiar alta com seguimento liderado pela atenção primária e orientações de sinais de alarme e retorno se não houver hipóxia, instabilidade ou outros fatores de gravidade."
   else if points < highMin then
     match mode with
     | .crb => if points = 1 then guidance .moderate "1: risco intermediário" .consider
-          "CRB-65 1: considere cuidado primário com safety net, unidade de cuidado no mesmo dia, enfermaria virtual, hospital em casa ou hospital conforme risco e suporte disponíveis."
+          "CRB-65 1: considere cuidado primário com orientações de sinais de alarme e retorno, unidade de cuidado no mesmo dia, enfermaria virtual, hospital em casa ou hospital conforme risco e suporte disponíveis."
         else guidance .moderate "2: risco intermediário; considerar encaminhamento hospitalar" .recommend
           "CRB-65 2: o NICE NG250 recomenda considerar encaminhamento hospitalar."
     | .curb => guidance .moderate "2: risco intermediário" .consider
@@ -310,7 +310,7 @@ def evidence : ScientificEvidence :=
         variant := "Lim 2003/NICE NG250: U >7 mmol/L, FR ≥30, PAS <90 ou PAD ≤60, idade ≥65. A conversão para ureia/BUN em mg/dL é uma conveniência dimensional explícita da interface; a variante brasileira SBPT 2018 é mostrada como alternativa divergente, não incorporada ao escore."
         calculation := "Um ponto para cada: confusão; ureia >7 mmol/L (implementada também como ureia >42 mg/dL ou BUN >19,6 mg/dL); FR ≥30/min; PAS <90 mmHg ou PAD ≤60 mmHg; idade ≥65 anos. Soma 0–5."
         thresholds := "0–1: baixo risco; 2: risco intermediário; 3–5: alto risco. O código usa limites estritos/exatos da variante selecionada: ureia exatamente 7 mmol/L não pontua; FR exatamente 30 pontua; PAD exatamente 60 pontua; idade exatamente 65 pontua."
-        interpretation := "O resultado apoia, com julgamento clínico, decisão compartilhada de local de cuidado. NICE 2025 considera internação para ≥3; para 2, opções incluem cuidado virtual/SDEC/hospital em casa/internação; 0–1 pode apoiar alta com seguimento e safety net quando não há fatores de maior gravidade."
+        interpretation := "O resultado apoia, com julgamento clínico, decisão compartilhada de local de cuidado. NICE 2025 considera internação para ≥3; para 2, opções incluem cuidado virtual/SDEC/hospital em casa/internação; 0–1 pode apoiar alta com seguimento e orientações de sinais de alarme e retorno quando não há fatores de maior gravidade."
         limitations := "Prediz mortalidade em 30 dias; não mede oxigenação, necessidade de ventilação/vasopressor ou critérios de PAC grave. Comorbidades, gravidez, sepse, hipóxia, capacidade de via oral e contexto social podem mudar a conduta. A SBPT 2018 publica uma adaptação diferente e seus limites não devem ser misturados com Lim/NICE."
         inputs := #[
           { label := "Confusão mental", unit := "Sim/Não explícito" },
@@ -349,7 +349,7 @@ def evidence : ScientificEvidence :=
         variant := "NICE NG250/Lim sem ureia: FR ≥30, PAS <90 ou PAD ≤60 e idade ≥65. O runtime mantém a mesma versão 1.2.0 do módulo CURB/CRB e zera semanticamente qualquer ureia irrelevante ao trocar para CRB."
         calculation := "Um ponto para cada: confusão; FR ≥30/min; PAS <90 mmHg ou PAD ≤60 mmHg; idade ≥65 anos. Soma 0–4. Ureia é nula/não avaliada neste modo."
         thresholds := "0: baixo risco; 1–2: risco intermediário; 3–4: alto risco de mortalidade em 30 dias. O runtime diferencia recomendações de local de cuidado para 1 versus 2: 2 aciona consideração explícita de encaminhamento hospitalar."
-        interpretation := "NICE usa CRB-65 em atenção primária junto com julgamento clínico: 0 pode apoiar cuidado primário com safety net; 1 exige decisão individualizada entre opções de cuidado; ≥2 deve motivar consideração de encaminhamento hospitalar, além de sinais de doença grave independentemente do escore."
+        interpretation := "NICE usa CRB-65 em atenção primária junto com julgamento clínico: 0 pode apoiar cuidado primário com orientações de sinais de alarme e retorno; 1 exige decisão individualizada entre opções de cuidado; ≥2 deve motivar consideração de encaminhamento hospitalar, além de sinais de doença grave independentemente do escore."
         limitations := "Não inclui ureia nem comorbidades e não mede hipóxia, sepse ou necessidade de suporte de órgão. A adaptação SBPT 2018 usa FR >30 e PAD <60, diferindo da variante NICE implementada; essas fronteiras não são intercambiáveis."
         inputs := #[
           { label := "Confusão mental", unit := "Sim/Não explícito" },

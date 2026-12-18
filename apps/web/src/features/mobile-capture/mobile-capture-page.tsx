@@ -7,6 +7,7 @@ import type {
   TranscriptFeed,
 } from "@pluma/client-runtime/realtime";
 import { roleHasPermission } from "@pluma/contracts/permissions";
+import { parseCaptureLink } from "@pluma/client-runtime/connection";
 import { DotCircle, WaveBars } from "@pluma/ui";
 import { useQuery } from "@tanstack/react-query";
 import { EditorContent, useEditor } from "@tiptap/react";
@@ -15,11 +16,14 @@ import { createClinicalEditorExtensions } from "../../components/clinical-editor
 import { Button } from "../../components/ui/primitives";
 import { VoiceLevelMeter } from "../../components/voice-level-meter";
 import { useAccessScope } from "../../lib/access-scope";
+import { androidAppLink } from "../../lib/android-app-link";
 import { connectionRegistry, getActiveApiBaseUrl } from "../../lib/api/client";
 import { queryKeys } from "../../lib/api/query-keys";
 import { getSession } from "../../lib/api/session";
 import { getConsultation } from "../../lib/api/clinical";
 import { createCaptureSession } from "./capture-session";
+import { RecordingNavigation } from "./recording-navigation";
+import { TranscriptionSettingsLink, useNeedsTranscription } from "./transcription-setup";
 
 const panel =
   "soft-shadow min-w-0 space-y-3 rounded-lg border border-clinical-border bg-clinical-surface p-4";
@@ -69,6 +73,9 @@ function EncounterCapture({
   captureToken: string | null;
 }) {
   const paired = captureToken !== null;
+  const captureUrl = `${window.location.origin}/capture/${encounterId}?captureToken=${captureToken}`;
+  const appCapture =
+    paired && /Android/iu.test(navigator.userAgent) && parseCaptureLink(captureUrl);
   const capture = useMemo(
     () => createCaptureSession({ baseUrl, encounterId, captureToken }),
     [baseUrl, encounterId, captureToken],
@@ -89,6 +96,7 @@ function EncounterCapture({
   });
   const manual = !consultationAllowsAi(encounter.data?.consultation.aiPreference);
   const canWrite = paired || (clinician && encounter.isSuccess && !manual);
+  const needsTranscription = useNeedsTranscription(!paired && canWrite);
   const canJoin = paired || (role !== undefined && (!clinician || canWrite));
 
   useEffect(() => (canJoin ? capture.mount() : undefined), [capture, canJoin]);
@@ -122,13 +130,22 @@ function EncounterCapture({
         <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text">
           Captura móvel
         </h1>
+        {appCapture ? (
+          <a
+            className="btn-primary inline-flex w-fit items-center rounded-md px-3 py-2"
+            href={androidAppLink("capture", captureUrl)}
+          >
+            Abrir no app Android
+          </a>
+        ) : null}
       </header>
       <AudioControls
         capture={voice}
-        canRecord={canWrite}
+        canRecord={canWrite && !needsTranscription}
         connection={connection}
         connectionError={error}
       />
+      {needsTranscription && <TranscriptionSettingsLink />}
       {client ? (
         <div
           className={paired && connection !== "connected" ? "hidden" : "grid gap-4 xl:grid-cols-2"}
@@ -176,6 +193,7 @@ function AudioControls({
 
   return (
     <section className={panel} aria-label="Gravação de áudio">
+      {capture && <RecordingNavigation capture={capture} />}
       <div data-testid="mobile-audio-status" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">Gravação de áudio</h2>
@@ -223,10 +241,10 @@ function AudioControls({
           />
           <span>
             {phase === "starting"
-              ? "Preparando microfone e motor de transcrição. Aguarde para falar."
+              ? "Abrindo microfone…"
               : phase === "stopping"
                 ? "Finalizando e salvando transcrição…"
-                : "Motor pronto · Gravando"}
+                : "Gravando · você já pode falar"}
           </span>
         </output>
       ) : null}

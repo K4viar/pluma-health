@@ -1,8 +1,7 @@
 import { Schema } from "effect";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
-import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
-import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
+import { EncounterServerMessage } from "@pluma/contracts/realtime/protocol";
 import {
   AcceptedEncounterScore,
   EncounterCaptureSession,
@@ -25,8 +24,8 @@ import { manualReason, startClinicalAiFixture, transcript } from "./clinical-ai-
 test("mobile and desktop share an encounter with live audio and clinician-controlled chart writes", async ({
   browser,
   native,
-}) => {
-  test.setTimeout(60_000);
+}, testInfo) => {
+  test.setTimeout(90_000);
   const ai = await startClinicalAiFixture();
   const context = await browser.newContext({
     baseURL: native.webUrl,
@@ -99,6 +98,10 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     );
     const { id: encounterId, patientId } = consultation;
     const encounterApi = api(`/api/encounters/${encounterId}`);
+    const startRecording = desktop.getByRole("button", { name: "Iniciar gravação", exact: true });
+    await expect(startRecording).toBeEnabled();
+    await expect(startRecording).toBeInViewport();
+    await desktop.screenshot({ path: testInfo.outputPath("atendimento-inicio.png") });
     const colleague = await context.newPage();
     await colleague.setViewportSize({ width: 390, height: 844 });
     await colleague.addInitScript(() => localStorage.setItem("theme", "dark"));
@@ -107,6 +110,30 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
       .getByTestId("clinical-editor-yjs")
       .locator("[contenteditable=true]");
     await expect(colleagueEditor).toBeEditable();
+    await expect(desktop.getByTestId("desktop-remote-mic-start")).toHaveCount(0);
+    await expect(
+      colleague.getByRole("navigation", { name: "Etapas do atendimento" }),
+    ).toBeInViewport();
+    await colleague.getByRole("button", { name: "Revisar propostas", exact: true }).focus();
+    await expect(
+      colleague.getByRole("button", { name: "Revisar propostas", exact: true }),
+    ).toBeFocused();
+    expect(await colleague.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await colleague.screenshot({ path: testInfo.outputPath("atendimento-movel-escuro.png") });
+    await colleague.getByRole("button", { name: "Revisar propostas", exact: true }).click();
+    await expect(colleague.getByTestId("scribe-merge-button")).toBeInViewport({ ratio: 1 });
+    const choose = colleague.getByRole("button", { name: "Escolher calculadora", exact: true });
+    await choose.click();
+    const search = colleague.getByRole("searchbox", { name: "Buscar calculadora", exact: true });
+    await expect(search).toBeFocused();
+    await search.fill("ckd epi");
+    await expect(
+      colleague.getByRole("button", { name: "CKD-EPI 2021", exact: true }),
+    ).toBeInViewport();
+    await colleague.keyboard.press("Escape");
+    await expect(choose).toBeFocused();
     const readPatientRecord = async () => {
       const response = await desktop.request.get(api(`/api/patients/${patientId}/longitudinal`));
       expect(response.status()).toBe(200);
@@ -128,6 +155,7 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     const quickNotes = mobile.getByTestId("mobile-quick-notes");
     const editor = desktop.getByTestId("clinical-editor-yjs").locator("[contenteditable=true]");
     await expect(quickNotes).toBeEditable();
+    await expect(desktop.getByTestId("desktop-remote-mic-start")).toBeEnabled();
     await expect(editor).toBeEditable();
     const mobileNote = "Sintomas registrados no celular.";
     const desktopNote = "Exame registrado no computador.";
@@ -166,27 +194,33 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     ).toMatchObject([{ factType: "transcript_final", text: transcript, patientId, encounterId }]);
 
     await desktop.bringToFront();
-    await desktop.getByRole("button", { name: "Propostas IA", exact: true }).click();
-    const [scribeResponse] = await Promise.all([
-      desktop.waitForResponse(encounterApi + "/scribe/propose"),
-      desktop.getByTestId("scribe-merge-button").click(),
-    ]);
-    expect(scribeResponse.status(), await scribeResponse.text()).toBe(200);
-    const scribe = Schema.decodeUnknownSync(ScribeDraftProposal)(await scribeResponse.json());
-    expect(scribe.conflicts).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          field: "avaliação",
-          manualValue: manualAssessment,
-          competingValue: "Paciente relata dispneia em repouso.",
-          resolution: "kept_manual",
-          competingSource: "audio_transcript",
-        }),
-      ]),
+    await expect(desktop.getByTestId("encounter-proposal-generation")).toHaveText(
+      /Propostas prontas para revisão/u,
     );
+    const replayedRx = Promise.withResolvers<string>();
+    desktop.on("websocket", (socket) => {
+      if (!new URL(socket.url()).pathname.endsWith(`/encounters/${encounterId}`)) return;
+      socket.on("framereceived", ({ payload }) => {
+        if (typeof payload !== "string" || !payload.includes('"type":"proposal"')) return;
+        const message = Schema.decodeUnknownSync(EncounterServerMessage)(JSON.parse(payload));
+        if (message.type !== "proposal" || message.payload.kind !== "rx") return;
+        const proposal = message.payload.proposal;
+        expect(proposal).toMatchObject({
+          protocolId: "pneumonia-comunitaria",
+          blocked: true,
+          alerts: expect.arrayContaining([
+            expect.objectContaining({ code: "cross_reactive_allergy", severity: "blocking" }),
+          ]),
+        });
+        replayedRx.resolve(proposal.proposalId);
+      });
+    });
+    await desktop.reload();
+    await desktop.getByRole("button", { name: "Revisar propostas", exact: true }).click();
     await expect(
       desktop.getByRole("heading", { name: "Rascunho clínico para revisão" }),
     ).toBeVisible();
+    await desktop.screenshot({ path: testInfo.outputPath("atendimento-revisao.png") });
     const conflict = desktop
       .getByTestId("source-conflict-badge")
       .filter({ hasText: manualAssessment });
@@ -247,8 +281,10 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     expect(staleScore.status(), await staleScore.text()).toBe(409);
     expect((await readPatientRecord()).acceptedScores).toEqual([]);
 
-    await desktop.keyboard.press("Control+k");
-    await desktop.getByLabel("Comando", { exact: true }).fill("calcular CURB-65");
+    await desktop.getByRole("button", { name: "Escolher calculadora", exact: true }).click();
+    await desktop
+      .getByRole("searchbox", { name: "Buscar calculadora", exact: true })
+      .fill("curb 65");
     const [freshProposal] = await Promise.all([
       desktop.waitForResponse(encounterApi + "/scores/propose"),
       desktop.getByRole("button", { name: "CURB-65 / CRB-65", exact: true }).click(),
@@ -258,10 +294,9 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
       await freshProposal.json(),
     );
     if (!freshScore) throw new Error("Expected an updated score proposal");
-    await expect(
-      desktop.getByText("Revise a proposta no painel de IA.", { exact: false }),
-    ).toBeVisible();
-    await desktop.getByRole("button", { name: "Voltar à consulta" }).click();
+    expect(freshScore.calculatorId).toBe("curb-65");
+    await expect(desktop.getByRole("dialog", { name: "Escolher calculadora" })).toBeHidden();
+    expect((await readPatientRecord()).acceptedScores).toEqual([]);
     const [scoreResponse] = await Promise.all([
       desktop.waitForResponse(encounterApi + "/scores/approve"),
       scoreCard.last().getByTestId("score-insert-button").click(),
@@ -279,22 +314,6 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     const scoreText = `${accepted.calculatorName}: ${accepted.scoreDisplay}`;
     await expect(editor).toContainText(scoreText);
 
-    const [rxResponse] = await Promise.all([
-      desktop.waitForResponse(encounterApi + "/rx/propose"),
-      desktop.getByRole("button", { name: "Sugerir prescrições" }).click(),
-    ]);
-    expect(rxResponse.status(), await rxResponse.text()).toBe(200);
-    const [rx] = Schema.decodeUnknownSync(Schema.Array(PrescriptionProposal))(
-      await rxResponse.json(),
-    );
-    if (!rx) throw new Error("Expected a pneumonia prescription proposal");
-    expect(rx).toMatchObject({
-      protocolId: "pneumonia-comunitaria",
-      blocked: true,
-      alerts: expect.arrayContaining([
-        expect.objectContaining({ code: "cross_reactive_allergy", severity: "blocking" }),
-      ]),
-    });
     const banner = desktop
       .locator('[data-rx-blocked="true"]')
       .getByTestId("rx-blocked-banner")
@@ -304,7 +323,7 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     await expect(desktop.getByTestId("rx-approve-button")).toHaveCount(0);
     const refused = await desktop.request.post(encounterApi + "/rx/approve", {
       headers,
-      data: { proposalId: rx.proposalId },
+      data: { proposalId: await replayedRx.promise },
     });
     expect(refused.status()).toBe(409);
     expect(await refused.json()).toMatchObject({ code: "PrescriptionSafetyBlockedError" });

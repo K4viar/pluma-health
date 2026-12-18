@@ -15,6 +15,7 @@ import {
   ActivityIcon,
   Button,
   Field,
+  FileInput,
   Input,
   Select,
   Textarea,
@@ -235,9 +236,9 @@ export function PatientDocumentsPanel({
         <>
           <div className="grid gap-3">
             <Field label="Arquivo">
-              <Input
-                type="file"
+              <FileInput
                 accept={acceptedFileTypes}
+                fileName={form.file?.name ?? null}
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0] ?? null;
                   setForm({

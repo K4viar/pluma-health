@@ -79,7 +79,7 @@ export function ScopedCapture({
               </Message>
             )}
             {!!error && <Message error>{error}</Message>}
-            {!!audio.error && <Message error>{audio.error}</Message>}
+            {!!audio.error && audio.error !== error && <Message error>{audio.error}</Message>}
             {!!audio.warning && <Message>{audio.warning}</Message>}
             {connected && voice && (
               <>
@@ -102,12 +102,10 @@ export function ScopedCapture({
                   }}
                 />
                 {audio.phase === "starting" && (
-                  <Message activity="wave-ping">
-                    Preparando microfone e motor de transcrição. Aguarde para falar.
-                  </Message>
+                  <Message activity="wave-ping">Abrindo microfone…</Message>
                 )}
                 {audio.phase === "recording" && (
-                  <Message activity="wave">Motor pronto · Gravando</Message>
+                  <Message activity="wave">Gravando · você já pode falar</Message>
                 )}
                 {audio.phase === "stopping" && (
                   <Message activity="wave-upload">Finalizando gravação…</Message>

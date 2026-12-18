@@ -5,6 +5,7 @@ export const {
   listUsers,
   createUser,
   updateUserRole,
+  deleteUser,
   listUserSessions,
   revokeUserSession,
   resetUserPassword,

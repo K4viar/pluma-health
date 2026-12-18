@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  createManualPairingToken,
   createPatientAndOpen,
   openMainNavigation,
   signInAsAdmin,
@@ -7,7 +8,7 @@ import {
 } from "./helpers";
 
 test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing patient handover", () => {
-  test("connects a phone once via QR fragment link and transitions directly to Microphone Mode", async ({
+  test("blocks phone QR on loopback and opens Microphone Mode after manual pairing", async ({
     browser,
     page,
     baseURL,
@@ -28,26 +29,22 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
     await status.press("Enter");
     await page.getByRole("button", { name: "Conectar celular (QR)", exact: true }).press("Enter");
     await expect(page.locator("html")).toHaveClass(/\bdark\b/u);
+    await expect(connectDialog.getByTestId("generate-connect-qr")).toHaveCount(0);
+    await expect(connectDialog.getByTestId("server-connect-link")).toHaveCount(0);
     await connectDialog.getByRole("link", { name: "Configurar acesso local e Tailscale" }).click();
     await expect(connectDialog).toBeHidden();
     await expect(page).toHaveURL(/\/settings\?section=access$/u);
+    await expect(
+      page.getByText("Acesso restrito a este computador", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTestId("open-server-connect-qr")).toHaveCount(0);
     const tailscale = page.getByRole("region", { name: "Configurar Tailscale HTTPS" });
     await tailscale.getByLabel("Porta HTTPS no Tailscale").fill("4443");
     await expect(tailscale).toContainText(
       /tailscale serve --bg --https=4443 http:\/\/127\.0\.0\.1:\d+/u,
     );
 
-    await page.getByTestId("open-server-connect-qr").click();
-    await connectDialog.getByTestId("generate-connect-qr").click();
-
-    const qrSvg = page.getByTestId("server-connect-qr");
-    await expect(qrSvg).toBeVisible();
-    await expect(qrSvg.locator("path")).toHaveAttribute("d", /\S/u);
-
-    const connectUrl = await page.getByTestId("server-connect-link").inputValue();
-    expect(connectUrl).toContain("/pairing#connect=");
-    await connectDialog.getByRole("button", { name: "Fechar" }).click();
-    await expect(page.getByTestId("open-server-connect-qr")).toBeFocused();
+    const token = await createManualPairingToken(page, "Celular E2E");
 
     const phoneContext = await browser.newContext({
       ...(baseURL ? { baseURL } : {}),
@@ -57,9 +54,10 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
     });
     try {
       const phone = await phoneContext.newPage();
-      await phone.goto(connectUrl);
+      await phone.goto("/pairing");
       await expect(phone.getByTestId("pairing-page")).toBeVisible();
       await expect(phone).toHaveURL(/\/pairing$/u);
+      await phone.getByLabel("Token de pareamento").fill(token);
       await phone.getByRole("button", { name: "Validar e conectar" }).click();
       await expect(phone.getByTestId("pairing-success")).toBeVisible();
 

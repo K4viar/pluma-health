@@ -152,70 +152,117 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
     settings: appSettings,
   });
 
+  const hasSigningTools = kind !== "chartSummary";
+
   return (
-    <Panel className="print-surface mx-auto max-w-3xl bg-white shadow-none">
-      <div className="no-print mb-4 flex flex-wrap justify-end gap-2">
-        {signed?.signedPdf ? (
-          <SignedPdfActions
-            documentId={signed.id}
-            sha256={signed.signedPdf.sha256}
-            detachedSignatureDocumentId={signed.signedPdf.detachedSignatureDocumentId}
-          />
-        ) : shareableDocs.length > 0 ? (
-          <Button variant="secondary" onClick={() => setSharing(true)}>
-            <Share2 size={16} />
-            Compartilhar documento
-          </Button>
-        ) : null}
-        <Button onClick={() => window.print()}>
-          <Printer size={16} />
-          Imprimir cópia em papel (sem validade digital)
-        </Button>
-      </div>
-      <p className="hidden print:block text-xs">Cópia em papel sem validade digital ICP-Brasil.</p>
-      <p className="no-print mb-4 text-xs text-clinical-muted">
-        A impressão desta prévia não contém assinatura ICP-Brasil. Baixe o PDF assinado na seção de
-        assinatura digital ou no prontuário. Para assinatura externa, salve o PDF, utilize o{" "}
-        <a
-          href="https://assinar-com.vidaas.com.br/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline"
-        >
-          portal oficial VIDaaS
-        </a>{" "}
-        e confira o resultado antes de anexá-lo ao prontuário.
-      </p>
-      {!signed && kind === "prescription" && prescription.data && (
-        <VidaasSigningPanel
-          key={prescription.data.prescription.updatedAt}
-          kind="prescription"
-          sourceId={id}
-          updatedAt={prescription.data.prescription.updatedAt}
-          patientId={patientId}
-          letterheadId={letterheadId ?? undefined}
-        />
-      )}
-      {!signed && kind === "examRequest" && examRequest.data && (
-        <VidaasSigningPanel
-          key={examRequest.data.examRequest.updatedAt}
-          kind="examRequest"
-          sourceId={id}
-          updatedAt={examRequest.data.examRequest.updatedAt}
-          patientId={patientId}
-          letterheadId={letterheadId ?? undefined}
-        />
-      )}
-      {!signed && kind === "certificate" && certificate.data && (
-        <VidaasSigningPanel
-          key={certificate.data.medicalCertificate.updatedAt}
-          kind="medicalCertificate"
-          sourceId={id}
-          updatedAt={certificate.data.medicalCertificate.updatedAt}
-          patientId={patientId}
-          letterheadId={letterheadId ?? undefined}
-        />
-      )}
+    <div
+      className={
+        hasSigningTools
+          ? "mx-auto grid max-w-6xl items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] print:block print:max-w-none"
+          : "mx-auto max-w-3xl print:max-w-none"
+      }
+    >
+      <Panel className="print-surface bg-white shadow-none">
+        {!hasSigningTools && (
+          <div className="no-print mb-4 flex flex-wrap justify-end gap-2">
+            <Button onClick={() => window.print()}>
+              <Printer size={16} />
+              Imprimir cópia em papel (sem validade digital)
+            </Button>
+          </div>
+        )}
+        <p className="hidden print:block text-xs">
+          Cópia em papel sem validade digital ICP-Brasil.
+        </p>
+        <div style={letterhead && { padding: `${letterhead.marginMm}mm` }}>
+          <PrintLetterhead letterhead={letterhead} fallback={appSettings} />
+          <PrintPatientHeader patient={patientData} />
+          {kind === "prescription" && prescription.data ? (
+            <PrescriptionPrint prescription={prescription.data.prescription} />
+          ) : null}
+          {kind === "examRequest" && examRequest.data ? (
+            <ExamRequestPrint examRequest={examRequest.data.examRequest} />
+          ) : null}
+          {kind === "certificate" && certificate.data ? (
+            <CertificatePrint certificate={certificate.data.medicalCertificate} />
+          ) : null}
+          {kind === "chartSummary" && summary.data ? (
+            <ChartSummaryPrint
+              summary={summary.data.clinicalSummary}
+              safetyEntries={safety.data?.entries ?? []}
+            />
+          ) : null}
+          <PrintSignature footer={letterhead?.footerText ?? appSettings.documentFooter} />
+        </div>
+      </Panel>
+      {hasSigningTools ? (
+        <aside className="no-print grid gap-3 lg:sticky lg:top-14">
+          <Panel className="grid gap-3">
+            <div className="flex flex-wrap gap-2">
+              {signed?.signedPdf ? (
+                <SignedPdfActions
+                  documentId={signed.id}
+                  sha256={signed.signedPdf.sha256}
+                  detachedSignatureDocumentId={signed.signedPdf.detachedSignatureDocumentId}
+                />
+              ) : shareableDocs.length > 0 ? (
+                <Button variant="secondary" onClick={() => setSharing(true)}>
+                  <Share2 size={16} />
+                  Compartilhar documento
+                </Button>
+              ) : null}
+              <Button onClick={() => window.print()}>
+                <Printer size={16} />
+                Imprimir cópia em papel (sem validade digital)
+              </Button>
+            </div>
+            <p className="text-xs text-clinical-muted">
+              A impressão desta prévia não contém assinatura ICP-Brasil. Baixe o PDF assinado na
+              seção de assinatura digital ou no prontuário. Para assinatura externa, salve o PDF,
+              utilize o{" "}
+              <a
+                href="https://assinar-com.vidaas.com.br/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline"
+              >
+                portal oficial VIDaaS
+              </a>{" "}
+              e confira o resultado antes de anexá-lo ao prontuário.
+            </p>
+          </Panel>
+          {!signed && kind === "prescription" && prescription.data && (
+            <VidaasSigningPanel
+              key={prescription.data.prescription.updatedAt}
+              kind="prescription"
+              sourceId={id}
+              updatedAt={prescription.data.prescription.updatedAt}
+              patientId={patientId}
+              letterheadId={letterheadId ?? undefined}
+            />
+          )}
+          {!signed && kind === "examRequest" && examRequest.data && (
+            <VidaasSigningPanel
+              key={examRequest.data.examRequest.updatedAt}
+              kind="examRequest"
+              sourceId={id}
+              updatedAt={examRequest.data.examRequest.updatedAt}
+              patientId={patientId}
+              letterheadId={letterheadId ?? undefined}
+            />
+          )}
+          {!signed && kind === "certificate" && certificate.data && (
+            <VidaasSigningPanel
+              key={certificate.data.medicalCertificate.updatedAt}
+              kind="medicalCertificate"
+              sourceId={id}
+              updatedAt={certificate.data.medicalCertificate.updatedAt}
+              patientId={patientId}
+              letterheadId={letterheadId ?? undefined}
+            />
+          )}
+        </aside>
+      ) : null}
       {sharing && shareableDocs.length > 0 ? (
         <ShareSignedDocumentsDialog
           patientName={patientData.fullName}
@@ -227,27 +274,7 @@ export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
           }}
         />
       ) : null}
-      <div style={letterhead && { padding: `${letterhead.marginMm}mm` }}>
-        <PrintLetterhead letterhead={letterhead} fallback={appSettings} />
-        <PrintPatientHeader patient={patientData} />
-        {kind === "prescription" && prescription.data ? (
-          <PrescriptionPrint prescription={prescription.data.prescription} />
-        ) : null}
-        {kind === "examRequest" && examRequest.data ? (
-          <ExamRequestPrint examRequest={examRequest.data.examRequest} />
-        ) : null}
-        {kind === "certificate" && certificate.data ? (
-          <CertificatePrint certificate={certificate.data.medicalCertificate} />
-        ) : null}
-        {kind === "chartSummary" && summary.data ? (
-          <ChartSummaryPrint
-            summary={summary.data.clinicalSummary}
-            safetyEntries={safety.data?.entries ?? []}
-          />
-        ) : null}
-        <PrintSignature footer={letterhead?.footerText ?? appSettings.documentFooter} />
-      </div>
-    </Panel>
+    </div>
   );
 }
 

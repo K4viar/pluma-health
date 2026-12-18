@@ -19,10 +19,22 @@ test("clinician completes one linked encounter from note through clinical docume
     cpf: "123.456.789-09",
   });
 
-  await page.getByRole("button", { name: "Adicionar segurança" }).click();
+  const safetyAction = page.getByRole("button", { name: "Adicionar segurança" });
+  await page.evaluate(() => window.scrollTo(0, 73));
+  await safetyAction.click({ trial: true });
+  await safetyAction.click();
+  const safetyDialog = page.getByRole("dialog", { name: "Adicionar segurança" });
+  await expect(safetyDialog).toContainText("Paciente Atendimento E2E");
+  await expect(safetyDialog).toContainText("123.456.789-09");
+  await expect(safetyDialog.getByLabel("Nome do item de segurança")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(safetyDialog).toBeHidden();
+  await expect(safetyAction).toBeFocused();
+  await safetyAction.click();
   await page.getByLabel("Nome do item de segurança").fill("Dipirona");
   await page.getByLabel("Detalhes do item de segurança").fill("rash confirmado");
   await page.getByRole("button", { name: "Salvar", exact: true }).click();
+  await expect(safetyDialog).toBeHidden();
   await expect(page.getByText("Alergias: Dipirona")).toBeVisible();
 
   await openMainNavigation(page, "Painel");
@@ -377,7 +389,7 @@ test("clinician completes one linked encounter from note through clinical docume
   expect(await documentTabs.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
     await documentTabs.evaluate((element) => element.clientWidth),
   );
-  await page.getByRole("link", { name: "Ir para ferramentas e condutas" }).click();
+  await page.getByRole("button", { name: "Condutas", exact: true }).click();
   await expect(tools).toBeFocused();
   await tools.getByRole("button", { name: "Receitas", exact: true }).click();
   await expect(tools.getByRole("heading", { name: "Receitas", exact: true })).toBeInViewport();

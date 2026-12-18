@@ -2,7 +2,7 @@ import type { CalculatorMetadata } from "../../../../../registry/contracts";
 
 export const metadata: CalculatorMetadata = {
   id: "chads2-escore",
-  name: "CHADS2 Escore",
+  name: "CHADS₂ Escore",
   category: "cardiovascular",
   description: "Pontua o CHADS2 histórico para comparação, sem orientar a anticoagulação atual",
   version: "2.0.0",

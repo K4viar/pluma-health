@@ -3,6 +3,8 @@ import { saveArchivedSignedPdf } from "../../patient-files";
 import { prescriptionDispensationNotice } from "@pluma/contracts/prescription";
 import { useClinicalAlert } from "../../clinical-alert";
 import { roleHasPermission } from "@pluma/contracts/permissions";
+import { formatUserError } from "@pluma/shared/errors";
+import { formatDate, formatDateTime } from "@pluma/shared/patient-display";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Share, Text, View } from "react-native";
@@ -22,7 +24,7 @@ const titles = {
   certificate: "Atestado",
   chartSummary: "Resumo do prontuário",
 };
-const date = (value: string) => new Date(value).toLocaleString("pt-BR");
+const date = (value: string) => formatDateTime(value);
 
 async function documentContent(hub: Hub, kind: Kind, id: string) {
   if (kind === "prescription") {
@@ -64,7 +66,7 @@ async function documentContent(hub: Hub, kind: Kind, id: string) {
       signature: item.signatureDigital,
       sections: [
         item.body,
-        item.startDate && `Início: ${item.startDate}`,
+        item.startDate && `Início: ${formatDate(item.startDate)}`,
         item.durationDays !== null ? `Duração: ${item.durationDays} dias` : "",
       ],
     };
@@ -114,7 +116,7 @@ export function PrintScreen({
       const text = [
         title,
         patient.fullName,
-        `Nascimento: ${patient.dateOfBirth}`,
+        `Nascimento: ${formatDate(patient.dateOfBirth)}`,
         date(content.date),
         ...content.sections,
         content.signature && `Assinatura simbólica: ${content.signature}`,
@@ -293,9 +295,9 @@ export function PrintScreen({
               }}
             />
           )}
-          {print.error && <Message error>{print.error.message}</Message>}
-          {share.error && <Message error>{share.error.message}</Message>}
-          {copy.error && <Message error>{copy.error.message}</Message>}
+          {print.error && <Message error>{formatUserError(print.error)}</Message>}
+          {share.error && <Message error>{formatUserError(share.error)}</Message>}
+          {copy.error && <Message error>{formatUserError(copy.error)}</Message>}
         </Section>
       )}
       {allowed &&

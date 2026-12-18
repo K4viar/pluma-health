@@ -240,6 +240,11 @@ const makeEncounterFocus = Effect.gen(function* () {
       Effect.gen(function* () {
         requireWrite(actor);
         const { vaultId, inProgress } = yield* clinical.perform(actor, readInProgress);
+        if (input.clientId.startsWith("room:")) {
+          const room = claims.get(bucketKey(vaultId, actor.id))?.get(input.clientId);
+          if (!room?.connectionId || room.encounterId !== input.encounterId)
+            return buildState(claims, rooms, vaultId, actor.id, inProgress);
+        }
         const target = inProgress.find((item) => item.encounterId === input.encounterId);
         if (!target)
           return yield* Effect.fail(

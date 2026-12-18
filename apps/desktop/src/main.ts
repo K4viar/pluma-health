@@ -47,7 +47,12 @@ let relaunchRequested = false;
 let stopPromise: Promise<void> | null = null;
 let stopCompleted = false;
 
-const ALLOWED_PERMISSIONS = new Set(["media", "audioCapture", "display-capture"]);
+const ALLOWED_PERMISSIONS = new Set([
+  "media",
+  "audioCapture",
+  "display-capture",
+  "clipboard-sanitized-write",
+]);
 const sandboxedRenderer = {
   contextIsolation: true,
   nodeIntegration: false,
@@ -57,11 +62,18 @@ const sandboxedRenderer = {
 
 function restrictNavigation({ webContents }: BrowserWindow, trustedOrigin: string): void {
   webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedSameOriginPopup(url, trustedOrigin))
+    if (isAllowedSameOriginPopup(url, trustedOrigin)) {
+      const parsed = new URL(url);
+      const printPopup = parsed.pathname.startsWith("/print/");
       return {
         action: "allow",
-        overrideBrowserWindowOptions: { webPreferences: sandboxedRenderer },
+        overrideBrowserWindowOptions: {
+          ...(printPopup ? { width: 1120, height: 840 } : {}),
+          backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f1a15" : "#f6f3ea",
+          webPreferences: sandboxedRenderer,
+        },
       };
+    }
     if (isExternalHttpsUrl(url)) void shell.openExternal(url);
     return { action: "deny" };
   });

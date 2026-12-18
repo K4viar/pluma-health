@@ -46,7 +46,7 @@ test("deactivating managed OpenMed preserves local decisions and blocks cloud ge
       },
     }),
   );
-  const resources = new ManagedResources({
+  const resources = await ManagedResources.create({
     configDirectory: directory,
     defaultDirectory: directory,
     uv: "",
@@ -133,6 +133,94 @@ test("deactivating managed OpenMed preserves local decisions and blocks cloud ge
   } finally {
     await runtime.dispose();
     await resources.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("managed text models use independent loopback endpoints and preserve personal providers", async () => {
+  if (!supportedResources().includes("assistant")) return;
+  const directory = await mkdtemp(join(tmpdir(), "pluma-managed-text-"));
+  const release = catalog.assistant.stable;
+  const paths = installPaths(directory, "assistant", release);
+  await mkdir(paths.runtime, { recursive: true });
+  await mkdir(paths.model, { recursive: true });
+  await writeFile(
+    join(directory, "local-resources.json"),
+    JSON.stringify({
+      directory,
+      entries: {
+        assistant: {
+          version: release.version,
+          enabled: true,
+          occupiedBytes: 0,
+          verification: { at: new Date().toISOString(), ready: true, message: "Synthetic test" },
+        },
+      },
+    }),
+  );
+  const host = {
+    configDirectory: directory,
+    defaultDirectory: directory,
+    uv: "",
+    project: "",
+    ocrSidecar: "",
+    piiSidecar: "",
+    vcRuntime: "",
+    nemotronSidecar: "",
+    systemTar: "",
+    ocrSample: "",
+    speechSample: "",
+  };
+  const resources = await ManagedResources.create(host);
+  const peer = await ManagedResources.create(host);
+  const runtime = makeNativeRuntime(join(directory, "clinic.plumavault"), {
+    localAi: { managedResources: resources, localAiDirectory: join(directory, "external") },
+  });
+  const actor: NativeActor = { id: "test-id", name: "Profissional Sintético", role: "clinician" };
+  const toggle = (enabled: boolean) =>
+    resources.manager.command(
+      { kind: "enable", id: "assistant", enabled },
+      async () => "Unused",
+      async () => {},
+    );
+  try {
+    const model = resources.overlay({}).scribe;
+    expect(model?.kind).toBe("local");
+    expect(model?.baseUrl).not.toBe(peer.overlay({}).scribe?.baseUrl);
+    expect(new URL(model!.baseUrl).hostname).toBe("127.0.0.1");
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        yield* (yield* VaultLifecycleService).create("SYNTHETIC_MANAGED_TEXT_RECOVERY");
+        const settings = yield* AiSettingsService;
+        yield* Effect.promise(() => toggle(false));
+        const local = {
+          kind: "local",
+          baseUrl: "http://127.0.0.1:12345/v1",
+          model: "personal",
+        } as const;
+        yield* settings.put(actor, { scribe: { ...local, apiKey: "test-credential" } });
+        yield* Effect.promise(() => toggle(true));
+        const managed = yield* settings.get(actor);
+        expect(managed.managedRoles).toContain("scribe");
+        expect(managed.scribe).toMatchObject({
+          kind: "local",
+          model: model!.model,
+          hasApiKey: false,
+        });
+        const saved = yield* settings.put(actor, { stt: local });
+        expect(saved.scribe).toEqual(managed.scribe);
+        expect(saved.managedRoles).toEqual(managed.managedRoles);
+        yield* Effect.promise(() => toggle(false));
+        const restored = yield* settings.get(actor);
+        expect(restored.scribe).toEqual({ ...local, hasApiKey: true });
+        expect(restored.stt).toEqual({ ...local, hasApiKey: false });
+        expect(JSON.stringify(restored)).not.toContain("test-credential");
+      }),
+    );
+  } finally {
+    await runtime.dispose();
+    await resources.stop();
+    await peer.stop();
     await rm(directory, { recursive: true, force: true });
   }
 });

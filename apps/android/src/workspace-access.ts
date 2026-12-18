@@ -13,6 +13,7 @@ export function watchWorkspaceAccess(
     onLoss(reason);
   };
   const unsubscribe = hub.observeDenied(() => loseAccess("denied"));
+  const unsubscribeTransport = hub.observeTransportError(() => loseAccess("disconnected"));
   return {
     sessionChanged: () => loseAccess("denied"),
     connectionChanged(this: void, status: ConnectionStatus) {
@@ -22,6 +23,7 @@ export function watchWorkspaceAccess(
     dispose(this: void) {
       active = false;
       unsubscribe();
+      unsubscribeTransport();
     },
   };
 }

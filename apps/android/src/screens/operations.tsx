@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { roleHasPermission } from "@pluma/contracts/permissions";
+import { auditTypeLabel } from "@pluma/shared/audit-labels";
 import {
   pendingItemSchema,
   notificationAlertSchema,
@@ -48,61 +49,50 @@ const priorityTone: Record<PendingItem["priority"], BadgeTone> = {
 const notifications = Schema.Struct({ alerts: Schema.Array(notificationAlertSchema) });
 const alertResult = Schema.Struct({ alert: notificationAlertSchema });
 
-const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
-  "auth.login": "Entrada no sistema",
-  "auth.logout": "Saída do sistema",
-  "auth.passwordChanged": "Senha alterada",
-  "SessionStarted.v1": "Sessão iniciada",
-  "SessionRevoked.v1": "Sessão revogada",
-  "AuthenticationFailed.v1": "Falha de autenticação",
-  "DeltaImported.v1": "Alterações de outro dispositivo importadas",
-  "VaultInitialized.v1": "Cofre inicializado",
-  "VaultUnlocked.v1": "Cofre desbloqueado",
-  "VaultLocked.v1": "Cofre bloqueado",
-  "PatientRegistered.v1": "Paciente cadastrado",
-  "PatientDemographicsCorrected.v1": "Cadastro do paciente corrigido",
-  "PatientSearchPerformed.v1": "Busca de pacientes realizada",
-  "PatientChartExported.v1": "Prontuário exportado",
-  "AppointmentScheduled.v1": "Horário agendado",
-  "AppointmentUpdated.v1": "Agendamento atualizado",
-  "ConsultationStarted.v1": "Atendimento iniciado",
-  "ConsultationUpdated.v1": "Atendimento atualizado",
-  "ConsultationCompleted.v1": "Atendimento concluído",
-  "ConsultationReopened.v1": "Atendimento reaberto",
-  "ClinicalSummaryUpdated.v1": "Resumo clínico atualizado",
-  "VitalSignsRecorded.v1": "Sinais vitais registrados",
-  "LabResultRecorded.v1": "Resultado laboratorial registrado",
-  "LabResultCorrected.v1": "Resultado laboratorial corrigido",
-  "AcceptedScoreFact.v1": "Escore clínico aceito",
-  "PatientSafetyEntryAdded.v1": "Alerta de segurança adicionado",
-  "PatientSafetyEntryUpdated.v1": "Alerta de segurança atualizado",
-  "PrescriptionCreated.v1": "Receita emitida",
-  "PrescriptionUpdated.v1": "Receita atualizada",
-  "ExamRequestCreated.v1": "Solicitação de exame emitida",
-  "MedicalCertificateCreated.v1": "Atestado emitido",
-  "SettingsUpdated.v1": "Configurações atualizadas",
-  "ClinicianAiSettingsUpdated.v1": "Configurações de IA atualizadas",
-  "BackupPolicyChanged.v1": "Política de backup alterada",
-  "RestoreCompleted.v1": "Restauração concluída",
-};
-
 const entityTypeLabels: Readonly<Partial<Record<string, string>>> = {
   user: "Usuário",
   patient: "Paciente",
   consultation: "Atendimento",
+  encounterDocument: "Documento do atendimento",
+  letterhead: "Papel timbrado",
+  documentTemplate: "Modelo de documento",
+  savedPrompt: "Prompt salvo",
+  assistantMemory: "Memória do assistente",
+  knowledgeDocument: "Base de conhecimento",
+  assistantThread: "Conversa do assistente",
+  clinicService: "Serviço da clínica",
+  clinicLocation: "Local de atendimento",
+  scheduleAvailability: "Disponibilidade da agenda",
+  scheduleBlock: "Bloqueio de agenda",
+  holidayPreference: "Feriados da agenda",
+  waitlistEntry: "Lista de espera",
+  patientGroup: "Grupo de pacientes",
+  patientExtended: "Cadastro estendido",
   appointment: "Agendamento",
   prescription: "Receita",
-  examRequest: "Exames",
+  examRequest: "Solicitação de exame",
+  patientDocument: "Documento do paciente",
   medicalCertificate: "Atestado",
+  clinicalRevision: "Revisão clínica",
+  pairingToken: "Token de pareamento",
   clinicalSummary: "Resumo clínico",
   vitalSigns: "Sinais vitais",
-  labResult: "Laboratório",
-  patientSafetyEntry: "Segurança",
+  labResult: "Resultado laboratorial",
+  acceptedScore: "Escore clínico aceito",
+  transcriptFinal: "Transcrição",
+  patientSafetyEntry: "Segurança clínica",
   pendingItem: "Pendência",
   notificationAlert: "Notificação",
+  notificationPreferences: "Preferências de notificação",
+  apiKey: "Chave de API",
+  mcpServer: "Servidor MCP",
+  googleCalendarBinding: "Google Agenda",
   settings: "Configurações",
   session: "Sessão",
   vault: "Cofre",
+  credential: "Credencial",
+  verification: "Verificação",
+  draft: "Rascunho",
 };
 
 export function Pending({ hub, user, open }: ScreenProps) {
@@ -157,7 +147,7 @@ export function Pending({ hub, user, open }: ScreenProps) {
           <View style={styles.searchFlex}>
             <SearchField
               label="Buscar pendência"
-              placeholder="Buscar por tipo, paciente ou motivo…"
+              placeholder="Buscar…"
               value={search.text}
               onChangeText={search.setText}
               onSubmitEditing={search.submit}
@@ -331,7 +321,7 @@ export function Audit({ hub, user }: ScreenProps) {
                     >
                       <View style={styles.auditTop}>
                         <Text style={[styles.auditTitle, { color: colors.text }]}>
-                          {auditTypeLabels[e.type] ?? e.type}
+                          {auditTypeLabel(e.type)}
                         </Text>
                         <Text style={[styles.auditTime, { color: colors.muted }]}>
                           {dateTime(e.createdAt)}

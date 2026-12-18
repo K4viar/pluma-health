@@ -279,6 +279,8 @@ export function isAllowedSameOriginPopup(targetUrl: string, trustedOrigin: strin
   if (!isAllowedSameOriginNavigation(targetUrl, trustedOrigin)) return false;
   const parsed = new URL(targetUrl);
   return (
+    parsed.pathname === "/docs/access-local.md" ||
+    parsed.pathname === "/docs/security-compliance.md" ||
     parsed.pathname.startsWith("/print/") ||
     /^\/lean-engine\/evidence-[a-f0-9]+\.html$/u.test(parsed.pathname)
   );

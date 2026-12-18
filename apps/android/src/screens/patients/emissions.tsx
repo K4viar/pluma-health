@@ -13,11 +13,12 @@ import {
   type PrescriptionPreviewOutput,
 } from "@pluma/contracts/prescription";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { formatUserError } from "@pluma/shared/errors";
+import { formatDate } from "@pluma/shared/patient-display";
 import { Schema } from "effect";
 import { useState } from "react";
-import { ScrollView } from "react-native";
 import { useClinicalAlert } from "../../clinical-alert";
-import { Action, Field, Message, Section } from "../../ui";
+import { Action, ActionRow, Field, Message, Section } from "../../ui";
 import { keyedContent } from "../../list-content";
 import { RxLibrary } from "./rx-library";
 import type { PatientPanelProps } from "./types";
@@ -109,9 +110,15 @@ export function PrescriptionsPanel({ hub, patient, encounter, canWrite, open }: 
   };
   const preview = useMutation({
     mutationFn: async (draft: PrescriptionDraft) => {
-      const input = Schema.decodeUnknownSync(createPrescriptionInputSchema)(
+      const decoded = Schema.decodeUnknownResult(createPrescriptionInputSchema)(
         prescriptionInput(draft),
       );
+      if (decoded._tag === "Failure") {
+        throw new Error(
+          formatUserError(decoded.failure, "Confira os campos obrigatórios da receita."),
+        );
+      }
+      const input = decoded.success;
       const reviewInput: PrescriptionPreviewInput = {
         patientId: input.patientId,
         consultationId: input.consultationId,
@@ -460,7 +467,9 @@ export function ExamsPanel({ hub, patient, encounter, canWrite, open }: PatientP
               />
             )}
             {error && <Message error>{error}</Message>}
-            {issue.error && <Message error>{issue.error.message}</Message>}
+            {issue.error && formatUserError(issue.error) !== error && (
+              <Message error>{formatUserError(issue.error)}</Message>
+            )}
             <Action
               label="Revisar solicitação"
               disabled={issue.isPending || !exams.trim() || !indication.trim()}
@@ -571,21 +580,18 @@ export function CertificatesPanel({ hub, patient, encounter, canWrite, open }: P
       )}
       {editing !== undefined && (
         <>
-          <ScrollView
-            horizontal
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ gap: 8 }}
-          >
+          <ActionRow>
             {certificateTypes.map(([value, label]) => (
               <Action
                 key={value}
+                size="sm"
                 label={label}
                 secondary={value !== type}
                 disabled={issue.isPending}
                 onPress={() => setType(value)}
               />
             ))}
-          </ScrollView>
+          </ActionRow>
           <Field
             label="Texto do atestado"
             multiline
@@ -619,7 +625,9 @@ export function CertificatesPanel({ hub, patient, encounter, canWrite, open }: P
             />
           )}
           {error && <Message error>{error}</Message>}
-          {issue.error && <Message error>{issue.error.message}</Message>}
+          {issue.error && formatUserError(issue.error) !== error && (
+            <Message error>{formatUserError(issue.error)}</Message>
+          )}
           <Action
             label="Revisar atestado"
             disabled={issue.isPending || !text.trim()}
@@ -645,7 +653,7 @@ export function CertificatesPanel({ hub, patient, encounter, canWrite, open }: P
               reviewedIssue(
                 alert,
                 "atestado",
-                `${patient.fullName}\n${text}${type === "medical_leave" ? `\n${date} · ${days} dias` : ""}`,
+                `${patient.fullName}\n${text}${type === "medical_leave" ? `\n${formatDate(date)} · ${days} dias` : ""}`,
                 () => issue.mutate(result.success),
                 Boolean(editing),
               );

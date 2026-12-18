@@ -20,6 +20,7 @@ import {
 } from "@pluma/ai-pipeline";
 import { AcceptedScoreFactSchema } from "@pluma/clinical-facts/record";
 import type { NativeActor } from "@pluma/contracts/native-patient";
+import { consultationAllowsAi } from "@pluma/contracts/consultation";
 import { PrescriptionSafetyBlockedError } from "@pluma/contracts/primitives/errors";
 import { EncounterId, PatientId, ProposalId } from "@pluma/contracts/primitives/ids";
 import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
@@ -41,9 +42,11 @@ import { RxProtocolEngine, type RxPatientContext } from "@pluma/rx-protocols";
 import { normalizeMedicationSafetyText } from "@pluma/clinical-domain/medication-safety";
 import { AppError } from "@pluma/shared/errors";
 import { YjsRoomManager } from "@pluma/realtime-sync";
+import type { Vault } from "@pluma/vault-store";
 import { Context, Effect, Layer, PubSub, Schema } from "effect";
 import { calculatorDiscovery, aiSettings, AiSettingsService } from "./ai-settings";
-import { EncounterEvents } from "./encounter-events";
+import { EncounterEvents, type EncounterEvent } from "./encounter-events";
+import type { EncounterScope } from "./encounter-collaboration";
 import { roomKey, stableId, vaultAccessId } from "./encounter-identity";
 import { NativeClinicalService, type NativeClinicalRepository } from "./native-clinical";
 import { persistProposalReview, type ProposalAudioReview } from "./proposal-audio-review";
@@ -426,6 +429,17 @@ function noteDigest(note: string | undefined) {
 }
 
 type Proposal = ScorePipelineCard | PrescriptionProposal;
+type ProposalEvent = Extract<EncounterEvent, { type: "proposal" }>["payload"];
+type ProposalGeneration = Extract<EncounterEvent, { type: "proposal.generation" }>["payload"];
+interface AutomaticProposalRun {
+  streamId: string;
+  choiceAt: string | null;
+  expiresAt: number;
+  generation: ProposalGeneration;
+  proposals: readonly ProposalEvent[];
+}
+const automaticKey = (actor: NativeActor, encounterId: string) =>
+  JSON.stringify([encounterId, actor.id]);
 const sameMedications = Schema.toEquivalence(Schema.Array(ProposedMedicationItem));
 function rejectBlocked(proposal: PrescriptionProposal) {
   if (proposal.blocked || proposal.alerts.some(({ severity }) => severity === "blocking"))
@@ -444,6 +458,7 @@ const makeEncounterAi = Effect.gen(function* () {
   const scores = yield* ScorePipeline;
   const rx = yield* RxSuggestionPipeline;
   const engine = yield* RxProtocolEngine;
+  const automatic = new WeakMap<Vault, Map<string, AutomaticProposalRun>>();
   const proposals = new Map<
     string,
     Pick<
@@ -624,7 +639,76 @@ const makeEncounterAi = Effect.gen(function* () {
       }
       return output;
     });
+  const reportProposalGeneration = (
+    vault: Vault,
+    actor: NativeActor,
+    scope: EncounterScope,
+    streamId: string,
+    choiceAt: string | null,
+    status: ProposalGeneration["status"],
+    result?: readonly ProposalEvent[],
+  ) =>
+    Effect.gen(function* () {
+      const key = automaticKey(actor, scope.encounterId);
+      const runs = automatic.get(vault) ?? new Map<string, AutomaticProposalRun>();
+      if (result && runs.get(key)?.streamId !== streamId) return;
+      automatic.set(vault, runs);
+      const generation = { encounterId: scope.encounterId, patientId: scope.patientId, status };
+      runs.delete(key);
+      const oldest = runs.keys().next();
+      if (runs.size >= 128 && !oldest.done) runs.delete(oldest.value);
+      runs.set(key, {
+        streamId,
+        choiceAt,
+        generation,
+        proposals: result ?? [],
+        expiresAt: Date.now() + 60 * 60_000,
+      });
+      for (const payload of result ?? [])
+        yield* PubSub.publish(events, {
+          vaultId: scope.vaultId,
+          actorId: actor.id,
+          message: { version: 1, type: "proposal", payload },
+        });
+      yield* PubSub.publish(events, {
+        vaultId: scope.vaultId,
+        actorId: actor.id,
+        message: { version: 1, type: "proposal.generation", payload: generation },
+      });
+    });
   return {
+    proposalGeneration: (actor: NativeActor, scope: EncounterScope) =>
+      clinical.perform(actor, (repo) => {
+        const { encounter, patient } = encounterContext(repo, scope.encounterId);
+        const state = automatic
+          .get(repo.context.vault)
+          ?.get(automaticKey(actor, scope.encounterId));
+        if (
+          !state ||
+          state.expiresAt <= Date.now() ||
+          state.choiceAt !== (encounter.aiPreferenceRecordedAt ?? null) ||
+          encounter.status !== "in_progress" ||
+          !consultationAllowsAi(encounter.aiPreference) ||
+          vaultAccessId(repo.context.vault) !== scope.vaultId ||
+          patient.id !== scope.patientId
+        )
+          return undefined;
+        return state;
+      }),
+    reportProposalGeneration,
+    failProposalGeneration: (
+      vault: Vault,
+      actor: NativeActor,
+      scope: EncounterScope,
+      streamId: string,
+      choiceAt: string | null,
+    ) =>
+      Effect.suspend(() =>
+        automatic.get(vault)?.get(automaticKey(actor, scope.encounterId))?.generation.status ===
+        "generating"
+          ? reportProposalGeneration(vault, actor, scope, streamId, choiceAt, "failed", [])
+          : Effect.void,
+      ),
     longitudinal: (actor: NativeActor, id: string) =>
       clinical.perform(
         actor,
@@ -684,25 +768,32 @@ const makeEncounterAi = Effect.gen(function* () {
         return output;
       }),
     proposeRx,
-    proposeEncounterBundle: (actor: NativeActor, id: string) =>
+    proposeEncounterBundle: (
+      actor: NativeActor,
+      id: string,
+      roles: ReturnType<typeof AiSettingsService.Service.proposalRoles>,
+    ) =>
       Effect.gen(function* () {
-        const rxOutcome = yield* Effect.result(proposeRx(actor, id));
-        const scribeOutcome = yield* Effect.result(proposeScribe(actor, id));
-        const selectionOutcome = yield* Effect.result(
-          fromSources(actor, id, (input) =>
-            scores
-              .selectCalculators(input)
-              .pipe(
-                Effect.catch((error) =>
-                  error instanceof AiPipelineError && error.code === "score_router_unconfigured"
-                    ? Effect.succeed(null)
-                    : Effect.fail(error),
-                ),
-              ),
-          ),
+        const scribeOutcome = yield* Effect.result(
+          roles.scribe ? proposeScribe(actor, id) : Effect.succeed(null),
         );
+        const selectionOutcome = roles.score
+          ? yield* Effect.result(
+              fromSources(actor, id, (input) =>
+                scores
+                  .selectCalculators(input)
+                  .pipe(
+                    Effect.catch((error) =>
+                      error instanceof AiPipelineError && error.code === "score_router_unconfigured"
+                        ? Effect.succeed(null)
+                        : Effect.fail(error),
+                    ),
+                  ),
+              ),
+            )
+          : undefined;
         const scoreOutcome =
-          selectionOutcome._tag === "Success"
+          selectionOutcome?._tag === "Success"
             ? yield* Effect.result(
                 Effect.gen(function* () {
                   const selectedIds = selectionOutcome.success.output;
@@ -729,16 +820,29 @@ const makeEncounterAi = Effect.gen(function* () {
                   return output;
                 }),
               )
-            : selectionOutcome;
-
-        for (const outcome of [scribeOutcome, scoreOutcome, rxOutcome]) {
-          if (outcome._tag === "Failure") yield* Effect.fail(outcome.failure);
-        }
-        return selectionOutcome._tag === "Success" && selectionOutcome.success.output === null
-          ? { scoreRouting: "unconfigured" as const }
-          : selectionOutcome._tag === "Success" && !selectionOutcome.success.input.discovery.enabled
-            ? { scoreRouting: "disabled" as const }
-            : { scoreRouting: "evaluated" as const };
+            : undefined;
+        const rxOutcome = yield* Effect.result(
+          roles.rx ? proposeRx(actor, id) : Effect.succeed([]),
+        );
+        const result: ProposalEvent[] = [];
+        if (scribeOutcome._tag === "Success" && scribeOutcome.success)
+          result.push({ kind: "scribe", proposal: scribeOutcome.success });
+        if (scoreOutcome?._tag === "Success")
+          for (const proposal of scoreOutcome.success) result.push({ kind: "score", proposal });
+        if (rxOutcome._tag === "Success")
+          for (const proposal of rxOutcome.success) result.push({ kind: "rx", proposal });
+        const failure = [scribeOutcome, selectionOutcome, scoreOutcome, rxOutcome].find(
+          (outcome) => outcome?._tag === "Failure",
+        );
+        const scoreRouting =
+          !selectionOutcome ||
+          (selectionOutcome._tag === "Success" && selectionOutcome.success.output === null)
+            ? ("unconfigured" as const)
+            : selectionOutcome._tag === "Success" &&
+                !selectionOutcome.success.input.discovery.enabled
+              ? ("disabled" as const)
+              : ("evaluated" as const);
+        return { result, failure, scoreRouting };
       }),
     recalculateReviewedScore: (actor: NativeActor, id: string, proposalId: ProposalId) =>
       Effect.gen(function* () {

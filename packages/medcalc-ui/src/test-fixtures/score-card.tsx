@@ -70,6 +70,21 @@ const partial: PartialScoreCard = {
   missingFields: ["confusion", "ageYears"],
 };
 
+const renal: PartialScoreCard = {
+  ...partial,
+  calculatorId: CalculatorId.make("clearance-de-creatinina-ckd-epi"),
+  calculatorName: "CKD-EPI 2021",
+  calculatorVersion: "2.0.0",
+  fields: {
+    ageYears: absent,
+    sex: absent,
+    serumCreatinineMgDl: absent,
+    isPregnant: absent,
+    hasUnstableCreatinine: absent,
+  },
+  missingFields: ["ageYears", "sex", "serumCreatinineMgDl", "isPregnant", "hasUnstableCreatinine"],
+};
+
 const cam: PartialScoreCard = {
   ...partial,
   calculatorName: "CAM-ICU",
@@ -117,11 +132,13 @@ const cage: ComputableScoreCard = {
 const card =
   location.hash === "#cage"
     ? await recalculateScore(cage, knownInputs(cage.fields), cage.fields)
-    : location.hash === "#cam"
-      ? cam
-      : location.hash === "#partial"
-        ? partial
-        : computable;
+    : location.hash === "#renal"
+      ? renal
+      : location.hash === "#cam"
+        ? cam
+        : location.hash === "#partial"
+          ? partial
+          : computable;
 
 function Fixture() {
   const [insertions, setInsertions] = useState(0);

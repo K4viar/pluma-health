@@ -25,6 +25,8 @@ import {
 } from "../../lib/active-encounter-sync";
 import { getSession, queryKeys } from "../../lib/api";
 import { useMicrophoneMode } from "../../lib/microphone-session";
+import { RecordingNavigation } from "./recording-navigation";
+import { TranscriptionSettingsLink, useNeedsTranscription } from "./transcription-setup";
 
 function connectionBadge(connection: EncounterConnectionState) {
   if (connection === "connected") return { tone: "green" as const, label: "Sincronizado" };
@@ -43,6 +45,7 @@ export function MicrophoneModePage() {
   const role = sessionQuery.data?.user?.role;
   const canWrite = role !== undefined && roleHasPermission(role, "clinical:write");
   const activeQuery = useActiveEncounterQuery(canWrite && !access.blocked);
+  const needsTranscription = useNeedsTranscription(canWrite && !access.blocked);
   const activeState = activeQuery.data;
   const inProgress = activeState?.inProgress ?? [];
   const focused = activeState?.focused ?? null;
@@ -98,7 +101,7 @@ export function MicrophoneModePage() {
   const statusHeadline = mic.localBusy
     ? {
         idle: "Pronto para gravar",
-        starting: "Preparando microfone e transcrição...",
+        starting: "Abrindo microfone…",
         recording: "Gravando e sincronizando ao vivo",
         stopping: "Finalizando e salvando transcrição...",
       }[mic.voiceState.phase]
@@ -110,15 +113,18 @@ export function MicrophoneModePage() {
           : mic.remoteRecorder?.deviceKind === "desktop"
             ? "Gravando pelo computador"
             : "Gravando em outro celular"
-      : mic.connection === "connected"
-        ? "Microfone pronto para esta consulta"
-        : "Conectando à sala da consulta...";
+      : needsTranscription
+        ? "Configure a transcrição para usar o microfone."
+        : mic.connection === "connected"
+          ? "Microfone pronto para esta consulta"
+          : "Conectando à sala da consulta...";
 
   return (
     <div
       className="mx-auto grid w-full max-w-2xl gap-2.5 text-clinical-text md:gap-3"
       data-testid="microphone-mode-page"
     >
+      {mic.voice && <RecordingNavigation capture={mic.voice} />}
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h1 className="text-base font-semibold tracking-tight md:text-lg">Função Microfone</h1>
@@ -280,7 +286,7 @@ export function MicrophoneModePage() {
                         mic.voiceState.phase === "stopping" ||
                         remoteActive ||
                         (mic.voiceState.phase === "idle" &&
-                          (!mic.voice || mic.connection !== "connected"))
+                          (needsTranscription || !mic.voice || mic.connection !== "connected"))
                       }
                       onClick={() => {
                         if (mic.voiceState.phase === "idle") mic.startLocal();
@@ -289,9 +295,9 @@ export function MicrophoneModePage() {
                       aria-label={buttonActionLabel}
                       className={`relative grid size-20 cursor-pointer place-items-center rounded-full border-4 font-semibold shadow-md transition-[transform,background-color,border-color,box-shadow] duration-[var(--motion-duration-fast)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-clinical-primary disabled:cursor-not-allowed disabled:opacity-60 md:size-22 ${
                         mic.voiceState.phase === "recording"
-                          ? "border-clinical-danger/40 bg-clinical-danger text-white hover:opacity-90"
+                          ? "border-clinical-danger/40 bg-clinical-danger text-clinical-primary-foreground hover:opacity-90"
                           : mic.voiceState.phase === "starting"
-                            ? "border-clinical-warning/40 bg-clinical-warning text-white"
+                            ? "border-clinical-warning/40 bg-clinical-warning text-clinical-primary-foreground"
                             : "border-clinical-primary/30 bg-clinical-primary text-clinical-primary-foreground hover:bg-clinical-primary-hover"
                       }`}
                     >
@@ -320,6 +326,9 @@ export function MicrophoneModePage() {
                 >
                   {statusHeadline}
                 </output>
+                {needsTranscription && !mic.localBusy && !remoteActive && (
+                  <TranscriptionSettingsLink />
+                )}
                 {mic.localBusy ? (
                   <p className="text-[11px] text-clinical-muted tabular-nums">
                     {mic.voiceState.acked} quadros confirmados · {mic.voiceState.queued} na fila
@@ -351,7 +360,7 @@ export function MicrophoneModePage() {
                       ? "O computador está gravando esta consulta."
                       : "Outro celular está gravando esta consulta."}
                   </span>
-                  {mic.remoteRecorder?.recordingPhase !== "stopping" ? (
+                  {mic.canStopRemote && mic.remoteRecorder?.recordingPhase !== "stopping" ? (
                     <Button
                       size="sm"
                       variant="danger"
@@ -403,7 +412,7 @@ export function MicrophoneModePage() {
             liveRecording={mic.voiceState.phase === "recording" || remoteActive}
           />
         </>
-      ) : !activeQuery.isLoading ? (
+      ) : activeQuery.isSuccess && inProgress.length === 0 ? (
         <Panel>
           <div className="flex flex-col items-center gap-3 py-6 text-center">
             <span className="grid size-14 place-items-center rounded-full bg-clinical-surface-subtle text-clinical-primary">
@@ -431,13 +440,14 @@ export function MicrophoneModePage() {
       {inProgress.length > 0 ? (
         <Panel>
           <SectionHeader
-            title="Consultas em andamento"
+            title={boundEncounter ? "Consultas em andamento" : "Escolha uma consulta"}
             description={
-              inProgress.length > 1
-                ? "Troque manualmente caso haja mais de uma consulta aberta."
-                : "Atendimento disponível para captura de áudio."
+              mic.localBusy
+                ? "Pare a gravação antes de trocar de consulta."
+                : "O microfone acompanha a consulta aberta no computador ou a que você escolher aqui."
             }
           />
+          {!boundEncounter && needsTranscription && <TranscriptionSettingsLink />}
           <ul className="grid gap-2">
             {inProgress.map((item) => {
               const selected = item.encounterId === boundEncounter?.encounterId;

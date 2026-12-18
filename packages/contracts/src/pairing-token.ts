@@ -15,11 +15,11 @@ export const connectRouteSchema = Schema.Struct({
   label: Schema.optional(NonEmptyString),
 }).mapFields(Struct.map(Schema.mutableKey));
 
-export const connectBundleSchema = Schema.Struct({
+export const connectLinkSchema = Schema.Struct({
   v: Schema.Literal(1),
   token: Schema.optional(Schema.String.check(Schema.isMinLength(24), Schema.isMaxLength(200))),
   label: Schema.optional(NonEmptyString),
-  endpoints: Schema.Array(connectRouteSchema).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+  origins: Schema.Array(UrlString).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const pairingTokenSchema = Schema.Struct({
@@ -69,7 +69,9 @@ export const consumePairingTokenOutputSchema = Schema.Struct({
 
 export type ConnectRouteProvider = Schema.Schema.Type<typeof connectRouteProviderSchema>;
 export type ConnectRoute = Schema.Schema.Type<typeof connectRouteSchema>;
-export type ConnectBundle = Schema.Schema.Type<typeof connectBundleSchema>;
+export type ConnectBundle = Omit<typeof connectLinkSchema.Type, "origins"> & {
+  readonly endpoints: readonly ConnectRoute[];
+};
 export type PairingToken = Schema.Schema.Type<typeof pairingTokenSchema>;
 export type CreatePairingTokenInput = Schema.Schema.Type<typeof createPairingTokenInputSchema>;
 export type ConsumePairingTokenInput = Schema.Schema.Type<typeof consumePairingTokenInputSchema>;

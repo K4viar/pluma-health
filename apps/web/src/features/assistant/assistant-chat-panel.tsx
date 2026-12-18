@@ -26,6 +26,7 @@ import {
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useAccessScope } from "../../lib/access-scope";
 import { getAiSettings, queryKeys } from "../../lib/api";
+import { Field, FileInput } from "../../components/ui/primitives";
 import { AiSetupLink } from "../settings/ai-setup-link";
 import {
   cancelAssistantGeneration,
@@ -637,10 +638,8 @@ export function AssistantChatPanel({
           </div>
           {attachmentTools && !live && (
             <div className="mt-2 grid gap-2 border-t border-clinical-border px-2 py-2 text-xs">
-              <label className="grid gap-1">
-                Anexar arquivo de texto ou Markdown
-                <input
-                  type="file"
+              <Field label="Anexar arquivo de texto ou Markdown">
+                <FileInput
                   accept=".txt,.md"
                   onChange={(event) => {
                     const file = event.target.files?.item(0);
@@ -648,7 +647,7 @@ export function AssistantChatPanel({
                     event.target.value = "";
                   }}
                 />
-              </label>
+              </Field>
               <div>
                 <p className="font-semibold">Prompts salvos</p>
                 {prompts.isPending && (

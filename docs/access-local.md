@@ -71,15 +71,28 @@ Para desenvolver no repositório, use a versão do Bun definida em `.bun-version
 `bun run dev:desktop` para abrir o Electron com o servidor embutido. Para rodar servidor e Vite
 separadamente, use `bun run dev` com `PLUMA_WEB_ORIGIN=http://127.0.0.1:5173`.
 
-O botão **Conectar celular (QR)** envia ao celular um token de uso único e
-os endereços configurados. O celular usa esses endereços para validar o token e abrir o login.
-O pareamento não cadastra um dispositivo para sincronização nem cria uma sessão clínica.
+Abra **Dispositivos → Conectar celular (QR)** no computador. Na tela da consulta, escolha
+**Conectar celular (QR) → Conectar ao servidor da clínica**. Use um endereço HTTPS anunciado
+pelo servidor. Se aparecer **Acesso restrito a este computador**, configure o acesso HTTPS antes
+de parear. Um endereço como `127.0.0.1` no celular aponta para o próprio celular.
+
+No Android, toque em **Escanear QR Code** e permita o acesso à câmera. Também é possível colar o
+link de conexão no app. Pela câmera do sistema, abra o link HTTPS e escolha **Abrir no app Android**
+ou continue pelo navegador. Confira os endereços da clínica antes de confirmar. Um token de uso
+único, quando incluído pelo administrador, só prepara o acesso inicial. Entre com a conta da clínica
+para abrir o prontuário.
 
 ## Captura no celular
 
-Na consulta, abra o endereço de captura no celular pela mesma rede autorizada (no navegador móvel
-ou no aplicativo Android). No fluxo com QR, o código abre `/capture/:encounterId` com um token
-temporário da consulta. Use HTTPS para liberar o microfone no navegador do celular. O token dá
+Para acompanhar as consultas abertas no computador, entre com o mesmo perfil no celular e abra
+**Microfone**. Escolha a consulta quando houver mais de uma e nenhuma estiver em foco. Confira
+o nome do paciente antes de gravar. Se mudar de consulta no computador durante a gravação, o
+celular mantém o vínculo original até você parar a gravação e confirmar a troca.
+
+Para liberar a captura de um único atendimento, abra **Conectar celular (QR) → Microfone desta
+consulta**. O código abre `/capture/:encounterId` por HTTPS com um token temporário da consulta.
+No Android, escaneie pela tela de captura ou abra o app pelo link
+da página. O acesso ao microfone é solicitado ao iniciar a gravação. O token dá
 acesso à captura de áudio, ao rascunho colaborativo e à transcrição da consulta. Gravações no
 prontuário e aprovações exigem a sessão do profissional. Ao expirar o token ou ao fechar o Pluma Health
 Desktop, o celular descarta os dados clínicos da tela.
@@ -91,7 +104,10 @@ motor Lean do servidor embutido (`/api/medcalc/*`) enquanto a sessão estiver co
 motor WebAssembly nem modo offline nos clientes; ao fechar o Pluma Health Desktop, as calculadoras
 também são desconectadas junto com o restante da aplicação.
 
-Na consulta, revise os dados de cada proposta de escore antes de aceitá-la. Os escores embutidos e
+Se a sugestão automática não incluir o instrumento desejado, abra **Revisar propostas → Escolher
+calculadora** e busque pelo nome ou pela sigla. No Android, use **Calcular sob demanda**.
+A escolha manual continua disponível quando a descoberta automática está desativada.
+Revise os dados de cada proposta antes de aceitá-la. Os escores embutidos e
 o Hub MedCalc usam o mesmo catálogo. Resultados laboratoriais estruturados preservam analito,
 valor, unidade e data da coleta para a consulta e os protocolos de prescrição. O profissional
 revisa propostas de IA. Um alerta de bloqueio impede a emissão.
@@ -108,8 +124,14 @@ O painel mostra o volume recebido, a porcentagem e a velocidade em Mbps dos arqu
 do catálogo, além de estimativa de tempo restante durante a transferência. Verificação, extração,
 dependências e testes são etapas distintas. A fila permite identificar falhas e tentar novamente
 os recursos pendentes. É possível cancelar a preparação ou encerrar a fila após o teste atual. O prontuário
-continua disponível durante o processo. Quando aparecer **Pronto para uso**, ative a função na
+continua disponível durante o processo. Quando aparecer **Testado · falta ativar**, ative a função na
 lista. Cada teste usa uma amostra fictícia.
+
+Em **Configurações → Preparar IA**, confira o estado de cada função. Use **Verificar IA no servidor**
+para repetir a consulta. As funções marcadas como **Gerenciado pelo servidor** ficam disponíveis
+nos dispositivos conectados sem exigir a chave do serviço local. Para mudar essas funções, o
+administrador deve usar **Recursos locais** no computador da clínica. Ao desativar uma função
+gerenciada, a configuração pessoal anterior volta a valer, se existir.
 
 O Electron fornece o `uv` nativo (`uv.exe` no Windows). No Windows x64, o instalador
 também contém as DLLs redistribuíveis do Microsoft Visual C++, copiadas para os motores locais
@@ -127,10 +149,9 @@ ignoradas. Os downloads do catálogo e das dependências aceitam as autoridades 
 do sistema. Em redes com proxy de inspeção HTTPS, a equipe de TI deve configurar a autoridade
 da clínica no computador host.
 O Liquid d1-2B e o OCR usam CPU. O Nemotron usa PyTorch CUDA BF16 em modo eager quando
-disponível ou CPU FP32, com
-identificação de falantes ao vivo e refinamento dos segmentos. Ao clicar em **Iniciar gravação**,
-aguarde **Motor pronto · Gravando** para começar a falar. A preparação pode levar até quatro minutos
-e pode ser cancelada. Ao encerrar a última gravação ativa, o Pluma Health persiste os refinamentos,
+disponível ou CPU FP32, com identificação de falantes ao vivo e refinamento dos segmentos. Aguarde
+**Gravando** para começar a falar. O áudio já está sendo recebido pelo servidor enquanto o motor
+de transcrição é preparado. Ao encerrar a última gravação ativa, o Pluma Health persiste os refinamentos,
 encerra o Nemotron e libera a GPU antes de gerar texto com o Strata.
 
 O catálogo gerenciado oferece OCR, Liquid, Nemotron e OpenMed PII em Windows x64, Linux x64
@@ -195,12 +216,12 @@ pacotes nativos do Inkling disponíveis no momento. A sugestão usa a VRAM detec
 ou a memória unificada do Apple Silicon. A instalação das versões do catálogo externo acontece no
 Strata. Desative o Assistente gerenciado antes de usar outro modelo para a mesma função.
 
-1. No computador que roda o Pluma Health, abra **Configurações → Preparar IA → Baixar o Strata** e
-   instale o aplicativo do fornecedor. [Guia oficial do Strata](https://www.stratat.com/en/install)
+1. No computador que roda o Pluma Health, instale o aplicativo do fornecedor pelo
+   [guia oficial do Strata](https://www.stratat.com/en/install).
 2. Se o Strata solicitar um motor na primeira abertura, selecione **Download the engine**. Em
    **Models**, escolha e baixe um modelo adequado ao computador. Carregue o modelo e mantenha
    o Strata aberto. [Catálogo e requisitos do Strata](https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md)
-3. Volte para **Preparar IA** no Pluma Health. Clique em **Verificar IA neste computador** e confira
+3. Volte para **Configurações → Preparar IA**. Clique em **Verificar IA no servidor** e confira
    o nome que o servidor anuncia. O Pluma Health verifica as portas locais 47831, 11234 e 8080.
 4. Clique em **Preencher funções de texto sem provedor**. Confira a configuração e selecione
    **Salvar provedores de IA**. Os provedores já configurados são preservados.
@@ -213,7 +234,9 @@ quando necessária. Use o endereço local do computador que roda o Pluma Health.
 
 ### Outros recursos locais
 
-Em **Preparar IA → Outros recursos locais**, confira quais arquivos o computador tem disponíveis.
+Em **Preparar IA**, use **Verificar IA no servidor** e abra **Arquivos detectados no servidor**.
+Para usar uma instalação encontrada, escolha **Usar recursos detectados nas funções vazias**,
+revise as opções e salve os provedores.
 Os comandos abaixo partem da pasta do repositório do Pluma Health no computador da clínica.
 Instale o [uv](https://docs.astral.sh/uv/getting-started/installation/) antes de executar um comando.
 O instalador do Nemotron também usa o [Git](https://git-scm.com/install/windows).

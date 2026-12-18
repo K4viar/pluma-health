@@ -52,7 +52,6 @@ import {
   CommandPalette,
   navigationGroups,
   quickCreate,
-  sidebarLinks,
   targetHref,
   useCommandPaletteShortcut,
 } from "./command-palette";
@@ -78,6 +77,7 @@ function SessionLayout() {
   const isPublic = publicPaths.has(location.pathname);
   const isMedCalcRoute =
     location.pathname === "/calculators" || location.pathname.startsWith("/calculators/");
+  const isPrintRoute = location.pathname.startsWith("/print/");
   const sessionQuery = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
 
   if (sessionQuery.isLoading) {
@@ -123,6 +123,12 @@ function SessionLayout() {
       {isMedCalcRoute ? (
         <PerformanceModeProvider>
           <MedCalcLayout role={role} />
+        </PerformanceModeProvider>
+      ) : isPrintRoute ? (
+        <PerformanceModeProvider>
+          <ToastProvider>
+            <PrintLayout />
+          </ToastProvider>
         </PerformanceModeProvider>
       ) : (
         <AppShell userName={session.user?.name ?? "Usuário"} role={role} />
@@ -318,10 +324,10 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   return (
     <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden border-r border-clinical-border bg-clinical-bg transition-[width] duration-[var(--motion-duration-normal)] ease-standard md:flex ${collapsed ? "w-14" : "w-56"}`}
+        className={`no-print fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-clinical-border bg-clinical-bg transition-[width] duration-[var(--motion-duration-normal)] ease-standard md:flex ${collapsed ? "w-14" : "w-56"}`}
       >
         <div
-          className={`flex h-11 shrink-0 items-center border-b border-clinical-border ${collapsed ? "justify-center" : "gap-2 px-2.5"}`}
+          className={`flex h-11 shrink-0 items-center overflow-hidden border-b border-clinical-border ${collapsed ? "justify-center" : "gap-2 px-2.5"}`}
         >
           {collapsed ? null : (
             <>
@@ -465,9 +471,7 @@ function SidebarContents({
   const navigate = useNavigate();
   const performance = usePerformanceMode();
   const items = quickCreate.filter((item) => canSeeTarget(role, item));
-  const groups = native
-    ? [{ label: "Cofre", links: nativeLinks }]
-    : [{ label: "", links: sidebarLinks }];
+  const groups = native ? [{ label: "Cofre", links: nativeLinks }] : navigationGroups;
 
   return (
     <>
@@ -510,7 +514,7 @@ function SidebarContents({
       )}
 
       <nav
-        className={`min-h-0 flex-1 space-y-2 overflow-y-auto py-1 ${collapsed ? "px-1.5" : "px-2"}`}
+        className={`min-h-0 flex-1 space-y-2 overflow-x-hidden overflow-y-auto py-1 ${collapsed ? "px-1.5" : "px-2"}`}
         aria-label="Navegação principal"
       >
         {groups.map(({ label, links }) => (
@@ -810,6 +814,29 @@ function MedCalcLayout({ role }: { role: Role }) {
         />
       ) : null}
       {helpOpen ? <HelpDialog onClose={() => setHelpOpen(false)} /> : null}
+    </div>
+  );
+}
+
+function PrintLayout() {
+  return (
+    <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
+      <header className="no-print sticky top-0 z-10 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 py-1.5">
+          <Link
+            to="/"
+            className="btn-tactile inline-flex min-h-9 items-center gap-2 rounded-md text-sm font-medium text-clinical-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
+          >
+            <span className="grid size-6 shrink-0 place-items-center rounded-sm border border-clinical-border bg-clinical-surface">
+              <PlumaMark size={17} />
+            </span>
+            Voltar ao prontuário
+          </Link>
+        </div>
+      </header>
+      <main className="px-[var(--layout-page-gutter)] py-4 print:p-0">
+        <Outlet />
+      </main>
     </div>
   );
 }

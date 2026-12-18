@@ -341,19 +341,24 @@ test.each(["operator", "self-enrollment", "qr"])(
       expect((await api.send(abandonedPath + "/preview")).status).toBe(404);
       if (Bun.which("pdftotext")) {
         const preview = await api.send(attempt + "/preview");
-        const decoded = Bun.spawnSync(["pdftotext", "-", "-"], {
-          stdin: new Uint8Array(await preview.arrayBuffer()),
-        });
-        expect(decoded.exitCode).toBe(0);
-        const text = decoded.stdout.toString();
-        for (const expected of [
-          "Synthetic Clinic",
-          "Synthetic Address",
-          "555-0100",
-          "Synthetic Footer",
-          "CRM-SP 12345",
-        ]) {
-          expect(text).toContain(expected);
+        const pdfDir = mkdtempSync(join(tmpdir(), "pluma-vidaas-pdf-"));
+        const pdfPath = join(pdfDir, "preview.pdf");
+        try {
+          writeFileSync(pdfPath, new Uint8Array(await preview.arrayBuffer()));
+          const decoded = Bun.spawnSync(["pdftotext", pdfPath, "-"]);
+          expect(decoded.exitCode).toBe(0);
+          const text = decoded.stdout.toString();
+          for (const expected of [
+            "Synthetic Clinic",
+            "Synthetic Address",
+            "555-0100",
+            "Synthetic Footer",
+            "CRM-SP 12345",
+          ]) {
+            expect(text).toContain(expected);
+          }
+        } finally {
+          rmSync(pdfDir, { recursive: true, force: true });
         }
       }
       expect((await api.send(attempt + "/preview", "GET", undefined, "")).status).toBe(401);

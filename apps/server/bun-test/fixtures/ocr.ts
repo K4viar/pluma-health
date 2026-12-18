@@ -37,7 +37,7 @@ with HTTPServer(("127.0.0.1", 0), Handler) as server:
 `;
 
 export function createOcrSidecarFixture() {
-  const python = Bun.which("python3") ?? Bun.which("python");
+  const python = Bun.which(process.platform === "win32" ? "python" : "python3");
   if (!python) throw new Error("Python 3 is required for the local OCR HTTP fixture");
   const directory = mkdtempSync(join(tmpdir(), "pluma-ocr-fixture-"));
   const model = join(directory, "models", "ocr-por");

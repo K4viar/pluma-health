@@ -21,7 +21,7 @@ import { clientRuntime } from "../connection/runtime";
 import { getActiveApiBaseUrl } from "../lib/api/client";
 import { listPatientDocuments, queryKeys } from "../lib/api";
 import { activeSignedDocument } from "@pluma/client-runtime/operations";
-import { Button, Field, LoadingNotice, Select } from "../components/ui/primitives";
+import { Button, Field, FileInput, LoadingNotice, Select } from "../components/ui/primitives";
 import { signSerproHash } from "./serpro-local-signer";
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../lib/qr-svg";
 import { fileToBase64 } from "./patient-detail/helpers";
@@ -505,10 +505,10 @@ export function VidaasSigningPanel({
           )}
           {provider !== "externalPdf" && externalPdf && (
             <Field label="PDF externo final">
-              <input
-                type="file"
+              <FileInput
                 accept="application/pdf,.pdf"
                 disabled={task.isPending}
+                fileName={file?.name ?? null}
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />
             </Field>
@@ -595,10 +595,10 @@ export function VidaasSigningPanel({
           )}
           {provider === "a1" && (
             <Field label="Arquivo do certificado A1 (.p12 ou .pfx)">
-              <input
-                type="file"
+              <FileInput
                 accept=".p12,.pfx,application/x-pkcs12"
                 disabled={task.isPending}
+                fileName={a1File?.name ?? null}
                 onChange={(e) => setA1File(e.target.files?.[0] ?? null)}
               />
               <p className="text-xs text-clinical-muted">
@@ -627,10 +627,10 @@ export function VidaasSigningPanel({
                 Não envie prontuários a um serviço externo sem autorização adequada.
               </p>
               <Field label="Importar PDF assinado">
-                <input
-                  type="file"
+                <FileInput
                   accept="application/pdf,.pdf"
                   disabled={task.isPending}
+                  fileName={importFile?.name ?? null}
                   onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
                 />
               </Field>

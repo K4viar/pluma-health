@@ -12,6 +12,21 @@ import { initialTranscriptFeed, updateTranscriptFeed, type TranscriptFeed } from
 type Received<T> = T extends (handler: (event: infer E) => void) => unknown ? E : never;
 type Presence = Received<EncounterRealtimeClient["onPresence"]>;
 export type EncounterProposalEvent = Received<EncounterRealtimeClient["onProposal"]>;
+export type EncounterProposalGeneration = Received<EncounterRealtimeClient["onProposalGeneration"]>;
+
+export const encounterProposalGenerationLabel: Record<
+  EncounterProposalGeneration["status"],
+  string
+> = {
+  generating: "Preparando propostas a partir da transcrição…",
+  ready: "Propostas prontas para revisão.",
+  empty: "Nenhuma proposta foi encontrada para este atendimento.",
+  partial: "Há propostas para revisar. Parte da geração falhou.",
+  failed: "A geração automática falhou. Gere novamente em Propostas IA.",
+  unconfigured: "Configure os recursos locais de IA para gerar propostas automaticamente.",
+  no_transcript: "Nenhuma fala foi transcrita nesta gravação.",
+  transcription_failed: "O áudio foi salvo, mas a transcrição não foi concluída.",
+};
 
 export function isPeerRecording(peer: Presence): boolean {
   return (
@@ -24,20 +39,23 @@ export function isPeerRecording(peer: Presence): boolean {
 }
 
 export function isRemoteMicrophonePeer(peer: Presence): boolean {
-  return (
-    peer.status !== "disconnected" &&
-    (peer.clientRole === "microphone" || peer.deviceKind === "mobile")
-  );
+  return peer.status !== "disconnected" && peer.clientRole === "microphone";
 }
 
-export function summarizeEncounterPeers(peers: readonly Presence[]) {
-  const active = peers.filter((peer) => peer.status !== "disconnected");
-  const remoteMicrophones = active.filter(isRemoteMicrophonePeer);
+export function summarizeEncounterPeers(peers: readonly Presence[], clientId: number | undefined) {
+  const self = peers.find((peer) => peer.clientId === clientId && peer.status !== "disconnected");
+  const active = peers.filter(
+    (peer) => peer.clientId !== clientId && peer.status !== "disconnected",
+  );
+  const remoteMicrophones = active.filter(
+    (peer) => peer.clinicianId === self?.clinicianId && isRemoteMicrophonePeer(peer),
+  );
   const remoteRecorder = active.find(isPeerRecording);
   return {
     peers: active,
     remoteMicrophones,
     remoteRecorder,
+    canStopRemote: Boolean(self && remoteRecorder?.clinicianId === self.clinicianId),
     recording: Boolean(remoteRecorder),
   };
 }
@@ -48,6 +66,7 @@ interface EncounterState extends TranscriptFeed {
   readonly hasSynced: boolean;
   readonly peers: Readonly<Record<number, Presence>>;
   readonly proposals: Readonly<Record<string, EncounterProposalEvent>>;
+  readonly proposalGeneration: EncounterProposalGeneration["status"] | undefined;
 }
 
 const initial: EncounterState = {
@@ -57,6 +76,7 @@ const initial: EncounterState = {
   peers: {},
   ...initialTranscriptFeed,
   proposals: {},
+  proposalGeneration: undefined,
 };
 
 export function makeEncounterState({
@@ -71,7 +91,10 @@ export function makeEncounterState({
   const state = Atom.make(initial);
   const live = Atom.make((get) => {
     const { peers, ...snapshot } = get(state);
-    return { ...snapshot, ...summarizeEncounterPeers(Object.values(peers)) };
+    return {
+      ...snapshot,
+      ...summarizeEncounterPeers(Object.values(peers), snapshot.client?.doc.clientID),
+    };
   });
 
   function receiveProposal(event: EncounterProposalEvent) {
@@ -110,7 +133,6 @@ export function makeEncounterState({
         );
       }),
       room.onPresence((peer) => {
-        if (peer.clientId === room.doc.clientID) return;
         registry.update(state, (current) => {
           const peers = { ...current.peers };
           if (peer.status === "disconnected") delete peers[peer.clientId];
@@ -123,6 +145,10 @@ export function makeEncounterState({
         registry.update(state, (current) => updateTranscriptFeed(current, event));
       }),
       room.onProposal(receiveProposal),
+      room.onProposalGeneration((event) => {
+        if (event.encounterId === encounterId && event.patientId === patientId)
+          registry.update(state, (current) => ({ ...current, proposalGeneration: event.status }));
+      }),
       lifecycle.subscribe(publishPresence),
       registry.subscribe(accessScopeAtom, (scope) => {
         if (scope.epoch !== epoch) dispose();

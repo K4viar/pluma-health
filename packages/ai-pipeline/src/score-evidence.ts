@@ -28,7 +28,8 @@ const measurements: Readonly<Record<string, RegExp>> = {
   oxygenSaturation: /^(?:spo2|saturacao de oxigenio)[:= ]+(\d+(?:[.,]\d+)?)\s*%$/u,
   weightKg: /^peso[:= ]+(\d+(?:[.,]\d+)?)\s*kg$/u,
   heightCm: /^altura[:= ]+(\d+(?:[.,]\d+)?)\s*cm$/u,
-  serumCreatinineMgDl: /^creatinina(?: serica)?[:= ]+(\d+(?:[.,]\d+)?)\s*mg\/dl$/u,
+  serumCreatinineMgDl:
+    /^creatinina(?: serica)?(?: de |[:= ]+)(\d+(?:[.,]\d+)?)\s*mg\/dl(?: no exame de hoje)?$/u,
   eye: /^(?:glasgow[: ]+)?(?:abertura ocular|resposta ocular|eye)[:= ]+([1-4])$/u,
   motor: /^(?:resposta motora|motor)[:= ]+([1-6])$/u,
   verbal: /^(?:resposta verbal|verbal)[:= ]+([1-5])$/u,
@@ -50,6 +51,23 @@ function normalized(text: string) {
 
 const numberIs = (number: string | undefined, value: unknown) =>
   number !== undefined && Number(number.replace(",", ".")) === value;
+
+const measurementPatterns = Object.entries(measurements);
+
+function listedObservation(text: string, field: string) {
+  if (!text.includes(", ") || (field !== "sex" && !Object.hasOwn(measurements, field))) return text;
+  const seen = new Set<string>();
+  let selected: string | undefined;
+  for (const item of text.split(", ")) {
+    const key = /^sexo[:= ]+(?:masculino|feminino)$/u.test(item)
+      ? "sex"
+      : measurementPatterns.find(([, pattern]) => pattern.test(item))?.[0];
+    if (!key || seen.has(key) || (key === "ageYears" && item.includes(" com "))) return undefined;
+    seen.add(key);
+    if (key === field) selected = item;
+  }
+  return selected;
+}
 
 function identifiesBoolean(
   calculator: string,
@@ -188,7 +206,8 @@ function identifies(
   rule: InputShape,
   terms: ReturnType<typeof descriptorEvidence>,
 ) {
-  const label = normalized(text);
+  const label = listedObservation(normalized(text), field);
+  if (!label) return false;
   const calculator = spec.id;
   const { labels, observations, unit, options } = terms;
   if (typeof value === "boolean")

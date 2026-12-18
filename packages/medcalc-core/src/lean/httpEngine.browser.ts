@@ -27,6 +27,7 @@ async function fetchMedCalc(
   signal?.throwIfAborted();
   try {
     return await fetch(buildUrl(pathname), {
+      credentials: "include",
       ...init,
       ...(signal ? { signal } : {}),
     });

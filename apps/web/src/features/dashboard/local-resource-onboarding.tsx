@@ -23,9 +23,10 @@ export function LocalResourceOnboarding({ userId }: { userId: string }) {
   if (
     dismissed ||
     !data?.supported ||
-    data.resources.every((item) => item.installed && item.verification?.ready)
+    data.resources.every((item) => item.enabled && item.verification?.ready)
   )
     return null;
+  const inactive = data.resources.filter((item) => item.verification?.ready && !item.enabled);
 
   return (
     <section
@@ -35,10 +36,15 @@ export function LocalResourceOnboarding({ userId }: { userId: string }) {
       <div className="flex min-w-0 flex-[1_1_20rem] items-start gap-3">
         <Package size={20} aria-hidden="true" className="mt-0.5 shrink-0 text-clinical-primary" />
         <div>
-          <h2 className="text-sm font-semibold">Prepare os recursos locais</h2>
+          <h2 className="text-sm font-semibold">
+            {inactive.length && !data.installingAll
+              ? "Ative os recursos instalados"
+              : "Prepare os recursos locais"}
+          </h2>
           <p className="mt-0.5 text-sm text-clinical-muted">
-            Escolha, baixe e teste os recursos de IA recomendados para este computador. Você pode
-            continuar usando o prontuário durante a instalação.
+            {inactive.length && !data.installingAll
+              ? "Há recursos testados e ainda inativos. Escolha quais deseja usar na clínica."
+              : "Escolha, instale e ative os recursos de IA para este computador. Você pode continuar usando o prontuário durante a instalação."}
           </p>
         </div>
       </div>
@@ -48,7 +54,11 @@ export function LocalResourceOnboarding({ userId }: { userId: string }) {
           search={{ section: "resources" }}
           className="btn-primary btn-tactile inline-flex min-h-9 items-center justify-center rounded-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
         >
-          {data.installingAll ? "Acompanhar instalação" : "Preparar recursos locais"}
+          {data.installingAll
+            ? "Acompanhar instalação"
+            : inactive.length
+              ? "Escolher recursos"
+              : "Preparar recursos locais"}
         </Link>
         <Button
           variant="ghost"

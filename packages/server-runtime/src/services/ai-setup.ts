@@ -23,6 +23,7 @@ const developmentEndpoints = [
 type EndpointProbe = {
   reachable: boolean;
   models: string[];
+  detail?: string;
 };
 
 function shortEndpoint(baseUrl: string): string {
@@ -57,9 +58,15 @@ async function probeLocalEndpoint(baseUrl: string, signal: AbortSignal): Promise
               ),
           ),
         ];
-        return { reachable: true, models };
+        return models.length
+          ? { reachable: true, models }
+          : { reachable: true, models, detail: "O servidor não anunciou modelos." };
       }
-      return { reachable: true, models: [] };
+      return {
+        reachable: true,
+        models: [],
+        detail: "O servidor não informou os modelos disponíveis.",
+      };
     }
     await response.body?.cancel();
     if (response.status === 404 || response.status === 405) {
@@ -71,9 +78,17 @@ async function probeLocalEndpoint(baseUrl: string, signal: AbortSignal): Promise
         proxy: false,
       });
       await fallback.body?.cancel();
-      return { reachable: fallback.status < 500, models: [] };
+      return fallback.ok
+        ? { reachable: true, models: [], detail: "Servidor online. Modelo ainda não verificado." }
+        : { reachable: false, models: [] };
     }
-    return { reachable: response.status < 500, models: [] };
+    if (response.status === 401 || response.status === 403)
+      return {
+        reachable: true,
+        models: [],
+        detail: "O servidor exige autenticação para listar modelos.",
+      };
+    return { reachable: false, models: [] };
   } catch {
     return { reachable: false, models: [] };
   }
@@ -130,8 +145,7 @@ function inspectLocalInstallations(options: LocalAiRuntimeOptions) {
       join(dir, "models", "ocr-por", "por.traineddata"),
     ].every(existsSync),
   );
-  const managedAssistantReady = Boolean(managed?.manager.installation("assistant"));
-  return { nemotronAsr, nemotronDiar, d1_2b, openmed_pii, ocr, managedAssistantReady };
+  return { nemotronAsr, nemotronDiar, d1_2b, openmed_pii, ocr };
 }
 
 function resolveLocalProviderItem(
@@ -144,9 +158,17 @@ function resolveLocalProviderItem(
   const probe = probes.get(provider.baseUrl);
   const host = shortEndpoint(provider.baseUrl);
   if (probe?.reachable) {
-    const modelListed =
-      probe.models.length === 0 ||
-      probe.models.some((entry) => entry.toLowerCase() === provider.model.toLowerCase());
+    if (probe.detail)
+      return {
+        id,
+        label,
+        state: "configured",
+        providerLabel: provider.model,
+        detail: probe.detail,
+      };
+    const modelListed = probe.models.some(
+      (entry) => entry.toLowerCase() === provider.model.toLowerCase(),
+    );
     return {
       id,
       label,
@@ -202,7 +224,8 @@ export async function inspectAiServicesStatus(
     config.rx_selector,
     config.deidentifier,
   ]) {
-    if (provider?.kind === "local") localUrls.add(provider.baseUrl);
+    if (provider?.kind === "local" && !options.managedResources?.isManagedAssistant(provider))
+      localUrls.add(provider.baseUrl);
   }
   const probeEntries = await Promise.all(
     [...localUrls].map(async (url) => [url, await probeLocalEndpoint(url, signal)] as const),
@@ -212,7 +235,7 @@ export async function inspectAiServicesStatus(
   const scribe: AiServiceStatusItem = !config.scribe
     ? {
         id: "scribe",
-        label: "LLM / Scribe",
+        label: "Assistente e rascunho",
         state: "unconfigured",
         providerLabel: "Sem provedor",
         detail: "Assistente e anamnese",
@@ -220,36 +243,36 @@ export async function inspectAiServicesStatus(
     : config.scribe.kind === "local"
       ? resolveLocalProviderItem(
           "scribe",
-          "LLM / Scribe",
+          "Assistente e rascunho",
           config.scribe,
           probes,
-          files.managedAssistantReady,
+          options.managedResources?.isManagedAssistant(config.scribe) ?? false,
         )
-      : resolveCloudZdrItem("scribe", "LLM / Scribe", config.scribe);
+      : resolveCloudZdrItem("scribe", "Assistente e rascunho", config.scribe);
 
   const stt: AiServiceStatusItem = !config.stt
     ? {
         id: "stt",
-        label: "Transcrição (STT)",
+        label: "Transcrição de áudio",
         state: "unconfigured",
         providerLabel: "Sem provedor",
       }
     : config.stt.kind === "nemotron"
       ? {
           id: "stt",
-          label: "Transcrição (STT)",
+          label: "Transcrição de áudio",
           state: files.nemotronAsr ? "connected" : "disconnected",
           providerLabel: "NVIDIA Nemotron ASR",
           detail: files.nemotronAsr
             ? "Arquivos locais encontrados · CPU ou GPU"
             : "Arquivos não instalados",
         }
-      : resolveLocalProviderItem("stt", "Transcrição (STT)", config.stt, probes, false);
+      : resolveLocalProviderItem("stt", "Transcrição de áudio", config.stt, probes, false);
 
   const diarization: AiServiceStatusItem = !config.stt
     ? {
         id: "diarization",
-        label: "Diarização",
+        label: "Separação de vozes",
         state: "unconfigured",
         providerLabel: "Sem provedor",
         detail: "Depende da transcrição",
@@ -257,15 +280,15 @@ export async function inspectAiServicesStatus(
     : config.stt.kind === "nemotron"
       ? {
           id: "diarization",
-          label: "Diarização",
+          label: "Separação de vozes",
           state: files.nemotronDiar ? "connected" : "disconnected",
           providerLabel: "Nemotron-3-Diarization",
           detail: files.nemotronDiar ? "Até 4 vozes (GPU local)" : "Modelo não instalado",
         }
       : {
           id: "diarization",
-          label: "Diarização",
-          state: probes.get(config.stt.baseUrl)?.reachable ? "connected" : "disconnected",
+          label: "Separação de vozes",
+          state: probes.get(config.stt.baseUrl)?.reachable ? "configured" : "disconnected",
           providerLabel: "Servidor STT local",
           detail: probes.get(config.stt.baseUrl)?.reachable
             ? `${shortEndpoint(config.stt.baseUrl)}/diarization`
@@ -275,27 +298,27 @@ export async function inspectAiServicesStatus(
   const scoreRouter: AiServiceStatusItem = !config.score_router
     ? {
         id: "score_router",
-        label: "Choicer de escores",
+        label: "Seleção de escores",
         state: "unconfigured",
         providerLabel: "Sem provedor",
       }
     : config.score_router.kind === "d1_2b"
       ? {
           id: "score_router",
-          label: "Choicer de escores",
+          label: "Seleção de escores",
           state: files.d1_2b ? "connected" : "disconnected",
           providerLabel: "Liquid d1-2B Q8_0",
-          detail: files.d1_2b ? "Decision Model CPU pronto" : "Arquivos não instalados",
+          detail: files.d1_2b ? "Modelo de decisão disponível" : "Arquivos não instalados",
         }
       : config.score_router.kind === "local"
         ? resolveLocalProviderItem(
             "score_router",
-            "Choicer de escores",
+            "Seleção de escores",
             config.score_router,
             probes,
-            files.managedAssistantReady,
+            false,
           )
-        : resolveCloudZdrItem("score_router", "Choicer de escores", config.score_router);
+        : resolveCloudZdrItem("score_router", "Seleção de escores", config.score_router);
 
   const scoreExtractor: AiServiceStatusItem = config.score_extractor
     ? config.score_extractor.kind === "local"
@@ -304,7 +327,7 @@ export async function inspectAiServicesStatus(
           "Extração de escores",
           config.score_extractor,
           probes,
-          files.managedAssistantReady,
+          options.managedResources?.isManagedAssistant(config.score_extractor) ?? false,
         )
       : resolveCloudZdrItem("score_extractor", "Extração de escores", config.score_extractor)
     : config.score_router && config.score_router.kind !== "d1_2b"
@@ -313,7 +336,7 @@ export async function inspectAiServicesStatus(
           label: "Extração de escores",
           state: scoreRouter.state,
           providerLabel: scoreRouter.providerLabel,
-          detail: "Herdado do choicer",
+          detail: "Usa o modelo de seleção",
         }
       : config.scribe
         ? {
@@ -321,7 +344,7 @@ export async function inspectAiServicesStatus(
             label: "Extração de escores",
             state: scribe.state,
             providerLabel: scribe.providerLabel,
-            detail: "Herdado do Scribe",
+            detail: "Usa o modelo de rascunho",
           }
         : {
             id: "score_extractor",
@@ -334,32 +357,32 @@ export async function inspectAiServicesStatus(
   const rxSelector: AiServiceStatusItem = !config.rx_selector
     ? {
         id: "rx_selector",
-        label: "Choicer de prescrições",
+        label: "Seleção de prescrições",
         state: "unconfigured",
         providerLabel: "Sem provedor",
       }
     : config.rx_selector.kind === "d1_2b"
       ? {
           id: "rx_selector",
-          label: "Choicer de prescrições",
+          label: "Seleção de prescrições",
           state: files.d1_2b ? "connected" : "disconnected",
           providerLabel: "Liquid d1-2B Q8_0",
-          detail: files.d1_2b ? "Decision Model CPU pronto" : "Arquivos não instalados",
+          detail: files.d1_2b ? "Modelo de decisão disponível" : "Arquivos não instalados",
         }
       : config.rx_selector.kind === "local"
         ? resolveLocalProviderItem(
             "rx_selector",
-            "Choicer de prescrições",
+            "Seleção de prescrições",
             config.rx_selector,
             probes,
-            files.managedAssistantReady,
+            options.managedResources?.isManagedAssistant(config.rx_selector) ?? false,
           )
-        : resolveCloudZdrItem("rx_selector", "Choicer de prescrições", config.rx_selector);
+        : resolveCloudZdrItem("rx_selector", "Seleção de prescrições", config.rx_selector);
 
   const deidentifier: AiServiceStatusItem = !config.deidentifier
     ? {
         id: "deidentifier",
-        label: "Desidentificação (PII)",
+        label: "Pseudonimização local",
         state: "unconfigured",
         providerLabel: "Sem provedor",
         detail: "Necessário para Cloud ZDR",
@@ -367,7 +390,7 @@ export async function inspectAiServicesStatus(
     : config.deidentifier.kind === "openmed_pii"
       ? {
           id: "deidentifier",
-          label: "Desidentificação (PII)",
+          label: "Pseudonimização local",
           state: files.openmed_pii ? "connected" : "disconnected",
           providerLabel: "OpenMed PII 568M",
           detail: files.openmed_pii
@@ -377,12 +400,12 @@ export async function inspectAiServicesStatus(
       : config.deidentifier.kind === "local"
         ? resolveLocalProviderItem(
             "deidentifier",
-            "Desidentificação (PII)",
+            "Pseudonimização local",
             config.deidentifier,
             probes,
             false,
           )
-        : resolveCloudZdrItem("deidentifier", "Desidentificação (PII)", config.deidentifier);
+        : resolveCloudZdrItem("deidentifier", "Pseudonimização local", config.deidentifier);
 
   const ocr: AiServiceStatusItem = {
     id: "ocr",

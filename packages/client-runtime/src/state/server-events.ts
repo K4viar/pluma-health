@@ -42,6 +42,10 @@ export function applyServerEvent(
     case "encounter.focus.changed":
       cache.invalidate(keys.activeEncounter);
       break;
+    case "ai.settings.changed":
+      cache.invalidate(keys.aiSettings);
+      cache.invalidate(keys.aiServicesStatus);
+      break;
     case "job.created":
       cache.updateJob(keys.job(event.job.id), () => event.job);
       cache.invalidate(keys.jobs);

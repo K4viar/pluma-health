@@ -303,14 +303,19 @@ function hashSessionToken(vault: Vault, token: string): string {
   return createHmac("sha256", vault.authSecret()).update(token, "utf8").digest("base64url");
 }
 
+const profileHonorifics = new Set(["dr", "dra", "prof", "profa", "enf", "sr", "sra"]);
+
 function initialsOf(name: string): string {
-  const parts = name
+  const rawParts = name
     .trim()
     .split(/\s+/u)
     .filter((part) => part.length > 0);
+  const firstToken = (rawParts[0] ?? "").replace(/\.$/u, "").toLowerCase();
+  const parts =
+    rawParts.length > 1 && profileHonorifics.has(firstToken) ? rawParts.slice(1) : rawParts;
   if (parts.length === 0) return "PL";
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toLocaleUpperCase("pt-BR");
+  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toLocaleUpperCase("pt-BR");
 }
 
 export function toPublicUser(user: LocalUserRecord): UserSession {
@@ -1193,7 +1198,11 @@ export function revokeLocalSessionById(
   return { sessionId: target.id, userId: target.userId };
 }
 
-export function deleteLocalUser(vault: Vault, actor: NativeActor, userId: string): void {
+export function deleteLocalUser(
+  vault: Vault,
+  actor: NativeActor,
+  userId: string,
+): { userId: string; revokedSessionIds: string[] } {
   const { revision, state } = readLocalAuthState(vault);
   const target = state.users.find((user) => user.id === userId);
   if (!target) throw new AppError("Usuário não encontrado.", 404);
@@ -1212,6 +1221,7 @@ export function deleteLocalUser(vault: Vault, actor: NativeActor, userId: string
     })),
   ];
   persistAuthState(vault, revision, state, { version: 2, users, sessions }, actor, events);
+  return { userId, revokedSessionIds: revoked.map((session) => session.id) };
 }
 
 export async function recoverLocalAdminPassword(

@@ -6,7 +6,7 @@ import {
   suggestReferenceProtocols,
   type RxSuggestionContext,
 } from "@pluma/client-runtime/rx-library";
-import { clinicalTemplateFieldLabel } from "@pluma/shared/rich-text";
+import { clinicalSectionLabel } from "@pluma/shared/rich-text";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import type { ComputableScoreCard, ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
@@ -16,6 +16,7 @@ import { EmbeddedScoreCard } from "@pluma/medcalc-ui";
 import { DotCircle, DotSquare, keyedJsonItems, NoiseRings, RxProposalCard } from "@pluma/ui";
 import { PrescriptionSafetyBlockedError } from "@pluma/client-runtime";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { BookOpen, FilePlus2, Plus, Search, Sparkles } from "lucide-react";
 import { useState } from "react";
 import {
@@ -43,6 +44,7 @@ import { ReviewedEncounterProposal } from "./reviewed-encounter-proposal";
 import type { RxDraftApplication } from "./rx-library";
 import { ScribeReviewDocument } from "./scribe-review-document";
 import { scoreSummary } from "./encounter-proposals";
+import { EncounterCalculatorPicker } from "./encounter-calculators";
 
 type ProposalKind = EncounterProposalEvent["kind"];
 const emptyMessages: Record<ProposalKind, string> = {
@@ -57,6 +59,7 @@ export function EncounterAiSidebar({
   liveProposals,
   receiveProposal,
   canInsert,
+  generatingAutomatically,
   canPrescribe,
   isEditorReady,
   prepareProposals,
@@ -72,6 +75,7 @@ export function EncounterAiSidebar({
   liveProposals: Readonly<Record<string, EncounterProposalEvent>>;
   receiveProposal: (event: EncounterProposalEvent) => void;
   canInsert: boolean;
+  generatingAutomatically: boolean;
   canPrescribe: boolean;
   isEditorReady: () => boolean;
   prepareProposals: () => Promise<void>;
@@ -87,6 +91,7 @@ export function EncounterAiSidebar({
   const discoveryEnabled = discovery.preferences.data?.enabled !== false;
   const missingScore =
     discoveryEnabled && providers.isSuccess && providers.data.score_router?.kind !== "d1_2b";
+  const missingScoreExtractor = providers.isSuccess && !providers.data.score_extractor;
   const missingRx = providers.isSuccess && !providers.data.rx_selector;
   const request = useAbortableRequest();
   const [cancelled, setCancelled] = useState(false);
@@ -155,13 +160,15 @@ export function EncounterAiSidebar({
     <aside data-testid="ephemeral-ai-sidebar" aria-label="Propostas de IA">
       <Panel>
         <SectionHeader title="Propostas de IA" />
-        {(missingScore || missingRx) && (
+        {(missingScore || missingScoreExtractor || missingRx) && (
           <p className="mb-3 text-sm text-clinical-muted">
-            {missingScore && missingRx
+            {(missingScore || missingScoreExtractor) && missingRx
               ? "Configure a seleção de escores e prescrições para usar as sugestões."
-              : missingScore
-                ? "Ative o modelo de decisão em Recursos locais ou calcule sob demanda na paleta de comandos."
-                : "Configure a seleção de prescrições para usar a sugestão."}{" "}
+              : missingScoreExtractor
+                ? "Configure a extração de escores para preencher calculadoras com IA, ou abra a calculadora diretamente no MedCalc."
+                : missingScore
+                  ? "Escolha uma calculadora ou ative a seleção automática em Recursos locais."
+                  : "Configure a seleção de prescrições para usar a sugestão."}{" "}
             <AiSetupLink />.
           </p>
         )}
@@ -170,7 +177,7 @@ export function EncounterAiSidebar({
             <Button
               variant="secondary"
               data-testid="scribe-merge-button"
-              disabled={propose.isPending || !canInsert}
+              disabled={propose.isPending || generatingAutomatically || !canInsert}
               onClick={() => startProposal("scribe")}
             >
               Gerar rascunho clínico
@@ -179,6 +186,7 @@ export function EncounterAiSidebar({
               variant="secondary"
               disabled={
                 propose.isPending ||
+                generatingAutomatically ||
                 !canInsert ||
                 missingScore ||
                 !discoveryEnabled ||
@@ -188,9 +196,13 @@ export function EncounterAiSidebar({
             >
               Sugerir escores
             </Button>
+            <EncounterCalculatorPicker
+              disabled={propose.isPending || generatingAutomatically || !canInsert}
+              onSelect={(id) => startProposal("score", id)}
+            />
             <Button
               variant="secondary"
-              disabled={propose.isPending || !canInsert || missingRx}
+              disabled={propose.isPending || generatingAutomatically || !canInsert || missingRx}
               onClick={() => startProposal("rx")}
             >
               Sugerir prescrições
@@ -198,8 +210,7 @@ export function EncounterAiSidebar({
           </div>
           {!discoveryEnabled && (
             <p className="text-sm text-clinical-muted">
-              Descoberta automática desativada. Você ainda pode calcular sob demanda na paleta de
-              comandos.
+              A descoberta automática está desativada. Você pode escolher uma calculadora acima.
             </p>
           )}
           {discovery.change.error && (
@@ -268,7 +279,22 @@ export function EncounterAiSidebar({
             </p>
           ) : null}
           {propose.isSuccess && !propose.data.length && propose.variables && !cancelled ? (
-            <output className="block text-sm">{emptyMessages[propose.variables.kind]}</output>
+            propose.variables.kind === "score" && propose.variables.calculatorId ? (
+              <output className="block rounded-md border border-clinical-border bg-clinical-surface-subtle p-2.5 text-sm text-clinical-text">
+                Ainda não há dados clínicos suficientes neste atendimento para preencher esta
+                calculadora automaticamente. Registre a evolução ou sinais vitais, ou{" "}
+                <Link
+                  to="/calculators/$calculatorId"
+                  params={{ calculatorId: propose.variables.calculatorId }}
+                  className="font-medium text-clinical-primary underline underline-offset-4"
+                >
+                  abra no MedCalc
+                </Link>
+                .
+              </output>
+            ) : (
+              <output className="block text-sm">{emptyMessages[propose.variables.kind]}</output>
+            )
           ) : null}
           {[...byKind.values()].map((event) => (
             <ReviewedEncounterProposal
@@ -572,7 +598,7 @@ function ScribeReview({
         .filter(([, field]) => field.status !== "filled")
         .map(([key, field]) => (
           <div key={key} className="grid gap-1 rounded border border-clinical-warning p-2 text-sm">
-            <strong>{clinicalTemplateFieldLabel(key)} — campo pendente</strong>
+            <strong>{clinicalSectionLabel(key)} — campo pendente</strong>
             <p>{field.reason}</p>
             {draft.pendingReview
               ?.filter((item) => item.targetPath === key)
@@ -597,7 +623,7 @@ function ScribeReview({
         >
           <div>
             <Badge tone="amber">Mantido texto manual</Badge>{" "}
-            <strong>{clinicalTemplateFieldLabel(conflict.field)}</strong>
+            <strong>{clinicalSectionLabel(conflict.field)}</strong>
           </div>
           <p>
             <strong>Texto manual</strong> · {displayValue(conflict.manualValue)}

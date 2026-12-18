@@ -207,7 +207,7 @@ export function SettingsPage() {
         type="button"
         aria-current={active ? "page" : undefined}
         onClick={() => selectSection(id)}
-        className={`flex min-h-9 shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary lg:min-h-9 lg:w-full ${
+        className={`flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary lg:min-h-9 lg:w-full lg:whitespace-normal ${
           active
             ? "bg-clinical-primary/10 text-clinical-primary"
             : "text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text"
@@ -220,36 +220,41 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 gap-4">
       <header>
         <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
           Configurações
         </h1>
-        <p className="hidden text-sm text-clinical-muted sm:block">
-          Perfil, agenda e notificações para o uso diário. Cofre, backups, equipe, telemetria e
-          integrações ficam em Administração, restrita ao administrador. Preparar IA também fica em
-          Administração, mas pode ser acessada por quem tem escrita clínica.
-        </p>
       </header>
-      <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
-        <nav
-          aria-label="Seções de configurações"
-          className="flex gap-1 overflow-x-auto pb-0.5 lg:sticky lg:top-16 lg:flex-col lg:overflow-visible lg:pb-0"
-        >
-          <p className="hidden px-2.5 pt-1 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:block">
-            Perfil e agenda
-          </p>
-          {dailySections.map(renderSectionButton)}
-          {visibleAdminSections.length > 0 ? (
-            <>
-              <p className="hidden items-center gap-1.5 px-2.5 pt-4 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:flex">
-                <ShieldCheck size={12} aria-hidden="true" />
-                Administração
-              </p>
-              {visibleAdminSections.map(renderSectionButton)}
-            </>
-          ) : null}
-        </nav>
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
+        <div className="relative min-w-0 lg:sticky lg:top-14 lg:self-start">
+          <nav
+            aria-label="Seções de configurações"
+            className="flex min-w-0 gap-1 overflow-x-auto pr-8 pb-0.5 lg:max-h-[calc(100dvh-4rem)] lg:flex-col lg:overflow-y-auto lg:pr-0 lg:pb-0"
+          >
+            <p className="hidden px-2.5 pt-1 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:block">
+              Perfil e agenda
+            </p>
+            {dailySections.map(renderSectionButton)}
+            {visibleAdminSections.length > 0 ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="mx-1 my-1.5 w-px shrink-0 bg-clinical-border lg:hidden"
+                />
+                <p className="hidden items-center gap-1.5 px-2.5 pt-4 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:flex">
+                  <ShieldCheck size={12} aria-hidden="true" />
+                  Administração
+                </p>
+                {visibleAdminSections.map(renderSectionButton)}
+              </>
+            ) : null}
+          </nav>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-clinical-bg to-transparent lg:hidden"
+          />
+        </div>
 
         <div className="grid min-w-0 gap-6">
           {!canAccessSection(activeSection) ? (
@@ -264,7 +269,23 @@ export function SettingsPage() {
                 />
               ) : null}
 
-              {activeSection === "access" ? (
+              {activeSection === "access" && (environment.isError || status.isError) ? (
+                <Panel>
+                  <p role="alert" className="mb-2 text-sm text-clinical-danger-ink">
+                    Não foi possível consultar os endereços do servidor.
+                  </p>
+                  <Button
+                    variant="secondary"
+                    disabled={environment.isFetching || status.isFetching}
+                    onClick={() => {
+                      void environment.refetch();
+                      void status.refetch();
+                    }}
+                  >
+                    Tentar novamente
+                  </Button>
+                </Panel>
+              ) : activeSection === "access" ? (
                 <>
                   <EndpointSettings
                     environment={environment.data}
@@ -302,7 +323,7 @@ export function SettingsPage() {
                   key={new URLSearchParams(location.searchStr).get("resource") ?? "default"}
                 />
               ) : null}
-              {activeSection === "ai" ? <AiSettingsSection key={user?.id} /> : null}
+              {activeSection === "ai" ? <AiSettingsSection key={user?.id} manage={manage} /> : null}
               {activeSection === "integrations" ? <IntegrationsSection /> : null}
 
               {activeSection === "documents" ? (

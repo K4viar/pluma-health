@@ -67,7 +67,7 @@ export function createNativeApp(input: CreateNativeAppInput) {
     app.use("*", requireStagingAccess(stagingAccessConfig(process.env)));
   const access = createNativeRouteAccess(input.runtime);
   const { execute, withVault, syncProfiles, actor } = access;
-  const security = registerNativeRequestSecurity(app, input);
+  const security = registerNativeRequestSecurity(app, input, access.requireAuthenticatedSession);
   const { origins } = security;
   if (input.deploymentMode === "hosted-staging" && new URL(input.baseUrl).protocol === "https:") {
     app.use("/api/*", async (c, next) => {

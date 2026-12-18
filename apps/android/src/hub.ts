@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { NativeModules } from "react-native";
 import { Schema } from "effect";
 import type { PlumaServerEvent } from "@pluma/contracts/server-event";
@@ -34,11 +35,10 @@ import {
 
 export const platform: {
   getOrigin(): string;
-  setOrigin(origin: string): void;
+  setConnection(origin: string, routesJson: string): void;
   getThemePreference?(): string;
   setThemePreference?(theme: "system" | "light" | "dark"): void;
   getSavedRoutes?(): string;
-  setSavedRoutes?(routesJson: string): void;
   getRoutePreference?(): string;
   setRoutePreference?(preference: "auto" | "tailscale-first" | "lan-first"): void;
   clearCookies(): boolean;
@@ -46,6 +46,28 @@ export const platform: {
   takeCaptureLink(): string | null;
   newRequestId(): string;
 } = NativeModules.PlumaHubPlatform;
+
+const connectionListeners = new Set<() => void>();
+
+export function savePlatformConnection(origin: string, routesJson: string) {
+  platform.setConnection(origin, routesJson);
+  for (const listener of connectionListeners) listener();
+}
+
+function subscribeConnection(listener: () => void) {
+  connectionListeners.add(listener);
+  return () => {
+    connectionListeners.delete(listener);
+  };
+}
+
+function readSavedRoutesRaw(): string {
+  return platform.getSavedRoutes?.() ?? "";
+}
+
+export function useSavedRoutesRaw(): string {
+  return useSyncExternalStore(subscribeConnection, readSavedRoutesRaw, readSavedRoutesRaw);
+}
 
 const snapshotPlatform: {
   choose(origin: string, artifact: string | null, deadline: number): Promise<string | null>;
@@ -90,6 +112,11 @@ type HttpOptions = {
 
 const newRequestId = () => platform.newRequestId();
 
+type WorkspaceChange = Extract<
+  PlumaServerEvent,
+  { type: "record.changed" | "encounter.focus.changed" | "ai.settings.changed" }
+>;
+
 export function makeHub(
   address: string,
   captureOnly = false,
@@ -100,11 +127,9 @@ export function makeHub(
   let transferDeadline = 0;
   let disposed = false;
   const pending = new Set<AbortController>();
-  const records = new Set<(event: Extract<PlumaServerEvent, { type: "record.changed" }>) => void>();
-  const encounterFocus = new Set<
-    (event: Extract<PlumaServerEvent, { type: "encounter.focus.changed" }>) => void
-  >();
+  const changes = new Set<(event: WorkspaceChange) => void>();
   const denied = new Set<() => void>();
+  const transportErrors = new Set<() => void>();
   const privateState = new Set<() => void>();
   const accessEpoch = () => (disposed ? null : epoch);
   const fetchHub: Fetch = async (input, init) => {
@@ -135,7 +160,22 @@ export function makeHub(
       if (disposed || start !== epoch) throw new Error("O contexto de acesso mudou.");
       if (response.status === 401 || response.status === 423)
         for (const observer of denied) observer();
+      if (
+        !captureOnly &&
+        (response.status === 502 ||
+          response.status === 503 ||
+          response.status === 504 ||
+          (response.status === 404 &&
+            !(response.headers.get("content-type") ?? "")
+              .toLowerCase()
+              .includes("application/json")))
+      )
+        for (const observer of transportErrors) observer();
       return response;
+    } catch (error) {
+      if (!captureOnly && !disposed && start === epoch && !controller.signal.aborted)
+        for (const observer of transportErrors) observer();
+      throw error;
     } finally {
       pending.delete(controller);
       upstream?.removeEventListener("abort", cancel);
@@ -345,39 +385,32 @@ export function makeHub(
       if (!disposed) {
         disposed = true;
         invalidate();
-        records.clear();
-        encounterFocus.clear();
+        changes.clear();
         denied.clear();
+        transportErrors.clear();
         privateState.clear();
         void runtime.dispose();
       }
     },
-    notifyRecord(event: Extract<PlumaServerEvent, { type: "record.changed" }>) {
-      for (const observer of records) observer(event);
+    notifyChange(event: WorkspaceChange) {
+      for (const observer of changes) observer(event);
     },
-    observeRecords(
-      observer: (event: Extract<PlumaServerEvent, { type: "record.changed" }>) => void,
-    ) {
-      records.add(observer);
+    observeChanges(observer: (event: WorkspaceChange) => void) {
+      changes.add(observer);
       return () => {
-        records.delete(observer);
-      };
-    },
-    notifyEncounterFocus(event: Extract<PlumaServerEvent, { type: "encounter.focus.changed" }>) {
-      for (const observer of encounterFocus) observer(event);
-    },
-    observeEncounterFocus(
-      observer: (event: Extract<PlumaServerEvent, { type: "encounter.focus.changed" }>) => void,
-    ) {
-      encounterFocus.add(observer);
-      return () => {
-        encounterFocus.delete(observer);
+        changes.delete(observer);
       };
     },
     observeDenied(observer: () => void) {
       denied.add(observer);
       return () => {
         denied.delete(observer);
+      };
+    },
+    observeTransportError(observer: () => void) {
+      transportErrors.add(observer);
+      return () => {
+        transportErrors.delete(observer);
       };
     },
     registerPrivateState(clear: () => void) {

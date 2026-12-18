@@ -11,6 +11,7 @@ import {
   summarizeEncounterPeers,
   updateTranscriptFeed,
   type EncounterConnectionState,
+  type EncounterProposalGeneration,
   type EncounterRealtimeClient,
   type RoomPresence,
   type TranscriptFeed,
@@ -20,14 +21,9 @@ import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
 import type { EncounterClientRole } from "@pluma/contracts/realtime/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import {
-  AppState,
-  DeviceEventEmitter,
-  NativeModules,
-  PermissionsAndroid,
-  ScrollView,
-} from "react-native";
+import { AppState, DeviceEventEmitter, NativeModules, ScrollView } from "react-native";
 import type { Hub } from "../../hub";
+import { requireDevicePermission } from "../../device-permissions";
 import type { ScreenProps } from "../../navigation";
 import { Action, Badge, Message, Screen, Section } from "../../ui";
 import { appendNoteBlock } from "./note-edit";
@@ -40,15 +36,11 @@ export const nativeCapturePrint: {
   cancelPrint(): void;
 } = NativeModules.PlumaCapturePrint;
 
-const openNativeMicrophone: VoiceCapturePlatform["openMicrophone"] = async ({
+function openNativeMicrophone({
   signal,
   onFrame,
   onError,
-}) => {
-  const permission = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-  signal.throwIfAborted();
-  if (permission !== PermissionsAndroid.RESULTS.GRANTED)
-    throw new Error("Permita o uso do microfone nas configurações do Android.");
+}: Parameters<VoiceCapturePlatform["openMicrophone"]>[0]) {
   let startPending: Promise<void> | undefined;
   let closed = false;
   const frames = DeviceEventEmitter.addListener("pluma.capture.pcm", (frame: unknown) => {
@@ -78,7 +70,7 @@ const openNativeMicrophone: VoiceCapturePlatform["openMicrophone"] = async ({
       nativeCapturePrint.stopCapture();
     },
   };
-};
+}
 
 type EncounterLinkState = {
   client: EncounterRealtimeClient | undefined;
@@ -88,7 +80,9 @@ type EncounterLinkState = {
   peers: readonly RoomPresence[];
   remoteMicrophones: readonly RoomPresence[];
   remoteRecorder: RoomPresence | undefined;
+  canStopRemote: boolean;
   recording: boolean;
+  proposalGeneration?: EncounterProposalGeneration["status"];
   error: string;
 };
 
@@ -100,6 +94,7 @@ const idleEncounterLink: EncounterLinkState = {
   peers: [],
   remoteMicrophones: [],
   remoteRecorder: undefined,
+  canStopRemote: false,
   recording: false,
   error: "",
 };
@@ -129,17 +124,30 @@ function createEncounterLinkStore(
       clientRole: role,
       ...(captureToken !== undefined && { captureToken }),
     });
+    let requestingMicrophonePermission = false;
     const capture = enableAudio
-      ? hub.makeVoiceCapture(realtime, { openMicrophone: openNativeMicrophone })
+      ? hub.makeVoiceCapture(realtime, {
+          async openMicrophone(options) {
+            requestingMicrophonePermission = true;
+            try {
+              await requireDevicePermission("microphone", options.signal);
+              if (AppState.currentState !== "active") {
+                throw new Error("Volte ao Pluma Health para iniciar a gravação.");
+              }
+              return openNativeMicrophone(options);
+            } finally {
+              requestingMicrophonePermission = false;
+            }
+          },
+        })
       : undefined;
     publish({ ...idleEncounterLink, client: realtime, voice: capture });
     const peerMap = new Map<number, RoomPresence>();
     const syncPeers = () => {
-      const summary = summarizeEncounterPeers([...peerMap.values()]);
+      const summary = summarizeEncounterPeers([...peerMap.values()], realtime.doc.clientID);
       publish({ ...value, ...summary });
     };
     const presence = realtime.onPresence((peer) => {
-      if (peer.clientId === realtime.doc.clientID) return;
       if (peer.status === "disconnected") peerMap.delete(peer.clientId);
       else peerMap.set(peer.clientId, peer);
       syncPeers();
@@ -159,7 +167,7 @@ function createEncounterLinkStore(
         });
         void capture?.dispose();
       } else {
-        const summary = summarizeEncounterPeers([...peerMap.values()]);
+        const summary = summarizeEncounterPeers([...peerMap.values()], realtime.doc.clientID);
         publish({
           ...value,
           ...summary,
@@ -172,10 +180,15 @@ function createEncounterLinkStore(
       if (event.encounterId === encounterId)
         publish({ ...value, feed: updateTranscriptFeed(value.feed, event) });
     });
+    const generation = realtime.onProposalGeneration((event) => {
+      if (event.encounterId === encounterId)
+        publish({ ...value, proposalGeneration: event.status });
+    });
     const errors = realtime.onError((problem) => publish({ ...value, error: problem.message }));
     const app = AppState.addEventListener("change", (phase) => {
-      if (phase !== "active") void capture?.stop();
-      else if (captureToken !== undefined) realtime.revalidateCaptureAccess();
+      if (phase === "active") {
+        if (captureToken !== undefined) realtime.revalidateCaptureAccess();
+      } else if (!requestingMicrophonePermission) void capture?.stop();
     });
     realtime.connect();
     return () => {
@@ -184,6 +197,7 @@ function createEncounterLinkStore(
       presence();
       commands();
       transcripts();
+      generation();
       errors();
       if (capture) void capture.dispose();
       realtime.dispose();
@@ -329,7 +343,16 @@ export function CaptureScreen(props: CaptureProps) {
   return <CaptureWorkspace key={`${props.patientId}:${props.encounterId}`} {...props} />;
 }
 
-function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CaptureProps) {
+export function useNeedsTranscription(hub: Hub, enabled: boolean) {
+  const providers = useQuery({
+    queryKey: ["ai-settings"],
+    queryFn: hub.settings.getAiSettings,
+    enabled,
+  });
+  return enabled && providers.isSuccess && !providers.data.stt;
+}
+
+function CaptureWorkspace({ hub, user, encounterId, patientId, back, open }: CaptureProps) {
   const allowedRole = roleHasPermission(user.role, "clinical:write");
   const records = useQuery({
     queryKey: ["chart", patientId, "consultations"],
@@ -341,6 +364,7 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CapturePr
   );
   const manual = !consultationAllowsAi(encounter?.aiPreference);
   const allowed = !manual && allowedRole && encounter?.status === "in_progress";
+  const needsTranscription = useNeedsTranscription(hub, allowed);
   const { client, voice, connection, feed, error } = useEncounterLink(
     hub,
     encounterId,
@@ -393,15 +417,11 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CapturePr
                 : "Aguardando conexão"}
           </Badge>
           {error && <Message error>{error}</Message>}
-          {state.error && <Message error>{state.error}</Message>}
+          {state.error && state.error !== error && <Message error>{state.error}</Message>}
           {state.warning && <Message>{state.warning}</Message>}
-          {state.phase === "starting" && (
-            <Message activity="wave-ping">
-              Preparando microfone e motor de transcrição. Aguarde para falar.
-            </Message>
-          )}
+          {state.phase === "starting" && <Message activity="wave-ping">Abrindo microfone…</Message>}
           {state.phase === "recording" && (
-            <Message activity="wave">Motor pronto · Gravando</Message>
+            <Message activity="wave">Gravando · você já pode falar</Message>
           )}
           {state.phase === "stopping" && (
             <Message activity="wave-upload">Finalizando gravação…</Message>
@@ -413,12 +433,23 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back }: CapturePr
             label={labels[state.phase]}
             icon={state.phase === "idle" ? "mic" : "square"}
             variant={state.phase === "idle" ? "primary" : "danger"}
-            disabled={!voice || state.phase === "stopping" || (state.phase === "idle" && !visible)}
+            disabled={
+              !voice ||
+              state.phase === "stopping" ||
+              (state.phase === "idle" && (!visible || needsTranscription))
+            }
             onPress={() => {
               if (state.phase === "idle") void voice?.start();
               else void voice?.stop();
             }}
           />
+          {needsTranscription && state.phase === "idle" && (
+            <Action
+              secondary
+              label="Configurar transcrição"
+              onPress={() => open({ name: "settings", section: "ai" })}
+            />
+          )}
         </Section>
       )}
       {visible && client && <SharedNote client={client} editable />}
