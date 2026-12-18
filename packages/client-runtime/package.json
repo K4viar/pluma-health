@@ -22,6 +22,8 @@
     "./rx-library": "./src/rx-library.ts",
     "./google-calendar": "./src/google-calendar.ts",
     "./acoustic-review": "./src/acoustic-review.ts",
+    "./clinical-trends": "./src/clinical-trends.ts",
+    "./google-auth": "./src/google-auth.ts",
     "./lab-review": "./src/lab-review.ts",
     "./template-sections": "./src/template-sections.ts",
     "./assistant": "./src/assistant/index.ts",

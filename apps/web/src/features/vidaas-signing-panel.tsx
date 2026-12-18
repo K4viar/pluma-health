@@ -26,6 +26,10 @@ import { signSerproHash } from "./serpro-local-signer";
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../lib/qr-svg";
 import { fileToBase64 } from "./patient-detail/helpers";
 import { SignedPdfActions } from "./signed-pdf-actions";
+import {
+  ExternalPrescriptionProviderPanel,
+  useExternalPrescriptionProviders,
+} from "./external-rx-provider-panel";
 
 export async function requestSigning<S extends Schema.Decoder<unknown>>(
   schema: S,
@@ -105,6 +109,8 @@ export function VidaasSigningPanel({
     retry: false,
     staleTime: 0,
   });
+  const externalRxProviders = useExternalPrescriptionProviders(kind === "prescription");
+  const hasExternalRxProvider = (externalRxProviders.data?.providers.length ?? 0) > 0;
   const provider =
     selectedProvider ??
     (status.data?.windows
@@ -364,16 +370,17 @@ export function VidaasSigningPanel({
           : "Conferindo PDFs assinados…"}
       </p>
     );
-  if (
-    !status.data?.available &&
-    !status.data?.birdid &&
-    !status.data?.safeid &&
-    !status.data?.windows &&
-    (!status.data?.serpro || kind === "consultation") &&
-    !status.data?.a1 &&
-    !status.data?.pkcs11 &&
-    !status.data?.externalPdf
-  )
+  const hasStandardProvider = Boolean(
+    status.data?.available ||
+    status.data?.birdid ||
+    status.data?.safeid ||
+    status.data?.windows ||
+    (status.data?.serpro && kind !== "consultation") ||
+    status.data?.a1 ||
+    status.data?.pkcs11 ||
+    status.data?.externalPdf,
+  );
+  if (!hasStandardProvider && !hasExternalRxProvider)
     return kind === "consultation" && status.isSuccess ? (
       <p className="text-sm text-clinical-muted">
         Nenhum método PAdES disponível neste dispositivo. No Windows, utilize o VIDaaS Connect ou um
@@ -383,7 +390,7 @@ export function VidaasSigningPanel({
   return (
     <section className="no-print my-3 grid gap-3 rounded-lg border border-clinical-border p-3 text-sm text-clinical-text">
       <h3 className="font-semibold">Assinatura digital · ICP-Brasil</h3>
-      {state.stage === "new" && (
+      {state.stage === "new" && hasStandardProvider && (
         <>
           <p>
             Revise o PDF, autorize no seu certificado e baixe o arquivo assinado. O conteúdo clínico
@@ -777,6 +784,15 @@ export function VidaasSigningPanel({
           </Button>
         </div>
       )}
+      {state.stage === "new" && kind === "prescription" && hasExternalRxProvider ? (
+        <ExternalPrescriptionProviderPanel
+          prescriptionId={sourceId}
+          patientId={patientId}
+          revision={updatedAt}
+          requiresCpf={!status.data?.bound}
+          onSigned={(signed) => setState({ stage: "complete", ...signed })}
+        />
+      ) : null}
     </section>
   );
 }

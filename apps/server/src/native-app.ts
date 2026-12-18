@@ -1,5 +1,10 @@
 import { requireStagingAccess, stagingAccessConfig } from "./hosted-staging-access";
-import { googleLoginConfig, registerNativeGoogleAuth } from "./native-google-auth";
+import {
+  googleLoginConfig,
+  registerNativeGoogleAuth,
+  type GoogleLoginConfig,
+  type GoogleLoginDependencies,
+} from "./native-google-auth";
 import type { DeploymentMode } from "@pluma/contracts/environment";
 import { registerTelemetryRoutes } from "./telemetry/routes";
 import type { Analytics } from "./telemetry/analytics";
@@ -24,6 +29,10 @@ import { registerNativeClinicalRoutes } from "./native-clinical-routes";
 import { registerNativeEncounterDocRoutes } from "./native-encounter-docs-routes";
 import { registerNativeEncounterRoutes } from "./native-encounter-routes";
 import { registerNativeEncounterWebSocket } from "./native-encounter-websocket";
+import {
+  registerNativeExternalRxRoutes,
+  type ExternalPrescriptionTrustResolver,
+} from "./native-external-rx-routes";
 import { registerNativeGoogleCalendarRoutes } from "./native-google-calendar-routes";
 import { registerNativeLibraryRoutes } from "./native-library-routes";
 import { registerNativePairingRoutes } from "./native-pairing-routes";
@@ -53,12 +62,17 @@ export interface CreateNativeAppInput {
     provider?: "vidaas" | "birdid" | "safeid",
   ) => VidaasConfiguration | null;
   readonly localSigningAdapter?: LocalSigningAdapter;
+  readonly externalPrescriptionTrust?: ExternalPrescriptionTrustResolver;
   readonly baseUrl: string;
   readonly webOrigin: string;
   readonly extraOrigins?: readonly string[];
   readonly desktopShell?: boolean;
   readonly managedResources?: ManagedResources;
   readonly resolveClientIp?: (c: Context) => string | null;
+  readonly googleLogin?: {
+    readonly config: GoogleLoginConfig;
+    readonly dependencies?: GoogleLoginDependencies;
+  };
 }
 
 export function createNativeApp(input: CreateNativeAppInput) {
@@ -123,9 +137,16 @@ export function createNativeApp(input: CreateNativeAppInput) {
   if (input.analytics) registerTelemetryRoutes(app, input.analytics, actor);
   registerLocalResourceRoutes(app, input, actor, security.isLoopbackClient);
 
-  const googleLogin = googleLoginConfig(process.env, input.baseUrl);
+  const googleLogin = input.googleLogin?.config ?? googleLoginConfig(process.env, input.baseUrl);
   if (googleLogin)
-    registerNativeGoogleAuth(app, googleLogin, input.baseUrl, access, security.resolveClientIp);
+    registerNativeGoogleAuth(
+      app,
+      googleLogin,
+      input.baseUrl,
+      access,
+      security.resolveClientIp,
+      input.googleLogin?.dependencies,
+    );
   registerNativeEnvironmentRoutes(app, input, actor, Boolean(googleLogin));
   const clearSigning = (sessionIds?: readonly string[]) => clearSigningRoutes(sessionIds);
   registerNativeVaultRoutes(
@@ -213,6 +234,13 @@ export function createNativeApp(input: CreateNativeAppInput) {
     );
   };
   registerNativeAssistantRoutes(app, { runtime: input.runtime, actor });
+  registerNativeExternalRxRoutes(
+    app,
+    input.runtime,
+    actor,
+    runClinical,
+    input.externalPrescriptionTrust ?? input.localSigningAdapter?.trust,
+  );
   registerNativeClinicalRoutes(app, runClinical);
   const clearSigningRoutes = registerNativeVidaasRoutes(
     app,

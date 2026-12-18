@@ -23,6 +23,57 @@ export const ExternalPrescriptionConsent = Schema.Struct({
   revision: isoDateTimeSchema,
 });
 
+export const ExternalPrescriptionStatus = Schema.Literals([
+  "draft",
+  "pending",
+  "signed",
+  "unavailable",
+]);
+export type ExternalPrescriptionStatus = typeof ExternalPrescriptionStatus.Type;
+
+export const ExternalPrescriptionProviderSummary = Schema.Struct({
+  providerId: NonEmptyString,
+  displayName: NonEmptyString,
+  requiresCloudTransmission: Schema.Boolean,
+  supportsDigitalSignature: Schema.Boolean,
+});
+export type ExternalPrescriptionProviderSummary = typeof ExternalPrescriptionProviderSummary.Type;
+
+export const ExternalPrescriptionProviderListOutput = Schema.Struct({
+  providers: Schema.Array(ExternalPrescriptionProviderSummary),
+});
+
+export const ExternalPrescriptionActionInput = Schema.Struct({
+  confirmed: Schema.Literal(true),
+  patientId: UuidString,
+  revision: isoDateTimeSchema,
+});
+
+export const ExternalPrescriptionFetchSignedInput = Schema.Struct({
+  confirmed: Schema.Literal(true),
+  patientId: UuidString,
+  revision: isoDateTimeSchema,
+  cpf: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d{11}$/u))),
+});
+
+export const ExternalPrescriptionDraftOutput = Schema.Struct({
+  draftId: NonEmptyString,
+  symbolicSignature: Schema.optionalKey(NonEmptyString),
+});
+
+export const ExternalPrescriptionStatusOutput = Schema.Struct({
+  status: ExternalPrescriptionStatus,
+});
+
+export const ExternalPrescriptionFetchSignedOutput = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("pending") }),
+  Schema.Struct({
+    status: Schema.Literal("signed"),
+    documentId: UuidString,
+    sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
+  }),
+]);
+
 export class PrescriptionProviderError extends Schema.TaggedError<PrescriptionProviderError>()(
   "PrescriptionProviderError",
   { message: NonEmptyString },

@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clampWindowStateToDisplays, readWindowState, writeWindowState } from "../src/window-state";
+import {
+  clampWindowStateToDisplays,
+  minimumSizeForWorkArea,
+  readWindowState,
+  roundWindowBounds,
+  writeWindowState,
+} from "../src/window-state";
 
 const defaults = { width: 1360, height: 860, isMaximized: false };
 const primary = { workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
@@ -87,15 +93,25 @@ describe("window restoration", () => {
   test("enforces minimum dimensions where they fit", () => {
     expect(
       clampWindowStateToDisplays({ width: 500, height: 400, isMaximized: false }, [primary]),
-    ).toEqual({ width: 960, height: 640, isMaximized: false });
+    ).toEqual({ width: 640, height: 520, isMaximized: false });
   });
 
   test("fits a work area smaller than the minimum dimensions", () => {
-    const small = { workArea: { x: 0, y: 0, width: 800, height: 600 } };
+    const small = { workArea: { x: 0, y: 0, width: 560, height: 460 } };
     expect(clampWindowStateToDisplays(defaults, [small])).toEqual({
-      width: 800,
-      height: 600,
+      width: 560,
+      height: 460,
       isMaximized: false,
+    });
+    expect(minimumSizeForWorkArea(small.workArea)).toEqual({ width: 560, height: 460 });
+  });
+
+  test("rounds fractional bounds from scaled displays to valid integers", () => {
+    expect(roundWindowBounds({ x: 10.4, y: -20.6, width: 800.2, height: 600.8 })).toEqual({
+      x: 10,
+      y: -21,
+      width: 800,
+      height: 601,
     });
   });
 });

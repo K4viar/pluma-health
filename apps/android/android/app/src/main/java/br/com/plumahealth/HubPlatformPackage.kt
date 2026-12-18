@@ -14,6 +14,8 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.Promise
 import com.facebook.react.uimanager.ViewManager
+import android.util.Base64
+import java.security.MessageDigest
 import java.util.UUID
 import okhttp3.Cookie
 import com.facebook.react.modules.network.CookieJarContainer
@@ -128,6 +130,12 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
 
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun newRequestId(): String = UUID.randomUUID().toString()
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun sha256Base64Url(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
 
     @ReactMethod
     fun copyText(text: String, promise: Promise) {

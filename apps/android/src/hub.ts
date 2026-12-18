@@ -45,6 +45,7 @@ export const platform: {
   cookieEpoch(): number;
   takeCaptureLink(): string | null;
   newRequestId(): string;
+  sha256Base64Url?(input: string): string;
 } = NativeModules.PlumaHubPlatform;
 
 const connectionListeners = new Set<() => void>();

@@ -17,6 +17,7 @@
     "./ocr": "./src/services/ocr-backend.ts",
     "./prescription-amendment": "./src/services/prescription-amendment.ts",
     "./prescription-provider": "./src/services/prescription-provider.ts",
+    "./external-prescription-http": "./src/services/external-prescription-http.ts",
     "./native-runtime": "./src/native-runtime.ts",
     "./native-patient": "./src/services/native-patient.ts",
     "./native-clinical": "./src/services/native-clinical.ts",

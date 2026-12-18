@@ -657,7 +657,7 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
           />
         </>
       )}
-      {tab === "summary" && <OverviewPanel {...props} />}
+      {tab === "summary" && <OverviewPanel {...props} consultations={consultations} />}
       {tab === "timeline" && (
         <ClinicalHistory props={props} consultations={consultations} inspect={inspect} />
       )}
@@ -700,7 +700,7 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
       {tab === "exams" && (
         <>
           <ExamsPanel {...props} canWrite={canWrite && records.isSuccess} />
-          <LabsPanel {...props} />
+          <LabsPanel {...props} consultations={consultations} />
         </>
       )}
       {tab === "certificates" && (

@@ -32,6 +32,11 @@ extraResources:
       - local-ai/portable/**/*
 win:
   icon: packaging/windows/pluma.ico
+  signtoolOptions:
+    signingHashAlgorithms:
+      - sha256
+    rfc3161TimeStampServer: http://timestamp.digicert.com
+    publisherName: Pluma Health
   target:
     - target: nsis
       arch:
@@ -61,3 +66,7 @@ linux:
 mac:
   target: dmg
   category: public.app-category.medical
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: packaging/macos/entitlements.mac.plist
+  entitlementsInherit: packaging/macos/entitlements.mac.inherit.plist

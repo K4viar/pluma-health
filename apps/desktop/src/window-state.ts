@@ -14,7 +14,37 @@ const windowStateSchema = Schema.Struct({
 export type WindowState = typeof windowStateSchema.Type;
 
 const defaultWindowState: WindowState = { width: 1360, height: 860, isMaximized: false };
-export const minimumWindowSize = { width: 960, height: 640 };
+const minimumWindowSize = { width: 640, height: 520 };
+
+export function minimumSizeForWorkArea(workArea?: Pick<Display["workArea"], "width" | "height">): {
+  readonly width: number;
+  readonly height: number;
+} {
+  return {
+    width: Math.max(
+      320,
+      Math.min(minimumWindowSize.width, Math.round(workArea?.width ?? Infinity)),
+    ),
+    height: Math.max(
+      320,
+      Math.min(minimumWindowSize.height, Math.round(workArea?.height ?? Infinity)),
+    ),
+  };
+}
+
+export function roundWindowBounds(bounds: {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } {
+  return {
+    x: Math.round(bounds.x),
+    y: Math.round(bounds.y),
+    width: Math.max(1, Math.round(bounds.width)),
+    height: Math.max(1, Math.round(bounds.height)),
+  };
+}
 
 export function clampWindowStateToDisplays(
   state: WindowState,

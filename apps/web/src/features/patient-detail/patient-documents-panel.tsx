@@ -344,7 +344,9 @@ export function PatientDocumentsPanel({
                               ? "SafeID"
                               : document.signedPdf.provider === "externalPdf"
                                 ? "PDF importado e verificado"
-                                : "VIDaaS"}{" "}
+                                : document.signedPdf.provider === "externalProvider"
+                                  ? "Provedor externo de receita"
+                                  : "VIDaaS"}{" "}
                   · Validado em {new Date(document.signedPdf.verifiedAt).toLocaleString("pt-BR")}
                   <br />
                   SHA-256: {document.signedPdf.sha256}

@@ -21,6 +21,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="plumahealth" android:host="connect" />
                 <data android:scheme="plumahealth" android:host="capture" />
+                <data android:scheme="plumahealth" android:host="auth-return" />
             </intent-filter>
         </activity>
         <activity android:name=".QrScannerActivity" android:exported="false" />

@@ -26,8 +26,13 @@ import { existsSync } from "node:fs";
 import { defaultStoragePath, localDataHome } from "@pluma/shared/local-storage";
 import type { Hono } from "hono";
 import { Effect, Schema } from "effect";
+import type { ExternalPrescriptionProviderPort } from "@pluma/contracts/rx/provider";
+import type { Context as EffectContext } from "effect";
+import { readExternalPrescriptionProvidersConfig } from "@pluma/server-runtime/external-prescription-http";
 import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
 import type { GoogleCalendarOptions } from "@pluma/server-runtime/google-calendar";
+import type { ExternalPrescriptionTrustResolver } from "./native-external-rx-routes";
+import type { GoogleLoginConfig, GoogleLoginDependencies } from "./native-google-auth";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { NativeBackupService } from "@pluma/server-runtime/native-backup";
 import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
@@ -58,6 +63,14 @@ export interface NativeServerOptions {
   localAiDirectory?: string;
   desktopShell?: boolean;
   googleCalendar?: GoogleCalendarOptions;
+  googleLogin?: {
+    readonly config: GoogleLoginConfig;
+    readonly dependencies?: GoogleLoginDependencies;
+  };
+  externalPrescriptionProviders?: readonly EffectContext.Service.Shape<
+    typeof ExternalPrescriptionProviderPort
+  >[];
+  externalPrescriptionTrust?: ExternalPrescriptionTrustResolver;
 }
 
 async function createManagedResources(
@@ -280,8 +293,11 @@ export async function startNativeApplication(options: NativeServerOptions) {
     managedLimit !== undefined
       ? makeManagedUsage(managedUsagePath(path), managedLimit, managedTokenLimit(process.env))
       : undefined;
+  const externalPrescriptionProviders =
+    options.externalPrescriptionProviders ?? readExternalPrescriptionProvidersConfig();
   const runtime = makeNativeRuntime(path, {
     googleCalendar,
+    ...(externalPrescriptionProviders.length ? { externalPrescriptionProviders } : {}),
     models: {
       ...serverModelOptions(),
       ...(managedUsage && { authorizeCloudRequest: managedUsage.reserve }),
@@ -408,6 +424,10 @@ export async function startNativeApplication(options: NativeServerOptions) {
       ...(extraOrigins.length ? { extraOrigins } : {}),
       ...(options.desktopShell ? { desktopShell: true } : {}),
       ...(managedResources && { managedResources }),
+      ...(options.googleLogin ? { googleLogin: options.googleLogin } : {}),
+      ...(options.externalPrescriptionTrust
+        ? { externalPrescriptionTrust: options.externalPrescriptionTrust }
+        : {}),
     });
     await registerStaticSite(app, [baseUrl, ...extraOrigins]);
     readyApp.value = app;

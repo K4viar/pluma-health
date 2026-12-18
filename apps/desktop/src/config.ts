@@ -294,3 +294,20 @@ export function isExternalHttpsUrl(targetUrl: string): boolean {
     return false;
   }
 }
+
+export function isAllowedGoogleHandoffUrl(targetUrl: string, trustedOrigin: string): boolean {
+  try {
+    const parsed = new URL(targetUrl);
+    return (
+      parsed.protocol === "https:" &&
+      parsed.origin === trustedOrigin &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.search &&
+      !parsed.hash &&
+      /^\/api\/auth\/google\/handoff\/[A-Za-z0-9_-]{43}\/start$/u.test(parsed.pathname)
+    );
+  } catch {
+    return false;
+  }
+}

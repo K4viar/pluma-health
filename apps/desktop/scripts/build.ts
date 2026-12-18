@@ -42,5 +42,6 @@ copyFileSync(
   join(desktopRoot, "../../docs/design/pluma-health-logo.svg"),
   join(outdir, "pluma-logo.svg"),
 );
+copyFileSync(join(desktopRoot, "../../packaging/windows/pluma.ico"), join(outdir, "pluma.ico"));
 
 writeFileSync(join(outdir, "package.json"), `${JSON.stringify({ type: "commonjs" }, null, 2)}\n`);

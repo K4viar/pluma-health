@@ -1,3 +1,4 @@
+import { buildLabChartGroups } from "@pluma/client-runtime/clinical-trends";
 import {
   absoluteRenalAnalytes,
   editedLabValue,
@@ -5,9 +6,11 @@ import {
   labCollectionDateLabel,
   labValueLabel,
   labValueText,
+  lipidAnalytes,
 } from "@pluma/client-runtime/lab-review";
 import { useAccessScope } from "../../lib/access-scope";
 import { LabImport } from "./lab-import";
+import { OverviewTrends } from "./overview-trends";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -34,6 +37,8 @@ const presets = [
   ["HbA1c", "%"],
   ["Hemoglobina", "g/dL"],
   ["Glicemia", "mg/dL"],
+  ["TSH", "mUI/L"],
+  ...lipidAnalytes.map(([, label]) => [label, "mg/dL"] as const),
 ] as const;
 
 function normalizeLabSearch(value: string) {
@@ -48,7 +53,14 @@ function normalizeLabAnalyte(input: string): string {
   const trimmed = input.trim();
   const absolute = absoluteRenalAnalytes.find(([, label]) => label === trimmed);
   if (absolute) return absolute[0];
+  const lipid = lipidAnalytes.find(
+    ([, label]) => label.toLocaleLowerCase("pt-BR") === trimmed.toLocaleLowerCase("pt-BR"),
+  );
+  if (lipid) return lipid[0];
   if (/^(?:tfge|egfr)$/iu.test(trimmed)) return "egfr";
+  if (/^tsh$/iu.test(trimmed)) return "tsh";
+  if (/^hba1c$/iu.test(trimmed)) return "hba1c";
+  if (/^hemoglobina$/iu.test(trimmed)) return "hemoglobin";
   return trimmed.toLocaleLowerCase("pt-BR") === creatinineLabel.toLocaleLowerCase("pt-BR")
     ? "creatinine"
     : trimmed;
@@ -95,12 +107,20 @@ export function LabsPanel({
   consultationId = null,
   allowOcr = true,
   canWrite,
+  showTrends = false,
+  consultations,
   onSaved,
 }: {
   patientId: string;
   consultationId?: string | null;
   allowOcr?: boolean;
   canWrite: boolean;
+  showTrends?: boolean;
+  consultations?: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly consultationDate: string;
+  }[];
   onSaved: () => Promise<void>;
 }) {
   const { epoch } = useAccessScope();
@@ -110,6 +130,7 @@ export function LabsPanel({
     queryFn: () => clinicalApi.getPatientLongitudinalContext(patientId),
   });
   const labs = context.data?.labs ?? [];
+  const labGroups = showTrends ? buildLabChartGroups(labs) : [];
   const latestCreatinine = context.data?.latestCreatinine;
   const [form, setForm] = useState(initialForm);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -283,6 +304,16 @@ export function LabsPanel({
       ) : (
         <p className="text-sm text-clinical-muted">Modo somente leitura.</p>
       )}
+      {showTrends && labGroups.length ? (
+        <section className="mt-4 border-t border-clinical-border pt-3">
+          <h3 className="mb-2 text-sm font-semibold">Evolução dos exames laboratoriais</h3>
+          <OverviewTrends
+            groups={labGroups}
+            patientId={patientId}
+            {...(consultations ? { consultations } : {})}
+          />
+        </section>
+      ) : null}
       {context.isError ? (
         <div className="mt-3 grid justify-items-start gap-2">
           <p className="text-sm text-clinical-danger-ink" role="alert">
@@ -352,6 +383,11 @@ export function LabsPanel({
                         <time className="text-clinical-muted" dateTime={lab.measuredAt}>
                           {labCollectionDateLabel(lab.measuredAt)}
                         </time>
+                        {lab.ocrSource?.referenceRange ? (
+                          <span className="ml-2 text-xs text-clinical-muted">
+                            Ref.: {lab.ocrSource.referenceRange}
+                          </span>
+                        ) : null}
                       </div>
                       {canWrite && !editForm ? (
                         <Button

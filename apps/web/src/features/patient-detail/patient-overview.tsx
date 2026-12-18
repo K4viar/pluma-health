@@ -33,8 +33,9 @@ import { SafetyEntriesPanel } from "./safety-panel";
 import type { Patient, Tab } from "./types";
 import { VitalsPanel } from "./vitals-panel";
 import { OverviewAiSummary } from "./overview-ai-summary";
+import { buildLabChartGroups, buildVitalChartGroups } from "@pluma/client-runtime/clinical-trends";
 import { OverviewTrends } from "./overview-trends";
-import { labTrends, vitalTrends, latestMeasurements, latestVitalValues } from "./overview-data";
+import { latestMeasurements, latestVitalValues } from "./overview-data";
 
 type Resource<T> = UseQueryResult<T>;
 
@@ -339,12 +340,8 @@ export function PatientOverview({
   documents,
   refreshers,
 }: OverviewProps) {
-  const labSeries = longitudinal.isSuccess
-    ? labTrends(longitudinal.data.labs).map((item) => ({
-        ...item,
-        label: labAnalyteLabel(item.label),
-      }))
-    : [];
+  const labGroups = longitudinal.isSuccess ? buildLabChartGroups(longitudinal.data.labs) : [];
+  const encounterSummaries = consultations.data?.consultations;
   const from = calendarDayWindow(localCalendarDay(new Date())).startsFrom;
   const [creatingPending, setCreatingPending] = useState(false);
   const profile = useQuery({
@@ -666,7 +663,9 @@ export function PatientOverview({
                     (a, b) => Date.parse(b.takenAt) - Date.parse(a.takenAt),
                   )[0];
                   const values = latestVitalValues(vitalSigns);
-                  const trends = vitalTrends(vitalSigns);
+                  const trendGroups = buildVitalChartGroups(vitalSigns, {
+                    birthDate: patient.dateOfBirth,
+                  });
                   return (
                     <>
                       {latest ? (
@@ -709,9 +708,13 @@ export function PatientOverview({
                       ) : (
                         <Muted>Nenhum sinal vital registrado.</Muted>
                       )}
-                      {trends.length ? (
+                      {trendGroups.length ? (
                         <Disclosure label="Evolução dos sinais vitais">
-                          <OverviewTrends series={trends} />
+                          <OverviewTrends
+                            groups={trendGroups}
+                            patientId={patient.id}
+                            {...(encounterSummaries ? { consultations: encounterSummaries } : {})}
+                          />
                         </Disclosure>
                       ) : null}
                       <Disclosure
@@ -821,15 +824,22 @@ export function PatientOverview({
                       title: labAnalyteLabel(lab.analyte),
                       value: labValueLabel(lab.value, lab.unit),
                       date: labCollectionDateLabel(lab.measuredAt),
+                      ...(lab.ocrSource?.referenceRange
+                        ? { detail: `Ref.: ${lab.ocrSource.referenceRange}` }
+                        : {}),
                     }))}
                     empty="Nenhum resultado registrado."
                     limit={6}
                   />
                 )}
               </ResourceContent>
-              {labSeries.length ? (
+              {labGroups.length ? (
                 <Disclosure label="Evolução dos exames laboratoriais">
-                  <OverviewTrends series={labSeries} />
+                  <OverviewTrends
+                    groups={labGroups}
+                    patientId={patient.id}
+                    {...(encounterSummaries ? { consultations: encounterSummaries } : {})}
+                  />
                 </Disclosure>
               ) : null}
               <Disclosure

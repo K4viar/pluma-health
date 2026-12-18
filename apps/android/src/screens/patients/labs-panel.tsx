@@ -1,4 +1,5 @@
-import { consultationAllowsAi } from "@pluma/contracts/consultation";
+import { buildLabChartGroups } from "@pluma/client-runtime/clinical-trends";
+import { consultationAllowsAi, type Consultation } from "@pluma/contracts/consultation";
 import {
   CorrectLabResultInput,
   CreateLabResultInput,
@@ -11,15 +12,23 @@ import {
   labCollectionDateLabel,
   labValueLabel,
   labValueText,
+  lipidAnalytes,
 } from "@pluma/client-runtime/lab-review";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
 import { Action, Field, Message, Section } from "../../ui";
+import { ClinicalTrends } from "./clinical-trends";
 import { LabImport } from "./lab-import";
 import type { PatientPanelProps } from "./types";
 
-export function LabsPanel({ hub, patient, encounter, canWrite }: PatientPanelProps) {
+export function LabsPanel({
+  hub,
+  patient,
+  encounter,
+  canWrite,
+  consultations,
+}: PatientPanelProps & { consultations?: readonly Consultation[] }) {
   const queries = useQueryClient();
   const key = ["chart", patient.id, "longitudinal"];
   const history = useQuery({
@@ -92,8 +101,14 @@ export function LabsPanel({ hub, patient, encounter, canWrite }: PatientPanelPro
       await queries.invalidateQueries({ queryKey: ["chart", patient.id] });
     },
   });
+  const trendGroups = history.data ? buildLabChartGroups(history.data.labs) : [];
   return (
     <Section title="Resultados laboratoriais">
+      <ClinicalTrends
+        title="Evolução dos exames laboratoriais"
+        groups={trendGroups}
+        {...(consultations ? { consultations } : {})}
+      />
       {canWrite && consultationAllowsAi(encounter?.aiPreference) && editing === undefined && (
         <LabImport
           key={`${patient.id}:${encounter?.id ?? ""}`}
@@ -107,6 +122,9 @@ export function LabsPanel({ hub, patient, encounter, canWrite }: PatientPanelPro
       {history.data?.labs.map((lab) => (
         <Section key={lab.id} title={labAnalyteLabel(lab.analyte)}>
           <Message>{`${labValueLabel(lab.value, lab.unit)} · ${labCollectionDateLabel(lab.measuredAt)}`}</Message>
+          {lab.ocrSource?.referenceRange ? (
+            <Message muted>{`Ref.: ${lab.ocrSource.referenceRange}`}</Message>
+          ) : null}
           {canWrite && editing === undefined && (
             <Action label="Corrigir resultado" secondary onPress={() => begin(lab)} />
           )}
@@ -135,6 +153,33 @@ export function LabsPanel({ hub, patient, encounter, canWrite }: PatientPanelPro
               secondary
               disabled={save.isPending}
               onPress={() => setForm({ ...form, analyte, unit: "mL/min" })}
+            />
+          ))}
+          <Action
+            label="HbA1c (%)"
+            secondary
+            disabled={save.isPending}
+            onPress={() => setForm({ ...form, analyte: "hba1c", unit: "%" })}
+          />
+          <Action
+            label="Hemoglobina (g/dL)"
+            secondary
+            disabled={save.isPending}
+            onPress={() => setForm({ ...form, analyte: "hemoglobin", unit: "g/dL" })}
+          />
+          <Action
+            label="TSH (mUI/L)"
+            secondary
+            disabled={save.isPending}
+            onPress={() => setForm({ ...form, analyte: "tsh", unit: "mUI/L" })}
+          />
+          {lipidAnalytes.map(([analyte, label]) => (
+            <Action
+              key={analyte}
+              label={label + " (mg/dL)"}
+              secondary
+              disabled={save.isPending}
+              onPress={() => setForm({ ...form, analyte, unit: "mg/dL" })}
             />
           ))}
           <Field

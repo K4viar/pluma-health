@@ -1,8 +1,8 @@
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { ThemeContext, type Theme } from "./themeContextCore";
 
-const THEME_COLOR_LIGHT = "#f5f3ee";
-const THEME_COLOR_DARK = "#0b0c0c";
+const THEME_COLOR_LIGHT = "#f6f3ea";
+const THEME_COLOR_DARK = "#0f1a15";
 
 function applyThemeAppearance(isDark: boolean) {
   const root = document.documentElement;

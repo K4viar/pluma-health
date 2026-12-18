@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Download, KeyRound, Printer, ShieldCheck } from "lucide-react";
 import { PlumaMark } from "@pluma/ui";
 import type { VaultInactivityTimeout, VaultStatus } from "@pluma/contracts/vault";
+import { DesktopWindowStrip } from "../../components/desktop-window-chrome";
 import {
   ActivityIcon,
   Button,
@@ -84,7 +85,8 @@ export function Gate({
   children: ReactNode;
 }) {
   return (
-    <main className="grid min-h-screen place-items-center bg-clinical-bg px-4 py-6 text-clinical-text">
+    <main className="grid min-h-screen place-items-center bg-clinical-bg px-4 py-12 text-clinical-text">
+      <DesktopWindowStrip />
       <div className="w-full max-w-lg">
         <div className="mb-3 flex items-center justify-between px-0.5">
           <div className="flex items-center gap-2">
