@@ -1,5 +1,5 @@
 import { Struct, Schema } from "effect";
-import { ActorIdString } from "./schema";
+import { ActorIdString, UrlString } from "./schema";
 import { isoDateTimeSchema } from "./shared";
 import { roleSchema } from "./permissions";
 
@@ -137,6 +137,34 @@ export const sessionListOutputSchema = Schema.Struct({
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export type UserSession = Schema.Schema.Type<typeof userSessionSchema>;
+const base64UrlToken43Schema = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
+
+export const googleHandoffClientSchema = Schema.Literals(["desktop", "android"]);
+
+export const googleHandoffStartInputSchema = Schema.Struct({
+  challenge: base64UrlToken43Schema,
+  client: googleHandoffClientSchema,
+});
+
+export const googleHandoffStartOutputSchema = Schema.Struct({
+  handoffId: base64UrlToken43Schema,
+  authorizeUrl: UrlString,
+  expiresAt: isoDateTimeSchema,
+});
+
+export const googleHandoffExchangeInputSchema = Schema.Struct({
+  handoffId: base64UrlToken43Schema,
+  verifier: base64UrlToken43Schema,
+});
+
+export const googleHandoffExchangeOutputSchema = Schema.Struct({
+  status: Schema.Literals(["pending", "authenticated", "failed"]),
+});
+
+export const googleHandoffCancelOutputSchema = Schema.Struct({
+  ok: Schema.Literal(true),
+});
+
 export type PublicAuthProfile = Schema.Schema.Type<typeof publicAuthProfileSchema>;
 export type SessionStatus = Schema.Schema.Type<typeof sessionStatusSchema>;
 export type SetupAdminInput = Schema.Schema.Type<typeof setupAdminInputSchema>;

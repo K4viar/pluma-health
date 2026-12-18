@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildServerCliArgs,
+  isAllowedGoogleHandoffUrl,
   isAllowedSameOriginNavigation,
   isAllowedSameOriginPopup,
   isExternalHttpsUrl,
@@ -160,6 +161,30 @@ describe("desktop config", () => {
     expect(isExternalHttpsUrl("http://example.org")).toBe(false);
     expect(isExternalHttpsUrl("javascript:alert(1)")).toBe(false);
     expect(isExternalHttpsUrl("https://user:pass@example.org")).toBe(false);
+
+    const remote = "https://staging.plumahealth.com.br";
+    const token = "A".repeat(43);
+    expect(
+      isAllowedGoogleHandoffUrl(`${remote}/api/auth/google/handoff/${token}/start`, remote),
+    ).toBe(true);
+    expect(
+      isAllowedGoogleHandoffUrl(
+        `https://evil.example/api/auth/google/handoff/${token}/start`,
+        remote,
+      ),
+    ).toBe(false);
+    expect(
+      isAllowedGoogleHandoffUrl(`${remote}/api/auth/google/handoff/${token}/start?x=1`, remote),
+    ).toBe(false);
+    expect(isAllowedGoogleHandoffUrl(`${remote}/api/auth/google/handoff/short/start`, remote)).toBe(
+      false,
+    );
+    expect(
+      isAllowedGoogleHandoffUrl(
+        `http://127.0.0.1:8787/api/auth/google/handoff/${token}/start`,
+        "http://127.0.0.1:8787",
+      ),
+    ).toBe(false);
   });
 });
 

@@ -1,6 +1,13 @@
-import { useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AppState, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  generateGoogleHandoffPkce,
+  googleHandoffPaths,
+  googleHandoffSchemas,
+  isValidGoogleHandoffStartUrl,
+} from "@pluma/client-runtime/google-auth";
 import type { PublicAuthProfile } from "@pluma/contracts/auth";
+import { PlumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
 import type { Role } from "@pluma/contracts/permissions";
 import type { VaultStatus } from "@pluma/contracts/vault";
 import { formatUserError } from "@pluma/shared/errors";
@@ -18,7 +25,7 @@ import {
   Section,
   SwitchRow,
 } from "./ui";
-import type { Hub } from "./hub";
+import { platform, type Hub } from "./hub";
 
 export const friendlyError = (error: unknown) => formatUserError(error);
 
@@ -62,6 +69,203 @@ export function useSubmit() {
 }
 
 type FormProps = { hub: Hub; refresh: () => Promise<void>; disconnect: () => void };
+
+type PendingGoogleHandoff = {
+  readonly handoffId: string;
+  readonly verifier: string;
+  readonly expiresAt: number;
+};
+
+async function startAndroidGoogleHandoff(
+  hub: Hub,
+  onCreated: (handoff: PendingGoogleHandoff) => void,
+  onCancel: (handoff: PendingGoogleHandoff) => void,
+) {
+  const digest = platform.sha256Base64Url
+    ? (value: string) => platform.sha256Base64Url!(value)
+    : undefined;
+  const { verifier, challenge } = await generateGoogleHandoffPkce(digest);
+  const started = await hub.request(googleHandoffPaths.start, googleHandoffSchemas.start, {
+    method: "POST",
+    body: { challenge, client: "android" },
+  });
+  if (!isValidGoogleHandoffStartUrl(started.authorizeUrl, hub.origin)) {
+    throw new Error("Endereço de autenticação Google inválido.");
+  }
+  const created: PendingGoogleHandoff = {
+    handoffId: started.handoffId,
+    verifier,
+    expiresAt: Date.parse(started.expiresAt),
+  };
+  onCreated(created);
+  try {
+    await Linking.openURL(started.authorizeUrl);
+  } catch (error) {
+    onCancel(created);
+    throw error;
+  }
+}
+
+function AndroidGoogleSignIn({ hub, refresh }: { hub: Hub; refresh: () => Promise<void> }) {
+  const [enabled, setEnabled] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [pending, setPending] = useState<PendingGoogleHandoff | null>(null);
+  const [error, setError] = useState("");
+  const pendingRef = useRef<PendingGoogleHandoff | null>(null);
+  const exchangingRef = useRef(false);
+
+  useEffect(() => {
+    pendingRef.current = pending;
+  }, [pending]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void hub
+      .request("/api/environment", PlumaEnvironmentResponseSchema, { signal: controller.signal })
+      .then((response) => {
+        if (!controller.signal.aborted) {
+          setEnabled(Boolean(response.environment.capabilities.googleSignIn));
+        }
+        return undefined;
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setEnabled(false);
+      });
+    return () => controller.abort();
+  }, [hub]);
+
+  useEffect(() => {
+    return () => {
+      const current = pendingRef.current;
+      if (!current) return;
+      void hub
+        .request(googleHandoffPaths.cancel, googleHandoffSchemas.cancel, {
+          method: "POST",
+          body: { handoffId: current.handoffId, verifier: current.verifier },
+        })
+        .catch(() => undefined);
+    };
+  }, [hub]);
+
+  useEffect(() => {
+    if (!pending) return undefined;
+    let active = true;
+    const poll = () => {
+      if (!active || exchangingRef.current) return;
+      if (Date.now() >= pending.expiresAt) {
+        setPending(null);
+        setError("A autenticação com Google expirou. Tente novamente.");
+        return;
+      }
+      exchangingRef.current = true;
+      void hub
+        .request(googleHandoffPaths.exchange, googleHandoffSchemas.exchange, {
+          method: "POST",
+          body: { handoffId: pending.handoffId, verifier: pending.verifier },
+        })
+        .then(
+          async (result) => {
+            exchangingRef.current = false;
+            if (!active) return undefined;
+            if (result.status === "authenticated") {
+              setPending(null);
+              await refresh();
+            } else if (result.status === "failed") {
+              setPending(null);
+              setError(
+                "Não foi possível entrar com Google. Confira o vínculo da conta ou use sua senha.",
+              );
+            }
+            return undefined;
+          },
+          (cause: unknown) => {
+            exchangingRef.current = false;
+            if (!active) return;
+            setPending(null);
+            setError(friendlyError(cause));
+          },
+        );
+    };
+    const timer = setInterval(() => {
+      poll();
+    }, 1500);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") poll();
+    });
+    return () => {
+      active = false;
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [hub, pending, refresh]);
+
+  if (!enabled) return null;
+
+  const cancel = (target: PendingGoogleHandoff | null = pending) => {
+    setPending(null);
+    if (!target) return;
+    void hub
+      .request(googleHandoffPaths.cancel, googleHandoffSchemas.cancel, {
+        method: "POST",
+        body: { handoffId: target.handoffId, verifier: target.verifier },
+      })
+      .catch(() => undefined);
+  };
+
+  const start = () => {
+    if (starting) return;
+    setStarting(true);
+    setError("");
+    void startAndroidGoogleHandoff(hub, setPending, cancel).then(
+      () => setStarting(false),
+      (cause: unknown) => {
+        setPending(null);
+        setError(
+          cause instanceof Error && cause.message
+            ? friendlyError(cause)
+            : "Não foi possível abrir o navegador para entrar com Google.",
+        );
+        setStarting(false);
+      },
+    );
+  };
+
+  return (
+    <View style={styles.googleBox}>
+      {error ? <Banner tone="danger">{error}</Banner> : null}
+      {pending ? (
+        <Section subtle title="Aguardando Google">
+          <Message activity="await">
+            Conclua o acesso no navegador do sistema e retorne ao aplicativo.
+          </Message>
+          <ActionRow>
+            <Action
+              variant="secondary"
+              size="sm"
+              label="Gerar novo link"
+              disabled={starting}
+              onPress={() => {
+                cancel();
+                start();
+              }}
+            />
+            <Action variant="ghost" size="sm" label="Cancelar" onPress={() => cancel()} />
+          </ActionRow>
+        </Section>
+      ) : (
+        <Action
+          variant="secondary"
+          fullWidth
+          size="lg"
+          label="Entrar com Google"
+          loading={starting}
+          disabled={starting}
+          onPress={() => start()}
+        />
+      )}
+    </View>
+  );
+}
 
 export function Login({
   hub,
@@ -173,6 +377,7 @@ export function Login({
       ) : (
         <View style={styles.stack}>
           {paired ? <Banner tone="success">{paired}</Banner> : null}
+          <AndroidGoogleSignIn hub={hub} refresh={refresh} />
           {profiles.length > 0 ? (
             <View
               style={styles.profileList}
@@ -571,6 +776,7 @@ export function Setup({
 
 const styles = StyleSheet.create({
   stack: { gap: 14 },
+  googleBox: { gap: 8 },
   profileList: { gap: 8 },
   profileCard: {
     flexDirection: "row",
