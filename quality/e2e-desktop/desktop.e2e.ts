@@ -127,6 +127,19 @@ async function expectIsolatedWindow(app: ElectronApplication, page: Page, origin
     sandbox: true,
     webSecurity: true,
   });
+  if (packaged) {
+    expect(
+      await window.evaluate(({ webContents }) => {
+        webContents.openDevTools();
+        return webContents.devToolsWebContents === null;
+      }),
+    ).toBe(true);
+  }
+  if (process.platform !== "darwin") {
+    expect(
+      await window.evaluate((win) => [win.isMenuBarVisible(), win.isMenuBarAutoHide()]),
+    ).toEqual([false, false]);
+  }
   expect(await page.evaluate(() => [typeof globalThis.require, typeof globalThis.process])).toEqual(
     ["undefined", "undefined"],
   );
@@ -306,9 +319,9 @@ test("Electron serves its clinical workspace and stops its whole host when the m
       false,
     );
     await expect(page).toHaveTitle("Pluma Health");
-    expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items[0]?.label)).toBe(
-      "Pluma Health",
-    );
+    expect(
+      await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items[0]?.label ?? null),
+    ).toBe(process.platform === "darwin" ? "Pluma Health" : null);
     await expect(page.getByRole("heading", { name: "Configurar cofre local" })).toBeVisible();
     expect(
       await page.evaluate(async () => {

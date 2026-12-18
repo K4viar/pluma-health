@@ -15,7 +15,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import {
-  ArrowLeft,
   Calculator,
   HelpCircle,
   KeyRound,
@@ -46,12 +45,7 @@ import {
 import { getSession, lockSession, queryKeys } from "../lib/api";
 import { nativeVault } from "../lib/api/native-vault";
 import { nativeKeys, vaultStatusKey } from "../lib/native-private-state";
-import {
-  DesktopMenuTrigger,
-  DesktopRemoteBadge,
-  DesktopWindowStrip,
-  getDesktopWindow,
-} from "./desktop-window-chrome";
+import { DesktopRemoteBadge, DesktopWindowStrip } from "./desktop-window-chrome";
 import { HeaderStatusBar } from "./header-status-bar";
 import { Button } from "./ui/primitives";
 import {
@@ -344,7 +338,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
         >
           {collapsed ? null : (
             <>
-              <Brand interactiveMenu />
+              <Brand />
               <ConnectionDot connected={connected} className="ml-auto" />
             </>
           )}
@@ -369,7 +363,6 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
           className="desktop-drag desktop-header-inset desktop-focus-dim no-print sticky top-0 z-10 flex h-11 items-center justify-between gap-2 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm md:gap-2.5"
         >
           <div className="flex min-w-0 items-center gap-1.5">
-            <DesktopMenuTrigger compact className={collapsed ? "" : "md:hidden"} />
             <Button
               className="shrink-0 md:hidden"
               size="icon"
@@ -438,17 +431,12 @@ const nativeLinks = [
   { to: "/", icon: LayoutDashboard, label: "Painel clínico" },
 ];
 
-function Brand({ interactiveMenu = false }: { readonly interactiveMenu?: boolean }) {
-  const useOverlayMenu = interactiveMenu && getDesktopWindow()?.chrome === "overlay";
+function Brand() {
   return (
     <div className="flex min-w-0 items-center gap-2">
-      {useOverlayMenu ? (
-        <DesktopMenuTrigger />
-      ) : (
-        <span className="grid size-7 shrink-0 place-items-center rounded-md border border-clinical-border bg-clinical-surface">
-          <PlumaMark size={20} />
-        </span>
-      )}
+      <span className="grid size-7 shrink-0 place-items-center rounded-md border border-clinical-border bg-clinical-surface">
+        <PlumaMark size={20} />
+      </span>
       <span className="translate-y-[0.5px] truncate font-serif text-[17px] leading-none font-medium tracking-[-0.025em] text-clinical-text">
         Pluma Health
       </span>
@@ -791,19 +779,14 @@ export function RootLayout() {
 }
 
 function BackToChartLink() {
-  const overlay = getDesktopWindow()?.chrome === "overlay";
   return (
     <Link
       to="/"
       className="btn-tactile inline-flex min-h-9 items-center gap-2 rounded-md text-sm font-medium text-clinical-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
     >
-      {overlay ? (
-        <ArrowLeft size={15} aria-hidden="true" className="shrink-0" />
-      ) : (
-        <span className="grid size-6 shrink-0 place-items-center rounded-sm border border-clinical-border bg-clinical-surface">
-          <PlumaMark size={17} />
-        </span>
-      )}
+      <span className="grid size-6 shrink-0 place-items-center rounded-sm border border-clinical-border bg-clinical-surface">
+        <PlumaMark size={17} />
+      </span>
       Voltar ao prontuário
     </Link>
   );
@@ -821,7 +804,6 @@ function MedCalcLayout({ role }: { role: Role }) {
       <header className="desktop-drag desktop-header-inset desktop-header-inset-full desktop-focus-dim no-print sticky top-0 z-10 min-h-11 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm">
         <div className="mx-auto flex min-h-11 max-w-6xl flex-wrap items-center justify-between gap-2 py-1">
           <div className="flex min-w-0 items-center gap-2">
-            <DesktopMenuTrigger compact />
             <BackToChartLink />
             <DesktopRemoteBadge />
           </div>
@@ -859,7 +841,6 @@ function PrintLayout() {
       <header className="desktop-drag desktop-header-inset desktop-header-inset-full desktop-focus-dim no-print sticky top-0 z-10 min-h-11 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm">
         <div className="mx-auto flex min-h-11 max-w-6xl items-center justify-between gap-2 py-1">
           <div className="flex min-w-0 items-center gap-2">
-            <DesktopMenuTrigger compact />
             <BackToChartLink />
             <DesktopRemoteBadge />
           </div>

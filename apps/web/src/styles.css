@@ -638,10 +638,6 @@ body:has([data-clinical-focus]) {
   -webkit-app-region: no-drag;
 }
 
-:root[data-desktop-chrome] .desktop-no-drag {
-  -webkit-app-region: no-drag;
-}
-
 :root[data-desktop-chrome="overlay"]:not([data-desktop-fullscreen="true"]) .desktop-header-inset {
   padding-inline-end: calc(0.625rem + var(--desktop-inset-right));
 }

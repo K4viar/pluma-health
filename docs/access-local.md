@@ -192,9 +192,14 @@ Para usar um servidor de modelos administrado fora do Pluma Health, configure-o 
 A desinstalação interativa individual no Windows oferece cinco categorias independentes:
 IA local, caches e downloads parciais, configurações desktop, backups nas pastas padrão e dados
 clínicos/restantes. Todas começam desmarcadas. A tela estima o espaço por categoria e mostra
-o progresso da limpeza. No macOS e Linux, use o menu do aplicativo
-**Pluma Health → Remover dados locais antes de desinstalar…**, depois remova o aplicativo ou AppImage
-normalmente. O aplicativo encerra o servidor antes de reabrir a interface de limpeza.
+o progresso da limpeza.
+
+No aplicativo instalado com o perfil padrão, um administrador pode abrir o assistente em
+**Configurações → Backup e dados → Remover dados locais…**. No macOS, também é possível usar
+**Pluma Health → Remover dados locais antes de desinstalar…**. Ao confirmar a abertura do assistente,
+o aplicativo encerra o servidor local e desconecta os dispositivos. Depois da limpeza, remova o
+aplicativo ou o AppImage normalmente.
+
 Atualizações, desinstalações silenciosas e desinstalações para todos os usuários preservam os dados.
 Para instalações de todos os usuários, cada usuário pode executar a limpeza no próprio perfil antes
 da desinstalação.

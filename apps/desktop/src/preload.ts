@@ -15,6 +15,7 @@ interface WindowChromeState {
 }
 
 const remote = process.argv.includes("--pluma-remote-execution");
+const canCleanLocalData = process.argv.includes("--pluma-cleanup-available");
 const chrome = process.platform === "darwin" ? "inset" : "overlay";
 let latestState: WindowChromeState = { maximized: false, fullScreen: false, focused: true };
 
@@ -48,8 +49,9 @@ contextBridge.exposeInMainWorld("plumaWindow", {
   platform: process.platform,
   chrome,
   isRemote: remote,
-  openMenu: (position?: { readonly x?: number; readonly y?: number }): Promise<void> =>
-    ipcRenderer.invoke("pluma:window:open-menu", position),
+  ...(canCleanLocalData && {
+    openLocalDataCleanup: (): Promise<void> => ipcRenderer.invoke("pluma:window:open-cleanup"),
+  }),
 });
 
 if (remote) {

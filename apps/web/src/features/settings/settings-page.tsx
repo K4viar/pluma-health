@@ -27,7 +27,11 @@ import {
 } from "../../lib/api";
 import { Button, LoadingNotice, Panel } from "../../components/ui/primitives";
 import { useWebSocketStatus } from "../websocket";
-import { GeneralSettingsSection, BackupSettings } from "./general-settings-section";
+import {
+  BackupSettings,
+  DesktopLocalDataPanel,
+  GeneralSettingsSection,
+} from "./general-settings-section";
 import { AiSettingsSection } from "./ai-settings-section";
 import { DocumentSettingsForm } from "./document-settings-form";
 import { LocalResourcesSection } from "./local-resources-section";
@@ -307,6 +311,7 @@ export function SettingsPage() {
                 <>
                   <BackupSettings manage={manage} />
                   {vault.data && !vault.data.managed ? <VaultDeltaPanel /> : null}
+                  {manage ? <DesktopLocalDataPanel /> : null}
                 </>
               ) : null}
 
