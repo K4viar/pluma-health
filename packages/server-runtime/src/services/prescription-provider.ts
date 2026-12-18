@@ -2,6 +2,7 @@ import {
   ExternalPrescriptionConsent,
   ExternalPrescriptionProviderPort,
   PrescriptionProviderError,
+  type ExternalPrescriptionProviderSummary,
 } from "@pluma/contracts/rx/provider";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
@@ -42,7 +43,11 @@ type RegistryCall<K extends ProviderOperation> = (
 
 export class ExternalPrescriptionRegistry extends Context.Service<
   ExternalPrescriptionRegistry,
-  { readonly [K in ProviderOperation]: RegistryCall<K> }
+  {
+    readonly [K in ProviderOperation]: RegistryCall<K>;
+  } & {
+    readonly listProviders: () => Effect.Effect<readonly ExternalPrescriptionProviderSummary[]>;
+  }
 >()("@pluma/server-runtime/ExternalPrescriptionRegistry") {}
 
 export function makeExternalPrescriptionRegistry(providers: readonly Provider[] = []) {
@@ -104,7 +109,16 @@ export function makeExternalPrescriptionRegistry(providers: readonly Provider[] 
             }),
           );
         });
+      const summaries: readonly ExternalPrescriptionProviderSummary[] = [...registry.values()]
+        .map((provider) => ({
+          providerId: provider.providerId,
+          displayName: provider.displayName,
+          requiresCloudTransmission: provider.requiresCloudTransmission,
+          supportsDigitalSignature: provider.supportsDigitalSignature,
+        }))
+        .toSorted((a, b) => a.providerId.localeCompare(b.providerId));
       return {
+        listProviders: () => Effect.succeed(summaries),
         createDraft: (actor, input) =>
           authorize(actor, input, "createDraft").pipe(
             Effect.flatMap(({ provider, prescription, issuer }) =>

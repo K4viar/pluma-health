@@ -13,9 +13,16 @@ import {
   type SigningSourceKind,
   type ClinicalSigningAuthorization,
 } from "@pluma/contracts/patient-document";
+import {
+  ExternalPrescriptionDraftOutput,
+  ExternalPrescriptionFetchSignedOutput,
+  ExternalPrescriptionProviderListOutput,
+  ExternalPrescriptionStatusOutput,
+  type ExternalPrescriptionStatus,
+} from "@pluma/contracts/rx/provider";
 import { encodeQrMatrix } from "@pluma/shared/qr-svg";
 import { choosePatientFile, savePatientFile, saveArchivedSignedPdf } from "../../patient-files";
-import { Action, Field, Message, Section } from "../../ui";
+import { Action, ActionRow, Field, Message, Section, SelectField, SwitchRow } from "../../ui";
 import type { Hub } from "../../hub";
 
 const base = "/api/vidaas";
@@ -71,6 +78,14 @@ export function ClinicalSigning({
     queryFn: () => hub.request(base + "/status", clinicalSigningStatus),
     retry: false,
   });
+  const externalRx = useQuery({
+    queryKey: ["external-prescription-providers"],
+    enabled: kind === "prescription",
+    queryFn: () =>
+      hub.request("/api/prescriptions/external-providers", ExternalPrescriptionProviderListOutput),
+    retry: false,
+  });
+  const externalProviders = externalRx.data?.providers ?? [];
   const [chosen, setChosen] = useState<"vidaas" | "birdid" | "safeid" | "externalPdf" | null>(null);
   const provider =
     chosen ??
@@ -196,14 +211,13 @@ export function ClinicalSigning({
       void status.refetch();
     },
   });
-  if (
-    !status.data?.available &&
-    !status.data?.birdid &&
-    !status.data?.safeid &&
-    !status.data?.externalPdf &&
-    !attempt &&
-    !result
-  )
+  const hasStandard = Boolean(
+    status.data?.available ||
+    status.data?.birdid ||
+    status.data?.safeid ||
+    status.data?.externalPdf,
+  );
+  if (!hasStandard && !externalProviders.length && !attempt && !result)
     return kind === "consultation" && status.isSuccess ? (
       <Message muted>
         Assinatura indisponível neste dispositivo. Utilize o certificado local no computador ou um
@@ -225,7 +239,7 @@ export function ClinicalSigning({
   const busy = task.isPending;
   return (
     <Section title="Assinatura digital · ICP-Brasil">
-      {!attempt && !result && (
+      {!attempt && !result && hasStandard && (
         <>
           <Message>
             O PDF será preparado no cofre. Revise todas as páginas antes de autorizar.
@@ -366,6 +380,153 @@ export function ClinicalSigning({
           />
         </>
       )}
+      {!attempt && !result && kind === "prescription" && externalProviders.length > 0 && (
+        <AndroidExternalRxSection
+          hub={hub}
+          prescriptionId={id}
+          patientId={patientId}
+          revision={updatedAt}
+          requiresCpf={!status.data?.bound}
+          providers={externalProviders}
+          onSigned={async (signed) => {
+            setResult(signed);
+            await client.invalidateQueries({ queryKey: ["chart", patientId] });
+          }}
+        />
+      )}
+    </Section>
+  );
+}
+
+const externalRxStatusLabels: Record<ExternalPrescriptionStatus, string> = {
+  draft: "Rascunho criado no provedor",
+  pending: "Aguardando assinatura no provedor",
+  signed: "Assinada no provedor",
+  unavailable: "Indisponível no provedor",
+};
+
+function AndroidExternalRxSection({
+  hub,
+  prescriptionId,
+  patientId,
+  revision,
+  requiresCpf,
+  providers,
+  onSigned,
+}: {
+  hub: Hub;
+  prescriptionId: string;
+  patientId: string;
+  revision: string;
+  requiresCpf: boolean;
+  providers: (typeof ExternalPrescriptionProviderListOutput.Type)["providers"];
+  onSigned: (result: { documentId: string; sha256: string }) => Promise<void>;
+}) {
+  const [selectedId, setSelectedId] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [cpf, setCpf] = useState("");
+  const [remoteStatus, setRemoteStatus] = useState<ExternalPrescriptionStatus | null>(null);
+  const [notice, setNotice] = useState("");
+  const active = providers.find((item) => item.providerId === selectedId) ?? providers[0];
+  const prefix = active
+    ? `/api/prescriptions/${encodeURIComponent(prescriptionId)}/external/${encodeURIComponent(active.providerId)}`
+    : "";
+  const baseBody = { confirmed: true as const, patientId, revision };
+  const action = useMutation({
+    mutationFn: async (op: "draft" | "status" | "fetch") => {
+      if (op === "draft") {
+        const res = await hub.request(prefix + "/draft", ExternalPrescriptionDraftOutput, {
+          method: "POST",
+          body: baseBody,
+        });
+        setRemoteStatus("draft");
+        setNotice(`Rascunho enviado (${res.draftId}).`);
+        return;
+      }
+      if (op === "status") {
+        const res = await hub.request(prefix + "/status", ExternalPrescriptionStatusOutput, {
+          method: "POST",
+          body: baseBody,
+        });
+        setRemoteStatus(res.status);
+        setNotice("");
+        return;
+      }
+      const digits = cpf.replace(/\D/gu, "");
+      const res = await hub.request(
+        prefix + "/fetch-signed",
+        ExternalPrescriptionFetchSignedOutput,
+        {
+          method: "POST",
+          body: { ...baseBody, ...(digits.length === 11 ? { cpf: digits } : {}) },
+        },
+      );
+      if (res.status === "pending") {
+        setRemoteStatus("pending");
+        setNotice("O provedor ainda não disponibilizou o PDF assinado.");
+        return;
+      }
+      setRemoteStatus("signed");
+      await onSigned({ documentId: res.documentId, sha256: res.sha256 });
+    },
+  });
+  if (!active) return null;
+  const digits = cpf.replace(/\D/gu, "");
+  return (
+    <Section subtle title="Provedor externo de receita">
+      <Message muted>
+        Cada envio exige confirmação explícita e registra auditoria antes da transmissão.
+      </Message>
+      {providers.length > 1 ? (
+        <SelectField
+          label="Provedor"
+          value={active.providerId}
+          options={providers.map((item) => [item.providerId, item.displayName] as const)}
+          onChange={setSelectedId}
+        />
+      ) : (
+        <Message>{`Provedor: ${active.displayName}`}</Message>
+      )}
+      {remoteStatus ? <Message>{externalRxStatusLabels[remoteStatus]}</Message> : null}
+      {requiresCpf ? (
+        <Field
+          label="Seu CPF"
+          value={cpf}
+          onChangeText={setCpf}
+          keyboardType="numeric"
+          maxLength={14}
+        />
+      ) : null}
+      <SwitchRow
+        label={`Autorizo enviar esta revisão a ${active.displayName}`}
+        value={confirmed}
+        onValueChange={setConfirmed}
+      />
+      <ActionRow>
+        <Action
+          variant="secondary"
+          size="sm"
+          label="Enviar rascunho"
+          disabled={!confirmed || action.isPending}
+          onPress={() => action.mutate("draft")}
+        />
+        <Action
+          variant="secondary"
+          size="sm"
+          label="Consultar status"
+          disabled={!confirmed || action.isPending}
+          onPress={() => action.mutate("status")}
+        />
+      </ActionRow>
+      {active.supportsDigitalSignature ? (
+        <Action
+          label="Importar PDF assinado"
+          disabled={!confirmed || action.isPending || (requiresCpf && digits.length !== 11)}
+          onPress={() => action.mutate("fetch")}
+        />
+      ) : null}
+      {notice ? <Message>{notice}</Message> : null}
+      {action.error ? <Message error>{action.error.message}</Message> : null}
     </Section>
   );
 }

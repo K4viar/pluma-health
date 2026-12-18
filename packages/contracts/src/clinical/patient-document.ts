@@ -121,6 +121,7 @@ export const SignedClinicalPdf = Schema.Struct({
     "a1",
     "pkcs11",
     "externalPdf",
+    "externalProvider",
   ]),
   policyOid: Schema.Literals([
     "2.16.76.1.7.1.11.1.3",
