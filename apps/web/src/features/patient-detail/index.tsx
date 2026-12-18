@@ -518,6 +518,10 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
                 consultationId={activeEncounter?.id ?? null}
                 allowOcr={!consultationsQuery.isPending}
                 canWrite={canWrite}
+                showTrends
+                {...(consultationsQuery.data?.consultations
+                  ? { consultations: consultationsQuery.data.consultations }
+                  : {})}
                 onSaved={refreshLongitudinal}
               />
             </SectionAnchor>

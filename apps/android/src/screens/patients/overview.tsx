@@ -1,8 +1,11 @@
+import { buildVitalChartGroups } from "@pluma/client-runtime/clinical-trends";
+import type { Consultation } from "@pluma/contracts/consultation";
 import {
   createVitalSignsInputSchema,
   type ClinicalSummary,
 } from "@pluma/contracts/clinical-summary";
 import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
+import { ClinicalTrends } from "./clinical-trends";
 import { LabsPanel } from "./labs-panel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -107,7 +110,13 @@ function SummaryEditor({ props, summary }: { props: PatientPanelProps; summary: 
   );
 }
 
-function VitalsPanel({ hub, patient, encounter, canWrite }: PatientPanelProps) {
+function VitalsPanel({
+  hub,
+  patient,
+  encounter,
+  canWrite,
+  consultations,
+}: PatientPanelProps & { consultations?: readonly Consultation[] }) {
   const queries = useQueryClient();
   const key = ["chart", patient.id, "vitals"];
   const records = useQuery({
@@ -145,9 +154,17 @@ function VitalsPanel({ hub, patient, encounter, canWrite }: PatientPanelProps) {
       await queries.invalidateQueries({ queryKey: ["chart", patient.id] });
     },
   });
+  const trendGroups = records.data
+    ? buildVitalChartGroups(records.data.vitalSigns, { birthDate: patient.dateOfBirth })
+    : [];
   return (
     <Section title="Sinais vitais">
       {records.error && <Message error>{records.error.message}</Message>}
+      <ClinicalTrends
+        title="Evolução dos sinais vitais"
+        groups={trendGroups}
+        {...(consultations ? { consultations } : {})}
+      />
       {records.data?.vitalSigns.slice(0, 5).map((item) => (
         <Section key={item.id} title={new Date(item.takenAt).toLocaleString("pt-BR")}>
           {item.bloodPressure && <Message>{`Pressão arterial: ${item.bloodPressure}`}</Message>}
@@ -361,7 +378,9 @@ export function SafetyPanel({
   );
 }
 
-export function OverviewPanel(props: PatientPanelProps) {
+export function OverviewPanel(
+  props: PatientPanelProps & { consultations?: readonly Consultation[] },
+) {
   const { hub, patient } = props;
   const summary = useQuery({
     queryKey: ["chart", patient.id, "summary"],

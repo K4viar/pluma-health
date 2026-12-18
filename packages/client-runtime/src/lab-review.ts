@@ -13,12 +13,21 @@ export const absoluteRenalAnalytes = [
   ["absolute_gfr", "TFG absoluta"],
 ] as const;
 
+export const lipidAnalytes = [
+  ["total_cholesterol", "Colesterol total"],
+  ["ldl", "Colesterol LDL"],
+  ["hdl", "Colesterol HDL"],
+  ["triglycerides", "Triglicerídeos"],
+] as const;
+
 const knownAnalyte = Schema.is(OcrLabAnalyte);
 
 export function labAnalyteLabel(analyte: string) {
   return knownAnalyte(analyte)
     ? ocrLabAnalyteLabels[analyte]
-    : (absoluteRenalAnalytes.find(([key]) => key === analyte)?.[1] ?? analyte);
+    : (absoluteRenalAnalytes.find(([key]) => key === analyte)?.[1] ??
+        lipidAnalytes.find(([key]) => key === analyte)?.[1] ??
+        analyte);
 }
 
 export function labValueText(value: typeof LabValue.Type) {
