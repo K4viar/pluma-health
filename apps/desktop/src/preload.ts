@@ -8,7 +8,51 @@ interface DesktopHostInfo {
   readonly appVersion: string;
 }
 
-if (process.argv.includes("--pluma-remote-execution")) {
+interface WindowChromeState {
+  readonly maximized?: boolean;
+  readonly fullScreen?: boolean;
+  readonly focused?: boolean;
+}
+
+const remote = process.argv.includes("--pluma-remote-execution");
+const chrome = process.platform === "darwin" ? "inset" : "overlay";
+let latestState: WindowChromeState = { maximized: false, fullScreen: false, focused: true };
+
+function applyChromeDataset(): void {
+  const root = document.documentElement;
+  if (!root) return;
+  root.dataset["desktopChrome"] = chrome;
+  root.dataset["desktopPlatform"] = process.platform;
+  root.dataset["desktopMaximized"] = latestState.maximized ? "true" : "false";
+  root.dataset["desktopFullscreen"] = latestState.fullScreen ? "true" : "false";
+  root.dataset["desktopFocused"] = latestState.focused === false ? "false" : "true";
+  if (remote) root.dataset["desktopRemote"] = "true";
+}
+
+ipcRenderer.on("pluma:window:state", (_event, next: WindowChromeState) => {
+  latestState = {
+    maximized: Boolean(next?.maximized),
+    fullScreen: Boolean(next?.fullScreen),
+    focused: next?.focused !== false,
+  };
+  applyChromeDataset();
+});
+
+if (document.readyState === "loading") {
+  window.addEventListener("DOMContentLoaded", applyChromeDataset, { once: true });
+} else {
+  applyChromeDataset();
+}
+
+contextBridge.exposeInMainWorld("plumaWindow", {
+  platform: process.platform,
+  chrome,
+  isRemote: remote,
+  openMenu: (position?: { readonly x?: number; readonly y?: number }): Promise<void> =>
+    ipcRenderer.invoke("pluma:window:open-menu", position),
+});
+
+if (remote) {
   const bridge: DeviceExecutionBridge = {
     version: 3,
     status: () => ipcRenderer.invoke("pluma:device-execution:status"),
@@ -18,6 +62,10 @@ if (process.argv.includes("--pluma-remote-execution")) {
     cancel: (id) => ipcRenderer.invoke("pluma:device-execution:cancel", id),
   };
   contextBridge.exposeInMainWorld("plumaExecution", bridge);
+  contextBridge.exposeInMainWorld("plumaRemoteAuth", {
+    openGoogleSignIn: (url: string): Promise<void> =>
+      ipcRenderer.invoke("pluma:remote-auth:open-google", url),
+  });
 } else
   contextBridge.exposeInMainWorld("plumaDesktop", {
     isDesktopHost: true,

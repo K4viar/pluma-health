@@ -422,7 +422,7 @@ function StatusDotControl({
             aria-hidden="true"
             className={`relative size-2.5 shrink-0 rounded-full ${dotClass}`}
           />
-          <span className="hidden sm:inline">{triggerLabel}</span>
+          <span className="hidden sm:inline md:hidden lg:inline">{triggerLabel}</span>
           {micState === "idle" ? (
             <Wifi size={15} className="sm:hidden" aria-hidden />
           ) : (

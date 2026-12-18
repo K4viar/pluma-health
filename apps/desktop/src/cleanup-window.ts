@@ -1,5 +1,12 @@
-import { BrowserWindow, dialog, ipcMain, type IpcMainEvent } from "electron";
+import { BrowserWindow, dialog, ipcMain, nativeTheme, type IpcMainEvent } from "electron";
 import { basename, join } from "node:path";
+import {
+  attachWindowThemeSync,
+  chromePalette,
+  CLEANUP_TITLEBAR_OVERLAY_HEIGHT,
+  customTitleBarOptions,
+  resolveWindowIcon,
+} from "./window-chrome";
 import {
   cleanLocalData,
   estimateCleanupOptions,
@@ -10,13 +17,19 @@ import {
 
 export function showCleanup(layout: StorageLayout, assetDirectory: string): Promise<number> {
   const profile = selectProfile(layout);
+  const initialTone = nativeTheme.shouldUseDarkColors ? "dark" : "light";
+  const windowIcon = resolveWindowIcon(assetDirectory);
   const window = new BrowserWindow({
     title: "Pluma Health — dados locais",
     width: 640,
     height: 760,
     minWidth: 500,
     minHeight: 480,
-    autoHideMenuBar: true,
+    resizable: true,
+    thickFrame: true,
+    ...(windowIcon ? { icon: windowIcon } : {}),
+    backgroundColor: chromePalette(initialTone).background,
+    ...customTitleBarOptions(initialTone, CLEANUP_TITLEBAR_OVERLAY_HEIGHT),
     show: false,
     webPreferences: {
       contextIsolation: true,
@@ -28,6 +41,7 @@ export function showCleanup(layout: StorageLayout, assetDirectory: string): Prom
     },
   });
   window.removeMenu();
+  attachWindowThemeSync(window, { overlayHeight: CLEANUP_TITLEBAR_OVERLAY_HEIGHT });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.on("will-redirect", (event) => event.preventDefault());

@@ -11,25 +11,25 @@
     <style>
       :root {
         color-scheme: light dark;
-        --bg: #fdfcfa;
-        --surface: #fff;
-        --fg: #183b3a;
-        --muted: #496665;
-        --border: #dce7e3;
-        --accent: #086563;
-        --danger: #9e342a;
-        --warning: #fff4e8;
+        --bg: #f6f3ea;
+        --surface: #fffdf8;
+        --fg: #17302a;
+        --muted: #5a6761;
+        --border: #e0dacb;
+        --accent: #134e40;
+        --danger: #b62d38;
+        --warning: #f6ead2;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #172322;
-          --surface: #213130;
-          --fg: #e6f2ef;
-          --muted: #b1c8c4;
-          --border: #405b57;
-          --accent: #83d3c8;
-          --danger: #ffada2;
-          --warning: #3c2d26;
+          --bg: #0f1a15;
+          --surface: #16211b;
+          --fg: #f0efe7;
+          --muted: #9aa89e;
+          --border: #26332c;
+          --accent: #5ac4ac;
+          --danger: #eb6b75;
+          --warning: #231c0d;
         }
       }
       * {
@@ -43,10 +43,26 @@
           14px/1.45 system-ui,
           sans-serif;
       }
+      .titlebar {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        height: 36px;
+        display: flex;
+        align-items: center;
+        padding: 0 148px 0 14px;
+        background: var(--bg);
+        border-bottom: 1px solid var(--border);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+        user-select: none;
+        -webkit-app-region: drag;
+      }
       main {
         max-width: 660px;
         margin: auto;
-        padding: 24px 28px 12px;
+        padding: 20px 28px 12px;
       }
       header {
         display: flex;
@@ -188,6 +204,7 @@
     </style>
   </head>
   <body>
+    <div class="titlebar">Pluma Health · dados locais</div>
     <form id="cleanup">
       <main>
         <header>

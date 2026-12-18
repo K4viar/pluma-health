@@ -775,7 +775,7 @@ export function ClinicalEditor({
       ref={wrapperRef}
       className={
         focusMode
-          ? "fixed inset-0 z-[100] overflow-y-auto overscroll-contain bg-clinical-bg p-2 md:p-4"
+          ? "fixed inset-0 z-[100] overflow-y-auto overscroll-contain bg-clinical-bg px-2 pb-2 pt-[calc(0.5rem+var(--desktop-titlebar-height))] md:px-4 md:pb-4 md:pt-[calc(1rem+var(--desktop-titlebar-height))]"
           : "min-w-0"
       }
       data-clinical-focus={focusMode ? "" : undefined}

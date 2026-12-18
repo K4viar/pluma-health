@@ -24,6 +24,7 @@ import { selectProfile } from "./data-cleanup";
 import { showCleanup } from "./cleanup-window";
 import { acquireDesktopInstance } from "./desktop-instance";
 import {
+  isAllowedGoogleHandoffUrl,
   isAllowedSameOriginNavigation,
   isAllowedSameOriginPopup,
   isExternalHttpsUrl,
@@ -32,9 +33,16 @@ import {
 import { DesktopServerManager } from "./server-manager";
 import { downloadVerifiedInstaller, vidaasConnectInstaller } from "./vidaas-connect";
 import {
+  attachWindowThemeSync,
+  customTitleBarOptions,
+  MAIN_TITLEBAR_OVERLAY_HEIGHT,
+  resolveWindowIcon,
+} from "./window-chrome";
+import {
   clampWindowStateToDisplays,
-  minimumWindowSize,
+  minimumSizeForWorkArea,
   readWindowState,
+  roundWindowBounds,
   writeWindowState,
 } from "./window-state";
 
@@ -61,6 +69,8 @@ const sandboxedRenderer = {
 };
 
 function restrictNavigation({ webContents }: BrowserWindow, trustedOrigin: string): void {
+  const assetDirectory = join(app.getAppPath(), "dist");
+  const windowIcon = resolveWindowIcon(assetDirectory);
   webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedSameOriginPopup(url, trustedOrigin)) {
       const parsed = new URL(url);
@@ -68,7 +78,12 @@ function restrictNavigation({ webContents }: BrowserWindow, trustedOrigin: strin
       return {
         action: "allow",
         overrideBrowserWindowOptions: {
-          ...(printPopup ? { width: 1120, height: 840 } : {}),
+          ...(printPopup ? { width: 1120, height: 840 } : { width: 960, height: 760 }),
+          minWidth: 480,
+          minHeight: 400,
+          resizable: true,
+          autoHideMenuBar: true,
+          ...(windowIcon ? { icon: windowIcon } : {}),
           backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f1a15" : "#f6f3ea",
           webPreferences: sandboxedRenderer,
         },
@@ -77,7 +92,11 @@ function restrictNavigation({ webContents }: BrowserWindow, trustedOrigin: strin
     if (isExternalHttpsUrl(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
-  webContents.on("did-create-window", (popup) => restrictNavigation(popup, trustedOrigin));
+  webContents.on("did-create-window", (popup) => {
+    if (process.platform !== "darwin") popup.setMenuBarVisibility(false);
+    attachWindowThemeSync(popup);
+    restrictNavigation(popup, trustedOrigin);
+  });
   webContents.on("will-navigate", (event) => {
     if (isAllowedSameOriginNavigation(event.url, trustedOrigin)) return;
     event.preventDefault();
@@ -298,6 +317,11 @@ function loadMainWindow(window: BrowserWindow, targetUrl: string, trustedOrigin:
   load(targetUrl);
 }
 
+function orderedDisplays() {
+  const primary = screen.getPrimaryDisplay();
+  return [primary, ...screen.getAllDisplays().filter(({ id }) => id !== primary.id)];
+}
+
 function createMainWindow(
   targetUrl: string,
   userData: string,
@@ -306,32 +330,130 @@ function createMainWindow(
   nemotronDirectory?: string,
 ): BrowserWindow {
   const trustedOrigin = new URL(targetUrl).origin;
+  const assetDirectory = join(app.getAppPath(), "dist");
+  const windowIcon = resolveWindowIcon(assetDirectory);
+  const initialTone = nativeTheme.shouldUseDarkColors ? "dark" : "light";
   const statePath = join(userData, "window-state.json");
-  const primary = screen.getPrimaryDisplay();
-  const displays = [primary, ...screen.getAllDisplays().filter(({ id }) => id !== primary.id)];
   const { isMaximized, ...bounds } = clampWindowStateToDisplays(
     readWindowState(statePath),
-    displays,
+    orderedDisplays(),
   );
+  const initialMin = minimumSizeForWorkArea(bounds);
   const window = new BrowserWindow({
     ...bounds,
-    minWidth: Math.min(minimumWindowSize.width, bounds.width),
-    minHeight: Math.min(minimumWindowSize.height, bounds.height),
+    minWidth: initialMin.width,
+    minHeight: initialMin.height,
+    resizable: true,
+    minimizable: true,
+    maximizable: true,
+    fullscreenable: true,
+    thickFrame: true,
     show: false,
+    ...(windowIcon ? { icon: windowIcon } : {}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f1a15" : "#f6f3ea",
+    ...customTitleBarOptions(initialTone, MAIN_TITLEBAR_OVERLAY_HEIGHT),
     title: "Pluma Health",
     webPreferences: {
       ...sandboxedRenderer,
       ...(remote
         ? {
-            preload: join(app.getAppPath(), "dist", "preload.js"),
+            preload: join(assetDirectory, "preload.js"),
             additionalArguments: ["--pluma-remote-execution"],
             partition:
               "persist:pluma-remote-" + createHash("sha256").update(trustedOrigin).digest("hex"),
           }
-        : { preload: join(app.getAppPath(), "dist", "preload.js") }),
+        : { preload: join(assetDirectory, "preload.js") }),
     },
   });
+  if (process.platform !== "darwin") window.setMenuBarVisibility(false);
+  attachWindowThemeSync(window, { overlayHeight: MAIN_TITLEBAR_OVERLAY_HEIGHT });
+
+  const syncChromeState = () => {
+    if (window.isDestroyed() || window.webContents.isDestroyed()) return;
+    window.webContents.send("pluma:window:state", {
+      maximized: window.isMaximized(),
+      fullScreen: window.isFullScreen(),
+      focused: window.isFocused(),
+    });
+  };
+  window.webContents.on("dom-ready", syncChromeState);
+  window.on("maximize", syncChromeState);
+  window.on("unmaximize", syncChromeState);
+  window.on("enter-full-screen", syncChromeState);
+  window.on("leave-full-screen", syncChromeState);
+  window.on("focus", syncChromeState);
+  window.on("blur", syncChromeState);
+
+  const syncMinimumSize = (clampIntoWorkArea: boolean) => {
+    if (window.isDestroyed()) return;
+    const currentBounds = roundWindowBounds(window.getNormalBounds());
+    const display = screen.getDisplayMatching(currentBounds);
+    const nextMin = minimumSizeForWorkArea(display.workArea);
+    const [existingMinW, existingMinH] = window.getMinimumSize();
+    if (existingMinW !== nextMin.width || existingMinH !== nextMin.height) {
+      window.setMinimumSize(nextMin.width, nextMin.height);
+    }
+    if (
+      !clampIntoWorkArea ||
+      window.isMaximized() ||
+      window.isFullScreen() ||
+      window.isMinimized()
+    ) {
+      return;
+    }
+    const clamped = clampWindowStateToDisplays(
+      { ...currentBounds, isMaximized: false },
+      orderedDisplays(),
+    );
+    const targetX = clamped.x ?? currentBounds.x;
+    const targetY = clamped.y ?? currentBounds.y;
+    if (
+      targetX !== currentBounds.x ||
+      targetY !== currentBounds.y ||
+      clamped.width !== currentBounds.width ||
+      clamped.height !== currentBounds.height
+    ) {
+      window.setBounds({ x: targetX, y: targetY, width: clamped.width, height: clamped.height });
+    }
+  };
+  const onDisplayMetricsChanged = () => syncMinimumSize(true);
+  const onDisplayRemoved = () => syncMinimumSize(true);
+  screen.on("display-metrics-changed", onDisplayMetricsChanged);
+  screen.on("display-removed", onDisplayRemoved);
+  window.on("moved", () => syncMinimumSize(false));
+  window.once("closed", () => {
+    screen.off("display-metrics-changed", onDisplayMetricsChanged);
+    screen.off("display-removed", onDisplayRemoved);
+  });
+
+  ipcMain.removeHandler("pluma:window:open-menu");
+  ipcMain.handle("pluma:window:open-menu", (event, position: unknown) => {
+    if (
+      window.isDestroyed() ||
+      event.sender !== window.webContents ||
+      event.senderFrame !== window.webContents.mainFrame ||
+      !isAllowedSameOriginNavigation(event.senderFrame.url, trustedOrigin)
+    ) {
+      return;
+    }
+    const menu = Menu.getApplicationMenu();
+    if (!menu) return;
+    const [contentWidth = 0, contentHeight = 0] = window.getContentSize();
+    let x: number | undefined;
+    let y: number | undefined;
+    if (position && typeof position === "object") {
+      const rawX: unknown = Reflect.get(position, "x");
+      const rawY: unknown = Reflect.get(position, "y");
+      if (typeof rawX === "number" && Number.isFinite(rawX)) {
+        x = Math.max(0, Math.min(contentWidth, Math.round(rawX)));
+      }
+      if (typeof rawY === "number" && Number.isFinite(rawY)) {
+        y = Math.max(0, Math.min(contentHeight, Math.round(rawY)));
+      }
+    }
+    menu.popup({ window, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}) });
+  });
+  window.once("closed", () => ipcMain.removeHandler("pluma:window:open-menu"));
 
   window.webContents.session.setPermissionRequestHandler(
     (_webContents, permission, callback, details) => {
@@ -368,10 +490,11 @@ function createMainWindow(
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const saveBounds = () => {
     clearTimeout(saveTimer);
+    if (window.isDestroyed() || window.isFullScreen()) return;
     if (!window.isVisible() && !window.isMinimized()) return;
     try {
       writeWindowState(statePath, {
-        ...window.getNormalBounds(),
+        ...roundWindowBounds(window.getNormalBounds()),
         isMaximized: window.isMaximized(),
       });
     } catch (error) {
@@ -383,13 +506,17 @@ function createMainWindow(
     saveTimer = setTimeout(saveBounds, 250);
   };
   window.on("resize", scheduleSave);
+  window.on("resized", scheduleSave);
   window.on("move", scheduleSave);
+  window.on("moved", scheduleSave);
   window.on("maximize", scheduleSave);
   window.on("unmaximize", scheduleSave);
   window.on("close", saveBounds);
 
   window.once("ready-to-show", () => {
+    syncMinimumSize(false);
     if (isMaximized) window.maximize();
+    syncChromeState();
     window.show();
   });
 
@@ -400,7 +527,22 @@ function createMainWindow(
     }
   });
 
-  if (remote)
+  if (remote) {
+    ipcMain.removeHandler("pluma:remote-auth:open-google");
+    ipcMain.handle("pluma:remote-auth:open-google", async (event, requestedUrl: unknown) => {
+      if (
+        window.isDestroyed() ||
+        event.sender !== window.webContents ||
+        event.senderFrame !== window.webContents.mainFrame ||
+        !isAllowedSameOriginNavigation(event.senderFrame.url, trustedOrigin) ||
+        typeof requestedUrl !== "string" ||
+        !isAllowedGoogleHandoffUrl(requestedUrl, trustedOrigin)
+      ) {
+        throw new Error("URL de autenticação Google não autorizada.");
+      }
+      await shell.openExternal(requestedUrl);
+    });
+    window.once("closed", () => ipcMain.removeHandler("pluma:remote-auth:open-google"));
     remoteExecution = registerDeviceExecution(window, trustedOrigin, {
       packaged: app.isPackaged,
       resourcesPath: process.resourcesPath,
@@ -409,6 +551,7 @@ function createMainWindow(
       ...(localAiDirectory && { localAiDirectory }),
       ...(nemotronDirectory && { nemotronDirectory }),
     });
+  }
   loadMainWindow(window, targetUrl, trustedOrigin);
   return window;
 }
@@ -511,6 +654,8 @@ async function bootstrap(): Promise<void> {
   Menu.setApplicationMenu(buildApplicationMenu(serverOrigin));
   mainWindow = createMainWindow(devWebUrl ?? serverOrigin, userData);
 }
+
+if (process.platform === "win32") app.setAppUserModelId("br.com.plumahealth");
 
 const layout = {
   appData: app.getPath("appData"),

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { DesktopResizeEdge } from "./components/desktop-window-chrome";
 import { clientRuntime } from "./connection/runtime";
 import { createPlumaRouter } from "./router";
 import "./styles.css";
@@ -31,6 +32,7 @@ createRoot(root).render(
   <StrictMode>
     <RegistryContext.Provider value={clientRuntime.atoms}>
       <ThemeProvider>
+        <DesktopResizeEdge />
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />
         </QueryClientProvider>

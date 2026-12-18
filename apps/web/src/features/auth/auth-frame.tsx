@@ -1,4 +1,5 @@
 import { PlumaMark } from "@pluma/ui";
+import { DesktopWindowStrip } from "../../components/desktop-window-chrome";
 import { Panel } from "../../components/ui/primitives";
 
 export function AuthFrame({
@@ -11,7 +12,8 @@ export function AuthFrame({
   children: React.ReactNode;
 }) {
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-clinical-bg p-4 text-clinical-text">
+    <main className="flex min-h-dvh items-center justify-center bg-clinical-bg px-4 py-12 text-clinical-text">
+      <DesktopWindowStrip />
       <div className="w-full max-w-md">
         <div className="mb-3 flex items-center justify-between px-0.5">
           <div className="flex items-center gap-2">
