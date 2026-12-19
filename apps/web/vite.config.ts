@@ -64,7 +64,13 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
-          groups: [{ name: "prosemirror", test: /\/node_modules\/prosemirror-[^/]+\//u }],
+          groups: [
+            { name: "prosemirror", test: /\/node_modules\/prosemirror-[^/]+\//u },
+            {
+              name: "calculator-schemas",
+              test: /\/packages\/medcalc-core\/src\/apps\/.*\/(?:schema|metadata)\.ts$/u,
+            },
+          ],
         },
       },
     },
