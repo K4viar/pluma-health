@@ -212,15 +212,15 @@ test("Electron custom window chrome syncs theme and resizes, maximizes, and rest
       resizable: browserWin.isResizable(),
       maximizable: browserWin.isMaximizable(),
       minimizable: browserWin.isMinimizable(),
-      menuBarVisible: browserWin.isMenuBarVisible(),
     }));
     expect(capabilities).toEqual({
       resizable: true,
       maximizable: true,
       minimizable: true,
-      menuBarVisible: false,
     });
     if (process.platform !== "darwin") {
+      // Electron exposes the per-window menu bar only on Windows and Linux.
+      expect(await win.evaluate((browserWin) => browserWin.isMenuBarVisible())).toBe(false);
       // Dispatch through webContents.sendInputEvent so keys traverse Electron's before-input-event.
       const pressCtrl = (keyCode: string) =>
         win.evaluate(({ webContents }, code) => {
