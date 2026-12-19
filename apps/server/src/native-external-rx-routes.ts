@@ -21,7 +21,7 @@ import type { NativeClinicalRepository } from "@pluma/server-runtime/native-clin
 import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
 import { ExternalPrescriptionRegistry } from "@pluma/server-runtime/prescription-provider";
 import { AppError } from "@pluma/shared/errors";
-import { extractClinicalPdfSignature } from "@pluma/vault-crypto/clinical-pdf";
+import type { extractClinicalPdfSignature } from "@pluma/vault-crypto/clinical-pdf";
 import { discoverIcpTrust } from "@pluma/vault-crypto/icp-trust";
 import { verifyExternalClinicalPades, type PadesTrust } from "@pluma/vault-crypto/pades-cms";
 import type { NativeClinicalRunner } from "./native-clinical-routes";
@@ -201,7 +201,8 @@ export function registerNativeExternalRxRoutes(
     const pdf = Buffer.from(artifact);
     let extracted: Awaited<ReturnType<typeof extractClinicalPdfSignature>> | undefined;
     try {
-      extracted = await extractClinicalPdfSignature(pdf);
+      const renderer = await import("@pluma/vault-crypto/clinical-pdf");
+      extracted = await renderer.extractClinicalPdfSignature(pdf);
       const verified = await verifyExternalClinicalPades(
         extracted.content,
         extracted.cms,

@@ -14,7 +14,7 @@ import {
   VaultRecoveryKeyOutputSchema,
   VaultStatusSchema,
 } from "@pluma/contracts/vault";
-import { NativeJobSummarySchema } from "@pluma/contracts/vault-jobs";
+import { NativeJobSummarySchema, type NativeJobResult } from "@pluma/contracts/vault-jobs";
 
 const executable = resolve(
   import.meta.dir,
@@ -129,9 +129,14 @@ async function withServer<T>(
 
 function api(origin: string) {
   let cookie = "";
-  async function request(path: string, expected: number, body?: unknown) {
+  async function request(
+    path: string,
+    expected: number,
+    body?: unknown,
+    method: "GET" | "POST" | "PATCH" = body === undefined ? "GET" : "POST",
+  ) {
     const response = await fetch(origin + path, {
-      method: body === undefined ? "GET" : "POST",
+      method,
       headers: {
         Origin: origin,
         Cookie: cookie,
@@ -203,26 +208,29 @@ function checkMeta(directory: string, usesKeyring: boolean) {
   return decoded;
 }
 
-async function exportSnapshot(client: ReturnType<typeof api>, path: string) {
+async function createSnapshot(client: ReturnType<typeof api>, kind?: "clinical") {
   const accepted = await client.read(jobAccepted, "/api/vault/snapshots", 202, {
+    kind,
     requestId: crypto.randomUUID(),
   });
   const expires = Date.now() + 20_000;
-  const publishedId = async (): Promise<string> => {
+  const published = async (): Promise<Extract<NativeJobResult, { type: "snapshot" }>> => {
     assert(Date.now() < expires, "Snapshot job timed out");
     const { job } = await client.read(jobOutput, "/api/jobs/" + accepted.jobId, 200);
     if (job.status === "succeeded") {
       assert(job.result?.type === "snapshot", "Snapshot result missing");
-      return job.result.artifactId;
+      return job.result;
     }
     assert(job.status === "queued" || job.status === "running", `Snapshot job ${job.status}`);
     await Bun.sleep(150);
-    return publishedId();
+    return published();
   };
-  const response = await client.request(
-    "/api/vault/snapshots/" + (await publishedId()) + "/file",
-    200,
-  );
+  return published();
+}
+
+async function exportSnapshot(client: ReturnType<typeof api>, path: string) {
+  const { artifactId } = await createSnapshot(client);
+  const response = await client.request("/api/vault/snapshots/" + artifactId + "/file", 200);
   await Bun.write(path, response);
 }
 
@@ -390,7 +398,25 @@ async function smoke(root: string) {
         regenerated.recoveryKey.envelope.ciphertext,
         rotated.recoveryKey.envelope.ciphertext,
       );
+      await client.check("/", 200);
+      await client.check("/api/medcalc/health", 200);
       await exportSnapshot(client, backup);
+      // The archive runs in a separate worker that must be loadable from the executable.
+      const directory = join(root, "clinical");
+      const policy = await client.request(
+        "/api/vault/backup-policy",
+        200,
+        {
+          enabled: false,
+          intervalMinutes: 60,
+          directory,
+          clinicalArchive: { transcripts: false, drafts: false, scheduling: false },
+        },
+        "PATCH",
+      );
+      await policy.body?.cancel();
+      const archive = await createSnapshot(client, "clinical");
+      assert(archive.clinicalArchive && existsSync(join(directory, archive.fileName)));
       assertEncryptedVault(source);
       return { patientId: patient.id, recoveryKey };
     },

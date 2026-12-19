@@ -125,6 +125,14 @@ type ProjectionHead = {
   readonly contentHash: string;
   readonly header: Pick<FactHeader, "scopeId" | "keyId">;
 };
+// Never retain a decoded fact or its clinical payload in the verification cache.
+function projectionHead({
+  contentHash,
+  header: { scopeId, keyId },
+}: ProjectionHead): ProjectionHead {
+  return { contentHash, header: { scopeId, keyId } };
+}
+
 export type Vault = UnlockedVault;
 export interface DeltaReducers {
   projection: ProjectionReducer;
@@ -1225,13 +1233,17 @@ class UnlockedVault {
         .map(({ streamId }) => streamId)
         .toSorted();
       return streamIds.map((streamId) => {
-        const projection = this.readProjectionCore(streamId, this.verifiedHeads.get(streamId));
+        const cached = this.verifiedHeads.get(streamId);
+        const head = cached ?? this.streamHistory(streamId).head;
+        if (!head) throw new VaultError("projection");
+        const projection = this.readProjectionCore(streamId, head);
         if (
           !projection?.lookups.some(
             (lookup) => lookup.namespace === namespace && lookup.value === value,
           )
         )
           throw new VaultError("projection");
+        if (!cached) this.verifiedHeads.set(streamId, projectionHead(head));
         return select(streamId, projection);
       });
     });
@@ -1650,11 +1662,7 @@ class UnlockedVault {
       this.verifiedHeads.clear();
       for (const [streamId, history] of histories) {
         const head = history.head;
-        if (head)
-          this.verifiedHeads.set(streamId, {
-            contentHash: head.contentHash,
-            header: { scopeId: head.header.scopeId, keyId: head.header.keyId },
-          });
+        if (head) this.verifiedHeads.set(streamId, projectionHead(head));
       }
       this.verificationCache = { ...stamp, value: result };
       this.checkpointTree = tree;

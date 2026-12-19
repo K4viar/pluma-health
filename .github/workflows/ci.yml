@@ -98,7 +98,7 @@ jobs:
         run: bun run tokens:check
       - name: Typecheck
         run: |
-          bun run typecheck
+          bun run check
           bun run tools:typecheck
       - name: Check workspace hygiene
         run: bun run hygiene
@@ -258,6 +258,9 @@ jobs:
       - name: Build web assets only
         if: needs.plan.outputs.standalone != 'true'
         run: bun run --filter @pluma/web build
+      - name: Test native dependencies with the AOT compiler
+        if: needs.plan.outputs.standalone == 'true'
+        run: bun run test:aot
       - name: Verify compiled standalone server
         if: needs.plan.outputs.standalone == 'true'
         env:
