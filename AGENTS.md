@@ -81,9 +81,9 @@ Read the matching doc before changing code in that area:
   (`pluma-health(.exe)` and `medcalc_native(.exe)`) with embedded web assets for packaging inside
   `apps/desktop` (Windows NSIS, Linux AppImage, macOS DMG). Node is used by development tooling
   and the Electron main process.
-- Stable Bun does not ship `bun lint`. Run `bun run lint` to use the pinned canary configured in
-  `package.json`. The lint gate rejects every warning and error, then checks every frontend source
-  with React Compiler. Web and Android builds also reject compiler errors instead of silently
+- Run `bun run lint` to use the built-in linter in the pinned Bun release. The lint gate rejects
+  every warning and error, then checks every frontend source with React Compiler. Web and
+  Android builds also reject compiler errors instead of silently
   skipping components. Do not add a warning baseline or weaken checks to pass the gate. Reviewed
   exceptions must describe an actual API contract or ordering requirement; see
   [lint policy](docs/architecture/lint-policy.md). `bun run lint` also runs

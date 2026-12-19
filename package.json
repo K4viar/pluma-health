@@ -21,7 +21,7 @@
       "@tiptap/extensions": "3.35.0",
       "@tiptap/react": "3.35.0",
       "@tiptap/starter-kit": "3.35.0",
-      "@types/bun": "1.4.5",
+      "@types/bun": "1.5.0",
       "@types/node": "26.6.11",
       "@types/react": "19.3.3",
       "@types/react-dom": "19.3.0",
@@ -51,14 +51,14 @@
     "build": "bun run build:standalone && bun run build:desktop",
     "package:desktop": "bunx electron-builder@26.18.0 --config packaging/electron-builder.yml --publish never",
     "sign:windows": "bun tooling/sign-windows-artifact.ts",
-    "typecheck": "bun check",
-    "lint": "bun tooling/check-file-modes.mjs && bun tooling/check-comments.mjs && bunx --package bun@1.4.5-canary.20261125.1 bun lint --no-script --max-warnings=0 && bun run lint:compiler",
+    "typecheck": "bun check --no-script --incremental",
+    "lint": "bun tooling/check-file-modes.mjs && bun tooling/check-comments.mjs && bun lint --no-script --max-warnings=0 && bun run lint:compiler",
     "cloud:build": "bun tooling/build-standalone.ts --outfile output/cloud-release/pluma-health && podman build -f packaging/cloud/Containerfile -t pluma-cloud:staging .",
     "cloud:smoke": "bun tooling/cloud-smoke.ts",
     "cloud:test-bridge": "bun tooling/test-device-execution.ts",
     "cloud:test-browser": "bun ./node_modules/@playwright/test/cli.js test --config quality/e2e-cloud/playwright.config.ts",
     "cloud:workspace": "bun tooling/cloud-workspace.ts",
-    "build:telemetry-relay": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile=output/telemetry/pluma-telemetry-relay tooling/telemetry-relay.ts",
+    "build:telemetry-relay": "bun build --compile --aot --trim --no-compile-function-source --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile=output/telemetry/pluma-telemetry-relay tooling/telemetry-relay.ts",
     "telemetry:relay": "bun --env-file=.env.relay.local tooling/telemetry-relay.ts",
     "check:boundaries": "bun tooling/check-boundaries.mjs",
     "check:parity": "bun tooling/check-platform-parity.mjs",
@@ -66,7 +66,7 @@
     "tokens:check": "bun packages/design-tokens/scripts/generate.ts --check",
     "fmt": "bun fmt",
     "fmt:check": "bun fmt --check",
-    "check": "bun check",
+    "check": "bun check --no-script",
     "test": "bun test --parallel=2",
     "seed:stress": "bun quality/seed/stress-clinic.ts",
     "perf:unlock": "bun quality/performance/unlock.ts",
@@ -89,7 +89,8 @@
     "verify:audio-review": "bun tooling/ai-e2e/acoustic-review.ts",
     "verify:asr-refinement": "bun tooling/ai-e2e/refinement.ts",
     "invariants:verify": "bun formal/invariants/verify.ts",
-    "verify": "bun run fmt:check && bun run lint && bun run check:boundaries && bun run check:parity && bun run tokens:check && bun run typecheck && bun run lean:verify -- --check-only && bun run test && bun run invariants:verify && bun run hygiene && bun run build",
+    "verify": "bun run fmt:check && bun run lint && bun run check:boundaries && bun run check:parity && bun run tokens:check && bun run check && bun run lean:verify -- --check-only && bun run test && bun run test:aot && bun run invariants:verify && bun run hygiene && bun run build",
+    "test:aot": "bun test --aot --no-compile-function-source apps/server/bun-test/native-local-certificate.test.ts apps/server/bun-test/native-websocket.test.ts packages/realtime-sync/test/audio-stream.test.ts packages/realtime-sync/test/yjs-room.test.ts packages/vault-crypto/bun-test/crypto.test.ts packages/vault-crypto/bun-test/pades.test.ts tooling/telemetry-relay.test.ts && bun test --aot --no-compile-function-source apps/server/test/native-encounter.test.ts",
     "test:native": "bun test --parallel apps/server/bun-test packages/server-runtime/bun-test",
     "vault:delta": "bun tooling/vault-delta.ts",
     "vault:delta-proof": "bun tooling/vault-delta-proof.ts",
@@ -129,10 +130,10 @@
     "typescript": "catalog:"
   },
   "engines": {
-    "bun": "1.4.5",
+    "bun": "1.5.0",
     "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
   },
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "trustedDependencies": [
     "esbuild"
   ]

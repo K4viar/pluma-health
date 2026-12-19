@@ -74,7 +74,26 @@ test("nested failed writes roll back their keys and nonces even when an outer tr
         },
       }),
     ).toThrow();
-    vault.append(command(), reducer);
+    const first = vault.append(command(), reducer);
+    const indexed = () => vault.readProjections("cpf/v1", sentinels[1])[0]?.projection.value;
+    expect(indexed()).toMatchObject({ fullName: sentinels[0] });
+    expect(() =>
+      vault.transaction(() => {
+        vault.append(
+          command({
+            scopeId: first.scopeId,
+            streamId: first.streamId,
+            expectedHead: first.head,
+            type: "PatientDemographicsCorrected.v1",
+            payload: { fullName: "Temporary correction", cpf: sentinels[1], note: sentinels[2] },
+          }),
+          reducer,
+        );
+        expect(indexed()).toMatchObject({ fullName: "Temporary correction" });
+        throw new Error("rollback after indexed read");
+      }),
+    ).toThrow("rollback after indexed read");
+    expect(indexed()).toMatchObject({ fullName: sentinels[0] });
   });
   expect(vault.verify()).toMatchObject({ facts: 1, scopes: 1, projections: 1 });
   expect(vault.findExact("cpf/v1", sentinels[1])).toHaveLength(1);

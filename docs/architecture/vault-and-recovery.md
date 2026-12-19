@@ -34,8 +34,10 @@ verify lookup tokens and claims, and the sequence used to find the latest signed
 These indexes and the proof record are part of the authenticated schema. The host accepts the
 current vault format and rejects earlier schemas before modifying them. Rich search uses authorized values in memory.
 An open vault retains the verified head hash, scope and key identifier for each stream.
-Indexed reads authenticate the projection against that head. Appending a fact invalidates its
-stream entry, and a change from another connection requires full verification before reuse.
+Appending a fact invalidates its stream entry. The next indexed read rebuilds the stream history
+and retains the head metadata only after authenticating the projection and matching the lookup.
+Every read still authenticates the projection. Rollback clears the cached heads, and a change
+from another connection requires full verification before reuse.
 
 The clinical graph check holds one read transaction for replay and link validation. It checks
 each linked record against its patient and authenticates durable document contents. Once a

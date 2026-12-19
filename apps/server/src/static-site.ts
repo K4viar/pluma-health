@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { parseAccept } from "hono/utils/accept";
 import { existsSync, readdirSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -35,11 +36,27 @@ function assetType(path: string) {
   return types[extname(path)] ?? (licenseFiles.has(basename(path)) ? types[".md"] : undefined);
 }
 
+type Asset = { type: string } & ({ identity: Blob } | { br: Blob; gzip: Blob });
+
+function encodingFor(asset: Asset, header: string | undefined) {
+  if (!header) return "identity";
+  const weights = new Map(parseAccept(header).map(({ type, q }) => [type.toLowerCase(), q]));
+  const wildcard = weights.get("*");
+  const identity = weights.get("identity") ?? (wildcard === 0 ? 0 : undefined);
+  if ("br" in asset) {
+    const br = weights.get("br") ?? wildcard ?? 0;
+    const gzip = weights.get("gzip") ?? wildcard ?? 0;
+    if (br > 0 && br >= gzip && br >= (identity ?? 0)) return "br";
+    if (gzip > 0 && gzip >= (identity ?? 0)) return "gzip";
+  }
+  return identity === 0 ? undefined : "identity";
+}
+
 export async function registerStaticSite(app: Hono, origins: readonly string[]): Promise<void> {
   const connections = origins
     .flatMap((origin) => [origin, origin.replace(/^http/u, "ws")])
     .join(" ");
-  const assets = new Map<string, { file: Blob; type: string }>();
+  const assets = new Map<string, Asset>();
   const manifest = Bun.embeddedFiles.find(
     (file) => "name" in file && file.name === "pluma-assets-manifest.json",
   );
@@ -55,6 +72,11 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
           .digest("hex"),
         file,
       );
+    function blob(hash: unknown) {
+      const file = typeof hash === "string" && blobs.get(hash);
+      if (!file) throw new Error("Missing embedded application asset");
+      return file;
+    }
     for (const entry of entries) {
       if (
         !entry ||
@@ -62,15 +84,17 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
         !("url" in entry) ||
         typeof entry.url !== "string" ||
         !entry.url.startsWith("/") ||
-        entry.url.split("/").includes("..") ||
-        !("sha256" in entry) ||
-        typeof entry.sha256 !== "string"
+        entry.url.split("/").includes("..")
       )
         throw new Error("Invalid embedded asset entry");
-      const type = assetType(entry.url),
-        file = blobs.get(entry.sha256);
-      if (!type || !file) throw new Error("Missing embedded application asset");
-      assets.set(entry.url, { file, type });
+      const type = assetType(entry.url);
+      if (!type) throw new Error("Invalid embedded asset type");
+      assets.set(
+        entry.url,
+        "identity" in entry
+          ? { type, identity: blob(entry.identity) }
+          : { type, br: blob(entry.br), gzip: blob(entry.gzip) },
+      );
     }
     if (!assets.has("/index.html")) throw new Error("Embedded application entry missing");
   } else if (!Bun.embeddedFiles.length) {
@@ -83,7 +107,7 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
         if (entry.isDirectory()) visit(path, name + "/");
         else {
           const type = assetType(name);
-          if (type) assets.set("/" + name, { file: Bun.file(path), type });
+          if (type) assets.set("/" + name, { identity: Bun.file(path), type });
         }
       }
     };
@@ -99,8 +123,18 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
       return c.json({ ok: false, error: "Rota não encontrada." }, 404);
     const asset = assets.get(path) ?? (!extname(path) ? assets.get("/index.html") : undefined);
     if (!asset) return c.text("Interface indisponível. Execute a compilação da aplicação.", 503);
-    return new Response(asset.file, {
+    const encoding = encodingFor(asset, c.req.header("Accept-Encoding"));
+    if (!encoding) return new Response(null, { status: 406, headers: { Vary: "Accept-Encoding" } });
+    const body =
+      "identity" in asset
+        ? asset.identity
+        : encoding === "identity"
+          ? asset.gzip.stream().pipeThrough(new DecompressionStream("gzip"))
+          : asset[encoding];
+    return new Response(body, {
       headers: {
+        Vary: "Accept-Encoding",
+        ...(encoding !== "identity" && { "Content-Encoding": encoding }),
         "Content-Type": asset.type,
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
