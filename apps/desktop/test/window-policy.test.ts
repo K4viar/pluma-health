@@ -59,10 +59,24 @@ describe("window policy shortcuts", () => {
       "resetZoom",
     );
 
+    expect(
+      resolveDesktopShortcut(key({ control: true, shift: true, key: "_", code: "Minus" }), true),
+    ).toBe("zoomOut");
+    expect(
+      resolveDesktopShortcut(key({ control: true, shift: true, key: ")", code: "Digit0" }), true),
+    ).toBe("resetZoom");
+
     expect(nextZoomLevel(0, "in")).toBe(0.5);
     expect(nextZoomLevel(0.5, "out")).toBe(0);
     expect(nextZoomLevel(MAX_ZOOM_LEVEL, "in")).toBe(MAX_ZOOM_LEVEL);
     expect(nextZoomLevel(MIN_ZOOM_LEVEL, "out")).toBe(MIN_ZOOM_LEVEL);
+  });
+
+  test("revokes local execution only on the explicit shortcut", () => {
+    const revoke = key({ control: true, shift: true, key: "F8" });
+    expect(resolveDesktopShortcut(revoke, true)).toBe("revokeRemoteExecution");
+    expect(resolveDesktopShortcut({ ...revoke, shift: false }, true)).toBeNull();
+    expect(resolveDesktopShortcut({ ...revoke, isAutoRepeat: true }, true)).toBeNull();
   });
 
   test("leaves reload unbound and reserves DevTools for development", () => {

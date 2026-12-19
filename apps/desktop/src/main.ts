@@ -57,6 +57,7 @@ let serverManager: DesktopServerManager | null = null;
 let serverOrigin = "";
 let isQuitting = false;
 let relaunchRequested = false;
+let cleanupPromptOpen = false;
 let stopPromise: Promise<void> | null = null;
 let stopCompleted = false;
 
@@ -128,21 +129,26 @@ function resolveDevWebUrl(): string | undefined {
 }
 
 async function relaunchForCleanup(): Promise<void> {
-  if (!canCleanLocalData || isQuitting || !mainWindow) return;
-  const { response } = await dialog.showMessageBox(mainWindow, {
-    type: "warning",
-    title: "Dados locais deste computador",
-    message: "Encerrar o Pluma Health e abrir o assistente de limpeza?",
-    detail: serverManager
-      ? "O servidor será encerrado e todos os dispositivos serão desconectados. Você escolherá o que remover no assistente."
-      : "A sessão será encerrada. Você escolherá o que remover no assistente.",
-    buttons: ["Cancelar", "Encerrar e abrir assistente"],
-    defaultId: 0,
-    cancelId: 0,
-  });
-  if (response !== 1 || isQuitting) return;
-  app.relaunch({ args: ["--pluma-uninstall-cleanup"] });
-  app.quit();
+  if (!canCleanLocalData || cleanupPromptOpen || isQuitting || !mainWindow) return;
+  cleanupPromptOpen = true;
+  try {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: "warning",
+      title: "Dados locais deste computador",
+      message: "Encerrar o Pluma Health e abrir o assistente de limpeza?",
+      detail: serverManager
+        ? "O servidor será encerrado e todos os dispositivos serão desconectados. Você escolherá o que remover no assistente."
+        : "A sessão será encerrada. Você escolherá o que remover no assistente.",
+      buttons: ["Cancelar", "Encerrar e abrir assistente"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response !== 1 || isQuitting) return;
+    app.relaunch({ args: ["--pluma-uninstall-cleanup"] });
+    app.quit();
+  } finally {
+    cleanupPromptOpen = false;
+  }
 }
 
 function applyApplicationMenu(remote: boolean): void {
@@ -164,14 +170,13 @@ function applyApplicationMenu(remote: boolean): void {
 
 function configureDesktopWindow(window: BrowserWindow): void {
   const { webContents } = window;
-  void webContents.setVisualZoomLevelLimits(1, 1).catch(() => undefined);
   configureContextMenu(window);
   if (process.platform === "darwin") return;
   // Drop the native menu bar on Windows/Linux so Alt cannot reveal it; keep explicit shortcuts.
   window.removeMenu();
   webContents.on("before-input-event", (event, input) => {
     const action = resolveDesktopShortcut(input, app.isPackaged);
-    if (!action) return;
+    if (!action || (action === "revokeRemoteExecution" && !remoteExecution)) return;
     event.preventDefault();
     switch (action) {
       case "zoomIn":
@@ -188,6 +193,9 @@ function configureDesktopWindow(window: BrowserWindow): void {
         break;
       case "quit":
         app.quit();
+        break;
+      case "revokeRemoteExecution":
+        remoteExecution?.revoke();
         break;
       case "toggleDevTools":
         webContents.toggleDevTools();

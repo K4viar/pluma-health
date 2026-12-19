@@ -268,7 +268,10 @@ export function registerDeviceExecution(
         detail:
           "Origem: " +
           origin +
-          "\nEsta página poderá solicitar OCR, desidentificação, transcrição e decisões usando os modelos instalados neste computador. Apenas os dados fornecidos pela página serão processados. A autorização termina ao recarregar ou fechar a janela.",
+          "\nEsta página poderá solicitar OCR, desidentificação, transcrição e decisões usando os modelos instalados neste computador. Apenas os dados fornecidos pela página serão processados. A autorização termina ao recarregar ou fechar a janela.\n" +
+          (process.platform === "darwin"
+            ? "Para revogar, use Pluma Health → Desativar execução de IA local."
+            : "Para revogar, pressione Ctrl+Shift+F8."),
         buttons: ["Cancelar", "Permitir nesta janela"],
         defaultId: 0,
         cancelId: 0,

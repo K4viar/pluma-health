@@ -5,7 +5,13 @@ export const MAX_ZOOM_LEVEL = 5;
 const ZOOM_STEP = 0.5;
 
 export type DesktopShortcut =
-  "zoomIn" | "zoomOut" | "resetZoom" | "toggleFullScreen" | "quit" | "toggleDevTools";
+  | "zoomIn"
+  | "zoomOut"
+  | "resetZoom"
+  | "toggleFullScreen"
+  | "quit"
+  | "toggleDevTools"
+  | "revokeRemoteExecution";
 
 export type ShortcutInput = Pick<
   Input,
@@ -26,8 +32,15 @@ export function resolveDesktopShortcut(
   if (input.type !== "keyDown" || input.alt || input.meta) return null;
   if (input.control) {
     if (input.key === "+" || input.key === "=" || input.code === "NumpadAdd") return "zoomIn";
-    if (!input.shift && (input.key === "-" || input.code === "NumpadSubtract")) return "zoomOut";
-    if (!input.shift && (input.key === "0" || input.code === "Numpad0")) return "resetZoom";
+    if (
+      input.key === "-" ||
+      input.code === "NumpadSubtract" ||
+      (input.shift && input.code === "Minus")
+    )
+      return "zoomOut";
+    if (input.key === "0" || input.code === "Numpad0" || (input.shift && input.code === "Digit0"))
+      return "resetZoom";
+    if (input.shift && !input.isAutoRepeat && input.key === "F8") return "revokeRemoteExecution";
     const lower = input.key.toLowerCase();
     if (!input.shift && !input.isAutoRepeat && lower === "q") return "quit";
     if (!packaged && input.shift && !input.isAutoRepeat && lower === "i") return "toggleDevTools";
