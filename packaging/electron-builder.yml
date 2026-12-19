@@ -64,6 +64,7 @@ linux:
   category: Science;MedicalSoftware
   icon: packaging/linux/pluma-health.svg
 mac:
+  icon: packaging/pluma.png
   target: dmg
   category: public.app-category.medical
   hardenedRuntime: true

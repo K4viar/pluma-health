@@ -55,8 +55,8 @@ function resolveChromeTone(
 }
 
 export function resolveWindowIcon(assetDirectory: string): NativeImage | undefined {
-  if (process.platform !== "win32") return undefined;
-  const iconPath = join(assetDirectory, "pluma.ico");
+  if (process.platform === "darwin") return undefined;
+  const iconPath = join(assetDirectory, process.platform === "win32" ? "pluma.ico" : "pluma.png");
   if (!existsSync(iconPath)) return undefined;
   const image = nativeImage.createFromPath(iconPath);
   return image.isEmpty() ? undefined : image;
@@ -67,7 +67,7 @@ export function customTitleBarOptions(
   overlayHeight = MAIN_TITLEBAR_OVERLAY_HEIGHT,
 ): Pick<
   BrowserWindowConstructorOptions,
-  "titleBarStyle" | "titleBarOverlay" | "trafficLightPosition" | "autoHideMenuBar"
+  "titleBarStyle" | "titleBarOverlay" | "trafficLightPosition"
 > {
   const palette = chromePalette(tone);
   if (process.platform === "darwin") {
@@ -83,7 +83,6 @@ export function customTitleBarOptions(
       symbolColor: palette.symbol,
       height: overlayHeight,
     },
-    autoHideMenuBar: true,
   };
 }
 

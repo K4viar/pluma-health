@@ -220,9 +220,30 @@ test("Electron custom window chrome syncs theme and resizes, maximizes, and rest
       minimizable: true,
       menuBarVisible: false,
     });
-    expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items[0]?.label)).toBe(
-      "Pluma Health",
-    );
+    if (process.platform !== "darwin") {
+      // Dispatch through webContents.sendInputEvent so keys traverse Electron's before-input-event.
+      const pressCtrl = (keyCode: string) =>
+        win.evaluate(({ webContents }, code) => {
+          webContents.sendInputEvent({ type: "keyDown", keyCode: code, modifiers: ["control"] });
+          webContents.sendInputEvent({ type: "keyUp", keyCode: code, modifiers: ["control"] });
+        }, keyCode);
+      await page.evaluate(() => Reflect.set(window, "__plumaReloadGuard", true));
+      await pressCtrl("R");
+      await pressCtrl("=");
+      await expect
+        .poll(() => win.evaluate(({ webContents }) => webContents.getZoomLevel()))
+        .toBeCloseTo(0.5, 2);
+      await pressCtrl("-");
+      await expect
+        .poll(() => win.evaluate(({ webContents }) => webContents.getZoomLevel()))
+        .toBeCloseTo(0, 2);
+      await pressCtrl("=");
+      await pressCtrl("0");
+      await expect
+        .poll(() => win.evaluate(({ webContents }) => webContents.getZoomLevel()))
+        .toBeCloseTo(0, 2);
+      expect(await page.evaluate(() => Reflect.get(window, "__plumaReloadGuard"))).toBe(true);
+    }
 
     const expectedChrome = process.platform === "darwin" ? "inset" : "overlay";
     await expect

@@ -2,7 +2,6 @@ import { registerDeviceExecution } from "./device-execution";
 import {
   app,
   BrowserWindow,
-  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -39,6 +38,12 @@ import {
   resolveWindowIcon,
 } from "./window-chrome";
 import {
+  buildApplicationMenuTemplate,
+  buildCleanupMenuTemplate,
+  nextZoomLevel,
+  resolveDesktopShortcut,
+} from "./window-policy";
+import {
   clampWindowStateToDisplays,
   minimumSizeForWorkArea,
   readWindowState,
@@ -52,6 +57,7 @@ let serverManager: DesktopServerManager | null = null;
 let serverOrigin = "";
 let isQuitting = false;
 let relaunchRequested = false;
+let cleanupPromptOpen = false;
 let stopPromise: Promise<void> | null = null;
 let stopCompleted = false;
 
@@ -63,6 +69,7 @@ const ALLOWED_PERMISSIONS = new Set([
 ]);
 const sandboxedRenderer = {
   contextIsolation: true,
+  devTools: !app.isPackaged,
   nodeIntegration: false,
   sandbox: true,
   webSecurity: true,
@@ -82,7 +89,6 @@ function restrictNavigation({ webContents }: BrowserWindow, trustedOrigin: strin
           minWidth: 480,
           minHeight: 400,
           resizable: true,
-          autoHideMenuBar: true,
           ...(windowIcon ? { icon: windowIcon } : {}),
           backgroundColor: nativeTheme.shouldUseDarkColors ? "#0f1a15" : "#f6f3ea",
           webPreferences: sandboxedRenderer,
@@ -93,7 +99,7 @@ function restrictNavigation({ webContents }: BrowserWindow, trustedOrigin: strin
     return { action: "deny" };
   });
   webContents.on("did-create-window", (popup) => {
-    if (process.platform !== "darwin") popup.setMenuBarVisibility(false);
+    configureDesktopWindow(popup);
     attachWindowThemeSync(popup);
     restrictNavigation(popup, trustedOrigin);
   });
@@ -122,76 +128,80 @@ function resolveDevWebUrl(): string | undefined {
   return parsed.href;
 }
 
-function buildApplicationMenu(origin: string): Menu {
-  const template: MenuItemConstructorOptions[] = [
-    {
-      label: "Pluma Health",
-      submenu: [
-        {
-          label: "Servidor local",
-          submenu: [
-            { label: `Servidor: ${origin}`, enabled: false },
-            {
-              label: "Copiar endereço do servidor",
-              click: () => clipboard.writeText(origin),
-            },
-            { type: "separator" },
-            { label: "Recarregar", role: "reload" },
-            { label: "Forçar recarregamento", role: "forceReload" },
-          ],
-        },
-        ...(remoteExecution
-          ? [{ label: "Desativar execução de IA local", click: () => remoteExecution?.revoke() }]
-          : []),
-        { type: "separator" },
-        {
-          label: "Remover dados locais antes de desinstalar…",
-          enabled: app.isPackaged && !app.commandLine.hasSwitch("user-data-dir"),
-          click: () => {
-            app.relaunch({ args: ["--pluma-uninstall-cleanup"] });
-            app.quit();
-          },
-        },
-        { type: "separator" },
-        {
-          label: "Sair",
-          accelerator: "CmdOrCtrl+Q",
-          click: () => app.quit(),
-        },
-      ],
-    },
-    {
-      label: "Editar",
-      submenu: [
-        { label: "Desfazer", role: "undo" },
-        { label: "Refazer", role: "redo" },
-        { type: "separator" },
-        { label: "Recortar", role: "cut" },
-        { label: "Copiar", role: "copy" },
-        { label: "Colar", role: "paste" },
-        { label: "Selecionar tudo", role: "selectAll" },
-      ],
-    },
-    {
-      label: "Visualizar",
-      submenu: [
-        { label: "Tamanho real", role: "resetZoom" },
-        { label: "Aumentar zoom", role: "zoomIn" },
-        { label: "Reduzir zoom", role: "zoomOut" },
-        { type: "separator" },
-        { label: "Tela cheia", role: "togglefullscreen" },
-        ...(!app.isPackaged
-          ? [
-              {
-                label: "Ferramentas de desenvolvedor",
-                role: "toggleDevTools" as const,
-              },
-            ]
-          : []),
-      ],
-    },
-  ];
-  return Menu.buildFromTemplate(template);
+async function relaunchForCleanup(): Promise<void> {
+  if (!canCleanLocalData || cleanupPromptOpen || isQuitting || !mainWindow) return;
+  cleanupPromptOpen = true;
+  try {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: "warning",
+      title: "Dados locais deste computador",
+      message: "Encerrar o Pluma Health e abrir o assistente de limpeza?",
+      detail: serverManager
+        ? "O servidor será encerrado e todos os dispositivos serão desconectados. Você escolherá o que remover no assistente."
+        : "A sessão será encerrada. Você escolherá o que remover no assistente.",
+      buttons: ["Cancelar", "Encerrar e abrir assistente"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response !== 1 || isQuitting) return;
+    app.relaunch({ args: ["--pluma-uninstall-cleanup"] });
+    app.quit();
+  } finally {
+    cleanupPromptOpen = false;
+  }
+}
+
+function applyApplicationMenu(remote: boolean): void {
+  Menu.setApplicationMenu(
+    process.platform === "darwin"
+      ? Menu.buildFromTemplate(
+          buildApplicationMenuTemplate({
+            remote,
+            canCleanLocalData,
+            packaged: app.isPackaged,
+            onRevokeRemoteExecution: () => remoteExecution?.revoke(),
+            onOpenCleanup: relaunchForCleanup,
+            onQuit: () => app.quit(),
+          }),
+        )
+      : null,
+  );
+}
+
+function configureDesktopWindow(window: BrowserWindow): void {
+  const { webContents } = window;
+  configureContextMenu(window);
+  if (process.platform === "darwin") return;
+  // Drop the native menu bar on Windows/Linux so Alt cannot reveal it; keep explicit shortcuts.
+  window.removeMenu();
+  webContents.on("before-input-event", (event, input) => {
+    const action = resolveDesktopShortcut(input, app.isPackaged);
+    if (!action || (action === "revokeRemoteExecution" && !remoteExecution)) return;
+    event.preventDefault();
+    switch (action) {
+      case "zoomIn":
+        webContents.setZoomLevel(nextZoomLevel(webContents.getZoomLevel(), "in"));
+        break;
+      case "zoomOut":
+        webContents.setZoomLevel(nextZoomLevel(webContents.getZoomLevel(), "out"));
+        break;
+      case "resetZoom":
+        webContents.setZoomLevel(0);
+        break;
+      case "toggleFullScreen":
+        if (window.isFullScreenable()) window.setFullScreen(!window.isFullScreen());
+        break;
+      case "quit":
+        app.quit();
+        break;
+      case "revokeRemoteExecution":
+        remoteExecution?.revoke();
+        break;
+      case "toggleDevTools":
+        webContents.toggleDevTools();
+        break;
+    }
+  });
 }
 
 async function stopEmbeddedServer(): Promise<void> {
@@ -339,6 +349,10 @@ function createMainWindow(
     orderedDisplays(),
   );
   const initialMin = minimumSizeForWorkArea(bounds);
+  const additionalArguments = [
+    ...(remote ? ["--pluma-remote-execution"] : []),
+    ...(canCleanLocalData ? ["--pluma-cleanup-available"] : []),
+  ];
   const window = new BrowserWindow({
     ...bounds,
     minWidth: initialMin.width,
@@ -355,17 +369,16 @@ function createMainWindow(
     title: "Pluma Health",
     webPreferences: {
       ...sandboxedRenderer,
+      preload: join(assetDirectory, "preload.js"),
+      ...(additionalArguments.length ? { additionalArguments } : {}),
       ...(remote
         ? {
-            preload: join(assetDirectory, "preload.js"),
-            additionalArguments: ["--pluma-remote-execution"],
             partition:
               "persist:pluma-remote-" + createHash("sha256").update(trustedOrigin).digest("hex"),
           }
-        : { preload: join(assetDirectory, "preload.js") }),
+        : {}),
     },
   });
-  if (process.platform !== "darwin") window.setMenuBarVisibility(false);
   attachWindowThemeSync(window, { overlayHeight: MAIN_TITLEBAR_OVERLAY_HEIGHT });
 
   const syncChromeState = () => {
@@ -426,34 +439,21 @@ function createMainWindow(
     screen.off("display-removed", onDisplayRemoved);
   });
 
-  ipcMain.removeHandler("pluma:window:open-menu");
-  ipcMain.handle("pluma:window:open-menu", (event, position: unknown) => {
-    if (
-      window.isDestroyed() ||
-      event.sender !== window.webContents ||
-      event.senderFrame !== window.webContents.mainFrame ||
-      !isAllowedSameOriginNavigation(event.senderFrame.url, trustedOrigin)
-    ) {
-      return;
-    }
-    const menu = Menu.getApplicationMenu();
-    if (!menu) return;
-    const [contentWidth = 0, contentHeight = 0] = window.getContentSize();
-    let x: number | undefined;
-    let y: number | undefined;
-    if (position && typeof position === "object") {
-      const rawX: unknown = Reflect.get(position, "x");
-      const rawY: unknown = Reflect.get(position, "y");
-      if (typeof rawX === "number" && Number.isFinite(rawX)) {
-        x = Math.max(0, Math.min(contentWidth, Math.round(rawX)));
+  ipcMain.removeHandler("pluma:window:open-cleanup");
+  if (canCleanLocalData) {
+    ipcMain.handle("pluma:window:open-cleanup", (event) => {
+      if (
+        window.isDestroyed() ||
+        event.sender !== window.webContents ||
+        event.senderFrame !== window.webContents.mainFrame ||
+        !isAllowedSameOriginNavigation(event.senderFrame.url, trustedOrigin)
+      ) {
+        throw new Error("Ação disponível somente no aplicativo desktop.");
       }
-      if (typeof rawY === "number" && Number.isFinite(rawY)) {
-        y = Math.max(0, Math.min(contentHeight, Math.round(rawY)));
-      }
-    }
-    menu.popup({ window, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}) });
-  });
-  window.once("closed", () => ipcMain.removeHandler("pluma:window:open-menu"));
+      return relaunchForCleanup();
+    });
+    window.once("closed", () => ipcMain.removeHandler("pluma:window:open-cleanup"));
+  }
 
   window.webContents.session.setPermissionRequestHandler(
     (_webContents, permission, callback, details) => {
@@ -485,7 +485,7 @@ function createMainWindow(
 
   restrictNavigation(window, trustedOrigin);
 
-  configureContextMenu(window);
+  configureDesktopWindow(window);
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const saveBounds = () => {
@@ -566,6 +566,7 @@ async function bootstrap(): Promise<void> {
   });
   if (baseConfig.remoteUrl) {
     serverOrigin = baseConfig.remoteUrl;
+    applyApplicationMenu(true);
     mainWindow = createMainWindow(
       serverOrigin,
       userData,
@@ -573,7 +574,6 @@ async function bootstrap(): Promise<void> {
       baseConfig.localAiDirectory,
       baseConfig.nemotronDirectory,
     );
-    Menu.setApplicationMenu(buildApplicationMenu(serverOrigin));
     return;
   }
   const config = {
@@ -651,7 +651,7 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  Menu.setApplicationMenu(buildApplicationMenu(serverOrigin));
+  applyApplicationMenu(false);
   mainWindow = createMainWindow(devWebUrl ?? serverOrigin, userData);
 }
 
@@ -664,6 +664,7 @@ const layout = {
 };
 const cleanupMode = app.isPackaged && app.commandLine.hasSwitch("pluma-uninstall-cleanup");
 const customProfile = app.commandLine.hasSwitch("user-data-dir");
+const canCleanLocalData = app.isPackaged && !customProfile;
 const profile = customProfile ? app.getPath("userData") : selectProfile(layout);
 
 if (cleanupMode && customProfile) {
@@ -688,7 +689,13 @@ if (cleanupMode && customProfile) {
   });
   void app
     .whenReady()
-    .then(() => showCleanup(layout, join(app.getAppPath(), "dist")))
+    .then(() => {
+      // Avoid falling back to Electron's default menu bar on macOS during uninstall cleanup.
+      Menu.setApplicationMenu(
+        process.platform === "darwin" ? Menu.buildFromTemplate(buildCleanupMenuTemplate()) : null,
+      );
+      return showCleanup(layout, join(app.getAppPath(), "dist"));
+    })
     .then((code) => app.exit(code))
     .catch((error: unknown) => {
       dialog.showErrorBox("Falha na limpeza", String(error));
