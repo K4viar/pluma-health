@@ -14,6 +14,7 @@ import {
 import { dirname, extname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
+import { brotliCompressSync, constants } from "node:zlib";
 import { exportPortableResources } from "./portable-resources";
 import { Schema } from "effect";
 const root = resolve(import.meta.dir, ".."),
@@ -49,6 +50,8 @@ if (telemetryRelayUrl) {
 const hostTarget =
   "bun-" + (process.platform === "win32" ? "windows" : process.platform) + "-" + process.arch;
 const target = values.target ?? hostTarget;
+// Bun AOT only supports the host target. Keep cross-builds and explicit baseline CPUs portable.
+const aot = target === hostTarget;
 const targetParts = /^bun-(windows|linux|darwin)-(x64|arm64)(?:-baseline)?$/u.exec(target);
 if (!targetParts) throw new Error("Unsupported release target");
 const [, platform, arch] = targetParts;
@@ -165,38 +168,86 @@ const assetManifest = resolve(outfile, "..", "pluma-assets-manifest.json");
 const stage = mkdtempSync(join(tmpdir(), "pluma-release-assets-"));
 try {
   const assets = join(stage, "web");
+  mkdirSync(assets);
+  function embed(bytes: Uint8Array) {
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    writeFileSync(join(assets, hash), bytes);
+    return hash;
+  }
   const entries = files.map((file) => {
-    const destination = join(assets, file);
-    mkdirSync(dirname(destination), { recursive: true });
-    copyFileSync(join(dist, file), destination);
-    return {
-      url: "/" + file,
-      sha256: createHash("sha256").update(readFileSync(destination)).digest("hex"),
-    };
+    const url = "/" + file;
+    const bytes = readFileSync(join(dist, file));
+    if (/\.(?:html|m?js|css|svg|json|md)$/u.test(file)) {
+      const gzip = Bun.gzipSync(bytes);
+      const br = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } });
+      // Keep both wire encodings only when together they cost less than the original.
+      if (br.length + gzip.length < bytes.length) return { url, br: embed(br), gzip: embed(gzip) };
+    }
+    return { url, identity: embed(bytes) };
   });
   const stagedManifest = join(stage, "pluma-assets-manifest.json");
   writeFileSync(stagedManifest, JSON.stringify(entries));
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      "build",
-      "--compile",
-      "--target=" + target,
-      "--outfile=" + outfile,
-      "--metafile=" + metadata,
-      "--define=PLUMA_RELEASE_RELAY_URL=" + JSON.stringify(telemetryRelayUrl),
-      "--no-compile-autoload-dotenv",
-      "--no-compile-autoload-bunfig",
-      "--no-compile-autoload-tsconfig",
-      "--no-compile-autoload-package-json",
-      "--asset=" + assets,
-      "--asset=" + stagedManifest,
-      "apps/server/src/server.ts",
-      "packages/server-runtime/src/services/clinical-archive-worker.ts",
-    ],
-    { cwd: root, stdout: "inherit", stderr: "inherit" },
-  );
-  if ((await child.exited) !== 0) throw new Error("Standalone compilation failed");
+  async function compile(path: string, ...flags: string[]) {
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "build",
+        "--compile",
+        ...(aot ? ["--aot", "--trim", "--no-compile-function-source"] : []),
+        ...flags,
+        "--target=" + target,
+        "--outfile=" + path,
+        ...(path === outfile ? ["--metafile=" + metadata] : []),
+        "--define=PLUMA_RELEASE_RELAY_URL=" + JSON.stringify(telemetryRelayUrl),
+        "--no-compile-autoload-dotenv",
+        "--no-compile-autoload-bunfig",
+        "--no-compile-autoload-tsconfig",
+        "--no-compile-autoload-package-json",
+        "--asset=" + assets,
+        "--asset=" + stagedManifest,
+        "apps/server/src/server.ts",
+        "packages/server-runtime/src/services/clinical-archive-worker.ts",
+      ],
+      { cwd: root, stdout: "inherit", stderr: "inherit" },
+    );
+    if ((await child.exited) !== 0) throw new Error("Standalone compilation failed");
+  }
+
+  if (aot && platform === "linux") {
+    // Bun can record startup order only on Linux. Never use the operator's home or vault.
+    const recorder = join(stage, "recorder");
+    const order = join(stage, "startup.order");
+    await compile(recorder, "--aot-record-order");
+    const run = Bun.spawnSync(
+      [
+        recorder,
+        "--desktop-shell",
+        "--no-open",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "0",
+        "--vault",
+        join(stage, "profile.plumavault"),
+        "--shutdown-on-stdin-close",
+      ],
+      {
+        cwd: stage,
+        env: {
+          HOME: stage,
+          TMPDIR: stage,
+          PLUMA_DISABLE_OS_KEYRING: "1",
+          BUN_AOT_ORDER_OUT: order,
+        },
+        stdin: "ignore",
+        stderr: "inherit",
+        timeout: 30_000,
+      },
+    );
+    if (!run.success || !run.stdout.includes("native-server.ready") || !statSync(order).size)
+      throw new Error("Failed to record standalone startup");
+    await compile(outfile, "--aot-order=" + order);
+  } else await compile(outfile);
   copyFileSync(stagedManifest, assetManifest);
 } finally {
   rmSync(stage, { recursive: true, force: true });
@@ -226,6 +277,7 @@ const receipt = {
   version: 1,
   target,
   runtime: Bun.version,
+  aot,
   executable: outfile,
   bytes: statSync(outfile).size,
   sha256: createHash("sha256").update(readFileSync(outfile)).digest("hex"),

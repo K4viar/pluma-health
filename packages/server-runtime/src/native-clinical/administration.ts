@@ -6,7 +6,7 @@ import {
   unsignedDocumentFooter,
 } from "@pluma/contracts/settings";
 import { dashboardOutputSchema } from "@pluma/contracts/dashboard";
-import { appointmentWindowSchema } from "@pluma/contracts/appointment";
+import { type Appointment, appointmentWindowSchema } from "@pluma/contracts/appointment";
 import { consultationTemplateSchema } from "@pluma/contracts/clinical-summary";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { readClinicalRecordPayload, isClinicalRecordType } from "@pluma/clinical-facts/record";
@@ -101,14 +101,13 @@ export class NativeAdministration {
     end.setDate(end.getDate() + 1);
     const since = startsFrom ? Date.parse(startsFrom) : start.getTime();
     const until = startsBefore ? Date.parse(startsBefore) : end.getTime();
-    const appointments = this.context
-      .list("appointment")
-      .map((record) => record.entity)
-      .filter(
-        (appointment) =>
-          Date.parse(appointment.startsAt) >= since && Date.parse(appointment.startsAt) < until,
-      )
-      .toSorted((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+    const matches: { appointment: Appointment; timestamp: number }[] = [];
+    for (const { entity: appointment } of this.context.list("appointment")) {
+      const timestamp = Date.parse(appointment.startsAt);
+      if (timestamp >= since && timestamp < until) matches.push({ appointment, timestamp });
+    }
+    matches.sort((a, b) => a.timestamp - b.timestamp);
+    const appointments = matches.map(({ appointment }) => appointment);
     return Schema.decodeUnknownSync(dashboardOutputSchema)({
       stats: {
         totalPatients: patients.total,

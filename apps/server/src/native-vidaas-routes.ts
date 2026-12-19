@@ -20,16 +20,12 @@ import type { NativeClinicalRepository } from "@pluma/server-runtime/native-clin
 import { finishRemotePades, type RemoteSigningAttempt } from "@pluma/vault-crypto/remote-signing";
 import { BirdIdSigningAttempt } from "@pluma/vault-crypto/birdid";
 import { VidaasSigningAttempt } from "@pluma/vault-crypto/vidaas";
-import {
+import type {
+  CertificationBox,
+  ClinicalPdfPart,
+  ClinicalPdfOptions,
   prepareClinicalPdf,
-  renderClinicalSourcePdfWithLayout,
-  type CertificationBox,
-  prepareDetachedClinicalPdf,
-  extractClinicalPdfSignature,
   extractExternalClinicalPdfSignature,
-  ClinicalPdfLayoutError,
-  type ClinicalPdfPart,
-  type ClinicalPdfOptions,
 } from "@pluma/vault-crypto/clinical-pdf";
 import {
   createPadesCms,
@@ -56,6 +52,8 @@ import { readRemoteSigningConfiguration, type VidaasConfiguration } from "./nati
 import { archiveSigningEvidence } from "./native-signing-evidence";
 import { unsignedDocumentFooter } from "@pluma/contracts/settings";
 
+// Keep the PDF font tables out of startup and unrelated AOT entry points.
+const loadClinicalPdf = () => import("@pluma/vault-crypto/clinical-pdf");
 type Prepared = Awaited<ReturnType<typeof prepareClinicalPdf>>;
 function authority(r: NativeClinicalRepository, c: Context, config: VidaasConfiguration | null) {
   const active = readVaultSession(r.context.vault, c.req.raw.headers);
@@ -572,6 +570,12 @@ export function registerNativeVidaasRoutes(
     )
       throw new AppError("Informe o CPF do titular e o CRM no cadastro local.", 403);
     if (!cpf) throw new AppError("Identidade indisponível.", 403);
+    const {
+      renderClinicalSourcePdfWithLayout,
+      prepareClinicalPdf,
+      prepareDetachedClinicalPdf,
+      ClinicalPdfLayoutError,
+    } = await loadClinicalPdf();
     const previous = [...attempts.values()].find((a) => sessionKey(a.owner) === sessionKey(owner));
     if (previous) {
       if (previous.phase !== "prepared" && previous.phase !== "authorized")
@@ -924,6 +928,7 @@ export function registerNativeVidaasRoutes(
         () => run(c, "clinical:write", (r) => check(r, c, a, getConfig(a.mode))),
       );
       pdf = a.prepared.embed(result.cms);
+      const { extractClinicalPdfSignature } = await loadClinicalPdf();
       const parsed = await extractClinicalPdfSignature(pdf);
       if (
         !parsed.content.equals(a.prepared.content) ||
@@ -975,7 +980,8 @@ export function registerNativeVidaasRoutes(
     let extracted: Awaited<ReturnType<typeof extractExternalClinicalPdfSignature>> | undefined;
     try {
       if (pdf.toString("base64") !== pdfBase64) throw new Error("Invalid PDF encoding");
-      extracted = await extractExternalClinicalPdfSignature(a.prepared.pdf, pdf);
+      const renderer = await loadClinicalPdf();
+      extracted = await renderer.extractExternalClinicalPdfSignature(a.prepared.pdf, pdf);
       const result = await verifyExternalClinicalPades(
         extracted.content,
         extracted.cms,
@@ -1051,6 +1057,7 @@ export function registerNativeVidaasRoutes(
       },
     );
     const pdf = prepared.embed(result.cms);
+    const { extractClinicalPdfSignature } = await loadClinicalPdf();
     const parsed = await extractClinicalPdfSignature(pdf);
     if (!parsed.content.equals(prepared.content) || !parsed.cms.equals(result.cms))
       throw new Error("PDF mismatch");
@@ -1099,6 +1106,7 @@ export function registerNativeVidaasRoutes(
     smokeSessions.add(key);
     let prepared: Prepared | undefined, pdf: Buffer | undefined;
     try {
+      const { renderClinicalSourcePdfWithLayout, prepareClinicalPdf } = await loadClinicalPdf();
       const at = new Date();
       const rendered = await renderClinicalSourcePdfWithLayout(
         [

@@ -3,6 +3,7 @@ dist
 build
 coverage
 .turbo
+*.bun-check.tsbuildinfo
 .vite
 .playwright-cli
 output/

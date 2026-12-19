@@ -123,9 +123,17 @@ the vault identity. A restore retains the destination installation UUID.
 event processing. Effect Atom exposes access and live connection state to React. TanStack Router
 handles navigation and TanStack Query caches server reads. The Web adapter applies the runtime's
 query invalidations and provides browser lifecycle and capture APIs. Vite builds the Web assets
-that the standalone Bun executable embeds. Node is used by development tooling and the Electron
-main process. See the [multiplatform parity matrix](multiplatform-parity.md) for the state of each
-surface.
+that the standalone Bun executable embeds. The build stores Brotli and gzip variants when their
+combined size is smaller than the original. The server negotiates those static responses and
+streams decompressed bytes for clients that require identity encoding.
+
+Native builds trim the runtime and compile the server and its archive worker ahead of time
+without embedding function source. Linux builds first record startup order with a temporary
+home and vault on loopback, then use that profile for the final build. Cross-platform and
+explicit baseline CPU builds use Bun's bundled JIT runtime because AOT targets the build host.
+The build receipt records which mode was used.
+Node is used by development tooling and the Electron main process. See the
+[multiplatform parity matrix](multiplatform-parity.md) for the state of each surface.
 
 The Web adapter resolves the installation descriptor without credentials before reading vault
 and session state. The access gate observes both vault status polling and `serverConnectionAtom`
@@ -287,17 +295,20 @@ drifts:
 | Run with `bun run` | Purpose |
 | --- | --- |
 | `dev`, `dev:desktop`, `dev:server`, `dev:web` | Run the Electron desktop host, the paired server+web dev mode, or either application. |
-| `fmt`, `fmt:check`, `lint` | Bun native formatting and lint. Use the pinned canary for lint. |
-| `check`, `typecheck`, `tools:typecheck` | Bun native TypeScript checks. |
+| `fmt`, `fmt:check`, `lint` | Bun native formatting and lint, comment policy and React Compiler checks. |
+| `check`, `typecheck`, `tools:typecheck` | CI and release verification run a full `check`. Use `typecheck` for incremental local checks and `tools:typecheck` for tooling. |
 | `check:boundaries` | Enforce workspace dependencies and the React runtime rule for application and package sources. |
 | `tokens:generate`, `tokens:check` | Regenerate or check the Web and Uniwind stylesheets. |
-| `test`, `test:native` | Bun tests or the focused server and server-runtime tests. |
+| `test`, `test:native`, `test:aot` | Run the regular suite, focused server tests or the AOT compatibility suite. |
 | `build`, `build:standalone`, `build:desktop` | Build the Vite app, compile the Bun standalone server with embedded web assets, and bundle Electron main/preload. |
 | `verify` | Format check, lint, boundaries, typecheck, native Lean proofs, tests, invariants, hygiene and build. |
 | `lean:verify` | Rebuild native Lean, verify axioms, and regenerate published documentation and evidence HTML. Use `--check-only` to verify proofs and compare generated docs/evidence with checked-in files. |
 | `hygiene` | Run `bunx knip` for unused exports, files and dependencies. |
 | `test:e2e`, `security:audit`, `smoke` | Run Playwright, audit dependencies and exercise the local server and web ports. |
 | `recover:admin`, `vault:proof`, `vault:checkpoint`, `vault:snapshot`, `auth:proof` | Scoped administrator recovery and vault/auth operations and checks. |
+
+The AOT suite compiles the encounter tests separately. A combined test bundle can mask
+initialization failures in dependencies such as the signing renderer's PDF fonts.
 
 Before running `verify` or `test:e2e`, install Chromium with `bun x playwright install chromium`.
 For release, also run `security:audit` and `verify:os-smoke`. Follow the
