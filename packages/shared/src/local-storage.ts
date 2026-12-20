@@ -8,13 +8,11 @@ export function localDataHome(
 ): string {
   return platform === "win32"
     ? (env.LOCALAPPDATA ?? join(home, "AppData", "Local"))
-    : platform === "darwin"
-      ? join(home, "Library", "Application Support")
-      : (env.XDG_DATA_HOME ?? join(home, ".local", "share"));
+    : (env.XDG_DATA_HOME ?? join(home, ".local", "share"));
 }
 
 export function storageFolderName(platform: string): string {
-  return platform === "linux" ? "pluma-health" : "Pluma Health";
+  return platform === "win32" ? "Pluma Health" : "pluma-health";
 }
 
 export function defaultStoragePath(

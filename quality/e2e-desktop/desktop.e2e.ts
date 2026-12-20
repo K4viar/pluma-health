@@ -135,11 +135,9 @@ async function expectIsolatedWindow(app: ElectronApplication, page: Page, origin
       }),
     ).toBe(true);
   }
-  if (process.platform !== "darwin") {
-    expect(
-      await window.evaluate((win) => [win.isMenuBarVisible(), win.isMenuBarAutoHide()]),
-    ).toEqual([false, false]);
-  }
+  expect(await window.evaluate((win) => [win.isMenuBarVisible(), win.isMenuBarAutoHide()])).toEqual(
+    [false, false],
+  );
   expect(await page.evaluate(() => [typeof globalThis.require, typeof globalThis.process])).toEqual(
     ["undefined", "undefined"],
   );
@@ -267,7 +265,6 @@ async function openEncounterAndPrint(
 function expectCleanVault(vault: string) {
   const walBytes = statSync(vault + "-wal", { throwIfNoEntry: false })?.size ?? 0;
   expect(walBytes, "Committed WAL must be checkpointed before reopening").toBe(0);
-  // Apple's SQLite needs a writable handle to initialize the sidecars of a closed WAL database.
   using db = new Database(vault, { create: false });
   db.exec("PRAGMA query_only=ON");
   expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
@@ -319,9 +316,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
       false,
     );
     await expect(page).toHaveTitle("Pluma Health");
-    expect(
-      await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items[0]?.label ?? null),
-    ).toBe(process.platform === "darwin" ? "Pluma Health" : null);
+    expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu() === null)).toBe(true);
     await expect(page.getByRole("heading", { name: "Configurar cofre local" })).toBeVisible();
     expect(
       await page.evaluate(async () => {
@@ -377,13 +372,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     if (packaged) {
       await page.goto(origin + "/settings?section=resources&resource=ocr");
       const list = page.getByRole("navigation", { name: "Funções clínicas locais" });
-      await expect(list.getByRole("button")).toHaveCount(
-        process.platform === "win32"
-          ? 5
-          : process.platform === "darwin" && process.arch === "x64"
-            ? 2
-            : 4,
-      );
+      await expect(list.getByRole("button")).toHaveCount(5);
       const detail = page.getByRole("region", { name: "Leitura de laudos" });
       await expect(detail.getByText("Não instalado", { exact: true })).toBeVisible();
       await expect(detail.getByRole("button", { name: /Instalar/u })).toBeEnabled();

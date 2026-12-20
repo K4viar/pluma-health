@@ -65,10 +65,6 @@ async function waitBounds(
 }
 
 async function captureNativeWindow(app: ElectronApplication, page: Page, outputPath: string) {
-  if (process.platform !== "win32") {
-    await page.screenshot({ path: outputPath });
-    return;
-  }
   const win = await app.browserWindow(page);
   const hwndHex = await win.evaluate((browserWin) =>
     browserWin.getNativeWindowHandle().readBigUInt64LE(0).toString(),
@@ -218,37 +214,33 @@ test("Electron custom window chrome syncs theme and resizes, maximizes, and rest
       maximizable: true,
       minimizable: true,
     });
-    if (process.platform !== "darwin") {
-      // Electron exposes the per-window menu bar only on Windows and Linux.
-      expect(await win.evaluate((browserWin) => browserWin.isMenuBarVisible())).toBe(false);
-      // Dispatch through webContents.sendInputEvent so keys traverse Electron's before-input-event.
-      const pressCtrl = (keyCode: string) =>
-        win.evaluate(({ webContents }, code) => {
-          webContents.sendInputEvent({ type: "keyDown", keyCode: code, modifiers: ["control"] });
-          webContents.sendInputEvent({ type: "keyUp", keyCode: code, modifiers: ["control"] });
-        }, keyCode);
-      await page.evaluate(() => Reflect.set(window, "__plumaReloadGuard", true));
-      await pressCtrl("R");
-      await pressCtrl("=");
-      await expect
-        .poll(() => win.evaluate(({ webContents }) => webContents.getZoomLevel()))
-        .toBeCloseTo(0.5, 2);
-      await pressCtrl("-");
-      await expect
-        .poll(() => win.evaluate(({ webContents }) => webContents.getZoomLevel()))
-        .toBeCloseTo(0, 2);
-      await pressCtrl("=");
-      await pressCtrl("0");
-      await expect
-        .poll(() => win.evaluate(({ webContents }) => webContents.getZoomLevel()))
-        .toBeCloseTo(0, 2);
-      expect(await page.evaluate(() => Reflect.get(window, "__plumaReloadGuard"))).toBe(true);
-    }
+    expect(await win.evaluate((browserWin) => browserWin.isMenuBarVisible())).toBe(false);
+    // Dispatch through webContents.sendInputEvent so keys traverse Electron's before-input-event.
+    const pressCtrl = (keyCode: string) =>
+      win.evaluate(({ webContents }, code) => {
+        webContents.sendInputEvent({ type: "keyDown", keyCode: code, modifiers: ["control"] });
+        webContents.sendInputEvent({ type: "keyUp", keyCode: code, modifiers: ["control"] });
+      }, keyCode);
+    await page.evaluate(() => Reflect.set(window, "__plumaReloadGuard", true));
+    await pressCtrl("R");
+    await pressCtrl("=");
+    await expect
+      .poll(() => win.evaluate(({ webContents }) => webContents.getZoomLevel()))
+      .toBeCloseTo(0.5, 2);
+    await pressCtrl("-");
+    await expect
+      .poll(() => win.evaluate(({ webContents }) => webContents.getZoomLevel()))
+      .toBeCloseTo(0, 2);
+    await pressCtrl("=");
+    await pressCtrl("0");
+    await expect
+      .poll(() => win.evaluate(({ webContents }) => webContents.getZoomLevel()))
+      .toBeCloseTo(0, 2);
+    expect(await page.evaluate(() => Reflect.get(window, "__plumaReloadGuard"))).toBe(true);
 
-    const expectedChrome = process.platform === "darwin" ? "inset" : "overlay";
     await expect
       .poll(() => page.evaluate(() => document.documentElement.dataset["desktopChrome"]))
-      .toBe(expectedChrome);
+      .toBe("overlay");
 
     if (shotDir) {
       await captureNativeWindow(app, page, join(shotDir, "electron-gate-light.png"));
@@ -296,28 +288,21 @@ test("Electron custom window chrome syncs theme and resizes, maximizes, and rest
         (b) => Math.abs(b.width - width) <= 4 && Math.abs(b.height - height) <= 4,
       );
       await page.waitForTimeout(150);
-      const layout = await page.evaluate((chromeMode) => {
+      const layout = await page.evaluate(() => {
         const overflow = document.documentElement.scrollWidth - window.innerWidth;
         const lock = document.querySelector('[data-testid="header-lock-session"]');
         const lockRight = lock ? lock.getBoundingClientRect().right : 0;
-        const insetRight = Number.parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue("--desktop-inset-right"),
-        );
         return {
           overflow,
           innerWidth: window.innerWidth,
           lockRight,
-          insetRight: Number.isFinite(insetRight) ? insetRight : 0,
-          chromeMode,
         };
-      }, expectedChrome);
+      });
       expect(layout.overflow, `horizontal overflow at ${width}x${height}`).toBeLessThanOrEqual(0);
-      if (expectedChrome === "overlay") {
-        expect(
-          layout.innerWidth - layout.lockRight,
-          `lock button overlapped caption overlay at ${width}x${height}`,
-        ).toBeGreaterThanOrEqual(136);
-      }
+      expect(
+        layout.innerWidth - layout.lockRight,
+        `lock button overlapped caption overlay at ${width}x${height}`,
+      ).toBeGreaterThanOrEqual(136);
       if (shotDir && width === 640) {
         await captureNativeWindow(app, page, join(shotDir, "electron-shell-narrow.png"));
       }
@@ -346,19 +331,17 @@ test("Electron custom window chrome syncs theme and resizes, maximizes, and rest
         Math.abs(b.height - targetCustom.height) <= 4,
     );
 
-    if (process.platform === "win32") {
-      await page.waitForTimeout(200);
-      const hit = await probeWin32HitTest(app, page);
-      // HTLEFT=10, HTRIGHT=11, HTTOP=12, HTTOPLEFT=13, HTBOTTOM=15, HTBOTTOMRIGHT=17, HTCAPTION=2, HTCLIENT=1
-      expect(hit.top, `WM_NCHITTEST top: ${JSON.stringify(hit)}`).toBe(12);
-      expect(hit.left, `WM_NCHITTEST left: ${JSON.stringify(hit)}`).toBe(10);
-      expect(hit.right, `WM_NCHITTEST right: ${JSON.stringify(hit)}`).toBe(11);
-      expect(hit.bottom, `WM_NCHITTEST bottom: ${JSON.stringify(hit)}`).toBe(15);
-      expect(hit.topLeft, `WM_NCHITTEST topLeft: ${JSON.stringify(hit)}`).toBe(13);
-      expect(hit.bottomRight, `WM_NCHITTEST bottomRight: ${JSON.stringify(hit)}`).toBe(17);
-      expect(hit.caption, `WM_NCHITTEST caption: ${JSON.stringify(hit)}`).toBe(2);
-      expect(hit.client, `WM_NCHITTEST client: ${JSON.stringify(hit)}`).toBe(1);
-    }
+    await page.waitForTimeout(200);
+    const hit = await probeWin32HitTest(app, page);
+    // HTLEFT=10, HTRIGHT=11, HTTOP=12, HTTOPLEFT=13, HTBOTTOM=15, HTBOTTOMRIGHT=17, HTCAPTION=2, HTCLIENT=1
+    expect(hit.top, `WM_NCHITTEST top: ${JSON.stringify(hit)}`).toBe(12);
+    expect(hit.left, `WM_NCHITTEST left: ${JSON.stringify(hit)}`).toBe(10);
+    expect(hit.right, `WM_NCHITTEST right: ${JSON.stringify(hit)}`).toBe(11);
+    expect(hit.bottom, `WM_NCHITTEST bottom: ${JSON.stringify(hit)}`).toBe(15);
+    expect(hit.topLeft, `WM_NCHITTEST topLeft: ${JSON.stringify(hit)}`).toBe(13);
+    expect(hit.bottomRight, `WM_NCHITTEST bottomRight: ${JSON.stringify(hit)}`).toBe(17);
+    expect(hit.caption, `WM_NCHITTEST caption: ${JSON.stringify(hit)}`).toBe(2);
+    expect(hit.client, `WM_NCHITTEST client: ${JSON.stringify(hit)}`).toBe(1);
 
     await win.evaluate((browserWin) => browserWin.maximize());
     await expect.poll(() => win.evaluate((browserWin) => browserWin.isMaximized())).toBe(true);

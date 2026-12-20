@@ -553,6 +553,7 @@ test("local certificate signing enrolls once without a commercial integration ch
     intermediates: [],
     crls: [Buffer.from(fixture.fresh, "base64")],
   };
+  const openssl = process.platform === "win32" ? undefined : (Bun.which("openssl") ?? undefined);
   const api = await createNativeHttpFixture(undefined, undefined, {
     configuration: () => null,
     crm: "CRM-SP 12345",
@@ -572,7 +573,11 @@ test("local certificate signing enrolls once without a commercial integration ch
         return Promise.resolve(sign("sha256", attrs, key));
       },
       trust: () => Promise.resolve(trust),
-      a1: { available: () => true, unlock: unlockA1, unlockFile: unlockA1File },
+      a1: {
+        available: () => true,
+        unlock: (password) => unlockA1(password, openssl),
+        unlockFile: (password, encoded) => unlockA1File(password, encoded, openssl),
+      },
     },
   });
   try {

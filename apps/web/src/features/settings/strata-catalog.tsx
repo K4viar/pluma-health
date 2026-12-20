@@ -37,9 +37,7 @@ export function StrataCatalog({ managedAssistantActive }: { managedAssistantActi
           <p className="text-sm text-clinical-muted">
             {hardware?.kind === "nvidia"
               ? `GPU NVIDIA com ${hardware.vramGiB.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GiB de VRAM.`
-              : hardware?.kind === "appleSilicon"
-                ? `Apple Silicon com ${hardware.memoryGiB.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GiB de memória unificada.`
-                : "Confira os requisitos no Strata para a GPU deste computador."}
+              : "Confira os requisitos no Strata para a GPU deste computador."}
             {hardware?.kind !== "unknown" && catalog.data.recommendedModel === null
               ? " Nenhuma das opções disponíveis atende à memória recomendada."
               : ""}
@@ -52,10 +50,7 @@ export function StrataCatalog({ managedAssistantActive }: { managedAssistantActi
                 <li key={model.id} className="rounded-md border border-clinical-border p-2.5">
                   <h4 className="text-sm font-medium">Inkling 2 Mini {model.id}</h4>
                   <p className="text-xs text-clinical-muted">
-                    {dataSize(model.downloadBytes)} ·{" "}
-                    {hardware?.kind === "appleSilicon"
-                      ? `${model.recommendedUnifiedGiB} GiB em Apple Silicon`
-                      : `${model.recommendedVramGiB} GiB de VRAM`}
+                    {dataSize(model.downloadBytes)} · {model.recommendedVramGiB} GiB de VRAM
                   </p>
                   {catalog.data?.recommendedModel === model.id && (
                     <Badge>Sugerido para este computador</Badge>

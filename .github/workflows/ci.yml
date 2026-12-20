@@ -250,11 +250,11 @@ jobs:
           path: formal/medcalc-lean/.lake/build/bin
       - name: Restore native Lean executable permission
         run: chmod +x formal/medcalc-lean/.lake/build/bin/medcalc_native
-      - name: Build standalone server and desktop host
+      - name: Build standalone server for shared tests
         if: needs.plan.outputs.standalone == 'true'
         env:
           PLUMA_RELEASE_RELAY_URL: https://telemetry.example.invalid
-        run: bun run build
+        run: bun run build:standalone
       - name: Build web assets only
         if: needs.plan.outputs.standalone != 'true'
         run: bun run --filter @pluma/web build

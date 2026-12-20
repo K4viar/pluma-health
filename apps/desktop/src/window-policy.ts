@@ -1,4 +1,4 @@
-import type { Input, MenuItemConstructorOptions } from "electron";
+import type { Input } from "electron";
 
 export const MIN_ZOOM_LEVEL = -3;
 export const MAX_ZOOM_LEVEL = 5;
@@ -50,80 +50,4 @@ export function resolveDesktopShortcut(
   if (!packaged && !input.shift && !input.isAutoRepeat && input.key === "F12")
     return "toggleDevTools";
   return null;
-}
-
-export function buildApplicationMenuTemplate(options: {
-  readonly remote: boolean;
-  readonly canCleanLocalData: boolean;
-  readonly packaged: boolean;
-  readonly onRevokeRemoteExecution: () => void;
-  readonly onOpenCleanup: () => void;
-  readonly onQuit: () => void;
-}): MenuItemConstructorOptions[] {
-  return [
-    {
-      label: "Pluma Health",
-      submenu: [
-        ...(options.remote
-          ? [
-              {
-                label: "Desativar execução de IA local",
-                click: options.onRevokeRemoteExecution,
-              },
-              { type: "separator" as const },
-            ]
-          : []),
-        {
-          label: "Remover dados locais antes de desinstalar…",
-          enabled: options.canCleanLocalData,
-          click: options.onOpenCleanup,
-        },
-        { type: "separator" },
-        {
-          label: "Sair",
-          accelerator: "CmdOrCtrl+Q",
-          click: options.onQuit,
-        },
-      ],
-    },
-    {
-      label: "Editar",
-      submenu: [
-        { label: "Desfazer", role: "undo" },
-        { label: "Refazer", role: "redo" },
-        { type: "separator" },
-        { label: "Recortar", role: "cut" },
-        { label: "Copiar", role: "copy" },
-        { label: "Colar", role: "paste" },
-        { label: "Selecionar tudo", role: "selectAll" },
-      ],
-    },
-    {
-      label: "Visualizar",
-      submenu: [
-        { label: "Tamanho real", role: "resetZoom" },
-        { label: "Aumentar zoom", role: "zoomIn" },
-        { label: "Reduzir zoom", role: "zoomOut" },
-        { type: "separator" },
-        { label: "Tela cheia", role: "togglefullscreen" },
-        ...(!options.packaged
-          ? [
-              {
-                label: "Ferramentas de desenvolvedor",
-                role: "toggleDevTools" as const,
-              },
-            ]
-          : []),
-      ],
-    },
-  ];
-}
-
-export function buildCleanupMenuTemplate(): MenuItemConstructorOptions[] {
-  return [
-    {
-      label: "Pluma Health",
-      submenu: [{ label: "Fechar", role: "close" }],
-    },
-  ];
 }

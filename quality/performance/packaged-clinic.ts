@@ -35,11 +35,7 @@ export async function inspectPackagedClinic(app: ElectronApplication) {
   }));
   if (!metadata.packaged) throw new Error("É necessário um aplicativo Electron empacotado.");
 
-  const serverPath = join(
-    metadata.resources,
-    "server",
-    process.platform === "win32" ? "pluma-health.exe" : "pluma-health",
-  );
+  const serverPath = join(metadata.resources, "server", "pluma-health.exe");
   const page = await app.firstWindow({ timeout: 120_000 });
   page.setDefaultTimeout(120_000);
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//u);

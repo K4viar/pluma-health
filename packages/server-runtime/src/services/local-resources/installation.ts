@@ -65,10 +65,7 @@ function interpreterPath(root: string, release: ResourceRelease) {
 const vcRuntimeNames = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"] as const;
 
 function checkNativePrerequisites(host: ResourceHost) {
-  if (
-    process.platform === "win32" &&
-    !vcRuntimeNames.every((name) => existsSync(join(host.vcRuntime, name)))
-  )
+  if (!vcRuntimeNames.every((name) => existsSync(join(host.vcRuntime, name))))
     throw new Error(
       "O pacote do Pluma Health não contém o runtime Microsoft Visual C++ x64. Reinstale o aplicativo com o instalador atualizado.",
     );
@@ -79,7 +76,6 @@ export async function provisionNativeRuntime(
   id: LocalResourceId,
   files: ResourceFiles,
 ) {
-  if (process.platform !== "win32") return;
   checkNativePrerequisites(host);
   const targets =
     id === "scores"
@@ -117,10 +113,7 @@ export function installPaths(
         ? runtime
         : interpreterPath(root, release),
     }),
-    python:
-      process.platform === "win32"
-        ? join(runtime, ".venv", "Scripts", "python.exe")
-        : join(runtime, ".venv", "bin", "python"),
+    python: join(runtime, ".venv", "Scripts", "python.exe"),
   };
 }
 
@@ -318,10 +311,7 @@ export async function stageInstallation(
     const environment = join(files.runtime, ".venv");
     if (repair && existsSync(environment))
       await rename(environment, join(files.runtime, ".venv-repair-old"));
-    const executable =
-      process.platform === "win32"
-        ? join(files.interpreter ?? files.runtime, "python", "python.exe")
-        : join(files.interpreter ?? files.runtime, "python", "bin", "python3.13");
+    const executable = join(files.interpreter ?? files.runtime, "python", "python.exe");
     const smi =
       Bun.which("nvidia-smi") ??
       (process.platform === "win32"
@@ -331,7 +321,6 @@ export async function stageInstallation(
       id === "transcription" &&
       process.env.CUDA_VISIBLE_DEVICES !== "" &&
       process.env.CUDA_VISIBLE_DEVICES !== "-1" &&
-      process.platform !== "darwin" &&
       smi &&
       existsSync(smi)
         ? await runProgram(
@@ -357,12 +346,7 @@ export async function stageInstallation(
           )
         : false;
     signal.throwIfAborted();
-    const project =
-      process.platform === "darwin" && process.arch === "x64"
-        ? join(host.project, "ocr")
-        : gpu
-          ? host.project
-          : join(host.project, "cpu");
+    const project = gpu ? host.project : join(host.project, "cpu");
     const args = [
       host.uv,
       "sync",
@@ -376,16 +360,12 @@ export async function stageInstallation(
       "--project",
       project,
       "--link-mode",
-      process.platform === "darwin" ||
-      (process.platform === "linux" && disk.type >>> 0 === 0x9123683e)
-        ? "clone"
-        : "hardlink",
+      "hardlink",
       "--no-progress",
     ];
     if (id === "transcription") args.push("--extra", "speech");
     if (id === "deidentification") args.push("--extra", "pii");
-    if (id === "ocr" && !(process.platform === "darwin" && process.arch === "x64"))
-      args.push("--extra", "ocr");
+    if (id === "ocr") args.push("--extra", "ocr");
     const options = {
       cwd: files.runtime,
       env: {

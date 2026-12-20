@@ -147,10 +147,9 @@ Foreground score and prescription proposals prefer installed native d1-2B when a
 
 Synthetic speech transport and encrypted clinical record integration, authenticated foreground decision delegation and real OCR are tested. The actual native worker has also been exercised on Linux with the installed d1-2B Q8 model, OpenMed Portuguese model and Nemotron ASR/diarization checkpoints using CPU inference and synthetic data. This checks startup, inference, ordered frames, explicit completion and shutdown; it does not establish clinical accuracy, multi-speaker diarization quality, CUDA performance, full remote resource downloads or packaged desktop compatibility. Worker stdout is reserved for strict request/reply framing; model diagnostics go to stderr.
 
-Run `bun run cloud:test-bridge` on Linux with uv, OpenSSL and an Electron display
+Run `bun run cloud:test-bridge` on Windows with uv, OpenSSL and an interactive desktop
 to exercise a disposable HTTPS renderer, mocked native dialog decisions, real
-native OCR, strict IPC, cancellation and reload revocation. Windows/macOS and
-packaged Electron require independent verification.
+native OCR, strict IPC, cancellation and reload revocation. Verification on packaged Windows builds remains pending.
 
 ## AI usage and safety
 

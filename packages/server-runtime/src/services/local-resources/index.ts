@@ -103,10 +103,7 @@ export class ManagedResources {
     const files = this.manager.installation("scores");
     if (!files) return undefined;
     const installation = {
-      binary:
-        process.platform === "win32"
-          ? join(files.runtime, "llama-server.exe")
-          : join(files.runtime, "llama-" + files.runtime.split(/[\\/]/u).at(-1), "llama-server"),
+      binary: join(files.runtime, "llama-server.exe"),
       model: join(files.model, "d1-2B-Q8_0.gguf"),
       cwd: files.runtime,
     };

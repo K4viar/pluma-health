@@ -17,5 +17,5 @@ Este arquivo registra funcionalidades planejadas e próximas prioridades do prod
 ### 3. Validação em hardware físico e distribuição assinada
 
 - Verificação da captura física de microfone, seletor SAF de arquivos `.plumadelta`/`.plumavault`, leitura de QR por câmera e compartilhamento em aparelhos Android físicos (a validação atual cobre emulador Android 16 com TLS sintético).
-- Validação em Windows realmente sem GPU nem drivers NVIDIA instalados, além de macOS e Linux em hardware alvo (a validação CPU-only em Windows usou `CUDA_VISIBLE_DEVICES=""` e `apps/local-ai/portable/cpu` em máquina com driver NVIDIA presente).
-- Provisionamento de certificados comerciais de assinatura de código (Windows Authenticode) e credenciais Apple Developer ID / notarização para os instaladores Desktop; a configuração do `electron-builder`, os entitlements macOS, o fluxo condicional de CI com `SHA256SUMS` e o auxiliar local `bun run sign:windows` já estão no repositório (a matriz de release Linux/macOS segue pausada até habilitação explícita).
+- Validação em Windows realmente sem GPU nem drivers NVIDIA instalados (a validação CPU-only em Windows usou `CUDA_VISIBLE_DEVICES=""` e `apps/local-ai/portable/cpu` em máquina com driver NVIDIA presente).
+- Provisionamento de certificados comerciais de assinatura de código (Windows Authenticode) para o instalador Desktop. A configuração do `electron-builder`, o fluxo condicional de CI com `SHA256SUMS` e o auxiliar local `bun run sign:windows` já estão no repositório.

@@ -1,15 +1,5 @@
-import { execFileSync } from "node:child_process";
 import { Database } from "bun:sqlite";
-import {
-  closeSync,
-  fsyncSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  openSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -27,30 +17,6 @@ function publicationProof(vaultPath: string) {
   const proof = readImageProof(sqlite);
   if (!proof) throw new Error("O cofre fechado não contém uma prova de publicação.");
   return proof;
-}
-
-function evictClinicPages(files: string[]) {
-  if (process.platform !== "linux")
-    throw new Error("--cold-files exige Linux com fadvise e fincore.");
-  for (const file of files) {
-    const fd = openSync(file, "r");
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    execFileSync("fadvise", ["--advice", "dontneed", file]);
-  }
-  const bytes = execFileSync(
-    "fincore",
-    ["--bytes", "--noheadings", "--raw", "--output", "RES", ...files],
-    { encoding: "utf8" },
-  )
-    .trim()
-    .split(/\s+/u);
-  if (bytes.length !== files.length || bytes.some((n) => n !== "0")) {
-    throw new Error("O sistema manteve páginas da cópia sintética em cache.");
-  }
 }
 
 async function measureOpen(page: Page, manifest: ChaoticClinicManifest) {
@@ -123,7 +89,6 @@ async function run() {
       executable: { type: "string" },
       out: { type: "string" },
       samples: { type: "string", default: "3" },
-      "cold-files": { type: "boolean" },
       "first-open": { type: "boolean" },
       "same-clinic": { type: "boolean" },
       "with-login": { type: "boolean" },
@@ -166,15 +131,6 @@ async function run() {
       if (values["first-open"] && existsSync(vaultPath + ".verified"))
         throw new Error("A clínica de primeira abertura contém um selo externo .verified.");
       if (sameClinic) previousProof ??= publicationProof(vaultPath);
-      if (values["cold-files"]) {
-        const files = new Set(
-          Object.keys(manifest.files).map((name) => join(dirname(vaultPath), name)),
-        );
-        for (const suffix of ["-wal", "-shm"]) {
-          if (existsSync(vaultPath + suffix)) files.add(vaultPath + suffix);
-        }
-        evictClinicPages([...files]);
-      }
       const launchStart = performance.now();
       const app = await launchPackagedClinic(executable, directory, vaultPath);
       try {
@@ -276,9 +232,7 @@ async function run() {
     processPerSample: "fresh",
     firstOpen: values["first-open"] ?? false,
     clinicPerSample: sameClinic ? "previous session after verified close" : "independent copy",
-    fileCache: values["cold-files"]
-      ? "zero resident fixture pages before launch"
-      : "uncontrolled after verified clone",
+    fileCache: "uncontrolled after verified clone",
     requestedSamples: count,
     budgetMs,
     maxMs,

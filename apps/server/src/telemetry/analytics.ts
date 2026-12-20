@@ -127,7 +127,7 @@ export function makeAnalytics(
         distinct_id: distinctId,
         properties: {
           app_version: manifest.version,
-          platform: process.platform,
+          platform: process.platform === "win32" ? "win32" : "unknown",
           architecture: process.arch,
           $process_person_profile: false,
           $geoip_disable: true,

@@ -7,11 +7,10 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 export interface StorageLayout {
   appData: string;
   dataHome: string;
-  platform: NodeJS.Platform;
 }
 
 export function selectProfile(layout: StorageLayout): string {
-  return join(layout.appData, storageFolderName(layout.platform));
+  return join(layout.appData, storageFolderName("win32"));
 }
 
 export const cleanupCategories = ["ai", "cache", "settings", "backups", "clinical"] as const;
@@ -28,8 +27,8 @@ export function parseCleanupSelection(value: unknown): CleanupCategory[] | undef
 
 function cleanupGroups(layout: StorageLayout) {
   const profile = selectProfile(layout);
-  const dataRoot = join(layout.dataHome, storageFolderName(layout.platform));
-  const managed = layout.platform === "win32" ? join(dataRoot, "data") : join(profile, "resources");
+  const dataRoot = join(layout.dataHome, storageFolderName("win32"));
+  const managed = join(dataRoot, "data");
   const registry = join(profile, "local-resources.json");
   const checkedRegistry = verifiedTarget(registry, [layout.appData, layout.dataHome]);
   const saved: unknown = checkedRegistry ? JSON.parse(readFileSync(checkedRegistry, "utf8")) : null;
