@@ -14,7 +14,7 @@
         "formal/invariants/audit/{witnesses,boundary-witnesses,storage-checks,registries}.ts"
       ],
       "project": ["tooling/**/*.{ts,mjs}", "quality/**/*.ts", "formal/invariants/**/*.ts"],
-      "ignoreBinaries": ["fadvise", "fincore", "uv", "podman"]
+      "ignoreBinaries": ["uv", "podman"]
     },
     "apps/android": {
       "entry": ["test/*.test.ts"],

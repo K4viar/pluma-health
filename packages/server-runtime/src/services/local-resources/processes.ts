@@ -350,9 +350,7 @@ export class PortableProcesses {
     const secret = crypto.randomUUID();
     const child = Bun.spawn(
       [
-        process.platform === "win32"
-          ? join(files.runtime, "llama-server.exe")
-          : join(files.runtime, "llama-" + files.runtime.split(/[\\/]/u).at(-1), "llama-server"),
+        join(files.runtime, "llama-server.exe"),
         "-m",
         join(files.model, "d1-2B-Q8_0.gguf"),
         "--device",

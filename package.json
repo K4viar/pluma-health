@@ -1,6 +1,6 @@
 {
   "name": "pluma-health",
-  "version": "0.0.4-alpha",
+  "version": "0.0.5-alpha",
   "private": true,
   "license": "SUL-1.0",
   "workspaces": {
@@ -49,7 +49,7 @@
     "build:standalone": "bun tooling/build-standalone.ts",
     "build:desktop": "bun run --filter @pluma/desktop build",
     "build": "bun run build:standalone && bun run build:desktop",
-    "package:desktop": "bunx electron-builder@26.18.0 --config packaging/electron-builder.yml --publish never",
+    "package:desktop": "bunx electron-builder@26.18.0 --config packaging/electron-builder.yml --win --x64 --publish never",
     "sign:windows": "bun tooling/sign-windows-artifact.ts",
     "typecheck": "bun check --no-script --incremental",
     "lint": "bun tooling/check-file-modes.mjs && bun tooling/check-comments.mjs && bun lint --no-script --max-warnings=0 && bun run lint:compiler",
@@ -72,7 +72,6 @@
     "perf:unlock": "bun quality/performance/unlock.ts",
     "perf:ui": "bun quality/performance/ui.ts",
     "perf:oxyn": "bun quality/performance/oxyn.ts",
-    "perf:ram": "bun quality/performance/linux-memory.ts",
     "seed:chaotic": "bun quality/seed/chaotic-clinic.ts",
     "test:fuzz-ui": "bun quality/fuzz-ui/run.ts",
     "test:bombadil": "bun quality/bombadil/run.ts",

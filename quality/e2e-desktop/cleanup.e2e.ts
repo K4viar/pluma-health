@@ -75,7 +75,6 @@ test("cleanup window defaults to preservation and confirms only selected categor
       const layout = {
         appData: join(caseDir, "profile"),
         dataHome: join(caseDir, "data"),
-        platform: process.platform,
       };
       const profile = selectProfile(layout);
       const vault = join(profile, "clinic.plumavault");

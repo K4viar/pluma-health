@@ -2,7 +2,7 @@ import { AudioReviewTelemetry } from "@pluma/contracts/realtime/audio-stream";
 import { UuidString } from "@pluma/contracts/schema";
 import { NativeJobEventTypeSchema } from "@pluma/contracts/vault-jobs";
 import type { NativeActor } from "@pluma/contracts/native-patient";
-import { Database, SQLiteError, constants } from "bun:sqlite";
+import { Database, constants } from "bun:sqlite";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   chmodSync,
@@ -3059,33 +3059,13 @@ export async function repairProjections(
 }
 
 function openVaultReader(path: string) {
-  const openReader = () => {
-    const sqlite = new Database(path, { readonly: true, create: false, strict: true });
-    try {
-      configure(sqlite, true);
-      return { sqlite, descriptor: readDescriptor(sqlite) };
-    } catch (error) {
-      sqlite.close(true);
-      throw error;
-    }
-  };
-
+  const sqlite = new Database(path, { readonly: true, create: false, strict: true });
   try {
-    return openReader();
+    configure(sqlite, true);
+    return { sqlite, descriptor: readDescriptor(sqlite) };
   } catch (error) {
-    if (
-      process.platform !== "darwin" ||
-      !(error instanceof SQLiteError) ||
-      error.code !== "SQLITE_CANTOPEN" ||
-      !VerifiedImage.canReadCleanFile(path)
-    )
-      throw error;
-
-    // Apple's SQLite needs a writable handle to initialize the sidecars of a clean WAL database.
-    using initializer = new Database(path, { create: false, strict: true });
-    initializer.exec("PRAGMA query_only=ON");
-    initializer.query("PRAGMA user_version").get();
-    return openReader();
+    sqlite.close(true);
+    throw error;
   }
 }
 

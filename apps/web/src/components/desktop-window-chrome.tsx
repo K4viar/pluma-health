@@ -1,6 +1,6 @@
 interface DesktopWindowBridge {
   readonly platform: string;
-  readonly chrome: "overlay" | "inset";
+  readonly chrome: "overlay";
   readonly isRemote: boolean;
   readonly openLocalDataCleanup?: () => Promise<void>;
 }

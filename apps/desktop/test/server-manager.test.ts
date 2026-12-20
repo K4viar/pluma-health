@@ -162,14 +162,8 @@ describe("DesktopServerManager", () => {
 
       const serverDir = join(dir, "server");
       mkdirSync(serverDir, { recursive: true });
-      const serverBin = join(
-        serverDir,
-        process.platform === "win32" ? "pluma-health.exe" : "pluma-health",
-      );
-      const leanBin = join(
-        serverDir,
-        process.platform === "win32" ? "medcalc_native.exe" : "medcalc_native",
-      );
+      const serverBin = join(serverDir, "pluma-health.exe");
+      const leanBin = join(serverDir, "medcalc_native.exe");
       writeFileSync(serverBin, "");
       expect(() =>
         resolveServerLaunchSpec({

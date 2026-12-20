@@ -24,11 +24,6 @@ function file(path: string | undefined): path is string {
 const invalid = (): never => {
   throw new Error("Certificado local indisponível ou autorização recusada.");
 };
-function opensslPath() {
-  return (
-    process.env.PLUMA_A1_OPENSSL ?? (process.platform === "win32" ? undefined : "/usr/bin/openssl")
-  );
-}
 function windowsA1Executable() {
   if (process.platform !== "win32" || !process.env.SystemRoot) return undefined;
   const path = join(
@@ -41,31 +36,15 @@ function windowsA1Executable() {
   return file(path) ? path : undefined;
 }
 export function a1Available() {
-  const configured = opensslPath();
+  const configured = process.env.PLUMA_A1_OPENSSL;
   return file(configured) || (configured === undefined && Boolean(windowsA1Executable()));
-}
-function pkcs11ModulePath() {
-  if (process.env.PLUMA_PKCS11_MODULE !== undefined) return process.env.PLUMA_PKCS11_MODULE;
-  if (process.platform !== "linux") return undefined;
-  return [
-    "/usr/lib/opensc-pkcs11.so",
-    "/usr/lib/pkcs11/opensc-pkcs11.so",
-    "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so",
-    "/usr/lib/aarch64-linux-gnu/opensc-pkcs11.so",
-  ].find(file);
-}
-function pkcs11ToolPath() {
-  return (
-    process.env.PLUMA_PKCS11_TOOL ??
-    (process.platform === "linux" ? "/usr/bin/pkcs11-tool" : undefined)
-  );
 }
 export function pkcs11Available() {
   const slot = process.env.PLUMA_PKCS11_SLOT,
     id = process.env.PLUMA_PKCS11_ID;
   return (
-    file(pkcs11ToolPath()) &&
-    file(pkcs11ModulePath()) &&
+    file(process.env.PLUMA_PKCS11_TOOL) &&
+    file(process.env.PLUMA_PKCS11_MODULE) &&
     (slot === undefined || /^(?:0x[0-9a-f]+|[0-9]+)$/iu.test(slot)) &&
     (id === undefined || /^(?:[0-9a-f]{2}){1,64}$/iu.test(id))
   );
@@ -210,7 +189,7 @@ async function unlockWindowsA1(password: string, encoded: string): Promise<A1Sig
 }
 export async function unlockA1(
   password: string,
-  executable = opensslPath(),
+  executable = process.env.PLUMA_A1_OPENSSL,
   path = process.env.PLUMA_A1_PKCS12,
 ): Promise<A1Signer> {
   if (executable === undefined && windowsA1Executable()) {
@@ -318,7 +297,11 @@ export function cleanupAbandonedA1Imports(directory = tmpdir(), now = Date.now()
 }
 
 /** One-use import of a physician-selected PKCS#12 container. Never accept a path from the client. */
-export async function unlockA1File(password: string, encoded: string, executable = opensslPath()) {
+export async function unlockA1File(
+  password: string,
+  encoded: string,
+  executable = process.env.PLUMA_A1_OPENSSL,
+) {
   if (
     (!file(executable) && !(executable === undefined && windowsA1Executable())) ||
     !encoded.length ||
@@ -342,7 +325,7 @@ export async function unlockA1File(password: string, encoded: string, executable
 }
 async function pkcs11Args() {
   if (!pkcs11Available()) return invalid();
-  const args = [pkcs11ToolPath()!, "--module", pkcs11ModulePath()!];
+  const args = [process.env.PLUMA_PKCS11_TOOL!, "--module", process.env.PLUMA_PKCS11_MODULE!];
   let slot = process.env.PLUMA_PKCS11_SLOT,
     id = process.env.PLUMA_PKCS11_ID;
   if (slot === undefined) {

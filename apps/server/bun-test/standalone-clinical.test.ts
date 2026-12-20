@@ -71,21 +71,25 @@ test("release build rejects an absent or foreign native engine before emitting a
   const directory = mkdtempSync(join(tmpdir(), "pluma-standalone-invalid-engine-"));
   try {
     const outfile = join(directory, "server.exe");
-    const onWindows = process.platform === "win32";
-    const foreignTarget = onWindows ? "bun-linux-x64" : "bun-windows-x64";
-    const localEngine = join(
-      root,
-      "formal/medcalc-lean/.lake/build/bin",
-      onWindows ? "medcalc_native.exe" : "medcalc_native",
-    );
+    const foreignEngine = join(directory, "foreign-engine");
+    // A valid 64-bit ELF header cannot be the Windows engine, even on a shared CI host.
+    const elf = Buffer.alloc(64);
+    elf.set([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
+    elf.writeUInt16LE(2, 16);
+    elf.writeUInt16LE(62, 18);
+    writeFileSync(foreignEngine, elf);
     const cases = [
       {
         args: ["--lean-bin", join(directory, "missing-engine")],
         message: "Native Lean engine missing",
       },
       {
-        args: ["--target", foreignTarget, "--lean-bin", localEngine],
-        message: `does not match ${foreignTarget}`,
+        args: ["--target", "bun-windows-x64", "--lean-bin", foreignEngine],
+        message: "does not match bun-windows-x64",
+      },
+      {
+        args: ["--target", "bun-linux-x64"],
+        message: "Unsupported release target",
       },
     ];
     const results = await Promise.all(

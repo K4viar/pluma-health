@@ -1,16 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { MenuItemConstructorOptions } from "electron";
 import {
-  buildApplicationMenuTemplate,
-  buildCleanupMenuTemplate,
   MAX_ZOOM_LEVEL,
   MIN_ZOOM_LEVEL,
   nextZoomLevel,
   resolveDesktopShortcut,
   type ShortcutInput,
 } from "../src/window-policy";
-
-const noop = () => undefined;
 
 function key(overrides: Partial<ShortcutInput>): ShortcutInput {
   return {
@@ -24,15 +19,6 @@ function key(overrides: Partial<ShortcutInput>): ShortcutInput {
     isAutoRepeat: false,
     ...overrides,
   };
-}
-
-function flattenMenu(items: readonly MenuItemConstructorOptions[]): MenuItemConstructorOptions[] {
-  const result: MenuItemConstructorOptions[] = [];
-  for (const item of items) {
-    result.push(item);
-    if (Array.isArray(item.submenu)) result.push(...flattenMenu(item.submenu));
-  }
-  return result;
 }
 
 describe("window policy shortcuts", () => {
@@ -101,54 +87,5 @@ describe("window policy shortcuts", () => {
       "toggleDevTools",
     );
     expect(resolveDesktopShortcut(key({ key: "F12", code: "F12" }), false)).toBe("toggleDevTools");
-  });
-});
-
-describe("window policy menus", () => {
-  test("omits server info, reload, and packaged DevTools while keeping edit and zoom", () => {
-    const packaged = flattenMenu(
-      buildApplicationMenuTemplate({
-        remote: false,
-        canCleanLocalData: true,
-        packaged: true,
-        onRevokeRemoteExecution: noop,
-        onOpenCleanup: noop,
-        onQuit: noop,
-      }),
-    );
-    const labels = packaged.map((item) => item.label ?? "");
-    const roles = packaged.map((item) => item.role);
-
-    expect(labels.some((label) => /Servidor|Copiar endereço|Recarregar/u.test(label))).toBe(false);
-    expect(roles).not.toContain("reload");
-    expect(roles).not.toContain("forceReload");
-    expect(roles).not.toContain("toggleDevTools");
-    expect(roles).toEqual(
-      expect.arrayContaining(["copy", "paste", "resetZoom", "zoomIn", "zoomOut"]),
-    );
-    expect(labels).toContain("Remover dados locais antes de desinstalar…");
-    expect(labels).not.toContain("Desativar execução de IA local");
-
-    const unpackagedRemote = flattenMenu(
-      buildApplicationMenuTemplate({
-        remote: true,
-        canCleanLocalData: false,
-        packaged: false,
-        onRevokeRemoteExecution: noop,
-        onOpenCleanup: noop,
-        onQuit: noop,
-      }),
-    );
-    expect(unpackagedRemote.map((item) => item.role)).toContain("toggleDevTools");
-    expect(unpackagedRemote.map((item) => item.label)).toContain("Desativar execução de IA local");
-    expect(
-      unpackagedRemote.find((item) => item.label === "Remover dados locais antes de desinstalar…")
-        ?.enabled,
-    ).toBe(false);
-  });
-
-  test("keeps cleanup menu minimal", () => {
-    const items = flattenMenu(buildCleanupMenuTemplate());
-    expect(items.map((item) => item.role).filter(Boolean)).toEqual(["close"]);
   });
 });

@@ -37,12 +37,7 @@ import {
   MAIN_TITLEBAR_OVERLAY_HEIGHT,
   resolveWindowIcon,
 } from "./window-chrome";
-import {
-  buildApplicationMenuTemplate,
-  buildCleanupMenuTemplate,
-  nextZoomLevel,
-  resolveDesktopShortcut,
-} from "./window-policy";
+import { nextZoomLevel, resolveDesktopShortcut } from "./window-policy";
 import {
   clampWindowStateToDisplays,
   minimumSizeForWorkArea,
@@ -151,28 +146,9 @@ async function relaunchForCleanup(): Promise<void> {
   }
 }
 
-function applyApplicationMenu(remote: boolean): void {
-  Menu.setApplicationMenu(
-    process.platform === "darwin"
-      ? Menu.buildFromTemplate(
-          buildApplicationMenuTemplate({
-            remote,
-            canCleanLocalData,
-            packaged: app.isPackaged,
-            onRevokeRemoteExecution: () => remoteExecution?.revoke(),
-            onOpenCleanup: relaunchForCleanup,
-            onQuit: () => app.quit(),
-          }),
-        )
-      : null,
-  );
-}
-
 function configureDesktopWindow(window: BrowserWindow): void {
   const { webContents } = window;
   configureContextMenu(window);
-  if (process.platform === "darwin") return;
-  // Drop the native menu bar on Windows/Linux so Alt cannot reveal it; keep explicit shortcuts.
   window.removeMenu();
   webContents.on("before-input-event", (event, input) => {
     const action = resolveDesktopShortcut(input, app.isPackaged);
@@ -255,12 +231,10 @@ function extractCliArgs(): string[] {
 function configureContextMenu(window: BrowserWindow): void {
   const { webContents } = window;
   const { session } = webContents;
-  if (process.platform !== "darwin") {
-    try {
-      session.setSpellCheckerLanguages(["pt-BR", "en-US"]);
-    } catch (error) {
-      process.stderr.write(`Pluma Health: ${String(error)}\n`);
-    }
+  try {
+    session.setSpellCheckerLanguages(["pt-BR", "en-US"]);
+  } catch (error) {
+    process.stderr.write(`Pluma Health: ${String(error)}\n`);
   }
 
   webContents.on("context-menu", (_event, params) => {
@@ -557,6 +531,7 @@ function createMainWindow(
 }
 
 async function bootstrap(): Promise<void> {
+  Menu.setApplicationMenu(null);
   const devWebUrl = resolveDevWebUrl();
   const userData = app.getPath("userData");
   const configPath = join(userData, "desktop-config.json");
@@ -566,7 +541,6 @@ async function bootstrap(): Promise<void> {
   });
   if (baseConfig.remoteUrl) {
     serverOrigin = baseConfig.remoteUrl;
-    applyApplicationMenu(true);
     mainWindow = createMainWindow(
       serverOrigin,
       userData,
@@ -582,10 +556,7 @@ async function bootstrap(): Promise<void> {
       baseConfig.webOrigin === undefined && {
         webOrigin: new URL(devWebUrl).origin,
       }),
-    ...(process.platform === "win32" &&
-      baseConfig.vaultPath === undefined && {
-        vaultPath: join(userData, "clinic.plumavault"),
-      }),
+    vaultPath: baseConfig.vaultPath ?? join(userData, "clinic.plumavault"),
   };
 
   const manager = new DesktopServerManager({
@@ -621,7 +592,6 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle("pluma:download-vidaas-connect", async (event) => {
     const window = mainWindow;
     if (
-      process.platform !== "win32" ||
       !window ||
       window.isDestroyed() ||
       event.sender !== window.webContents ||
@@ -651,16 +621,18 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  applyApplicationMenu(false);
   mainWindow = createMainWindow(devWebUrl ?? serverOrigin, userData);
 }
 
-if (process.platform === "win32") app.setAppUserModelId("br.com.plumahealth");
+if (process.platform !== "win32") {
+  process.stderr.write("O Pluma Health Desktop requer Windows.\n");
+  process.exit(1);
+}
+app.setAppUserModelId("br.com.plumahealth");
 
 const layout = {
   appData: app.getPath("appData"),
   dataHome: localDataHome(process.platform, process.env, homedir(), join),
-  platform: process.platform,
 };
 const cleanupMode = app.isPackaged && app.commandLine.hasSwitch("pluma-uninstall-cleanup");
 const customProfile = app.commandLine.hasSwitch("user-data-dir");
@@ -690,10 +662,7 @@ if (cleanupMode && customProfile) {
   void app
     .whenReady()
     .then(() => {
-      // Avoid falling back to Electron's default menu bar on macOS during uninstall cleanup.
-      Menu.setApplicationMenu(
-        process.platform === "darwin" ? Menu.buildFromTemplate(buildCleanupMenuTemplate()) : null,
-      );
+      Menu.setApplicationMenu(null);
       return showCleanup(layout, join(app.getAppPath(), "dist"));
     })
     .then((code) => app.exit(code))

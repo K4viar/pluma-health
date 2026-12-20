@@ -225,7 +225,7 @@ export function GeneralSettingsSection({
             target="_blank"
             rel="noopener noreferrer"
           >
-            Instalar Assinador SERPRO (Windows / macOS / Linux)
+            Instalar Assinador SERPRO (Windows)
           </a>
           <p>
             No Windows, o certificado instalado pode assinar o próprio PDF. No SERPRO, preserve o

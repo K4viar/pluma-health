@@ -15,7 +15,7 @@ import {
   statfs,
   writeFile,
 } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { getCACertificates } from "node:tls";
@@ -80,11 +80,7 @@ async function bounded<A>(list: readonly A[], step: (item: A) => Promise<void>) 
 
 export async function managedDirectory(root: string, directory: string) {
   const suffix = relative(root, directory);
-  if (
-    isAbsolute(suffix) ||
-    suffix === ".." ||
-    suffix.startsWith(".." + (process.platform === "win32" ? "\\" : "/"))
-  )
+  if (isAbsolute(suffix) || suffix === ".." || suffix.startsWith(".." + sep))
     throw new Error("Pasta fora da área de recursos gerenciados.");
   let parent = directory;
   while (!existsSync(parent)) parent = dirname(parent);

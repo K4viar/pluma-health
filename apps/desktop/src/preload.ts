@@ -16,7 +16,7 @@ interface WindowChromeState {
 
 const remote = process.argv.includes("--pluma-remote-execution");
 const canCleanLocalData = process.argv.includes("--pluma-cleanup-available");
-const chrome = process.platform === "darwin" ? "inset" : "overlay";
+const chrome = "overlay";
 let latestState: WindowChromeState = { maximized: false, fullScreen: false, focused: true };
 
 function applyChromeDataset(): void {
@@ -73,8 +73,6 @@ if (remote) {
     isDesktopHost: true,
     platform: process.platform,
     getHostInfo: (): Promise<DesktopHostInfo> => ipcRenderer.invoke("pluma:get-host-info"),
-    ...(process.platform === "win32" && {
-      downloadVidaasConnect: (): Promise<"saved" | "cancelled"> =>
-        ipcRenderer.invoke("pluma:download-vidaas-connect"),
-    }),
+    downloadVidaasConnect: (): Promise<"saved" | "cancelled"> =>
+      ipcRenderer.invoke("pluma:download-vidaas-connect"),
   });

@@ -134,9 +134,7 @@ export function CalculatorQuickSearch({
           aria-hidden="true"
           className="ml-1 hidden rounded-sm border border-clinical-border bg-clinical-surface-subtle px-1.5 py-0.5 font-mono text-[10px] leading-none font-medium text-clinical-muted md:inline-flex"
         >
-          {typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
-            ? "⌘K"
-            : "Ctrl+K"}
+          Ctrl+K
         </kbd>
       </button>
       <dialog

@@ -2,7 +2,7 @@
 
 ## Primeiro uso (Pluma Health Desktop)
 
-O **Pluma Health Desktop (Electron)** é o servidor principal do prontuário em Windows, Linux e macOS.
+O **Pluma Health Desktop (Electron)** é o servidor principal do prontuário em Windows x64.
 Ele inicia automaticamente o servidor embutido (`pluma-health`), o motor clínico Lean nativo
 (`medcalc_native`) e a interface gráfica em uma janela dedicada.
 
@@ -17,7 +17,7 @@ aceita apenas opções não secretas). Nenhum segredo em `.env` é necessário. 
 trabalho, WAL ou journal em OneDrive, Dropbox ou outro diretório sincronizado. Use cópias
 imutáveis `.plumavault` produzidas em Configurações.
 
-**Ao fechar a janela do Pluma Health Desktop (inclusive no macOS), o servidor embutido encerra de forma
+**Ao fechar a janela do Pluma Health Desktop, o servidor embutido encerra de forma
 controlada**, fechando todas as conexões WebSocket com código `1001`, desconectando imediatamente
 todos os clientes Web e Android e encerrando o motor Lean, os processos auxiliares de IA e o SQLite
 WAL.
@@ -154,21 +154,15 @@ disponível ou CPU FP32, com identificação de falantes ao vivo e refinamento d
 de transcrição é preparado. Ao encerrar a última gravação ativa, o Pluma Health persiste os refinamentos,
 encerra o Nemotron e libera a GPU antes de gerar texto com o Strata.
 
-O catálogo gerenciado oferece OCR, Liquid, Nemotron e OpenMed PII em Windows x64, Linux x64
-(glibc) e macOS Apple Silicon (macOS 15+). No Mac Intel (macOS 15+), oferece OCR e Liquid;
-o PyTorch fixado não publica wheel oficial para essa arquitetura. O Inkling gerenciado requer
+O catálogo gerenciado oferece OCR, Liquid, Nemotron e OpenMed PII no Windows x64. O Inkling gerenciado requer
 Windows x64 com GPU NVIDIA compatível. Em máquinas sem CUDA, os recursos compatíveis usam
 PyTorch CPU, sem baixar o pacote CUDA. A disponibilidade de binários não substitui o teste de
 prontidão no computador. A primeira instalação requer internet e espaço livre para os pesos,
 as dependências e os arquivos temporários. O painel separa o espaço livre da unidade da estimativa
-necessária e acompanha uma instalação por vez. No Linux e macOS, a pasta padrão dos recursos fica
-no perfil do aplicativo, em `resources`.
+necessária e acompanha uma instalação por vez.
 
 No Windows, o perfil do app e o cofre padrão ficam em `%APPDATA%\Pluma Health`, e os recursos em
-`%LOCALAPPDATA%\Pluma Health\data`. No macOS, os dados e o perfil ficam em
-`~/Library/Application Support/Pluma Health`. No Linux, o perfil fica em
-`$XDG_CONFIG_HOME/pluma-health` (padrão `~/.config/pluma-health`) e os dados do servidor ficam em
-`$XDG_DATA_HOME/pluma-health` (padrão `~/.local/share/pluma-health`).
+`%LOCALAPPDATA%\Pluma Health\data`.
 É possível escolher uma pasta curta e local antes
 de instalar. A seleção rejeita OneDrive e outras pastas sincronizadas. As versões do motor e
 dos pesos são fixadas pelo catálogo do app. Atualizar, reparar, voltar à versão anterior e
@@ -195,10 +189,9 @@ clínicos/restantes. Todas começam desmarcadas. A tela estima o espaço por cat
 o progresso da limpeza.
 
 No aplicativo instalado com o perfil padrão, um administrador pode abrir o assistente em
-**Configurações → Backup e dados → Remover dados locais…**. No macOS, também é possível usar
-**Pluma Health → Remover dados locais antes de desinstalar…**. Ao confirmar a abertura do assistente,
+**Configurações → Backup e dados → Remover dados locais…**. Ao confirmar a abertura do assistente,
 o aplicativo encerra o servidor local e desconecta os dispositivos. Depois da limpeza, remova o
-aplicativo ou o AppImage normalmente.
+aplicativo normalmente.
 
 Atualizações, desinstalações silenciosas e desinstalações para todos os usuários preservam os dados.
 Para instalações de todos os usuários, cada usuário pode executar a limpeza no próprio perfil antes
@@ -217,8 +210,7 @@ criptográfica ou certificada da mídia.
 ### Modelo de texto no Strata
 
 Em **Configurações → Recursos locais**, use **Consultar catálogo do Strata** para comparar os
-pacotes nativos do Inkling disponíveis no momento. A sugestão usa a VRAM detectada na GPU NVIDIA
-ou a memória unificada do Apple Silicon. A instalação das versões do catálogo externo acontece no
+pacotes nativos do Inkling disponíveis no momento. A sugestão usa a VRAM detectada na GPU NVIDIA. A instalação das versões do catálogo externo acontece no
 Strata. Desative o Assistente gerenciado antes de usar outro modelo para a mesma função.
 
 1. No computador que roda o Pluma Health, instale o aplicativo do fornecedor pelo

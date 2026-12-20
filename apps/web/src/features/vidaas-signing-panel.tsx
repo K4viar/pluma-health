@@ -276,7 +276,7 @@ export function VidaasSigningPanel({
         } else if (provider === "pkcs11")
           input = { param: { id: state.id }, json: { provider, reviewed: true, password } };
         else {
-          const algorithm = /Linux/u.test(navigator.userAgent) ? "sha512" : "sha256";
+          const algorithm = "sha256";
           const hash = await requestSigning(clinicalSigningHash, path + "/serpro-hash", "$post", {
             param: { id: state.id },
             json: { reviewed: true, algorithm },

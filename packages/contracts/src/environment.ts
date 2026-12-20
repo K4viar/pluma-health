@@ -5,7 +5,7 @@ import { NonEmptyString, UrlString } from "./schema";
 export const deploymentModeSchema = Schema.Literals(["local", "self-hosted", "hosted-staging"]);
 export type DeploymentMode = typeof deploymentModeSchema.Type;
 
-const PlumaPlatformOsSchema = Schema.Literals(["windows", "linux", "darwin", "unknown"]);
+const PlumaPlatformOsSchema = Schema.Literals(["windows", "unknown"]);
 const PlumaPlatformArchSchema = Schema.Literals(["x64", "arm64", "other"]);
 const PlumaAccessProviderSchema = Schema.Literals(["loopback", "lan", "tailscale", "manual"]);
 const PlumaEndpointReachabilitySchema = Schema.Literals(["loopback", "lan", "tailnet"]);

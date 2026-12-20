@@ -76,7 +76,6 @@ const StrataModelId = Schema.Literals(["SQ-10", "SQ-15", "SQ-20"]);
 export const StrataModelCatalog = Schema.Struct({
   hardware: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("nvidia"), vramGiB: Schema.Number }),
-    Schema.Struct({ kind: Schema.Literal("appleSilicon"), memoryGiB: Schema.Number }),
     Schema.Struct({ kind: Schema.Literal("unknown") }),
   ]),
   models: Schema.Array(
@@ -84,7 +83,6 @@ export const StrataModelCatalog = Schema.Struct({
       id: StrataModelId,
       downloadBytes: Schema.Number,
       recommendedVramGiB: Schema.Number,
-      recommendedUnifiedGiB: Schema.Number,
     }),
   ),
   recommendedModel: Schema.NullOr(StrataModelId),

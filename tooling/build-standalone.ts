@@ -52,11 +52,12 @@ const hostTarget =
 const target = values.target ?? hostTarget;
 // Bun AOT only supports the host target. Keep cross-builds and explicit baseline CPUs portable.
 const aot = target === hostTarget;
-const targetParts = /^bun-(windows|linux|darwin)-(x64|arm64)(?:-baseline)?$/u.exec(target);
-if (!targetParts) throw new Error("Unsupported release target");
-const [, platform, arch] = targetParts;
-const leanTarget = `bun-${platform}-${arch}`;
-const leanName = platform === "windows" ? "medcalc_native.exe" : "medcalc_native";
+// Only the shared test and staging server uses a non-Windows host build.
+const windows = /^bun-windows-x64(?:-baseline)?$/u.test(target);
+if (!windows && (values.target !== undefined || !/^bun-linux-(?:x64|arm64)$/u.test(hostTarget)))
+  throw new Error("Unsupported release target");
+const leanTarget = windows ? "bun-windows-x64" : hostTarget;
+const leanName = windows ? "medcalc_native.exe" : "medcalc_native";
 if (!values["lean-bin"] && leanTarget !== hostTarget)
   throw new Error(
     `Cross-platform build for ${target} requires --lean-bin <path to ${leanName}> from the target platform`,
@@ -72,8 +73,7 @@ if ((await executableTarget(Bun.file(leanSource))) !== leanTarget)
   throw new Error(`Native Lean engine at "${leanSource}" does not match ${leanTarget}`);
 
 const outfile = resolve(
-  values.outfile ??
-    join(root, "output/release", platform === "windows" ? "pluma-health.exe" : "pluma-health"),
+  values.outfile ?? join(root, "output/release", windows ? "pluma-health.exe" : "pluma-health"),
 );
 const leanOutput = join(dirname(outfile), leanName);
 if (outfile === leanOutput || outfile === leanSource)
@@ -88,14 +88,6 @@ async function executableTarget(file: Bun.BunFile): Promise<string | undefined> 
     const machine = header.readUInt16LE(18);
     return machine === 62 ? "bun-linux-x64" : machine === 183 ? "bun-linux-arm64" : undefined;
   }
-  if (header.readUInt32LE(0) === 0xfeedfacf && header.readUInt32LE(12) === 2) {
-    const cpu = header.readUInt32LE(4);
-    return cpu === 0x01000007
-      ? "bun-darwin-x64"
-      : cpu === 0x0100000c
-        ? "bun-darwin-arm64"
-        : undefined;
-  }
   if (header.readUInt16LE(0) === 0x5a4d) {
     const offset = header.readUInt32LE(0x3c);
     const pe = Buffer.from(await file.slice(offset, offset + 26).arrayBuffer());
@@ -104,11 +96,7 @@ async function executableTarget(file: Bun.BunFile): Promise<string | undefined> 
     const flags = pe.readUInt16LE(22);
     if (!(flags & 0x2) || flags & 0x2000) return undefined;
     const machine = pe.readUInt16LE(4);
-    return machine === 0x8664
-      ? "bun-windows-x64"
-      : machine === 0xaa64
-        ? "bun-windows-arm64"
-        : undefined;
+    return machine === 0x8664 ? "bun-windows-x64" : undefined;
   }
   return undefined;
 }
@@ -187,67 +175,28 @@ try {
   });
   const stagedManifest = join(stage, "pluma-assets-manifest.json");
   writeFileSync(stagedManifest, JSON.stringify(entries));
-  async function compile(path: string, ...flags: string[]) {
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        "build",
-        "--compile",
-        ...(aot ? ["--aot", "--trim", "--no-compile-function-source"] : []),
-        ...flags,
-        "--target=" + target,
-        "--outfile=" + path,
-        ...(path === outfile ? ["--metafile=" + metadata] : []),
-        "--define=PLUMA_RELEASE_RELAY_URL=" + JSON.stringify(telemetryRelayUrl),
-        "--no-compile-autoload-dotenv",
-        "--no-compile-autoload-bunfig",
-        "--no-compile-autoload-tsconfig",
-        "--no-compile-autoload-package-json",
-        "--asset=" + assets,
-        "--asset=" + stagedManifest,
-        "apps/server/src/server.ts",
-        "packages/server-runtime/src/services/clinical-archive-worker.ts",
-      ],
-      { cwd: root, stdout: "inherit", stderr: "inherit" },
-    );
-    if ((await child.exited) !== 0) throw new Error("Standalone compilation failed");
-  }
-
-  if (aot && platform === "linux") {
-    // Bun can record startup order only on Linux. Never use the operator's home or vault.
-    const recorder = join(stage, "recorder");
-    const order = join(stage, "startup.order");
-    await compile(recorder, "--aot-record-order");
-    const run = Bun.spawnSync(
-      [
-        recorder,
-        "--desktop-shell",
-        "--no-open",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        "0",
-        "--vault",
-        join(stage, "profile.plumavault"),
-        "--shutdown-on-stdin-close",
-      ],
-      {
-        cwd: stage,
-        env: {
-          HOME: stage,
-          TMPDIR: stage,
-          PLUMA_DISABLE_OS_KEYRING: "1",
-          BUN_AOT_ORDER_OUT: order,
-        },
-        stdin: "ignore",
-        stderr: "inherit",
-        timeout: 30_000,
-      },
-    );
-    if (!run.success || !run.stdout.includes("native-server.ready") || !statSync(order).size)
-      throw new Error("Failed to record standalone startup");
-    await compile(outfile, "--aot-order=" + order);
-  } else await compile(outfile);
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "build",
+      "--compile",
+      ...(aot ? ["--aot", "--trim", "--no-compile-function-source"] : []),
+      "--target=" + target,
+      "--outfile=" + outfile,
+      "--metafile=" + metadata,
+      "--define=PLUMA_RELEASE_RELAY_URL=" + JSON.stringify(telemetryRelayUrl),
+      "--no-compile-autoload-dotenv",
+      "--no-compile-autoload-bunfig",
+      "--no-compile-autoload-tsconfig",
+      "--no-compile-autoload-package-json",
+      "--asset=" + assets,
+      "--asset=" + stagedManifest,
+      "apps/server/src/server.ts",
+      "packages/server-runtime/src/services/clinical-archive-worker.ts",
+    ],
+    { cwd: root, stdout: "inherit", stderr: "inherit" },
+  );
+  if ((await child.exited) !== 0) throw new Error("Standalone compilation failed");
   copyFileSync(stagedManifest, assetManifest);
 } finally {
   rmSync(stage, { recursive: true, force: true });
@@ -270,9 +219,8 @@ copyFileSync(
   join(root, "packages/contracts/src/realtime/funnel1-defaults.json"),
   join(nemotronOutput, "funnel1-defaults.json"),
 );
-if (process.platform !== "win32" && platform !== "windows") chmodSync(leanOutput, 0o755);
-if (((platform === "windows" || platform === "linux") && arch === "x64") || platform === "darwin")
-  await exportPortableResources(root, dirname(outfile), platform + "-" + arch);
+if (!windows) chmodSync(leanOutput, 0o755);
+if (windows) await exportPortableResources(root, dirname(outfile));
 const receipt = {
   version: 1,
   target,

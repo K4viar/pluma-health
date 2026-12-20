@@ -10,7 +10,7 @@ const base = {
   app_version: Schema.String.check(
     Schema.isPattern(/^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)(?:\.\d{1,5})?)?$/u),
   ),
-  platform: Schema.Literals(["linux", "win32", "darwin"]),
+  platform: Schema.Literals(["win32", "unknown"]),
   architecture: Schema.Literals(["x64", "arm64"]),
   $process_person_profile: Schema.Literal(false),
   $geoip_disable: Schema.Literal(true),

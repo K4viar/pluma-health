@@ -81,17 +81,15 @@ async function createManagedResources(
   const configDirectory = process.env.PLUMA_DESKTOP_USER_DATA;
   if (
     !options.desktopShell ||
-    !(
-      ((process.platform === "win32" || process.platform === "linux") && process.arch === "x64") ||
-      process.platform === "darwin"
-    ) ||
+    process.platform !== "win32" ||
+    process.arch !== "x64" ||
     !configDirectory
   )
     return undefined;
   const packaged = Bun.embeddedFiles.length > 0;
   const serverDirectory = dirname(process.execPath);
   const uv = packaged
-    ? join(serverDirectory, process.platform === "win32" ? "uv.exe" : "uv")
+    ? join(serverDirectory, "uv.exe")
     : (process.env.PLUMA_DEV_UV ?? Bun.which("uv"));
   if (!uv || !existsSync(uv)) return undefined;
   const localAi = packaged
@@ -103,13 +101,7 @@ async function createManagedResources(
     configDirectory,
     defaultDirectory:
       process.env.PLUMA_DEV_DATA_DIR ??
-      (process.platform === "win32"
-        ? join(
-            localDataHome(process.platform, process.env, homedir(), join),
-            "Pluma Health",
-            "data",
-          )
-        : join(configDirectory, "resources")),
+      join(localDataHome(process.platform, process.env, homedir(), join), "Pluma Health", "data"),
     uv,
     project,
     ocrSidecar: join(localAi, "ocr_sidecar.py"),
@@ -119,10 +111,7 @@ async function createManagedResources(
       : (process.env.PLUMA_DEV_VC_RUNTIME ??
         join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32")),
     nemotronSidecar: sidecarPath,
-    systemTar:
-      process.platform === "win32"
-        ? join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "tar.exe")
-        : "/usr/bin/tar",
+    systemTar: join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "tar.exe"),
     ocrSample: join(project, "ocr-test.png"),
     speechSample: join(project, "speech-test.pcm"),
   });
@@ -482,7 +471,6 @@ export async function runServerCli(): Promise<void> {
       "nemotron-directory": { type: "string" },
       "local-ai-directory": { type: "string" },
       "desktop-shell": { type: "boolean" },
-      open: { type: "boolean" },
       "no-open": { type: "boolean" },
       "shutdown-on-stdin-close": { type: "boolean" },
       help: { type: "boolean" },
@@ -649,14 +637,9 @@ export async function runServerCli(): Promise<void> {
       runtime: Bun.version,
     }) + "\n",
   );
-  if (!desktopShell && !values["no-open"] && (values.open || process.platform === "win32")) {
+  if (!desktopShell && !values["no-open"] && process.platform === "win32") {
     try {
-      const command =
-        process.platform === "win32"
-          ? ["rundll32.exe", "url.dll,FileProtocolHandler", app.url]
-          : process.platform === "darwin"
-            ? ["open", app.url]
-            : ["xdg-open", app.url];
+      const command = ["rundll32.exe", "url.dll,FileProtocolHandler", app.url];
       const child = Bun.spawn(command, { stdout: "ignore", stderr: "ignore" });
       child.unref();
     } catch {

@@ -54,14 +54,8 @@ export function resolveServerLaunchSpec(
       throw new Error("Diretório de recursos do aplicativo não informado.");
     }
     const serverDir = resolve(options.resourcesPath, "server");
-    const serverBinary = join(
-      serverDir,
-      process.platform === "win32" ? "pluma-health.exe" : "pluma-health",
-    );
-    const leanBinary = join(
-      serverDir,
-      process.platform === "win32" ? "medcalc_native.exe" : "medcalc_native",
-    );
+    const serverBinary = join(serverDir, "pluma-health.exe");
+    const leanBinary = join(serverDir, "medcalc_native.exe");
     if (!existsSync(serverBinary)) {
       throw new Error(`Executável do servidor não encontrado em "${serverBinary}".`);
     }
@@ -276,14 +270,6 @@ export class DesktopServerManager {
         child.stdin?.end();
       } catch {
         child.stdin?.destroy();
-      }
-
-      if (process.platform !== "win32" && child.exitCode === null && child.signalCode === null) {
-        try {
-          child.kill("SIGTERM");
-        } catch {
-          done();
-        }
       }
     });
 
