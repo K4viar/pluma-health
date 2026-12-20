@@ -18,7 +18,6 @@ export async function downloadVerifiedInstaller(
   destination: string,
   manifest: { url: string; bytes: number; sha256: string },
   fetcher: typeof fetch = fetch,
-  markAsInternetDownload = process.platform === "win32",
 ) {
   const directory = await mkdtemp(join(tmpdir(), "pluma-vidaas-installer-"));
   const staged = join(directory, "installer.exe");
@@ -53,10 +52,8 @@ export async function downloadVerifiedInstaller(
       throw new Error("O instalador mudou ou falhou na verificação de integridade.");
     await copyFile(staged, destination, constants.COPYFILE_EXCL);
     published = true;
-    if (markAsInternetDownload) {
-      // Preserve Windows internet-origin warnings. Never launch an unsigned executable.
-      await writeFile(destination + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
-    }
+    // Preserve Windows internet-origin warnings. Never launch an unsigned executable.
+    await writeFile(destination + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
   } catch (error) {
     if (published) await rm(destination, { force: true });
     throw error;

@@ -36,11 +36,7 @@ export function registerNativeEnvironmentRoutes(
           serverVersion: appVersion,
           databaseLabel: "clinic.plumavault",
           platform: {
-            os: ["win32", "linux", "darwin"].includes(process.platform)
-              ? process.platform === "win32"
-                ? "windows"
-                : process.platform
-              : "unknown",
+            os: process.platform === "win32" ? "windows" : "unknown",
             arch: ["x64", "arm64"].includes(process.arch) ? process.arch : "other",
           },
           capabilities: {

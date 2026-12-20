@@ -12,11 +12,7 @@ export function formatSessionDevice(userAgent: string | null | undefined): strin
       ? "iOS"
       : /Windows/u.test(ua)
         ? "Windows"
-        : /Macintosh|Mac OS X|Darwin\//u.test(ua)
-          ? "macOS"
-          : /Linux/u.test(ua)
-            ? "Linux"
-            : "";
+        : "";
 
   const client = /HeadlessChrome/u.test(ua)
     ? "Chrome (automatizado)"

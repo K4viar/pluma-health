@@ -8,10 +8,7 @@ export function acquireDesktopInstance(
   appData: string,
   profile: string,
 ) {
-  const resolved = resolve(profile);
-  const key = createHash("sha256")
-    .update(process.platform === "win32" ? resolved.toLowerCase() : resolved)
-    .digest("hex");
+  const key = createHash("sha256").update(resolve(profile).toLowerCase()).digest("hex");
   const lockDirectory = join(appData, ".pluma-health-instances", key);
   mkdirSync(lockDirectory, { recursive: true });
   app.setPath("userData", lockDirectory);

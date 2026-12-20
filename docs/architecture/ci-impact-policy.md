@@ -15,7 +15,7 @@ The protected `release-gate` context remains mandatory. The planner reads the ch
 | Python sidecar | Relevant server/clinical validation and CPU inference-selection, PII, refinement and WebSocket fallback checks. No GPU model downloads in hosted PR jobs. |
 | Lean source / clinical evidence / shared contracts | Verified native engine, affected consumers, safety invariants; evidence hashes and cache inputs are checked. |
 | Unknown global files, package manifests, root lock/config, CI selection policy | Full validation. |
-| `release/*` PR, `v*` tag or `workflow_dispatch` | Full Linux CI suite plus the applicable separate native smoke workflow. |
+| `release/*` PR, `v*` tag or `workflow_dispatch` | Full shared CI suite plus the applicable Windows x64 smoke workflow. |
 
 Workspace-level selection is intentionally conservative, not a claim of perfect file-level call-graph coverage. The small explicit journey map in `tooling/ci-impact.py` is part of the review contract: when a feature gains a new integration, update the map and its tests. Do not weaken the global lint, compiler, typecheck, boundary, parity, hygiene or dependency audit gates for code PRs. Do not mock or reduce Argon2id parameters just to improve test duration.
 

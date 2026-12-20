@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import {
+  type Appointment,
   createAppointmentInputSchema,
   updateAppointmentInputSchema,
   appointmentListQuerySchema,
@@ -25,25 +26,26 @@ export class NativeAgenda {
         : null;
     if (end && !query.startsBefore) end.setDate(end.getDate() + 1);
     const order = start || end ? 1 : -1;
-    const appointments = this.context
-      .list("appointment")
-      .map((record) => record.entity)
-      .filter((value) => {
-        if (query.clinicianUserId && value.clinicianUserId !== query.clinicianUserId) return false;
-        if (query.status && value.status !== query.status) return false;
-        if (query.patientId && value.patientId !== query.patientId) return false;
-        const timestamp = Date.parse(value.startsAt);
-        if (start && timestamp < start.getTime()) return false;
-        if (end && timestamp >= end.getTime()) return false;
-        return true;
-      })
-      .toSorted(
-        (a, b) =>
-          order * (Date.parse(a.startsAt) - Date.parse(b.startsAt)) || a.id.localeCompare(b.id),
-      );
+    const since = start?.getTime() ?? -Infinity;
+    const until = end?.getTime() ?? Infinity;
+    const matches: { appointment: Appointment; timestamp: number }[] = [];
+    for (const { entity: appointment } of this.context.list("appointment")) {
+      if (query.clinicianUserId && appointment.clinicianUserId !== query.clinicianUserId) continue;
+      if (query.status && appointment.status !== query.status) continue;
+      if (query.patientId && appointment.patientId !== query.patientId) continue;
+      const timestamp = Date.parse(appointment.startsAt);
+      if (timestamp < since || timestamp >= until) continue;
+      matches.push({ appointment, timestamp });
+    }
+    matches.sort(
+      (a, b) =>
+        order * (a.timestamp - b.timestamp) || a.appointment.id.localeCompare(b.appointment.id),
+    );
     return {
-      appointments: appointments.slice(query.offset, query.offset + query.limit),
-      total: appointments.length,
+      appointments: matches
+        .slice(query.offset, query.offset + query.limit)
+        .map(({ appointment }) => appointment),
+      total: matches.length,
     };
   }
   create(input: unknown) {

@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain, nativeTheme, type IpcMainEvent } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, type IpcMainEvent } from "electron";
 import { basename, join } from "node:path";
 import {
   attachWindowThemeSync,
@@ -33,6 +33,7 @@ export function showCleanup(layout: StorageLayout, assetDirectory: string): Prom
     show: false,
     webPreferences: {
       contextIsolation: true,
+      devTools: !app.isPackaged,
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,

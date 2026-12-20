@@ -4,8 +4,10 @@ import { VidaasConnectInstall } from "./vidaas-connect-install";
 import type { UserSession } from "@pluma/contracts/auth";
 import { ThemeToggle, useTheme } from "@pluma/medcalc-ui";
 import { usePerformanceMode } from "@pluma/ui";
+import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ClinicalMacrosDialog } from "../../components/clinical-editor-macros-dialog";
+import { getDesktopWindow } from "../../components/desktop-window-chrome";
 import { Button, Field, Panel, Select } from "../../components/ui/primitives";
 import { useClinicalMacros, useEditorPreferences } from "../../lib/editor-preferences";
 import { NativeBackupPanel } from "../native-backup-panel";
@@ -223,7 +225,7 @@ export function GeneralSettingsSection({
             target="_blank"
             rel="noopener noreferrer"
           >
-            Instalar Assinador SERPRO (Windows / macOS / Linux)
+            Instalar Assinador SERPRO (Windows)
           </a>
           <p>
             No Windows, o certificado instalado pode assinar o próprio PDF. No SERPRO, preserve o
@@ -258,6 +260,40 @@ export function BackupSettings({ manage }: { manage: boolean }) {
       <p className="text-sm text-clinical-muted">
         Cópias de segurança e restauração são gerenciadas pelo administrador.
       </p>
+    </Panel>
+  );
+}
+
+export function DesktopLocalDataPanel() {
+  const openCleanup = getDesktopWindow()?.openLocalDataCleanup;
+  const cleanup = useMutation({ mutationFn: async () => openCleanup?.() });
+  if (!openCleanup) return null;
+
+  return (
+    <Panel>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold md:text-base">Dados locais deste computador</h2>
+          <p className="mt-1 text-xs text-clinical-muted">
+            Encerra o aplicativo e abre o assistente para remover caches, modelos de IA,
+            configurações, backups padrão ou o cofre antes de desinstalar.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={cleanup.isPending}
+          onClick={() => cleanup.mutate()}
+        >
+          {cleanup.isPending ? "Abrindo assistente…" : "Remover dados locais…"}
+        </Button>
+      </div>
+      {cleanup.isError ? (
+        <p role="alert" className="mt-2 text-xs text-clinical-danger-ink">
+          Não foi possível abrir o assistente de limpeza.
+        </p>
+      ) : null}
     </Panel>
   );
 }

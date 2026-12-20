@@ -47,8 +47,7 @@ export function VidaasConnectInstall() {
         </>
       ) : (
         <p className="text-clinical-muted">
-          Para baixar diretamente pelo Pluma, abra o aplicativo desktop local no Windows. No macOS,
-          use o site oficial; assinatura nativa ainda não homologada.
+          Para baixar diretamente pelo Pluma, abra o aplicativo desktop local no Windows.
         </p>
       )}
       <a

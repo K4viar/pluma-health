@@ -121,7 +121,6 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
         id: "SQ-10",
         downloadBytes: 10_471_526_400,
         recommendedVramGiB: 12,
-        recommendedUnifiedGiB: 16,
       },
     ],
     recommendedModel: "SQ-10",

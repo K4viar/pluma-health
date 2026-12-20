@@ -1,5 +1,5 @@
 import {
-  type LocalResourceId,
+  LocalResourceId,
   LocalResourceVerification,
   type LocalResourceAction,
   type LocalResourceCommand,
@@ -19,7 +19,7 @@ import {
 import { realpath, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { totalmem } from "node:os";
-import { catalog, resourcePackages, supportedResources, type ResourceRelease } from "./catalog";
+import { catalog, resourcePackages, type ResourceRelease } from "./catalog";
 import { importArtifact, inOrder } from "./artifacts";
 import { fetchStrataModelCatalog } from "./strata-catalog";
 import {
@@ -152,7 +152,6 @@ export class LocalResources {
   }
 
   installation(id: LocalResourceId, allowDisabled = false): ResourceFiles | undefined {
-    if (!supportedResources().includes(id)) return undefined;
     const entry = this.entries[id];
     const release = releaseFor(id, entry?.version);
     if (!release || (!allowDisabled && !entry?.enabled)) return undefined;
@@ -168,7 +167,6 @@ export class LocalResources {
   }
 
   status(): LocalResourcesStatus {
-    const ids = supportedResources();
     const now = performance.now();
     const speedExpired = now - this.downloadSampleAt > 1500;
     if (
@@ -187,11 +185,11 @@ export class LocalResources {
     return {
       directory: this.directory,
       availableDiskBytes: this.diskSample.bytes,
-      supported: ids.length > 0,
+      supported: true,
       installingAll: this.installingAll,
       batchIds: this.batchIds,
       cancelling: this.stopAfterCurrent || Boolean(this.operation?.signal.aborted),
-      resources: ids.map((id) => {
+      resources: LocalResourceId.literals.map((id) => {
         const entry = this.entries[id];
         const { stable, previous } = catalog[id];
         let sample = this.resourceSample.get(id);
@@ -324,7 +322,7 @@ export class LocalResources {
     }
     if (input.kind === "importInkling") {
       const id = "assistant";
-      if (!supportedResources().includes(id) || this.entries[id]?.enabled)
+      if (this.entries[id]?.enabled)
         throw new AppError("Desative o Assistente antes de importar o modelo.", 409);
       const pkg = resourcePackages.inkling;
       const model = pkg.files.find((item) => item.name.endsWith(".strata"));
@@ -352,8 +350,6 @@ export class LocalResources {
       return this.status();
     }
     const { id } = input;
-    if (!supportedResources().includes(id))
-      throw new AppError("Este recurso não tem um motor compatível com este sistema.", 409);
     if (input.kind === "enable") {
       const entry = this.entries[id];
       if (!entry || !this.installation(id, true) || (input.enabled && !entry.verification?.ready))
@@ -476,7 +472,7 @@ export class LocalResources {
       paths.interpreter &&
       paths.interpreter !== paths.runtime &&
       paths.interpreter !== preserved?.interpreter &&
-      !supportedResources().some((id) => {
+      !LocalResourceId.literals.some((id) => {
         const { stable, previous } = catalog[id];
         return [stable, previous].some((release) => {
           if (!release) return false;
@@ -538,7 +534,7 @@ export class LocalResources {
         !this.entries.ocr &&
         !this.entries.transcription &&
         !this.entries.deidentification &&
-        !supportedResources().some((resource) => {
+        !LocalResourceId.literals.some((resource) => {
           const { stable, previous } = catalog[resource];
           return [stable, previous].some((release) => {
             if (!release) return false;
@@ -559,7 +555,7 @@ export class LocalResources {
     }
     const verified = new Set<string>();
     const protectedPaths = new Set(
-      supportedResources().flatMap((other) => {
+      LocalResourceId.literals.flatMap((other) => {
         if (other === id || !this.entries[other]?.enabled) return [];
         const installed = this.installation(other);
         return installed?.interpreter ? [installed.interpreter] : [];

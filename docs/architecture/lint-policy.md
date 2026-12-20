@@ -1,7 +1,7 @@
 # Lint e compilação React
 
 `bun run lint` exige zero avisos e erros no código inteiro. Não há baseline de avisos aceitos.
-O comando usa o Bun canary fixado no projeto e também executa a política de comentários e a
+O comando usa o linter nativo do Bun fixado no projeto e também executa a política de comentários e a
 checagem de compilação de todas as fontes de frontend, inclusive componentes fora do grafo de
 importação da versão atual. `bun run lint:strict` é um alias desse mesmo gate.
 

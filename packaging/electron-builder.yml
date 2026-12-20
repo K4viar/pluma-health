@@ -18,14 +18,11 @@ extraResources:
   - from: output/release
     to: server
     filter:
-      - pluma-health
       - pluma-health.exe
-      - medcalc_native
       - medcalc_native.exe
       - nemotron/*.py
       - nemotron/funnel1-defaults.json
       - uv.exe
-      - uv
       - vc-runtime/*.dll
       - local-ai/ocr_sidecar.py
       - local-ai/pii_sidecar.py
@@ -55,18 +52,3 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-linux:
-  executableName: pluma-health
-  target:
-    - target: AppImage
-      arch:
-        - x64
-  category: Science;MedicalSoftware
-  icon: packaging/linux/pluma-health.svg
-mac:
-  target: dmg
-  category: public.app-category.medical
-  hardenedRuntime: true
-  gatekeeperAssess: false
-  entitlements: packaging/macos/entitlements.mac.plist
-  entitlementsInherit: packaging/macos/entitlements.mac.inherit.plist

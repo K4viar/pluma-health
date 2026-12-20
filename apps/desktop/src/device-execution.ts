@@ -70,9 +70,6 @@ function workerLaunch(options: WorkerOptions) {
     "TMPDIR",
     "LOCALAPPDATA",
     "APPDATA",
-    "XDG_DATA_HOME",
-    "XDG_CONFIG_HOME",
-    "XDG_CACHE_HOME",
     "LANG",
     "LC_ALL",
   ];
@@ -268,7 +265,8 @@ export function registerDeviceExecution(
         detail:
           "Origem: " +
           origin +
-          "\nEsta página poderá solicitar OCR, desidentificação, transcrição e decisões usando os modelos instalados neste computador. Apenas os dados fornecidos pela página serão processados. A autorização termina ao recarregar ou fechar a janela.",
+          "\nEsta página poderá solicitar OCR, desidentificação, transcrição e decisões usando os modelos instalados neste computador. Apenas os dados fornecidos pela página serão processados. A autorização termina ao recarregar ou fechar a janela.\n" +
+          "Para revogar, pressione Ctrl+Shift+F8.",
         buttons: ["Cancelar", "Permitir nesta janela"],
         defaultId: 0,
         cancelId: 0,

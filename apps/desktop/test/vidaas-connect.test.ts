@@ -19,21 +19,22 @@ test("installer publishes only exact pinned bytes and refuses overwriting files"
   };
   try {
     await expect(
-      downloadVerifiedInstaller(destination, manifest, fetcher("x".repeat(manifest.bytes)), false),
+      downloadVerifiedInstaller(destination, manifest, fetcher("x".repeat(manifest.bytes))),
     ).rejects.toThrow();
     await expect(readFile(destination)).rejects.toThrow();
     await expect(
-      downloadVerifiedInstaller(destination, manifest, fetcher(content + "x"), false),
+      downloadVerifiedInstaller(destination, manifest, fetcher(content + "x")),
     ).rejects.toThrow();
     await expect(readFile(destination)).rejects.toThrow();
     await writeFile(destination, "existing");
     await expect(
-      downloadVerifiedInstaller(destination, manifest, fetcher(content), false),
+      downloadVerifiedInstaller(destination, manifest, fetcher(content)),
     ).rejects.toThrow();
     expect(await readFile(destination, "utf8")).toBe("existing");
     await rm(destination);
-    await downloadVerifiedInstaller(destination, manifest, fetcher(content), false);
+    await downloadVerifiedInstaller(destination, manifest, fetcher(content));
     expect(await readFile(destination, "utf8")).toBe(content);
+    expect(await readFile(destination + ":Zone.Identifier", "utf8")).toContain("ZoneId=3");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

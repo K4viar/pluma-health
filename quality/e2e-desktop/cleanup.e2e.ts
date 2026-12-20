@@ -30,6 +30,13 @@ test("installed cleanup UI loads its assets and cancels without deleting data", 
   });
   try {
     const page = await app.firstWindow();
+    const window = await app.browserWindow(page);
+    expect(
+      await window.evaluate(({ webContents }) => {
+        webContents.openDevTools();
+        return webContents.devToolsWebContents === null;
+      }),
+    ).toBe(true);
     await expect(page.getByRole("checkbox")).toHaveCount(5);
     await expect(page.locator("input:checked")).toHaveCount(0);
     await expect
@@ -68,7 +75,6 @@ test("cleanup window defaults to preservation and confirms only selected categor
       const layout = {
         appData: join(caseDir, "profile"),
         dataHome: join(caseDir, "data"),
-        platform: process.platform,
       };
       const profile = selectProfile(layout);
       const vault = join(profile, "clinic.plumavault");

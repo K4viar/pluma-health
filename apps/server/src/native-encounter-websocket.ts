@@ -35,6 +35,7 @@ const decodeControl = Schema.decodeUnknownSync(EncounterClientControl, {
 const encodeMessage = Schema.encodeSync(EncounterServerMessage);
 const captureProtocol = /^pluma-capture\.([\w-]{43})$/u;
 const binaryLimit = 256 * 1024;
+const messageLimit = 32;
 
 export function registerNativeEncounterWebSocket(
   app: Hono,
@@ -127,6 +128,8 @@ export function registerNativeEncounterWebSocket(
       };
       let inbound = Promise.resolve();
       let received = 0;
+      // Only the serial queue should pause reads. Detached audio jobs may need a stop or abort.
+      let queued = 0;
       let subscription: Fiber.Fiber<void, unknown> | undefined;
       let timer: ReturnType<typeof setInterval> | undefined;
       let verifying: Promise<void> | undefined;
@@ -244,13 +247,16 @@ export function registerNativeEncounterWebSocket(
             })
             .catch(() => close(socket, 1008, "Sessão encerrada."));
         },
-        onMessage: (event, socket) => {
+        onMessage: (event, socket: WSContext<Bun.ServerWebSocket<unknown>>) => {
           if (!hasAccess(socket)) return;
-          if (received >= 32) {
+          if (received >= messageLimit) {
             close(socket, 1008, "Limite de mensagens.");
             return;
           }
           received++;
+          // Leave room for messages Bun has already read from the socket.
+          queued++;
+          if (queued === messageLimit / 4) socket.raw?.pause();
           const data = event.data;
           let pendingAudio = false;
           inbound = inbound
@@ -504,6 +510,8 @@ export function registerNativeEncounterWebSocket(
             .catch((error: unknown) => respondToError(socket, error))
             .finally(() => {
               if (!pendingAudio) received--;
+              queued--;
+              if (queued === 0 && open && socket.raw?.isPaused) socket.raw.resume();
             });
         },
         onClose: () => {

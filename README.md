@@ -3,11 +3,11 @@
 Pluma Health is a Brazilian Portuguese clinical workspace with MedCalc evaluation and scores
 embedded in encounters. The primary host is the **Pluma Health Desktop**
 Electron application (`apps/desktop`) for Windows, supporting up to five
-concurrent clinicians over localhost, clinic LAN, or Tailscale. Linux and macOS desktop support is paused pending certificate-signing interoperability.
+concurrent clinicians over localhost, clinic LAN, or Tailscale.
 
 Pluma Health Desktop embeds `apps/server`, the native Lean clinical engine (`medcalc_native`),
 the encrypted SQLite vault, and local AI sidecars, and renders `apps/web` inside its window.
-Closing the Electron app gracefully shuts down the embedded server (including on macOS) and
+Closing the Electron app gracefully shuts down the embedded server and
 disconnects all connected Web and Android clients.
 
 `apps/web` (served same-origin by the Electron host) and `apps/android` (connecting over HTTPS,
@@ -19,7 +19,7 @@ authorized route and credential. Local inference does not require a PII model.
 
 ## Run the application
 
-Launch the packaged **Pluma Health Desktop** application (Windows NSIS `.exe`), which bundles `pluma-health(.exe)` and `medcalc_native(.exe)` with embedded web assets
+Launch the packaged **Pluma Health Desktop** application (Windows NSIS `.exe`), which bundles `pluma-health.exe` and `medcalc_native.exe` with embedded web assets
 and requires no Node or Bun installation on the operator's computer.
 
 By default, the embedded server listens on `127.0.0.1:8787` and stores its vault in the operating
@@ -58,17 +58,16 @@ platform runner to verify platform behavior. [Formal verification policy](docs/a
 
 ## Build the desktop and server distribution
 
-Run `bun run build` to build the Vite web bundle, compile the standalone server executable
-(`output/release/pluma-health(.exe)` + `medcalc_native(.exe)`), and bundle the Electron main/preload
-scripts (`apps/desktop/dist/`). Desktop installers use [electron-builder.yml](packaging/electron-builder.yml)
-for Windows (NSIS), Linux (`AppImage`), and macOS (`.dmg`). Run `bun run package:desktop`
-from the repository root to build the host platform's installer. Build each macOS DMG on its target architecture.
-Packaging checks that both embedded executables support the architecture of the Electron app.
+On Windows x64, run `bun run build` to build the Vite web bundle, compile the standalone server executable
+(`output/release/pluma-health.exe` + `medcalc_native.exe`), and bundle the Electron main/preload
+scripts (`apps/desktop/dist/`). Run `bun run package:desktop` from the repository root
+to create the [Windows x64 NSIS installer](packaging/electron-builder.yml). The build verifies
+the native engine architecture and checks that the required runtime files are packaged.
 
 For alpha releases, the native smoke workflow packages and uploads only the Windows x64 installer
-from a version-matched `v*-alpha*` tag. Linux and macOS desktop distribution and automatic native
-smoke checks are paused; their code and explicit manual diagnostic targets remain available.
-Shared Linux CI runners still validate common code and build Android. Workflow tokens remain read-only.
+from a version-matched `v*-alpha*` tag.
+Shared Ubuntu runners validate common code, build the standalone test server and sign Android
+artifacts in a protected environment. Only the Android publication job can write release assets.
 After the required release gates pass, download the Windows and signed Android artifacts from the
 same tag, generate `SHA256SUMS.txt`, and publish the GitHub prerelease as an authenticated maintainer.
 
@@ -84,8 +83,9 @@ between jobs. Local signing uses `PLUMA_ANDROID_KEYSTORE` and `PLUMA_ANDROID_STO
 The 0.0.2-alpha release starts a new Android signing identity: uninstall 0.0.1-alpha before installing
 it. Keep the new key backed up offline and reuse it in subsequent releases.
 
-For cross-platform standalone server builds, compile `medcalc_native` on the target platform from
-the same revision and pass it with `--lean-bin`:
+To cross-compile the Windows x64 standalone server, supply the matching Windows
+`medcalc_native.exe` built from the same revision and set `PLUMA_VC_REDIST_DIR` to the x64
+Visual C++ runtime directory. Run
 `bun run build:standalone --target=bun-windows-x64 --lean-bin=/path/to/medcalc_native.exe`.
 The compiled server disables dotenv, bunfig, tsconfig and package.json autoload.
 

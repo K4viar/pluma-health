@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { VaultLifecycleError } from "@pluma/contracts/vault";
 
 export interface OsKeyringAvailability {
@@ -24,69 +23,6 @@ function hasBunSecrets(): boolean {
   );
 }
 
-function checkLinuxSecretService(): OsKeyringAvailability {
-  if (process.env.PLUMA_DISABLE_OS_KEYRING === "1") {
-    return {
-      available: false,
-      reason: "Auto-desbloqueio pelo cofre do sistema desabilitado pela configuração local.",
-    };
-  }
-  const busAddress = process.env.DBUS_SESSION_BUS_ADDRESS;
-  const uid = typeof process.getuid === "function" ? process.getuid() : null;
-  const fallbackBus = uid !== null ? `/run/user/${uid}/bus` : null;
-  if (!busAddress && (!fallbackBus || !existsSync(fallbackBus))) {
-    return {
-      available: false,
-      reason: "Sessão D-Bus indisponível no Linux; cofre do SO não pode ser validado.",
-    };
-  }
-  try {
-    const probe = Bun.spawnSync(["busctl", "--user", "get-name-owner", "org.freedesktop.secrets"], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (probe.exitCode === 0) {
-      const owner = probe.stdout.toString("utf8").trim();
-      if (owner.length > 0) return { available: true, reason: null };
-    }
-  } catch {
-    return {
-      available: false,
-      reason: "Não foi possível confirmar o serviço Secret Service no Linux.",
-    };
-  }
-  try {
-    const fallback = Bun.spawnSync(
-      [
-        "gdbus",
-        "call",
-        "--session",
-        "--dest",
-        "org.freedesktop.DBus",
-        "--object-path",
-        "/org/freedesktop/DBus",
-        "--method",
-        "org.freedesktop.DBus.NameHasOwner",
-        "org.freedesktop.secrets",
-      ],
-      { stdout: "pipe", stderr: "pipe" },
-    );
-    if (fallback.exitCode === 0 && fallback.stdout.toString("utf8").includes("true")) {
-      return { available: true, reason: null };
-    }
-  } catch {
-    return {
-      available: false,
-      reason: "Serviço de chaveiro do sistema (org.freedesktop.secrets) indisponível.",
-    };
-  }
-  return {
-    available: false,
-    reason:
-      "Nenhum serviço de chaveiro criptografado (org.freedesktop.secrets) ativo nesta sessão Linux.",
-  };
-}
-
 const checkAvailability = async (): Promise<OsKeyringAvailability> => {
   if (!hasBunSecrets()) {
     return {
@@ -94,8 +30,7 @@ const checkAvailability = async (): Promise<OsKeyringAvailability> => {
       reason: "O runtime atual não expõe acesso ao cofre nativo do sistema operacional.",
     };
   }
-  if (process.platform === "linux") return checkLinuxSecretService();
-  if (process.platform === "darwin" || process.platform === "win32") {
+  if (process.platform === "win32") {
     if (process.env.PLUMA_DISABLE_OS_KEYRING === "1") {
       return {
         available: false,

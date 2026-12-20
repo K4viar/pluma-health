@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { WebSocket } from "ws";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { launch } from "./standalone-process";
 import { issueWebSocketProtocol } from "./native-http-helpers";
 const root = resolve(import.meta.dir, "../../..");
@@ -70,21 +71,25 @@ test("release build rejects an absent or foreign native engine before emitting a
   const directory = mkdtempSync(join(tmpdir(), "pluma-standalone-invalid-engine-"));
   try {
     const outfile = join(directory, "server.exe");
-    const onWindows = process.platform === "win32";
-    const foreignTarget = onWindows ? "bun-linux-x64" : "bun-windows-x64";
-    const localEngine = join(
-      root,
-      "formal/medcalc-lean/.lake/build/bin",
-      onWindows ? "medcalc_native.exe" : "medcalc_native",
-    );
+    const foreignEngine = join(directory, "foreign-engine");
+    // A valid 64-bit ELF header cannot be the Windows engine, even on a shared CI host.
+    const elf = Buffer.alloc(64);
+    elf.set([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
+    elf.writeUInt16LE(2, 16);
+    elf.writeUInt16LE(62, 18);
+    writeFileSync(foreignEngine, elf);
     const cases = [
       {
         args: ["--lean-bin", join(directory, "missing-engine")],
         message: "Native Lean engine missing",
       },
       {
-        args: ["--target", foreignTarget, "--lean-bin", localEngine],
-        message: `does not match ${foreignTarget}`,
+        args: ["--target", "bun-windows-x64", "--lean-bin", foreignEngine],
+        message: "does not match bun-windows-x64",
+      },
+      {
+        args: ["--target", "bun-linux-x64"],
+        message: "Unsupported release target",
       },
     ];
     const results = await Promise.all(
@@ -233,11 +238,36 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
       asset = html.match(/src="([^"]+\.js)"/u)?.[1];
     expect(asset).toBeTruthy();
     if (!asset) throw new Error("Embedded application module missing");
-    expect((await request(asset)).status).toBe(200);
+    const original = readFileSync(join(root, "apps/web/dist", asset));
+    const encoded = (accept: string) =>
+      fetch(origin + asset, {
+        headers: { "Accept-Encoding": accept },
+        decompress: false,
+      });
+    await Promise.all(
+      (
+        [
+          ["gzip, br", "br", brotliDecompressSync],
+          ["br;q=0.3, gzip", "gzip", gunzipSync],
+          ["gzip;q=0, br;q=0", null, (bytes: Buffer) => bytes],
+        ] as const
+      ).map(async ([accept, encoding, decode]) => {
+        const response = await encoded(accept);
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Content-Encoding")).toBe(encoding);
+        expect(response.headers.get("Vary")).toContain("Accept-Encoding");
+        expect(response.headers.get("Cache-Control")).toContain("no-store");
+        const wire = Buffer.from(await response.arrayBuffer());
+        if (encoding) expect(wire.byteLength).toBeLessThan(original.byteLength);
+        expect(decode(wire).equals(original)).toBe(true);
+      }),
+    );
+    expect((await encoded("*;q=0")).status).toBe(406);
     expect((await request("/.env")).status).toBe(404);
     expect((await request("/api/vault/create", "POST", { passphrase: recovery })).status).toBe(201);
     const administrator = {
       name: "Administradora sintética",
+      crm: "CRM-SP 12345",
       email: "standalone@example.invalid",
       password: "SYNTHETIC_STANDALONE_PASSWORD_4bd8",
     };
@@ -290,6 +320,38 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
         )
       ).status,
     ).toBe(200);
+    // The signing renderer and its fonts must load on first use with no packages on disk.
+    const exam = await request(
+      "/api/exam-requests",
+      "POST",
+      {
+        patientId: patient.id,
+        consultationId: consultation.id,
+        requestedExams: ["Exame sintético"],
+        clinicalIndication: "Indicação sintética",
+      },
+      cookie,
+    );
+    expect(exam.status).toBe(201);
+    const { examRequest } = await exam.json();
+    const prepared = await request(
+      "/api/vidaas/prepare",
+      "POST",
+      {
+        kind: "examRequest",
+        provider: "serpro",
+        cpf: "12345678909",
+        sourceId: examRequest.id,
+        expectedUpdatedAt: examRequest.updatedAt,
+      },
+      cookie,
+    );
+    expect(prepared.status).toBe(201);
+    const attempt = "/api/vidaas/attempts/" + (await prepared.json()).attemptId;
+    const preview = await request(attempt + "/preview", "GET", undefined, cookie);
+    expect(preview.status).toBe(200);
+    expect(Buffer.from(await preview.arrayBuffer()).toString("ascii", 0, 5)).toBe("%PDF-");
+    expect((await request(attempt, "DELETE", undefined, cookie)).status).toBe(200);
     const id = crypto.randomUUID(),
       completion = Promise.withResolvers<unknown>();
     socket = new WebSocket(

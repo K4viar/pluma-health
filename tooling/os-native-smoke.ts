@@ -14,13 +14,10 @@ import {
   VaultRecoveryKeyOutputSchema,
   VaultStatusSchema,
 } from "@pluma/contracts/vault";
-import { NativeJobSummarySchema } from "@pluma/contracts/vault-jobs";
+import { NativeJobSummarySchema, type NativeJobResult } from "@pluma/contracts/vault-jobs";
 
-const executable = resolve(
-  import.meta.dir,
-  "../output/release",
-  process.platform === "win32" ? "pluma-health.exe" : "pluma-health",
-);
+assert(process.platform === "win32" && process.arch === "x64", "Run native smoke on Windows x64");
+const executable = resolve(import.meta.dir, "../output/release/pluma-health.exe");
 const env = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !/^(PLUMA_|PLUMA_)/iu.test(name)),
 );
@@ -129,9 +126,14 @@ async function withServer<T>(
 
 function api(origin: string) {
   let cookie = "";
-  async function request(path: string, expected: number, body?: unknown) {
+  async function request(
+    path: string,
+    expected: number,
+    body?: unknown,
+    method: "GET" | "POST" | "PATCH" = body === undefined ? "GET" : "POST",
+  ) {
     const response = await fetch(origin + path, {
-      method: body === undefined ? "GET" : "POST",
+      method,
       headers: {
         Origin: origin,
         Cookie: cookie,
@@ -203,26 +205,29 @@ function checkMeta(directory: string, usesKeyring: boolean) {
   return decoded;
 }
 
-async function exportSnapshot(client: ReturnType<typeof api>, path: string) {
+async function createSnapshot(client: ReturnType<typeof api>, kind?: "clinical") {
   const accepted = await client.read(jobAccepted, "/api/vault/snapshots", 202, {
+    kind,
     requestId: crypto.randomUUID(),
   });
   const expires = Date.now() + 20_000;
-  const publishedId = async (): Promise<string> => {
+  const published = async (): Promise<Extract<NativeJobResult, { type: "snapshot" }>> => {
     assert(Date.now() < expires, "Snapshot job timed out");
     const { job } = await client.read(jobOutput, "/api/jobs/" + accepted.jobId, 200);
     if (job.status === "succeeded") {
       assert(job.result?.type === "snapshot", "Snapshot result missing");
-      return job.result.artifactId;
+      return job.result;
     }
     assert(job.status === "queued" || job.status === "running", `Snapshot job ${job.status}`);
     await Bun.sleep(150);
-    return publishedId();
+    return published();
   };
-  const response = await client.request(
-    "/api/vault/snapshots/" + (await publishedId()) + "/file",
-    200,
-  );
+  return published();
+}
+
+async function exportSnapshot(client: ReturnType<typeof api>, path: string) {
+  const { artifactId } = await createSnapshot(client);
+  const response = await client.request("/api/vault/snapshots/" + artifactId + "/file", 200);
   await Bun.write(path, response);
 }
 
@@ -283,49 +288,32 @@ async function smoke(root: string) {
   const restored = join(restoreDirectory, "clinic.plumavault");
   const backup = join(root, "backup.plumavault");
 
-  const { usesKeyring, originalRecoveryKey, userId, cookie } = await withServer(
-    source,
-    async (client) => {
-      const initial = await status(client);
-      assert(initial.state === "uninitialized", "Expected a new vault");
-      const keyringAvailable = initial.methods.osKeyringAvailable;
-      if (!keyringAvailable) {
-        assert.equal(process.platform, "linux", "Native keyring is required on Windows and macOS");
-        assert(initial.methods.osKeyringUnavailableReason);
-      }
-      const response = await client.request("/api/vault/create", 201, {
-        masterPassword,
-        profile,
-        enableOsUnlock: keyringAvailable,
-      });
-      const created = Schema.decodeUnknownSync(VaultCreateOutputSchema)(await response.json());
-      assert(created.status.state === "unlocked" && created.user?.role === "admin");
-      assert.equal(created.status.methods.osKeyring, keyringAvailable);
-      checkMeta(sourceDirectory, keyringAvailable);
-      return {
-        usesKeyring: keyringAvailable,
-        originalRecoveryKey: created.recoveryKey,
-        userId: created.user.id,
-        cookie: sessionCookie(response.headers),
-      };
-    },
-  );
+  const { originalRecoveryKey, userId, cookie } = await withServer(source, async (client) => {
+    const initial = await status(client);
+    assert(initial.state === "uninitialized", "Expected a new vault");
+    assert(initial.methods.osKeyringAvailable, "Windows Credential Manager is required");
+    const response = await client.request("/api/vault/create", 201, {
+      masterPassword,
+      profile,
+      enableOsUnlock: true,
+    });
+    const created = Schema.decodeUnknownSync(VaultCreateOutputSchema)(await response.json());
+    assert(created.status.state === "unlocked" && created.user?.role === "admin");
+    assert(created.status.methods.osKeyring);
+    checkMeta(sourceDirectory, true);
+    return {
+      originalRecoveryKey: created.recoveryKey,
+      userId: created.user.id,
+      cookie: sessionCookie(response.headers),
+    };
+  });
 
   await withServer(source, async (client) => {
     const reopened = await status(client);
-    if (usesKeyring) {
-      assert(
-        reopened.state === "unlocked" && reopened.methods.osKeyring,
-        "Native auto-unlock failed",
-      );
-    } else {
-      assert(reopened.state === "locked" && reopened.initialized && !reopened.metaMissing);
-      assert(!reopened.methods.osKeyring && !reopened.methods.osKeyringAvailable);
-      const failure = Schema.Struct({ code: Schema.Literal("os-keyring-unavailable") });
-      await client.read(failure, "/api/vault/unlock/os", 400, {});
-      assert.equal((await status(client)).state, "locked");
-      await client.check("/api/vault/unlock", 200, { password: masterPassword });
-    }
+    assert(
+      reopened.state === "unlocked" && reopened.methods.osKeyring,
+      "Native auto-unlock failed",
+    );
     client.setCookie(cookie);
     assert.equal((await client.read(sessionStatusSchema, "/api/session", 200)).user?.id, userId);
     await client.check("/api/auth/pin", 200, { currentPassword: profile.password, pin });
@@ -346,32 +334,27 @@ async function smoke(root: string) {
     assert(locked.state === "locked" && locked.manuallyLocked);
     await client.check("/api/session", 423);
   });
-  console.log(
-    usesKeyring
-      ? "PASS native keyring auto-unlock"
-      : "PASS unavailable keyring leaves the vault locked",
-  );
+  console.log("PASS native keyring auto-unlock");
 
   const { patientId, recoveryKey: rotatedRecoveryKey } = await withServer(
     source,
     async (client) => {
       assert.equal(
         (await status(client)).state,
-        usesKeyring ? "unlocked" : "locked",
+        "unlocked",
         "Startup should apply the saved keyring preference after an in-process manual lock",
       );
-      if (!usesKeyring) await client.check("/api/vault/unlock", 200, { password: masterPassword });
       await client.signIn("pin", { userId, pin });
       const { patient } = await client.read(NativePatientOutputSchema, "/api/patients", 201, {
         requestId: crypto.randomUUID(),
         demographics,
       });
-      const initial = checkMeta(sourceDirectory, usesKeyring);
+      const initial = checkMeta(sourceDirectory, true);
       await client.check("/api/vault/recovery", 200, {
         currentPassword: masterPassword,
         newPassword: newMasterPassword,
       });
-      const rotated = checkMeta(sourceDirectory, usesKeyring);
+      const rotated = checkMeta(sourceDirectory, true);
       assert.notEqual(
         rotated.masterPassword.envelope.ciphertext,
         initial.masterPassword.envelope.ciphertext,
@@ -385,12 +368,30 @@ async function smoke(root: string) {
         },
       );
       assert.notEqual(recoveryKey, originalRecoveryKey);
-      const regenerated = checkMeta(sourceDirectory, usesKeyring);
+      const regenerated = checkMeta(sourceDirectory, true);
       assert.notEqual(
         regenerated.recoveryKey.envelope.ciphertext,
         rotated.recoveryKey.envelope.ciphertext,
       );
+      await client.check("/", 200);
+      await client.check("/api/medcalc/health", 200);
       await exportSnapshot(client, backup);
+      // The archive runs in a separate worker that must be loadable from the executable.
+      const directory = join(root, "clinical");
+      const policy = await client.request(
+        "/api/vault/backup-policy",
+        200,
+        {
+          enabled: false,
+          intervalMinutes: 60,
+          directory,
+          clinicalArchive: { transcripts: false, drafts: false, scheduling: false },
+        },
+        "PATCH",
+      );
+      await policy.body?.cancel();
+      const archive = await createSnapshot(client, "clinical");
+      assert(archive.clinicalArchive && existsSync(join(directory, archive.fileName)));
       assertEncryptedVault(source);
       return { patientId: patient.id, recoveryKey };
     },
@@ -437,20 +438,15 @@ try {
   await smoke(directory);
 } finally {
   try {
-    // CI deletes the isolated macOS Keychain because Bun cannot delete the compiled server's item.
-    const ephemeralKeychain =
-      process.platform === "darwin" && process.env["PLUMA_SMOKE_EPHEMERAL_KEYCHAIN"] === "1";
     const source = join(directory, "source");
-    if (!ephemeralKeychain && (await Bun.file(join(source, "vault.meta.json")).exists())) {
+    if (await Bun.file(join(source, "vault.meta.json")).exists()) {
       const { vaultId, envelopes } = readMeta(source);
       if (envelopes.osKeyring) {
         const entry = Schema.decodeUnknownSync(keyringEnvelope)(envelopes.osKeyring);
         assert.equal(entry.account, `vault:${vaultId}:${entry.keyId}`);
         const credential = { service: entry.service, name: entry.account };
         assert(await Bun.secrets.delete(credential), "Could not remove the smoke credential");
-        if (process.platform === "win32") {
-          assert((await Bun.secrets.get(credential)) === null, "Credential Manager entry remains");
-        }
+        assert((await Bun.secrets.get(credential)) === null, "Credential Manager entry remains");
       }
     }
   } finally {

@@ -17,14 +17,13 @@ import { makeNativeRuntime } from "../src/native-runtime";
 import { AiSettingsService } from "../src/services/ai-settings";
 import { EncounterAiService } from "../src/services/encounter-ai";
 import { ManagedResources } from "../src/services/local-resources";
-import { catalog, supportedResources } from "../src/services/local-resources/catalog";
+import { catalog } from "../src/services/local-resources/catalog";
 import { installPaths } from "../src/services/local-resources/installation";
 import { NativeClinicalService } from "../src/services/native-clinical";
 import { NativePatientService } from "../src/services/native-patient";
 import { VaultLifecycleService } from "../src/services/vault-lifecycle";
 
 test("deactivating managed OpenMed preserves local decisions and blocks cloud generation", async () => {
-  if (!supportedResources().includes("deidentification")) return;
   const directory = await mkdtemp(join(tmpdir(), "pluma-managed-ai-"));
   const openMed = catalog.deidentification.stable;
   const paths = installPaths(directory, "deidentification", openMed);
@@ -138,7 +137,6 @@ test("deactivating managed OpenMed preserves local decisions and blocks cloud ge
 });
 
 test("managed text models use independent loopback endpoints and preserve personal providers", async () => {
-  if (!supportedResources().includes("assistant")) return;
   const directory = await mkdtemp(join(tmpdir(), "pluma-managed-text-"));
   const release = catalog.assistant.stable;
   const paths = installPaths(directory, "assistant", release);

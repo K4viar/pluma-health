@@ -71,7 +71,7 @@ const normal = (distinct_id = install) => ({
   timestamp: new Date().toISOString(),
   properties: {
     app_version: "0.0.0-alpha.0",
-    platform: "linux",
+    platform: "win32",
     architecture: "x64",
     $process_person_profile: false,
     $geoip_disable: true,

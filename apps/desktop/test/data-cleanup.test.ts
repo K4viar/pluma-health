@@ -18,21 +18,16 @@ import {
   estimateCleanupOptions,
   parseCleanupSelection,
   selectProfile,
+  type StorageLayout,
 } from "../src/data-cleanup";
 import { defaultStoragePath, localDataHome } from "@pluma/shared/local-storage";
 
-async function fixture(
-  run: (
-    root: string,
-    layout: { appData: string; dataHome: string; platform: NodeJS.Platform },
-  ) => void | Promise<void>,
-) {
+async function fixture(run: (root: string, layout: StorageLayout) => void | Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), "pluma-cleanup-test-"));
   try {
     const layout = {
       appData: join(root, "profile"),
       dataHome: join(root, "data"),
-      platform: "win32" as const,
     };
     mkdirSync(layout.appData);
     mkdirSync(layout.dataHome);
@@ -82,67 +77,55 @@ describe("local storage and uninstall", async () => {
   });
 
   test("all checkbox combinations remove exactly the selected categories", async () => {
-    for (const platform of ["win32", "darwin", "linux"] as const) {
-      for (let mask = 0; mask < 2 ** cleanupCategories.length; mask++) {
-        await fixture(async (root, base) => {
-          const layout = {
-            ...base,
-            platform,
-            ...(platform === "darwin" && { dataHome: base.appData }),
-          };
-          const profile = selectProfile(layout);
-          const data = join(
-            layout.dataHome,
-            platform === "linux" ? "pluma-health" : "Pluma Health",
-          );
-          const managed = platform === "win32" ? join(data, "data") : join(profile, "resources");
-          const files = {
-            ai: [
-              file(join(managed, "models", "weights")),
-              file(join(managed, "runtimes", "python")),
-              file(join(data, "nemotron", "legacy-model")),
-            ],
-            cache: [
-              file(join(managed, ".downloads", "part")),
-              file(join(profile, "GPUCache", "cache")),
-            ],
-            settings: [
-              file(join(profile, "desktop-config.json")),
-              file(join(profile, "window-state.json")),
-            ],
-            backups: [file(join(profile, "snapshots", "backup.plumavault"))],
-            clinical: [
-              file(join(profile, "clinic.plumavault")),
-              file(join(managed, "other", "keep")),
-              file(join(data, "vault.meta.json")),
-            ],
-          };
-          const external = file(join(root, "external", "backup.plumavault"));
-          const selection = cleanupCategories.filter((_, index) => Boolean(mask & (1 << index)));
-          expect((await cleanLocalData(layout, selection)).failed).toEqual([]);
-          for (const category of cleanupCategories)
-            for (const path of files[category])
-              expect(existsSync(path)).toBe(!selection.includes(category));
-          expect(existsSync(external)).toBe(true);
-        });
-      }
+    for (let mask = 0; mask < 2 ** cleanupCategories.length; mask++) {
+      await fixture(async (root, layout) => {
+        const profile = selectProfile(layout);
+        const data = join(layout.dataHome, "Pluma Health");
+        const managed = join(data, "data");
+        const files = {
+          ai: [
+            file(join(managed, "models", "weights")),
+            file(join(managed, "runtimes", "python")),
+            file(join(data, "nemotron", "legacy-model")),
+          ],
+          cache: [
+            file(join(managed, ".downloads", "part")),
+            file(join(profile, "GPUCache", "cache")),
+          ],
+          settings: [
+            file(join(profile, "desktop-config.json")),
+            file(join(profile, "window-state.json")),
+          ],
+          backups: [file(join(profile, "snapshots", "backup.plumavault"))],
+          clinical: [
+            file(join(profile, "clinic.plumavault")),
+            file(join(managed, "other", "keep")),
+            file(join(data, "vault.meta.json")),
+          ],
+        };
+        const external = file(join(root, "external", "backup.plumavault"));
+        const selection = cleanupCategories.filter((_, index) => Boolean(mask & (1 << index)));
+        expect((await cleanLocalData(layout, selection)).failed).toEqual([]);
+        for (const category of cleanupCategories)
+          for (const path of files[category])
+            expect(existsSync(path)).toBe(!selection.includes(category));
+        expect(existsSync(external)).toBe(true);
+      });
     }
   }, 15_000);
 
-  test("uses only the branded paths on all platforms, ignoring legacy files", () =>
-    fixture(async (_root, layout) => {
+  test("uses only the branded Windows paths, ignoring legacy files", () =>
+    fixture(async (root, layout) => {
       file(join(layout.appData, "unrelated-profile", "clinic.plumavault"));
       file(join(layout.dataHome, "retired-installation", "vault.meta.json"));
-      for (const platform of ["win32", "darwin", "linux"] as const) {
-        const name = platform === "linux" ? "pluma-health" : "Pluma Health";
-        expect(selectProfile({ ...layout, platform })).toBe(join(layout.appData, name));
-        expect(defaultStoragePath(layout.dataHome, "clinic.plumavault", join, platform)).toBe(
-          join(layout.dataHome, name, "clinic.plumavault"),
-        );
-      }
-      expect(localDataHome("darwin", {}, "/home/user", join)).toBe(
-        join("/home/user", "Library", "Application Support"),
+      expect(selectProfile(layout)).toBe(join(layout.appData, "Pluma Health"));
+      expect(defaultStoragePath(layout.dataHome, "clinic.plumavault", join, "win32")).toBe(
+        join(layout.dataHome, "Pluma Health", "clinic.plumavault"),
       );
+      expect(localDataHome("win32", { LOCALAPPDATA: layout.dataHome }, root, join)).toBe(
+        layout.dataHome,
+      );
+      expect(localDataHome("win32", {}, root, join)).toBe(join(root, "AppData", "Local"));
     }));
 
   test("AI-only preserves clinical data, settings, and custom directories", () =>
@@ -213,32 +196,26 @@ describe("local storage and uninstall", async () => {
       expect(existsSync(vault)).toBe(false);
     }));
 
-  test("full cleanup only removes known app directories across platforms", async () => {
-    for (const platform of ["win32", "darwin", "linux"] as const)
-      await fixture(async (root, base) => {
-        const layout = { ...base, platform };
-        const name = platform === "linux" ? "pluma-health" : "Pluma Health";
-        const vault = file(join(layout.dataHome, name, "clinic.plumavault"));
-        const legacy = file(
-          join(layout.dataHome, "retired-installation", "snapshots", "backup.plumavault"),
-        );
-        const resources =
-          platform === "win32"
-            ? join(layout.dataHome, name, "data")
-            : join(layout.appData, name, "resources");
-        const artifacts = [
-          "models/weights",
-          "runtimes/.venv",
-          ".downloads/asset.part",
-          ".uv-cache/torch.whl",
-        ].map((path) => file(join(resources, path)));
-        const other = file(join(root, "other", "backup.plumavault"));
-        expect((await cleanLocalData(layout, cleanupCategories)).failed).toEqual([]);
-        for (const removed of [vault, ...artifacts]) expect(existsSync(removed)).toBe(false);
-        expect(existsSync(other)).toBe(true);
-        expect(existsSync(legacy)).toBe(true);
-      });
-  });
+  test("full cleanup only removes known app directories", () =>
+    fixture(async (root, layout) => {
+      const name = "Pluma Health";
+      const vault = file(join(layout.dataHome, name, "clinic.plumavault"));
+      const legacy = file(
+        join(layout.dataHome, "retired-installation", "snapshots", "backup.plumavault"),
+      );
+      const resources = join(layout.dataHome, name, "data");
+      const artifacts = [
+        "models/weights",
+        "runtimes/.venv",
+        ".downloads/asset.part",
+        ".uv-cache/torch.whl",
+      ].map((path) => file(join(resources, path)));
+      const other = file(join(root, "other", "backup.plumavault"));
+      expect((await cleanLocalData(layout, cleanupCategories)).failed).toEqual([]);
+      for (const removed of [vault, ...artifacts]) expect(existsSync(removed)).toBe(false);
+      expect(existsSync(other)).toBe(true);
+      expect(existsSync(legacy)).toBe(true);
+    }));
 
   test("refuses AI-only removal if patient files were placed in an AI folder", () =>
     fixture(async (_root, layout) => {

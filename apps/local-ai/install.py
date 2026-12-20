@@ -114,7 +114,7 @@ def has_transformers(python_path):
 
 
 def has_cuda_gpu():
-    if os.environ.get("CUDA_VISIBLE_DEVICES") in ("", "-1") or sys.platform == "darwin":
+    if os.environ.get("CUDA_VISIBLE_DEVICES") in ("", "-1"):
         return False
     smi = which("nvidia-smi")
     if not smi and os.name == "nt":
@@ -136,8 +136,6 @@ def ensure_venv(target, force_cpu=False):
     use_cuda = not force_cpu and has_cuda_gpu()
     torch_index = "https://download.pytorch.org/whl/cu132" if use_cuda else "https://download.pytorch.org/whl/cpu"
     torch_spec = "torch==2.12.0+cu132" if use_cuda else "torch==2.12.0+cpu"
-    if not use_cuda and sys.platform == "darwin":
-        torch_spec = "torch==2.12.0"
     subprocess.run(
         ["uv", "pip", "install", "--python", str(python), "--index", torch_index, torch_spec],
         check=True,
@@ -197,11 +195,9 @@ def main():
     args = parser.parse_args()
     if os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    folder = "pluma-health" if sys.platform.startswith("linux") else "Pluma Health"
+    folder = "Pluma Health" if os.name == "nt" else "pluma-health"
     target = Path(os.environ.get("PLUMA_LOCAL_AI_DIR") or base / folder / "local-ai").resolve()
     pii_dir = target / "models" / "openmed-pii-pt"
     target.mkdir(mode=0o700, parents=True, exist_ok=True)

@@ -950,7 +950,7 @@ test("consented audio becomes a durable document, survives snapshot restore and 
   );
 }, 30000);
 
-test("native scoped capture stages PCM, streams an interim without a row, persists one final, then queues reconciliation", async () => {
+test("native scoped capture drains a PCM burst in order, streams an interim without a row, persists one final, then queues reconciliation", async () => {
   const finishRecognition = Promise.withResolvers<void>();
   const secondPass = Promise.withResolvers<void>();
   const transcript = "TRANSCRIÇÃO SINTÉTICA 9f003";
@@ -1053,7 +1053,7 @@ test("native scoped capture stages PCM, streams an interim without a row, persis
         sampleRateHz: 16000,
         channels: 1,
         encoding: "pcm_s16le",
-        frameDurationMs: 250,
+        frameDurationMs: 500,
         ttlSeconds: 300,
       },
     });
@@ -1064,7 +1064,8 @@ test("native scoped capture stages PCM, streams an interim without a row, persis
         ),
       true,
     );
-    const frame = Buffer.alloc(41 + 8000, 55);
+    const frameBytes = 16_000;
+    const frame = Buffer.alloc(41 + frameBytes, 55);
     frame[0] = 4;
     frame.write(streamId, 1, "ascii");
     frame.writeUInt32BE(1, 37);
@@ -1077,8 +1078,21 @@ test("native scoped capture stages PCM, streams an interim without a row, persis
         ),
       true,
     );
-    frame.writeUInt32BE(0, 37);
-    capture.socket.send(frame);
+    // Replay a burst longer than the server's inbound queue and require ordered delivery.
+    const chunks = Array.from({ length: 40 }, (_, sequence) =>
+      Buffer.alloc(frameBytes, sequence + 1),
+    );
+    for (const [sequence, chunk] of chunks.entries()) {
+      frame.writeUInt32BE(sequence, 37);
+      chunk.copy(frame, 41);
+      capture.socket.send(frame);
+    }
+    const acknowledgments = () =>
+      capture.events
+        .filter(({ type }) => type === "audio.ack")
+        .map(({ payload }) => payload?.["lastAckedSequence"]);
+    await reaches(() => acknowledgments().length, chunks.length + 1);
+    expect(acknowledgments()).toEqual([-1, ...chunks.keys()]);
     await reaches(
       () =>
         reader.events.some(
@@ -1117,12 +1131,20 @@ test("native scoped capture stages PCM, streams an interim without a row, persis
             if (fact.content.type === "TranscriptFinal.v1") recorded.push(fact.header.factId);
           });
           const blob = vault.blobInfo(streamId);
-          return { recorded, blob, exactPcm: vault.readBlob(streamId).equals(frame.subarray(41)) };
+          return {
+            recorded,
+            blob,
+            exactPcm: vault.readBlob(streamId).equals(Buffer.concat(chunks)),
+          };
         }),
       ),
     ).toMatchObject({
       recorded: [expect.any(String)],
-      blob: { retentionPolicy: "ephemeral_audio", ttlSeconds: 300, bytes: 8000 },
+      blob: {
+        retentionPolicy: "ephemeral_audio",
+        ttlSeconds: 300,
+        bytes: frameBytes * chunks.length,
+      },
       exactPcm: true,
     });
     expect(readFileSync(file + "-wal").includes(transcript)).toBe(false);

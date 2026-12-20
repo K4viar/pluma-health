@@ -1,10 +1,9 @@
 # Pluma Health monorepo blueprint
 
-Pluma Health uses **Electron (`apps/desktop`) as the primary host/server** across Windows, Linux, and
-macOS for up to five concurrent clinicians over localhost, clinic LAN, or Tailscale. Electron
+Pluma Health uses **Electron (`apps/desktop`) as the primary host/server** on Windows x64 for up to five concurrent clinicians over localhost, clinic LAN, or Tailscale. Electron
 embeds `apps/server`, the native Lean calculator binary (`medcalc_native`), the encrypted SQLite
 vault, and local AI sidecars, and renders `apps/web` inside its desktop window. Closing Electron
-always shuts down the embedded server (including on macOS) and disconnects all Web and Android
+always shuts down the embedded server and disconnects all Web and Android
 clients.
 
 `apps/web` (served same-origin by the Electron server) and `apps/android` (connecting over HTTPS,
@@ -18,7 +17,7 @@ by the server's native Lean engine (`/api/medcalc/*`).
 ```text
 pluma-health/
   apps/
-    desktop/                 Electron host (Windows/Linux/macOS): embedded server lifecycle, window, menu
+    desktop/                 Electron host (Windows x64): embedded server lifecycle, window, menu
     server/                  Bun.serve, Hono, local auth, REST/OpenAPI/MCP, native WS, static web host
     web/                     React, plain Vite, TanStack Router/Query, Tailwind, Shadcn/ui thin client
     android/                 React Native thin remote client over HTTPS (no local DB or offline engine)
@@ -42,7 +41,7 @@ pluma-health/
     medcalc-lean/            Lean, Lake and CheckAxioms.lean
     invariants/              Executable system specifications and verification
   packaging/
-    electron-builder.yml     Windows NSIS, Linux AppImage, macOS DMG packaging config
+    electron-builder.yml     Windows x64 NSIS packaging config
   quality/
     e2e/                     Playwright tests through real application entry points
   tooling/
@@ -99,13 +98,11 @@ code invokes `Effect.run*`. Run `bun run check:boundaries` for changes to these 
 ## Desktop host, HTTP, events and jobs
 
 `apps/desktop` runs Electron as a single-instance desktop host. On startup, `DesktopServerManager`
-spawns the embedded server (`apps/server/src/server.ts` in dev, or bundled `pluma-health(.exe)` +
-`medcalc_native(.exe)` under `resources/server/` in packaged builds) with `--desktop-shell`,
+spawns the embedded server (`apps/server/src/server.ts` in dev, or bundled `pluma-health.exe` +
+`medcalc_native.exe` under `resources/server/` in packaged builds) with `--desktop-shell`,
 `--no-open`, and `--shutdown-on-stdin-close`, awaits the `native-server.ready` handshake on stdout,
 and opens a sandboxed `BrowserWindow` (`contextIsolation: true`, `nodeIntegration: false`,
-`sandbox: true`, `webSecurity: true`) pointing at the server origin. On `window-all-closed` (across
-Windows, Linux, and macOS), `before-quit`, or `SIGINT`/`SIGTERM`, Electron closes stdin and sends
-`SIGTERM` so the embedded server drains HTTP, closes all WebSockets with code `1001`, disposes
+`sandbox: true`, `webSecurity: true`) pointing at the server origin. On `window-all-closed`, `before-quit`, or `SIGINT`/`SIGTERM`, Electron closes stdin so the embedded server drains HTTP, closes all WebSockets with code `1001`, disposes
 `medcalc_native` and local AI sidecars, and closes SQLite WAL cleanly.
 
 Desktop startup and uninstall cleanup share a per-profile Electron lock outside the profile
@@ -123,9 +120,16 @@ the vault identity. A restore retains the destination installation UUID.
 event processing. Effect Atom exposes access and live connection state to React. TanStack Router
 handles navigation and TanStack Query caches server reads. The Web adapter applies the runtime's
 query invalidations and provides browser lifecycle and capture APIs. Vite builds the Web assets
-that the standalone Bun executable embeds. Node is used by development tooling and the Electron
-main process. See the [multiplatform parity matrix](multiplatform-parity.md) for the state of each
-surface.
+that the standalone Bun executable embeds. The build stores Brotli and gzip variants when their
+combined size is smaller than the original. The server negotiates those static responses and
+streams decompressed bytes for clients that require identity encoding.
+
+Native builds trim the runtime and compile the server and its archive worker ahead of time
+without embedding function source. Cross-platform and
+explicit baseline CPU builds use Bun's bundled JIT runtime because AOT targets the build host.
+The build receipt records which mode was used.
+Node is used by development tooling and the Electron main process. See the
+[multiplatform parity matrix](multiplatform-parity.md) for the state of each surface.
 
 The Web adapter resolves the installation descriptor without credentials before reading vault
 and session state. The access gate observes both vault status polling and `serverConnectionAtom`
@@ -287,17 +291,20 @@ drifts:
 | Run with `bun run` | Purpose |
 | --- | --- |
 | `dev`, `dev:desktop`, `dev:server`, `dev:web` | Run the Electron desktop host, the paired server+web dev mode, or either application. |
-| `fmt`, `fmt:check`, `lint` | Bun native formatting and lint. Use the pinned canary for lint. |
-| `check`, `typecheck`, `tools:typecheck` | Bun native TypeScript checks. |
+| `fmt`, `fmt:check`, `lint` | Bun native formatting and lint, comment policy and React Compiler checks. |
+| `check`, `typecheck`, `tools:typecheck` | CI and release verification run a full `check`. Use `typecheck` for incremental local checks and `tools:typecheck` for tooling. |
 | `check:boundaries` | Enforce workspace dependencies and the React runtime rule for application and package sources. |
 | `tokens:generate`, `tokens:check` | Regenerate or check the Web and Uniwind stylesheets. |
-| `test`, `test:native` | Bun tests or the focused server and server-runtime tests. |
+| `test`, `test:native`, `test:aot` | Run the regular suite, focused server tests or the AOT compatibility suite. |
 | `build`, `build:standalone`, `build:desktop` | Build the Vite app, compile the Bun standalone server with embedded web assets, and bundle Electron main/preload. |
 | `verify` | Format check, lint, boundaries, typecheck, native Lean proofs, tests, invariants, hygiene and build. |
 | `lean:verify` | Rebuild native Lean, verify axioms, and regenerate published documentation and evidence HTML. Use `--check-only` to verify proofs and compare generated docs/evidence with checked-in files. |
 | `hygiene` | Run `bunx knip` for unused exports, files and dependencies. |
 | `test:e2e`, `security:audit`, `smoke` | Run Playwright, audit dependencies and exercise the local server and web ports. |
 | `recover:admin`, `vault:proof`, `vault:checkpoint`, `vault:snapshot`, `auth:proof` | Scoped administrator recovery and vault/auth operations and checks. |
+
+The AOT suite compiles the encounter tests separately. A combined test bundle can mask
+initialization failures in dependencies such as the signing renderer's PDF fonts.
 
 Before running `verify` or `test:e2e`, install Chromium with `bun x playwright install chromium`.
 For release, also run `security:audit` and `verify:os-smoke`. Follow the
@@ -311,23 +318,23 @@ Use a draft pull request while pushing intermediate commits. On a draft, the req
 review** to run the impact-selected gate on the current merge revision. PRs targeting `dev` use a faster development profile (`dev-gate`); promotion PRs targeting `main` recompute impact with the protected `release-gate`. Each later push to a ready
 pull request starts a new run and cancels the previous run if it is still in progress. Direct pushes
 to `dev` do not duplicate PR checks. Release branches, version tags and manual dispatches run the
-complete Linux CI suite. See [CI impact policy](ci-impact-policy.md) for scope, release requirements,
+complete shared CI suite. See [CI impact policy](ci-impact-policy.md) for scope, release requirements,
 cache warming and the conservative fallback rules.
 
 ## Run the native smoke check in GitHub Actions
 
 Once `os-native-verify.yml` is on the default branch, dispatch it against the branch you want to
-test. Windows is the default; `macos`, `macos-intel`, and `linux` remain manual diagnostic targets only.
+test. The workflow runs on Windows x64.
 
 ```sh
-gh workflow run os-native-verify.yml --ref <branch> -f target=windows
+gh workflow run os-native-verify.yml --ref <branch>
 gh run watch
 gh run view --log-failed
 ```
 
-Select the dispatched run when prompted. The workflow automatically checks only Windows on version tags and ready pull requests to `main` that touch platform-sensitive paths. Linux and macOS desktop development and distribution are paused pending signing interoperability. Shared Linux CI and Android builds remain required.
-
-To run the check locally, build with `bun run build` and then run `bun run verify:os-smoke`.
+The workflow runs on version tags and ready pull requests to `dev` and `main` that touch
+platform-sensitive paths. Shared Ubuntu runners handle common tests, build tooling and Android.
+To run the native check on Windows, run `bun run build` followed by `bun run verify:os-smoke`.
 
 ## Managed deployment
 

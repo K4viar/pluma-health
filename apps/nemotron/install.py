@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 from shutil import which
 import subprocess
-import sys
 import tarfile
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -61,7 +60,7 @@ def fetch_checkpoint(models, checkpoint):
 
 
 def has_cuda_gpu():
-    if os.environ.get("CUDA_VISIBLE_DEVICES") in ("", "-1") or sys.platform == "darwin":
+    if os.environ.get("CUDA_VISIBLE_DEVICES") in ("", "-1"):
         return False
     smi = which("nvidia-smi")
     if not smi and os.name == "nt":
@@ -120,11 +119,9 @@ def main():
         raise RuntimeError("Instale o Git e reabra o terminal para instalar o Nemotron.")
     if os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    folder = "pluma-health" if sys.platform.startswith("linux") else "Pluma Health"
+    folder = "Pluma Health" if os.name == "nt" else "pluma-health"
     target = Path(os.environ.get("PLUMA_NEMOTRON_DIR") or base / folder / "nemotron").resolve()
     models = target / "models"
     target.mkdir(mode=0o700, parents=True, exist_ok=True)

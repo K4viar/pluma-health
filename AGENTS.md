@@ -27,7 +27,7 @@ call it out explicitly and get human sign-off before breaking it.
 
 ## Where code lives
 
-- `apps/desktop` — Electron host (Windows, Linux, macOS) embedding `apps/server`, `medcalc_native`,
+- `apps/desktop` — Electron host (Windows x64) embedding `apps/server`, `medcalc_native`,
   encrypted SQLite vault, and local AI sidecars, rendering `apps/web`, and shutting down the
   embedded server cleanly when the window closes.
 - `apps/server` — `Bun.serve()` WebSockets, Hono HTTP/OpenAPI/MCP routes, standalone server binary
@@ -68,9 +68,9 @@ Read the matching doc before changing code in that area:
 
 ## Scope and stack
 
-- Ship Electron (`apps/desktop`) as the primary host/server for Windows, Linux, and macOS (up to
+- Ship Electron (`apps/desktop`) as the primary host/server for Windows x64 (up to
   five concurrent clinicians over localhost, clinic LAN, or Tailscale). Closing Electron always
-  shuts down the embedded server (including on macOS) and disconnects all Web and Android clients.
+  shuts down the embedded server and disconnects all Web and Android clients.
   Web (`apps/web`, served same-origin by the Electron host) and Android (`apps/android`, over
   HTTPS/Tailscale) are full-featured thin remote clients with no local database, processing, or
   client-side Wasm engine. VPS hosting is not part of the primary architecture. Integrate the
@@ -78,12 +78,13 @@ Read the matching doc before changing code in that area:
   platform-agnostic. QR mobile capture opens the encounter in the phone browser or Android app.
 - Use the Bun version pinned in `.bun-version` and a frozen `bun.lock`. Use native `bun fmt`,
   `bun check`, `bun test`, `bun build --compile`, and `bunx knip`. Keep standalone server binaries
-  (`pluma-health(.exe)` and `medcalc_native(.exe)`) with embedded web assets for packaging inside
-  `apps/desktop` (Windows NSIS, Linux AppImage, macOS DMG). Node is used by development tooling
-  and the Electron main process.
-- Stable Bun does not ship `bun lint`. Run `bun run lint` to use the pinned canary configured in
-  `package.json`. The lint gate rejects every warning and error, then checks every frontend source
-  with React Compiler. Web and Android builds also reject compiler errors instead of silently
+  (`pluma-health.exe` and `medcalc_native.exe`) with embedded web assets for packaging inside
+  `apps/desktop` (Windows x64 NSIS). Node is used by development tooling
+  and the Electron main process. Shared Linux runners support build tooling, server and Web tests,
+  and Android CI. Run desktop verification and packaging on Windows x64.
+- Run `bun run lint` to use the built-in linter in the pinned Bun release. The lint gate rejects
+  every warning and error, then checks every frontend source with React Compiler. Web and
+  Android builds also reject compiler errors instead of silently
   skipping components. Do not add a warning baseline or weaken checks to pass the gate. Reviewed
   exceptions must describe an actual API contract or ordering requirement; see
   [lint policy](docs/architecture/lint-policy.md). `bun run lint` also runs

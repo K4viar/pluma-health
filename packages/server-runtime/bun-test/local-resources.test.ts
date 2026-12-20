@@ -3,11 +3,7 @@ import { mkdtemp, mkdir, rm, symlink, writeFile, readFile, stat } from "node:fs/
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  catalog,
-  supportedResources,
-  resourcePackages,
-} from "../src/services/local-resources/catalog";
+import { catalog, resourcePackages } from "../src/services/local-resources/catalog";
 import {
   dataDirectory,
   downloadBytes,
@@ -268,7 +264,6 @@ describe("managed local resources", () => {
     }
   });
   test("does not report a missing OpenMed model as installed or activated", async () => {
-    if (!supportedResources().includes("deidentification")) return;
     const temp = await mkdtemp(join(tmpdir(), "pluma-state-"));
     try {
       const paths = installPaths(temp, "deidentification", catalog.deidentification.stable);

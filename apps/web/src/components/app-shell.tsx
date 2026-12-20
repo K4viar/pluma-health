@@ -15,7 +15,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import {
-  ArrowLeft,
   Calculator,
   HelpCircle,
   KeyRound,
@@ -46,12 +45,7 @@ import {
 import { getSession, lockSession, queryKeys } from "../lib/api";
 import { nativeVault } from "../lib/api/native-vault";
 import { nativeKeys, vaultStatusKey } from "../lib/native-private-state";
-import {
-  DesktopMenuTrigger,
-  DesktopRemoteBadge,
-  DesktopWindowStrip,
-  getDesktopWindow,
-} from "./desktop-window-chrome";
+import { DesktopRemoteBadge, DesktopWindowStrip } from "./desktop-window-chrome";
 import { HeaderStatusBar } from "./header-status-bar";
 import { Button } from "./ui/primitives";
 import {
@@ -68,12 +62,8 @@ import { VaultAccessGate } from "./vault-access-gate";
 const clinicalShellVariant = { kind: "clinical" } satisfies AppShellVariant;
 
 const publicPaths = new Set(["/login", "/setup", "/pairing"]);
-const isMac =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
-const shortcutModifier = isMac ? "⌘" : "Ctrl+";
-const searchShortcut = `${shortcutModifier}K`;
-const lockShortcut = `${shortcutModifier}L`;
+const searchShortcut = "Ctrl+K";
+const lockShortcut = "Ctrl+L";
 
 function routeStageKey(pathname: string) {
   return pathname === "/settings/trash" ? "/settings" : pathname;
@@ -333,18 +323,14 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   return (
     <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
       <aside
-        className={`desktop-sidebar-inset no-print fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-clinical-border bg-clinical-bg transition-[width] duration-[var(--motion-duration-normal)] ease-standard md:flex ${collapsed ? "w-14" : "w-56"}`}
+        className={`no-print fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-clinical-border bg-clinical-bg transition-[width] duration-[var(--motion-duration-normal)] ease-standard md:flex ${collapsed ? "w-14" : "w-56"}`}
       >
-        <div
-          aria-hidden="true"
-          className="desktop-sidebar-drag-cap desktop-drag absolute inset-x-0 top-0"
-        />
         <div
           className={`desktop-drag desktop-focus-dim flex h-11 shrink-0 items-center overflow-hidden border-b border-clinical-border ${collapsed ? "justify-center" : "gap-2 px-2.5"}`}
         >
           {collapsed ? null : (
             <>
-              <Brand interactiveMenu />
+              <Brand />
               <ConnectionDot connected={connected} className="ml-auto" />
             </>
           )}
@@ -369,7 +355,6 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
           className="desktop-drag desktop-header-inset desktop-focus-dim no-print sticky top-0 z-10 flex h-11 items-center justify-between gap-2 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm md:gap-2.5"
         >
           <div className="flex min-w-0 items-center gap-1.5">
-            <DesktopMenuTrigger compact className={collapsed ? "" : "md:hidden"} />
             <Button
               className="shrink-0 md:hidden"
               size="icon"
@@ -438,17 +423,12 @@ const nativeLinks = [
   { to: "/", icon: LayoutDashboard, label: "Painel clínico" },
 ];
 
-function Brand({ interactiveMenu = false }: { readonly interactiveMenu?: boolean }) {
-  const useOverlayMenu = interactiveMenu && getDesktopWindow()?.chrome === "overlay";
+function Brand() {
   return (
     <div className="flex min-w-0 items-center gap-2">
-      {useOverlayMenu ? (
-        <DesktopMenuTrigger />
-      ) : (
-        <span className="grid size-7 shrink-0 place-items-center rounded-md border border-clinical-border bg-clinical-surface">
-          <PlumaMark size={20} />
-        </span>
-      )}
+      <span className="grid size-7 shrink-0 place-items-center rounded-md border border-clinical-border bg-clinical-surface">
+        <PlumaMark size={20} />
+      </span>
       <span className="translate-y-[0.5px] truncate font-serif text-[17px] leading-none font-medium tracking-[-0.025em] text-clinical-text">
         Pluma Health
       </span>
@@ -655,7 +635,7 @@ function MobileNavigation({ children, onClose }: { children: ReactNode; onClose:
       tabIndex={-1}
       className="app-drawer app-drawer-left no-print inset-y-0 right-auto left-0 m-0 flex h-dvh max-h-none w-[min(88vw,320px)] flex-col border-0 border-r border-clinical-border bg-clinical-surface p-0 text-clinical-text shadow-xl backdrop:bg-clinical-bg/75 md:hidden"
     >
-      <div className="desktop-drag desktop-header-inset-full flex h-11 shrink-0 items-center justify-between gap-3 border-b border-clinical-border px-3">
+      <div className="desktop-drag flex h-11 shrink-0 items-center justify-between gap-3 border-b border-clinical-border px-3">
         <h2 id={titleId} className="sr-only" data-dialog-initial-focus tabIndex={-1}>
           Navegação
         </h2>
@@ -705,7 +685,7 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
           title="Atalhos"
           items={[
             `${lockShortcut} bloqueia a sessão atual`,
-            `${shortcutModifier}S salva a evolução ou documento adicional aberto`,
+            "Ctrl+S salva a evolução ou documento adicional aberto",
             `${searchShortcut} abre a busca global, o Omni no prontuário ou a busca de calculadoras`,
             "Esc fecha painéis abertos",
             "Alt+N inicia uma nova consulta",
@@ -791,19 +771,14 @@ export function RootLayout() {
 }
 
 function BackToChartLink() {
-  const overlay = getDesktopWindow()?.chrome === "overlay";
   return (
     <Link
       to="/"
       className="btn-tactile inline-flex min-h-9 items-center gap-2 rounded-md text-sm font-medium text-clinical-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
     >
-      {overlay ? (
-        <ArrowLeft size={15} aria-hidden="true" className="shrink-0" />
-      ) : (
-        <span className="grid size-6 shrink-0 place-items-center rounded-sm border border-clinical-border bg-clinical-surface">
-          <PlumaMark size={17} />
-        </span>
-      )}
+      <span className="grid size-6 shrink-0 place-items-center rounded-sm border border-clinical-border bg-clinical-surface">
+        <PlumaMark size={17} />
+      </span>
       Voltar ao prontuário
     </Link>
   );
@@ -818,10 +793,9 @@ function MedCalcLayout({ role }: { role: Role }) {
 
   return (
     <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
-      <header className="desktop-drag desktop-header-inset desktop-header-inset-full desktop-focus-dim no-print sticky top-0 z-10 min-h-11 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm">
+      <header className="desktop-drag desktop-header-inset desktop-focus-dim no-print sticky top-0 z-10 min-h-11 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm">
         <div className="mx-auto flex min-h-11 max-w-6xl flex-wrap items-center justify-between gap-2 py-1">
           <div className="flex min-w-0 items-center gap-2">
-            <DesktopMenuTrigger compact />
             <BackToChartLink />
             <DesktopRemoteBadge />
           </div>
@@ -856,10 +830,9 @@ function MedCalcLayout({ role }: { role: Role }) {
 function PrintLayout() {
   return (
     <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
-      <header className="desktop-drag desktop-header-inset desktop-header-inset-full desktop-focus-dim no-print sticky top-0 z-10 min-h-11 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm">
+      <header className="desktop-drag desktop-header-inset desktop-focus-dim no-print sticky top-0 z-10 min-h-11 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm">
         <div className="mx-auto flex min-h-11 max-w-6xl items-center justify-between gap-2 py-1">
           <div className="flex min-w-0 items-center gap-2">
-            <DesktopMenuTrigger compact />
             <BackToChartLink />
             <DesktopRemoteBadge />
           </div>

@@ -14,6 +14,7 @@ import {
 import { dirname, extname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
+import { brotliCompressSync, constants } from "node:zlib";
 import { exportPortableResources } from "./portable-resources";
 import { Schema } from "effect";
 const root = resolve(import.meta.dir, ".."),
@@ -49,11 +50,14 @@ if (telemetryRelayUrl) {
 const hostTarget =
   "bun-" + (process.platform === "win32" ? "windows" : process.platform) + "-" + process.arch;
 const target = values.target ?? hostTarget;
-const targetParts = /^bun-(windows|linux|darwin)-(x64|arm64)(?:-baseline)?$/u.exec(target);
-if (!targetParts) throw new Error("Unsupported release target");
-const [, platform, arch] = targetParts;
-const leanTarget = `bun-${platform}-${arch}`;
-const leanName = platform === "windows" ? "medcalc_native.exe" : "medcalc_native";
+// Bun AOT only supports the host target. Keep cross-builds and explicit baseline CPUs portable.
+const aot = target === hostTarget;
+// Only the shared test and staging server uses a non-Windows host build.
+const windows = /^bun-windows-x64(?:-baseline)?$/u.test(target);
+if (!windows && (values.target !== undefined || !/^bun-linux-(?:x64|arm64)$/u.test(hostTarget)))
+  throw new Error("Unsupported release target");
+const leanTarget = windows ? "bun-windows-x64" : hostTarget;
+const leanName = windows ? "medcalc_native.exe" : "medcalc_native";
 if (!values["lean-bin"] && leanTarget !== hostTarget)
   throw new Error(
     `Cross-platform build for ${target} requires --lean-bin <path to ${leanName}> from the target platform`,
@@ -69,8 +73,7 @@ if ((await executableTarget(Bun.file(leanSource))) !== leanTarget)
   throw new Error(`Native Lean engine at "${leanSource}" does not match ${leanTarget}`);
 
 const outfile = resolve(
-  values.outfile ??
-    join(root, "output/release", platform === "windows" ? "pluma-health.exe" : "pluma-health"),
+  values.outfile ?? join(root, "output/release", windows ? "pluma-health.exe" : "pluma-health"),
 );
 const leanOutput = join(dirname(outfile), leanName);
 if (outfile === leanOutput || outfile === leanSource)
@@ -85,14 +88,6 @@ async function executableTarget(file: Bun.BunFile): Promise<string | undefined> 
     const machine = header.readUInt16LE(18);
     return machine === 62 ? "bun-linux-x64" : machine === 183 ? "bun-linux-arm64" : undefined;
   }
-  if (header.readUInt32LE(0) === 0xfeedfacf && header.readUInt32LE(12) === 2) {
-    const cpu = header.readUInt32LE(4);
-    return cpu === 0x01000007
-      ? "bun-darwin-x64"
-      : cpu === 0x0100000c
-        ? "bun-darwin-arm64"
-        : undefined;
-  }
   if (header.readUInt16LE(0) === 0x5a4d) {
     const offset = header.readUInt32LE(0x3c);
     const pe = Buffer.from(await file.slice(offset, offset + 26).arrayBuffer());
@@ -101,11 +96,7 @@ async function executableTarget(file: Bun.BunFile): Promise<string | undefined> 
     const flags = pe.readUInt16LE(22);
     if (!(flags & 0x2) || flags & 0x2000) return undefined;
     const machine = pe.readUInt16LE(4);
-    return machine === 0x8664
-      ? "bun-windows-x64"
-      : machine === 0xaa64
-        ? "bun-windows-arm64"
-        : undefined;
+    return machine === 0x8664 ? "bun-windows-x64" : undefined;
   }
   return undefined;
 }
@@ -165,14 +156,22 @@ const assetManifest = resolve(outfile, "..", "pluma-assets-manifest.json");
 const stage = mkdtempSync(join(tmpdir(), "pluma-release-assets-"));
 try {
   const assets = join(stage, "web");
+  mkdirSync(assets);
+  function embed(bytes: Uint8Array) {
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    writeFileSync(join(assets, hash), bytes);
+    return hash;
+  }
   const entries = files.map((file) => {
-    const destination = join(assets, file);
-    mkdirSync(dirname(destination), { recursive: true });
-    copyFileSync(join(dist, file), destination);
-    return {
-      url: "/" + file,
-      sha256: createHash("sha256").update(readFileSync(destination)).digest("hex"),
-    };
+    const url = "/" + file;
+    const bytes = readFileSync(join(dist, file));
+    if (/\.(?:html|m?js|css|svg|json|md)$/u.test(file)) {
+      const gzip = Bun.gzipSync(bytes);
+      const br = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } });
+      // Keep both wire encodings only when together they cost less than the original.
+      if (br.length + gzip.length < bytes.length) return { url, br: embed(br), gzip: embed(gzip) };
+    }
+    return { url, identity: embed(bytes) };
   });
   const stagedManifest = join(stage, "pluma-assets-manifest.json");
   writeFileSync(stagedManifest, JSON.stringify(entries));
@@ -181,6 +180,7 @@ try {
       process.execPath,
       "build",
       "--compile",
+      ...(aot ? ["--aot", "--trim", "--no-compile-function-source"] : []),
       "--target=" + target,
       "--outfile=" + outfile,
       "--metafile=" + metadata,
@@ -219,13 +219,13 @@ copyFileSync(
   join(root, "packages/contracts/src/realtime/funnel1-defaults.json"),
   join(nemotronOutput, "funnel1-defaults.json"),
 );
-if (process.platform !== "win32" && platform !== "windows") chmodSync(leanOutput, 0o755);
-if (((platform === "windows" || platform === "linux") && arch === "x64") || platform === "darwin")
-  await exportPortableResources(root, dirname(outfile), platform + "-" + arch);
+if (!windows) chmodSync(leanOutput, 0o755);
+if (windows) await exportPortableResources(root, dirname(outfile));
 const receipt = {
   version: 1,
   target,
   runtime: Bun.version,
+  aot,
   executable: outfile,
   bytes: statSync(outfile).size,
   sha256: createHash("sha256").update(readFileSync(outfile)).digest("hex"),

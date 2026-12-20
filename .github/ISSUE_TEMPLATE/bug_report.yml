@@ -77,7 +77,7 @@ body:
     attributes:
       label: Ambiente
       description: Sistema operacional, versão do navegador/Electron/Android e versão do Bun (se aplicável).
-      placeholder: Linux x64, Pluma Health Desktop 0.1.0, Bun 1.4.5
+      placeholder: Windows 11 x64, Pluma Health Desktop
 
   - type: textarea
     id: logs
