@@ -9,6 +9,7 @@
         "quality/e2e-{bridge,cloud}/{playwright.config,*.e2e}.ts",
         "quality/seed/*.test.ts",
         "quality/seed/contract.ts",
+        "tooling/vite-aot/*.test.ts",
         "quality/bombadil/spec.ts",
         "formal/invariants/*.test.ts",
         "formal/invariants/audit/{witnesses,boundary-witnesses,storage-checks,registries}.ts"
@@ -45,7 +46,7 @@
       "project": ["src/**/*.ts", "{test,bun-test}/**/*.ts"]
     },
     "apps/web": {
-      "entry": ["test/*.test.ts", "public/pcm-capture-worklet.js"],
+      "entry": ["test/*.test.ts", "build-aot.ts", "public/pcm-capture-worklet.js"],
       "project": ["src/**/*.{ts,tsx,css}", "test/**/*.ts"],
       "ignoreDependencies": ["@tesseract.js-data/por"]
     },

@@ -1,0 +1,45 @@
+name: Vite builder parity
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/vite-builder.yml"
+      - ".bun-version"
+      - "bun.lock"
+      - "package.json"
+      - "bunfig.toml"
+      - "tsconfig.base.json"
+      - "apps/*/package.json"
+      - "packages/*/package.json"
+      - "apps/web/tsconfig.json"
+      - "packages/medcalc-core/lean-engine/**"
+      - "docs/access-local.md"
+      - "docs/security-compliance.md"
+      - "apps/web/build-aot.ts"
+      - "apps/web/vite.config.ts"
+      - "tooling/vite-aot/**"
+      - "tooling/web-assets.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  strict:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            label: Linux x64
+          - os: windows-latest
+            label: Windows x64 experimental
+    runs-on: ${{ matrix.os }}
+    name: Strict parity (${{ matrix.label }})
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Strict cold and cached AOT vs original Node (never deploy or share executable)
+        run: bun run verify:web-builder
