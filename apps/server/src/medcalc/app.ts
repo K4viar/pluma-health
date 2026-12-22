@@ -156,6 +156,15 @@ function createMedCalcApiHandler(adapter: NativeClinicalEngineAdapter) {
   let cachedCatalog: LeanCatalogResponse | undefined;
   let cachedSpecsById: ReadonlyMap<string, LeanCatalogResponse["calculators"][number]> | undefined;
 
+  async function loadCatalogAndSpecs(options: { readonly signal: AbortSignal }) {
+    const catalog = await getLeanCatalog(options, adapter);
+    if (cachedCatalog !== catalog) {
+      cachedCatalog = catalog;
+      cachedSpecsById = new Map(catalog.calculators.map((entry) => [entry.id, entry]));
+    }
+    return { catalog, specsById: cachedSpecsById! };
+  }
+
   function serializeDiscovery(catalog: LeanCatalogResponse, route: DiscoveryPath): string {
     switch (route) {
       case "/api/medcalc/calculators":
@@ -244,11 +253,7 @@ function createMedCalcApiHandler(adapter: NativeClinicalEngineAdapter) {
           pathname === "/openapi" ||
           pathname === "/api/medcalc/tools")
       ) {
-        const catalog = await getLeanCatalog(options, adapter);
-        if (cachedCatalog !== catalog) {
-          cachedCatalog = catalog;
-          cachedSpecsById = new Map(catalog.calculators.map((entry) => [entry.id, entry]));
-        }
+        const { catalog } = await loadCatalogAndSpecs(options);
         let bodies = discoveryCache.get(catalog);
         if (!bodies) {
           bodies = {};
@@ -298,10 +303,13 @@ function createMedCalcApiHandler(adapter: NativeClinicalEngineAdapter) {
       const specMatch = /^\/api\/medcalc\/calculators\/([a-z0-9-]+)$/.exec(pathname);
       if (request.method === "GET" && specMatch) {
         const calculatorId = specMatch[1];
-        const entry = calculatorId
-          ? (cachedSpecsById?.get(calculatorId) ??
-            (await getLeanCalculatorSpec(calculatorId, options, adapter)))
-          : null;
+        let entry: LeanCatalogResponse["calculators"][number] | null = null;
+        if (calculatorId) {
+          const { specsById } = await loadCatalogAndSpecs(options);
+          entry =
+            specsById.get(calculatorId) ??
+            (await getLeanCalculatorSpec(calculatorId, options, adapter));
+        }
         if (!entry) {
           return jsonResponse(
             {

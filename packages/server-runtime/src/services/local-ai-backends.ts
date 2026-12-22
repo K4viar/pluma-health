@@ -1,5 +1,6 @@
 import {
   AiPipelineError,
+  D1_CONTEXT_TOKENS,
   createLlamaSystemOneDecisionModel,
   withModelLease,
   type DecisionModel,
@@ -482,11 +483,11 @@ export function makeD1DecisionBackend(
             "-ngl",
             "0",
             "-c",
-            "4096",
+            String(D1_CONTEXT_TOKENS),
             "-b",
-            "4096",
+            String(D1_CONTEXT_TOKENS),
             "-ub",
-            "4096",
+            String(D1_CONTEXT_TOKENS),
             "--parallel",
             "1",
             "--host",
@@ -551,6 +552,7 @@ export function makeD1DecisionBackend(
         const client = createLlamaSystemOneDecisionModel(`http://127.0.0.1:${port}`, {
           batchSize: 24,
           timeoutMs: 60_000,
+          contextTokens: D1_CONTEXT_TOKENS,
           headers: { Authorization: "Bearer " + secret },
         });
         active = { child, port, client, model: modelPath, binary };

@@ -173,17 +173,32 @@ function validateAuthState(state: LocalAuthState): void {
   }
 }
 
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const entry of Object.values(value)) {
+      deepFreeze(entry);
+    }
+  }
+  return value;
+}
+
 // Decoded auth state memoized per vault instance, keyed by the
 // authenticated system-state revision + snapshot id. This is not a
 // session-validity cache and has no TTL: every read still goes through
-// vault.readSystemState() (which throws on a locked/closed vault and
+// vault.readSystemStateIdentity() (which throws on a locked/closed vault and
 // reflects revocation writes immediately as a new revision), and the
 // expiry/revocation decision is made per request on the returned state.
-// The WeakMap entry dies with the vault object on lock/close.
+// Cleared explicitly on VaultManager.lock() and collected with the vault
+// object via WeakMap on close/GC.
 const decodedAuthStates = new WeakMap<
   Vault,
-  { revision: number; snapshotId: string; state: LocalAuthState }
+  { revision: number; snapshotId: string; state: Readonly<LocalAuthState> }
 >();
+
+export function clearDecodedAuthState(vault: Vault): void {
+  decodedAuthStates.delete(vault);
+}
 
 function readLocalAuthStateView(vault: Vault): {
   revision: number;
@@ -194,7 +209,7 @@ function readLocalAuthStateView(vault: Vault): {
   if (cached && cached.revision === identity.revision && cached.snapshotId === identity.snapshotId)
     return { revision: identity.revision, state: cached.state };
   const snapshot = vault.readSystemState();
-  const decoded = decodeLocalAuthState(snapshot.value);
+  const decoded = deepFreeze(decodeLocalAuthState(snapshot.value));
   decodedAuthStates.set(vault, {
     revision: snapshot.revision,
     snapshotId: snapshot.snapshotId,

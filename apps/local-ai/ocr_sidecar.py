@@ -120,6 +120,7 @@ def worker(model, media_type, emit):
                         scale = 250 / 72
                         check_dimensions(math.ceil(width * scale), math.ceil(height * scale))
                         bitmap = page.render(scale=scale, grayscale=True)
+                        image = None
                         try:
                             raw_pil = bitmap.to_pil()
                             try:
@@ -247,7 +248,10 @@ def collect_document_pages(child, contents, connection, page_timeout=PAGE_TIMEOU
             returncode = child.wait(timeout=5)
         except subprocess.TimeoutExpired:
             child.kill()
-            child.wait()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
             raise ValueError("OCR worker failed")
         if returncode != 0:
             raise ValueError("OCR worker failed")
@@ -255,7 +259,10 @@ def collect_document_pages(child, contents, connection, page_timeout=PAGE_TIMEOU
     finally:
         if child.poll() is None:
             child.kill()
-        child.wait()
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
         feeder.join(timeout=1)
         drainer.join(timeout=1)
         for stream in (child.stdin, child.stdout):
@@ -355,7 +362,10 @@ def run_server(model, token):
         finally:
             if current and current.poll() is None:
                 current.kill()
-                current.wait()
+                try:
+                    current.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
 
 
 def emit_page_utf8(page, stream=None):

@@ -613,6 +613,9 @@ function TemplateEditor({
           <ClinicalEditor
             value={draft.document}
             onChange={(document) => setDraft({ mode: "rich", document })}
+            onEdit={() => {
+              if (!hasContent) flushClinicalEditor(editorRef.current);
+            }}
             onReady={captureEditor}
             variables={templateVariables}
             placeholder="Monte a estrutura do modelo com títulos, listas, tabelas e variáveis {{...}}."

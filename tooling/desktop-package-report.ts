@@ -20,11 +20,13 @@ export interface AsarFile {
 }
 
 function isAsarEntry(value: unknown): value is AsarEntry {
-  if (typeof value !== "object" || value === null) return false;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const entry = value as { size?: unknown; files?: unknown };
   if (entry.size !== undefined && typeof entry.size !== "number") return false;
   if (entry.files === undefined) return true;
-  if (typeof entry.files !== "object" || entry.files === null) return false;
+  if (typeof entry.files !== "object" || entry.files === null || Array.isArray(entry.files)) {
+    return false;
+  }
   return Object.values(entry.files).every(isAsarEntry);
 }
 
@@ -37,7 +39,7 @@ export function listAsarFiles(bytes: Buffer): AsarFile[] {
     throw new Error("ASAR header length exceeds archive bounds");
   }
   const parsed: unknown = JSON.parse(bytes.toString("utf8", 16, 16 + headerStringSize));
-  if (!isAsarEntry(parsed)) throw new Error("ASAR header is not a file tree");
+  if (!isAsarEntry(parsed) || !parsed.files) throw new Error("ASAR header is not a file tree");
   const header = parsed;
   const files: AsarFile[] = [];
   const visit = (entry: AsarEntry, prefix: string) => {
@@ -122,6 +124,12 @@ export function desktopPackageReport(outputDirectory: string): DesktopPackageRep
       const asarBytes = readFileSync(asarPath);
       const asarFiles = listAsarFiles(asarBytes);
       asar = { bytes: asarBytes.length, topFiles: top(asarFiles, 30) };
+      const asarPaths = new Set(asarFiles.map((file) => file.path));
+      for (const required of ["dist/main.js", "package.json"]) {
+        if (!asarPaths.has(required)) {
+          violations.push(`required desktop bundle file is missing from app.asar: ${required}`);
+        }
+      }
       const duplicated = asarFiles.filter(
         (file) =>
           file.path === "node_modules" ||
@@ -134,6 +142,17 @@ export function desktopPackageReport(outputDirectory: string): DesktopPackageRep
             `(${total(duplicated)} bytes); desktop bundles already inline dependencies`,
         );
       }
+    }
+    const unpackedAsarModules = unpackedFiles.filter(
+      (file) =>
+        file.path.startsWith("resources/app.asar.unpacked/") &&
+        file.path.includes("/node_modules/"),
+    );
+    if (unpackedAsarModules.length > 0) {
+      violations.push(
+        `resources/app.asar.unpacked contains ${unpackedAsarModules.length} node_modules files ` +
+          `(${total(unpackedAsarModules)} bytes); desktop bundles already inline dependencies`,
+      );
     }
   }
   return { outputDirectory: root, installers, unpacked, asar, locales, violations };

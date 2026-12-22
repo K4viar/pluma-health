@@ -118,3 +118,24 @@ test("decide with no questions never calls the server", async () => {
   expect(await Effect.runPromise(model.decide("Estado sintético.", {}))).toEqual({});
   expect(calls).toHaveLength(0);
 });
+
+test("rejects non-finite or out-of-range contextTokens and malformed 200 /tokenize payloads", async () => {
+  expect(() =>
+    createLlamaSystemOneDecisionModel("http://127.0.0.1:9", { contextTokens: Number.NaN }),
+  ).toThrow(RangeError);
+  expect(() =>
+    createLlamaSystemOneDecisionModel("http://127.0.0.1:9", {
+      contextTokens: Number.POSITIVE_INFINITY,
+    }),
+  ).toThrow(RangeError);
+
+  const calls: RecordedCall[] = [];
+  const model = createLlamaSystemOneDecisionModel("http://127.0.0.1:9", {
+    fetch: mockFetch(calls, () => Response.json({ unexpected: true })),
+  });
+  const error = await Effect.runPromise(
+    Effect.flip(model.decide("Paciente sintético.", questions(1))),
+  );
+  expect(error.message).toContain("modelo local de decisão");
+  expect(calls.some((call) => call.path === "/v1/systemone")).toBe(false);
+});

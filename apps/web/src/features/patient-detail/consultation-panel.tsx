@@ -930,7 +930,13 @@ function EncounterNoteEditor({
                 allowDictation={consultationAllowsAi(encounter.aiPreference)}
                 variables={editorVariables}
                 onReady={handleEditorReady}
-                onChange={(value) => setContent(value)}
+                onChange={(value) => {
+                  latestDraftRef.current = {
+                    ...latestDraftRef.current,
+                    richTextContentJson: value,
+                  };
+                  setContent(value);
+                }}
                 onEdit={(remote) => {
                   if (!remote) markDirty();
                 }}

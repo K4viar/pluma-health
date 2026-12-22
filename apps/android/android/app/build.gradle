@@ -41,6 +41,20 @@ android {
             excludes += ["org/bouncycastle/pqc/**"]
         }
     }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        // Enforce arm64-v8a-only at APK packaging time too so AAR dependencies cannot leak other ABIs.
+        variant.packaging.jniLibs.excludes.addAll([
+            "lib/armeabi-v7a/**",
+            "lib/x86/**",
+            "lib/x86_64/**",
+        ])
+    }
+}
+
+android {
     // Explicit disposable test-only source set. Never changes release trust or package identity.
     if (project.hasProperty("plumaSyntheticTlsDir")) {
         def fixture = file(project.property("plumaSyntheticTlsDir"))

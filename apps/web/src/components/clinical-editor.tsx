@@ -494,6 +494,7 @@ export function ClinicalEditor({
   const pendingRemoteRef = useRef<boolean | undefined>(undefined);
   const pendingTimerRef = useRef<number | undefined>(undefined);
   const lastEmittedRef = useRef<RichTextContent | undefined>(undefined);
+  const lastSyncedValueRef = useRef<RichTextContent | undefined>(value);
   useLayoutEffect(() => {
     onChangeRef.current = onChange;
     onEditRef.current = onEdit;
@@ -509,10 +510,12 @@ export function ClinicalEditor({
     if (!pendingContentRef.current) return null;
     const current = editorRef.current;
     if (!current || current.isDestroyed) return null;
-    pendingContentRef.current = false;
-    const remote = pendingRemoteRef.current;
-    pendingRemoteRef.current = undefined;
+    // Serialize before clearing pending state so an unexpected error never
+    // silently discards the pending revision.
     const content = readRichText(current.getJSON());
+    const remote = pendingRemoteRef.current;
+    pendingContentRef.current = false;
+    pendingRemoteRef.current = undefined;
     lastEmittedRef.current = content;
     onChangeRef.current(content, remote);
     return content;
@@ -549,12 +552,12 @@ export function ClinicalEditor({
         setCopyFeedback("");
         setDismissedTrigger("");
         const remote = yjsDoc ? isChangeOrigin(transaction) : undefined;
-        onEditRef.current?.(remote);
         pendingContentRef.current = true;
         pendingRemoteRef.current =
           pendingRemoteRef.current === undefined ? remote : pendingRemoteRef.current && remote;
         window.clearTimeout(pendingTimerRef.current);
         pendingTimerRef.current = window.setTimeout(flushPendingContent, 250);
+        onEditRef.current?.(remote);
       },
     },
     [yjsDoc, yjsField, placeholder],
@@ -564,7 +567,13 @@ export function ClinicalEditor({
     editorRef.current = editor;
     if (!editor) return undefined;
     pendingEditorFlushes.set(editor, flushPendingContent);
-    const flush = () => flushPendingContent();
+    const flush = () => {
+      try {
+        flushPendingContent();
+      } catch {
+        // Never allow lifecycle/pagehide cleanup to throw out of React unmount.
+      }
+    };
     editor.on("blur", flush);
     window.addEventListener("pagehide", flush);
     return () => {
@@ -572,7 +581,7 @@ export function ClinicalEditor({
       editor.off("blur", flush);
       // Layout cleanups run before the editor is destroyed on unmount, so a
       // pending revision still reaches the parent instead of being dropped.
-      flushPendingContent();
+      flush();
       pendingEditorFlushes.delete(editor);
       if (editorRef.current === editor) editorRef.current = null;
     };
@@ -630,16 +639,16 @@ export function ClinicalEditor({
 
   useEffect(() => {
     if (!editor || yjsDoc) return;
-    // Our own coalesced emission comes back as the same object: nothing to
-    // reconcile, and no whole-document stringify per keystroke.
-    if (value !== undefined && value === lastEmittedRef.current) return;
-    // External value takes precedence over any un-flushed local debounce;
-    // flushing old editor content here would overwrite the parent's new value
-    // on the next render while leaving the DOM showing nextContent.
-    window.clearTimeout(pendingTimerRef.current);
-    pendingTimerRef.current = undefined;
-    pendingContentRef.current = false;
-    pendingRemoteRef.current = undefined;
+    // Our own coalesced emission comes back as the same object: record it as
+    // synced and skip reconciliation.
+    if (value !== undefined && value === lastEmittedRef.current) {
+      lastSyncedValueRef.current = value;
+      return;
+    }
+    // Parent re-renders with the previously synced value prop must not cancel
+    // un-flushed local keystrokes still in the debounce window.
+    if (value === lastSyncedValueRef.current) return;
+    lastSyncedValueRef.current = value;
     const nextContent = toEditorContent(value ?? emptyDoc);
     let unchanged: boolean;
     try {
@@ -648,6 +657,10 @@ export function ClinicalEditor({
       unchanged = false;
     }
     if (!unchanged) {
+      window.clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = undefined;
+      pendingContentRef.current = false;
+      pendingRemoteRef.current = undefined;
       lastEmittedRef.current = undefined;
       editor.commands.setContent(nextContent, { emitUpdate: false });
     }

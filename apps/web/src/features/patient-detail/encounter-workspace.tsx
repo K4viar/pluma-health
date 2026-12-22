@@ -1505,7 +1505,10 @@ function AdditionalDocument({
         ariaLabel={snapshot.title}
         onReady={setEditor}
         onChange={(value) => setContent(value)}
-        onEdit={markDirty}
+        onEdit={() => {
+          markDirty();
+          if (!richTextToPlainText(content).trim()) flushClinicalEditor(editor);
+        }}
       />
 
       {save.error && (

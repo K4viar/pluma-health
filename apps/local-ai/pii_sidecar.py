@@ -6,8 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-from select import select
-import socket
 import sys
 from threading import BoundedSemaphore, Lock, Thread
 import unicodedata
@@ -112,13 +110,6 @@ def select_window_microbatches(lengths, device="cpu", max_batch=None):
         batches.append(current)
     return batches
 
-
-def connection_closed(connection):
-    try:
-        ready, _, _ = select([connection], [], [], 0)
-        return bool(ready and not connection.recv(1, socket.MSG_PEEK))
-    except OSError:
-        return True
 
 LABEL_TO_CATEGORY = {
     "FIRSTNAME": "name",
@@ -483,8 +474,6 @@ def run_server(engine, token):
                 combined = []
                 seen = set()
                 for item in texts:
-                    if connection_closed(self.connection):
-                        return
                     for entity in engine.predict_text(item, context_pii):
                         key = (entity["text"], entity["category"])
                         if key in seen:

@@ -65,6 +65,8 @@ export interface LlamaSystemOneOptions {
   readonly contextTokens?: number;
 }
 
+export const D1_CONTEXT_TOKENS = 4096;
+
 const decodeSystemOne = Schema.decodeUnknownSync(SystemOneResponse);
 
 // Empirical llama-server `/v1/systemone` prompt framing adds `4 + 16 * N`
@@ -109,7 +111,17 @@ export function createLlamaSystemOneDecisionModel(
   // batches so they never exceed `-ub` / `-c`.
   const maxBatchSize = Math.max(1, Math.min(32, options.batchSize ?? 24));
   const timeoutMs = options.timeoutMs ?? 60_000;
-  const contextTokens = Math.max(256, options.contextTokens ?? 4096);
+  const rawContextTokens = options.contextTokens ?? D1_CONTEXT_TOKENS;
+  if (
+    !Number.isSafeInteger(rawContextTokens) ||
+    rawContextTokens < 256 ||
+    rawContextTokens > 131_072
+  ) {
+    throw new RangeError(
+      `contextTokens inválido para d1-2B (${String(rawContextTokens)}); informe um inteiro entre 256 e 131072.`,
+    );
+  }
+  const contextTokens = rawContextTokens;
   const httpFetch = options.fetch ?? fetch;
 
   /**
@@ -145,7 +157,7 @@ export function createLlamaSystemOneDecisionModel(
       Array.isArray(payload.tokens)
     )
       return payload.tokens.length;
-    return undefined;
+    throw new Error("Invalid /tokenize response");
   };
 
   return {

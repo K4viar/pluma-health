@@ -42,6 +42,7 @@ export interface YjsRoomConnection {
 }
 
 export interface YjsRoomSnapshot {
+  readonly revision: number;
   readonly update: Uint8Array;
   readonly stateVector: Uint8Array;
   readonly note: {
@@ -67,6 +68,8 @@ export interface YjsRoomService {
   readonly exportSnapshot: (
     encounterId: EncounterId,
   ) => Effect.Effect<YjsRoomSnapshot, ValidationError>;
+  /** Mark a previously exported snapshot revision as durably committed; closes the room immediately if empty and unchanged. */
+  readonly markCommitted: (encounterId: EncounterId, revision: number) => Effect.Effect<void>;
   /** Merge a trusted saved update into the room without replacing an active draft. */
   readonly hydrateRoomFromSnapshot: (
     encounterId: EncounterId,
@@ -92,7 +95,8 @@ interface Room {
   readonly doc: Y.Doc;
   readonly peers: Map<number, ConnectedPeer>;
   metadata?: YjsRoomMetadata;
-  dirty: boolean;
+  revision: number;
+  committedRevision: number;
   emptySince: number | null;
 }
 
@@ -128,7 +132,7 @@ function makeRoom(): Room {
   const doc = new Y.Doc();
   doc.getText(plainNoteField);
   doc.getXmlFragment(richNoteField);
-  return { doc, peers: new Map(), dirty: false, emptySince: null };
+  return { doc, peers: new Map(), revision: 0, committedRevision: 0, emptySince: null };
 }
 
 function disconnected(peer: ConnectedPeer, now: number): RoomPresence {
@@ -180,7 +184,7 @@ function broadcast(room: Room, event: YjsRoomEvent, now: number, origin?: Connec
 function applyUpdate(room: Room, update: Uint8Array, now: number, origin?: ConnectedPeer) {
   Y.decodeUpdate(update);
   Y.applyUpdate(room.doc, update);
-  if (origin) room.dirty = true;
+  if (origin) room.revision += 1;
   if (room.metadata) {
     // Forward the received update even when Yjs is waiting for its dependencies.
     const frame: YjsSyncFrame = { roomId: room.metadata.roomId, kind: "update", payload: update };
@@ -219,9 +223,10 @@ const makeYjsRoomManager = Effect.gen(function* () {
       }
       if (room.peers.size === 0) {
         room.emptySince ??= now;
-        // Evict clean empty rooms after 60 s so Y.Doc instances do not accumulate
-        // unboundedly across a clinic workday while preserving uncommitted dirty drafts.
-        if (!room.dirty && now - room.emptySince >= 60_000) {
+        // Evict clean/committed empty rooms after 60 s so Y.Doc instances do not
+        // accumulate unboundedly across a clinic workday while preserving
+        // uncommitted drafts.
+        if (room.committedRevision === room.revision && now - room.emptySince >= 60_000) {
           room.doc.destroy();
           rooms.delete(encounterId);
         }
@@ -428,6 +433,7 @@ const makeYjsRoomManager = Effect.gen(function* () {
         const fragment = room.doc.getXmlFragment(richNoteField);
         const contentJson = readYjsNote(room.doc);
         return {
+          revision: room.revision,
           update: Y.encodeStateAsUpdate(room.doc),
           stateVector: Y.encodeStateVector(room.doc),
           note: {
@@ -438,6 +444,19 @@ const makeYjsRoomManager = Effect.gen(function* () {
           },
           exportedAt: new Date(now).toISOString(),
         };
+      }),
+    markCommitted: (encounterId, revision) =>
+      Effect.sync(() => {
+        const room = rooms.get(encounterId);
+        if (!room) return;
+        room.committedRevision = Math.max(
+          room.committedRevision,
+          Math.min(revision, room.revision),
+        );
+        if (room.peers.size === 0 && room.committedRevision === room.revision) {
+          room.doc.destroy();
+          rooms.delete(encounterId);
+        }
       }),
     hydrateRoomFromSnapshot: (encounterId, update, existingOnly) =>
       Effect.gen(function* () {

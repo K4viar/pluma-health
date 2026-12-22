@@ -71,26 +71,35 @@ describe("desktop package report", () => {
     }
   });
 
-  test("flags duplicated node_modules (root or nested) and unexpected locales", () => {
+  test("flags duplicated node_modules (root, nested, or unpacked) and unexpected locales", () => {
     const root = syntheticPackage(
       {
         "dist/main.js": 100,
+        "package.json": 20,
         "node_modules/effect/dist/Effect.js": 999,
         "dist/node_modules/nested/index.js": 50,
       },
       ["pt-BR.pak", "en-US.pak", "de.pak"],
     );
+    mkdirSync(join(root, "win-unpacked", "resources", "app.asar.unpacked", "node_modules", "pkg"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(root, "win-unpacked", "resources", "app.asar.unpacked", "node_modules", "pkg", "a.js"),
+      Buffer.alloc(16),
+    );
     try {
       const report = desktopPackageReport(root);
-      expect(report.violations).toHaveLength(2);
+      expect(report.violations).toHaveLength(3);
       expect(report.violations[0]).toContain("unexpected Electron locale: de.pak");
       expect(report.violations[1]).toContain("2 node_modules files");
+      expect(report.violations[2]).toContain("app.asar.unpacked contains 1 node_modules files");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
 
-  test("fails closed when installer, win-unpacked, or required locales are missing", () => {
+  test("fails closed when installer, win-unpacked, required locales, or bundle files are missing", () => {
     const emptyRoot = mkdtempSync(join(tmpdir(), "pluma-package-report-empty-"));
     try {
       const report = desktopPackageReport(emptyRoot);
@@ -102,20 +111,32 @@ describe("desktop package report", () => {
       rmSync(emptyRoot, { recursive: true, force: true });
     }
 
-    const missingLocaleRoot = syntheticPackage({ "dist/main.js": 100 }, ["pt-BR.pak"]);
+    const missingLocaleAndPkgRoot = syntheticPackage({ "dist/main.js": 100 }, ["pt-BR.pak"]);
     try {
-      const report = desktopPackageReport(missingLocaleRoot);
+      const report = desktopPackageReport(missingLocaleAndPkgRoot);
       expect(report.violations).toContain("required Electron locale is missing: en-US.pak");
+      expect(report.violations).toContain(
+        "required desktop bundle file is missing from app.asar: package.json",
+      );
     } finally {
-      rmSync(missingLocaleRoot, { recursive: true, force: true });
+      rmSync(missingLocaleAndPkgRoot, { recursive: true, force: true });
     }
   });
 
-  test("rejects truncated or corrupt ASAR headers", () => {
+  test("rejects truncated, array, or corrupt ASAR headers", () => {
     const valid = syntheticAsar({ "dist/main.js": 100 });
     expect(() => listAsarFiles(valid.subarray(0, 20))).toThrow(/exceeds archive bounds/u);
     const badPickle = Buffer.from(valid);
     badPickle.writeUInt32LE(99, 0);
     expect(() => listAsarFiles(badPickle)).toThrow(/invalid pickle header/u);
+    const arrayHeader = Buffer.from("[]", "utf8");
+    const padded = Buffer.alloc(4);
+    arrayHeader.copy(padded);
+    const prefix = Buffer.alloc(16);
+    prefix.writeUInt32LE(4, 0);
+    prefix.writeUInt32LE(padded.length + 8, 4);
+    prefix.writeUInt32LE(padded.length + 4, 8);
+    prefix.writeUInt32LE(arrayHeader.length, 12);
+    expect(() => listAsarFiles(Buffer.concat([prefix, padded]))).toThrow(/not a file tree/u);
   });
 });

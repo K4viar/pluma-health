@@ -320,7 +320,9 @@ test.skipIf(process.platform === "win32")(
     try {
       expect(await pruneUvCacheIfOversized(uv, temp, signal, 4096)).toBe(false);
       expect(await pruneUvCacheIfOversized(uv, temp, signal, 1024)).toBe(true);
-      expect(await readFile(log, "utf8")).toContain("cache prune --cache-dir");
+      const logged = await readFile(log, "utf8");
+      expect(logged).toContain("cache prune --cache-dir");
+      expect(logged).toContain("--no-config");
     } finally {
       await rm(temp, { recursive: true, force: true });
     }

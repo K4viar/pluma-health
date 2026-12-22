@@ -792,8 +792,10 @@ if (cleanupMode && customProfile) {
       const message =
         error instanceof Error ? error.message : "Erro desconhecido ao iniciar o servidor local.";
       dialog.showErrorBox("Falha ao iniciar o Pluma Health", message);
-      void stopped.finally(() => {
-        app.exit(1);
-      });
+      void stopped
+        .catch(() => undefined)
+        .finally(() => {
+          app.exit(1);
+        });
     });
 }

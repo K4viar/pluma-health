@@ -121,10 +121,13 @@ export function preloadLeanEngine(
   adapter: ClinicalEngineAdapter = leanEngineAdapter,
 ): Promise<void> {
   if (options?.signal) return trackEngineCall(adapter, adapter.preload(options));
+  const now = Date.now();
   const existing = preloads.get(adapter);
-  if (existing && existing.freshUntil > Date.now()) return existing.promise;
+  if (existing && existing.freshUntil > now) return existing.promise;
+  // Cap in-flight deduplication to preloadFreshMs so a hung preload never
+  // locks out future mounts indefinitely; successful completion refreshes the window.
   const entry = {
-    freshUntil: Number.POSITIVE_INFINITY,
+    freshUntil: now + preloadFreshMs,
     promise: trackEngineCall(adapter, adapter.preload(options)).then(
       () => {
         entry.freshUntil = Date.now() + preloadFreshMs;

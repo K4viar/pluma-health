@@ -38,7 +38,13 @@ function assetType(path: string) {
 }
 
 type Asset = { type: string; cacheControl: string } & (
-  { identity: Blob } | { br: Blob; gzip?: Blob }
+  | { identity: Blob }
+  | {
+      br: Blob;
+      gzip?: Blob;
+      cachedGzip?: Uint8Array<ArrayBuffer>;
+      cachedIdentity?: Uint8Array<ArrayBuffer>;
+    }
 );
 
 // Vite emits content-hashed files under /assets/, and Lean emits
@@ -168,9 +174,19 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
       body = asset.br;
     } else if (encoding === "gzip" && asset.gzip) {
       body = asset.gzip;
+    } else if (encoding === "gzip" && asset.cachedGzip) {
+      body = asset.cachedGzip;
+    } else if (encoding === "identity" && asset.cachedIdentity) {
+      body = asset.cachedIdentity;
     } else {
-      const raw = brotliDecompressSync(await asset.br.bytes());
-      body = encoding === "gzip" ? Bun.gzipSync(raw) : raw;
+      const raw = new Uint8Array(brotliDecompressSync(await asset.br.bytes()));
+      if (encoding === "gzip") {
+        asset.cachedGzip = new Uint8Array(Bun.gzipSync(raw));
+        body = asset.cachedGzip;
+      } else {
+        asset.cachedIdentity = raw;
+        body = raw;
+      }
     }
     return new Response(body, {
       headers: {

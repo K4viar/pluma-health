@@ -227,7 +227,7 @@ const makeCollaboration = Effect.gen(function* () {
             committedByClinicianId: ClinicianId.make(actor.id),
           };
         });
-        if (rooms.readRoomPeers(key).length === 0) yield* rooms.closeRoom(key).pipe(Effect.ignore);
+        yield* rooms.markCommitted(key, snapshot.revision);
         return committed;
       }),
   };

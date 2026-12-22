@@ -211,10 +211,9 @@ function MenuMatches({
     queryFn: () => hub.patients.listPatients(filter, { limit: 6 }),
   });
   const calc = useQuery({
-    queryKey: ["menu-calculators"],
+    queryKey: ["medcalc", hub.origin, "menu-calculators"],
     staleTime: 10 * 60_000,
     gcTime: 10 * 60_000,
-    refetchOnMount: false,
     queryFn: ({ signal }) => hub.request("/api/medcalc/calculators", MedCalcCatalog, { signal }),
   });
   return (

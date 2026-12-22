@@ -102,7 +102,6 @@ function useCatalog(engine: CalculatorEngine) {
       })),
     staleTime: 10 * 60_000,
     gcTime: 10 * 60_000,
-    refetchOnMount: false,
   });
 }
 

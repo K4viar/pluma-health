@@ -882,6 +882,9 @@ class UnlockedVault {
     history: StreamHistory,
     dataVersion = this.dataVersion(),
   ): void {
+    // Only stamp the head when no concurrent external commit moved
+    // data_version between reading the stream rows and recording the stamp.
+    if (this.dataVersion() !== dataVersion) return;
     const head = history.head;
     this.verifiedHeads.set(streamId, {
       head: head ? projectionHead(head) : null,
@@ -921,7 +924,8 @@ class UnlockedVault {
       // known conflict needs no stream re-decryption. Anything else
       // (unknown/conflicted/stale, merge resolution) derives the full
       // history exactly as before.
-      const cached = mergeParents ? undefined : this.cachedHead(streamId);
+      const headVersion = this.dataVersion();
+      const cached = mergeParents ? undefined : this.cachedHead(streamId, headVersion);
       let history: StreamHistory | undefined;
       let conflict: ReturnType<StreamHistory["conflict"]> = null;
       let previous: ProjectionHead | DecodedFact | undefined;
@@ -929,7 +933,7 @@ class UnlockedVault {
         previous = cached.head ?? undefined;
       } else {
         history = this.streamHistory(streamId);
-        this.rememberHead(streamId, history);
+        this.rememberHead(streamId, history, headVersion);
         conflict = history.conflict();
         previous = mergeParents
           ? conflict?.alternatives.find(({ contentHash }) => contentHash === command.expectedHead)
@@ -1344,8 +1348,9 @@ class UnlockedVault {
     return this.read(() => {
       decode(UuidString, streamId);
       this.verifyInternal(true);
+      const dataVersion = this.dataVersion();
       const history = this.streamHistory(streamId);
-      this.rememberHead(streamId, history);
+      this.rememberHead(streamId, history, dataVersion);
       const conflict = history.conflict();
       if (!conflict) return null;
       const projections = history.projections(reducer);
@@ -1365,10 +1370,11 @@ class UnlockedVault {
   readProjection(streamId: string): Projection | null {
     return this.read(() => {
       decode(UuidString, streamId);
-      const cached = this.cachedHead(streamId);
+      const dataVersion = this.dataVersion();
+      const cached = this.cachedHead(streamId, dataVersion);
       if (cached) return this.readProjectionCore(streamId, cached.head ?? undefined);
       const history = this.streamHistory(streamId);
-      this.rememberHead(streamId, history);
+      this.rememberHead(streamId, history, dataVersion);
       return this.readProjectionCore(streamId, history.head);
     });
   }
@@ -2493,13 +2499,11 @@ class UnlockedVault {
     ) => boolean | void,
     order: "oldest" | "newest" = "oldest",
     afterGlobalSeq = 0,
-    scopeId?: string,
   ): void {
     this.read(() => {
       this.verifyInternal(true);
       if (!Number.isSafeInteger(afterGlobalSeq) || afterGlobalSeq < 0)
         throw new VaultError("input");
-      if (scopeId !== undefined) decode(UuidString, scopeId);
       const lookupKey = deriveSubkey(this.vmk, this.vaultId, "lookup-index/v1");
       const wrappingKey = deriveSubkey(this.vmk, this.vaultId, "patient-key-wrap/v1");
       const lookupCache = new Map<string, Buffer>();
@@ -2516,20 +2520,12 @@ class UnlockedVault {
       };
       try {
         const direction = order === "newest" ? "DESC" : "ASC";
-        const rows =
-          scopeId !== undefined
-            ? this.sqlite
-                .query<Omit<FactRow, "record"> & { record: Uint8Array }, [number, string, string]>(
-                  "SELECT global_seq AS globalSeq, fact_id AS factId, stream_id AS streamId, stream_seq AS streamSeq, scope_id AS scopeId, key_id AS keyId, device_id AS deviceId, device_seq AS deviceSeq, content_hash AS contentHash, record FROM clinical_facts WHERE global_seq > ? AND scope_id IN (?, ?) ORDER BY global_seq " +
-                    direction,
-                )
-                .iterate(afterGlobalSeq, scopeId, this.vaultId)
-            : this.sqlite
-                .query<Omit<FactRow, "record"> & { record: Uint8Array }, [number]>(
-                  "SELECT global_seq AS globalSeq, fact_id AS factId, stream_id AS streamId, stream_seq AS streamSeq, scope_id AS scopeId, key_id AS keyId, device_id AS deviceId, device_seq AS deviceSeq, content_hash AS contentHash, record FROM clinical_facts WHERE global_seq > ? ORDER BY global_seq " +
-                    direction,
-                )
-                .iterate(afterGlobalSeq);
+        const rows = this.sqlite
+          .query<Omit<FactRow, "record"> & { record: Uint8Array }, [number]>(
+            "SELECT global_seq AS globalSeq, fact_id AS factId, stream_id AS streamId, stream_seq AS streamSeq, scope_id AS scopeId, key_id AS keyId, device_id AS deviceId, device_seq AS deviceSeq, content_hash AS contentHash, record FROM clinical_facts WHERE global_seq > ? ORDER BY global_seq " +
+              direction,
+          )
+          .iterate(afterGlobalSeq);
         for (const raw of rows) {
           const publicKey = getPublicKey(raw.deviceId);
           const row: FactRow = {

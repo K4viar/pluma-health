@@ -177,156 +177,151 @@ export class NativeAdministration {
       throw new AppError("Permissão insuficiente.", 403);
     const query = Schema.decodeUnknownSync(auditEventListQuerySchema)(input),
       result: AuditEvent[] = [];
-    this.context.vault.visitFacts(
-      (fact, proof) => {
-        let entityType: AuditEntityType = "vault",
-          entityId = fact.header.vaultId,
-          patientId: string | null = null,
-          consultationId: string | null = null;
-        let metadata: Record<string, JsonValue> = {};
-        if (isNativePairingType(fact.content.type)) {
-          const payload = fact.content.payload;
-          if (!payload || typeof payload !== "object" || Array.isArray(payload))
-            throw new AppError("Auditoria inválida.", 503);
-          const event = Schema.decodeUnknownSync(NativePairingEventSchema)({
-            type: fact.content.type,
-            ...payload,
-          });
-          entityType = "pairingToken";
-          entityId = event.data.token.id;
-          metadata = { tokenId: event.data.token.id, expiresAt: event.data.token.expiresAt };
-        } else if (isNativeJobType(fact.content.type)) {
-          const payload = fact.content.payload;
-          if (!payload || typeof payload !== "object" || Array.isArray(payload))
-            throw new AppError("Auditoria inválida.", 503);
-          const event = Schema.decodeUnknownSync(NativeJobEventSchema)({
-            type: fact.content.type,
-            ...payload,
-          });
-          entityType = "settings";
-          entityId = event.data.job.id;
-          metadata = {
-            jobId: event.data.job.id,
-            jobType: event.data.job.type,
-            status: event.data.job.status,
-          };
-        } else if (fact.content.type === StreamResolutionType) {
-          entityType = "clinicalRevision";
-          entityId = fact.header.streamId;
-          patientId = fact.header.scopeId === fact.header.vaultId ? null : fact.header.scopeId;
-          metadata = {
-            selectedHead: fact.header.previousStreamHash ?? null,
-            otherReviewedHeads: [...(fact.header.mergeParents ?? [])],
-          };
-        } else if (isClinicalRecordType(fact.content.type)) {
-          const record = readClinicalRecordPayload(fact.content.payload);
-          entityType =
-            record.kind === "backupPolicy" || record.kind === "aiSettings"
-              ? "settings"
-              : record.kind === "patientSafety"
-                ? "patientSafetyEntry"
-                : record.kind === "encounterDraft" || record.kind === "clinicalFormDraft"
-                  ? "draft"
-                  : record.kind;
-          entityId = record.entityId;
-          patientId = "patientId" in record.entity ? record.entity.patientId : null;
-          consultationId =
-            record.kind === "consultation"
-              ? entityId
-              : "consultationId" in record.entity
-                ? record.entity.consultationId
-                : null;
-          metadata = { reason: record.reason, supersedes: record.supersedes?.factId ?? null };
-        } else if (
-          ["PatientRegistered.v1", "PatientDemographicsCorrected.v1", "RecordAccessed.v1"].includes(
-            fact.content.type,
-          )
-        ) {
-          entityType = "patient";
-          entityId = fact.header.scopeId;
-          patientId = fact.header.scopeId;
-        } else {
-          const payload = fact.content.payload;
-          if (!payload || typeof payload !== "object" || Array.isArray(payload))
-            throw new AppError("Auditoria inválida.", 503);
-          const event = decodeSystemEvent({
-            type: fact.content.type,
-            actor: payload.actor,
-            data: payload.data,
-          });
-          metadata =
-            event.type === "NativeArtifactPublished.v1"
-              ? {
-                  artifactId: event.data.artifactId,
-                  fileName: event.data.fileName,
-                  sha256: event.data.sha256,
-                }
-              : event.type === "NativeArtifactReplicated.v1" ||
-                  event.type === "NativeArtifactReplicationRequested.v1"
-                ? { artifactId: event.data.artifactId, sha256: event.data.sha256 }
-                : event.type === "ArchiveTimestampVerified.v1"
-                  ? {
-                      generatedAt: event.data.generatedAt,
-                      signerSha256: event.data.signerSha256,
-                      policy: event.data.policy,
-                      throughGlobalSeq: event.data.checkpoint.throughGlobalSeq,
-                    }
-                  : { ...event.data };
-          if ("patientId" in event.data) {
-            patientId = event.data.patientId;
-            entityType = "patient";
-            entityId = patientId;
-          }
-          if ("sessionId" in event.data) {
-            entityType = "session";
-            entityId = event.data.sessionId;
-          } else if ("accountId" in event.data) {
-            entityType = "credential";
-            entityId = event.data.accountId;
-          } else if ("verificationId" in event.data) {
-            entityType = "verification";
-            entityId = event.data.verificationId;
-          } else if ("userId" in event.data) {
-            entityType = "user";
-            entityId = event.data.userId;
-          }
-        }
-        const entry = Schema.decodeUnknownSync(auditEventSchema)({
-          id: fact.header.factId,
-          type: publicAuditType(fact.content.type),
-          actorUserId: fact.content.actorId === "system:vault" ? null : fact.content.actorId,
-          patientId,
-          consultationId,
-          entityType,
-          entityId,
-          metadata: {
-            ...metadata,
-            nativeType: fact.content.type,
-            signature: proof.signature,
-            signerPublicKey: proof.publicKey,
-            deviceSequence: fact.header.deviceSeq,
-            deviceId: fact.header.deviceId,
-          },
-          previousHash: fact.header.previousDeviceHash ?? "",
-          hash: fact.contentHash,
-          createdAt: fact.content.recordedAt,
+    this.context.vault.visitFacts((fact, proof) => {
+      let entityType: AuditEntityType = "vault",
+        entityId = fact.header.vaultId,
+        patientId: string | null = null,
+        consultationId: string | null = null;
+      let metadata: Record<string, JsonValue> = {};
+      if (isNativePairingType(fact.content.type)) {
+        const payload = fact.content.payload;
+        if (!payload || typeof payload !== "object" || Array.isArray(payload))
+          throw new AppError("Auditoria inválida.", 503);
+        const event = Schema.decodeUnknownSync(NativePairingEventSchema)({
+          type: fact.content.type,
+          ...payload,
         });
-        if (
-          (!query.patientId || entry.patientId === query.patientId) &&
-          (!query.actorUserId || entry.actorUserId === query.actorUserId) &&
-          (!query.type || entry.type === query.type || fact.content.type === query.type) &&
-          (!query.from || entry.createdAt >= query.from) &&
-          (!query.to || entry.createdAt <= query.to)
-        ) {
-          result.push(entry);
-          if (!unbounded && result.length === query.limit) return false;
+        entityType = "pairingToken";
+        entityId = event.data.token.id;
+        metadata = { tokenId: event.data.token.id, expiresAt: event.data.token.expiresAt };
+      } else if (isNativeJobType(fact.content.type)) {
+        const payload = fact.content.payload;
+        if (!payload || typeof payload !== "object" || Array.isArray(payload))
+          throw new AppError("Auditoria inválida.", 503);
+        const event = Schema.decodeUnknownSync(NativeJobEventSchema)({
+          type: fact.content.type,
+          ...payload,
+        });
+        entityType = "settings";
+        entityId = event.data.job.id;
+        metadata = {
+          jobId: event.data.job.id,
+          jobType: event.data.job.type,
+          status: event.data.job.status,
+        };
+      } else if (fact.content.type === StreamResolutionType) {
+        entityType = "clinicalRevision";
+        entityId = fact.header.streamId;
+        patientId = fact.header.scopeId === fact.header.vaultId ? null : fact.header.scopeId;
+        metadata = {
+          selectedHead: fact.header.previousStreamHash ?? null,
+          otherReviewedHeads: [...(fact.header.mergeParents ?? [])],
+        };
+      } else if (isClinicalRecordType(fact.content.type)) {
+        const record = readClinicalRecordPayload(fact.content.payload);
+        entityType =
+          record.kind === "backupPolicy" || record.kind === "aiSettings"
+            ? "settings"
+            : record.kind === "patientSafety"
+              ? "patientSafetyEntry"
+              : record.kind === "encounterDraft" || record.kind === "clinicalFormDraft"
+                ? "draft"
+                : record.kind;
+        entityId = record.entityId;
+        patientId = "patientId" in record.entity ? record.entity.patientId : null;
+        consultationId =
+          record.kind === "consultation"
+            ? entityId
+            : "consultationId" in record.entity
+              ? record.entity.consultationId
+              : null;
+        metadata = { reason: record.reason, supersedes: record.supersedes?.factId ?? null };
+      } else if (
+        ["PatientRegistered.v1", "PatientDemographicsCorrected.v1", "RecordAccessed.v1"].includes(
+          fact.content.type,
+        )
+      ) {
+        entityType = "patient";
+        entityId = fact.header.scopeId;
+        patientId = fact.header.scopeId;
+      } else {
+        const payload = fact.content.payload;
+        if (!payload || typeof payload !== "object" || Array.isArray(payload))
+          throw new AppError("Auditoria inválida.", 503);
+        const event = decodeSystemEvent({
+          type: fact.content.type,
+          actor: payload.actor,
+          data: payload.data,
+        });
+        metadata =
+          event.type === "NativeArtifactPublished.v1"
+            ? {
+                artifactId: event.data.artifactId,
+                fileName: event.data.fileName,
+                sha256: event.data.sha256,
+              }
+            : event.type === "NativeArtifactReplicated.v1" ||
+                event.type === "NativeArtifactReplicationRequested.v1"
+              ? { artifactId: event.data.artifactId, sha256: event.data.sha256 }
+              : event.type === "ArchiveTimestampVerified.v1"
+                ? {
+                    generatedAt: event.data.generatedAt,
+                    signerSha256: event.data.signerSha256,
+                    policy: event.data.policy,
+                    throughGlobalSeq: event.data.checkpoint.throughGlobalSeq,
+                  }
+                : { ...event.data };
+        if ("patientId" in event.data) {
+          patientId = event.data.patientId;
+          entityType = "patient";
+          entityId = patientId;
         }
-        return true;
-      },
-      "newest",
-      0,
-      query.patientId,
-    );
+        if ("sessionId" in event.data) {
+          entityType = "session";
+          entityId = event.data.sessionId;
+        } else if ("accountId" in event.data) {
+          entityType = "credential";
+          entityId = event.data.accountId;
+        } else if ("verificationId" in event.data) {
+          entityType = "verification";
+          entityId = event.data.verificationId;
+        } else if ("userId" in event.data) {
+          entityType = "user";
+          entityId = event.data.userId;
+        }
+      }
+      const entry = Schema.decodeUnknownSync(auditEventSchema)({
+        id: fact.header.factId,
+        type: publicAuditType(fact.content.type),
+        actorUserId: fact.content.actorId === "system:vault" ? null : fact.content.actorId,
+        patientId,
+        consultationId,
+        entityType,
+        entityId,
+        metadata: {
+          ...metadata,
+          nativeType: fact.content.type,
+          signature: proof.signature,
+          signerPublicKey: proof.publicKey,
+          deviceSequence: fact.header.deviceSeq,
+          deviceId: fact.header.deviceId,
+        },
+        previousHash: fact.header.previousDeviceHash ?? "",
+        hash: fact.contentHash,
+        createdAt: fact.content.recordedAt,
+      });
+      if (
+        (!query.patientId || entry.patientId === query.patientId) &&
+        (!query.actorUserId || entry.actorUserId === query.actorUserId) &&
+        (!query.type || entry.type === query.type || fact.content.type === query.type) &&
+        (!query.from || entry.createdAt >= query.from) &&
+        (!query.to || entry.createdAt <= query.to)
+      ) {
+        result.push(entry);
+        if (!unbounded && result.length === query.limit) return false;
+      }
+      return true;
+    }, "newest");
     return result;
   }
 }
