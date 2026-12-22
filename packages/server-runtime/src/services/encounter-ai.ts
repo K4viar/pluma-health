@@ -533,22 +533,37 @@ const makeEncounterAi = Effect.gen(function* () {
       throw new AppError("As fontes clínicas foram alteradas. Gere uma nova proposta.", 409);
     return saved.proposal;
   };
+  type CollectedSources = {
+    readonly input: ReturnType<typeof collect>;
+    readonly choiceAt: string | undefined;
+  };
+  const collectSources = (
+    actor: NativeActor,
+    id: string,
+    scribeOptions?: typeof ScribeProposalInput.Type,
+  ) =>
+    clinical.perform(actor, (repo) => {
+      const { encounter } = encounterContext(repo, id, true);
+      requireEncounterAi(encounter);
+      return {
+        input: collect(repo, id, rooms.readDraftText, scribeOptions),
+        choiceAt: encounter.aiPreferenceRecordedAt,
+      } satisfies CollectedSources;
+    });
   const fromSources = <A, E>(
     actor: NativeActor,
     id: string,
     run: (context: ReturnType<typeof collect>) => Effect.Effect<A, E>,
     reviews?: (output: A) => readonly ProposalAudioReview[],
     scribeOptions?: typeof ScribeProposalInput.Type,
+    // A bundle collects once and shares the snapshot across its stages.
+    // Every stage still revalidates choice, vault and (where reviews apply)
+    // the evidence digest before publishing, so a mid-bundle edit fails the
+    // affected stage visibly instead of mixing evidence revisions.
+    shared?: CollectedSources,
   ) =>
     Effect.gen(function* () {
-      const { input, choiceAt } = yield* clinical.perform(actor, (repo) => {
-        const { encounter } = encounterContext(repo, id, true);
-        requireEncounterAi(encounter);
-        return {
-          input: collect(repo, id, rooms.readDraftText, scribeOptions),
-          choiceAt: encounter.aiPreferenceRecordedAt,
-        };
-      });
+      const { input, choiceAt } = shared ?? (yield* collectSources(actor, id, scribeOptions));
       const output = yield* settings.withSettings(input.config, run(input), {
         vaultId: input.vaultId,
         actorId: actor.id,
@@ -597,6 +612,7 @@ const makeEncounterAi = Effect.gen(function* () {
     actor: NativeActor,
     id: string,
     options?: typeof ScribeProposalInput.Type,
+    shared?: CollectedSources,
   ) =>
     Effect.gen(function* () {
       const { input, output } = yield* fromSources(
@@ -615,11 +631,12 @@ const makeEncounterAi = Effect.gen(function* () {
           }),
         (draft) => [draft],
         options,
+        shared,
       );
       yield* publish(input.vaultId, { kind: "scribe", proposal: output });
       return output;
     });
-  const proposeRx = (actor: NativeActor, id: string) =>
+  const proposeRx = (actor: NativeActor, id: string, shared?: CollectedSources) =>
     Effect.gen(function* () {
       const { input, output } = yield* fromSources(
         actor,
@@ -632,6 +649,8 @@ const makeEncounterAi = Effect.gen(function* () {
             clinicalContext: source.sources.map(({ text }) => text).join("\n"),
           }),
         (items) => items,
+        undefined,
+        shared,
       );
       for (const proposal of output) {
         remember(proposal, actor.id, input);
@@ -774,24 +793,42 @@ const makeEncounterAi = Effect.gen(function* () {
       roles: ReturnType<typeof AiSettingsService.Service.proposalRoles>,
     ) =>
       Effect.gen(function* () {
-        const scribeOutcome = yield* Effect.result(
-          roles.scribe ? proposeScribe(actor, id) : Effect.succeed(null),
-        );
-        const selectionOutcome = roles.score
-          ? yield* Effect.result(
-              fromSources(actor, id, (input) =>
-                scores
-                  .selectCalculators(input)
-                  .pipe(
-                    Effect.catch((error) =>
-                      error instanceof AiPipelineError && error.code === "score_router_unconfigured"
-                        ? Effect.succeed(null)
-                        : Effect.fail(error),
-                    ),
-                  ),
-              ),
-            )
-          : undefined;
+        // Collect the encounter sources once for the whole bundle instead
+        // of once per stage; stages keep their own freshness revalidation.
+        const sharedOutcome =
+          roles.scribe || roles.score || roles.rx
+            ? yield* Effect.result(collectSources(actor, id))
+            : undefined;
+        const shared = sharedOutcome?._tag === "Success" ? sharedOutcome.success : undefined;
+        const scribeOutcome = yield* !roles.scribe
+          ? Effect.result(Effect.succeed(null))
+          : sharedOutcome?._tag === "Failure"
+            ? Effect.result(Effect.fail(sharedOutcome.failure))
+            : Effect.result(proposeScribe(actor, id, undefined, shared));
+        const selectionOutcome = !roles.score
+          ? undefined
+          : sharedOutcome?._tag === "Failure"
+            ? yield* Effect.result(Effect.fail(sharedOutcome.failure))
+            : yield* Effect.result(
+                fromSources(
+                  actor,
+                  id,
+                  (input) =>
+                    scores
+                      .selectCalculators(input)
+                      .pipe(
+                        Effect.catch((error) =>
+                          error instanceof AiPipelineError &&
+                          error.code === "score_router_unconfigured"
+                            ? Effect.succeed(null)
+                            : Effect.fail(error),
+                        ),
+                      ),
+                  undefined,
+                  undefined,
+                  shared,
+                ),
+              );
         const scoreOutcome =
           selectionOutcome?._tag === "Success"
             ? yield* Effect.result(
@@ -812,6 +849,8 @@ const makeEncounterAi = Effect.gen(function* () {
                           : [],
                       ),
                     (items) => items,
+                    undefined,
+                    shared,
                   );
                   for (const proposal of output) {
                     remember(proposal, actor.id, input);
@@ -821,9 +860,11 @@ const makeEncounterAi = Effect.gen(function* () {
                 }),
               )
             : undefined;
-        const rxOutcome = yield* Effect.result(
-          roles.rx ? proposeRx(actor, id) : Effect.succeed([]),
-        );
+        const rxOutcome = yield* !roles.rx
+          ? Effect.result(Effect.succeed([]))
+          : sharedOutcome?._tag === "Failure"
+            ? Effect.result(Effect.fail(sharedOutcome.failure))
+            : Effect.result(proposeRx(actor, id, shared));
         const result: ProposalEvent[] = [];
         if (scribeOutcome._tag === "Success" && scribeOutcome.success)
           result.push({ kind: "scribe", proposal: scribeOutcome.success });

@@ -17,20 +17,26 @@ import {
   buildClearSessionCookie,
   buildSessionCookie,
   changeOwnPassword,
+  completePasswordSignIn,
+  completePinSignIn,
   createInitialLocalAdmin,
   listAuthProfiles,
   needsInitialSetup,
+  preparePasswordSignIn,
+  preparePinSignIn,
   readVaultSession,
   removeOwnPin,
   setOwnPin,
-  signInWithPassword,
-  signInWithPin,
   signOutSession,
   updateOwnLocalProfile,
+  USER_PIN_MAX_ATTEMPTS,
+  verifyPreparedPassword,
+  verifyPreparedPin,
 } from "@pluma/server-runtime/native-auth";
 import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
+import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
 import type { registerNativeRequestSecurity } from "./native-request-security";
 import {
@@ -38,6 +44,45 @@ import {
   requestSessionMetadata,
   type NativeRouteAccess,
 } from "./native-route-access";
+
+/**
+ * Global cap on concurrent Argon2 derivations. Each derivation allocates
+ * 64 MiB, and login identifiers are attacker-controlled strings, so the
+ * per-identity reservation alone would allow ~1,024 simultaneous
+ * derivations from the clinic LAN. At most 4 run at once (256 MiB) and at
+ * most 16 more wait; beyond that the attempt is refused with 429 instead
+ * of queueing unboundedly ahead of a legitimate sign-in.
+ */
+export class DerivationGate {
+  private active = 0;
+  private readonly waiters: Array<() => void> = [];
+
+  constructor(
+    private readonly maxConcurrent = 4,
+    private readonly maxWaiting = 16,
+  ) {}
+
+  /** Runs `derive`, or resolves null when the waiting queue is full. */
+  async run<T>(derive: () => Promise<T>): Promise<T | null> {
+    if (this.active >= this.maxConcurrent) {
+      if (this.waiters.length >= this.maxWaiting) return null;
+      await new Promise<void>((resolve) => this.waiters.push(resolve));
+    }
+    this.active += 1;
+    try {
+      return await derive();
+    } finally {
+      this.active -= 1;
+      this.waiters.shift()?.();
+    }
+  }
+}
+
+function releaseInFlight(map: Map<string, number>, key: string) {
+  const remaining = (map.get(key) ?? 1) - 1;
+  if (remaining <= 0) map.delete(key);
+  else map.set(key, remaining);
+}
 
 export function registerNativeAuthRoutes(
   app: Hono,
@@ -49,6 +94,12 @@ export function registerNativeAuthRoutes(
   const { execute, withVault, syncProfiles, requireAuthenticatedSession } = access;
   const { secureCookie, isLoopbackClient, resolveClientIp } = security;
   const failures = new Map<string, { count: number; expiresAt: number }>();
+  // Argon2 derivations run outside the vault semaphore; these in-flight
+  // counters are reserved inside it so parallel attempts still count
+  // against the same rate limits as serialized ones did.
+  const derivationGate = new DerivationGate();
+  const passwordInFlight = new Map<string, number>();
+  const pinInFlight = new Map<string, number>();
 
   const closeSessionSockets = (sessionIds: readonly string[], reason: string) => {
     clearSigning(sessionIds);
@@ -108,10 +159,43 @@ export function registerNativeAuthRoutes(
     const body = decodeNativeRequest(signInWithPinInputSchema, await c.req.json());
     const meta = requestSessionMetadata(c, resolveClientIp);
     try {
-      const signed = await withVault((vault) => signInWithPin(vault, body, meta));
-      await syncProfiles();
-      c.header("Set-Cookie", buildSessionCookie(signed.token, { secure: secureCookie(c) }));
-      return c.json({ ok: true, user: signed.user });
+      const prepared = await withVault((vault) => {
+        const candidate = preparePinSignIn(vault, body.userId);
+        if (
+          candidate.failedAttempts + (pinInFlight.get(body.userId) ?? 0) >=
+          USER_PIN_MAX_ATTEMPTS
+        ) {
+          vault.appendSystem(
+            prepareSystemAudit(
+              { type: "AuthenticationFailed.v1", actor: null, data: { status: 429 } },
+              newId(),
+            ),
+            nativeSystemAuditReducer,
+          );
+          return null;
+        }
+        pinInFlight.set(body.userId, (pinInFlight.get(body.userId) ?? 0) + 1);
+        return candidate;
+      });
+      if (!prepared)
+        return c.json(
+          { ok: false, error: "Acesso temporariamente bloqueado após tentativas repetidas." },
+          429,
+        );
+      try {
+        const valid = await derivationGate.run(() => verifyPreparedPin(prepared, body.pin));
+        if (valid === null)
+          return c.json(
+            { ok: false, error: "Acesso temporariamente bloqueado após tentativas repetidas." },
+            429,
+          );
+        const signed = await withVault((vault) => completePinSignIn(vault, prepared, valid, meta));
+        await syncProfiles();
+        c.header("Set-Cookie", buildSessionCookie(signed.token, { secure: secureCookie(c) }));
+        return c.json({ ok: true, user: signed.user });
+      } finally {
+        releaseInFlight(pinInFlight, body.userId);
+      }
     } catch (error) {
       await syncProfiles().catch(() => undefined);
       throw error;
@@ -127,12 +211,16 @@ export function registerNativeAuthRoutes(
       body.identifier?.trim().toLowerCase() ??
       "default";
     const key = createHash("sha256").update(identifier).digest("hex");
-    return withVault(async (vault) => {
+    const prepared = await withVault((vault) => {
       const now = Date.now();
       for (const [entryKey, value] of failures) {
         if (value.expiresAt <= now) failures.delete(entryKey);
       }
-      if ((failures.get(key)?.count ?? 0) >= 5 || (!failures.has(key) && failures.size >= 1024)) {
+      const inFlight = passwordInFlight.get(key) ?? 0;
+      if (
+        (failures.get(key)?.count ?? 0) + inFlight >= 5 ||
+        (!failures.has(key) && inFlight === 0 && failures.size + passwordInFlight.size >= 1024)
+      ) {
         vault.appendSystem(
           prepareSystemAudit(
             { type: "AuthenticationFailed.v1", actor: null, data: { status: 429 } },
@@ -140,24 +228,46 @@ export function registerNativeAuthRoutes(
           ),
           nativeSystemAuditReducer,
         );
+        return null;
+      }
+      passwordInFlight.set(key, inFlight + 1);
+      try {
+        return preparePasswordSignIn(vault, body);
+      } catch (error) {
+        releaseInFlight(passwordInFlight, key);
+        throw error;
+      }
+    });
+    if (!prepared)
+      return c.json(
+        { ok: false, error: "Acesso temporariamente bloqueado após tentativas repetidas." },
+        429,
+      );
+    try {
+      const valid = await derivationGate.run(() => verifyPreparedPassword(prepared, body.password));
+      if (valid === null)
         return c.json(
           { ok: false, error: "Acesso temporariamente bloqueado após tentativas repetidas." },
           429,
         );
-      }
-      try {
-        const signed = await signInWithPassword(vault, body, meta);
-        failures.delete(key);
-        c.header("Set-Cookie", buildSessionCookie(signed.token, { secure: secureCookie(c) }));
-        return c.json({ ok: true, user: signed.user });
-      } catch (error) {
+      const signed = await withVault((vault) =>
+        completePasswordSignIn(vault, prepared, valid, meta),
+      );
+      failures.delete(key);
+      c.header("Set-Cookie", buildSessionCookie(signed.token, { secure: secureCookie(c) }));
+      return c.json({ ok: true, user: signed.user });
+    } catch (error) {
+      // Only credential failures count; a vault locked mid-derivation is
+      // not a guess.
+      if (error instanceof AppError && error.status === 401)
         failures.set(key, {
           count: (failures.get(key)?.count ?? 0) + 1,
           expiresAt: Date.now() + 300000,
         });
-        throw error;
-      }
-    });
+      throw error;
+    } finally {
+      releaseInFlight(passwordInFlight, key);
+    }
   });
 
   const handleLockSession = async (c: Context) => {

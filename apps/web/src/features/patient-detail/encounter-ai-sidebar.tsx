@@ -12,7 +12,7 @@ import type { ComputableScoreCard, ScoreProposalCard } from "@pluma/contracts/me
 import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import type { RxProtocol } from "@pluma/contracts/rx/protocol";
 import type { JsonValue } from "@pluma/contracts/shared";
-import { EmbeddedScoreCard } from "@pluma/medcalc-ui";
+import { EmbeddedScoreCard } from "@pluma/medcalc-ui/embedded-score-card.tsx";
 import { DotCircle, DotSquare, keyedJsonItems, NoiseRings, RxProposalCard } from "@pluma/ui";
 import { PrescriptionSafetyBlockedError } from "@pluma/client-runtime";
 import { useMutation, useQuery } from "@tanstack/react-query";

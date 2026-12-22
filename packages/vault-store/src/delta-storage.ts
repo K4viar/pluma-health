@@ -40,6 +40,20 @@ export function assertPortableFact({ type, payload }: DecodedFact["content"]) {
     throw new VaultError("integrity");
 }
 
+// The only fact types that can reference a durable blob. Keep this list
+// exhaustive: durableBlobReferences filters by these type tokens before
+// decrypting, and delta transfer relies on factBlob finding every
+// reference. A new blob-referencing type must be added here.
+export const blobReferencingFactTypes = [
+  "PatientDocumentArchived.v1",
+  "ConsultationCompleted.v1",
+  "ConsultationReopened.v1",
+  "ConsultationRestored.v1",
+  "ConsultationStarted.v1",
+  "ConsultationTrashed.v1",
+  "ConsultationUpdated.v1",
+] as const;
+
 export function factBlob(fact: DecodedFact): string | undefined {
   const { type, payload } = fact.content;
   if (!payload || typeof payload !== "object") return undefined;
@@ -49,7 +63,8 @@ export function factBlob(fact: DecodedFact): string | undefined {
     typeof payload.entityId === "string"
   )
     return payload.entityId;
-  if (!type.startsWith("Consultation") || !("entity" in payload)) return undefined;
+  if (!(blobReferencingFactTypes as readonly string[]).includes(type) || !("entity" in payload))
+    return undefined;
   const entity = payload.entity;
   if (
     entity &&

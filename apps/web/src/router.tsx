@@ -1,4 +1,4 @@
-import { parseCalculatorSearch, parseHubSearch } from "@pluma/medcalc-ui";
+import { parseCalculatorSearch, parseHubSearch } from "@pluma/medcalc-ui/registry/searchParams";
 import {
   createRootRoute,
   createRoute,
@@ -398,6 +398,9 @@ export function createPlumaRouter(queryClient: QueryClient) {
     routeTree,
     context: { queryClient },
     defaultNotFoundComponent: NotFoundPage,
+    // Intent preload fetches only the route chunk on hover/focus; route data
+    // still loads through queries after navigation, never ahead of it.
+    defaultPreload: "intent",
   });
 }
 

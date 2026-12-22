@@ -16,6 +16,8 @@ const results = await Promise.all(
       target: "node",
       format: "cjs",
       external: ["electron"],
+      // No sourcemaps ship, so minification only shrinks ASAR parse/size.
+      minify: true,
       sourcemap: "none",
     }),
   })),
@@ -35,6 +37,8 @@ const renderer = await Bun.build({
   outdir,
   target: "browser",
   format: "iife",
+  minify: true,
+  sourcemap: "none",
 });
 if (!renderer.success) throw new Error("Falha ao compilar a interface de limpeza.");
 copyFileSync(join(desktopRoot, "src/cleanup.html"), join(outdir, "cleanup.html"));

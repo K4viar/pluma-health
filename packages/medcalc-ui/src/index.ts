@@ -40,10 +40,10 @@ export {
 export {
   parseCalculatorSearch,
   parseHubSearch,
-  parseHubReturn,
   type HubReturn,
   type HubSearch,
 } from "./registry/searchParams";
+export { parseHubReturn } from "./registry/hubReturn";
 export {
   frequentTools,
   hubHistoryState,

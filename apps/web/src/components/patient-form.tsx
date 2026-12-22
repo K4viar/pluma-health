@@ -6,7 +6,7 @@ import {
   isValidCpf,
   normalizeCpf,
 } from "@pluma/contracts/patient";
-import { CalculatorDateInput } from "@pluma/medcalc-ui/components/calculator";
+import { CalculatorDateInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateInput.tsx";
 import { Field, Input, Select, Textarea } from "./ui/primitives";
 
 export const emptyPatient: CreatePatientInput = {

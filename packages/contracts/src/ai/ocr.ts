@@ -4,6 +4,25 @@ import { UuidString } from "../schema";
 import { calendarDateSchema, isoDateTimeSchema } from "../shared";
 
 export const ocrMaxBytes = 10 * 1024 * 1024;
+
+const base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const canonicalBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u;
+
+/**
+ * Decoded byte count for canonical base64, or undefined when the value is
+ * not canonical. Validating in place avoids re-encoding a multi-megabyte
+ * upload just to compare it with the original string.
+ */
+export function canonicalBase64DecodedBytes(value: string): number | undefined {
+  if (!value.length || value.length % 4 !== 0 || !canonicalBase64.test(value)) return undefined;
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  if (padding) {
+    // Unused trailing bits must be zero in canonical encoding.
+    const last = base64Alphabet.indexOf(value[value.length - padding - 1] ?? "");
+    if (last < 0 || last % (padding === 2 ? 16 : 4) !== 0) return undefined;
+  }
+  return (value.length / 4) * 3 - padding;
+}
 export const ocrMediaTypes = ["application/pdf", "image/png", "image/jpeg", "image/webp"] as const;
 export const OcrMediaType = Schema.Literals(ocrMediaTypes);
 

@@ -66,10 +66,11 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: "prosemirror", test: /\/node_modules\/prosemirror-[^/]+\//u },
-            {
-              name: "calculator-schemas",
-              test: /\/packages\/medcalc-core\/src\/apps\/.*\/(?:schema|metadata)\.ts$/u,
-            },
+            // No calculator group: forcing every schema/metadata module into
+            // one chunk also pulled its shared dependencies (Effect) into
+            // that chunk and made the entry preload it. Metadata now travels
+            // with the lazy catalog surfaces (hub, Omni, settings) and each
+            // schema with its own lazy calculator.
           ],
         },
       },

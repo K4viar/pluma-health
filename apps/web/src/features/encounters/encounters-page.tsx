@@ -520,7 +520,7 @@ function StartEncounterDialog({
   const search = useDebouncedValue(name.trim(), 200);
   const patients = useQuery({
     queryKey: queryKeys.patients(search, 0, 8),
-    queryFn: () => listPatients(search, { offset: 0, limit: 8 }),
+    queryFn: ({ signal }) => listPatients(search, { offset: 0, limit: 8 }, signal),
     enabled: search.length >= 2 && !patientId,
   });
   const templates = useQuery({

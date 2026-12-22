@@ -95,10 +95,14 @@ export function registerNativeRequestSecurity(
   const secureCookie = (c: Context) => secureHosts.has(c.req.header("host") ?? "");
 
   app.use("*", async (c, next) => {
+    // Default to no-store (clinical API, error responses), but never
+    // overwrite an explicit Cache-Control from the handler: hashed static
+    // assets and the MedCalc OpenAPI document opt into caching themselves.
     c.header("Cache-Control", "no-store");
     c.header("Pragma", "no-cache");
     await next();
-    c.header("Cache-Control", "no-store");
+    if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
+    else if (c.res.headers.get("Cache-Control") !== "no-store") c.res.headers.delete("Pragma");
   });
   app.use("*", async (c, next) => {
     if (!hosts.has(c.req.header("host") ?? "")) {

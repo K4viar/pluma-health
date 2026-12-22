@@ -87,7 +87,7 @@ standard input. Published checkpoints use exclusive filenames and public metadat
 
 Immutable, verified `.plumavault` snapshots carry a consistent copy for recovery and peer
 enrollment. Publication stages and authenticates the active vault, verifies referenced durable
-blobs and publishes exclusively as a Zstandard frame at level 22. A matching retry authenticates the existing snapshot and reuses its bytes. The restore flow expands the frame into an encrypted SQLite image before verifying it. Use the corresponding older app version for backups from earlier vault formats. Keep the
+blobs and publishes exclusively as a Zstandard frame at level 6 (the frame wraps ciphertext, so higher levels cost orders of magnitude more CPU for no meaningful size change; any level decompresses in any version). A matching retry authenticates the existing snapshot and reuses its bytes. The restore flow expands the frame into an encrypted SQLite image before verifying it. Use the corresponding older app version for backups from earlier vault formats. Keep the
 working database and its sidecars outside synchronized folders.
 
 ## Delta transfer between enrolled peers

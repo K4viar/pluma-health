@@ -10,15 +10,36 @@ import {
   Plus,
   ScrollText,
 } from "lucide-react";
-import { useState } from "react";
+import { lazy, useState } from "react";
 import { Button, LoadingNotice } from "../../components/ui/primitives";
+import { LazySection } from "../../components/lazy-section";
 import { listLibrarySummary } from "../../lib/api/library";
-import { KnowledgeSection } from "./knowledge-section";
-import { LetterheadsSection } from "./letterheads-section";
 import { LibraryError, useLibraryAccess, useLibraryKey } from "./library-controls";
-import { PromptsSection } from "./prompts-section";
-import { RxProtocolsSection } from "./rx-protocols-section";
-import { TemplatesSection } from "./templates-section";
+
+// Sections (templates pull the Tiptap editor, knowledge pulls OCR) load on
+// demand, preloaded on nav/card hover or focus.
+const sectionLoaders = {
+  protocols: () => import("./rx-protocols-section"),
+  templates: () => import("./templates-section"),
+  letterheads: () => import("./letterheads-section"),
+  prompts: () => import("./prompts-section"),
+  knowledge: () => import("./knowledge-section"),
+} as const;
+const RxProtocolsSection = lazy(async () => ({
+  default: (await sectionLoaders.protocols()).RxProtocolsSection,
+}));
+const TemplatesSection = lazy(async () => ({
+  default: (await sectionLoaders.templates()).TemplatesSection,
+}));
+const LetterheadsSection = lazy(async () => ({
+  default: (await sectionLoaders.letterheads()).LetterheadsSection,
+}));
+const PromptsSection = lazy(async () => ({
+  default: (await sectionLoaders.prompts()).PromptsSection,
+}));
+const KnowledgeSection = lazy(async () => ({
+  default: (await sectionLoaders.knowledge()).KnowledgeSection,
+}));
 
 const sections = [
   {
@@ -148,16 +169,27 @@ export function LibraryHubPage() {
             aria-current={active === id ? "page" : undefined}
             className={`shrink-0 whitespace-nowrap ${active === id ? "bg-clinical-surface-subtle font-semibold text-clinical-primary" : ""}`}
             onClick={() => select(id)}
+            onMouseEnter={() => {
+              if (id !== "overview") void sectionLoaders[id]().catch(() => {});
+            }}
+            onFocus={() => {
+              if (id !== "overview") void sectionLoaders[id]().catch(() => {});
+            }}
           >
             {label}
           </Button>
         ))}
       </nav>
       {Component ? (
-        <Component
-          createOpen={canWrite && (create === active || fromUrl === active)}
-          closeCreate={closeCreate}
-        />
+        <LazySection
+          resetKey={active}
+          fallback={<LoadingNotice kind="load">Carregando seção…</LoadingNotice>}
+        >
+          <Component
+            createOpen={canWrite && (create === active || fromUrl === active)}
+            closeCreate={closeCreate}
+          />
+        </LazySection>
       ) : (
         <section aria-label="Visão geral" className="grid gap-3">
           <LibraryError error={summary.error} />
@@ -185,6 +217,8 @@ export function LibraryHubPage() {
                   key={id}
                   type="button"
                   onClick={() => select(id)}
+                  onMouseEnter={() => void sectionLoaders[id]().catch(() => {})}
+                  onFocus={() => void sectionLoaders[id]().catch(() => {})}
                   className="group grid min-h-32 content-start gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4 text-left transition-colors hover:border-clinical-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
                 >
                   <span className="flex items-center justify-between gap-2">

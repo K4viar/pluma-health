@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { Atom } from "effect/reactivity";
 import {
   makeEncounterState,
   encounterTranscriptTimeline,
@@ -64,7 +65,11 @@ export function useEncounterLive(encounterId: string, patientId: string) {
       browserLifecycle,
     );
   }, [encounter, authorizedEpoch]);
-  return { ...snapshot, receiveProposal: encounter.receiveProposal };
+  return {
+    ...snapshot,
+    interimsAtom: encounter.interims,
+    receiveProposal: encounter.receiveProposal,
+  };
 }
 
 const speakerLabels = {
@@ -91,7 +96,7 @@ export function EncounterTranscripts({
   canWrite,
   connected,
   finals,
-  interims,
+  interimsAtom,
 }: {
   encounterId: string;
   recording: boolean;
@@ -99,7 +104,9 @@ export function EncounterTranscripts({
   remoteRecorder?: RoomPresence | undefined;
   canWrite: boolean;
   connected: boolean;
-} & Pick<TranscriptFeed, "finals" | "interims">) {
+  interimsAtom: Atom.Atom<TranscriptFeed["interims"]>;
+} & Pick<TranscriptFeed, "finals">) {
+  const interims = useAtomValue(interimsAtom);
   const client = useQueryClient();
   const transcriptKey = queryKeys.encounterTranscripts(encounterId);
   const turns = useQuery({

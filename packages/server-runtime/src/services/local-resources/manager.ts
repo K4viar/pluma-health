@@ -25,6 +25,7 @@ import { fetchStrataModelCatalog } from "./strata-catalog";
 import {
   dataDirectory,
   provisionNativeRuntime,
+  catalogDownloadBytes,
   downloadBytes,
   remainingDownloadBytes,
   requiredFreeBytes,
@@ -187,6 +188,7 @@ export class LocalResources {
       availableDiskBytes: this.diskSample.bytes,
       supported: true,
       installingAll: this.installingAll,
+      catalogDownloadBytes: catalogDownloadBytes(),
       batchIds: this.batchIds,
       cancelling: this.stopAfterCurrent || Boolean(this.operation?.signal.aborted),
       resources: LocalResourceId.literals.map((id) => {

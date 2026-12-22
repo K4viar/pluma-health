@@ -34,15 +34,18 @@ export function usePatientDirectory() {
       missing ?? null,
       offset,
     ),
-    queryFn: () =>
-      workspaceApi.listPatients({
-        search: debouncedSearch,
-        order,
-        ...(groupId ? { groupId } : {}),
-        ...(missing ? { missing } : {}),
-        offset,
-        limit: patientPageSize,
-      }),
+    queryFn: ({ signal }) =>
+      workspaceApi.listPatients(
+        {
+          search: debouncedSearch,
+          order,
+          ...(groupId ? { groupId } : {}),
+          ...(missing ? { missing } : {}),
+          offset,
+          limit: patientPageSize,
+        },
+        signal,
+      ),
     placeholderData: (previous) => previous,
   });
   const patients = patientsQuery.data?.patients ?? [];

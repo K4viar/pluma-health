@@ -1,10 +1,11 @@
 import { Skeleton } from "@pluma/ui";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { ActivityIcon, Panel } from "../../components/ui/primitives";
+import { LazySection } from "../../components/lazy-section";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useRef, useState } from "react";
 import {
   clinicalApi,
   getSession,
@@ -20,19 +21,56 @@ import {
   queryKeys,
   startConsultation,
 } from "../../lib/api";
-import { CertificatePanel } from "./certificate-panel";
-import { EncounterWorkspace, type EncounterCalculatorActions } from "./encounter-workspace";
-import { ExamRequestPanel } from "./exam-request-panel";
+import type { EncounterCalculatorActions } from "./encounter-workspace";
 import { LabsPanel } from "./labs-panel";
-import { OmniDialog } from "./omni-dialog";
-import { PatientEditPanel } from "./patient-edit-panel";
-import { PatientExtendedPanel } from "./patient-extended-panel";
 import { PatientHeader } from "./patient-header";
 import { PatientOverview } from "./patient-overview";
-import { PrescriptionPanel } from "./prescription-panel";
 import { SectionAnchor, SectionJump } from "./section-anchor";
-import { PatientRevisionPanel } from "./revision-panel";
-import { TimelinePanel } from "./timeline-panel";
+
+// Only the summary tab (demographics, safety entries, pending reviews) loads
+// with the chart. Every other tab — including the Tiptap/Yjs encounter
+// workspace and the Omni dialog with the calculator catalog — is its own
+// chunk, preloaded on tab hover/focus so switching stays instant.
+const tabLoaders = {
+  linha: () => import("./timeline-panel"),
+  consulta: () => import("./encounter-workspace"),
+  receitas: () => import("./prescription-panel"),
+  exames: () => import("./exam-request-panel"),
+  atestados: () => import("./certificate-panel"),
+  revisoes: () => import("./revision-panel"),
+  cadastro: () => Promise.all([import("./patient-edit-panel"), import("./patient-extended-panel")]),
+} as const;
+const TimelinePanel = lazy(async () => ({
+  default: (await tabLoaders.linha()).TimelinePanel,
+}));
+const EncounterWorkspace = lazy(async () => ({
+  default: (await tabLoaders.consulta()).EncounterWorkspace,
+}));
+const PrescriptionPanel = lazy(async () => ({
+  default: (await tabLoaders.receitas()).PrescriptionPanel,
+}));
+const ExamRequestPanel = lazy(async () => ({
+  default: (await import("./exam-request-panel")).ExamRequestPanel,
+}));
+const CertificatePanel = lazy(async () => ({
+  default: (await tabLoaders.atestados()).CertificatePanel,
+}));
+const PatientRevisionPanel = lazy(async () => ({
+  default: (await tabLoaders.revisoes()).PatientRevisionPanel,
+}));
+const PatientEditPanel = lazy(async () => ({
+  default: (await import("./patient-edit-panel")).PatientEditPanel,
+}));
+const PatientExtendedPanel = lazy(async () => ({
+  default: (await import("./patient-extended-panel")).PatientExtendedPanel,
+}));
+const OmniDialog = lazy(async () => ({
+  default: (await import("./omni-dialog")).OmniDialog,
+}));
+
+function preloadPatientTab(tab: Tab) {
+  if (tab !== "resumo") void tabLoaders[tab]().catch(() => {});
+}
 import type { Tab } from "./types";
 
 const patientTabs: Array<{ id: Tab; label: string }> = [
@@ -363,6 +401,8 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
                 : "text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text",
             ].join(" ")}
             onClick={() => void selectTab(id)}
+            onMouseEnter={() => preloadPatientTab(id)}
+            onFocus={() => preloadPatientTab(id)}
             onKeyDown={(event) => selectTabFromKeyboard(event, id)}
           >
             {label}
@@ -378,253 +418,261 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
         aria-labelledby={`tab-${tab}`}
         tabIndex={0}
       >
-        {tab === "resumo" ? (
-          <PatientOverview
-            key={patientId}
-            patient={patient}
-            canWrite={canWrite}
-            summary={clinicalSummaryQuery}
-            safety={patientSafetyQuery}
-            vitals={vitalSignsQuery}
-            longitudinal={longitudinalQuery}
-            consultations={consultationsQuery}
-            exams={examsQuery}
-            prescriptions={prescriptionsQuery}
-            certificates={certificatesQuery}
-            documents={documentsQuery}
-            refreshers={{
-              summary: refreshSummary,
-              safety: refreshSafety,
-              vitals: refreshVitals,
-              longitudinal: refreshLongitudinal,
-            }}
-          />
-        ) : null}
-        {tab === "linha" ? (
-          consultationsQuery.isError || recordsState === "error" || longitudinalQuery.isError ? (
-            <DataState
-              kind="error"
-              message="Parte da linha do tempo não pôde ser carregada. Nenhum histórico foi ocultado como vazio."
-              onRetry={() => refreshAllClinical()}
-            />
-          ) : consultationsQuery.isPending ||
-            recordsState === "loading" ||
-            longitudinalQuery.isPending ? (
-            <DataState kind="loading" message="Carregando linha do tempo..." />
-          ) : (
-            <TimelinePanel
-              patientId={patientId}
-              labs={longitudinalQuery.data.labs}
-              acceptedScores={longitudinalQuery.data.acceptedScores}
-              consultations={consultations}
-              prescriptions={prescriptions}
-              examRequests={examRequests}
-              patientDocuments={patientDocuments}
-              certificates={certificates}
-            />
-          )
-        ) : null}
-        {tab === "consulta" ? (
-          consultationsQuery.isError ? (
-            <DataState
-              kind="error"
-              message="Não foi possível carregar os atendimentos deste paciente."
-              onRetry={() => consultationsQuery.refetch()}
-            />
-          ) : consultationsQuery.isPending ? (
-            <DataState kind="loading" message="Carregando atendimento..." />
-          ) : (
-            <EncounterWorkspace
-              calculatorActionsRef={calculatorActions}
-              encounterId={encounterId}
-              suggestTranscription={encounterSearch.get("capture") === "1"}
-              reviewOnOpen={encounterSearch.get("review") === "1"}
-              informationOnOpen={encounterSearch.get("info") === "1"}
-              canWrite={canWrite}
+        <LazySection
+          resetKey={tab}
+          fallback={<DataState kind="loading" message="Carregando seção do prontuário..." />}
+        >
+          {tab === "resumo" ? (
+            <PatientOverview
+              key={patientId}
               patient={patient}
-              consultations={consultations}
-              vitalSigns={vitalSigns}
-              prescriptions={prescriptions}
-              examRequests={examRequests}
-              patientDocuments={patientDocuments}
-              certificates={certificates}
-              safetyEntries={patientSafetyEntries}
-              safetyState={safetyState}
-              onRetrySafety={() => void patientSafetyQuery.refetch()}
-              recordsState={recordsState}
-              onRetryRecords={() => void refreshAllClinical()}
-              startPending={startEncounterMutation.isPending}
-              startError={startEncounterMutation.error}
-              onStart={() => startEncounterMutation.mutate()}
+              canWrite={canWrite}
+              summary={clinicalSummaryQuery}
+              safety={patientSafetyQuery}
+              vitals={vitalSignsQuery}
+              longitudinal={longitudinalQuery}
+              consultations={consultationsQuery}
+              exams={examsQuery}
+              prescriptions={prescriptionsQuery}
+              certificates={certificatesQuery}
+              documents={documentsQuery}
               refreshers={{
-                consultations: refreshConsultations,
+                summary: refreshSummary,
+                safety: refreshSafety,
                 vitals: refreshVitals,
-                prescriptions: refreshPrescriptions,
-                examsAndDocuments: refreshExamsAndDocuments,
-                certificates: refreshCertificates,
                 longitudinal: refreshLongitudinal,
               }}
             />
-          )
-        ) : null}
-        {tab === "receitas" ? (
-          prescriptionsQuery.isError || (canWrite && patientSafetyQuery.isError) ? (
-            <DataState
-              kind="error"
-              message="Receitas bloqueadas: histórico ou segurança clínica indisponível."
-              onRetry={() => Promise.all([refreshPrescriptions(), refreshSafety()])}
-            />
-          ) : prescriptionsQuery.isPending || (canWrite && patientSafetyQuery.isPending) ? (
-            <DataState kind="loading" message="Carregando receitas e alertas..." />
-          ) : (
-            <PrescriptionPanel
-              canWrite={canWrite}
-              patient={patient}
-              consultationId={activeEncounter?.id ?? null}
-              prescriptions={prescriptions}
-              safetyEntries={patientSafetyEntries}
-              onSaved={refreshPrescriptions}
-              clinicalContext={{
-                activeProblems: patientSafetyEntries
-                  .filter((entry) => entry.category === "problem" && entry.status === "active")
-                  .map((entry) => [entry.label, entry.details].filter(Boolean).join(" "))
-                  .join(" "),
-              }}
-            />
-          )
-        ) : null}
-        {tab === "exames" ? (
-          <div className="grid min-w-0 gap-3">
-            <nav
-              aria-label="Seções de exames"
-              className="no-print flex flex-wrap items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1"
-            >
-              <SectionJump id="patient-lab-results">Resultados laboratoriais</SectionJump>
-              {examsQuery.isSuccess && documentsQuery.isSuccess ? (
-                <>
-                  <SectionJump id="patient-exam-requests">Solicitar exames</SectionJump>
-                  <SectionJump id="exam-requests-history">
-                    Solicitações anteriores ({examRequests.length})
-                  </SectionJump>
-                  <SectionJump id="patient-documents-history">
-                    Arquivos ({patientDocuments.length})
-                  </SectionJump>
-                </>
-              ) : null}
-            </nav>
-            <SectionAnchor id="patient-lab-results">
-              <LabsPanel
-                patientId={patientId}
-                consultationId={activeEncounter?.id ?? null}
-                allowOcr={!consultationsQuery.isPending}
-                canWrite={canWrite}
-                showTrends
-                {...(consultationsQuery.data?.consultations
-                  ? { consultations: consultationsQuery.data.consultations }
-                  : {})}
-                onSaved={refreshLongitudinal}
-              />
-            </SectionAnchor>
-            {examsQuery.isError || documentsQuery.isError ? (
+          ) : null}
+          {tab === "linha" ? (
+            consultationsQuery.isError || recordsState === "error" || longitudinalQuery.isError ? (
               <DataState
                 kind="error"
-                message="Não foi possível carregar exames ou documentos."
-                onRetry={() => refreshExamsAndDocuments()}
+                message="Parte da linha do tempo não pôde ser carregada. Nenhum histórico foi ocultado como vazio."
+                onRetry={() => refreshAllClinical()}
               />
-            ) : examsQuery.isPending || documentsQuery.isPending ? (
-              <DataState kind="loading" message="Carregando exames e documentos..." />
+            ) : consultationsQuery.isPending ||
+              recordsState === "loading" ||
+              longitudinalQuery.isPending ? (
+              <DataState kind="loading" message="Carregando linha do tempo..." />
             ) : (
-              <SectionAnchor id="patient-exam-requests">
-                <ExamRequestPanel
-                  canWrite={canWrite}
-                  patient={patient}
+              <TimelinePanel
+                patientId={patientId}
+                labs={longitudinalQuery.data.labs}
+                acceptedScores={longitudinalQuery.data.acceptedScores}
+                consultations={consultations}
+                prescriptions={prescriptions}
+                examRequests={examRequests}
+                patientDocuments={patientDocuments}
+                certificates={certificates}
+              />
+            )
+          ) : null}
+          {tab === "consulta" ? (
+            consultationsQuery.isError ? (
+              <DataState
+                kind="error"
+                message="Não foi possível carregar os atendimentos deste paciente."
+                onRetry={() => consultationsQuery.refetch()}
+              />
+            ) : consultationsQuery.isPending ? (
+              <DataState kind="loading" message="Carregando atendimento..." />
+            ) : (
+              <EncounterWorkspace
+                calculatorActionsRef={calculatorActions}
+                encounterId={encounterId}
+                suggestTranscription={encounterSearch.get("capture") === "1"}
+                reviewOnOpen={encounterSearch.get("review") === "1"}
+                informationOnOpen={encounterSearch.get("info") === "1"}
+                canWrite={canWrite}
+                patient={patient}
+                consultations={consultations}
+                vitalSigns={vitalSigns}
+                prescriptions={prescriptions}
+                examRequests={examRequests}
+                patientDocuments={patientDocuments}
+                certificates={certificates}
+                safetyEntries={patientSafetyEntries}
+                safetyState={safetyState}
+                onRetrySafety={() => void patientSafetyQuery.refetch()}
+                recordsState={recordsState}
+                onRetryRecords={() => void refreshAllClinical()}
+                startPending={startEncounterMutation.isPending}
+                startError={startEncounterMutation.error}
+                onStart={() => startEncounterMutation.mutate()}
+                refreshers={{
+                  consultations: refreshConsultations,
+                  vitals: refreshVitals,
+                  prescriptions: refreshPrescriptions,
+                  examsAndDocuments: refreshExamsAndDocuments,
+                  certificates: refreshCertificates,
+                  longitudinal: refreshLongitudinal,
+                }}
+              />
+            )
+          ) : null}
+          {tab === "receitas" ? (
+            prescriptionsQuery.isError || (canWrite && patientSafetyQuery.isError) ? (
+              <DataState
+                kind="error"
+                message="Receitas bloqueadas: histórico ou segurança clínica indisponível."
+                onRetry={() => Promise.all([refreshPrescriptions(), refreshSafety()])}
+              />
+            ) : prescriptionsQuery.isPending || (canWrite && patientSafetyQuery.isPending) ? (
+              <DataState kind="loading" message="Carregando receitas e alertas..." />
+            ) : (
+              <PrescriptionPanel
+                canWrite={canWrite}
+                patient={patient}
+                consultationId={activeEncounter?.id ?? null}
+                prescriptions={prescriptions}
+                safetyEntries={patientSafetyEntries}
+                onSaved={refreshPrescriptions}
+                clinicalContext={{
+                  activeProblems: patientSafetyEntries
+                    .filter((entry) => entry.category === "problem" && entry.status === "active")
+                    .map((entry) => [entry.label, entry.details].filter(Boolean).join(" "))
+                    .join(" "),
+                }}
+              />
+            )
+          ) : null}
+          {tab === "exames" ? (
+            <div className="grid min-w-0 gap-3">
+              <nav
+                aria-label="Seções de exames"
+                className="no-print flex flex-wrap items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1"
+              >
+                <SectionJump id="patient-lab-results">Resultados laboratoriais</SectionJump>
+                {examsQuery.isSuccess && documentsQuery.isSuccess ? (
+                  <>
+                    <SectionJump id="patient-exam-requests">Solicitar exames</SectionJump>
+                    <SectionJump id="exam-requests-history">
+                      Solicitações anteriores ({examRequests.length})
+                    </SectionJump>
+                    <SectionJump id="patient-documents-history">
+                      Arquivos ({patientDocuments.length})
+                    </SectionJump>
+                  </>
+                ) : null}
+              </nav>
+              <SectionAnchor id="patient-lab-results">
+                <LabsPanel
+                  patientId={patientId}
                   consultationId={activeEncounter?.id ?? null}
-                  examRequests={examRequests}
-                  patientDocuments={patientDocuments}
-                  onSaved={refreshExamsAndDocuments}
+                  allowOcr={!consultationsQuery.isPending}
+                  canWrite={canWrite}
+                  showTrends
+                  {...(consultationsQuery.data?.consultations
+                    ? { consultations: consultationsQuery.data.consultations }
+                    : {})}
+                  onSaved={refreshLongitudinal}
                 />
               </SectionAnchor>
-            )}
-          </div>
-        ) : null}
-        {tab === "atestados" ? (
-          certificatesQuery.isError ? (
-            <DataState
-              kind="error"
-              message="Não foi possível carregar os atestados."
-              onRetry={() => certificatesQuery.refetch()}
-            />
-          ) : certificatesQuery.isPending ? (
-            <DataState kind="loading" message="Carregando atestados..." />
-          ) : (
-            <CertificatePanel
-              canWrite={canWrite}
-              patient={patient}
-              consultationId={activeEncounter?.id ?? null}
-              certificates={certificates}
-              onSaved={refreshCertificates}
-            />
-          )
-        ) : null}
-        {tab === "revisoes" ? (
-          [
-            consultationsQuery,
-            prescriptionsQuery,
-            examsQuery,
-            certificatesQuery,
-            patientSafetyQuery,
-            longitudinalQuery,
-          ].some((query) => query.isError) ? (
-            <DataState
-              kind="error"
-              message="Não foi possível carregar todos os registros para revisão."
-              onRetry={() => refreshAllClinical()}
-            />
-          ) : [
+              {examsQuery.isError || documentsQuery.isError ? (
+                <DataState
+                  kind="error"
+                  message="Não foi possível carregar exames ou documentos."
+                  onRetry={() => refreshExamsAndDocuments()}
+                />
+              ) : examsQuery.isPending || documentsQuery.isPending ? (
+                <DataState kind="loading" message="Carregando exames e documentos..." />
+              ) : (
+                <SectionAnchor id="patient-exam-requests">
+                  <ExamRequestPanel
+                    canWrite={canWrite}
+                    patient={patient}
+                    consultationId={activeEncounter?.id ?? null}
+                    examRequests={examRequests}
+                    patientDocuments={patientDocuments}
+                    onSaved={refreshExamsAndDocuments}
+                  />
+                </SectionAnchor>
+              )}
+            </div>
+          ) : null}
+          {tab === "atestados" ? (
+            certificatesQuery.isError ? (
+              <DataState
+                kind="error"
+                message="Não foi possível carregar os atestados."
+                onRetry={() => certificatesQuery.refetch()}
+              />
+            ) : certificatesQuery.isPending ? (
+              <DataState kind="loading" message="Carregando atestados..." />
+            ) : (
+              <CertificatePanel
+                canWrite={canWrite}
+                patient={patient}
+                consultationId={activeEncounter?.id ?? null}
+                certificates={certificates}
+                onSaved={refreshCertificates}
+              />
+            )
+          ) : null}
+          {tab === "revisoes" ? (
+            [
               consultationsQuery,
               prescriptionsQuery,
               examsQuery,
               certificatesQuery,
               patientSafetyQuery,
               longitudinalQuery,
-            ].some((query) => query.isPending) ? (
-            <DataState kind="loading" message="Carregando registros e revisões…" />
-          ) : (
-            <PatientRevisionPanel
-              key={encounterSearch.get("record") ?? patientId}
-              initialRecord={encounterSearch.get("record") ?? undefined}
-              patientId={patientId}
-              consultations={consultations}
-              prescriptions={prescriptions}
-              examRequests={examRequests}
-              certificates={certificates}
-              safetyEntries={patientSafetyEntries}
-              labs={longitudinalQuery.data?.labs ?? []}
-            />
-          )
-        ) : null}
-        {tab === "cadastro" ? (
-          <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-            <PatientEditPanel canWrite={canWrite} patient={patient} onSaved={refreshPatient} />
-            <PatientExtendedPanel patient={patient} canWrite={canWrite} />
-          </div>
-        ) : null}
+            ].some((query) => query.isError) ? (
+              <DataState
+                kind="error"
+                message="Não foi possível carregar todos os registros para revisão."
+                onRetry={() => refreshAllClinical()}
+              />
+            ) : [
+                consultationsQuery,
+                prescriptionsQuery,
+                examsQuery,
+                certificatesQuery,
+                patientSafetyQuery,
+                longitudinalQuery,
+              ].some((query) => query.isPending) ? (
+              <DataState kind="loading" message="Carregando registros e revisões…" />
+            ) : (
+              <PatientRevisionPanel
+                key={encounterSearch.get("record") ?? patientId}
+                initialRecord={encounterSearch.get("record") ?? undefined}
+                patientId={patientId}
+                consultations={consultations}
+                prescriptions={prescriptions}
+                examRequests={examRequests}
+                certificates={certificates}
+                safetyEntries={patientSafetyEntries}
+                labs={longitudinalQuery.data?.labs ?? []}
+              />
+            )
+          ) : null}
+          {tab === "cadastro" ? (
+            <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+              <PatientEditPanel canWrite={canWrite} patient={patient} onSaved={refreshPatient} />
+              <PatientExtendedPanel patient={patient} canWrite={canWrite} />
+            </div>
+          ) : null}
+        </LazySection>
       </div>
       {canWrite && omniOpen ? (
-        <OmniDialog
-          key={activeEncounter?.id ?? "outside-encounter"}
-          patient={patient}
-          consultationId={activeEncounter?.id ?? null}
-          {...(tab === "consulta" &&
-            activeEncounter && {
-              onCalculate: async (calculatorId: string, signal: AbortSignal) => {
-                if (!calculatorActions.current) throw new Error("Abra a evolução do atendimento.");
-                return calculatorActions.current.calculate(calculatorId, signal);
-              },
-            })}
-          onClose={() => setOmniOpen(false)}
-          onCommitted={refreshOmniResources}
-        />
+        <LazySection resetKey="omni" fallback={null}>
+          <OmniDialog
+            key={activeEncounter?.id ?? "outside-encounter"}
+            patient={patient}
+            consultationId={activeEncounter?.id ?? null}
+            {...(tab === "consulta" &&
+              activeEncounter && {
+                onCalculate: async (calculatorId: string, signal: AbortSignal) => {
+                  if (!calculatorActions.current)
+                    throw new Error("Abra a evolução do atendimento.");
+                  return calculatorActions.current.calculate(calculatorId, signal);
+                },
+              })}
+            onClose={() => setOmniOpen(false)}
+            onCommitted={refreshOmniResources}
+          />
+        </LazySection>
       ) : null}
     </div>
   );

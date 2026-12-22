@@ -23,6 +23,13 @@ import type { DecodedFact, Projection, ProjectionReducer, Vault } from "@pluma/v
 import { VaultError } from "@pluma/vault-store";
 import { listClinicalRecords } from "./record";
 
+const decodePatientValue = Schema.decodeUnknownSync(NativePatientSchema, {
+  onExcessProperty: "error",
+});
+const decodeRecordAccessValue = Schema.decodeUnknownSync(NativeRecordAccessSchema, {
+  onExcessProperty: "error",
+});
+
 export const patientCpfNamespace = "patient-cpf/v1";
 export const projectionKindNamespace = "projection-kind/v1";
 export const patientAccessNamespace = "patient-access/v1";
@@ -49,7 +56,7 @@ export const nativePatientReducer: ProjectionReducer = {
       record.content.type === "PatientDemographicsCorrected.v1"
     ) {
       const fact = patientFactFromRecord(record);
-      const patient = reducePatientFact(value(NativePatientSchema, previous), fact);
+      const patient = reducePatientFact(value(decodePatientValue, previous), fact);
       return {
         value: patient,
         lookups: [
@@ -60,7 +67,7 @@ export const nativePatientReducer: ProjectionReducer = {
     }
     if (record.content.type === "RecordAccessed.v1") {
       const fact = recordAccessFromRecord(record);
-      const access = reduceRecordAccess(value(NativeRecordAccessSchema, previous), fact);
+      const access = reduceRecordAccess(value(decodeRecordAccessValue, previous), fact);
       return {
         value: access,
         lookups: [
@@ -74,12 +81,12 @@ export const nativePatientReducer: ProjectionReducer = {
 };
 
 export function readNativePatient(vault: Vault, patientId: string): NativePatient | null {
-  const patient = value(NativePatientSchema, vault.readProjection(patientId));
+  const patient = value(decodePatientValue, vault.readProjection(patientId));
   if (patient && patient.id !== patientId) throw new ClinicalFactError("patient-link");
   return patient;
 }
 export function readNativeRecordAccess(vault: Vault, streamId: string): NativeRecordAccess | null {
-  return value(NativeRecordAccessSchema, vault.readProjection(streamId));
+  return value(decodeRecordAccessValue, vault.readProjection(streamId));
 }
 export function patientIdsByCpf(vault: Vault, cpf: string): string[] {
   return vault.findExact(patientCpfNamespace, normalizeCpf(cpf));
@@ -105,10 +112,10 @@ function logicalInput(record: DecodedFact) {
     data,
   };
 }
-function value<A, I>(schema: Schema.Codec<A, I>, projection: Projection | null): A | null {
+function value<A>(decode: (input: unknown) => A, projection: Projection | null): A | null {
   if (projection === null) return null;
   try {
-    return Schema.decodeUnknownSync(schema, { onExcessProperty: "error" })(projection.value);
+    return decode(projection.value);
   } catch {
     throw new ClinicalFactError("invalid-fact");
   }
@@ -136,7 +143,7 @@ export function searchNativePatients(
   const patients = vault
     .readProjections(projectionKindNamespace, "patient")
     .map(({ streamId, projection }) => {
-      const patient = value(NativePatientSchema, projection);
+      const patient = value(decodePatientValue, projection);
       if (!patient || patient.id !== streamId) throw new ClinicalFactError("patient-link");
       return patient;
     })

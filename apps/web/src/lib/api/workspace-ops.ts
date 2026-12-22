@@ -42,6 +42,7 @@ async function apiFetch<A, I>(
   method: RpcMethod = "$get",
   json?: unknown,
   query?: Record<string, string | undefined>,
+  signal?: AbortSignal,
 ) {
   const epoch = getAccessEpoch();
   const base = getActiveApiBaseUrl();
@@ -50,7 +51,11 @@ async function apiFetch<A, I>(
     base,
     ["api", ...path.split("/")],
     method,
-    { ...(json === undefined ? {} : { json }), ...(query ? { query } : {}) },
+    {
+      ...(json === undefined ? {} : { json }),
+      ...(query ? { query } : {}),
+      ...(signal ? { signal, timeoutMs: 15_000 } : {}),
+    },
     clientRuntime.http.fetch,
     undefined,
     clientRuntime.http.run,
@@ -99,14 +104,25 @@ export type NotificationPreferenceInput = Omit<
 >;
 
 export const workspaceApi = {
-  listPatients: (input: {
-    search: string;
-    order: "recent" | "name";
-    groupId?: string;
-    missing?: PatientMissingField;
-    limit: number;
-    offset: number;
-  }) => apiFetch(NativePatientSearchResultSchema, "patient-directory/search", "$post", input),
+  listPatients: (
+    input: {
+      search: string;
+      order: "recent" | "name";
+      groupId?: string;
+      missing?: PatientMissingField;
+      limit: number;
+      offset: number;
+    },
+    signal?: AbortSignal,
+  ) =>
+    apiFetch(
+      NativePatientSearchResultSchema,
+      "patient-directory/search",
+      "$post",
+      input,
+      undefined,
+      signal,
+    ),
   listGroups: () => apiFetch(groupsResult, "patient-groups"),
   createGroup: (input: Partial<CreatePatientGroupInput> & Pick<CreatePatientGroupInput, "name">) =>
     apiFetch(groupResult, "patient-groups", "$post", input),
@@ -128,7 +144,8 @@ export const workspaceApi = {
       status?: PendingItem["status"];
       patientId?: string;
     } = {},
-  ) => apiFetch(pendingsResult, "pending-items", "$get", undefined, filter),
+    signal?: AbortSignal,
+  ) => apiFetch(pendingsResult, "pending-items", "$get", undefined, filter, signal),
   createPending: (input: Partial<CreatePendingItemInput> & Pick<CreatePendingItemInput, "title">) =>
     apiFetch(pendingResult, "pending-items", "$post", input),
   updatePending: (

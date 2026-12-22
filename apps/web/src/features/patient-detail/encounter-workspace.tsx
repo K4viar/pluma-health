@@ -32,6 +32,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -70,7 +71,7 @@ import {
   updateConsultation,
 } from "../../lib/api";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
-import { ClinicalEditor } from "../../components/clinical-editor";
+import { ClinicalEditor, flushClinicalEditor } from "../../components/clinical-editor";
 import { ConfirmDialog, useConfirmDialog } from "../../components/confirm-dialog";
 import {
   createEncounterDocument,
@@ -1012,7 +1013,7 @@ function ActiveEncounterWorkspace({
                 remoteRecorder={live.remoteRecorder}
                 connected={connected}
                 finals={live.finals}
-                interims={live.interims}
+                interimsAtom={live.interimsAtom}
               />
             </div>
           )}
@@ -1348,10 +1349,16 @@ function AdditionalDocument({
       ? assist.data
       : undefined;
   const save = useMutation({
-    mutationFn: (action?: "certify" | "amend") =>
+    mutationFn: ({
+      action,
+      contentJson,
+    }: {
+      action?: "certify" | "amend";
+      contentJson: EncounterDocument["contentJson"];
+    }) =>
       updateEncounterDocument(consultationId, document.id, {
         title: title.trim(),
-        contentJson: content,
+        contentJson,
         expectedUpdatedAt: snapshot.updatedAt,
         ...(action && { approval: { action, reason: approvalReason.trim() } }),
       }),
@@ -1377,7 +1384,17 @@ function AdditionalDocument({
   });
   const canSave =
     canWrite && !snapshot.certification && dirty && Boolean(title.trim()) && !save.isPending;
-  const saveDocument = save.mutate;
+  const { mutate: saveMutate } = save;
+  const saveDocument = useCallback(
+    (action?: "certify" | "amend") => {
+      // Flush coalesced editor serialization so Ctrl+S (no blur) saves the
+      // latest revision, not the snapshot from before the last keystrokes.
+      const flushed = flushClinicalEditor(editor);
+      if (flushed) setContent(flushed);
+      saveMutate({ ...(action && { action }), contentJson: flushed ?? content });
+    },
+    [content, editor, saveMutate],
+  );
   useEffect(() => {
     const saveActiveDocument = () => {
       if (canSave) saveDocument();
@@ -1487,10 +1504,8 @@ function AdditionalDocument({
         variables={editorVariables}
         ariaLabel={snapshot.title}
         onReady={setEditor}
-        onChange={(value) => {
-          setContent(value);
-          markDirty();
-        }}
+        onChange={(value) => setContent(value)}
+        onEdit={markDirty}
       />
 
       {save.error && (
@@ -1633,7 +1648,10 @@ function AdditionalDocument({
                   : !assistInstruction.trim() || !richTextToPlainText(content).trim())
               }
               onClick={() =>
-                assist.mutate({ source: content, ...(selectedField && { field: selectedField }) })
+                assist.mutate({
+                  source: flushClinicalEditor(editor) ?? content,
+                  ...(selectedField && { field: selectedField }),
+                })
               }
             >
               {assist.isPending ? (

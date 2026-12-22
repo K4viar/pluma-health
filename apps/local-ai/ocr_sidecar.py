@@ -11,6 +11,7 @@ from select import select
 import socket
 import subprocess
 import sys
+from queue import Empty, Queue
 from threading import Event, Lock, Thread
 from time import monotonic
 import warnings
@@ -21,6 +22,7 @@ MAX_PAGES = 10
 MAX_PIXELS = 16_000_000
 MAX_MEMORY = 512 * 1024 * 1024
 PAGE_TIMEOUT = 12
+MAX_PAGE_LINE = 2 * 1024 * 1024
 FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP"}
 ALLOWED_MEDIA_TYPES = {
     "application/pdf": "application/pdf",
@@ -80,7 +82,14 @@ def check_dimensions(width, height):
         raise ValueError("Image dimensions")
 
 
-def worker(model, media_type, index):
+def worker(model, media_type, emit):
+    """OCR one whole document in this isolated child process.
+
+    The document bytes, the PDF parser and the Tesseract engine are loaded
+    once and pages are processed sequentially, emitting one JSON line per
+    page so the parent can enforce a per-page watchdog. Isolation stays at
+    document granularity: a malformed document can only kill its own child.
+    """
     limit_worker_memory()
     os.environ["OMP_THREAD_LIMIT"] = "1"
     from PIL import Image, ImageOps
@@ -104,27 +113,33 @@ def worker(model, media_type, index):
                 count = len(pdf)
                 if not 1 <= count <= MAX_PAGES:
                     raise ValueError("Page count")
-                page = pdf[index]
-                try:
-                    width, height = page.get_size()
-                    scale = 250 / 72
-                    check_dimensions(math.ceil(width * scale), math.ceil(height * scale))
-                    bitmap = page.render(scale=scale)
+                for index in range(count):
+                    page = pdf[index]
                     try:
-                        engine.SetImage(bitmap.to_pil().convert("L"))
+                        width, height = page.get_size()
+                        scale = 250 / 72
+                        check_dimensions(math.ceil(width * scale), math.ceil(height * scale))
+                        bitmap = page.render(scale=scale)
+                        try:
+                            image = bitmap.to_pil().convert("L")
+                        finally:
+                            bitmap.close()
                     finally:
-                        bitmap.close()
-                finally:
-                    page.close()
+                        page.close()
+                    engine.SetImage(image)
+                    emit({"count": count, "page": index + 1, **page_text(engine.GetUTF8Text())})
+                    # One engine now serves the whole document; reset the
+                    # adaptive classifier so page N cannot learn from the
+                    # previous pages (the old process-per-page semantics).
+                    engine.ClearAdaptiveClassifier()
         else:
-            count = 1
             with Image.open(BytesIO(contents), formats=[FORMATS[media_type]]) as image:
                 check_dimensions(*image.size)
                 if getattr(image, "n_frames", 1) != 1:
                     raise ValueError("Multiple image frames")
-                engine.SetImage(ImageOps.exif_transpose(image).convert("L"))
-        text = engine.GetUTF8Text()
-    return {"count": count, **page_text(text)}
+                converted = ImageOps.exif_transpose(image).convert("L")
+            engine.SetImage(converted)
+            emit({"count": 1, "page": 1, **page_text(engine.GetUTF8Text())})
 
 
 def page_text(text):
@@ -137,66 +152,116 @@ def page_text(text):
     }
 
 
+def connection_closed(connection):
+    ready, _, _ = select([connection], [], [], 0)
+    return bool(ready and not connection.recv(1, socket.MSG_PEEK))
+
+
+def collect_document_pages(child, contents, connection, page_timeout=PAGE_TIMEOUT):
+    """Feed one document to the child and collect its pages in order.
+
+    Each page gets its own deadline; a timeout or a disconnected client
+    kills the child so a hostile or stuck document never lingers. The child
+    is always reaped before returning or raising.
+    """
+    lines = Queue()
+
+    def feed():
+        try:
+            child.stdin.write(contents)
+            child.stdin.close()
+        except (BrokenPipeError, OSError, ValueError):
+            pass
+
+    def drain():
+        try:
+            while True:
+                line = child.stdout.readline(MAX_PAGE_LINE + 1)
+                if not line:
+                    break
+                if len(line) > MAX_PAGE_LINE:
+                    lines.put(ValueError("OCR page too large"))
+                    break
+                lines.put(line)
+        except (OSError, ValueError) as error:
+            lines.put(error)
+        finally:
+            lines.put(None)
+
+    Thread(target=feed, daemon=True).start()
+    Thread(target=drain, daemon=True).start()
+    pages, count = [], None
+    try:
+        while count is None or len(pages) < count:
+            deadline = monotonic() + page_timeout
+            while True:
+                try:
+                    line = lines.get(timeout=0.25)
+                    break
+                except Empty:
+                    try:
+                        disconnected = connection_closed(connection)
+                    except OSError:
+                        disconnected = True
+                    if monotonic() >= deadline or disconnected:
+                        raise ValueError("Page timeout")
+            if line is None or isinstance(line, Exception):
+                raise ValueError("OCR worker failed")
+            page = json.loads(line)
+            if (
+                not isinstance(page, dict)
+                or type(page.get("count")) is not int
+                or not 1 <= page["count"] <= MAX_PAGES
+                or page.get("page") != len(pages) + 1
+                or not isinstance(page.get("text"), str)
+                or not isinstance(page.get("blocks"), list)
+                or not all(isinstance(block, str) for block in page["blocks"])
+                or (count is not None and page["count"] != count)
+            ):
+                raise ValueError("OCR worker failed")
+            count = page["count"]
+            pages.append({"page": page["page"], "text": page["text"], "blocks": page["blocks"]})
+        # All pages arrived; the child should exit promptly. A nonzero exit
+        # still fails the document, preserving the previous contract.
+        try:
+            returncode = child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+            raise ValueError("OCR worker failed")
+        if returncode != 0:
+            raise ValueError("OCR worker failed")
+        return {"pages": pages}
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait()
+        for stream in (child.stdin, child.stdout):
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+
+
 def run_server(model, token):
     current = None
     closing = Event()
     lock = Lock()
 
-    def run_child(args, data, connection, deadline):
+    def extract(contents, media_type, connection):
         nonlocal current
-        if monotonic() >= deadline:
-            raise ValueError("Page timeout")
+        args = [sys.executable, "-I", "-u", __file__, "--model", model,
+                "--media-type", media_type]
         with lock:
             if closing.is_set():
                 raise OSError("Sidecar closing")
             current = child = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                                stderr=subprocess.DEVNULL, close_fds=True)
-        finished = Event()
-
-        def interrupt_worker():
-            while not finished.wait(0.25):
-                try:
-                    disconnected = connection_closed(connection)
-                except OSError:
-                    disconnected = True
-                if monotonic() >= deadline or disconnected:
-                    with lock:
-                        if child.poll() is None:
-                            child.kill()
-                    return
-
-        watchdog = Thread(target=interrupt_worker, daemon=True)
-        watchdog.start()
         try:
-            encoded, _ = child.communicate(data)
-            if child.returncode != 0:
-                raise ValueError("OCR worker failed")
+            return collect_document_pages(child, contents, connection)
         finally:
-            finished.set()
-            watchdog.join()
             with lock:
-                if child.poll() is None:
-                    child.kill()
-                child.wait()
                 current = None
-            child.stdin.close()
-            child.stdout.close()
-        return json.loads(encoded)
-
-    def extract(contents, media_type, connection):
-        pages, count = [], 1
-        while len(pages) < count:
-            deadline = monotonic() + PAGE_TIMEOUT
-            args = [sys.executable, "-I", "-u", __file__, "--model", model, "--page", str(len(pages)),
-                    "--media-type", media_type]
-            page = run_child(args, contents, connection, deadline)
-            count = page.pop("count")
-            pages.append({"page": len(pages) + 1, **page})
-        return {"pages": pages}
-
-    def connection_closed(connection):
-        ready, _, _ = select([connection], [], [], 0)
-        return ready and not connection.recv(1, socket.MSG_PEEK)
 
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
@@ -267,12 +332,12 @@ def run_server(model, token):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True)
-    parser.add_argument("--page", type=int)
-    parser.add_argument("--media-type")
+    parser.add_argument("--media-type", choices=sorted(ALLOWED_MEDIA_TYPES))
     args = parser.parse_args()
     model = str(Path(args.model).resolve())
-    if args.page is not None:
-        print(json.dumps(worker(model, args.media_type, args.page)))
+    if args.media_type is not None:
+        worker(model, args.media_type,
+               lambda page: print(json.dumps(page, ensure_ascii=False), flush=True))
         return
     token = os.environ.pop("PLUMA_LOCAL_AI_TOKEN", "")
     if len(token) < 32 or not (Path(model) / "por.traineddata").is_file():

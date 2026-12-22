@@ -22,6 +22,7 @@ const ManifestSchema = Schema.Struct({
 });
 export interface SystemSnapshot {
   readonly revision: number;
+  readonly snapshotId: string;
   readonly value: unknown;
 }
 
@@ -98,11 +99,31 @@ export class SystemStateStore {
           } finally {
             canonical.fill(0);
           }
-          return { revision: header.revision, value };
+          return { revision: header.revision, snapshotId: header.snapshotId, value };
         } finally {
           bytes.fill(0);
         }
       });
+    } catch {
+      throw new VaultError("integrity");
+    }
+  }
+
+  // Cheap manifest identity (revision + snapshot id) without decrypting
+  // chunks; the header itself is authenticated by the manifest envelope
+  // AAD on every full read, and callers pair this with data_version.
+  identity(): { revision: number; snapshotId: string } {
+    try {
+      const rows = this.sqlite
+        .query<{ revision: number; record: Uint8Array }, []>(
+          "SELECT revision,record FROM system_manifest",
+        )
+        .all();
+      if (rows.length !== 1 || !rows[0]) throw new VaultError("integrity");
+      const { envelope: _envelope, ...header } = decodeCanonical(HeaderSchema, rows[0].record);
+      if (header.vaultId !== this.vaultId || header.revision !== rows[0].revision)
+        throw new VaultError("integrity");
+      return { revision: header.revision, snapshotId: header.snapshotId };
     } catch {
       throw new VaultError("integrity");
     }

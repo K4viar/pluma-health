@@ -79,6 +79,10 @@ export class StreamHistory<Fact extends StreamFact = DecodedFact> {
     return this.shared()?.fact;
   }
 
+  get hasConflict() {
+    return this.tips.size >= 2;
+  }
+
   conflict(this: StreamHistory): PendingStreamConflict | null {
     if (this.tips.size < 2) return null;
     const commonAncestor = this.shared()!.fact;

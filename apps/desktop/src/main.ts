@@ -228,13 +228,20 @@ function extractCliArgs(): string[] {
   return filtered;
 }
 
+const spellCheckerSessions = new WeakSet<object>();
+
 function configureContextMenu(window: BrowserWindow): void {
   const { webContents } = window;
   const { session } = webContents;
-  try {
-    session.setSpellCheckerLanguages(["pt-BR", "en-US"]);
-  } catch (error) {
-    process.stderr.write(`Pluma Health: ${String(error)}\n`);
+  // Spellchecker languages are per-session; popups share the main session,
+  // so configuring once per session avoids repeating the call per window.
+  if (!spellCheckerSessions.has(session)) {
+    spellCheckerSessions.add(session);
+    try {
+      session.setSpellCheckerLanguages(["pt-BR", "en-US"]);
+    } catch (error) {
+      process.stderr.write(`Pluma Health: ${String(error)}\n`);
+    }
   }
 
   webContents.on("context-menu", (_event, params) => {
@@ -530,8 +537,22 @@ function createMainWindow(
   return window;
 }
 
-async function bootstrap(): Promise<void> {
-  Menu.setApplicationMenu(null);
+interface PreparedBootstrap {
+  readonly devWebUrl: string | undefined;
+  readonly userData: string;
+  readonly remoteUrl: string | undefined;
+  readonly localAiDirectory: string | undefined;
+  readonly nemotronDirectory: string | undefined;
+  readonly serverReady: Promise<{ origin: string }> | undefined;
+}
+
+// Runs before app.whenReady(): resolving config and spawning the embedded
+// server need no Chromium, so the Bun/vault boot overlaps Electron init
+// instead of starting only after it. Window creation, IPC handlers and
+// error dialogs stay in bootstrap(), after whenReady, exactly as before.
+// Quit-during-startup is covered because the before-quit/signal handlers
+// are registered before this is called and serverManager is set here.
+function prepareBootstrap(): PreparedBootstrap {
   const devWebUrl = resolveDevWebUrl();
   const userData = app.getPath("userData");
   const configPath = join(userData, "desktop-config.json");
@@ -540,15 +561,14 @@ async function bootstrap(): Promise<void> {
     configPath,
   });
   if (baseConfig.remoteUrl) {
-    serverOrigin = baseConfig.remoteUrl;
-    mainWindow = createMainWindow(
-      serverOrigin,
+    return {
+      devWebUrl,
       userData,
-      true,
-      baseConfig.localAiDirectory,
-      baseConfig.nemotronDirectory,
-    );
-    return;
+      remoteUrl: baseConfig.remoteUrl,
+      localAiDirectory: baseConfig.localAiDirectory,
+      nemotronDirectory: baseConfig.nemotronDirectory,
+      serverReady: undefined,
+    };
   }
   const config = {
     ...baseConfig,
@@ -578,7 +598,36 @@ async function bootstrap(): Promise<void> {
   });
   serverManager = manager;
 
-  const ready = await manager.start();
+  const serverReady = manager.start();
+  // bootstrap() awaits this after whenReady; swallow the early rejection
+  // here so a fast server failure is not an unhandled rejection meanwhile.
+  serverReady.catch(() => undefined);
+  return {
+    devWebUrl,
+    userData,
+    remoteUrl: undefined,
+    localAiDirectory: undefined,
+    nemotronDirectory: undefined,
+    serverReady,
+  };
+}
+
+async function bootstrap(prepared: PreparedBootstrap): Promise<void> {
+  Menu.setApplicationMenu(null);
+  const { devWebUrl, userData } = prepared;
+  if (prepared.remoteUrl) {
+    serverOrigin = prepared.remoteUrl;
+    mainWindow = createMainWindow(
+      serverOrigin,
+      userData,
+      true,
+      prepared.localAiDirectory,
+      prepared.nemotronDirectory,
+    );
+    return;
+  }
+  if (!prepared.serverReady) throw new Error("Servidor local não foi iniciado.");
+  const ready = await prepared.serverReady;
   serverOrigin = ready.origin;
 
   ipcMain.handle("pluma:get-host-info", () => ({
@@ -709,9 +758,22 @@ if (cleanupMode && customProfile) {
   process.once("SIGINT", handleSignal);
   process.once("SIGTERM", handleSignal);
 
+  // A synchronous prepare failure (bad config, missing server binary) must
+  // reach the same error dialog as an async bootstrap failure, not escape
+  // as an uncaught exception before whenReady.
+  let prepared: PreparedBootstrap | undefined;
+  let prepareError: unknown;
+  try {
+    prepared = prepareBootstrap();
+  } catch (error) {
+    prepareError = error;
+  }
   void app
     .whenReady()
-    .then(bootstrap)
+    .then(() => {
+      if (!prepared) throw prepareError;
+      return bootstrap(prepared);
+    })
     .catch((error: unknown) => {
       isQuitting = true;
       const message =

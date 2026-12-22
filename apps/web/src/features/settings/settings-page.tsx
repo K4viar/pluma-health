@@ -26,29 +26,85 @@ import {
   queryKeys,
 } from "../../lib/api";
 import { Button, LoadingNotice, Panel } from "../../components/ui/primitives";
+import { LazySection } from "../../components/lazy-section";
 import { useWebSocketStatus } from "../websocket";
-import {
-  BackupSettings,
-  DesktopLocalDataPanel,
-  GeneralSettingsSection,
-} from "./general-settings-section";
-import { AiSettingsSection } from "./ai-settings-section";
-import { DocumentSettingsForm } from "./document-settings-form";
-import { LocalResourcesSection } from "./local-resources-section";
-import { IntegrationsSection } from "./integrations-section";
-import { NotificationsSettingsSection } from "./notifications-settings-section";
-import { PairingPanel } from "./pairing-panel";
-import { ScheduleSettingsSection } from "./schedule-settings-section";
-import { ServicesSettingsSection } from "./services-settings-section";
-import { TrashDataSection } from "./trash-data-section";
-import { TelemetrySettingsSection } from "./telemetry-settings-section";
-import { UsersPanel } from "./users-panel";
-import { VaultSecurityPanel } from "./vault-security-panel";
+import { lazy } from "react";
 import { nativeVault } from "../../lib/api/native-vault";
 import { useAccessScope } from "../../lib/access-scope";
 import { vaultStatusKey } from "../../lib/native-private-state";
-import { VaultDeltaPanel } from "./vault-delta-panel";
-import { EndpointSettings, NetworkSettings } from "./local-access-settings";
+// Each settings section is its own chunk, preloaded on nav hover/focus;
+// opening settings no longer parses backup, vault-delta, Vidaas, local
+// resources and every other section up front.
+const sectionLoaders = {
+  general: () => import("./general-settings-section"),
+  access: () => import("./local-access-settings"),
+  schedule: () => import("./schedule-settings-section"),
+  services: () => import("./services-settings-section"),
+  notifications: () => import("./notifications-settings-section"),
+  trash: () => import("./trash-data-section"),
+  vault: () => import("./vault-security-panel"),
+  data: () => Promise.all([import("./general-settings-section"), import("./vault-delta-panel")]),
+  team: () => Promise.all([import("./users-panel"), import("./pairing-panel")]),
+  telemetry: () => import("./telemetry-settings-section"),
+  resources: () => import("./local-resources-section"),
+  ai: () => import("./ai-settings-section"),
+  integrations: () => import("./integrations-section"),
+  documents: () => import("./document-settings-form"),
+} as const;
+const GeneralSettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.general()).GeneralSettingsSection,
+}));
+const BackupSettings = lazy(async () => ({
+  default: (await sectionLoaders.general()).BackupSettings,
+}));
+const DesktopLocalDataPanel = lazy(async () => ({
+  default: (await sectionLoaders.general()).DesktopLocalDataPanel,
+}));
+const EndpointSettings = lazy(async () => ({
+  default: (await sectionLoaders.access()).EndpointSettings,
+}));
+const NetworkSettings = lazy(async () => ({
+  default: (await sectionLoaders.access()).NetworkSettings,
+}));
+const ScheduleSettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.schedule()).ScheduleSettingsSection,
+}));
+const ServicesSettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.services()).ServicesSettingsSection,
+}));
+const NotificationsSettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.notifications()).NotificationsSettingsSection,
+}));
+const TrashDataSection = lazy(async () => ({
+  default: (await sectionLoaders.trash()).TrashDataSection,
+}));
+const VaultSecurityPanel = lazy(async () => ({
+  default: (await sectionLoaders.vault()).VaultSecurityPanel,
+}));
+const VaultDeltaPanel = lazy(async () => ({
+  default: (await import("./vault-delta-panel")).VaultDeltaPanel,
+}));
+const UsersPanel = lazy(async () => ({
+  default: (await import("./users-panel")).UsersPanel,
+}));
+const PairingPanel = lazy(async () => ({
+  default: (await import("./pairing-panel")).PairingPanel,
+}));
+const TelemetrySettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.telemetry()).TelemetrySettingsSection,
+}));
+const LocalResourcesSection = lazy(async () => ({
+  default: (await sectionLoaders.resources()).LocalResourcesSection,
+}));
+const AiSettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.ai()).AiSettingsSection,
+}));
+const IntegrationsSection = lazy(async () => ({
+  default: (await sectionLoaders.integrations()).IntegrationsSection,
+}));
+const DocumentSettingsForm = lazy(async () => ({
+  default: (await sectionLoaders.documents()).DocumentSettingsForm,
+}));
 
 type SettingsSectionId =
   | "general"
@@ -211,6 +267,8 @@ export function SettingsPage() {
         type="button"
         aria-current={active ? "page" : undefined}
         onClick={() => selectSection(id)}
+        onMouseEnter={() => void sectionLoaders[id]().catch(() => {})}
+        onFocus={() => void sectionLoaders[id]().catch(() => {})}
         className={`flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary lg:min-h-9 lg:w-full lg:whitespace-normal ${
           active
             ? "bg-clinical-primary/10 text-clinical-primary"
@@ -264,7 +322,14 @@ export function SettingsPage() {
           {!canAccessSection(activeSection) ? (
             <AdminRestrictedNotice onBack={() => selectSection("general")} />
           ) : (
-            <>
+            <LazySection
+              resetKey={activeSection}
+              fallback={
+                <Panel>
+                  <LoadingNotice kind="load">Carregando seção…</LoadingNotice>
+                </Panel>
+              }
+            >
               {activeSection === "general" ? (
                 <GeneralSettingsSection
                   canBindCalendar={canBindCalendar}
@@ -340,7 +405,7 @@ export function SettingsPage() {
                   </Panel>
                 )
               ) : null}
-            </>
+            </LazySection>
           )}
         </div>
       </div>

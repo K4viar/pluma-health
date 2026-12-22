@@ -104,11 +104,39 @@ export function subscribeLeanEngineRecovery(
   };
 }
 
+// Every calculator mount preloads the engine; without dedupe each mount is a
+// health RPC that can occupy (or spawn) a Lean pool worker. Share one
+// in-flight preload per adapter and reuse a recent success briefly. This is
+// only a best-effort warm-up: evaluation itself always goes to the engine,
+// and a failed preload is never cached.
+const preloads = new WeakMap<
+  ClinicalEngineAdapter,
+  { promise: Promise<void>; freshUntil: number }
+>();
+const preloadFreshMs = 30_000;
+
 export function preloadLeanEngine(
   options?: ClinicalEvaluateOptions,
   adapter: ClinicalEngineAdapter = leanEngineAdapter,
 ): Promise<void> {
-  return trackEngineCall(adapter, adapter.preload(options));
+  if (options?.signal) return trackEngineCall(adapter, adapter.preload(options));
+  const existing = preloads.get(adapter);
+  if (existing && existing.freshUntil > Date.now()) return existing.promise;
+  const entry = {
+    freshUntil: Number.POSITIVE_INFINITY,
+    promise: trackEngineCall(adapter, adapter.preload(options)).then(
+      () => {
+        entry.freshUntil = Date.now() + preloadFreshMs;
+        return undefined;
+      },
+      (error: unknown) => {
+        if (preloads.get(adapter) === entry) preloads.delete(adapter);
+        throw error;
+      },
+    ),
+  };
+  preloads.set(adapter, entry);
+  return entry.promise;
 }
 
 export async function evaluateLeanEnvelope(

@@ -1,6 +1,6 @@
 import { googleCalendarConflictLabel } from "@pluma/client-runtime/google-calendar";
 import type { Appointment, UpdateAppointmentInput } from "@pluma/contracts/appointment";
-import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/components/calculator";
+import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
 import { formatDate } from "@pluma/shared/patient-display";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -44,7 +44,7 @@ export function AppointmentEditor({
 
   const patientsQuery = useQuery({
     queryKey: queryKeys.patients(debouncedSearch),
-    queryFn: () => listPatients(debouncedSearch),
+    queryFn: ({ signal }) => listPatients(debouncedSearch, {}, signal),
     enabled: shouldSearchPatients,
     placeholderData: (previous) => previous,
   });

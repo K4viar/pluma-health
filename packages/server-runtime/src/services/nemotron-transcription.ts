@@ -441,7 +441,10 @@ export const makeNemotronBackend = (
             : Effect.succeed(0);
         },
         exclusive: false,
-        idleUnloadMs: deviceOptions.idleUnloadMs ?? 0,
+        // Align with the device path: keep the engine resident for 60 s so
+        // back-to-back consultations skip the cold start. The scheduler
+        // still evicts immediately when the heavy LLM needs the VRAM.
+        idleUnloadMs: deviceOptions.idleUnloadMs ?? 60_000,
         isResident: () => engine?.child.exitCode === null && engine.child.signalCode === null,
         load: () => Effect.void,
         unload: () => stopEngine().pipe(Effect.catch(() => Effect.void)),

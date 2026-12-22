@@ -4,9 +4,19 @@ copyright: Copyright © Pluma Health
 directories:
   app: apps/desktop
   output: output/desktop
+# The desktop bundles (scripts/build.ts) inline every dependency; only
+# "electron" and node: builtins stay external. Keep the ASAR an allowlist so
+# electron-builder cannot re-add production node_modules (Effect alone was
+# ~49.6 MiB duplicated). apps/desktop therefore declares no "dependencies".
 files:
   - dist/**/*
   - package.json
+  - "!node_modules/**/*"
+# Clinical UI and installer are pt-BR; en-US covers Chromium fallback strings
+# (print dialog, spellchecker) instead of shipping every Electron locale.
+electronLanguages:
+  - pt-BR
+  - en-US
 extends: ./packaging/native-resources.cjs
 extraResources:
   - LICENSE
@@ -39,6 +49,9 @@ win:
       arch:
         - x64
 nsis:
+  # No auto-update channel exists; a differential package/blockmap would have
+  # no consumer (uninstall.nsh already drops the cached differential copy).
+  differentialPackage: false
   oneClick: false
   installerLanguages: ["pt_BR"]
   language: "1046"

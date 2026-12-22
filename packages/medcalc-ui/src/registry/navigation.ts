@@ -1,18 +1,6 @@
-import type { CalculatorCategory, CalculatorMetadata } from "./contracts";
+import type { CalculatorCategory, CalculatorIntent, CalculatorMetadata } from "./contracts";
 
-export const calculatorIntents = [
-  "risk-prognosis",
-  "diagnosis-triage",
-  "severity-classification",
-  "dosing-infusion",
-  "conversion",
-  "growth-percentiles",
-  "laboratory-equation",
-  "procedure-support",
-  "monitoring-follow-up",
-] as const;
-
-export type CalculatorIntent = (typeof calculatorIntents)[number];
+export { calculatorIntents, type CalculatorIntent } from "./contracts";
 
 export interface CalculatorNavigation {
   primaryCategory: CalculatorCategory;

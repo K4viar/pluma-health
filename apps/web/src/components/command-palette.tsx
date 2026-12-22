@@ -163,7 +163,7 @@ export function CommandPalette({
   const canSearchPatients = roleHasPermission(role, "records:read") && term.length >= 2;
   const patients = useQuery({
     queryKey: queryKeys.patients(debouncedTerm, 0, 6),
-    queryFn: () => listPatients(debouncedTerm, { limit: 6 }),
+    queryFn: ({ signal }) => listPatients(debouncedTerm, { limit: 6 }, signal),
     enabled: canSearchPatients && term === debouncedTerm,
     retry: false,
   });

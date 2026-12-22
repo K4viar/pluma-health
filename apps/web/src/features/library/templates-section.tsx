@@ -22,7 +22,11 @@ import {
   updateTemplateSection,
   type TemplateSection as Block,
 } from "@pluma/client-runtime/template-sections";
-import { ClinicalEditor, type ClinicalEditorVariable } from "../../components/clinical-editor";
+import {
+  ClinicalEditor,
+  flushClinicalEditor,
+  type ClinicalEditorVariable,
+} from "../../components/clinical-editor";
 import {
   Button,
   EmptyState,
@@ -370,14 +374,17 @@ function TemplateEditor({
   );
 
   function switchMode(mode: TemplateDraft["mode"]) {
-    if (mode === draft.mode || (mode === "sections" && fields.length)) return;
+    if (mode === draft.mode) return;
+    const flushed = draft.mode === "rich" ? flushClinicalEditor(editorRef.current) : null;
+    const currentContent = flushed ?? contentJson;
+    if (mode === "sections" && clinicalTemplateFields(currentContent).length) return;
     if (mode === "rich") {
-      setDraft({ mode, document: contentJson });
+      setDraft({ mode, document: currentContent });
     } else {
-      const blocks = readTemplateSections(contentJson.content, newId);
+      const blocks = readTemplateSections(currentContent.content, newId);
       setDraft({
         mode,
-        document: contentJson,
+        document: currentContent,
         blocks: blocks.length ? blocks : [createTemplateSection(newId())],
       });
     }
@@ -404,12 +411,13 @@ function TemplateEditor({
           onSubmit={(event) => {
             event.preventDefault();
             if (!canSave) return;
+            const flushed = draft.mode === "rich" ? flushClinicalEditor(editorRef.current) : null;
             const data = {
               title: title.trim(),
               category: category.trim(),
               specialty: specialty.trim(),
               description: description.trim(),
-              contentJson: protectClinicalTemplate(contentJson),
+              contentJson: protectClinicalTemplate(flushed ?? contentJson),
             };
             write.mutate({
               run: () =>

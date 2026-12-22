@@ -6,7 +6,6 @@ import {
   clinicalHighlights,
   clinicalTypographyStyle,
   clinicalTemplatePolicyBlocks,
-  countClinicalTemplateFields,
   readClinicalTemplateField,
   richTextToPlainText,
 } from "@pluma/shared/rich-text";
@@ -424,9 +423,35 @@ function convertAiFieldsToText(editor: Editor) {
   if (transaction.docChanged) editor.view.dispatch(transaction);
 }
 
+// Serializing the whole document on every keystroke is O(document) per key.
+// Updates therefore signal dirtiness immediately through onEdit and coalesce
+// the serialized onChange; blur, unmount, pagehide and an explicit
+// flushClinicalEditor call (save/draft paths) emit synchronously, so no
+// revision is ever read from a stale snapshot.
+const pendingEditorFlushes = new WeakMap<Editor, () => RichTextContent | null>();
+
+export function flushClinicalEditor(editor: Editor | null | undefined): RichTextContent | null {
+  return editor ? (pendingEditorFlushes.get(editor)?.() ?? null) : null;
+}
+
+const templateFieldCounts = new WeakMap<object, number>();
+
+function countTemplateFields(editor: Editor): number {
+  const doc = editor.state.doc;
+  const cached = templateFieldCounts.get(doc);
+  if (cached !== undefined) return cached;
+  let count = 0;
+  doc.descendants((node) => {
+    if (node.type.name === "clinicalTemplateField") count += 1;
+  });
+  templateFieldCounts.set(doc, count);
+  return count;
+}
+
 export function ClinicalEditor({
   value,
   onChange,
+  onEdit,
   yjsDoc,
   yjsField = clinicalYjsField,
   onReady,
@@ -439,6 +464,8 @@ export function ClinicalEditor({
 }: {
   value?: RichTextContent;
   onChange: (value: RichTextContent, remote?: boolean) => void;
+  /** Fires synchronously on every document update, before serialization. */
+  onEdit?: (remote?: boolean) => void;
   yjsDoc?: Doc;
   yjsField?: string;
   onReady?: (editor: Editor | null) => void;
@@ -460,10 +487,36 @@ export function ClinicalEditor({
   const [dismissedTrigger, setDismissedTrigger] = useState("");
   const [highlight, setHighlight] = useState({ trigger: "", index: 0 });
   const mountedRef = useRef(false);
+  const onChangeRef = useRef(onChange);
+  const onEditRef = useRef(onEdit);
+  const editorRef = useRef<Editor | null>(null);
+  const pendingContentRef = useRef(false);
+  const pendingRemoteRef = useRef<boolean | undefined>(undefined);
+  const pendingTimerRef = useRef<number | undefined>(undefined);
+  const lastEmittedRef = useRef<RichTextContent | undefined>(undefined);
+  useLayoutEffect(() => {
+    onChangeRef.current = onChange;
+    onEditRef.current = onEdit;
+  }, [onChange, onEdit]);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const menuId = useId();
+
+  const flushPendingContent = useCallback((): RichTextContent | null => {
+    window.clearTimeout(pendingTimerRef.current);
+    pendingTimerRef.current = undefined;
+    if (!pendingContentRef.current) return null;
+    const current = editorRef.current;
+    if (!current || current.isDestroyed) return null;
+    pendingContentRef.current = false;
+    const remote = pendingRemoteRef.current;
+    pendingRemoteRef.current = undefined;
+    const content = readRichText(current.getJSON());
+    lastEmittedRef.current = content;
+    onChangeRef.current(content, remote);
+    return content;
+  }, []);
 
   useLayoutEffect(() => {
     mountedRef.current = true;
@@ -491,17 +544,39 @@ export function ClinicalEditor({
           "aria-multiline": "true",
         },
       },
-      onUpdate: ({ editor: updatedEditor, transaction }) => {
+      onUpdate: ({ transaction }) => {
         if (!mountedRef.current) return;
         setCopyFeedback("");
         setDismissedTrigger("");
-        const content = readRichText(updatedEditor.getJSON());
-        if (yjsDoc) onChange(content, isChangeOrigin(transaction));
-        else onChange(content);
+        const remote = yjsDoc ? isChangeOrigin(transaction) : undefined;
+        onEditRef.current?.(remote);
+        pendingContentRef.current = true;
+        pendingRemoteRef.current =
+          pendingRemoteRef.current === undefined ? remote : pendingRemoteRef.current && remote;
+        window.clearTimeout(pendingTimerRef.current);
+        pendingTimerRef.current = window.setTimeout(flushPendingContent, 250);
       },
     },
     [yjsDoc, yjsField, placeholder],
   );
+
+  useLayoutEffect(() => {
+    editorRef.current = editor;
+    if (!editor) return undefined;
+    pendingEditorFlushes.set(editor, flushPendingContent);
+    const flush = () => flushPendingContent();
+    editor.on("blur", flush);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      editor.off("blur", flush);
+      // Layout cleanups run before the editor is destroyed on unmount, so a
+      // pending revision still reaches the parent instead of being dropped.
+      flushPendingContent();
+      pendingEditorFlushes.delete(editor);
+      if (editorRef.current === editor) editorRef.current = null;
+    };
+  }, [editor, flushPendingContent]);
 
   const collaborativeHistory = useCollaborativeHistory(editor, yjsDoc);
   const formatting = useEditorState({
@@ -525,7 +600,7 @@ export function ClinicalEditor({
         canRedo: !yjsDoc && can.redo(),
         isLink: current.isActive("link"),
         isTable: current.isActive("table"),
-        aiFields: allowDictation ? 0 : countClinicalTemplateFields(current.getJSON()),
+        aiFields: allowDictation ? 0 : countTemplateFields(current),
         trigger: current.isFocused ? readTrigger(current.state) : null,
         words: preferences.showWordCount ? current.storage.characterCount.words() : 0,
         characters: preferences.showWordCount ? current.storage.characterCount.characters() : 0,
@@ -555,11 +630,19 @@ export function ClinicalEditor({
 
   useEffect(() => {
     if (!editor || yjsDoc) return;
+    // Our own coalesced emission comes back as the same object: nothing to
+    // reconcile, and no whole-document stringify per keystroke.
+    if (value !== undefined && value === lastEmittedRef.current) return;
+    if (pendingContentRef.current) flushPendingContent();
     const nextContent = toEditorContent(value ?? emptyDoc);
-    if (JSON.stringify(editor.getJSON()) !== JSON.stringify(nextContent)) {
-      editor.commands.setContent(nextContent, { emitUpdate: false });
+    let unchanged: boolean;
+    try {
+      unchanged = editor.schema.nodeFromJSON(nextContent).eq(editor.state.doc);
+    } catch {
+      unchanged = false;
     }
-  }, [editor, value, yjsDoc]);
+    if (!unchanged) editor.commands.setContent(nextContent, { emitUpdate: false });
+  }, [editor, value, yjsDoc, flushPendingContent]);
 
   function applySoap(current: Editor) {
     const structured = structureClinicalNote(readRichText(current.getJSON()));

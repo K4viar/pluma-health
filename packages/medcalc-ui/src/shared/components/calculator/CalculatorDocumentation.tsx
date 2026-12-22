@@ -80,6 +80,10 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
   const evidenceHref = scientificEvidenceHref(config, meta, tool, import.meta.env?.BASE_URL ?? "/");
   const [outcome, setOutcome] = useState<DocumentationOutcome | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // The full documentation JSON (and its decode worker) loads only when the
+  // clinician shows intent: opening the details, or hovering/focusing its
+  // summary. The metadata fallback below stays available without it.
+  const [requested, setRequested] = useState(false);
   const state: DocumentationState =
     outcome?.meta === meta && outcome.tool === tool && outcome.attempt === attempt
       ? outcome.state
@@ -99,6 +103,7 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
     setAttempt((previous) => previous + 1);
   }, []);
   useEffect(() => {
+    if (!requested) return undefined;
     let isCurrent = true;
     phase.current = "loading";
     void loadInstrumentDocumentation(meta, tool)
@@ -128,7 +133,7 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
     return () => {
       isCurrent = false;
     };
-  }, [meta, tool, attempt]);
+  }, [meta, tool, attempt, requested]);
   useEffect(() => {
     const onOnline = () => {
       if (phase.current === "loading") retryAfterReconnect.current = true;
@@ -153,8 +158,9 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
     focusedRetry.current = null;
   }, [state.status]);
   const { doc } = state;
-  const statusMessage =
-    state.status === "failed"
+  const statusMessage = !requested
+    ? "A documentação completa é carregada ao abrir a consulta abaixo."
+    : state.status === "failed"
       ? state.message
       : state.status === "loading"
         ? "Carregando a documentação deste instrumento… O cálculo continua disponível."
@@ -196,12 +202,12 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
         tabIndex={-1}
         className="mt-2 flex items-center gap-2 rounded text-xs text-clinical-muted focus:outline-none focus:ring-2 focus:ring-sage-500 focus:ring-offset-2 focus:ring-offset-clinical-bg"
       >
-        {state.status === "loading" ? (
+        {requested && state.status === "loading" ? (
           <DotSquare animation="read" size={16} decorative className="text-clinical-primary" />
         ) : null}
         <span>{statusMessage}</span>
       </output>
-      {state.status === "failed" || (state.status === "loading" && attempt > 0) ? (
+      {requested && (state.status === "failed" || (state.status === "loading" && attempt > 0)) ? (
         <button
           ref={retryRef}
           type="button"
@@ -214,8 +220,18 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
           Tentar carregar a documentação novamente
         </button>
       ) : null}
-      <details className="mt-2" aria-busy={state.status === "loading"}>
-        <summary className="cursor-pointer py-2 font-semibold">
+      <details
+        className="mt-2"
+        aria-busy={requested && state.status === "loading"}
+        onToggle={(event) => {
+          if (event.currentTarget.open) setRequested(true);
+        }}
+      >
+        <summary
+          className="cursor-pointer py-2 font-semibold"
+          onMouseEnter={() => setRequested(true)}
+          onFocus={() => setRequested(true)}
+        >
           Consultar documentação de {doc.name}
         </summary>
         <div id="references-content" className="mt-2 space-y-3">

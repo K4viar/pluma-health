@@ -213,12 +213,16 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
 
     const waitForVram = (requiredMib: number, observed: GpuVramSnapshot | null) =>
       Effect.gen(function* () {
+        // Each probe spawns nvidia-smi; back off instead of polling at a
+        // fixed 100 ms for the whole handoff window.
+        let delayMs = 100;
         while (true) {
           const vram = yield* readVram();
           if (vram) observed = vram;
           const free = vram?.freeMib ?? (!observed ? fallbackTotalVramMib - loadedVramMib() : 0);
           if (free >= requiredMib) return;
-          yield* Effect.sleep("100 millis");
+          yield* Effect.sleep(`${delayMs} millis`);
+          delayMs = Math.min(500, delayMs * 2);
         }
       });
 

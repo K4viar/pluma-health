@@ -10,7 +10,7 @@ import {
   deviceExecutionMaxInput,
   deviceExecutionMaxOutput,
 } from "@pluma/contracts/ai/device-execution";
-import { ocrMaxBytes } from "@pluma/contracts/ai/ocr";
+import { canonicalBase64DecodedBytes, ocrMaxBytes } from "@pluma/contracts/ai/ocr";
 import {
   localTextRedactor,
   type DeidentifierDetector,
@@ -231,14 +231,11 @@ function makeDeviceExecutor(options: DeviceWorkerOptions) {
       running = true;
       try {
         if (request.kind === "ocr") {
+          const decodedBytes = canonicalBase64DecodedBytes(request.input.contentBase64);
+          if (!decodedBytes || decodedBytes > ocrMaxBytes) return { ok: false, code: "invalid" };
           const bytes = Buffer.from(request.input.contentBase64, "base64");
           try {
-            if (
-              !bytes.length ||
-              bytes.length > ocrMaxBytes ||
-              bytes.toString("base64") !== request.input.contentBase64
-            )
-              return { ok: false, code: "invalid" };
+            if (bytes.length !== decodedBytes) return { ok: false, code: "invalid" };
             const report = await runtime.runPromise(
               Effect.flatMap(NativeOcr, (ocr) => ocr.extract(bytes, request.input.mediaType)),
               { signal },

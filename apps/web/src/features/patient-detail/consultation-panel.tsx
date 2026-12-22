@@ -41,7 +41,7 @@ import {
 import type { Editor, EditorEvents, JSONContent } from "@tiptap/react";
 import type { EncounterRealtimeClient } from "@pluma/client-runtime";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
-import { ClinicalEditor } from "../../components/clinical-editor";
+import { ClinicalEditor, flushClinicalEditor } from "../../components/clinical-editor";
 import { useConfirmDialog } from "../../components/confirm-dialog";
 import {
   ActivityIcon,
@@ -461,22 +461,27 @@ function EncounterNoteEditor({
     },
   });
 
-  const persistDraft = useCallback(
-    () =>
-      persistEncounterDraft({
-        encounterId: encounter.id,
-        queryClient,
-        savingRef,
-        editVersionRef,
-        savedDraftVersionRef,
-        pendingDraftRef,
-        latestDraftRef,
-        draftRevisionRef,
-        setDraftStatus,
-        setDraftError,
-      }),
-    [encounter.id, queryClient],
-  );
+  const persistDraft = useCallback(() => {
+    // The editor coalesces serialization; a draft write must never capture
+    // the snapshot from before the last keystrokes.
+    const flushed = flushClinicalEditor(editor);
+    if (flushed) {
+      latestDraftRef.current = { ...latestDraftRef.current, richTextContentJson: flushed };
+      setContent(flushed);
+    }
+    return persistEncounterDraft({
+      encounterId: encounter.id,
+      queryClient,
+      savingRef,
+      editVersionRef,
+      savedDraftVersionRef,
+      pendingDraftRef,
+      latestDraftRef,
+      draftRevisionRef,
+      setDraftStatus,
+      setDraftError,
+    });
+  }, [encounter.id, queryClient, editor]);
 
   useEffect(() => {
     if (saveMutation.isPending || editVersion <= savedDraftVersionRef.current) {
@@ -925,8 +930,8 @@ function EncounterNoteEditor({
                 allowDictation={consultationAllowsAi(encounter.aiPreference)}
                 variables={editorVariables}
                 onReady={handleEditorReady}
-                onChange={(value, remote) => {
-                  setContent(value);
+                onChange={(value) => setContent(value)}
+                onEdit={(remote) => {
                   if (!remote) markDirty();
                 }}
               />

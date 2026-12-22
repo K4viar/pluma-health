@@ -96,6 +96,7 @@ export function verifyApiKey(vault: Vault, bearerToken: string) {
 }
 
 const rule = () => ({ onReceive: true, open15m: false, open1h: false });
+const decodePatient = Schema.decodeUnknownSync(NativePatientSchema);
 
 export class NativeWorkspaceOps {
   constructor(readonly context: ClinicalContext) {}
@@ -279,7 +280,7 @@ export class NativeWorkspaceOps {
     return this.context.vault
       .readProjections(projectionKindNamespace, "patient")
       .flatMap(({ projection }) => {
-        const patient = Schema.decodeUnknownSync(NativePatientSchema)(projection.value);
+        const patient = decodePatient(projection.value);
         const profile = profiles.get(patient.id);
         if (profile?.archivedAt) return [];
         const missing: Record<MissingField, boolean> = {
@@ -310,9 +311,14 @@ export class NativeWorkspaceOps {
     offset: number;
     limit: number;
   }) {
-    const groups = this.listGroups();
-    const group = groups.find((groupLocal) => groupLocal.id === input.groupId);
     const term = searchable(input.search.trim());
+    // Group records are only needed to resolve a group filter or a
+    // group-name search match; the plain directory page skips decrypting
+    // them. The patient population itself is still fully hydrated and
+    // validated before filtering/pagination (no plaintext index or
+    // cross-session cache), which is the measured dominant cost.
+    const groups = input.groupId || term ? this.listGroups() : [];
+    const group = groups.find((groupLocal) => groupLocal.id === input.groupId);
     const groupMatches = new Set(
       groups
         .filter(({ name }) => searchable(name).includes(term))

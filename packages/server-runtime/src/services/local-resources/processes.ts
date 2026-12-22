@@ -317,6 +317,9 @@ export class PortableProcesses {
       throw new Error("O Inkling não respondeu ao teste de geração de texto.");
   }
 
+  // Ephemeral spawn-per-decide model. Production decisions go through the
+  // resident scheduler backend; this remains for the installation probe
+  // (withDecisionModel) and as a fallback when no scheduler is present.
   decisionModel(
     installation: () => ResourceFiles | undefined,
     external?: DecisionModel,
@@ -390,6 +393,7 @@ export class PortableProcesses {
       await awaitHealth({ child, base, key: files.runtime, secret }, signal, Date.now() + 45_000);
       return await apply(
         createLlamaSystemOneDecisionModel(base, {
+          batchSize: 16,
           headers: { Authorization: "Bearer " + secret },
         }),
       );

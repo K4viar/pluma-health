@@ -11,8 +11,8 @@ import { PiiCategory } from "@pluma/contracts/ai/deidentification";
 import type { TelemetryProcess } from "@pluma/contracts/settings";
 import type { LocalProvider } from "@pluma/contracts/ai/provider-config";
 import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
-import { Context, Effect, Schema } from "effect";
-import { existsSync, readdirSync } from "node:fs";
+import { Context, Effect, Schema, Semaphore } from "effect";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { defaultStoragePath, localDataHome } from "@pluma/shared/local-storage";
 import { dirname, join } from "node:path";
@@ -23,8 +23,32 @@ import type { ManagedResources } from "./local-resources";
 
 type SchedulerShape = Context.Service.Shape<typeof GpuScheduler>;
 
+// Spawning Python and importing torch costs seconds and used to run on every
+// cold Nemotron acquire. The answer only changes with the installation or the
+// driver, so cache it per interpreter (mtime in the key catches in-place
+// upgrades) for a bounded window; failures are never cached.
+const torchProbeCache = new Map<
+  string,
+  { readonly at: number; readonly result: Promise<number> }
+>();
+const torchProbeTtlMs = 30 * 60_000;
+
 export function probeTorchVram(python: string, vramMib: number, requireBf16 = false) {
-  return Effect.tryPromise({
+  let stamp: string;
+  try {
+    const info = statSync(python);
+    stamp = `${info.mtimeMs}:${info.size}`;
+  } catch {
+    stamp = "missing";
+  }
+  const key = `${python}|${stamp}|${vramMib}|${requireBf16 ? "bf16" : "cuda"}`;
+  const cached = torchProbeCache.get(key);
+  if (cached && Date.now() - cached.at < torchProbeTtlMs)
+    return Effect.tryPromise({
+      try: () => cached.result,
+      catch: (error) => (error instanceof Error ? error : new Error("Falha ao verificar PyTorch.")),
+    });
+  const probe = Effect.tryPromise({
     try: async (signal) => {
       const condition = requireBf16
         ? "torch.cuda.is_available() and torch.cuda.is_bf16_supported()"
@@ -50,6 +74,15 @@ export function probeTorchVram(python: string, vramMib: number, requireBf16 = fa
         );
       return result === "1" ? vramMib : 0;
     },
+    catch: (error) => (error instanceof Error ? error : new Error("Falha ao verificar PyTorch.")),
+  });
+  const result = Effect.runPromise(probe);
+  torchProbeCache.set(key, { at: Date.now(), result });
+  result.catch(() => {
+    if (torchProbeCache.get(key)?.result === result) torchProbeCache.delete(key);
+  });
+  return Effect.tryPromise({
+    try: () => result,
     catch: (error) => (error instanceof Error ? error : new Error("Falha ao verificar PyTorch.")),
   });
 }
@@ -335,14 +368,24 @@ export function makeD1DecisionBackend(
 ): Effect.Effect<DecisionModel | undefined> {
   return Effect.gen(function* () {
     const localAiDir = options.localAiDirectory ?? defaultLocalAiDirectory();
+    const legacyInstallation = () => {
+      const model = join(localAiDir, "models", "d1-2b", "d1-2B-Q8_0.gguf");
+      const binary = findLlamaServerBinary(localAiDir, options.llamaServerBinary);
+      return binary && existsSync(model) ? { binary, model, cwd: localAiDir } : undefined;
+    };
+    // The managed "scores" resource uses this same resident backend (60 s
+    // idle unload via the scheduler) instead of spawning and killing a
+    // llama-server per decide(); the ephemeral path remains only as the
+    // installation probe and the no-scheduler fallback.
     const resolveInstallation =
       options.resolveDecisionInstallation ??
-      (() => {
-        const model = join(localAiDir, "models", "d1-2b", "d1-2B-Q8_0.gguf");
-        const binary = findLlamaServerBinary(localAiDir, options.llamaServerBinary);
-        return binary && existsSync(model) ? { binary, model, cwd: localAiDir } : undefined;
-      });
-    if (!options.resolveDecisionInstallation && !resolveInstallation()) return undefined;
+      (() => options.managedResources?.resolveDecision() ?? legacyInstallation());
+    if (!options.resolveDecisionInstallation && !options.managedResources && !resolveInstallation())
+      return undefined;
+    // llama-server runs with --parallel 1: serialize decide() calls from up
+    // to five clinicians here so queueing is FIFO and each request's timeout
+    // only starts when it actually reaches the model.
+    const gate = yield* Semaphore.make(1);
 
     let active:
       | {
@@ -493,7 +536,7 @@ export function makeD1DecisionBackend(
                   message: "Modelo local de decisão d1-2B indisponível.",
                 });
               }
-              return yield* active.client.decide(state, questions);
+              return yield* gate.withPermits(1)(active.client.decide(state, questions));
             }),
           )
           .pipe(
@@ -522,6 +565,11 @@ export function makeHeavyLlmWrapper(
     Effect.gen(function* () {
       yield* scheduler.register({
         id: "heavy_llm",
+        // Reservation used for eviction accounting. The catalog recommends
+        // 12,000 MiB for the assistant; reserving the full recommendation
+        // would exceed the scheduler fallback total and 12 GiB cards, so
+        // this stays below it until the real working set is measured on
+        // target hardware.
         vramMib: 9600,
         exclusive: true,
         idleUnloadMs,

@@ -36,7 +36,19 @@ function assetType(path: string) {
   return types[extname(path)] ?? (licenseFiles.has(basename(path)) ? types[".md"] : undefined);
 }
 
-type Asset = { type: string } & ({ identity: Blob } | { br: Blob; gzip: Blob });
+type Asset = { type: string; cacheControl: string } & (
+  { identity: Blob } | { br: Blob; gzip: Blob }
+);
+
+// Vite emits content-hashed files under /assets/; those URLs change whenever
+// the bytes change, so they can be cached forever. Everything else
+// (index.html, OCR/PDF/Lean support files) keeps no-store so an update is
+// never masked by a stale shell or support asset.
+export function staticAssetCacheControl(path: string): string {
+  return /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[^/.]+$/u.test(path)
+    ? "public, max-age=31536000, immutable"
+    : "no-store";
+}
 
 function encodingFor(asset: Asset, header: string | undefined) {
   if (!header) return "identity";
@@ -92,8 +104,17 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
       assets.set(
         entry.url,
         "identity" in entry
-          ? { type, identity: blob(entry.identity) }
-          : { type, br: blob(entry.br), gzip: blob(entry.gzip) },
+          ? {
+              type,
+              cacheControl: staticAssetCacheControl(entry.url),
+              identity: blob(entry.identity),
+            }
+          : {
+              type,
+              cacheControl: staticAssetCacheControl(entry.url),
+              br: blob(entry.br),
+              gzip: blob(entry.gzip),
+            },
       );
     }
     if (!assets.has("/index.html")) throw new Error("Embedded application entry missing");
@@ -107,7 +128,12 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
         if (entry.isDirectory()) visit(path, name + "/");
         else {
           const type = assetType(name);
-          if (type) assets.set("/" + name, { identity: Bun.file(path), type });
+          if (type)
+            assets.set("/" + name, {
+              identity: Bun.file(path),
+              type,
+              cacheControl: staticAssetCacheControl("/" + name),
+            });
         }
       }
     };
@@ -136,7 +162,7 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
         Vary: "Accept-Encoding",
         ...(encoding !== "identity" && { "Content-Encoding": encoding }),
         "Content-Type": asset.type,
-        "Cache-Control": "no-store",
+        "Cache-Control": asset.cacheControl,
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
         "Content-Security-Policy":
