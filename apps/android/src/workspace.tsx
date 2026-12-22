@@ -14,7 +14,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { roleHasPermission, type Permission, type Role } from "@pluma/contracts/permissions";
 import { formatDate } from "@pluma/shared/patient-display";
 import { MedCalcCatalog } from "@pluma/contracts/medcalc/http";
@@ -1086,6 +1086,13 @@ export function Workspace({
   );
 
   useEffect(() => hub.registerPrivateState(() => client.clear()), [client, hub]);
+  useEffect(() => {
+    focusManager.setFocused(visible);
+    if (!visible) void client.cancelQueries();
+    return () => {
+      focusManager.setFocused(false);
+    };
+  }, [client, visible]);
   useEffect(
     () =>
       hub.observeChanges((event) => {

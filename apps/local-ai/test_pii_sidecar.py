@@ -153,6 +153,18 @@ class AdmissionAndMicrobatchTests(unittest.TestCase):
             {("Maria Silva", "name"), ("João Souza", "name")},
         )
 
+        # An expired deadline aborts before running remaining microbatches and
+        # never returns partial un-deidentified output.
+        calls.clear()
+        monotonic_values = iter([10.0, 10.0, 20.0])
+        with (
+            patch.object(pii_sidecar, "WINDOW_MICROBATCH", 4),
+            patch.object(pii_sidecar.time, "monotonic", side_effect=lambda: next(monotonic_values)),
+            self.assertRaises(pii_sidecar.InferenceDeadlineExceeded),
+        ):
+            engine.predict_text(text, {}, deadline=15.0)
+        self.assertEqual(len(calls), 1)
+
     def test_select_window_microbatches_avoids_padding_short_tails(self):
         from pii_sidecar import select_window_microbatches
 

@@ -51,6 +51,7 @@ const directoryInput = NativePatientSearchInputSchema.pipe(
     order: Schema.Literals(["recent", "name"]),
     groupId: Schema.optionalKey(idSchema),
     missing: Schema.optionalKey(Schema.Literals(["birth", "address", "phone", "email"])),
+    includeCompleteness: Schema.optionalKey(Schema.Boolean),
   }),
 );
 const membersInput = Schema.Struct({

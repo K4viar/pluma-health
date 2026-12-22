@@ -294,3 +294,104 @@ test("native last-administrator and current-authority guards reject unsafe or st
   ).auditEvents;
   expect(removedAudit.length).toBeGreaterThan(0);
 }, 20000);
+
+test("filtered patient audit and chart export retain reassigned appointments and pending items", async () => {
+  const api = await ready();
+  const patientA = await api.patient("11122233396");
+  const patientB = await api.patient("98765432100");
+  const appointmentEnvelope = Schema.Struct({
+    appointment: Schema.Struct({ id: Schema.String, updatedAt: Schema.String }),
+  });
+  const pendingEnvelope = Schema.Struct({
+    item: Schema.Struct({ id: Schema.String }),
+  });
+  const exportEnvelope = Schema.Struct({
+    auditEvents: Schema.Array(Schema.Struct({ id: Schema.String, type: Schema.String })),
+  });
+
+  // Create an unlinked appointment (vault-scoped), link it to A, move A -> B, then unlink.
+  const createdAppointment = await api.send("/api/appointments", "POST", {
+    patientId: null,
+    patientName: "Agenda reatribuível",
+    startsAt: "2026-11-02T14:00:00.000Z",
+  });
+  expect(createdAppointment.status).toBe(201);
+  const { appointment } = Schema.decodeUnknownSync(appointmentEnvelope)(
+    await createdAppointment.json(),
+  );
+  const linkedA = await api.send(`/api/appointments/${appointment.id}`, "PATCH", {
+    patientId: patientA.id,
+    expectedUpdatedAt: appointment.updatedAt,
+  });
+  expect(linkedA.status).toBe(200);
+  const { appointment: afterA } = Schema.decodeUnknownSync(appointmentEnvelope)(
+    await linkedA.json(),
+  );
+  const movedB = await api.send(`/api/appointments/${appointment.id}`, "PATCH", {
+    patientId: patientB.id,
+    expectedUpdatedAt: afterA.updatedAt,
+  });
+  expect(movedB.status).toBe(200);
+  const { appointment: afterB } = Schema.decodeUnknownSync(appointmentEnvelope)(
+    await movedB.json(),
+  );
+  expect(
+    (
+      await api.send(`/api/appointments/${appointment.id}`, "PATCH", {
+        patientId: null,
+        expectedUpdatedAt: afterB.updatedAt,
+      })
+    ).status,
+  ).toBe(200);
+
+  // Repeat reassignment on a pending item initially created without a patient.
+  const createdPending = await api.send("/api/pending-items", "POST", {
+    title: "Pendência reatribuível",
+    patientId: null,
+  });
+  expect(createdPending.status).toBe(201);
+  const { item: pending } = Schema.decodeUnknownSync(pendingEnvelope)(await createdPending.json());
+  expect(
+    (await api.send(`/api/pending-items/${pending.id}`, "PATCH", { patientId: patientA.id }))
+      .status,
+  ).toBe(200);
+  expect(
+    (await api.send(`/api/pending-items/${pending.id}`, "PATCH", { patientId: patientB.id }))
+      .status,
+  ).toBe(200);
+  expect(
+    (await api.send(`/api/pending-items/${pending.id}`, "PATCH", { patientId: null })).status,
+  ).toBe(200);
+
+  const unfiltered = Schema.decodeUnknownSync(auditEventListOutputSchema)(
+    await (await api.send("/api/audit-events?limit=100")).json(),
+  ).auditEvents;
+
+  for (const patient of [patientA, patientB]) {
+    const filtered = Schema.decodeUnknownSync(auditEventListOutputSchema)(
+      await (await api.send(`/api/audit-events?patientId=${patient.id}&limit=100`)).json(),
+    ).auditEvents;
+    const expected = unfiltered.filter((entry) => entry.patientId === patient.id);
+    expect(filtered.map((entry) => entry.id)).toEqual(expected.map((entry) => entry.id));
+    expect(filtered.some((entry) => entry.type === "appointment.updated")).toBe(true);
+    expect(filtered.some((entry) => entry.type === "PendingItemUpdated.v1")).toBe(true);
+
+    const exported = await api.send(`/api/exports/patients/${patient.id}/chart`, "POST", {
+      confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+      purpose: "Verificação sintética de auditoria após reatribuição",
+    });
+    expect(exported.status).toBe(200);
+    const chartExport = Schema.decodeUnknownSync(exportEnvelope)(await exported.json());
+    const exportedIds = chartExport.auditEvents.map((entry) => entry.id);
+    // Chart export appends its own access/export audit event before reading history.
+    expect(exportedIds.slice(exportedIds.length - expected.length)).toEqual(
+      expected.map((entry) => entry.id),
+    );
+    expect(chartExport.auditEvents.some((entry) => entry.type === "appointment.updated")).toBe(
+      true,
+    );
+    expect(chartExport.auditEvents.some((entry) => entry.type === "PendingItemUpdated.v1")).toBe(
+      true,
+    );
+  }
+}, 20000);

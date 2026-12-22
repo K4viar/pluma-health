@@ -139,3 +139,22 @@ test("rejects non-finite or out-of-range contextTokens and malformed 200 /tokeni
   expect(error.message).toContain("modelo local de decisão");
   expect(calls.some((call) => call.path === "/v1/systemone")).toBe(false);
 });
+
+test("decide caches static question /tokenize counts per instance while always tokenizing state fresh", async () => {
+  const calls: RecordedCall[] = [];
+  const model = createLlamaSystemOneDecisionModel("http://127.0.0.1:9", {
+    fetch: mockFetch(calls, (content) =>
+      Response.json({ tokens: Array.from({ length: Math.max(1, content.length) }, () => 1) }),
+    ),
+  });
+  const fixedQuestions = questions(3);
+  await Effect.runPromise(model.decide("Estado clínico 1.", fixedQuestions));
+  const firstTokenizeCalls = calls.filter((call) => call.path === "/tokenize");
+  // 1 state + 3 static prompts on cold pass.
+  expect(firstTokenizeCalls).toHaveLength(4);
+
+  await Effect.runPromise(model.decide("Estado clínico 2.", fixedQuestions));
+  const secondTokenizeCalls = calls.filter((call) => call.path === "/tokenize").slice(4);
+  // Only the new clinical state is tokenized; all 3 static prompts hit the bounded cache.
+  expect(secondTokenizeCalls.map((call) => call.body.content)).toEqual(["Estado clínico 2."]);
+});

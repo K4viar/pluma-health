@@ -1329,7 +1329,8 @@ class UnlockedVault {
       const pendingConflictStreamIds = multiFactStreams
         .map((row) => row.streamId)
         .filter((streamId) => {
-          if (this.cachedHead(streamId, dataVersion)?.conflict === false) return false;
+          const cached = this.cachedHead(streamId, dataVersion);
+          if (cached && cached.conflict !== null) return cached.conflict;
           const history = this.streamHistory(streamId);
           this.rememberHead(streamId, history, dataVersion);
           return history.hasConflict;

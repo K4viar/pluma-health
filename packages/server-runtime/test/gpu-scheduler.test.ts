@@ -653,3 +653,155 @@ test("CPU fallback does not reserve VRAM or unload an active GPU model", async (
     ),
   );
 });
+
+test("CPU-only cold start does not block unrelated slots and single-flights same-slot callers", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scheduler = yield* makeGpuScheduler({
+          readVram: () => Effect.succeed({ freeMib: 8_000, totalMib: 12_000 }),
+        });
+        const d1LoadStarted = yield* Deferred.make<void>();
+        const releaseD1Load = yield* Deferred.make<void>();
+        let d1Loads = 0;
+        let ocrRuns = 0;
+        let openmedLoads = 0;
+
+        yield* scheduler.register({
+          id: "ocr",
+          vramMib: 0,
+          load: () => Effect.void,
+          unload: () => Effect.void,
+        });
+        yield* scheduler.register({
+          id: "openmed_pii",
+          vramMib: 0,
+          load: () =>
+            Effect.sync(() => {
+              openmedLoads++;
+            }),
+          unload: () => Effect.void,
+        });
+        yield* scheduler.register({
+          id: "d1_2b",
+          vramMib: 0,
+          load: () =>
+            Effect.gen(function* () {
+              d1Loads++;
+              yield* Deferred.succeed(d1LoadStarted, undefined);
+              yield* Deferred.await(releaseD1Load);
+            }),
+          unload: () => Effect.void,
+        });
+
+        // Warm OCR first so we reproduce the exact hot-OCR + cold-d1 scenario.
+        yield* scheduler.withLease("ocr", Effect.void);
+
+        const d1First = yield* Effect.forkChild(
+          scheduler.withLease("d1_2b", Effect.succeed("first")),
+        );
+        yield* Deferred.await(d1LoadStarted);
+        const d1Second = yield* Effect.forkChild(
+          scheduler.withLease("d1_2b", Effect.succeed("second")),
+        );
+
+        // Unrelated warm (ocr) and cold (openmed_pii) CPU slots must acquire and release immediately.
+        yield* scheduler
+          .withLease(
+            "ocr",
+            Effect.sync(() => {
+              ocrRuns++;
+            }),
+          )
+          .pipe(Effect.timeout("200 millis"));
+        yield* scheduler.withLease("openmed_pii", Effect.void).pipe(Effect.timeout("200 millis"));
+        expect(ocrRuns).toBe(1);
+        expect(openmedLoads).toBe(1);
+
+        yield* Deferred.succeed(releaseD1Load, undefined);
+        expect(yield* Fiber.join(d1First)).toBe("first");
+        expect(yield* Fiber.join(d1Second)).toBe("second");
+        expect(d1Loads).toBe(1);
+      }),
+    ),
+  );
+});
+
+test("cancelling a CPU-only cold start cleans up and lets waiting callers or shutdown finish cleanly", async () => {
+  const firstStarted = await Effect.runPromise(Deferred.make<void>());
+  const secondStarted = await Effect.runPromise(Deferred.make<void>());
+  const releaseSecond = await Effect.runPromise(Deferred.make<void>());
+  let loads = 0;
+  let unloads = 0;
+
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scheduler = yield* makeGpuScheduler({ readVram: () => Effect.succeed(null) });
+        yield* scheduler.register({
+          id: "d1_2b",
+          vramMib: 0,
+          load: () =>
+            Effect.gen(function* () {
+              const attempt = ++loads;
+              if (attempt === 1) {
+                yield* Deferred.succeed(firstStarted, undefined);
+                yield* Effect.never;
+              }
+              yield* Deferred.succeed(secondStarted, undefined);
+              yield* Deferred.await(releaseSecond);
+            }),
+          unload: () =>
+            Effect.sync(() => {
+              unloads++;
+            }),
+        });
+
+        const first = yield* Effect.forkChild(
+          scheduler.withLease("d1_2b", Effect.succeed("first")),
+        );
+        yield* Deferred.await(firstStarted);
+        const second = yield* Effect.forkChild(
+          scheduler.withLease("d1_2b", Effect.succeed("second")),
+        );
+        // Yield so second enters the single-flight wait on first's Deferred.
+        yield* Effect.sleep("20 millis");
+        yield* Fiber.interrupt(first);
+        yield* Deferred.await(secondStarted).pipe(Effect.timeout("500 millis"));
+        expect(unloads).toBe(1);
+        yield* Deferred.succeed(releaseSecond, undefined);
+        expect(yield* Fiber.join(second)).toBe("second");
+        expect(loads).toBe(2);
+      }),
+    ),
+  );
+  // Scope close unloads the loaded slot once more.
+  expect(unloads).toBe(2);
+
+  // Also verify scheduler shutdown while a CPU-only load is blocked does not deadlock and unloads.
+  let shutdownUnloads = 0;
+  const runtime = ManagedRuntime.make(
+    makeGpuSchedulerLayer({ readVram: () => Effect.succeed(null) }),
+  );
+  const blockedStarted = await runtime.runPromise(Deferred.make<void>());
+  await runtime.runPromise(
+    Effect.flatMap(GpuScheduler, (scheduler) =>
+      scheduler.register({
+        id: "d1_2b",
+        vramMib: 0,
+        load: () => Deferred.succeed(blockedStarted, undefined).pipe(Effect.andThen(Effect.never)),
+        unload: () =>
+          Effect.sync(() => {
+            shutdownUnloads++;
+          }),
+      }),
+    ),
+  );
+  const inflight = runtime.runPromiseExit(
+    Effect.flatMap(GpuScheduler, (scheduler) => scheduler.withLease("d1_2b", Effect.void)),
+  );
+  await runtime.runPromise(Deferred.await(blockedStarted));
+  await runtime.dispose();
+  expect(Exit.isFailure(await inflight)).toBe(true);
+  expect(shutdownUnloads).toBe(1);
+});

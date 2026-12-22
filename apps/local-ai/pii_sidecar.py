@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 from threading import BoundedSemaphore, Lock, Thread
+import time
 import unicodedata
 
 
@@ -15,6 +16,11 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 MAX_TOKENS = 4096
 WINDOW_STRIDE = 256
 MAX_TEXTS = 128
+# Align server-side per-request deadlines with the caller's AbortSignal
+# timeout (120 s CPU / 25 s GPU) so a stalled long document aborts between
+# microbatches instead of monopolizing the inference lock after timeout.
+CPU_DEADLINE_SECONDS = 120.0
+GPU_DEADLINE_SECONDS = 25.0
 # Admission is bounded before the body is read or anything is tokenized, so
 # concurrent clinicians (at most five) cannot pile up unbounded texts,
 # windows and tensors ahead of the serialized inference lock. Refusal fails
@@ -28,6 +34,10 @@ WINDOW_MICROBATCH = 4
 
 
 class AdmissionRefused(Exception):
+    pass
+
+
+class InferenceDeadlineExceeded(Exception):
     pass
 
 
@@ -327,9 +337,11 @@ class OpenMedPiiEngine:
         self.id2label = {int(k): v for k, v in self.model.config.id2label.items()}
         self.lock = Lock()
 
-    def predict_text(self, text, context_pii):
+    def predict_text(self, text, context_pii, deadline=None):
         if not text:
             return []
+        if deadline is not None and time.monotonic() >= deadline:
+            raise InferenceDeadlineExceeded()
         encoded = self.tokenizer(
             text,
             return_offsets_mapping=True,
@@ -345,6 +357,8 @@ class OpenMedPiiEngine:
         pred_windows = []
         with self.lock, self.torch.inference_mode():
             for indices in select_window_microbatches(lengths, self.device, WINDOW_MICROBATCH):
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise InferenceDeadlineExceeded()
                 batch = {
                     key: [windows[i] for i in indices]
                     for key, windows in encoded.items()
@@ -471,16 +485,21 @@ def run_server(engine, token):
                 ):
                     self.send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_texts"})
                     return
+                deadline = time.monotonic() + (
+                    CPU_DEADLINE_SECONDS if engine.device == "cpu" else GPU_DEADLINE_SECONDS
+                )
                 combined = []
                 seen = set()
                 for item in texts:
-                    for entity in engine.predict_text(item, context_pii):
+                    for entity in engine.predict_text(item, context_pii, deadline=deadline):
                         key = (entity["text"], entity["category"])
                         if key in seen:
                             continue
                         seen.add(key)
                         combined.append(entity)
                 self.send_json(HTTPStatus.OK, {"entities": combined})
+            except InferenceDeadlineExceeded:
+                self.send_json(HTTPStatus.GATEWAY_TIMEOUT, {"error": "inference_timeout"})
             except Exception:
                 # Never echo exception text: it could carry clinical content.
                 self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "inference_failed"})

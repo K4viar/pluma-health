@@ -102,7 +102,10 @@ export async function encodeArchivedAudio(
   for (const chunk of chunks) pcmHash.update(chunk);
   let bytes: Buffer;
   if (format === "pcm") {
-    bytes = Buffer.from(pcmWave(chunks, pcmBytes));
+    const wave = pcmWave(chunks, pcmBytes);
+    // Wrap the freshly built WAV ArrayBuffer without allocating a second copy;
+    // the caller zeroes `bytes` in `finally`, wiping the underlying buffer.
+    bytes = Buffer.from(wave.buffer, wave.byteOffset, wave.byteLength);
   } else {
     const encoder =
       format === "flac"

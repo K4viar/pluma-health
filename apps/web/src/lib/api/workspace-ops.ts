@@ -11,6 +11,7 @@ import {
   mcpServerConfigSchema,
   notificationAlertSchema,
   notificationPreferencesSchema,
+  patientCompletenessSummarySchema,
   patientExtendedProfileSchema,
   patientGroupSchema,
   pendingItemSchema,
@@ -89,12 +90,10 @@ const testResult = Schema.Struct({
   discoveredTools: Schema.Array(Schema.String),
 });
 const ok = Schema.Struct({ ok: Schema.Literal(true) });
-const completeness = Schema.Struct({
-  birth: Schema.Number,
-  address: Schema.Number,
-  phone: Schema.Number,
-  email: Schema.Number,
-});
+const completeness = patientCompletenessSummarySchema;
+const directoryResult = NativePatientSearchResultSchema.pipe(
+  Schema.fieldsAssign({ completeness: Schema.optionalKey(completeness) }),
+);
 export type PatientMissingField = keyof typeof completeness.Type;
 export type PendingScope = "mine" | "area" | "all";
 export type PublicMcpServer = typeof publicServer.Type;
@@ -110,19 +109,12 @@ export const workspaceApi = {
       order: "recent" | "name";
       groupId?: string;
       missing?: PatientMissingField;
+      includeCompleteness?: boolean;
       limit: number;
       offset: number;
     },
     signal?: AbortSignal,
-  ) =>
-    apiFetch(
-      NativePatientSearchResultSchema,
-      "patient-directory/search",
-      "$post",
-      input,
-      undefined,
-      signal,
-    ),
+  ) => apiFetch(directoryResult, "patient-directory/search", "$post", input, undefined, signal),
   listGroups: () => apiFetch(groupsResult, "patient-groups"),
   createGroup: (input: Partial<CreatePatientGroupInput> & Pick<CreatePatientGroupInput, "name">) =>
     apiFetch(groupResult, "patient-groups", "$post", input),

@@ -293,9 +293,11 @@ export class NativeWorkspaceOps {
       });
   }
 
-  completenessSummary() {
+  private summarizeCompleteness(
+    active: ReadonlyArray<{ readonly missing: Record<MissingField, boolean> }>,
+  ) {
     const totals = { birth: 0, address: 0, phone: 0, email: 0 };
-    for (const { missing } of this.activePatients()) {
+    for (const { missing } of active) {
       for (const field of ["birth", "address", "phone", "email"] as const) {
         if (missing[field]) totals[field]++;
       }
@@ -303,11 +305,16 @@ export class NativeWorkspaceOps {
     return totals;
   }
 
+  completenessSummary() {
+    return this.summarizeCompleteness(this.activePatients());
+  }
+
   listPatients(input: {
     search: string;
     order: "recent" | "name";
     groupId?: string;
     missing?: MissingField;
+    includeCompleteness?: boolean;
     offset: number;
     limit: number;
   }) {
@@ -326,7 +333,8 @@ export class NativeWorkspaceOps {
     );
     const selected = new Set(group?.patientIds);
     const digits = /^[\d\s()+.-]+$/u.test(term) ? term.replace(/\D/gu, "") : "";
-    const patients = this.activePatients()
+    const active = this.activePatients();
+    const patients = active
       .filter(
         ({ patient, missing }) =>
           (!input.groupId || selected.has(patient.id)) &&
@@ -348,6 +356,7 @@ export class NativeWorkspaceOps {
     return {
       patients: patients.slice(input.offset, input.offset + input.limit),
       total: patients.length,
+      ...(input.includeCompleteness ? { completeness: this.summarizeCompleteness(active) } : {}),
     };
   }
 

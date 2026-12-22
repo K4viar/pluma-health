@@ -6,14 +6,6 @@ module.exports = mergeConfig(getDefaultConfig(__dirname), {
   watchFolders: ["packages", "node_modules"].map((folder) =>
     path.resolve(__dirname, "..", "..", folder),
   ),
-  transformer: {
-    getTransformOptions: async () => ({
-      transform: {
-        experimentalImportSupport: false,
-        inlineRequires: true,
-      },
-    }),
-  },
   resolver: {
     resolveRequest(context, moduleName, platform) {
       if (moduleName === "lib0/webcrypto") {

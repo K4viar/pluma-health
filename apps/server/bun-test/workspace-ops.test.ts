@@ -51,6 +51,7 @@ test("patients, groups, operational tasks, alerts, and reversible trash use the 
       limit: 1,
     });
     expect(filtered.patients.map((row: { id: string }) => row.id)).toEqual([patient.id]);
+    expect(filtered.completeness).toBeUndefined();
     const profile = `/api/patients/${patient.id}/extended`;
     const initialVersion = (await json(api, profile)).profile.updatedAt;
     await json(api, profile, "PUT", {
@@ -58,7 +59,18 @@ test("patients, groups, operational tasks, alerts, and reversible trash use the 
       familyHistory: "História sintética",
       additionalPhones: [{ countryCode: "+55", number: "11900000000", kind: "mobile", note: "" }],
     });
-    expect((await json(api, "/api/patients-completeness")).phone).toBe(1);
+    const standaloneCompleteness = await json(api, "/api/patients-completeness");
+    expect(standaloneCompleteness.phone).toBe(1);
+    const filteredWithCompleteness = await json(api, directory, "POST", {
+      search: "grupo de retorno",
+      order: "name",
+      limit: 1,
+      includeCompleteness: true,
+    });
+    expect(filteredWithCompleteness.patients.map((row: { id: string }) => row.id)).toEqual([
+      patient.id,
+    ]);
+    expect(filteredWithCompleteness.completeness).toEqual(standaloneCompleteness);
     const reason = "Cadastro sintético duplicado";
     await json(api, `/api/patients/${patient.id}/archive`, "POST", { reason });
     expect(

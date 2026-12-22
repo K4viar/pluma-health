@@ -6,7 +6,11 @@ import {
 } from "@pluma/contracts/patient";
 import { NativePatientSearchResultSchema } from "@pluma/contracts/native-patient";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { patientGroupSchema, type PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
+import {
+  patientCompletenessSummarySchema,
+  patientGroupSchema,
+  type PatientGroup,
+} from "@pluma/contracts/clinical/workspace-ops";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useDeferredValue, useState } from "react";
@@ -152,26 +156,40 @@ export function PatientDirectory({
   });
   const counts = useQuery({
     queryKey: ["patients", "completeness"],
-    enabled: canRead,
-    queryFn: () =>
-      hub.request(
-        "/api/patients-completeness",
-        Schema.Struct({
-          birth: Schema.Number,
-          address: Schema.Number,
-          phone: Schema.Number,
-          email: Schema.Number,
-        }),
-      ),
+    enabled: false,
+    queryFn: () => hub.request("/api/patients-completeness", patientCompletenessSummarySchema),
   });
   const patients = useQuery({
     queryKey: ["patients", search, groupId, order, missing, offset],
     enabled: canRead,
-    queryFn: () =>
-      hub.request("/api/patient-directory/search", NativePatientSearchResultSchema, {
-        method: "POST",
-        body: { search: search.trim(), groupId, missing, order, limit: 25, offset },
-      }),
+    queryFn: async () => {
+      const completenessState = queryClient.getQueryState(["patients", "completeness"]);
+      const includeCompleteness = !completenessState?.data || completenessState.isInvalidated;
+      const result = await hub.request(
+        "/api/patient-directory/search",
+        NativePatientSearchResultSchema.pipe(
+          Schema.fieldsAssign({
+            completeness: Schema.optionalKey(patientCompletenessSummarySchema),
+          }),
+        ),
+        {
+          method: "POST",
+          body: {
+            search: search.trim(),
+            groupId,
+            missing,
+            order,
+            ...(includeCompleteness ? { includeCompleteness: true } : {}),
+            limit: 25,
+            offset,
+          },
+        },
+      );
+      if (result.completeness) {
+        queryClient.setQueryData(["patients", "completeness"], result.completeness);
+      }
+      return result;
+    },
   });
   const addGroup = useMutation({
     mutationFn: () =>

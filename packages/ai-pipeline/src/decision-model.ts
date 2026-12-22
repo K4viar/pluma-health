@@ -123,6 +123,19 @@ export function createLlamaSystemOneDecisionModel(
   }
   const contextTokens = rawContextTokens;
   const httpFetch = options.fetch ?? fetch;
+  // Static public question prompts are identical across encounters on the same
+  // llama-server instance; cache their exact /tokenize lengths (bounded) while
+  // always tokenizing clinical `state` fresh on every call.
+  const maxQuestionTokenCache = 512;
+  const questionTokenCache = new Map<string, number>();
+  const rememberQuestionTokens = (text: string, tokens: number) => {
+    if (questionTokenCache.has(text)) return;
+    if (questionTokenCache.size >= maxQuestionTokenCache) {
+      const oldest = questionTokenCache.keys().next().value;
+      if (oldest !== undefined) questionTokenCache.delete(oldest);
+    }
+    questionTokenCache.set(text, tokens);
+  };
 
   /**
    * Exact token count from the same loopback llama-server, or undefined only
@@ -183,8 +196,17 @@ export function createLlamaSystemOneDecisionModel(
             }> = [];
             for (const [key, question] of entries) {
               const text = questionText(key, question);
-              // eslint-disable-next-line no-await-in-loop -- Tokenize on the loopback server sequentially to keep request order deterministic.
-              const exact = useTokenize ? await countTokens(text, signal) : undefined;
+              let exact: number | undefined;
+              if (useTokenize) {
+                const cached = questionTokenCache.get(text);
+                if (cached !== undefined) {
+                  exact = cached;
+                } else {
+                  // eslint-disable-next-line no-await-in-loop -- Tokenize on the loopback server sequentially to keep request order deterministic.
+                  exact = await countTokens(text, signal);
+                  if (exact !== undefined) rememberQuestionTokens(text, exact);
+                }
+              }
               measured.push({ key, question, tokens: exact ?? estimateTokens(text) });
             }
             return measured;

@@ -88,6 +88,24 @@ const speakers: readonly TranscriptSpeaker[] = [
 ];
 const emptyPeers: readonly RoomPresence[] = [];
 
+function EncounterInterimTranscripts({
+  interimsAtom,
+}: {
+  interimsAtom: Atom.Atom<TranscriptFeed["interims"]>;
+}) {
+  const interims = useAtomValue(interimsAtom);
+  return (
+    <>
+      {Object.entries(interims).map(([key, turn]) => (
+        <p key={key} className="whitespace-pre-wrap break-words text-sm italic text-clinical-muted">
+          {turn.segment ? `Falante ${turn.segment.speakerId}` : speakerLabels[turn.speaker]} ·
+          Prévia — {turn.text}
+        </p>
+      ))}
+    </>
+  );
+}
+
 export function EncounterTranscripts({
   encounterId,
   recording,
@@ -106,7 +124,6 @@ export function EncounterTranscripts({
   connected: boolean;
   interimsAtom: Atom.Atom<TranscriptFeed["interims"]>;
 } & Pick<TranscriptFeed, "finals">) {
-  const interims = useAtomValue(interimsAtom);
   const client = useQueryClient();
   const transcriptKey = queryKeys.encounterTranscripts(encounterId);
   const turns = useQuery({
@@ -249,15 +266,7 @@ export function EncounterTranscripts({
             <p className="text-sm text-clinical-muted">Nenhum trecho transcrito.</p>
           )
         ) : null}
-        {Object.entries(interims).map(([key, turn]) => (
-          <p
-            key={key}
-            className="whitespace-pre-wrap break-words text-sm italic text-clinical-muted"
-          >
-            {turn.segment ? `Falante ${turn.segment.speakerId}` : speakerLabels[turn.speaker]} ·
-            Prévia — {turn.text}
-          </p>
-        ))}
+        <EncounterInterimTranscripts interimsAtom={interimsAtom} />
       </div>
     </Panel>
   );

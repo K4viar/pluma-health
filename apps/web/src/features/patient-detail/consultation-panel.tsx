@@ -58,8 +58,9 @@ import {
   type getEncounterDraft,
   clinicalApi,
   completeConsultation,
+  getConsultation,
   getSession,
-  listConsultations,
+  type listConsultations,
   queryKeys,
   saveEncounterDraft,
   updateConsultation,
@@ -379,6 +380,8 @@ function EncounterNoteEditor({
       const reviewedRichContent = readRichText(editor.getJSON());
       const plainText = realtime.doc.getText("note").toString();
       const draftKey = queryKeys.encounterDraft(encounter.id);
+      const consultationsKey = queryKeys.consultations(encounter.patientId);
+      let finalConsultation: Consultation | null = null;
       await withAsyncCleanup(
         async () => {
           await pendingDraftRef.current;
@@ -387,11 +390,23 @@ function EncounterNoteEditor({
           const snapshot = await clinicalApi.commitYjsSnapshot(encounter.id, {
             expectedUpdatedAt: encounter.updatedAt,
           });
-          const { consultations } = await listConsultations(encounter.patientId);
+          const persistedAfterSnapshot = await getConsultation(encounter.id).then(
+            ({ consultation }) => consultation,
+            (error: unknown) => {
+              if (
+                typeof error === "object" &&
+                error !== null &&
+                "status" in error &&
+                error.status === 404
+              )
+                return null;
+              throw error;
+            },
+          );
           if (epoch !== getAccessEpoch()) throw new Error("O acesso ao atendimento mudou.");
-          const persistedAfterSnapshot = consultations.find((item) => item.id === encounter.id);
           if (
             !persistedAfterSnapshot ||
+            persistedAfterSnapshot.patientId !== encounter.patientId ||
             persistedAfterSnapshot.status !== "in_progress" ||
             persistedAfterSnapshot.yjsSnapshotBlobId !== snapshot.snapshotBlobId ||
             persistedAfterSnapshot.title !== encounter.title ||
@@ -429,6 +444,7 @@ function EncounterNoteEditor({
             expectedUpdatedAt: persistedAfterSnapshot.updatedAt,
             expectedDraftRevision: draftRevisionRef.current,
           });
+          finalConsultation = saved;
           draftRevisionRef.current = null;
           savedDraftVersionRef.current = version;
           queryClient.setQueryData(draftKey, { draft: null });
@@ -447,11 +463,45 @@ function EncounterNoteEditor({
               !editor.state.doc.eq(editorDocument(editor, reviewedRichContent))
             )
               throw new Error("A evolução mudou durante o salvamento. Revise antes de concluir.");
-            await completeConsultation(encounter.id, { expectedUpdatedAt: saved.updatedAt });
+            const { consultation: completed } = await completeConsultation(encounter.id, {
+              expectedUpdatedAt: saved.updatedAt,
+            });
+            finalConsultation = completed;
           }
         },
         async () => {
           savingRef.current = false;
+          if (finalConsultation && epoch === getAccessEpoch()) {
+            const committed = finalConsultation;
+            let updatedInPlace = false;
+            queryClient.setQueryData<Awaited<ReturnType<typeof listConsultations>>>(
+              consultationsKey,
+              (current) => {
+                if (!current) return current;
+                updatedInPlace = true;
+                const replaced = current.consultations.some((item) => item.id === committed.id);
+                return {
+                  consultations: replaced
+                    ? current.consultations.map((item) =>
+                        item.id === committed.id ? committed : item,
+                      )
+                    : [committed, ...current.consultations],
+                };
+              },
+            );
+            if (updatedInPlace) {
+              if (complete) {
+                void Promise.all([
+                  queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
+                  queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsRoot }),
+                  queryClient.invalidateQueries({
+                    queryKey: queryKeys.clinicalSummary(encounter.patientId),
+                  }),
+                ]);
+              }
+              return;
+            }
+          }
           await onSaved();
         },
       );
@@ -690,9 +740,9 @@ function EncounterNoteEditor({
       return withAsyncCleanup(
         async () => {
           await pendingDraftRef.current?.catch(() => undefined);
-          const { consultations } = await listConsultations(encounter.patientId);
-          const saved = consultations.find(({ id }) => id === encounter.id);
-          if (!saved) throw new Error("Atendimento não encontrado.");
+          const { consultation: saved } = await getConsultation(encounter.id);
+          if (saved.patientId !== encounter.patientId)
+            throw new Error("Atendimento não encontrado.");
           await deleteEncounterDraft(encounter.id, draftRevisionRef.current);
           return saved;
         },

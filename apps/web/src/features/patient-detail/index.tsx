@@ -273,15 +273,27 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
   );
   const startEncounterMutation = useMutation({
     mutationFn: () => startConsultation({ patientId, appointmentId: null }),
-    onSuccess: async () => {
-      await Promise.all([
-        refreshConsultations(),
+    onSuccess: ({ consultation }) => {
+      queryClient.setQueryData<Awaited<ReturnType<typeof listConsultations>>>(
+        queryKeys.consultations(patientId),
+        (current) => ({
+          consultations: [
+            consultation,
+            ...(current?.consultations ?? []).filter((item) => item.id !== consultation.id),
+          ],
+        }),
+      );
+      void selectTab("consulta");
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
         queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsRoot }),
       ]);
-      void selectTab("consulta");
     },
   });
+
+  useEffect(() => {
+    preloadPatientTab(tab);
+  }, [tab]);
 
   const patient = patientQuery.data?.patient;
 

@@ -181,8 +181,9 @@ function createEncounterLinkStore(
       }
     });
     const transcripts = realtime.onTranscript((event) => {
-      if (event.encounterId === encounterId)
-        publish({ ...value, feed: updateTranscriptFeed(value.feed, event) });
+      if (event.encounterId !== encounterId) return;
+      const nextFeed = updateTranscriptFeed(value.feed, event);
+      if (nextFeed !== value.feed) publish({ ...value, feed: nextFeed });
     });
     const generation = realtime.onProposalGeneration((event) => {
       if (event.encounterId === encounterId)

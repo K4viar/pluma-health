@@ -21,9 +21,13 @@ export function usePatientDirectory() {
   });
   const groups = groupsQuery.data?.groups ?? [];
   const group = groups.find((item) => item.id === groupId);
+  const completenessKey = workspaceKey("completeness");
   const counts = useQuery({
-    queryKey: workspaceKey("completeness"),
+    queryKey: completenessKey,
     queryFn: workspaceApi.completeness,
+    // Seeded from the single-pass patient directory query so opening /patients
+    // does not hydrate and decrypt the full patient population twice.
+    enabled: false,
   });
   const patientsQuery = useQuery({
     queryKey: workspaceKey(
@@ -34,18 +38,27 @@ export function usePatientDirectory() {
       missing ?? null,
       offset,
     ),
-    queryFn: ({ signal }) =>
-      workspaceApi.listPatients(
+    queryFn: async ({ signal }) => {
+      const targetCompletenessKey = completenessKey;
+      const completenessState = queryClient.getQueryState(targetCompletenessKey);
+      const includeCompleteness = !completenessState?.data || completenessState.isInvalidated;
+      const result = await workspaceApi.listPatients(
         {
           search: debouncedSearch,
           order,
           ...(groupId ? { groupId } : {}),
           ...(missing ? { missing } : {}),
+          ...(includeCompleteness ? { includeCompleteness: true } : {}),
           offset,
           limit: patientPageSize,
         },
         signal,
-      ),
+      );
+      if (result.completeness) {
+        queryClient.setQueryData(targetCompletenessKey, result.completeness);
+      }
+      return result;
+    },
     placeholderData: (previous) => previous,
   });
   const patients = patientsQuery.data?.patients ?? [];
