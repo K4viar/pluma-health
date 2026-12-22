@@ -69,6 +69,14 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
         if (!project.hasProperty("plumaUnsignedRelease") && (!System.getenv("PLUMA_ANDROID_KEYSTORE") || !System.getenv("PLUMA_ANDROID_STORE_PASSWORD"))) {
             throw new GradleException("A versão de distribuição exige PLUMA_ANDROID_KEYSTORE e PLUMA_ANDROID_STORE_PASSWORD.")
         }
+        def abis = (project.findProperty("reactNativeArchitectures") ?: "")
+            .toString()
+            .split(",")
+            .collect { it.trim() }
+            .findAll { !it.isEmpty() }
+        if (abis != ["arm64-v8a"]) {
+            throw new GradleException("O APK de distribuição suporta apenas arm64-v8a (recebido: ${abis.join(', ') ?: 'nenhum'}).")
+        }
     }
 }
 
