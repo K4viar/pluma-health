@@ -5,7 +5,7 @@ import { Drawer } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import { useRef, useState } from "react";
+import { useDeferredValue, useRef, useState } from "react";
 import { emptyPatient, PatientForm, validPatientBirthDate } from "../../components/patient-form";
 import { Button, Field, Input, Select } from "../../components/ui/primitives";
 import { createPatient, listPatients, queryKeys } from "../../lib/api";
@@ -45,15 +45,16 @@ export function RegistrationDrawer({
   const [registered, setRegistered] = useState(false);
   const cpf = isValidCpf(form.documentId) ? normalizeCpf(form.documentId) : "";
   const validBirth = validPatientBirthDate(form.dateOfBirth);
-  const name = validBirth ? form.fullName.trim() : "";
+  const rawName = validBirth ? form.fullName.trim() : "";
+  const name = useDeferredValue(rawName);
   const cpfQuery = useQuery({
     queryKey: queryKeys.patients(cpf),
-    queryFn: () => listPatients(cpf),
+    queryFn: ({ signal }) => listPatients(cpf, {}, signal),
     enabled: Boolean(cpf),
   });
   const nameQuery = useQuery({
     queryKey: queryKeys.patients(name),
-    queryFn: () => listPatients(name),
+    queryFn: ({ signal }) => listPatients(name, {}, signal),
     enabled: name.length >= 2,
   });
   const duplicates = new Map(

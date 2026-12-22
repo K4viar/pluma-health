@@ -45,7 +45,11 @@ function openNativeMicrophone({
   let closed = false;
   const frames = DeviceEventEmitter.addListener("pluma.capture.pcm", (frame: unknown) => {
     if (closed || signal.aborted || typeof frame !== "string") return;
-    const pcm = Uint8Array.from(atob(frame), (character) => character.charCodeAt(0));
+    const binary = atob(frame);
+    const pcm = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      pcm[index] = binary.charCodeAt(index);
+    }
     onFrame(pcm);
     pcm.fill(0);
   });

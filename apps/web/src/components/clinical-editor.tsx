@@ -633,7 +633,13 @@ export function ClinicalEditor({
     // Our own coalesced emission comes back as the same object: nothing to
     // reconcile, and no whole-document stringify per keystroke.
     if (value !== undefined && value === lastEmittedRef.current) return;
-    if (pendingContentRef.current) flushPendingContent();
+    // External value takes precedence over any un-flushed local debounce;
+    // flushing old editor content here would overwrite the parent's new value
+    // on the next render while leaving the DOM showing nextContent.
+    window.clearTimeout(pendingTimerRef.current);
+    pendingTimerRef.current = undefined;
+    pendingContentRef.current = false;
+    pendingRemoteRef.current = undefined;
     const nextContent = toEditorContent(value ?? emptyDoc);
     let unchanged: boolean;
     try {
@@ -641,8 +647,11 @@ export function ClinicalEditor({
     } catch {
       unchanged = false;
     }
-    if (!unchanged) editor.commands.setContent(nextContent, { emitUpdate: false });
-  }, [editor, value, yjsDoc, flushPendingContent]);
+    if (!unchanged) {
+      lastEmittedRef.current = undefined;
+      editor.commands.setContent(nextContent, { emitUpdate: false });
+    }
+  }, [editor, value, yjsDoc]);
 
   function applySoap(current: Editor) {
     const structured = structureClinicalNote(readRichText(current.getJSON()));

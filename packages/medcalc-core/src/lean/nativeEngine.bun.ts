@@ -62,21 +62,30 @@ function startLeanProcess(binaryPath: string) {
   child.unref();
   const reader = child.stdout.getReader();
   const decoder = new TextDecoder();
-  let buffer = "";
+  let remainder = "";
 
   async function readResponseLine(): Promise<string> {
+    const existingNewline = remainder.indexOf("\n");
+    if (existingNewline !== -1) {
+      const line = remainder.slice(0, existingNewline);
+      remainder = remainder.slice(existingNewline + 1);
+      return line;
+    }
+    const parts = remainder ? [remainder] : [];
+    remainder = "";
     while (true) {
-      const newline = buffer.indexOf("\n");
-      if (newline !== -1) {
-        const line = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + 1);
-        return line;
-      }
       // eslint-disable-next-line no-await-in-loop -- The next chunk completes the current ordered Lean protocol response.
       const chunk = await reader.read();
       if (chunk.done)
         throw new Error("Processo nativo Lean encerrou inesperadamente durante a avaliação.");
-      buffer += decoder.decode(chunk.value, { stream: true });
+      const text = decoder.decode(chunk.value, { stream: true });
+      const newline = text.indexOf("\n");
+      if (newline !== -1) {
+        parts.push(text.slice(0, newline));
+        remainder = text.slice(newline + 1);
+        return parts.join("");
+      }
+      parts.push(text);
     }
   }
 

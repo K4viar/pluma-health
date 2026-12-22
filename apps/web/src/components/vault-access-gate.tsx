@@ -68,13 +68,17 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
   }, [online, frozen, access.blocked, environment.isSuccess, descriptor]);
 
   const opening = useIsMutating({ mutationKey: nativeKeys.unlock }) > 0;
+  const wsConnected = connection.status === "connected";
   const status = useQuery({
     queryKey: vaultStatusKey(access),
     queryFn: ({ signal }) => nativeVault.status(signal),
     enabled: environmentReady && online && !frozen && !opening,
     retry: false,
     staleTime: 0,
-    refetchInterval: 1500,
+    // When the live WebSocket is connected, lock/revocation/disconnect events
+    // push immediately and disconnect triggers refetchStatus below; keep a
+    // low-frequency safety poll instead of hitting /api/vault/status every 1.5 s.
+    refetchInterval: wsConnected ? 30_000 : 1500,
   });
 
   const open =
@@ -115,7 +119,7 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
     enabled: open && status.data?.state === "unlocked" && access.vaultId === status.data.vaultId,
     retry: false,
     staleTime: 0,
-    refetchInterval: open ? 5000 : false,
+    refetchInterval: open ? (wsConnected ? 60_000 : 5000) : false,
   });
 
   const identity =

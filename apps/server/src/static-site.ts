@@ -3,6 +3,7 @@ import { parseAccept } from "hono/utils/accept";
 import { existsSync, readdirSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
+import { brotliDecompressSync } from "node:zlib";
 
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -37,15 +38,16 @@ function assetType(path: string) {
 }
 
 type Asset = { type: string; cacheControl: string } & (
-  { identity: Blob } | { br: Blob; gzip: Blob }
+  { identity: Blob } | { br: Blob; gzip?: Blob }
 );
 
-// Vite emits content-hashed files under /assets/; those URLs change whenever
-// the bytes change, so they can be cached forever. Everything else
-// (index.html, OCR/PDF/Lean support files) keeps no-store so an update is
-// never masked by a stale shell or support asset.
+// Vite emits content-hashed files under /assets/, and Lean emits
+// content-hashed evidence/documentation under /lean-engine/; those URLs
+// change whenever the bytes change, so they can be cached immutably.
+// Unhashed files (index.html, OCR/PDF/Lean entrypoints) stay no-store.
 export function staticAssetCacheControl(path: string): string {
-  return /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[^/.]+$/u.test(path)
+  return /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[^/.]+$/u.test(path) ||
+    /^\/lean-engine\/(?:evidence|docs\/[a-z0-9-]+)-[a-f0-9]{16,}\.(?:html|json)$/u.test(path)
     ? "public, max-age=31536000, immutable"
     : "no-store";
 }
@@ -76,14 +78,22 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
     const entries: unknown = JSON.parse(await manifest.text());
     if (!Array.isArray(entries)) throw new Error("Invalid embedded asset manifest");
     const blobs = new Map<string, Blob>();
-    for (const file of Bun.embeddedFiles)
+    for (const file of Bun.embeddedFiles) {
+      // build-standalone names every embedded asset file by its SHA-256 hex
+      // digest; index directly to avoid reading and hashing ~16 MiB on boot.
+      const name = "name" in file && typeof file.name === "string" ? basename(file.name) : "";
+      if (/^[a-f0-9]{64}$/u.test(name)) {
+        blobs.set(name, file);
+        continue;
+      }
       blobs.set(
         createHash("sha256")
-          // eslint-disable-next-line no-await-in-loop -- Hash one embedded asset at a time to bound memory.
+          // eslint-disable-next-line no-await-in-loop -- Fallback hashing for unnamed embedded blobs.
           .update(new Uint8Array(await file.arrayBuffer()))
           .digest("hex"),
         file,
       );
+    }
     function blob(hash: unknown) {
       const file = typeof hash === "string" && blobs.get(hash);
       if (!file) throw new Error("Missing embedded application asset");
@@ -113,7 +123,7 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
               type,
               cacheControl: staticAssetCacheControl(entry.url),
               br: blob(entry.br),
-              gzip: blob(entry.gzip),
+              ...("gzip" in entry && entry.gzip !== undefined ? { gzip: blob(entry.gzip) } : {}),
             },
       );
     }
@@ -139,7 +149,7 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
     };
     if (existsSync(root)) visit(root);
   }
-  app.get("*", (c) => {
+  app.get("*", async (c) => {
     const path = new URL(c.req.url).pathname;
     if (
       path.startsWith("/api/") ||
@@ -151,12 +161,17 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
     if (!asset) return c.text("Interface indisponível. Execute a compilação da aplicação.", 503);
     const encoding = encodingFor(asset, c.req.header("Accept-Encoding"));
     if (!encoding) return new Response(null, { status: 406, headers: { Vary: "Accept-Encoding" } });
-    const body =
-      "identity" in asset
-        ? asset.identity
-        : encoding === "identity"
-          ? asset.gzip.stream().pipeThrough(new DecompressionStream("gzip"))
-          : asset[encoding];
+    let body: BodyInit;
+    if ("identity" in asset) {
+      body = asset.identity;
+    } else if (encoding === "br") {
+      body = asset.br;
+    } else if (encoding === "gzip" && asset.gzip) {
+      body = asset.gzip;
+    } else {
+      const raw = brotliDecompressSync(await asset.br.bytes());
+      body = encoding === "gzip" ? Bun.gzipSync(raw) : raw;
+    }
     return new Response(body, {
       headers: {
         Vary: "Accept-Encoding",

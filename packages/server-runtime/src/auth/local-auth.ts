@@ -185,18 +185,34 @@ const decodedAuthStates = new WeakMap<
   { revision: number; snapshotId: string; state: LocalAuthState }
 >();
 
-export function readLocalAuthState(vault: Vault): { revision: number; state: LocalAuthState } {
-  const snapshot = vault.readSystemState();
+function readLocalAuthStateView(vault: Vault): {
+  revision: number;
+  state: Readonly<LocalAuthState>;
+} {
+  const identity = vault.readSystemStateIdentity();
   const cached = decodedAuthStates.get(vault);
-  if (cached && cached.revision === snapshot.revision && cached.snapshotId === snapshot.snapshotId)
-    return { revision: snapshot.revision, state: structuredClone(cached.state) };
+  if (cached && cached.revision === identity.revision && cached.snapshotId === identity.snapshotId)
+    return { revision: identity.revision, state: cached.state };
+  const snapshot = vault.readSystemState();
   const decoded = decodeLocalAuthState(snapshot.value);
   decodedAuthStates.set(vault, {
     revision: snapshot.revision,
     snapshotId: snapshot.snapshotId,
-    state: structuredClone(decoded),
+    state: decoded,
   });
   return { revision: snapshot.revision, state: decoded };
+}
+
+export function readLocalAuthStateReadonly(vault: Vault): {
+  revision: number;
+  state: Readonly<LocalAuthState>;
+} {
+  return readLocalAuthStateView(vault);
+}
+
+export function readLocalAuthState(vault: Vault): { revision: number; state: LocalAuthState } {
+  const view = readLocalAuthStateView(vault);
+  return { revision: view.revision, state: structuredClone(view.state) };
 }
 
 function decodeLocalAuthState(value: unknown): LocalAuthState {
@@ -779,7 +795,7 @@ export function preparePasswordSignIn(
     identifier?: string | undefined;
   },
 ): PreparedPasswordSignIn {
-  const { state } = readLocalAuthState(vault);
+  const { state } = readLocalAuthStateView(vault);
   const target = resolvePasswordTarget(state.users, input);
   return {
     userId: target?.id ?? null,
@@ -848,7 +864,7 @@ export interface PreparedPinSignIn {
 }
 
 export function preparePinSignIn(vault: Vault, userId: string): PreparedPinSignIn {
-  const { state } = readLocalAuthState(vault);
+  const { state } = readLocalAuthStateView(vault);
   const target = state.users.find((user) => user.id === userId);
   if (!target) {
     vault.appendSystem(
@@ -1000,7 +1016,7 @@ export function readVaultSession(vault: Vault, headers: Headers): VaultSessionIn
   const token = parseSessionCookie(headers);
   if (!token) return null;
   const candidateHash = Buffer.from(hashSessionToken(vault, token), "utf8");
-  const { state } = readLocalAuthState(vault);
+  const { state } = readLocalAuthStateView(vault);
   const now = Date.now();
   const matched = state.sessions.find((session) => {
     if (Date.parse(session.expiresAt) <= now) return false;
@@ -1018,7 +1034,7 @@ export function readVaultSession(vault: Vault, headers: Headers): VaultSessionIn
 }
 
 export function hasVaultSession(vault: Vault, sessionId: string, userId: string): boolean {
-  const { state } = readLocalAuthState(vault);
+  const { state } = readLocalAuthStateView(vault);
   const now = Date.now();
   return state.sessions.some(
     (session) =>

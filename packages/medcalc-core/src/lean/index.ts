@@ -74,6 +74,7 @@ function recordEngineSuccess(adapter: ClinicalEngineAdapter): void {
 
 function recordEngineFailure(adapter: ClinicalEngineAdapter, error: unknown): void {
   if (isAbortError(error)) return;
+  preloads.delete(adapter);
   getRecoveryState(adapter).hasFailure = true;
 }
 

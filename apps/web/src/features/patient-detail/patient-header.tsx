@@ -49,6 +49,7 @@ export function PatientHeader({
   canScheduleFirstConsultation,
   onSafetySaved,
   onOpenOmni,
+  onPreloadOmni,
 }: {
   canWrite: boolean;
   canExport: boolean;
@@ -63,6 +64,7 @@ export function PatientHeader({
   canScheduleFirstConsultation: boolean;
   onSafetySaved: () => Promise<void>;
   onOpenOmni: () => void;
+  onPreloadOmni?: () => void;
 }) {
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -178,6 +180,8 @@ export function PatientHeader({
                 className="shrink-0 whitespace-nowrap"
                 disabled={safetyState !== "ready"}
                 onClick={onOpenOmni}
+                onMouseEnter={onPreloadOmni}
+                onFocus={onPreloadOmni}
               >
                 <Command size={14} />
                 Omni

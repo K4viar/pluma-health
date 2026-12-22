@@ -55,6 +55,15 @@ let relaunchRequested = false;
 let cleanupPromptOpen = false;
 let stopPromise: Promise<void> | null = null;
 let stopCompleted = false;
+let cachedWindowIcon:
+  { readonly directory: string; readonly icon: ReturnType<typeof resolveWindowIcon> } | undefined;
+
+function windowIconFor(assetDirectory: string): ReturnType<typeof resolveWindowIcon> {
+  if (cachedWindowIcon?.directory === assetDirectory) return cachedWindowIcon.icon;
+  const icon = resolveWindowIcon(assetDirectory);
+  cachedWindowIcon = { directory: assetDirectory, icon };
+  return icon;
+}
 
 const ALLOWED_PERMISSIONS = new Set([
   "media",
@@ -72,7 +81,7 @@ const sandboxedRenderer = {
 
 function restrictNavigation({ webContents }: BrowserWindow, trustedOrigin: string): void {
   const assetDirectory = join(app.getAppPath(), "dist");
-  const windowIcon = resolveWindowIcon(assetDirectory);
+  const windowIcon = windowIconFor(assetDirectory);
   webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedSameOriginPopup(url, trustedOrigin)) {
       const parsed = new URL(url);
@@ -322,7 +331,7 @@ function createMainWindow(
 ): BrowserWindow {
   const trustedOrigin = new URL(targetUrl).origin;
   const assetDirectory = join(app.getAppPath(), "dist");
-  const windowIcon = resolveWindowIcon(assetDirectory);
+  const windowIcon = windowIconFor(assetDirectory);
   const initialTone = nativeTheme.shouldUseDarkColors ? "dark" : "light";
   const statePath = join(userData, "window-state.json");
   const { isMaximized, ...bounds } = clampWindowStateToDisplays(
@@ -593,7 +602,7 @@ function prepareBootstrap(): PreparedBootstrap {
         "Servidor encerrado inesperadamente",
         `O servidor local do Pluma Health encerrou inesperadamente (código ${String(code ?? signal)}). O aplicativo será fechado.`,
       );
-      app.quit();
+      app.exit(1);
     },
   });
   serverManager = manager;
@@ -613,6 +622,7 @@ function prepareBootstrap(): PreparedBootstrap {
 }
 
 async function bootstrap(prepared: PreparedBootstrap): Promise<void> {
+  if (isQuitting) return;
   Menu.setApplicationMenu(null);
   const { devWebUrl, userData } = prepared;
   if (prepared.remoteUrl) {
@@ -628,6 +638,7 @@ async function bootstrap(prepared: PreparedBootstrap): Promise<void> {
   }
   if (!prepared.serverReady) throw new Error("Servidor local não foi iniciado.");
   const ready = await prepared.serverReady;
+  if (isQuitting) return;
   serverOrigin = ready.origin;
 
   ipcMain.handle("pluma:get-host-info", () => ({
@@ -775,11 +786,13 @@ if (cleanupMode && customProfile) {
       return bootstrap(prepared);
     })
     .catch((error: unknown) => {
+      if (isQuitting) return;
       isQuitting = true;
+      const stopped = stopEmbeddedServer();
       const message =
         error instanceof Error ? error.message : "Erro desconhecido ao iniciar o servidor local.";
       dialog.showErrorBox("Falha ao iniciar o Pluma Health", message);
-      void stopEmbeddedServer().finally(() => {
+      void stopped.finally(() => {
         app.exit(1);
       });
     });

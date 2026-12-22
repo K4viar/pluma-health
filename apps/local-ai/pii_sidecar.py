@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import re
+from select import select
+import socket
 import sys
 from threading import BoundedSemaphore, Lock, Thread
 import unicodedata
@@ -71,9 +73,52 @@ def pad_windows(encoded, pad_token_id=0):
     return padded
 
 
-# Bound BLAS/OpenMP pools before torch is first imported in the engine.
+# Bound BLAS/OpenMP and HuggingFace tokenizer pools before torch/transformers load.
 for _thread_var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
     os.environ.setdefault(_thread_var, str(pii_thread_limit()))
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+
+def select_window_microbatches(lengths, device="cpu", max_batch=None):
+    """Group window indices into microbatches without quadratic padding waste.
+
+    On CPU, a single full window already saturates bounded BLAS threads and
+    batching a short tail window against a 4,096-token window nearly doubles
+    latency (O(L^2) attention over padding). On GPU, batch up to max_batch
+    only when windows are within 2x length of each other.
+    """
+    limit = WINDOW_MICROBATCH if max_batch is None else max(1, max_batch)
+    if device == "cpu" or limit <= 1:
+        return [[idx] for idx in range(len(lengths))]
+    batches = []
+    current = []
+    shortest = 0
+    longest = 0
+    for idx, length in enumerate(lengths):
+        if not current:
+            current = [idx]
+            shortest = longest = length
+            continue
+        next_short = min(shortest, length)
+        next_long = max(longest, length)
+        if len(current) >= limit or (next_short > 0 and next_long > next_short * 2):
+            batches.append(current)
+            current = [idx]
+            shortest = longest = length
+        else:
+            current.append(idx)
+            shortest, longest = next_short, next_long
+    if current:
+        batches.append(current)
+    return batches
+
+
+def connection_closed(connection):
+    try:
+        ready, _, _ = select([connection], [], [], 0)
+        return bool(ready and not connection.recv(1, socket.MSG_PEEK))
+    except OSError:
+        return True
 
 LABEL_TO_CATEGORY = {
     "FIRSTNAME": "name",
@@ -305,11 +350,12 @@ class OpenMedPiiEngine:
         offset_windows = encoded.pop("offset_mapping")
         encoded.pop("overflow_to_sample_mapping", None)
         pad_token_id = getattr(self.tokenizer, "pad_token_id", None) or 0
+        lengths = [len(ids) for ids in encoded["input_ids"]]
         pred_windows = []
         with self.lock, self.torch.inference_mode():
-            for start in range(0, len(offset_windows), WINDOW_MICROBATCH):
+            for indices in select_window_microbatches(lengths, self.device, WINDOW_MICROBATCH):
                 batch = {
-                    key: windows[start : start + WINDOW_MICROBATCH]
+                    key: [windows[i] for i in indices]
                     for key, windows in encoded.items()
                 }
                 inputs = {
@@ -378,6 +424,10 @@ def run_server(engine, token):
     admission = AdmissionGate()
 
     class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(5)
+
         def log_message(self, format, *args):
             return
 
@@ -433,6 +483,8 @@ def run_server(engine, token):
                 combined = []
                 seen = set()
                 for item in texts:
+                    if connection_closed(self.connection):
+                        return
                     for entity in engine.predict_text(item, context_pii):
                         key = (entity["text"], entity["category"])
                         if key in seen:

@@ -35,6 +35,12 @@ android {
         versionCode 5
         versionName "0.0.5-alpha"
     }
+    packaging {
+        resources {
+            // pdfbox-android pulls BouncyCastle post-quantum data tables (~7.9 MB) that Pluma never uses.
+            excludes += ["org/bouncycastle/pqc/**"]
+        }
+    }
     // Explicit disposable test-only source set. Never changes release trust or package identity.
     if (project.hasProperty("plumaSyntheticTlsDir")) {
         def fixture = file(project.property("plumaSyntheticTlsDir"))

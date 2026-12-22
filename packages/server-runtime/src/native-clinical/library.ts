@@ -92,10 +92,17 @@ export class NativeLibrary {
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
   }
 
-  private resolveTemplate(base: DocumentTemplate, deleted: boolean) {
+  private resolveTemplate(
+    base: DocumentTemplate,
+    deleted: boolean,
+    overridesById?: ReadonlyMap<string, { entity: DocumentTemplate; deleted: boolean }>,
+  ) {
     if (!base.isBuiltin && !this.visible(base)) return { item: base, deleted };
     if (base.scope === "personal") return { item: base, deleted };
-    const override = this.context.find("documentTemplate", this.templateOverrideId(base.id));
+    const overrideId = this.templateOverrideId(base.id);
+    const override = overridesById
+      ? overridesById.get(overrideId)
+      : this.context.find("documentTemplate", overrideId);
     if (!override) return { item: base, deleted };
     const { isFavorite, isDefault, usageCount, updatedAt } = override.entity;
     const content = base.isBuiltin ? override.entity : base;
@@ -115,12 +122,17 @@ export class NativeLibrary {
   }
 
   private templateRows() {
+    const stored = this.context.listIncludingDeleted("documentTemplate");
+    const overridesById = new Map<string, { entity: DocumentTemplate; deleted: boolean }>();
+    for (const record of stored) {
+      if (record.entity.isBuiltin && record.entity.scope === "personal")
+        overridesById.set(record.entityId, { entity: record.entity, deleted: record.deleted });
+    }
     return [
-      ...builtins.map((item) => this.resolveTemplate(item, false)),
-      ...this.context
-        .listIncludingDeleted("documentTemplate")
+      ...builtins.map((item) => this.resolveTemplate(item, false, overridesById)),
+      ...stored
         .filter(({ entity }) => !entity.isBuiltin && this.visible(entity))
-        .map(({ entity, deleted }) => this.resolveTemplate(entity, deleted)),
+        .map(({ entity, deleted }) => this.resolveTemplate(entity, deleted, overridesById)),
     ];
   }
 

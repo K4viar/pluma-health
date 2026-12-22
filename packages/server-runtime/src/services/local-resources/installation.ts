@@ -1,5 +1,5 @@
 import type { ObserveLocalProcess } from "../local-ai-backends";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, statSync, type Dirent } from "node:fs";
 import { copyFile, mkdir, readdir, realpath, rename, rm, stat, statfs } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { LocalResourceId } from "@pluma/contracts/ai/local-resources";
@@ -178,7 +178,7 @@ async function verifyPackage(
 // had no ceiling: stale entries from previous versions accumulated forever.
 // Above this size, ask uv itself to prune unused entries (never delete cache
 // files by hand); entries still referenced by an environment are retained.
-export const uvCachePruneThresholdBytes = 6 * 1024 * 1024 * 1024;
+const uvCachePruneThresholdBytes = 6 * 1024 * 1024 * 1024;
 
 export async function pruneUvCacheIfOversized(
   uv: string,
@@ -189,19 +189,42 @@ export async function pruneUvCacheIfOversized(
   const cache = join(root, ".uv-cache");
   if (!existsSync(cache)) return false;
   let bytes = 0;
-  for (const entry of await readdir(cache, { recursive: true, withFileTypes: true })) {
+  let entries: Dirent[];
+  try {
+    entries = await readdir(cache, { recursive: true, withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    signal.throwIfAborted();
     if (!entry.isFile()) continue;
-    // eslint-disable-next-line no-await-in-loop -- Early exit once the ceiling is crossed.
-    bytes += (await stat(join(entry.parentPath, entry.name))).size;
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Early exit once the ceiling is crossed.
+      bytes += (await stat(join(entry.parentPath, entry.name))).size;
+    } catch {
+      continue;
+    }
     if (bytes > thresholdBytes) break;
   }
   if (bytes <= thresholdBytes) return false;
-  await runProgram([uv, "cache", "prune", "--cache-dir", cache], {
-    cwd: root,
-    signal,
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, SYSTEMROOT: process.env.SYSTEMROOT },
-  }).catch(() => undefined);
-  return true;
+  try {
+    await runProgram([uv, "cache", "prune", "--no-config", "--cache-dir", cache], {
+      cwd: root,
+      signal,
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        SYSTEMROOT: process.env.SYSTEMROOT,
+        USERPROFILE: process.env.USERPROFILE,
+        TEMP: process.env.TEMP,
+        TMP: process.env.TMP,
+      },
+    });
+    return true;
+  } catch {
+    signal.throwIfAborted();
+    return false;
+  }
 }
 
 export async function occupiedBytes(directory: string) {

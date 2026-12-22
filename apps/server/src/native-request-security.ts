@@ -32,6 +32,17 @@ function isLoopbackAddress(address: string | null): boolean {
   );
 }
 
+function isPublicCacheablePath(path: string): boolean {
+  return (
+    path.startsWith("/assets/") ||
+    path.startsWith("/lean-engine/") ||
+    path === "/openapi" ||
+    path === "/openapi/" ||
+    path === "/api/medcalc/calculators" ||
+    path === "/api/medcalc/tools"
+  );
+}
+
 export function registerNativeRequestSecurity(
   app: Hono,
   input: CreateNativeAppInput,
@@ -95,14 +106,20 @@ export function registerNativeRequestSecurity(
   const secureCookie = (c: Context) => secureHosts.has(c.req.header("host") ?? "");
 
   app.use("*", async (c, next) => {
-    // Default to no-store (clinical API, error responses), but never
-    // overwrite an explicit Cache-Control from the handler: hashed static
-    // assets and the MedCalc OpenAPI document opt into caching themselves.
+    // Clinical APIs (including SSE streams, which Hono tags as no-cache)
+    // must always stay no-store. Only explicitly allowlisted non-PHI
+    // public endpoints may opt into a public Cache-Control header.
     c.header("Cache-Control", "no-store");
     c.header("Pragma", "no-cache");
     await next();
-    if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
-    else if (c.res.headers.get("Cache-Control") !== "no-store") c.res.headers.delete("Pragma");
+    const cacheControl = c.res.headers.get("Cache-Control");
+    const allowPublic =
+      (c.req.method === "GET" || c.req.method === "HEAD") &&
+      isPublicCacheablePath(c.req.path) &&
+      cacheControl !== null &&
+      cacheControl.startsWith("public, ");
+    if (allowPublic) c.res.headers.delete("Pragma");
+    else c.header("Cache-Control", "no-store");
   });
   app.use("*", async (c, next) => {
     if (!hosts.has(c.req.header("host") ?? "")) {

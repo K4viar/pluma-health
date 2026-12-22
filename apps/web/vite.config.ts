@@ -58,6 +58,29 @@ export default defineConfig({
           });
         }
       },
+      transformIndexHtml(_html, ctx) {
+        // Emit the UI sans-serif preload in HTML so the browser preload scanner
+        // fetches it in parallel with the entry script instead of waiting for JS.
+        const interAsset = Object.values(ctx.bundle ?? {}).find(
+          (entry) =>
+            entry.type === "asset" &&
+            /^assets\/inter-normal-400-700-latin-.*\.woff2$/u.test(entry.fileName),
+        );
+        if (!interAsset) return [];
+        return [
+          {
+            tag: "link",
+            attrs: {
+              rel: "preload",
+              as: "font",
+              type: "font/woff2",
+              href: "/" + interAsset.fileName,
+              crossorigin: "anonymous",
+            },
+            injectTo: "head",
+          },
+        ];
+      },
     },
   ],
   build: {

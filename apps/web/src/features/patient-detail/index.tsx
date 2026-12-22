@@ -64,9 +64,14 @@ const PatientEditPanel = lazy(async () => ({
 const PatientExtendedPanel = lazy(async () => ({
   default: (await import("./patient-extended-panel")).PatientExtendedPanel,
 }));
+const loadOmniDialog = () => import("./omni-dialog");
 const OmniDialog = lazy(async () => ({
-  default: (await import("./omni-dialog")).OmniDialog,
+  default: (await loadOmniDialog()).OmniDialog,
 }));
+
+function preloadOmniDialog() {
+  void loadOmniDialog().catch(() => {});
+}
 
 function preloadPatientTab(tab: Tab) {
   if (tab !== "resumo") void tabLoaders[tab]().catch(() => {});
@@ -379,6 +384,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
         canScheduleFirstConsultation={consultationsQuery.isSuccess && !consultations.length}
         onSafetySaved={refreshSafety}
         onOpenOmni={() => setOmniOpen(true)}
+        onPreloadOmni={preloadOmniDialog}
       />
       <div
         className="no-print grid min-w-0 grid-cols-4 gap-0.5 rounded-md border border-clinical-border bg-clinical-surface p-1 md:flex md:flex-wrap md:gap-1"
@@ -656,7 +662,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
         </LazySection>
       </div>
       {canWrite && omniOpen ? (
-        <LazySection resetKey="omni" fallback={null}>
+        <LazySection resetKey="omni" modal onClose={() => setOmniOpen(false)} fallback={null}>
           <OmniDialog
             key={activeEncounter?.id ?? "outside-encounter"}
             patient={patient}

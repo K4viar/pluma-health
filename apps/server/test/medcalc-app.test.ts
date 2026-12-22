@@ -43,6 +43,26 @@ describe("MedCalc Lean Native HTTP API", () => {
 
     const catalogRes = await handleRequest(new Request("http://localhost/api/medcalc/calculators"));
     expect(catalogRes.status).toBe(200);
+    expect(catalogRes.headers.get("etag")).toBeTruthy();
+    expect(catalogRes.headers.get("vary")).toContain("Accept-Encoding");
+    expect(catalogRes.headers.get("cache-control")).toContain("public");
+
+    const brCatalogRes = await handleRequest(
+      new Request("http://localhost/api/medcalc/calculators", {
+        headers: { "accept-encoding": "br, gzip" },
+      }),
+    );
+    expect(brCatalogRes.status).toBe(200);
+    expect(brCatalogRes.headers.get("content-encoding")).toBe("br");
+    const catalogEtag = brCatalogRes.headers.get("etag");
+    expect(catalogEtag).toBeTruthy();
+
+    const notModifiedRes = await handleRequest(
+      new Request("http://localhost/api/medcalc/calculators", {
+        headers: { "if-none-match": catalogEtag! },
+      }),
+    );
+    expect(notModifiedRes.status).toBe(304);
     const catalog = Schema.decodeUnknownSync(
       Schema.Struct({
         calculators: Schema.Array(

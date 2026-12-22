@@ -31,7 +31,11 @@ function isAsarEntry(value: unknown): value is AsarEntry {
 /** Parse the JSON header of an ASAR archive and list its files. */
 export function listAsarFiles(bytes: Buffer): AsarFile[] {
   if (bytes.length < 16) throw new Error("ASAR file is too small to contain a header");
+  if (bytes.readUInt32LE(0) !== 4) throw new Error("ASAR file has an invalid pickle header");
   const headerStringSize = bytes.readUInt32LE(12);
+  if (headerStringSize === 0 || 16 + headerStringSize > bytes.length) {
+    throw new Error("ASAR header length exceeds archive bounds");
+  }
   const parsed: unknown = JSON.parse(bytes.toString("utf8", 16, 16 + headerStringSize));
   if (!isAsarEntry(parsed)) throw new Error("ASAR header is not a file tree");
   const header = parsed;
@@ -86,18 +90,30 @@ export function desktopPackageReport(outputDirectory: string): DesktopPackageRep
         .filter((entry) => entry.isFile() && entry.name.endsWith(".exe"))
         .map((entry) => ({ path: entry.name, bytes: statSync(join(root, entry.name)).size }))
     : [];
+  if (installers.length === 0) {
+    violations.push("no Windows installer (.exe) found in output directory");
+  }
 
   const unpackedRoot = join(root, "win-unpacked");
   let unpacked: DesktopPackageReport["unpacked"] = null;
   let asar: DesktopPackageReport["asar"] = null;
   let locales: AsarFile[] = [];
-  if (existsSync(unpackedRoot)) {
+  if (!existsSync(unpackedRoot)) {
+    violations.push("win-unpacked directory is missing from output directory");
+  } else {
     const unpackedFiles = directoryFiles(unpackedRoot);
     unpacked = { bytes: total(unpackedFiles), topFiles: top(unpackedFiles, 30) };
     locales = unpackedFiles.filter((file) => file.path.startsWith("locales/"));
+    const presentLocales = new Set<string>();
     for (const locale of locales) {
       const name = locale.path.slice("locales/".length);
+      presentLocales.add(name);
       if (!ALLOWED_LOCALES.has(name)) violations.push(`unexpected Electron locale: ${name}`);
+    }
+    for (const required of ALLOWED_LOCALES) {
+      if (!presentLocales.has(required)) {
+        violations.push(`required Electron locale is missing: ${required}`);
+      }
     }
     const asarPath = join(unpackedRoot, "resources", "app.asar");
     if (!existsSync(asarPath)) {
@@ -107,7 +123,10 @@ export function desktopPackageReport(outputDirectory: string): DesktopPackageRep
       const asarFiles = listAsarFiles(asarBytes);
       asar = { bytes: asarBytes.length, topFiles: top(asarFiles, 30) };
       const duplicated = asarFiles.filter(
-        (file) => file.path === "node_modules" || file.path.startsWith("node_modules/"),
+        (file) =>
+          file.path === "node_modules" ||
+          file.path.startsWith("node_modules/") ||
+          file.path.includes("/node_modules/"),
       );
       if (duplicated.length > 0) {
         violations.push(

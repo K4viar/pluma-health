@@ -183,7 +183,10 @@ export function whisperBackend(provider: LocalProvider): LocalTranscriptionBacke
               // Interim previews re-transcribe the whole turn, so space them
               // exponentially as the turn grows (2 s, 4 s, 8 s, ... of audio)
               // instead of every 2 s. The final transcription is unchanged.
-              if (bytes - lastInterimBytes >= Math.max(minTurnBytes, lastInterimBytes))
+              if (
+                heardSpeech &&
+                bytes - lastInterimBytes >= Math.max(minTurnBytes, lastInterimBytes)
+              )
                 return [...completed, ...(yield* transcribe(false))];
               return completed;
             }),

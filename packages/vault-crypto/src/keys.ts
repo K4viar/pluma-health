@@ -7,7 +7,15 @@ import {
   positiveVersion,
   requireKey,
 } from "./encoding";
-import { deriveSubkey, newKey, open, parseEnvelope, seal } from "./envelope";
+import {
+  decodeEnvelope,
+  deriveSubkey,
+  newKey,
+  open,
+  openDecoded,
+  parseEnvelope,
+  seal,
+} from "./envelope";
 import type { EncryptedEnvelope } from "./envelope";
 
 export interface RecoveryKdf {
@@ -137,7 +145,8 @@ export function wrapPatientKey(
   }
 }
 
-export function unwrapPatientKey(vmk: Uint8Array, value: unknown): Buffer {
+export function unwrapPatientKeyWithKey(wrappingKey: Uint8Array, value: unknown): Buffer {
+  requireKey(wrappingKey);
   const input = exactObject(value, [
     "vaultId",
     "scopeId",
@@ -153,20 +162,33 @@ export function unwrapPatientKey(vmk: Uint8Array, value: unknown): Buffer {
     keyVersion: input.keyVersion,
   });
   const wrappingVersion = positiveVersion(input.wrappingVersion);
-  const envelope = parseEnvelope(input.envelope);
+  const envelope = decodeEnvelope(input.envelope, 32);
   if (
     envelope.version !== 1 ||
     envelope.keyVersion !== wrappingVersion ||
-    decodeBytes(envelope.ciphertext, 32).length !== 32
+    envelope.ciphertext.length !== 32
   )
     throw new VaultCryptoError("format");
-  const wrappingKey = deriveSubkey(vmk, header.vaultId, "patient-key-wrap/v1");
+  return openDecoded(wrappingKey, envelope, {
+    purpose: "patient-key-wrap/v1",
+    ...header,
+    wrappingVersion,
+  });
+}
+
+export function unwrapPatientKey(vmk: Uint8Array, value: unknown): Buffer {
+  const input = exactObject(value, [
+    "vaultId",
+    "scopeId",
+    "keyId",
+    "keyVersion",
+    "wrappingVersion",
+    "envelope",
+  ]);
+  const vaultId = identifier(input.vaultId);
+  const wrappingKey = deriveSubkey(vmk, vaultId, "patient-key-wrap/v1");
   try {
-    return open(wrappingKey, envelope, {
-      purpose: "patient-key-wrap/v1",
-      ...header,
-      wrappingVersion,
-    });
+    return unwrapPatientKeyWithKey(wrappingKey, value);
   } finally {
     wrappingKey.fill(0);
   }

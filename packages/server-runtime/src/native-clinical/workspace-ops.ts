@@ -424,6 +424,15 @@ export class NativeWorkspaceOps {
       this.context.actor.role === "admin"
         ? ["schedule", "administrative"]
         : ["clinical", "documentation"];
+    const patientNameCache = new Map<string, string>();
+    const patientName = (patientId: string | null) => {
+      if (!patientId) return "";
+      const cached = patientNameCache.get(patientId);
+      if (cached !== undefined) return cached;
+      const name = readNativePatient(this.context.vault, patientId)?.fullName ?? "";
+      patientNameCache.set(patientId, name);
+      return name;
+    };
     return rows
       .filter(
         (item) =>
@@ -433,14 +442,7 @@ export class NativeWorkspaceOps {
           (filter.scope !== "area" || areas.includes(item.area)) &&
           (!term ||
             searchable(
-              [
-                item.title,
-                item.description,
-                item.area,
-                item.patientId
-                  ? readNativePatient(this.context.vault, item.patientId)?.fullName
-                  : "",
-              ].join(" "),
+              [item.title, item.description, item.area, patientName(item.patientId)].join(" "),
             ).includes(term)),
       )
       .toSorted(timeOrder);

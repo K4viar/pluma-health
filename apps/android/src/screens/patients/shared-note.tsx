@@ -1,9 +1,9 @@
-import { countClinicalTemplateFields, plainTextRun } from "@pluma/shared/rich-text";
+import { plainTextRun, readClinicalTemplateField } from "@pluma/shared/rich-text";
 import { useClinicalAlert } from "../../clinical-alert";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { XmlFragment } from "yjs";
-import { readYjsNote, type EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
+import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
 import {
   Action,
   ActionRow,
@@ -559,6 +559,13 @@ function BlockEditor({
   );
 }
 
+function hasClinicalTemplateField(view: NoteView): boolean {
+  return (
+    readClinicalTemplateField({ type: view.type, attrs: view.attributes }) !== undefined ||
+    view.content.some((child) => hasClinicalTemplateField(child))
+  );
+}
+
 export function SharedNote({
   client,
   editable,
@@ -572,6 +579,10 @@ export function SharedNote({
   const fragment = client.doc.getXmlFragment("default");
   const store = useMemo(() => createNoteViewStore(fragment), [fragment]);
   const blocks = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const hasAiFields = useMemo(
+    () => editable && manual && blocks.some((block) => hasClinicalTemplateField(block.view)),
+    [blocks, editable, manual],
+  );
   const history = useMemo(() => createNoteHistory(fragment), [fragment]);
   const historyState = useSyncExternalStore(history.subscribe, history.getSnapshot);
   const [undoCount, redoCount] = historyState.split(":").map(Number);
@@ -619,7 +630,7 @@ export function SharedNote({
           />
         </ActionRow>
       )}
-      {editable && manual && countClinicalTemplateFields(readYjsNote(client.doc)) > 0 && (
+      {hasAiFields && (
         <Action
           label="Converter campos IA em texto"
           secondary

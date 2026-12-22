@@ -28,29 +28,34 @@ async function readPages(
   pdf: PDFDocumentProxy,
   signal: AbortSignal,
   progress: (page: number, total: number) => void,
-  pageNumber = 1,
-  parts: string[] = [],
-  characters = 0,
 ): Promise<string> {
-  signal.throwIfAborted();
-  const page = await pdf.getPage(pageNumber);
-  const content = await page.getTextContent();
-  signal.throwIfAborted();
-  const text = content.items
-    .map((item) => ("str" in item ? item.str + (item.hasEOL ? "\n" : " ") : ""))
-    .join("")
-    .trim();
-  page.cleanup();
-  const length = characters + text.length + 2;
-  if (length > maxCharacters)
-    throw new Error(
-      "O texto extraído ultrapassa 500.000 caracteres. Divida o documento antes de importar.",
-    );
-  parts.push(text);
-  progress(pageNumber, pdf.numPages);
-  return pageNumber === pdf.numPages
-    ? parts.join("\n\n")
-    : readPages(pdf, signal, progress, pageNumber + 1, parts, length);
+  const parts: string[] = [];
+  let characters = 0;
+  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+    signal.throwIfAborted();
+    // eslint-disable-next-line no-await-in-loop -- Release each page before decoding the next to bound PDF.js memory.
+    const page = await pdf.getPage(pageNumber);
+    let text: string;
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Sequential per-page extraction keeps memory bounded across 200-page PDFs.
+      const content = await page.getTextContent();
+      signal.throwIfAborted();
+      text = content.items
+        .map((item) => ("str" in item ? item.str + (item.hasEOL ? "\n" : " ") : ""))
+        .join("")
+        .trim();
+    } finally {
+      page.cleanup();
+    }
+    characters += text.length + 2;
+    if (characters > maxCharacters)
+      throw new Error(
+        "O texto extraído ultrapassa 500.000 caracteres. Divida o documento antes de importar.",
+      );
+    parts.push(text);
+    progress(pageNumber, pdf.numPages);
+  }
+  return parts.join("\n\n");
 }
 
 async function readPdf(

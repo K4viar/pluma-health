@@ -71,18 +71,51 @@ describe("desktop package report", () => {
     }
   });
 
-  test("flags duplicated node_modules and extra locales", () => {
+  test("flags duplicated node_modules (root or nested) and unexpected locales", () => {
     const root = syntheticPackage(
-      { "dist/main.js": 100, "node_modules/effect/dist/Effect.js": 999 },
-      ["pt-BR.pak", "de.pak"],
+      {
+        "dist/main.js": 100,
+        "node_modules/effect/dist/Effect.js": 999,
+        "dist/node_modules/nested/index.js": 50,
+      },
+      ["pt-BR.pak", "en-US.pak", "de.pak"],
     );
     try {
       const report = desktopPackageReport(root);
       expect(report.violations).toHaveLength(2);
       expect(report.violations[0]).toContain("unexpected Electron locale: de.pak");
-      expect(report.violations[1]).toContain("node_modules");
+      expect(report.violations[1]).toContain("2 node_modules files");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test("fails closed when installer, win-unpacked, or required locales are missing", () => {
+    const emptyRoot = mkdtempSync(join(tmpdir(), "pluma-package-report-empty-"));
+    try {
+      const report = desktopPackageReport(emptyRoot);
+      expect(report.violations).toEqual([
+        "no Windows installer (.exe) found in output directory",
+        "win-unpacked directory is missing from output directory",
+      ]);
+    } finally {
+      rmSync(emptyRoot, { recursive: true, force: true });
+    }
+
+    const missingLocaleRoot = syntheticPackage({ "dist/main.js": 100 }, ["pt-BR.pak"]);
+    try {
+      const report = desktopPackageReport(missingLocaleRoot);
+      expect(report.violations).toContain("required Electron locale is missing: en-US.pak");
+    } finally {
+      rmSync(missingLocaleRoot, { recursive: true, force: true });
+    }
+  });
+
+  test("rejects truncated or corrupt ASAR headers", () => {
+    const valid = syntheticAsar({ "dist/main.js": 100 });
+    expect(() => listAsarFiles(valid.subarray(0, 20))).toThrow(/exceeds archive bounds/u);
+    const badPickle = Buffer.from(valid);
+    badPickle.writeUInt32LE(99, 0);
+    expect(() => listAsarFiles(badPickle)).toThrow(/invalid pickle header/u);
   });
 });

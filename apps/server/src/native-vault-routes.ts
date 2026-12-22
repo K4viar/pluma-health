@@ -17,6 +17,7 @@ import { EncounterAiService } from "@pluma/server-runtime/encounter-ai";
 import { EncounterAudioService } from "@pluma/server-runtime/encounter-audio";
 import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
 import { EncounterFocusService } from "@pluma/server-runtime/encounter-focus";
+import { GpuScheduler } from "@pluma/server-runtime/gpu-scheduler";
 import {
   buildSessionCookie,
   createInitialLocalAdmin,
@@ -227,6 +228,7 @@ export function registerNativeVaultRoutes(
         yield* (yield* ClinicalAssistantService).clear;
         yield* (yield* EncounterCollaboration).clear;
         yield* (yield* EncounterFocusService).clear;
+        yield* (yield* GpuScheduler).evictAllIdle();
       }),
     );
     return c.json({ ok: true });

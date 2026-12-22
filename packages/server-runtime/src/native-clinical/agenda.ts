@@ -104,7 +104,9 @@ export class NativeAgenda {
     if (
       data.patientId !== undefined &&
       data.patientId !== current.patientId &&
-      this.context.list("consultation").some((record) => record.entity.appointmentId === id)
+      (current.patientId ? this.context.list("consultation", current.patientId) : []).some(
+        (record) => record.entity.appointmentId === id,
+      )
     )
       throw new AppError(
         "O paciente de um agendamento com atendimento não pode ser alterado.",

@@ -1172,6 +1172,10 @@ export function ClinicalTemplatePicker({
               editor.chain().focus().insertContentAt(editor.state.selection.from, nodes).run()
             : editor.commands.setContent(editorDocument(editor, content));
           if (applied) {
+            // Emit template replacement/insertion synchronously so controlled
+            // parent validation (pending AI fields, save/certify gates) updates
+            // immediately instead of waiting for the 250 ms coalesce timer.
+            flushClinicalEditor(editor);
             toast({
               title: insertAtCursor ? "Modelo inserido no cursor" : "Modelo aplicado",
               tone: "success",

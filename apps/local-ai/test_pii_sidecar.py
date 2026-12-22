@@ -144,10 +144,21 @@ class AdmissionAndMicrobatchTests(unittest.TestCase):
         engine.tokenizer.pad_token_id = 0
         engine.model = fake_model
 
-        with patch.object(pii_sidecar, "WINDOW_MICROBATCH", 1):
+        with patch.object(pii_sidecar, "WINDOW_MICROBATCH", 4):
             entities = engine.predict_text(text, {})
+        # CPU runs one window at a time to avoid quadratic tail-padding overhead.
         self.assertEqual(len(calls), 2)
         self.assertEqual(
             {(entity["text"], entity["category"]) for entity in entities},
             {("Maria Silva", "name"), ("João Souza", "name")},
+        )
+
+    def test_select_window_microbatches_avoids_padding_short_tails(self):
+        from pii_sidecar import select_window_microbatches
+
+        self.assertEqual(select_window_microbatches([4096, 997], device="cpu", max_batch=4), [[0], [1]])
+        self.assertEqual(select_window_microbatches([4096, 4096, 997], device="cuda", max_batch=4), [[0, 1], [2]])
+        self.assertEqual(
+            select_window_microbatches([4096, 4096, 4096, 4096, 4096], device="cuda", max_batch=4),
+            [[0, 1, 2, 3], [4]],
         )

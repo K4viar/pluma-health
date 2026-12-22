@@ -54,8 +54,15 @@ export function updateTranscriptFeed<T extends TranscriptFeed>(
       return feed;
     return { ...feed, interims: { ...feed.interims, [key]: event } };
   }
-  const interims = { ...feed.interims };
-  if (segment || (previous && previous.sequence <= event.sequence)) delete interims[key];
+  const removeInterim =
+    Object.hasOwn(feed.interims, key) &&
+    Boolean(segment || (previous && previous.sequence <= event.sequence));
+  let interims = feed.interims;
+  if (removeInterim) {
+    const nextInterims = { ...feed.interims };
+    delete nextInterims[key];
+    interims = nextInterims;
+  }
   return {
     ...feed,
     interims,

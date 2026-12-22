@@ -24,4 +24,8 @@ test("canonical base64 validation matches decode/re-encode equivalence", () => {
   }
   const payload = Buffer.from("laudo sintético ".repeat(1024));
   expect(canonicalBase64DecodedBytes(payload.toString("base64"))).toBe(payload.length);
+  // Full 10 MiB OCR ceiling must validate cleanly across all JS regex engines.
+  const maxPayload = Buffer.alloc(10 * 1024 * 1024, 0x5a).toString("base64");
+  expect(canonicalBase64DecodedBytes(maxPayload)).toBe(10 * 1024 * 1024);
+  expect(canonicalBase64DecodedBytes(maxPayload.slice(0, -1) + "!")).toBeUndefined();
 });

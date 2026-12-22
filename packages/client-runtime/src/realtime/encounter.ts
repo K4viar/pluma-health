@@ -9,7 +9,6 @@ import {
 } from "@pluma/contracts/realtime/protocol";
 import {
   yjsDiffFrame,
-  yjsStateVectorFrame,
   type PresenceDetails,
   type RoomPresence,
 } from "@pluma/realtime-sync/browser";
@@ -364,8 +363,9 @@ export function createEncounterRealtimeClient(
       case tags.syncStep1:
         sendYjs(tags.syncStep2, yjsDiffFrame(options.encounterId, doc, payload).payload);
         if (session.phase.kind === "joined") {
+          // The server immediately follows syncStep1 with syncStep2 on join;
+          // echoing syncStep1 back would transfer and apply the whole doc twice.
           session.phase.kind = "syncing";
-          sendYjs(tags.syncStep1, yjsStateVectorFrame(options.encounterId, doc).payload);
         }
         return;
       case tags.syncStep2:

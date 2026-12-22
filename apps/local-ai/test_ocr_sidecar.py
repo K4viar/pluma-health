@@ -13,9 +13,13 @@ import ocr_sidecar
 class FakeImage:
     size = (100, 100)
     n_frames = 1
+    mode = "L"
 
     def convert(self, _mode):
         return self
+
+    def close(self):
+        pass
 
     def __enter__(self):
         return self
@@ -26,7 +30,14 @@ class FakeImage:
 
 class WorkerDocumentTests(unittest.TestCase):
     def run_worker(self, media_type, contents):
-        events = {"pdf_opens": 0, "engine_inits": 0, "images": 0, "classifier_clears": 0}
+        events = {
+            "pdf_opens": 0,
+            "engine_inits": 0,
+            "images": 0,
+            "clears": 0,
+            "classifier_clears": 0,
+            "grayscale_renders": 0,
+        }
         emitted = []
 
         class FakeEngine:
@@ -41,7 +52,10 @@ class WorkerDocumentTests(unittest.TestCase):
                 events["images"] += 1
 
             def GetUTF8Text(self):
-                return f"Laudo sintético página {events['images']}"
+                return f"Laudo sintético página {events['images']} (≤ 1,2 mg/dL, μg)"
+
+            def Clear(self):
+                events["clears"] += 1
 
             def ClearAdaptiveClassifier(self):
                 events["classifier_clears"] += 1
@@ -57,7 +71,9 @@ class WorkerDocumentTests(unittest.TestCase):
             def get_size(self):
                 return (612, 792)
 
-            def render(self, scale):
+            def render(self, scale, grayscale=False):
+                if grayscale:
+                    events["grayscale_renders"] += 1
                 return FakeBitmap()
 
             def close(self):
@@ -104,10 +120,27 @@ class WorkerDocumentTests(unittest.TestCase):
 
     def test_pdf_document_opens_parser_and_engine_once_for_all_pages(self):
         events, emitted = self.run_worker("application/pdf", b"%PDF-sintetico")
-        self.assertEqual(events, {"pdf_opens": 1, "engine_inits": 1, "images": 3, "classifier_clears": 3})
+        self.assertEqual(
+            events,
+            {
+                "pdf_opens": 1,
+                "engine_inits": 1,
+                "images": 3,
+                "clears": 3,
+                "classifier_clears": 3,
+                "grayscale_renders": 3,
+            },
+        )
         self.assertEqual([page["page"] for page in emitted], [1, 2, 3])
         self.assertTrue(all(page["count"] == 3 for page in emitted))
         self.assertIn("página 2", emitted[1]["text"])
+
+    def test_emit_page_utf8_preserves_portuguese_accents_and_lab_symbols(self):
+        raw = io.BytesIO()
+        payload = {"count": 1, "page": 1, "text": "Creatinina ≤ 1,2 mg/dL · μg/L · Ação", "blocks": ["Ação"]}
+        ocr_sidecar.emit_page_utf8(payload, stream=raw)
+        decoded = json.loads(raw.getvalue().decode("utf-8"))
+        self.assertEqual(decoded, payload)
 
     def test_image_document_emits_one_page(self):
         events, emitted = self.run_worker("image/png", b"png-sintetico")

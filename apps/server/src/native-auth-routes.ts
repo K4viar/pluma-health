@@ -64,16 +64,20 @@ export class DerivationGate {
 
   /** Runs `derive`, or resolves null when the waiting queue is full. */
   async run<T>(derive: () => Promise<T>): Promise<T | null> {
-    if (this.active >= this.maxConcurrent) {
+    if (this.active < this.maxConcurrent) {
+      this.active += 1;
+    } else {
       if (this.waiters.length >= this.maxWaiting) return null;
+      // Inherit the releasing caller's slot directly so concurrent arrivals
+      // cannot slip past the queue before our microtask resumes.
       await new Promise<void>((resolve) => this.waiters.push(resolve));
     }
-    this.active += 1;
     try {
       return await derive();
     } finally {
-      this.active -= 1;
-      this.waiters.shift()?.();
+      const next = this.waiters.shift();
+      if (next) next();
+      else this.active -= 1;
     }
   }
 }

@@ -410,14 +410,33 @@ function TemplateEditor({
           className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!canSave) return;
             const flushed = draft.mode === "rich" ? flushClinicalEditor(editorRef.current) : null;
+            const latestContent = flushed ?? contentJson;
+            const latestFields = clinicalTemplateFields(latestContent);
+            const latestHasContent =
+              latestFields.length > 0 ||
+              richTextToPlainText(latestContent).trim() ||
+              latestContent.content?.some(
+                (node) =>
+                  node && typeof node === "object" && !Array.isArray(node) && node.type === "table",
+              );
+            const latestValidFields =
+              latestFields.length === countClinicalTemplateFields(latestContent) &&
+              new Set(latestFields.map(({ id }) => id)).size === latestFields.length;
+            if (
+              write.isPending ||
+              !title.trim() ||
+              !category.trim() ||
+              !latestHasContent ||
+              !latestValidFields
+            )
+              return;
             const data = {
               title: title.trim(),
               category: category.trim(),
               specialty: specialty.trim(),
               description: description.trim(),
-              contentJson: protectClinicalTemplate(flushed ?? contentJson),
+              contentJson: protectClinicalTemplate(latestContent),
             };
             write.mutate({
               run: () =>

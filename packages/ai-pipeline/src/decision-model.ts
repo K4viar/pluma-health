@@ -67,19 +67,21 @@ export interface LlamaSystemOneOptions {
 
 const decodeSystemOne = Schema.decodeUnknownSync(SystemOneResponse);
 
-// Headroom for the server-side prompt template and the answer itself, which
-// the client cannot observe.
-const templateReserveTokens = 128;
+// Empirical llama-server `/v1/systemone` prompt framing adds `4 + 16 * N`
+// tokens above `tokens(state) + sum(tokens(question_i))` for `noul` batches.
+// Keep conservative headroom above that exact curve to cover `choice`/`score`
+// criteria framing and answer tokens without ever overflowing `-ub` / `-c`.
+const baseTemplateReserveTokens = 64;
+const perQuestionReserveTokens = 32;
 const encoder = new TextEncoder();
 
 /**
- * Conservative token estimate used only when the server cannot tokenize for
- * us. Portuguese/English clinical prose averages roughly 3.5 UTF-8 bytes per
- * BPE token; dividing by 3 overestimates typical text, so the fallback errs
- * toward refusing rather than overflowing the context.
+ * Conservative token estimate used only when `/tokenize` is not exposed by
+ * the server. Numeric labs, dates and XML tags can tokenize at ~2 UTF-8 bytes
+ * per token, so dividing by 2 errs toward refusing rather than overflowing.
  */
 function estimateTokens(text: string): number {
-  return Math.ceil(encoder.encode(text).length / 3);
+  return Math.ceil(encoder.encode(text).length / 2);
 }
 
 function questionText(key: string, question: SystemOneQuestion): string {
@@ -102,46 +104,48 @@ export function createLlamaSystemOneDecisionModel(
   while (end > 0 && baseUrl.charCodeAt(end - 1) === 47) end -= 1;
   const base = baseUrl.slice(0, end);
   const endpoint = `${base}/v1/systemone`;
-  const batchSize = Math.max(1, Math.min(32, options.batchSize ?? 16));
+  // 24 covers all 17 clinical categories in a single prefill pass when the
+  // context budget allows; longer consultations dynamically split into smaller
+  // batches so they never exceed `-ub` / `-c`.
+  const maxBatchSize = Math.max(1, Math.min(32, options.batchSize ?? 24));
   const timeoutMs = options.timeoutMs ?? 60_000;
   const contextTokens = Math.max(256, options.contextTokens ?? 4096);
   const httpFetch = options.fetch ?? fetch;
 
   /**
-   * Exact token count from the same loopback llama-server that will receive
-   * the state, or undefined when its /tokenize route is unavailable (older
-   * builds), in which case the caller falls back to the estimate above.
+   * Exact token count from the same loopback llama-server, or undefined only
+   * when `/tokenize` is absent (404/405/501). Real server/auth/network errors
+   * throw immediately instead of silently falling back and stalling on inference.
    */
   const countTokens = async (text: string, signal: AbortSignal): Promise<number | undefined> => {
-    try {
-      const response = await httpFetch(`${base}/tokenize`, {
-        method: "POST",
-        proxy: false,
-        headers: {
-          "Content-Type": "application/json",
-          ...options.headers,
-        },
-        body: JSON.stringify({ content: text }),
-        redirect: "error",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(Math.min(timeoutMs, 10_000))]),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        return undefined;
-      }
-      const payload: unknown = await response.json();
-      if (
-        typeof payload === "object" &&
-        payload !== null &&
-        "tokens" in payload &&
-        Array.isArray(payload.tokens)
-      )
-        return payload.tokens.length;
-      return undefined;
-    } catch {
-      signal.throwIfAborted();
+    const response = await httpFetch(`${base}/tokenize`, {
+      method: "POST",
+      proxy: false,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+      body: JSON.stringify({ content: text, add_special: true, parse_special: false }),
+      redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(Math.min(timeoutMs, 10_000))]),
+    });
+    if (response.status === 404 || response.status === 405 || response.status === 501) {
+      await response.body?.cancel();
       return undefined;
     }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const payload: unknown = await response.json();
+    if (
+      typeof payload === "object" &&
+      payload !== null &&
+      "tokens" in payload &&
+      Array.isArray(payload.tokens)
+    )
+      return payload.tokens.length;
+    return undefined;
   };
 
   return {
@@ -149,21 +153,46 @@ export function createLlamaSystemOneDecisionModel(
       Effect.gen(function* () {
         const entries = Object.entries(questions);
         if (entries.length === 0) return {};
-        // Each question is scored against the full state, so the binding
-        // constraint is the state plus the largest single question.
-        const largestQuestion = entries
-          .map(([key, question]) => questionText(key, question))
-          .reduce((largest, text) => (text.length > largest.length ? text : largest), "");
-        const prompt = `${state}\n${largestQuestion}`;
-        const exact = yield* Effect.tryPromise({
-          try: (signal) => countTokens(prompt, signal),
+        const measuredState = yield* Effect.tryPromise({
+          try: (signal) => countTokens(state, signal),
           catch: () =>
             new AiPipelineError({
               message: "Falha ao consultar o modelo local de decisão.",
             }),
         });
-        const tokens = (exact ?? estimateTokens(prompt)) + templateReserveTokens;
-        if (tokens > contextTokens) {
+        const useTokenize = measuredState !== undefined;
+        const stateTokens = measuredState ?? estimateTokens(state);
+        const sizedEntries = yield* Effect.tryPromise({
+          try: async (signal) => {
+            const measured: Array<{
+              readonly key: string;
+              readonly question: SystemOneQuestion;
+              readonly tokens: number;
+            }> = [];
+            for (const [key, question] of entries) {
+              const text = questionText(key, question);
+              // eslint-disable-next-line no-await-in-loop -- Tokenize on the loopback server sequentially to keep request order deterministic.
+              const exact = useTokenize ? await countTokens(text, signal) : undefined;
+              measured.push({ key, question, tokens: exact ?? estimateTokens(text) });
+            }
+            return measured;
+          },
+          catch: () =>
+            new AiPipelineError({
+              message: "Falha ao consultar o modelo local de decisão.",
+            }),
+        });
+        const maxSingleQuestionTokens = sizedEntries.reduce(
+          (max, entry) => (entry.tokens > max ? entry.tokens : max),
+          0,
+        );
+        if (
+          stateTokens +
+            maxSingleQuestionTokens +
+            baseTemplateReserveTokens +
+            perQuestionReserveTokens >
+          contextTokens
+        ) {
           return yield* new AiPipelineError({
             message:
               `O contexto deste atendimento excede o limite de ${contextTokens.toLocaleString("pt-BR")} tokens ` +
@@ -171,9 +200,35 @@ export function createLlamaSystemOneDecisionModel(
               "truncar o texto; escolha a calculadora ou o protocolo manualmente.",
           });
         }
+        // Pack questions dynamically within the exact `-c` / `-ub` token budget
+        // so short consultations run in one fast batch while long consultations
+        // split cleanly instead of overflowing `/v1/systemone`.
+        const batches: Array<Record<string, SystemOneQuestion>> = [];
+        let currentBatch: Record<string, SystemOneQuestion> = {};
+        let currentCount = 0;
+        let currentQuestionTokens = 0;
+        for (const entry of sizedEntries) {
+          const nextCount = currentCount + 1;
+          const nextTotal =
+            stateTokens +
+            currentQuestionTokens +
+            entry.tokens +
+            baseTemplateReserveTokens +
+            perQuestionReserveTokens * nextCount;
+          if (currentCount > 0 && (currentCount >= maxBatchSize || nextTotal > contextTokens)) {
+            batches.push(currentBatch);
+            currentBatch = {};
+            currentCount = 0;
+            currentQuestionTokens = 0;
+          }
+          currentBatch[entry.key] = entry.question;
+          currentCount += 1;
+          currentQuestionTokens += entry.tokens;
+        }
+        if (currentCount > 0) batches.push(currentBatch);
+
         const combined: Record<string, SystemOneAnswer> = {};
-        for (let offset = 0; offset < entries.length; offset += batchSize) {
-          const chunk = Object.fromEntries(entries.slice(offset, offset + batchSize));
+        for (const chunk of batches) {
           const answers = yield* Effect.tryPromise({
             try: async (signal) => {
               const response = await httpFetch(endpoint, {

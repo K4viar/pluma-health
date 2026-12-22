@@ -282,7 +282,7 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
                     if (toEvict.size) {
                       yield* Effect.forEach([...toEvict], unloadSlot, { concurrency: "unbounded" });
                     }
-                    if (id === "nemotron" || beforeLoad) {
+                    if (id === "nemotron" || beforeLoad || toEvict.size > 0) {
                       yield* restore(
                         Effect.suspend(() => beforeLoad?.(handoffTimeoutMs) ?? Effect.void).pipe(
                           Effect.andThen(waitForVram(reservation, vram)),
@@ -292,8 +292,6 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
                           }),
                         ),
                       );
-                    } else if (toEvict.size) {
-                      yield* restore(Effect.sleep("150 millis"));
                     }
                   }
                   yield* restore(Effect.suspend(target.registration.load)).pipe(

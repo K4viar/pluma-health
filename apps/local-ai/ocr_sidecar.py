@@ -119,27 +119,45 @@ def worker(model, media_type, emit):
                         width, height = page.get_size()
                         scale = 250 / 72
                         check_dimensions(math.ceil(width * scale), math.ceil(height * scale))
-                        bitmap = page.render(scale=scale)
+                        bitmap = page.render(scale=scale, grayscale=True)
                         try:
-                            image = bitmap.to_pil().convert("L")
+                            raw_pil = bitmap.to_pil()
+                            try:
+                                image = raw_pil if raw_pil.mode == "L" else raw_pil.convert("L")
+                            finally:
+                                if raw_pil is not image:
+                                    raw_pil.close()
                         finally:
                             bitmap.close()
                     finally:
                         page.close()
-                    engine.SetImage(image)
-                    emit({"count": count, "page": index + 1, **page_text(engine.GetUTF8Text())})
-                    # One engine now serves the whole document; reset the
-                    # adaptive classifier so page N cannot learn from the
-                    # previous pages (the old process-per-page semantics).
-                    engine.ClearAdaptiveClassifier()
+                    try:
+                        engine.SetImage(image)
+                        emit({"count": count, "page": index + 1, **page_text(engine.GetUTF8Text())})
+                    finally:
+                        image.close()
+                        # Free page-level Leptonica pix/layout structures and
+                        # reset the adaptive classifier so memory stays bounded
+                        # across 10 pages and page N cannot learn from page N-1.
+                        engine.Clear()
+                        engine.ClearAdaptiveClassifier()
         else:
             with Image.open(BytesIO(contents), formats=[FORMATS[media_type]]) as image:
                 check_dimensions(*image.size)
                 if getattr(image, "n_frames", 1) != 1:
                     raise ValueError("Multiple image frames")
-                converted = ImageOps.exif_transpose(image).convert("L")
-            engine.SetImage(converted)
-            emit({"count": 1, "page": 1, **page_text(engine.GetUTF8Text())})
+                transposed = ImageOps.exif_transpose(image)
+                try:
+                    converted = transposed.convert("L")
+                finally:
+                    if transposed is not image:
+                        transposed.close()
+            try:
+                engine.SetImage(converted)
+                emit({"count": 1, "page": 1, **page_text(engine.GetUTF8Text())})
+            finally:
+                converted.close()
+                engine.Clear()
 
 
 def page_text(text):
@@ -188,8 +206,10 @@ def collect_document_pages(child, contents, connection, page_timeout=PAGE_TIMEOU
         finally:
             lines.put(None)
 
-    Thread(target=feed, daemon=True).start()
-    Thread(target=drain, daemon=True).start()
+    feeder = Thread(target=feed, daemon=True)
+    drainer = Thread(target=drain, daemon=True)
+    feeder.start()
+    drainer.start()
     pages, count = [], None
     try:
         while count is None or len(pages) < count:
@@ -236,10 +256,12 @@ def collect_document_pages(child, contents, connection, page_timeout=PAGE_TIMEOU
         if child.poll() is None:
             child.kill()
         child.wait()
+        feeder.join(timeout=1)
+        drainer.join(timeout=1)
         for stream in (child.stdin, child.stdout):
             try:
                 stream.close()
-            except (OSError, ValueError):
+            except (OSError, ValueError, RuntimeError):
                 pass
 
 
@@ -250,13 +272,20 @@ def run_server(model, token):
 
     def extract(contents, media_type, connection):
         nonlocal current
-        args = [sys.executable, "-I", "-u", __file__, "--model", model,
+        args = [sys.executable, "-I", "-X", "utf8", "-u", __file__, "--model", model,
                 "--media-type", media_type]
+        popen_kwargs = {
+            "stdin": subprocess.PIPE,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.DEVNULL,
+            "close_fds": True,
+        }
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         with lock:
             if closing.is_set():
                 raise OSError("Sidecar closing")
-            current = child = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                               stderr=subprocess.DEVNULL, close_fds=True)
+            current = child = subprocess.Popen(args, **popen_kwargs)
         try:
             return collect_document_pages(child, contents, connection)
         finally:
@@ -329,6 +358,13 @@ def run_server(model, token):
                 current.wait()
 
 
+def emit_page_utf8(page, stream=None):
+    """Write a page JSON line directly as UTF-8 bytes, independent of locale."""
+    target = sys.stdout.buffer if stream is None else stream
+    target.write(json.dumps(page, ensure_ascii=False).encode("utf-8") + b"\n")
+    target.flush()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True)
@@ -336,8 +372,7 @@ def main():
     args = parser.parse_args()
     model = str(Path(args.model).resolve())
     if args.media_type is not None:
-        worker(model, args.media_type,
-               lambda page: print(json.dumps(page, ensure_ascii=False), flush=True))
+        worker(model, args.media_type, emit_page_utf8)
         return
     token = os.environ.pop("PLUMA_LOCAL_AI_TOKEN", "")
     if len(token) < 32 or not (Path(model) / "por.traineddata").is_file():

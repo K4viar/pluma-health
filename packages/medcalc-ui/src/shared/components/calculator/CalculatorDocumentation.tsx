@@ -88,7 +88,7 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
     outcome?.meta === meta && outcome.tool === tool && outcome.attempt === attempt
       ? outcome.state
       : { status: "loading", doc: getInstrumentDocumentation(meta, tool) };
-  const phase = useRef<DocumentationState["status"]>("loading");
+  const phase = useRef<DocumentationState["status"] | "idle">("idle");
   const retryAfterReconnect = useRef(false);
   const statusRef = useRef<HTMLOutputElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
@@ -171,7 +171,7 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
     <section
       id="references"
       aria-labelledby="references-title"
-      data-documentation-state={state.status}
+      data-documentation-state={requested ? state.status : "idle"}
       data-documentation-prepared={!!doc.prepared}
       className="mx-auto mt-5 max-w-6xl rounded-2xl border border-clinical-border bg-clinical-bg p-4 text-sm leading-relaxed text-clinical-text"
     >

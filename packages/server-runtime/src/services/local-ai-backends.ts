@@ -29,27 +29,49 @@ type SchedulerShape = Context.Service.Shape<typeof GpuScheduler>;
 // upgrades) for a bounded window; failures are never cached.
 const torchProbeCache = new Map<
   string,
-  { readonly at: number; readonly result: Promise<number> }
+  { readonly expiresAt: number; readonly result: Promise<number> }
 >();
-const torchProbeTtlMs = 30 * 60_000;
+const torchProbePositiveTtlMs = 30 * 60_000;
+const torchProbeZeroTtlMs = 15_000;
+
+function torchPackageStamp(python: string): string {
+  const venvRoot = dirname(dirname(python));
+  const candidates = [
+    join(venvRoot, "Lib", "site-packages", "torch", "__init__.py"),
+    join(venvRoot, "lib", "python3.13", "site-packages", "torch", "__init__.py"),
+    join(venvRoot, "lib", "python3.12", "site-packages", "torch", "__init__.py"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      const info = statSync(candidate);
+      return `${info.mtimeMs}:${info.size}`;
+    } catch {
+      continue;
+    }
+  }
+  return "none";
+}
 
 export function probeTorchVram(python: string, vramMib: number, requireBf16 = false) {
-  let stamp: string;
-  try {
-    const info = statSync(python);
-    stamp = `${info.mtimeMs}:${info.size}`;
-  } catch {
-    stamp = "missing";
-  }
-  const key = `${python}|${stamp}|${vramMib}|${requireBf16 ? "bf16" : "cuda"}`;
-  const cached = torchProbeCache.get(key);
-  if (cached && Date.now() - cached.at < torchProbeTtlMs)
-    return Effect.tryPromise({
-      try: () => cached.result,
-      catch: (error) => (error instanceof Error ? error : new Error("Falha ao verificar PyTorch.")),
-    });
-  const probe = Effect.tryPromise({
-    try: async (signal) => {
+  return Effect.suspend(() => {
+    let stamp: string;
+    try {
+      const info = statSync(python);
+      stamp = `${info.mtimeMs}:${info.size}`;
+    } catch {
+      stamp = "missing";
+    }
+    const cudaVisible = process.env.CUDA_VISIBLE_DEVICES ?? "";
+    const key = `${python}|${stamp}|${torchPackageStamp(python)}|${cudaVisible}|${vramMib}|${requireBf16 ? "bf16" : "cuda"}`;
+    const cached = torchProbeCache.get(key);
+    if (cached && Date.now() < cached.expiresAt)
+      return Effect.tryPromise({
+        try: () => cached.result,
+        catch: (error) =>
+          error instanceof Error ? error : new Error("Falha ao verificar PyTorch."),
+      });
+    const controller = new AbortController();
+    const runProbe = async () => {
       const condition = requireBf16
         ? "torch.cuda.is_available() and torch.cuda.is_bf16_supported()"
         : "torch.cuda.is_available()";
@@ -57,7 +79,7 @@ export function probeTorchVram(python: string, vramMib: number, requireBf16 = fa
         stdout: "pipe",
         stderr: "pipe",
         windowsHide: true,
-        signal,
+        signal: controller.signal,
         timeout: 30_000,
         killSignal: "SIGKILL",
       });
@@ -73,17 +95,35 @@ export function probeTorchVram(python: string, vramMib: number, requireBf16 = fa
             diagnostic.trim().slice(-450),
         );
       return result === "1" ? vramMib : 0;
-    },
-    catch: (error) => (error instanceof Error ? error : new Error("Falha ao verificar PyTorch.")),
-  });
-  const result = Effect.runPromise(probe);
-  torchProbeCache.set(key, { at: Date.now(), result });
-  result.catch(() => {
-    if (torchProbeCache.get(key)?.result === result) torchProbeCache.delete(key);
-  });
-  return Effect.tryPromise({
-    try: () => result,
-    catch: (error) => (error instanceof Error ? error : new Error("Falha ao verificar PyTorch.")),
+    };
+    const entry = {
+      expiresAt: Date.now() + torchProbePositiveTtlMs,
+      result: Promise.resolve(0),
+    };
+    const promise = (async () => {
+      try {
+        const value = await runProbe();
+        // Keep transient 0 MiB probes short-lived so CUDA recovery after sleep/TDR
+        // cannot bypass GPU eviction for 30 minutes.
+        if (torchProbeCache.get(key) === entry && value === 0) {
+          entry.expiresAt = Date.now() + torchProbeZeroTtlMs;
+        }
+        return value;
+      } catch (error) {
+        if (torchProbeCache.get(key) === entry) torchProbeCache.delete(key);
+        throw error;
+      }
+    })();
+    entry.result = promise;
+    torchProbeCache.set(key, entry);
+    const abortProbe = controller.abort.bind(controller);
+    return Effect.tryPromise({
+      try: (signal) => {
+        signal.addEventListener("abort", abortProbe, { once: true });
+        return promise.finally(() => signal.removeEventListener("abort", abortProbe));
+      },
+      catch: (error) => (error instanceof Error ? error : new Error("Falha ao verificar PyTorch.")),
+    });
   });
 }
 
@@ -269,6 +309,7 @@ export function makeOpenMedPiiBackend(
           stdin: "pipe",
           stdout: "pipe",
           stderr: "ignore",
+          windowsHide: true,
           env: {
             PATH: process.env.PATH,
             HOME: process.env.HOME,
@@ -276,6 +317,9 @@ export function makeOpenMedPiiBackend(
             USERPROFILE: process.env.USERPROFILE,
             CUDA_VISIBLE_DEVICES: "",
             PLUMA_PII_DEVICE: "cpu",
+            ...(process.env.PLUMA_PII_THREADS && {
+              PLUMA_PII_THREADS: process.env.PLUMA_PII_THREADS,
+            }),
             HF_HUB_OFFLINE: "1",
             TRANSFORMERS_OFFLINE: "1",
             PLUMA_LOCAL_AI_TOKEN: token,
@@ -314,6 +358,8 @@ export function makeOpenMedPiiBackend(
       vramMib: 0,
       exclusive: false,
       idleUnloadMs: options.idleUnloadMs ?? 60_000,
+      isResident: () =>
+        Boolean(active && active.child.exitCode === null && active.child.signalCode === null),
       load,
       unload,
     });
@@ -453,6 +499,7 @@ export function makeD1DecisionBackend(
             stdin: "pipe",
             stdout: "ignore",
             stderr: "ignore",
+            windowsHide: true,
             env: {
               PATH: process.env.PATH,
               SYSTEMROOT: process.env.SYSTEMROOT,
@@ -502,8 +549,8 @@ export function makeD1DecisionBackend(
           Effect.onInterrupt(() => stopChild(child)),
         );
         const client = createLlamaSystemOneDecisionModel(`http://127.0.0.1:${port}`, {
-          batchSize: 16,
-          timeoutMs: 30_000,
+          batchSize: 24,
+          timeoutMs: 60_000,
           headers: { Authorization: "Bearer " + secret },
         });
         active = { child, port, client, model: modelPath, binary };
@@ -515,6 +562,17 @@ export function makeD1DecisionBackend(
       vramMib: 0,
       exclusive: false,
       idleUnloadMs: options.idleUnloadMs ?? 60_000,
+      isResident: () => {
+        const installation = resolveInstallation();
+        return Boolean(
+          active &&
+          active.child.exitCode === null &&
+          active.child.signalCode === null &&
+          installation &&
+          active.model === installation.model &&
+          active.binary === installation.binary,
+        );
+      },
       load,
       unload,
     });

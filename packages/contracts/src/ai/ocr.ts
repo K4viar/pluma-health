@@ -6,19 +6,22 @@ import { calendarDateSchema, isoDateTimeSchema } from "../shared";
 export const ocrMaxBytes = 10 * 1024 * 1024;
 
 const base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const canonicalBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u;
+const base64Body = /^[A-Za-z0-9+/]+$/u;
 
 /**
  * Decoded byte count for canonical base64, or undefined when the value is
  * not canonical. Validating in place avoids re-encoding a multi-megabyte
- * upload just to compare it with the original string.
+ * upload just to compare it with the original string, and avoids repeated
+ * group quantifiers that hit regex backtracking limits on multi-MB inputs.
  */
 export function canonicalBase64DecodedBytes(value: string): number | undefined {
-  if (!value.length || value.length % 4 !== 0 || !canonicalBase64.test(value)) return undefined;
+  if (!value.length || value.length % 4 !== 0) return undefined;
   const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  const body = padding ? value.slice(0, -padding) : value;
+  if (!body.length || !base64Body.test(body)) return undefined;
   if (padding) {
     // Unused trailing bits must be zero in canonical encoding.
-    const last = base64Alphabet.indexOf(value[value.length - padding - 1] ?? "");
+    const last = base64Alphabet.indexOf(body[body.length - 1] ?? "");
     if (last < 0 || last % (padding === 2 ? 16 : 4) !== 0) return undefined;
   }
   return (value.length / 4) * 3 - padding;

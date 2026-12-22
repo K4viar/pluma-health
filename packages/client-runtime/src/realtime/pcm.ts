@@ -63,15 +63,22 @@ interface Recording {
   stop?: ReturnType<typeof Promise.withResolvers<void>>;
 }
 
+const pcmTextEncoder = new TextEncoder();
+const isLittleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
 function encodePcm(id: AudioStreamId, sequence: number, pcm: Int16Array | Uint8Array) {
   const frame = new Uint8Array(41 + pcm.byteLength);
   frame[0] = encounterBinaryKind.pcm;
-  frame.set(new TextEncoder().encode(id), 1);
+  frame.set(pcmTextEncoder.encode(id), 1);
   const view = new DataView(frame.buffer);
   view.setUint32(37, sequence);
   if (pcm instanceof Int16Array) {
-    for (let index = 0; index < pcm.length; index++) {
-      view.setInt16(41 + index * 2, pcm[index] ?? 0, true);
+    if (isLittleEndian) {
+      frame.set(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength), 41);
+    } else {
+      for (let index = 0; index < pcm.length; index++) {
+        view.setInt16(41 + index * 2, pcm[index] ?? 0, true);
+      }
     }
   } else {
     frame.set(pcm, 41);

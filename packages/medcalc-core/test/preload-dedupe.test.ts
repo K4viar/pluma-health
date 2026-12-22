@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test";
-import { preloadLeanEngine } from "../src/lean/index";
+import { evaluateLeanEnvelope, preloadLeanEngine } from "../src/lean/index";
 import type { ClinicalEngineAdapter } from "../src/lean/types";
 
-function fakeAdapter(preload: () => Promise<void>): ClinicalEngineAdapter {
+function fakeAdapter(
+  preload: () => Promise<void>,
+  evaluate: () => Promise<unknown> = async () => ({}),
+): ClinicalEngineAdapter {
   return {
     runtime: "lean-native",
     preload,
-    evaluate: async () => ({}),
+    evaluate,
     getCalculatorSpec: async () => null,
   };
 }
@@ -33,6 +36,25 @@ test("a failed preload is not cached and the next mount retries", async () => {
   });
   await expect(preloadLeanEngine(undefined, adapter)).rejects.toThrow(
     "synthetic engine unavailable",
+  );
+  await preloadLeanEngine(undefined, adapter);
+  expect(calls).toBe(2);
+});
+
+test("an engine evaluation failure invalidates the cached preload", async () => {
+  let calls = 0;
+  const adapter = fakeAdapter(
+    async () => {
+      calls += 1;
+    },
+    async () => {
+      throw new Error("synthetic evaluation failure");
+    },
+  );
+  await preloadLeanEngine(undefined, adapter);
+  expect(calls).toBe(1);
+  await expect(evaluateLeanEnvelope("sofa", {}, undefined, adapter)).rejects.toThrow(
+    "synthetic evaluation failure",
   );
   await preloadLeanEngine(undefined, adapter);
   expect(calls).toBe(2);

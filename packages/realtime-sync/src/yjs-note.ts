@@ -4,26 +4,29 @@ import { Schema } from "effect";
 import * as Y from "yjs";
 import { plainNoteField, richNoteField } from "./protocol";
 
+const decodeAttributes = Schema.decodeUnknownSync(Schema.Record(Schema.String, jsonValueSchema));
+const decodeXmlDelta = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      insert: Schema.String,
+      attributes: Schema.optional(Schema.Record(Schema.String, jsonValueSchema)),
+    }),
+  ),
+);
+
 function richContent(fragment: Y.XmlFragment): JsonValue[] {
   return fragment.toArray().flatMap((node): JsonValue[] => {
     if (node instanceof Y.XmlElement) {
       return [
-        Schema.decodeUnknownSync(jsonValueSchema)({
+        {
           type: node.nodeName,
-          attrs: node.getAttributes(),
+          attrs: decodeAttributes(node.getAttributes()),
           content: richContent(node),
-        }),
+        },
       ];
     }
     if (node instanceof Y.XmlText) {
-      const delta = Schema.decodeUnknownSync(
-        Schema.Array(
-          Schema.Struct({
-            insert: Schema.String,
-            attributes: Schema.optional(Schema.Record(Schema.String, jsonValueSchema)),
-          }),
-        ),
-      )(node.toDelta());
+      const delta = decodeXmlDelta(node.toDelta());
       return delta
         .filter(({ insert }) => insert.length > 0)
         .map(({ insert, attributes }) => ({

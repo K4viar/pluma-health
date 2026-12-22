@@ -14,6 +14,8 @@ import { AppError } from "@pluma/shared/errors";
 import type { VaultSessionInfo } from "@pluma/server-runtime/native-auth";
 
 const target: WebSocketTicketTarget = { purpose: "events" };
+const decodeServerMessage = Schema.decodeUnknownSync(serverWebSocketMessageSchema);
+const decodeClientMessage = Schema.decodeUnknownSync(clientWebSocketMessageSchema);
 
 const allowed = (event: PublishedServerEvent, session: VaultSessionInfo) => {
   const audience = event.audience;
@@ -55,10 +57,7 @@ export function registerNativeWebSocket(
       let subscription: Fiber.Fiber<void, unknown> | undefined;
       let timer: ReturnType<typeof setInterval> | undefined;
       const send = (socket: WSContext, message: ServerWebSocketMessage) => {
-        if (!closed)
-          socket.send(
-            JSON.stringify(Schema.decodeUnknownSync(serverWebSocketMessageSchema)(message)),
-          );
+        if (!closed) socket.send(JSON.stringify(decodeServerMessage(message)));
       };
       const current = async () => {
         const session = await run(
@@ -83,6 +82,15 @@ export function registerNativeWebSocket(
                 Effect.tryPromise({
                   try: async () => {
                     if (closed || !ready) return;
+                    // Skip vault session reads on sockets that cannot match
+                    // user- or session-scoped audiences.
+                    if (
+                      (message.audience.type === "session" &&
+                        message.audience.sessionId !== initial.sessionId) ||
+                      (message.audience.type === "user" &&
+                        message.audience.userId !== initial.user.id)
+                    )
+                      return;
                     const session = await current();
                     if (allowed(message, session))
                       send(socket, { type: "server.event", event: message.event });
@@ -138,9 +146,7 @@ export function registerNativeWebSocket(
           }
           let message;
           try {
-            message = Schema.decodeUnknownSync(clientWebSocketMessageSchema)(
-              JSON.parse(event.data),
-            );
+            message = decodeClientMessage(JSON.parse(event.data));
           } catch {
             send(socket, { type: "connection.error", message: "Protocolo incompatível." });
             socket.close(1008, "Protocolo incompatível");

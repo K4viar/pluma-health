@@ -212,7 +212,9 @@ function MenuMatches({
   });
   const calc = useQuery({
     queryKey: ["menu-calculators"],
-    staleTime: 60000,
+    staleTime: 10 * 60_000,
+    gcTime: 10 * 60_000,
+    refetchOnMount: false,
     queryFn: ({ signal }) => hub.request("/api/medcalc/calculators", MedCalcCatalog, { signal }),
   });
   return (
@@ -240,12 +242,9 @@ function MenuMatches({
       <Section title="Calculadoras MedCalc" icon="calculator">
         <Load query={calc}>
           {(r) => {
+            const needle = filter.toLocaleLowerCase("pt-BR");
             const matched = r.calculators
-              .filter((c) =>
-                `${c.name} ${c.id}`
-                  .toLocaleLowerCase("pt-BR")
-                  .includes(filter.toLocaleLowerCase("pt-BR")),
-              )
+              .filter((c) => `${c.name} ${c.id}`.toLocaleLowerCase("pt-BR").includes(needle))
               .slice(0, 6);
             return matched.length ? (
               matched.map((c, index) => (

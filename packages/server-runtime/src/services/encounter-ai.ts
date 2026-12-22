@@ -608,7 +608,7 @@ const makeEncounterAi = Effect.gen(function* () {
           Effect.fail(new AppError("O modelo excedeu o prazo para gerar a proposta.", 504)),
       }),
     );
-  const proposeScribe = (
+  const proposeScribeWithSources = (
     actor: NativeActor,
     id: string,
     options?: typeof ScribeProposalInput.Type,
@@ -634,8 +634,19 @@ const makeEncounterAi = Effect.gen(function* () {
         shared,
       );
       yield* publish(input.vaultId, { kind: "scribe", proposal: output });
-      return output;
+      return {
+        output,
+        digestChanged:
+          shared !== undefined &&
+          input.clinicalEvidenceDigest !== shared.input.clinicalEvidenceDigest,
+      };
     });
+  const proposeScribe = (
+    actor: NativeActor,
+    id: string,
+    options?: typeof ScribeProposalInput.Type,
+    shared?: CollectedSources,
+  ) => Effect.map(proposeScribeWithSources(actor, id, options, shared), ({ output }) => output);
   const proposeRx = (actor: NativeActor, id: string, shared?: CollectedSources) =>
     Effect.gen(function* () {
       const { input, output } = yield* fromSources(
@@ -794,17 +805,31 @@ const makeEncounterAi = Effect.gen(function* () {
     ) =>
       Effect.gen(function* () {
         // Collect the encounter sources once for the whole bundle instead
-        // of once per stage; stages keep their own freshness revalidation.
-        const sharedOutcome =
+        // of once per stage; if Scribe persists an acoustic review resolution,
+        // refresh the shared snapshot so downstream stages do not fail 409
+        // against the pre-review evidence digest.
+        let sharedOutcome =
           roles.scribe || roles.score || roles.rx
             ? yield* Effect.result(collectSources(actor, id))
             : undefined;
-        const shared = sharedOutcome?._tag === "Success" ? sharedOutcome.success : undefined;
-        const scribeOutcome = yield* !roles.scribe
-          ? Effect.result(Effect.succeed(null))
+        let shared = sharedOutcome?._tag === "Success" ? sharedOutcome.success : undefined;
+        const scribeRun = yield* !roles.scribe
+          ? Effect.result(Effect.succeed({ output: null, digestChanged: false }))
           : sharedOutcome?._tag === "Failure"
             ? Effect.result(Effect.fail(sharedOutcome.failure))
-            : Effect.result(proposeScribe(actor, id, undefined, shared));
+            : Effect.result(proposeScribeWithSources(actor, id, undefined, shared));
+        const scribeOutcome =
+          scribeRun._tag === "Success"
+            ? ({ _tag: "Success", success: scribeRun.success.output } as const)
+            : scribeRun;
+        if (
+          scribeRun._tag === "Success" &&
+          scribeRun.success.digestChanged &&
+          (roles.score || roles.rx)
+        ) {
+          sharedOutcome = yield* Effect.result(collectSources(actor, id));
+          shared = sharedOutcome._tag === "Success" ? sharedOutcome.success : undefined;
+        }
         const selectionOutcome = !roles.score
           ? undefined
           : sharedOutcome?._tag === "Failure"

@@ -92,6 +92,8 @@ interface Room {
   readonly doc: Y.Doc;
   readonly peers: Map<number, ConnectedPeer>;
   metadata?: YjsRoomMetadata;
+  dirty: boolean;
+  emptySince: number | null;
 }
 
 function yjsChildren(nodes: readonly JsonValue[]): (Y.XmlElement | Y.XmlText)[] {
@@ -126,7 +128,7 @@ function makeRoom(): Room {
   const doc = new Y.Doc();
   doc.getText(plainNoteField);
   doc.getXmlFragment(richNoteField);
-  return { doc, peers: new Map() };
+  return { doc, peers: new Map(), dirty: false, emptySince: null };
 }
 
 function disconnected(peer: ConnectedPeer, now: number): RoomPresence {
@@ -178,6 +180,7 @@ function broadcast(room: Room, event: YjsRoomEvent, now: number, origin?: Connec
 function applyUpdate(room: Room, update: Uint8Array, now: number, origin?: ConnectedPeer) {
   Y.decodeUpdate(update);
   Y.applyUpdate(room.doc, update);
+  if (origin) room.dirty = true;
   if (room.metadata) {
     // Forward the received update even when Yjs is waiting for its dependencies.
     const frame: YjsSyncFrame = { roomId: room.metadata.roomId, kind: "update", payload: update };
@@ -207,12 +210,23 @@ const makeYjsRoomManager = Effect.gen(function* () {
 
   const expireStalePeers = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    for (const room of rooms.values()) {
+    for (const [encounterId, room] of rooms) {
       for (const [id, peer] of room.peers) {
         if (now - peer.seenAt >= 60_000) {
           room.peers.delete(id);
           broadcast(room, { type: "presence", presence: disconnected(peer, now) }, now);
         }
+      }
+      if (room.peers.size === 0) {
+        room.emptySince ??= now;
+        // Evict clean empty rooms after 60 s so Y.Doc instances do not accumulate
+        // unboundedly across a clinic workday while preserving uncommitted dirty drafts.
+        if (!room.dirty && now - room.emptySince >= 60_000) {
+          room.doc.destroy();
+          rooms.delete(encounterId);
+        }
+      } else {
+        room.emptySince = null;
       }
     }
   });
@@ -317,12 +331,20 @@ const makeYjsRoomManager = Effect.gen(function* () {
                         : recordingPhase === "recording"
                           ? (joined.presence.recordingStartedAt ?? null)
                           : null;
+                    const prev = joined.presence;
                     const audioLevel =
                       recordingPhase === "recording"
-                        ? (details.audioLevel ?? joined.presence.audioLevel ?? null)
+                        ? (details.audioLevel ?? prev.audioLevel ?? null)
                         : null;
+                    const onlyAudioLevelChanged =
+                      prev.status === details.status &&
+                      prev.isRecordingAudio === details.isRecordingAudio &&
+                      prev.recordingPhase === recordingPhase &&
+                      prev.recordingStartedAt === recordingStartedAt &&
+                      prev.cursor === null &&
+                      details.cursor === null;
                     joined.presence = {
-                      ...joined.presence,
+                      ...prev,
                       status: details.status,
                       cursor: details.cursor,
                       isRecordingAudio: details.isRecordingAudio,
@@ -331,7 +353,13 @@ const makeYjsRoomManager = Effect.gen(function* () {
                       audioLevel,
                       updatedAt: new Date(time).toISOString(),
                     };
-                    broadcast(room, { type: "presence", presence: joined.presence }, time);
+                    // Avoid echoing 2.2 Hz audio-level meters back to the recording client itself.
+                    broadcast(
+                      room,
+                      { type: "presence", presence: joined.presence },
+                      time,
+                      onlyAudioLevelChanged ? joined : undefined,
+                    );
                   }, "Presença Yjs inválida."),
                 sendMicCommand: (input) =>
                   connected((time) => {
@@ -364,6 +392,7 @@ const makeYjsRoomManager = Effect.gen(function* () {
                   Effect.map(Clock.currentTimeMillis, (time) => {
                     if (isConnected()) {
                       room.peers.delete(clientId);
+                      if (room.peers.size === 0) room.emptySince = time;
                       broadcast(
                         room,
                         { type: "presence", presence: disconnected(joined, time) },
