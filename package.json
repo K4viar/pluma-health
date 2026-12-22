@@ -46,6 +46,7 @@
     "dev:server": "bun run --filter @pluma/server dev",
     "dev:web": "bun run --filter @pluma/web dev",
     "nemotron:install": "uv run --no-project --python 3.13.16 apps/nemotron/install.py",
+    "verify:web-builder": "bun tooling/vite-aot/verify.ts",
     "build:standalone": "bun tooling/build-standalone.ts",
     "build:desktop": "bun run --filter @pluma/desktop build",
     "build": "bun run build:standalone && bun run build:desktop",

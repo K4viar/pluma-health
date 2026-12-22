@@ -40,3 +40,6 @@ data
 
 .cloudflare/
 .dev.vars*
+
+# Staged Vite output, on the same filesystem as apps/web/dist.
+.pluma-vite-stage/

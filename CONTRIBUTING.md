@@ -32,3 +32,5 @@ O Pluma Health é mantido com foco em segurança clínica, isolamento criptográ
 ## Licença
 
 O código do Pluma Health é distribuído sob a [Sustainable Use License v1.0](LICENSE). Ao enviar um Pull Request, você concorda que sua contribuição poderá ser distribuída sob a mesma licença do repositório.
+
+Repeated local Linux web builds can reuse a private ahead-of-time Vite builder. Use `bun run --filter @pluma/web build:node` for the original CLI or `bun run verify:web-builder` for strict cold/warm artifact parity. See [builder operation and cache cleanup](docs/architecture/vite-builder.md).

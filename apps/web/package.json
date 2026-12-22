@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "vite build",
+    "build": "bun ../../tooling/vite-aot/build.ts",
+    "build:aot": "PLUMA_VITE_BUILD_MODE=strict bun ../../tooling/vite-aot/build.ts",
+    "build:node": "PLUMA_VITE_BUILD_MODE=node bun ../../tooling/vite-aot/build.ts",
     "typecheck": "bun check",
     "test": "bun test"
   },

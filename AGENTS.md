@@ -281,3 +281,5 @@ Before calling a feature or fix done, check every surface that applies:
   calibrated Argon2id per assertion. Never weaken production KDF bounds to speed up tests.
 - Preserve unrelated work. Manage background services as described above. Do not commit or push
   unless explicitly asked.
+
+For the web production build, use the existing workspace build command. Keep strict cached AOT and the original Node path byte-equivalent, including the OCR/PDF/Lean resources. Do not share executable caches or enable Windows AOT automatically. See [Vite builder operation and verification](docs/architecture/vite-builder.md).
