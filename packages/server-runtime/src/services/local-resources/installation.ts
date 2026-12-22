@@ -208,7 +208,7 @@ export async function pruneUvCacheIfOversized(
   }
   if (bytes <= thresholdBytes) return false;
   try {
-    await runProgram([uv, "cache", "prune", "--no-config", "--cache-dir", cache], {
+    await runProgram([uv, "cache", "prune", "--cache-dir", cache, "--no-config"], {
       cwd: root,
       signal,
       env: {
