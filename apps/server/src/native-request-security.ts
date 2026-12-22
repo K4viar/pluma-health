@@ -8,6 +8,7 @@ import { MedCalcService } from "@pluma/server-runtime/medcalc";
 import { createMedCalcRoutes } from "./medcalc/app";
 import type { CreateNativeAppInput } from "./native-app";
 import { discoverServerEndpoints } from "./network-endpoints";
+import { staticAssetCacheControl } from "./static-site";
 
 function defaultResolveClientIp(c: Context): string | null {
   const env: unknown = c.env;
@@ -34,8 +35,7 @@ function isLoopbackAddress(address: string | null): boolean {
 
 function isPublicCacheablePath(path: string): boolean {
   return (
-    path.startsWith("/assets/") ||
-    path.startsWith("/lean-engine/") ||
+    staticAssetCacheControl(path) !== "no-store" ||
     path === "/openapi" ||
     path === "/openapi/" ||
     path === "/api/medcalc/calculators" ||
@@ -106,20 +106,25 @@ export function registerNativeRequestSecurity(
   const secureCookie = (c: Context) => secureHosts.has(c.req.header("host") ?? "");
 
   app.use("*", async (c, next) => {
-    // Clinical APIs (including SSE streams, which Hono tags as no-cache)
-    // must always stay no-store. Only explicitly allowlisted non-PHI
-    // public endpoints may opt into a public Cache-Control header.
-    c.header("Cache-Control", "no-store");
-    c.header("Pragma", "no-cache");
-    await next();
-    const cacheControl = c.res.headers.get("Cache-Control");
-    const allowPublic =
-      (c.req.method === "GET" || c.req.method === "HEAD") &&
-      isPublicCacheablePath(c.req.path) &&
-      cacheControl !== null &&
-      cacheControl.startsWith("public, ");
-    if (allowPublic) c.res.headers.delete("Pragma");
-    else c.header("Cache-Control", "no-store");
+    // Hono merges headers prepared before next() over a returned Response when CORS
+    // has accessed c.res. Make the decision on the final response, not a placeholder.
+    try {
+      await next();
+    } finally {
+      const { headers, status } = c.res;
+      const allowPublic =
+        (c.req.method === "GET" || c.req.method === "HEAD") &&
+        (status === 200 || status === 304) &&
+        isPublicCacheablePath(c.req.path) &&
+        headers.get("Cache-Control")?.startsWith("public, ") &&
+        !headers.has("Set-Cookie") &&
+        !headers.get("Content-Type")?.toLowerCase().startsWith("text/event-stream");
+      if (allowPublic) c.header("Pragma", undefined);
+      else {
+        c.header("Cache-Control", "no-store");
+        c.header("Pragma", "no-cache");
+      }
+    }
   });
   app.use("*", async (c, next) => {
     if (!hosts.has(c.req.header("host") ?? "")) {

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./patient": "./src/patient.ts",
+    "./assistant-history": "./src/assistant-history.ts",
     "./record": "./src/record.ts",
     "./longitudinal": "./src/longitudinal.ts",
     "./integrity": "./src/integrity.ts",

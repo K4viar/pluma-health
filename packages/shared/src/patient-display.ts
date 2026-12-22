@@ -38,3 +38,23 @@ export function nextReturnStartAt(): Date {
   date.setHours(9, 0, 0, 0);
   return date;
 }
+
+// Keep badge lists for the visible directory page, not every patient in the clinic.
+export function pagePatientGroups<G extends { readonly patientIds: readonly string[] }>(
+  patients: readonly { readonly id: string }[] | undefined,
+  groups: readonly G[] | undefined,
+): ReadonlyMap<string, readonly G[]> {
+  const badges = new Map<string, G[]>();
+  if (!patients?.length || !groups?.length) return badges;
+  for (const { id } of patients) badges.set(id, []);
+  for (const group of groups) {
+    let matched = 0;
+    for (const id of group.patientIds) {
+      const bucket = badges.get(id);
+      if (!bucket || bucket.at(-1) === group) continue;
+      bucket.push(group);
+      if (++matched === badges.size) break;
+    }
+  }
+  return badges;
+}

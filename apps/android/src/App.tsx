@@ -305,6 +305,7 @@ function Access({
             access.sessionChanged();
           if (
             event.type === "record.changed" ||
+            event.type === "audit.appended" ||
             event.type === "encounter.focus.changed" ||
             event.type === "ai.settings.changed"
           )

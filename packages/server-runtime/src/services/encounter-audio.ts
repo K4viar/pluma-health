@@ -55,6 +55,7 @@ import { releaseConfiguredStrata } from "./strata-gpu-handoff";
 const whisperMaxPcmBytes = 15 * 60 * 32000;
 const nemotronMaxPcmBytes = 120 * 60 * 32000;
 interface RecordingAccess {
+  readonly connectionEpoch: number;
   readonly actor: NativeActor;
   readonly scope: EncounterScope;
   readonly sessionId: string;
@@ -62,6 +63,7 @@ interface RecordingAccess {
 }
 
 interface Recording {
+  connectionEpoch: number;
   readonly access: RecordingAccess;
   readonly provider: SttProvider;
   readonly config: AudioStreamConfig;
@@ -126,12 +128,15 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
           throw new AppError("Sessão de áudio encerrada.", 401);
         return work(repo);
       });
-    const owned = (id: AudioStreamId, access: RecordingAccess) =>
+    const owned = (id: AudioStreamId, access: RecordingAccess, resuming = false) =>
       Effect.try({
         try: () => {
           const recording = recordings.get(id);
           if (
             !recording ||
+            (resuming
+              ? access.connectionEpoch < recording.connectionEpoch
+              : access.connectionEpoch !== recording.connectionEpoch) ||
             recording.access.actor.id !== access.actor.id ||
             recording.access.scope.vaultId !== access.scope.vaultId ||
             recording.access.scope.encounterId !== access.scope.encounterId ||
@@ -536,6 +541,7 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
               });
               const fiber = yield* transcribe.pipe(Effect.interruptible, Effect.forkIn(lifetime));
               const recording: Recording = {
+                connectionEpoch: access.connectionEpoch,
                 access,
                 provider,
                 config,
@@ -606,13 +612,16 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
       resume: (access: RecordingAccess, id: AudioStreamId, sequence: number) =>
         gate.withPermits(1)(
           Effect.gen(function* () {
-            const recording = yield* owned(id, access);
+            const recording = yield* owned(id, access, true);
             yield* authorize(access, () => undefined).pipe(
               Effect.tapError(() => clear(id, recording).pipe(Effect.ignore)),
             );
             if (recording.phase !== "recording")
               return yield* Effect.fail(new AppError("Fluxo já finalizado.", 409));
-            return yield* audio.resumeStream(id, sequence);
+            const ack = yield* audio.resumeStream(id, sequence);
+            // Fence delayed frames, aborts and handshakes from the old socket before replying.
+            recording.connectionEpoch = access.connectionEpoch;
+            return ack;
           }),
         ),
       abortDevice: (access: RecordingAccess, id: AudioStreamId) =>

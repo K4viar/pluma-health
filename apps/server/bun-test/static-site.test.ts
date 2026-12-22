@@ -138,3 +138,93 @@ test("only one cold fallback is processed at a time while embedded Brotli stays 
   expect(await (await one).text()).toBe("first");
   expect(await (await two).text()).toBe("second");
 });
+
+test("native middleware preserves public hashed assets and fails closed on other responses", async () => {
+  const { registerNativeRequestSecurity } = await import("../src/native-request-security");
+  const { makeNativeRuntime } = await import("@pluma/server-runtime/native-runtime");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "pluma-http-cache-"));
+  const runtime = makeNativeRuntime(join(dir, "synthetic.plumavault"));
+  try {
+    const app = new Hono();
+    const origin = "http://127.0.0.1:8071";
+    registerNativeRequestSecurity(app, { runtime, baseUrl: origin, webOrigin: origin });
+    const hashed = "/assets/ui-a1b2c3d4.js";
+    const publicHeaders = { "Cache-Control": "public, max-age=300" };
+    app.get(
+      "/assets/error-a1b2c3d4.js",
+      () => new Response(null, { status: 404, headers: publicHeaders }),
+    );
+    app.get(
+      "/assets/cookie-a1b2c3d4.js",
+      () => new Response(null, { headers: { ...publicHeaders, "Set-Cookie": "test=1" } }),
+    );
+    app.get(
+      "/assets/stream-a1b2c3d4.js",
+      () =>
+        new Response(null, { headers: { ...publicHeaders, "Content-Type": "text/event-stream" } }),
+    );
+    app.get("/api/patients", () => new Response("synthetic", { headers: publicHeaders }));
+    app.get(
+      "/api/events",
+      () =>
+        new Response(null, {
+          headers: { "Cache-Control": "no-cache", "Content-Type": "text/event-stream" },
+        }),
+    );
+    app.post(hashed, () => new Response(null, { headers: publicHeaders }));
+    const blob = compressedAsset("static");
+    const manifest = new File(
+      [
+        JSON.stringify(
+          [hashed, "/index.html", "/lean-engine/app.json"].map((url) => ({ url, br: blob.name })),
+        ),
+      ],
+      "pluma-assets-manifest.json",
+    );
+    await registerStaticSite(app, [origin], [blob, manifest]);
+    const request = (path: string, method = "GET", headers: Record<string, string> = {}) =>
+      app.request(origin + path, {
+        method,
+        headers: {
+          Host: new URL(origin).host,
+          Origin: origin,
+          "Accept-Encoding": "br",
+          ...headers,
+        },
+      });
+    for (const response of await Promise.all([request(hashed), request(hashed, "HEAD")])) {
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+      expect(response.headers.get("Pragma")).toBeNull();
+      expect(response.headers.get("Vary")).toContain("Accept-Encoding");
+      expect(response.headers.get("Vary")).toContain("Origin");
+      expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(response.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    }
+    const results = await Promise.all([
+      request("/api/patients"),
+      request("/api/events"),
+      request("/"),
+      request("/lean-engine/app.json"),
+      request("/assets/error-a1b2c3d4.js"),
+      request("/assets/cookie-a1b2c3d4.js"),
+      request("/assets/stream-a1b2c3d4.js"),
+      request(hashed, "POST"),
+      request(hashed, "GET", { Host: "unauthorized.invalid" }),
+      request(hashed, "GET", { "Accept-Encoding": "identity;q=0,*;q=0" }),
+    ]);
+    expect(results.map((r) => r.status)).toEqual([
+      200, 200, 200, 200, 404, 200, 200, 200, 403, 406,
+    ]);
+    for (const response of results) {
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.headers.get("Pragma")).toBe("no-cache");
+    }
+  } finally {
+    await runtime.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

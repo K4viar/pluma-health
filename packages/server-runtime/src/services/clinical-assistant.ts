@@ -15,13 +15,22 @@ import type {
   AssistantCitation,
   AssistantDocumentAssistInput,
   AssistantMessage,
-  AssistantThread,
+  AssistantTurnReceipt,
   CreateAssistantThreadInput,
   SendAssistantMessageInput,
 } from "@pluma/contracts/ai/assistant";
 import type { LibraryScope } from "@pluma/contracts/clinical/library";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { calculatorMetadata } from "@pluma/medcalc-core";
+import type { ClinicalEntity, ClinicalRecord } from "@pluma/clinical-facts/record";
+import {
+  assistantHistoryMessages,
+  encodeAssistantSegment,
+  verifyAssistantAppend,
+  assistantSegmentMaxBytes,
+  publicAssistantThread,
+  type AssistantSegment,
+} from "@pluma/projections/assistant-history";
 import { listEncounterTranscriptTurns } from "@pluma/projections/longitudinal";
 import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
@@ -39,6 +48,8 @@ interface ThreadQuery {
 }
 
 interface SendOptions {
+  receipt?: boolean;
+  baseRevision?: string | undefined;
   onDelta?: (chunk: string) => void;
   signal?: AbortSignal;
 }
@@ -442,14 +453,14 @@ function ownedThread(repo: NativeClinicalRepository, id: string, deleted = false
   const record = repo.context.find("assistantThread", id);
   if (!record || record.deleted !== deleted || record.entity.ownerUserId !== repo.context.actor.id)
     throw new AppError("Conversa não encontrada.", 404);
-  return record.entity;
+  return record;
 }
 
 const cancelled = () => new AppError("Geração interrompida.", 409);
 
 function save(
   repo: NativeClinicalRepository,
-  thread: AssistantThread,
+  thread: ClinicalEntity<"assistantThread">,
   reason: string,
   type?: string,
   tombstone?: boolean,
@@ -465,6 +476,84 @@ function save(
       ...(tombstone !== undefined && { tombstone }),
     },
   );
+}
+
+function completeThread(repo: NativeClinicalRepository, record: ClinicalRecord<"assistantThread">) {
+  return publicAssistantThread(
+    record.entity,
+    assistantHistoryMessages(repo.context.vault, record.scopeId, record.entity),
+  );
+}
+
+function appendTurn(
+  repo: NativeClinicalRepository,
+  record: ClinicalRecord<"assistantThread">,
+  messages: [AssistantMessage, AssistantMessage],
+  options: SendOptions,
+) {
+  const thread = record.entity;
+  const previous = thread.history ?? null;
+  const segment: AssistantSegment = {
+    version: 1,
+    threadId: thread.id,
+    ownerUserId: thread.ownerUserId,
+    patientId: thread.patientId,
+    consultationId: thread.consultationId,
+    previous,
+    // The first append copies any original v1 inline messages once. No prior signed fact is modified.
+    messages: previous ? messages : [...thread.messages, ...messages],
+  };
+  verifyAssistantAppend(thread, segment);
+  const blobId = newId();
+  const json = encodeAssistantSegment(segment);
+  if (Buffer.byteLength(json) > assistantSegmentMaxBytes)
+    throw new AppError(
+      "O conteúdo desta interação excede o limite de armazenamento por resposta.",
+      413,
+    );
+  const bytes = Buffer.from(json);
+  try {
+    // clinical.perform owns one SQLite transaction covering both blob and fact.
+    repo.context.vault.writeBlob(record.scopeId, blobId, [bytes]);
+  } finally {
+    bytes.fill(0);
+  }
+  const saved = save(
+    repo,
+    {
+      ...thread,
+      updatedAt: messages[1].createdAt,
+      messages: [],
+      history: {
+        blobId,
+        previousBlobId: previous?.blobId ?? null,
+        count: (previous?.count ?? thread.messages.length) + 2,
+      },
+    },
+    "Mensagens da conversa salvas",
+    "AssistantThreadTurnAppended.v1",
+  );
+  const committed = options.receipt
+    ? repo.context.require("assistantThread", thread.id).revision.factId
+    : undefined;
+  if (committed && options.baseRevision === record.revision.factId) {
+    const { messages: _messages, history: _history, ...metadata } = saved;
+    return {
+      kind: "assistant.turn.v1",
+      baseRevision: record.revision.factId,
+      messageCount: saved.history!.count,
+      thread: { ...metadata, revision: committed },
+      messages,
+    } satisfies AssistantTurnReceipt;
+  }
+  // A stale/missing base gets the authoritative full result. Never retry a committed POST.
+  return {
+    ...publicAssistantThread(saved, [
+      ...assistantHistoryMessages(repo.context.vault, record.scopeId, thread),
+      ...messages,
+    ]),
+    ...(committed && { revision: committed }),
+  };
 }
 
 const makeClinicalAssistant = Effect.gen(function* () {
@@ -652,18 +741,32 @@ const makeClinicalAssistant = Effect.gen(function* () {
               (!search || normalize(thread.title).includes(search)),
           )
           .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-          .map((thread) => ({ ...thread, messages: [] }));
+          .map((thread) => publicAssistantThread(thread, []));
       }),
-    getThread: (actor: NativeActor, threadId: string) =>
-      clinical.perform(actor, (repo) => ownedThread(repo, threadId)),
-    createThread: (actor: NativeActor, input: CreateAssistantThreadInput) =>
+    checkThread: (actor: NativeActor, threadId: string) =>
+      clinical.perform(actor, (repo) => {
+        ownedThread(repo, threadId);
+      }),
+    getThread: (actor: NativeActor, threadId: string, includeRevision = false) =>
+      clinical.perform(actor, (repo) => {
+        const record = ownedThread(repo, threadId);
+        return {
+          ...completeThread(repo, record),
+          ...(includeRevision && { revision: record.revision.factId }),
+        };
+      }),
+    createThread: (
+      actor: NativeActor,
+      input: CreateAssistantThreadInput,
+      includeRevision = false,
+    ) =>
       clinical.perform(actor, (repo) => {
         repo.context.writePermission("assistantThread");
         const { patient, encounter } = linkedPatient(repo, input.patientId, input.consultationId);
         const now = repo.context.now();
         const title = input.title.trim();
         if (!title) throw new AppError("Informe um título para a conversa.");
-        return save(
+        const saved = save(
           repo,
           {
             id: newId(),
@@ -677,20 +780,29 @@ const makeClinicalAssistant = Effect.gen(function* () {
           },
           "Conversa criada",
         );
+        return {
+          ...saved,
+          ...(includeRevision && {
+            revision: repo.context.require("assistantThread", saved.id).revision.factId,
+          }),
+        };
       }),
     renameThread: (actor: NativeActor, threadId: string, title: string) =>
       clinical.perform(actor, (repo) => {
-        const thread = ownedThread(repo, threadId);
+        const record = ownedThread(repo, threadId);
+        const thread = record.entity;
         if (!title.trim()) throw new AppError("Informe um título para a conversa.");
-        return save(
+        const saved = save(
           repo,
           { ...thread, title: title.trim(), updatedAt: repo.context.now(thread.updatedAt) },
           "Conversa renomeada",
         );
+        return completeThread(repo, { ...record, entity: saved });
       }),
     trashThread: (actor: NativeActor, threadId: string, reason = "Conversa enviada à lixeira") =>
       clinical.perform(actor, (repo) => {
-        const thread = ownedThread(repo, threadId);
+        const record = ownedThread(repo, threadId);
+        const thread = record.entity;
         const saved = save(
           repo,
           { ...thread, updatedAt: repo.context.now(thread.updatedAt) },
@@ -699,17 +811,19 @@ const makeClinicalAssistant = Effect.gen(function* () {
           true,
         );
         active.get(threadId)?.abort();
-        return saved;
+        return completeThread(repo, { ...record, entity: saved });
       }),
     restoreThread: (actor: NativeActor, threadId: string) =>
       clinical.perform(actor, (repo) => {
-        const thread = ownedThread(repo, threadId, true);
-        return save(
+        const record = ownedThread(repo, threadId, true);
+        const thread = record.entity;
+        const saved = save(
           repo,
           { ...thread, updatedAt: repo.context.now(thread.updatedAt) },
           "Conversa restaurada",
           "AssistantThreadRestored.v1",
         );
+        return completeThread(repo, { ...record, entity: saved });
       }),
     cancelGeneration: (actor: NativeActor, threadId: string) =>
       clinical.perform(actor, (repo) => {
@@ -752,11 +866,13 @@ const makeClinicalAssistant = Effect.gen(function* () {
             const snapshot = yield* clinical.perform(
               actor,
               (repo) => {
-                const thread = ownedThread(repo, threadId);
+                const { entity: thread, scopeId, revision } = ownedThread(repo, threadId);
                 if (signal.aborted || vaultAccessId(repo.context.vault) !== prepared.vaultId)
                   throw cancelled();
                 return {
-                  thread,
+                  patientId: thread.patientId,
+                  expectedHead: revision.head,
+                  history: assistantHistoryMessages(repo.context.vault, scopeId, thread, 12),
                   context: assistantContext(
                     repo,
                     thread.patientId,
@@ -771,7 +887,7 @@ const makeClinicalAssistant = Effect.gen(function* () {
               ...snapshot.context,
               effort: input.effort,
               quickAction: input.quickAction,
-              history: snapshot.thread.messages.slice(-12),
+              history: snapshot.history,
               attachments: input.attachments,
               content: prepared.instruction,
             };
@@ -785,19 +901,21 @@ const makeClinicalAssistant = Effect.gen(function* () {
                 actorId: actor.id,
                 kind: "assistant-thread",
                 subjectId: threadId,
-                patientId: snapshot.thread.patientId,
+                patientId: snapshot.patientId,
               },
             );
             return yield* clinical.perform(actor, (repo) => {
               if (signal.aborted || vaultAccessId(repo.context.vault) !== prepared.vaultId)
                 throw cancelled();
-              const thread = ownedThread(repo, threadId);
+              const record = ownedThread(repo, threadId);
+              repo.context.expected(record.revision.head, snapshot.expectedHead);
+              const thread = record.entity;
               if (thread.consultationId)
                 requireEncounterAi(repo.encounters.get(thread.consultationId));
               const base = { effort: input.effort, quickAction: input.quickAction };
               const createdAt = repo.context.now(thread.updatedAt);
               const updatedAt = repo.context.now(createdAt);
-              const messages: AssistantMessage[] = [
+              const messages: [AssistantMessage, AssistantMessage] = [
                 {
                   ...base,
                   id: newId(),
@@ -816,11 +934,7 @@ const makeClinicalAssistant = Effect.gen(function* () {
                   createdAt: updatedAt,
                 },
               ];
-              return save(
-                repo,
-                { ...thread, updatedAt, messages: [...thread.messages, ...messages] },
-                "Mensagens da conversa salvas",
-              );
+              return appendTurn(repo, record, messages, options);
             });
           }),
         );

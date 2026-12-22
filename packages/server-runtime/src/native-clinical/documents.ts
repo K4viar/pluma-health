@@ -20,8 +20,7 @@ import {
 import type { PatientDocument } from "@pluma/contracts/patient-document";
 import {
   renalMeasurements,
-  latestPossibleCollection,
-  listPatientLabs,
+  listPatientLabTimeline,
   listPatientVitals,
 } from "@pluma/projections/longitudinal";
 import { evaluateManualPrescriptionSafety } from "@pluma/clinical-domain/medication-safety";
@@ -100,18 +99,17 @@ export class NativeDocuments {
       .map(({ entity }) => entity)
       .filter(({ status }) => status === "active");
     const now = Date.parse(this.context.now());
-    const labs = listPatientLabs(this.context.vault, patientId).filter(
-      (lab) =>
-        latestPossibleCollection(lab) <= now &&
-        (lab.analyte === "egfr" || lab.analyte === "creatinine"),
+    const timeline = listPatientLabTimeline(this.context.vault, patientId).filter(
+      ({ lab, latest }) =>
+        latest <= now && (lab.analyte === "egfr" || lab.analyte === "creatinine"),
     );
-    const { egfrMlMin173m2 } = renalMeasurements(labs);
+    const { egfrMlMin173m2 } = renalMeasurements(timeline.map(({ lab }) => lab));
     const encounterCutoff =
       verifiedRenalEstimate && consultationId
         ? clinicDayBoundary(this.encounters.get(consultationId).consultationDate, "end")
         : -Infinity;
     const egfrNeedsReview =
-      egfrMlMin173m2 == null && labs.some((lab) => latestPossibleCollection(lab) > encounterCutoff);
+      egfrMlMin173m2 == null && timeline.some(({ latest }) => latest > encounterCutoff);
     return evaluateManualPrescriptionSafety(
       medications.map(({ medicationName, route }) => ({ name: medicationName, route })),
       {

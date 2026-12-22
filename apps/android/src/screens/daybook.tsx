@@ -6,7 +6,8 @@ import {
   googleCalendarConflictLabel,
   googleCalendarReadOnlyLabel,
 } from "@pluma/client-runtime/google-calendar";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useDisplayClock } from "../display-clock";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -116,11 +117,7 @@ const monthFormatter = new Intl.DateTimeFormat("pt-BR", {
 
 export function Dashboard({ hub, open, user }: ScreenProps) {
   const { colors } = useTheme();
-  const [nowMs, setNowMs] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  const nowMs = useDisplayClock(30_000);
   const today = localDay(new Date(nowMs));
   const [queueFilter, setQueueFilter] = useState("all");
   const canWrite = roleHasPermission(user.role, "clinical:write");

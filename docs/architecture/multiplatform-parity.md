@@ -63,6 +63,14 @@ Ao retornar ao primeiro plano, o Android oculta o prontuário e seus diálogos a
 revalidar o acesso. No emulador, o diálogo de exportação e seu texto ficaram ocultos
 enquanto a resposta estava pendente. A confirmação do acesso restaurou o rascunho.
 
+No app Android, **Documentos do paciente** salva cópias de até 48 MiB: esse tamanho
+gera 64 Mi caracteres Base64, o limite do seletor nativo. Um arquivo maior, como uma
+gravação PCM longa, não é baixado para depois ser rejeitado; a tela orienta a salvar
+o original pela Web ou pelo computador: entre no Pluma do mesmo servidor, abra o
+prontuário em **Pacientes → Exames → Arquivos** e, para gravações, use **Baixar arquivo**.
+O navegador usa sua própria sessão autenticada; não é preciso transferir credenciais
+do app. Isso não altera a gravação nem a cópia no cofre.
+
 Os indicadores de atividade Oxyn usam Canvas 2D na Web/Electron e Canvas nativo no Android,
 sem WebView ou callbacks JavaScript por quadro no cliente nativo. As famílias de pontos,
 anéis, ondas e anéis de voz preservam o texto de estado e os controles existentes; o Android

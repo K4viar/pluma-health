@@ -271,7 +271,7 @@ const changedQueries: Partial<
   Record<Extract<PlumaServerEvent, { type: "record.changed" }>["entityType"], readonly string[]>
 > = {
   patient: ["dashboard", "patients", "match", "menu-patients", "waiting-patient"],
-  patientExtended: ["patients"],
+  patientExtended: ["patients", "pending", "trash"],
   patientGroup: ["patient-groups", "patients"],
   appointment: ["agenda", "dashboard", "schedule-slots"],
   consultation: ["encounters", "dashboard", "agenda", "active-encounter"],
@@ -1098,6 +1098,11 @@ export function Workspace({
   useEffect(
     () =>
       hub.observeChanges((event) => {
+        if (event.type === "audit.appended") {
+          if (roleHasPermission(user.role, "audit:read"))
+            void client.invalidateQueries({ queryKey: ["audit"], exact: true });
+          return;
+        }
         if (event.type === "encounter.focus.changed") {
           void client.invalidateQueries({ queryKey: ["active-encounter"] });
           return;
@@ -1131,7 +1136,7 @@ export function Workspace({
         if (prefixes.includes("patients")) void invalidatePatientDirectory(client, { predicate });
         else void client.invalidateQueries({ predicate });
       }),
-    [hub, client],
+    [hub, client, user.role],
   );
 
   return (

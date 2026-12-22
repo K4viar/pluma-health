@@ -1408,8 +1408,8 @@ class UnlockedVault {
         const lookupCache = new Map<string, Buffer>();
         const ns = this.lookup("lookup-namespace/v1", namespace, lookupCache, lookupKey);
         const token = this.lookup(namespace, value, lookupCache, lookupKey);
-        // Fetch matching projections and their key envelopes in one SQLite
-        // join (LEFT JOIN preserves integrity failure if any row is missing).
+        // The (namespace, token, target_id) index yields ASCII UUIDs in JS string order.
+        // Consume one joined pair of envelopes at a time; missing rows still fail validation.
         const rows = this.sqlite
           .query<
             {
@@ -1433,12 +1433,11 @@ class UnlockedVault {
               "FROM lookup_tokens t " +
               "LEFT JOIN encrypted_projections p ON p.stream_id = t.target_id " +
               "LEFT JOIN key_envelopes k ON k.key_id = p.key_id " +
-              "WHERE t.namespace = ? AND t.token = ?",
+              "WHERE t.namespace = ? AND t.token = ? ORDER BY t.target_id",
           )
-          .all(ns, token)
-          .toSorted((a, b) => (a.targetId < b.targetId ? -1 : a.targetId > b.targetId ? 1 : 0));
+          .iterate(ns, token);
         const dataVersion = this.dataVersion();
-        return rows.map((joined) => {
+        return Array.from(rows, (joined) => {
           const streamId = joined.targetId;
           const cached = this.cachedHead(streamId, dataVersion);
           let head: ProjectionHead | DecodedFact | undefined;
@@ -1698,7 +1697,7 @@ class UnlockedVault {
 
   private replayStream(streamId: string, reducer: ProjectionReducer) {
     const history = this.streamHistory(streamId);
-    const projection = decode(ProjectionSchema, history.project(reducer));
+    const projection = decode(ProjectionSchema, history.project(reducer).current);
     const head = history.head;
     if (!head) throw new VaultError("integrity");
     this.writeProjection(head.header, head.contentHash, reducer.version, projection);
@@ -3178,6 +3177,7 @@ class UnlockedVault {
     reducer: ProjectionReducer,
     since?: number,
     visit?: (streamId: string, previous: Projection | null, current: Projection) => void,
+    visitFact?: (fact: DecodedFact, previous: Projection | null, current: Projection) => void,
   ): void {
     this.read(() => {
       const verified = this.verifyInternal(true);
@@ -3200,24 +3200,36 @@ class UnlockedVault {
               .iterate(since);
       for (const { streamId } of streams) {
         const history = new StreamHistory();
+        const changed = since !== undefined && visitFact ? new Set<string>() : undefined;
         let priorHead: string | null | undefined = since === undefined ? null : undefined;
         for (const row of this.streamRows(streamId)) {
           if (priorHead === undefined && since !== undefined && row.globalSeq > since)
             priorHead = history.head?.contentHash ?? null;
+          if (changed && row.globalSeq > since!) changed.add(row.factId);
           history.add(this.readFact(row));
         }
         const head = history.head;
         if (!head || priorHead === undefined) throw new VaultError("projection");
-        const projections = history.projections(reducer);
-        const projection = projections.get(head.contentHash);
+        // The effective head may be only the common ancestor of divergent tips. Validate each new
+        // transition against its own selected parent, including non-effective alternatives.
+        const checkedReducer = visitFact
+          ? ({
+              version: reducer.version,
+              reduce: (before, fact) => {
+                const current = reducer.reduce(before, fact);
+                if (!changed || changed.has(fact.header.factId)) visitFact(fact, before, current);
+                return current;
+              },
+            } satisfies typeof reducer)
+          : reducer;
+        const { current: projection, previous } = history.project(
+          checkedReducer,
+          visit ? priorHead : null,
+        );
         const actual = this.readProjectionCore(streamId, head);
         if (!projection || !actual || !canonicalBytes(projection).equals(canonicalBytes(actual)))
           throw new VaultError("projection");
-        if (visit) {
-          const previous = priorHead === null ? null : projections.get(priorHead);
-          if (previous === undefined) throw new VaultError("projection");
-          visit(streamId, previous, projection);
-        }
+        visit?.(streamId, previous, projection);
       }
     });
   }

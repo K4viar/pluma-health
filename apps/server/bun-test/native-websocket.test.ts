@@ -1,3 +1,4 @@
+import { auditEventListOutputSchema } from "@pluma/contracts/audit";
 import {
   clinicalFormDraftOutputSchema,
   consultationOutputSchema,
@@ -281,6 +282,20 @@ test("draft notices reach only their author's clients and reveal no draft conten
       ),
     ),
   );
+  const auditAccount = { ...account, email: "audit-only@example.invalid", role: "admin" };
+  expect((await api.send("/api/users", "POST", auditAccount)).status).toBe(201);
+  const auditCookie = cookie(
+    await api.send(
+      "/api/auth/sign-in/password",
+      "POST",
+      {
+        email: auditAccount.email,
+        password: auditAccount.password,
+      },
+      "",
+    ),
+  );
+  const auditor = await connection(api, auditCookie);
   const patient = await api.patient();
   const response = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
   const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
@@ -312,11 +327,41 @@ test("draft notices reach only their author's clients and reveal no draft conten
     });
     expect(JSON.stringify(message)).not.toContain("SYNTHETIC_DRAFT_CONTENT");
   }
+  const savedAudit = (m: ServerWebSocketMessage) =>
+    m.type === "server.event" &&
+    m.event.type === "audit.appended" &&
+    m.event.auditEventId === draft.revision;
+  for (const socket of [author, auditor])
+    expect(await socket.wait(savedAudit)).toMatchObject({
+      event: { type: "audit.appended", auditEventId: draft.revision },
+    });
   expect((await api.send(path, "DELETE", { expectedRevision: draft.revision })).ok).toBe(true);
   await peer.wait((m) => {
     const item = draftEvent(m);
     return !!item && item.revision === null;
   });
+  const deletedNotice = await auditor.wait(
+    (m) =>
+      m.type === "server.event" &&
+      m.event.type === "audit.appended" &&
+      m.event.auditEventId !== draft.revision,
+  );
+  if (deletedNotice.type !== "server.event" || deletedNotice.event.type !== "audit.appended")
+    throw new Error("Expected deletion audit notice");
+  const deletedId = deletedNotice.event.auditEventId;
+  expect(deletedNotice.event).toEqual({ type: "audit.appended", auditEventId: deletedId });
+  const audit = Schema.decodeUnknownSync(auditEventListOutputSchema)(
+    await (await api.send("/api/audit-events", "GET", undefined, auditCookie)).json(),
+  );
+  for (const [id, nativeType] of [
+    [draft.revision, "ClinicalFormDraftSaved.v1"],
+    [deletedId, "ClinicalFormDraftDiscarded.v1"],
+  ] as const) {
+    expect(audit.auditEvents.find((item) => item.id === id)).toMatchObject({
+      actorUserId: draft.authorUserId,
+      metadata: { nativeType },
+    });
+  }
   // This marker traverses the same event stream after the committed deletion.
   await api.runtime.runPromise(
     Effect.flatMap(EventBusService, (events) => events.publish({ type: "vault.security.changed" })),
@@ -324,6 +369,10 @@ test("draft notices reach only their author's clients and reveal no draft conten
   await outsider.wait(
     (m) => m.type === "server.event" && m.event.type === "vault.security.changed",
   );
+  expect(auditor.messages.some((m) => Boolean(draftEvent(m)))).toBe(false);
+  expect(
+    outsider.messages.some((m) => m.type === "server.event" && m.event.type === "audit.appended"),
+  ).toBe(false);
   expect(outsider.messages.some((m) => Boolean(draftEvent(m)))).toBe(false);
   expect(
     outsider.messages.some(

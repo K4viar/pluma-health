@@ -193,7 +193,9 @@ short-lived token. The token grants capture, draft editing and live transcript f
 Chart commits, proposal approvals and administration require a clinician session. The capture
 client hides clinical content while reconnecting and discards it on expiry or failed
 reauthorization. The browser sends sequenced 16 kHz PCM in 250–500 ms frames. The host stages
-audio in encrypted disk blobs with a retention deadline. Interim transcript tokens stay in
+each ordered frame on encrypted disk before acknowledging it. A host may advertise a bounded
+in-flight window when starting or resuming capture; otherwise the client waits for each ACK.
+Resuming fences the old socket and replays only the unacknowledged suffix. Audio has a retention deadline. Interim transcript tokens stay in
 memory and on the authorized socket. Each stable `TranscriptFinal` gets one encrypted WAL
 row, with retry deduplication. When a capture grant expires during a recording, the host
 finalizes the audio it already accepted if the originating clinician session and encounter

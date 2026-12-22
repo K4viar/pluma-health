@@ -218,11 +218,12 @@ export function createEncounterRealtimeClient(
   }
 
   function send(message: Control | Uint8Array<ArrayBuffer>) {
-    if (!hasAccess() || connection.kind !== "socket") return;
-    if (connection.socket.readyState !== WebSocket.OPEN) return;
+    if (!hasAccess() || connection.kind !== "socket") return false;
+    if (connection.socket.readyState !== WebSocket.OPEN) return false;
     connection.socket.send(
       message instanceof Uint8Array ? message : JSON.stringify(encodeControl(message)),
     );
+    return true;
   }
 
   function sendYjs(tag: number, payload: Uint8Array) {

@@ -5,6 +5,7 @@ import {
   type CreatePatientInput,
   type Patient,
 } from "@pluma/contracts/patient";
+import { pagePatientGroups } from "@pluma/shared/patient-display";
 import { NativePatientSearchResultSchema } from "@pluma/contracts/native-patient";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
@@ -14,7 +15,7 @@ import {
 } from "@pluma/contracts/clinical/workspace-ops";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { View } from "react-native";
 import type { ScreenProps } from "../../navigation";
 import {
@@ -181,6 +182,10 @@ export function PatientDirectory({
         },
       ),
   });
+  const memberships = useMemo(
+    () => pagePatientGroups(patients.data?.patients, groups.data?.groups),
+    [patients.data?.patients, groups.data?.groups],
+  );
   const counts = patients.data?.completeness;
   const addGroup = useMutation({
     mutationFn: () =>
@@ -405,24 +410,22 @@ export function PatientDirectory({
                     }
                     badge={
                       <View style={{ gap: 4, alignItems: "flex-end" }}>
-                        {groups.data?.groups
-                          .filter((g) => g.patientIds.includes(patient.id))
-                          .map((g) => (
-                            <Badge
-                              key={g.id}
-                              tone={
-                                g.color === "blue"
-                                  ? "blue"
-                                  : g.color === "rose"
-                                    ? "red"
-                                    : g.color === "amber"
-                                      ? "amber"
-                                      : "sage"
-                              }
-                            >
-                              {g.name}
-                            </Badge>
-                          ))}
+                        {memberships.get(patient.id)?.map((g) => (
+                          <Badge
+                            key={g.id}
+                            tone={
+                              g.color === "blue"
+                                ? "blue"
+                                : g.color === "rose"
+                                  ? "red"
+                                  : g.color === "amber"
+                                    ? "amber"
+                                    : "sage"
+                            }
+                          >
+                            {g.name}
+                          </Badge>
+                        ))}
                       </View>
                     }
                     last={index === rows.length - 1}

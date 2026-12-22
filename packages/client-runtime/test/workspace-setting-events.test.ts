@@ -12,6 +12,7 @@ test("workspace changes refresh their dependent panels and linked patient, not u
     environmentId: null,
   }));
   for (const [entityType, families, patientId] of [
+    ["notificationAlert", ["notifications"], null],
     ["notificationPreferences", ["notification-preferences"], null],
     ["apiKey", ["keys"], null],
     ["mcpServer", ["mcp"], null],

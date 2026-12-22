@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import {
+  bucketCalendarAppointments,
+  localCalendarDay,
   calendarDays,
   civilDate,
   layoutDayAppointments,
@@ -49,4 +51,32 @@ test("overlapping appointments are assigned non-overlapping lanes, preserving ou
   ]);
   expect(timelineFraction(timelineStart)).toBe(0);
   expect(timelineFraction(timelineEnd)).toBe(1);
+});
+
+const webDay = (date: Date) =>
+  new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+
+test("appointment bucketing matches local filters at midnight and DST boundaries in original order", () => {
+  const days = ["2026-03-07", "2026-03-08", "2026-11-01", "2026-11-02"];
+  const appointments = [
+    "2026-11-01T01:30:00-05:00",
+    "2026-11-01T01:30:00-04:00",
+    "2026-03-08T03:05:00-04:00",
+    "2026-03-08T00:10:00Z",
+    "2026-11-02T00:05:00+03:00",
+    "2026-12-31T12:00:00Z",
+  ].map((startsAt, id) => ({ id, startsAt }));
+  for (const key of [localCalendarDay, webDay]) {
+    let calls = 0;
+    const buckets = bucketCalendarAppointments(days, appointments, (date) => {
+      calls++;
+      return key(date);
+    });
+    expect(calls).toBe(appointments.length);
+    for (const day of days)
+      expect(buckets.get(day)).toEqual(
+        appointments.filter((a) => key(new Date(a.startsAt)) === day),
+      );
+    expect([...buckets.keys()]).toEqual(days);
+  }
 });

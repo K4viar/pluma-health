@@ -1,6 +1,7 @@
 import type { EncounterRealtimeClient, RoomPresence } from "@pluma/client-runtime/realtime";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { AppState, StyleSheet, View } from "react-native";
+import { useDisplayClock } from "../../display-clock";
 import type { Hub } from "../../hub";
 import { Action, Badge, Message, Section } from "../../ui";
 import { VoiceLevelMeter } from "./voice-meter";
@@ -13,14 +14,7 @@ export function formatDuration(seconds: number): string {
 }
 
 export function useSyncedDuration(startedAt: string | null | undefined, active: boolean): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!active || !startedAt) return undefined;
-    const sync = () => setNow(Date.now());
-    sync();
-    const timer = setInterval(sync, 1000);
-    return () => clearInterval(timer);
-  }, [active, startedAt]);
+  const now = useDisplayClock(1000, active && !!startedAt);
   if (!active || !startedAt) return 0;
   const parsed = Date.parse(startedAt);
   if (!Number.isFinite(parsed)) return 0;

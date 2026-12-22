@@ -7,6 +7,7 @@ import {
   EncounterClientControl,
   EncounterServerMessage,
   encounterBinaryKind,
+  pcmFlightWindow,
 } from "@pluma/contracts/realtime/protocol";
 import { DateTimeString, UuidString } from "@pluma/contracts/schema";
 import type { PresenceDetails, YjsRoomConnection } from "@pluma/realtime-sync";
@@ -36,6 +37,7 @@ const encodeMessage = Schema.encodeSync(EncounterServerMessage);
 const captureProtocol = /^pluma-capture\.([\w-]{43})$/u;
 const binaryLimit = 256 * 1024;
 const messageLimit = 32;
+let nextAudioConnectionEpoch = 0;
 
 export function registerNativeEncounterWebSocket(
   app: Hono,
@@ -103,10 +105,12 @@ export function registerNativeEncounterWebSocket(
           expiresAt: session.expiresAt,
         };
       };
+      const connectionEpoch = ++nextAudioConnectionEpoch;
       const initial = await getIdentity(true);
       headers.delete("sec-websocket-protocol");
       const { actor, scope } = initial;
       const audioAccess = {
+        connectionEpoch,
         actor,
         scope,
         sessionId: initial.sessionId,
@@ -475,7 +479,11 @@ export function registerNativeEncounterWebSocket(
                     return send(socket, {
                       version: 1,
                       type: "audio.ack",
-                      payload: { streamId: message.streamId, ...ack },
+                      payload: {
+                        streamId: message.streamId,
+                        ...ack,
+                        maxInFlightFrames: pcmFlightWindow,
+                      },
                     });
                   }
                 }

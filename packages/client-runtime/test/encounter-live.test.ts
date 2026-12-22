@@ -377,15 +377,13 @@ test("Y.Doc sync, capture-token audio resume, expired token revocation and MedCa
       const socket = openSocket(url, protocols);
       socket.addEventListener("open", () => negotiated.push(socket.protocol));
       socket.addEventListener("message", (event) => {
-        if (
-          !dropped &&
-          typeof event.data === "string" &&
-          event.data.includes('"type":"audio.ack"') &&
-          event.data.includes('"lastAckedSequence":0')
-        ) {
-          dropped = true;
+        if (dropped || typeof event.data !== "string") return;
+        if (!event.data.includes('"type":"audio.ack"')) return;
+        if (event.data.includes('"lastAckedSequence":0')) event.stopImmediatePropagation();
+        if (event.data.includes('"lastAckedSequence":1')) {
           event.stopImmediatePropagation();
-          socket.close(4001, "Synthetic mid-stream loss");
+          dropped = true;
+          socket.close(4001, "Synthetic loss after two staged frames");
         }
       });
       return socket;
@@ -396,16 +394,16 @@ test("Y.Doc sync, capture-token audio resume, expired token revocation and MedCa
   const started = sender.getStatus();
   if (started.state !== "recording") throw new Error("Audio did not start");
   await sender.pushPcmChunk(new Int16Array(4000).fill(-123));
+  const next = new Uint8Array(8000);
+  new DataView(next.buffer).setInt16(0, 456, true);
+  await sender.pushPcmChunk(next);
   await eventually(() =>
     expect(sender.getStatus()).toMatchObject({
       state: "resuming",
       lastAckedSequence: -1,
-      queuedFrames: 1,
+      queuedFrames: 2,
     }),
   );
-  const next = new Uint8Array(8000);
-  new DataView(next.buffer).setInt16(0, 456, true);
-  await sender.pushPcmChunk(next);
   await sender.pushPcmChunk(new Int16Array(4000).fill(789));
   expect(sender.getStatus()).toMatchObject({ lastAckedSequence: -1, queuedFrames: 3 });
   next.fill(0);

@@ -156,7 +156,10 @@ export const EncounterClientControl = Schema.Union([
 
 export const encounterBinaryKind = { syncStep1: 1, syncStep2: 2, yjsUpdate: 3, pcm: 4 } as const;
 
+// A v1 server advertises its ordered PCM window on start/resume only. Absence means one frame.
+export const pcmFlightWindow = 4;
 const ack = Schema.Struct({
+  maxInFlightFrames: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   streamId,
   lastAckedSequence: Schema.Int.check(Schema.isBetween({ minimum: -1, maximum: 0xffffffff })),
 });

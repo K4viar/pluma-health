@@ -4,6 +4,7 @@ import { OcrMediaType, ocrMaxBytes, ocrMediaTypes } from "@pluma/contracts/ai/oc
 import {
   maxPatientDocumentBytes,
   patientDocumentFileFormats,
+  type PatientDocument,
 } from "@pluma/contracts/patient-document";
 type FileAccess = {
   http: { accessEpoch: () => number | null };
@@ -129,6 +130,52 @@ export async function savePatientFile(
   checkAccess(hub, epoch);
   checkDeadline(deadline);
   return saved === true;
+}
+
+// PatientFiles.saveOutput accepts at most 64 Mi characters on the native bridge.
+// Three source bytes produce four Base64 characters; do not hydrate a file we cannot save.
+const maxDocumentExportBytes = 48 * 1024 * 1024;
+export function documentExportProblem(bytes: number) {
+  if (!Number.isSafeInteger(bytes) || bytes <= 0)
+    return "O tamanho do documento é inválido. Atualize o prontuário antes de salvar.";
+  if (bytes > maxDocumentExportBytes)
+    return "Este arquivo ultrapassa o limite de 48 MiB do aplicativo Android. No navegador ou computador, entre no Pluma do mesmo servidor. Em Pacientes, abra o prontuário → Exames → Arquivos e baixe o original. Para gravações, escolha “Baixar arquivo”.";
+  return null;
+}
+
+export async function saveSelectedPatientDocument(
+  hub: FileAccess & { documents: Pick<import("./hub").Hub["documents"], "getPatientDocument"> },
+  patientId: string,
+  selected: Pick<PatientDocument, "id" | "patientId" | "sizeBytes" | "signedPdf">,
+  openWhenSaved: boolean,
+) {
+  const epoch = hub.http.accessEpoch();
+  checkAccess(hub, epoch);
+  checkDeadline(hub.fileTransferDeadline());
+  const unavailable = "Este documento não está disponível neste prontuário.";
+  if (selected.patientId !== patientId) throw new Error(unavailable);
+  const problem = documentExportProblem(selected.sizeBytes);
+  if (problem) throw new Error(problem);
+  const { patientDocument: current } = await hub.documents.getPatientDocument(selected.id);
+  if (current.id !== selected.id || current.patientId !== patientId) throw new Error(unavailable);
+  if (current.signedPdf?.sha256 !== selected.signedPdf?.sha256)
+    throw new Error("O PDF assinado não corresponde ao arquivo selecionado.");
+  if (
+    current.sizeBytes !== selected.sizeBytes ||
+    current.contentBase64.length !== 4 * Math.ceil(current.sizeBytes / 3)
+  )
+    throw new Error("O tamanho do arquivo não corresponde ao documento selecionado.");
+  return savePatientFile(
+    hub,
+    {
+      fileName: current.fileName,
+      mimeType: current.mimeType,
+      content: current.contentBase64,
+      base64: true,
+      openWhenSaved,
+    },
+    epoch,
+  );
 }
 
 // The server verifies the archived bytes against signedPdf.sha256 before hydration.

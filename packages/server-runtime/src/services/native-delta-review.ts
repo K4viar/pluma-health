@@ -1,3 +1,7 @@
+import {
+  assistantHistoryMessages,
+  publicAssistantThread,
+} from "@pluma/projections/assistant-history";
 import { clinicalRecordDefinitions } from "@pluma/clinical-facts/record";
 import type { ClinicalRecord } from "@pluma/clinical-facts/record";
 import { NativePatientSchema, type NativeActor } from "@pluma/contracts/native-patient";
@@ -60,7 +64,12 @@ export function privateClinicalOwner(record: ClinicalRecord): string | null | un
   }
 }
 
-export function reviewProjection(projection: Projection, actor: NativeActor, write: boolean) {
+export function reviewProjection(
+  projection: Projection,
+  actor: NativeActor,
+  write: boolean,
+  vault?: Vault,
+) {
   const denied = new AppError("Permissão insuficiente.", 403);
   if (
     projection.lookups.some(
@@ -79,7 +88,10 @@ export function reviewProjection(projection: Projection, actor: NativeActor, wri
   const { kind, entity } = record;
   const permission = clinicalRecordDefinitions[kind].permission;
   if (
-    (write || permission === "settings:manage" || kind === "aiSettings") &&
+    (write ||
+      permission === "settings:manage" ||
+      kind === "aiSettings" ||
+      kind === "assistantThread") &&
     !roleHasPermission(actor.role, permission)
   )
     throw denied;
@@ -94,7 +106,14 @@ export function reviewProjection(projection: Projection, actor: NativeActor, wri
   )
     throw denied;
   let value: unknown = entity;
-  if (kind === "aiSettings") {
+  if (kind === "assistantThread" && "messages" in entity) {
+    if (!write && !vault) throw missingConflict();
+    // Resolve-only callers check authorization, not content. Never expose internal blob references.
+    value = publicAssistantThread(
+      entity,
+      vault ? assistantHistoryMessages(vault, record.scopeId, entity) : [],
+    );
+  } else if (kind === "aiSettings") {
     const settings = Schema.decodeUnknownSync(clinicalRecordDefinitions.aiSettings.schema)(entity);
     value = {
       ...publicSettings(settings),
@@ -113,9 +132,10 @@ export function reviewProjection(projection: Projection, actor: NativeActor, wri
 export function reviewRevision(
   branch: { fact: DecodedFact; projection: Projection },
   actor: NativeActor,
+  vault: Vault,
 ) {
   const { fact, projection } = branch;
-  const { value, deleted } = reviewProjection(projection, actor, false);
+  const { value, deleted } = reviewProjection(projection, actor, false, vault);
   return {
     revision: {
       factId: fact.header.factId,

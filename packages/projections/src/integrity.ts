@@ -8,7 +8,9 @@ import type { Vault } from "@pluma/vault-store";
 import { AppError } from "@pluma/shared/errors";
 import { validateDocumentPayload } from "@pluma/clinical-domain/payload";
 
-export const nativeGraphPolicy = "pluma/native-graph/v2";
+import { verifyAssistantAppendBlob } from "./assistant-history";
+
+export const nativeGraphPolicy = "pluma/native-graph/v4";
 
 export function validateNativeVaultOnOpen(vault: Vault, forceFull = false) {
   return vault.validateOnOpen(
@@ -26,29 +28,47 @@ function replayNativeGraph(vault: Vault, since: number | null): void {
   vault.readConsistently(() => {
     const check = referenceValidator(vault);
     const patientsWithChangedLinks = new Set<string>();
-    vault.verifyProjectionReplay(nativeVaultReducer, since ?? undefined, (_, previous, current) => {
-      if (
-        previous?.lookups.some(
-          (lookup) =>
-            lookup.namespace === "clinical-record-kind/v1" &&
-            (lookup.value === "appointment" || lookup.value === "consultation"),
-        ) &&
-        previous.lookups.some(
-          (prior) =>
-            !current.lookups.some(
-              (next) => prior.namespace === next.namespace && prior.value === next.value,
-            ),
+    vault.verifyProjectionReplay(
+      nativeVaultReducer,
+      since ?? undefined,
+      (_, previous, current) => {
+        if (
+          previous?.lookups.some(
+            (lookup) =>
+              lookup.namespace === "clinical-record-kind/v1" &&
+              (lookup.value === "appointment" || lookup.value === "consultation"),
+          ) &&
+          previous.lookups.some(
+            (prior) =>
+              !current.lookups.some(
+                (next) => prior.namespace === next.namespace && prior.value === next.value,
+              ),
+          )
+        ) {
+          const { entity } = decodeClinicalRecord(previous.value);
+          if ("patientId" in entity && entity.patientId)
+            patientsWithChangedLinks.add(entity.patientId);
+        }
+        if (current.lookups.some((lookup) => lookup.namespace === "clinical-record-kind/v1")) {
+          const record = decodeClinicalRecord(current.value);
+          if (!record.deleted) check(record);
+        }
+      },
+      (fact, previous, current) => {
+        if (fact.content.type !== "AssistantThreadTurnAppended.v1") return;
+        const prior = previous && decodeClinicalRecord(previous.value);
+        const next = decodeClinicalRecord(current.value);
+        if (
+          !prior ||
+          prior.kind !== "assistantThread" ||
+          !("messages" in prior.entity) ||
+          next.kind !== "assistantThread" ||
+          !("messages" in next.entity)
         )
-      ) {
-        const { entity } = decodeClinicalRecord(previous.value);
-        if ("patientId" in entity && entity.patientId)
-          patientsWithChangedLinks.add(entity.patientId);
-      }
-      if (current.lookups.some((lookup) => lookup.namespace === "clinical-record-kind/v1")) {
-        const record = decodeClinicalRecord(current.value);
-        if (!record.deleted) check(record);
-      }
-    });
+          throw new AppError("Histórico da conversa inválido no cofre.", 503);
+        verifyAssistantAppendBlob(vault, next.scopeId, prior.entity, next.entity);
+      },
+    );
     for (const patientId of patientsWithChangedLinks) {
       for (const kind of ClinicalRecordKindSchema.literals)
         for (const record of listClinicalRecords(vault, kind, patientId)) check(record);

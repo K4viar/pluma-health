@@ -19,7 +19,7 @@ import {
 } from "@pluma/shared/agenda-calendar";
 import type { CSSProperties } from "react";
 import { appointmentStatuses } from "./appointment-actions";
-import { formatAppointmentTime, localDateTimeInput } from "./appointment-editor";
+import { formatAppointmentTime } from "./appointment-editor";
 import { dateHeader } from "./calendar-dates";
 
 const weekdayIds: readonly Weekday[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -42,7 +42,7 @@ export function CalendarDay({
   month,
   today,
   currentMinute,
-  appointments,
+  dayAppointments,
   blocks,
   holidays,
   onCreate,
@@ -53,7 +53,7 @@ export function CalendarDay({
   month: boolean;
   today: string;
   currentMinute: number;
-  appointments: Appointment[];
+  dayAppointments: readonly Appointment[];
   blocks: readonly ScheduleBlock[];
   holidays: readonly { date: string; name: string; blocked: boolean }[];
   onCreate: ((startsAt: string) => void) | undefined;
@@ -86,12 +86,6 @@ export function CalendarDay({
         (block.kind === "full_period" ||
           (weekday !== undefined && block.weekdays.includes(weekday))),
   );
-  const dayAppointments = appointments.filter((appointment) =>
-    localDateTimeInput(new Date(appointment.startsAt)).startsWith(day),
-  );
-  const shaded =
-    holiday?.blocked || dayBlocks.some((block) => !block.external && block.kind === "full_period");
-  const { timed, outside } = layoutDayAppointments(dayAppointments);
   const markers = (
     <>
       {holiday ? (
@@ -145,6 +139,9 @@ export function CalendarDay({
       </div>
     );
 
+  const shaded =
+    holiday?.blocked || dayBlocks.some((block) => !block.external && block.kind === "full_period");
+  const { timed, outside } = layoutDayAppointments(dayAppointments);
   return (
     <div key={day} className="min-w-0 border-l border-clinical-border">
       <div className={`relative h-[39rem] ${shaded ? "bg-clinical-warning-surface/60" : ""}`}>

@@ -34,7 +34,8 @@ import {
 import { ProposedMedicationItem, type PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import {
   getPatientLongitudinalContext,
-  latestPossibleCollection,
+  listPatientLabTimeline,
+  listPatientVitals,
   renalMeasurements,
   listEncounterTranscriptTurns,
 } from "@pluma/projections/longitudinal";
@@ -63,26 +64,28 @@ export function encounterContext(repo: NativeClinicalRepository, id: string, wri
 
 function encounterChart(repo: NativeClinicalRepository, id: string, active = true) {
   const { encounter, patient } = encounterContext(repo, id, active);
-  const { activeMedications, activeAllergies, labs, vitals } = getPatientLongitudinalContext(
-    repo.context.vault,
-    patient.id,
-  );
-  const cutoff = Math.min(Date.now(), clinicDayBoundary(encounter.consultationDate, "end"));
-  return {
-    encounter,
-    patient,
-    activeMedications,
-    activeAllergies,
-    safetyLabels: repo.structured
-      .safety(patient.id)
-      .filter(
-        ({ status, category }) =>
-          status === "active" && (category === "problem" || category === "alert"),
-      )
-      .map(({ label }) => normalizeMedicationSafetyText(label)),
-    labs: labs.filter((lab) => latestPossibleCollection(lab) <= cutoff),
-    vitals: vitals.filter(({ takenAt }) => Date.parse(takenAt) <= cutoff),
-  };
+  const vault = repo.context.vault;
+  return vault.readConsistently(() => {
+    const timeline = listPatientLabTimeline(vault, patient.id);
+    const safety = repo.context
+      .list("patientSafety", patient.id)
+      .map(({ entity }) => entity)
+      .filter(({ status }) => status === "active");
+    const vitals = listPatientVitals(vault, patient.id);
+    const cutoff = Math.min(Date.now(), clinicDayBoundary(encounter.consultationDate, "end"));
+    return {
+      encounter,
+      patient,
+      activeMedications: safety.filter(({ category }) => category === "medication"),
+      activeAllergies: safety.filter(({ category }) => category === "allergy"),
+      safetyLabels: safety
+        .filter(({ category }) => category === "problem" || category === "alert")
+        .toSorted((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label))
+        .map(({ label }) => normalizeMedicationSafetyText(label)),
+      labs: timeline.filter(({ latest }) => latest <= cutoff).map(({ lab }) => lab),
+      vitals: vitals.filter(({ takenAt }) => Date.parse(takenAt) <= cutoff),
+    };
+  });
 }
 
 function rxPatient({

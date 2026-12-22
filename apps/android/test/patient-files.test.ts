@@ -73,3 +73,140 @@ test("expired or invalid deadlines block native file requests before a picker ca
     choosePatientFile({ ...expired, fileTransferDeadline: () => Number.NaN }),
   ).rejects.toThrow("acesso expirou");
 });
+
+const { documentExportProblem, saveSelectedPatientDocument } = await import("../src/patient-files");
+const archive = {
+  id: "file",
+  patientId: "synthetic",
+  consultationId: null,
+  documentType: "other" as const,
+  title: "Sintético",
+  ...selection,
+  resultText: "",
+  notes: "",
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
+  createdByUserId: "tester",
+};
+
+test("the exact native Base64 limit is accepted; a 30-minute PCM WAV never triggers hydration or SAF", async () => {
+  const cap = 48 * 1024 * 1024;
+  expect(documentExportProblem(cap)).toBeNull();
+  expect(documentExportProblem(cap - 1)).toBeNull();
+  expect(documentExportProblem(cap + 1)).toContain("48 MiB");
+  const tooBig = { ...archive, sizeBytes: 44 + 30 * 60 * 16_000 * 2 };
+  let requests = 0,
+    writes = 0;
+  const hub = {
+    ...noTimeout,
+    http: { accessEpoch: () => 1 },
+    documents: {
+      getPatientDocument: async () => {
+        requests++;
+        return { patientDocument: archive };
+      },
+    },
+  };
+  patientFilePicker.save = async () => {
+    writes++;
+    return true;
+  };
+  await expect(saveSelectedPatientDocument(hub, archive.patientId, tooBig, false)).rejects.toThrow(
+    "48 MiB",
+  );
+  expect(requests).toBe(0);
+  expect(writes).toBe(0);
+});
+
+test("small archive export still checks the patient, document, size and access epoch before writing", async () => {
+  let current = archive,
+    epoch: number | null = 2,
+    revoke = false,
+    writes = 0;
+  const hub = {
+    ...noTimeout,
+    http: { accessEpoch: () => epoch },
+    documents: {
+      getPatientDocument: async () => {
+        if (revoke) epoch = null;
+        return { patientDocument: current };
+      },
+    },
+  };
+  patientFilePicker.save = async () => {
+    writes++;
+    return true;
+  };
+  for (const changed of [
+    { ...archive, patientId: "different" },
+    { ...archive, id: "other" },
+    { ...archive, sizeBytes: 4 },
+    { ...archive, contentBase64: "" },
+  ]) {
+    current = changed;
+    await expect(
+      saveSelectedPatientDocument(hub, archive.patientId, archive, false),
+    ).rejects.toThrow();
+  }
+  current = archive;
+  revoke = true;
+  await expect(saveSelectedPatientDocument(hub, archive.patientId, archive, false)).rejects.toThrow(
+    "contexto de acesso mudou",
+  );
+  expect(writes).toBe(0);
+  revoke = false;
+  epoch = 3;
+  expect(await saveSelectedPatientDocument(hub, archive.patientId, archive, false)).toBe(true);
+  expect(writes).toBe(1);
+});
+
+test("a signed archive must still match the selected digest before passing original bytes and consent to SAF", async () => {
+  const sha256 = "a".repeat(64);
+  const signature = {
+    provider: "a1",
+    policyOid: "2.16.76.1.7.1.1.2.3",
+    sourceKind: "consultation",
+    sourceId: "synthetic-source",
+    sourceHead: "A".repeat(43),
+    patientHead: "B".repeat(43),
+    sha256,
+    contentSha256: sha256,
+    certificateSha256: "c".repeat(64),
+    evidenceDocumentId: "evidence",
+    signerUserId: "tester",
+    verifiedAt: "2026-01-01T00:00:00Z",
+  } as const;
+  const signed = {
+    ...archive,
+    fileName: "sintetico.pdf",
+    mimeType: "application/pdf",
+    signedPdf: signature,
+    sizeBytes: 4,
+    contentBase64: "JVBERg==",
+  };
+  let digest = "d".repeat(64);
+  const deadline = Date.now() + 60_000;
+  const hub = {
+    fileTransferDeadline: () => deadline,
+    http: { accessEpoch: () => 1 },
+    documents: {
+      getPatientDocument: async () => ({
+        patientDocument: { ...signed, signedPdf: { ...signature, sha256: digest } },
+      }),
+    },
+  };
+  const writes: unknown[][] = [];
+  patientFilePicker.save = async (...args) => {
+    writes.push(args);
+    return true;
+  };
+  await expect(saveSelectedPatientDocument(hub, signed.patientId, signed, true)).rejects.toThrow(
+    "não corresponde",
+  );
+  expect(writes).toEqual([]);
+  digest = sha256;
+  expect(await saveSelectedPatientDocument(hub, signed.patientId, signed, true)).toBe(true);
+  expect(writes).toEqual([
+    [signed.fileName, signed.mimeType, signed.contentBase64, true, true, deadline],
+  ]);
+});

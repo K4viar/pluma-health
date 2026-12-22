@@ -133,9 +133,17 @@ function keysForChangedRecord(
         ...patientKeys,
       ];
     case "notificationAlert":
-      return [keys.workspaceRoot, ...patientKeys];
+      return [[...keys.workspaceRoot, "notifications"], ...patientKeys];
     case "patientExtended":
-      return [keys.patientsRoot, keys.workspaceRoot, ...patientKeys];
+      // Archive/restore changes the directory, automatic pending items and trash.
+      return [
+        keys.patientsRoot,
+        [...keys.workspaceRoot, "directory"],
+        [...keys.workspaceRoot, "profile", ...(patientId ? [patientId] : [])],
+        pending,
+        trash,
+        ...patientKeys,
+      ];
     case "consultation":
       return [
         keys.globalEncounters,

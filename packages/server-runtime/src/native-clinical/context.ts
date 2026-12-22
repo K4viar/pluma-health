@@ -24,6 +24,9 @@ import { currentVaultActor } from "../services/native-authority";
 type Change = Extract<PlumaServerEvent, { type: "record.changed" }>;
 export class ClinicalContext {
   readonly changes: Change[] = [];
+  // The audit view lists committed facts by factId. One notification after the
+  // transaction is enough even when completion discards several private drafts.
+  lastDraftFactId: string | undefined;
   constructor(
     readonly vault: Vault,
     readonly actor: NativeActor,
@@ -152,6 +155,7 @@ export class ClinicalContext {
     if (!result) throw new AppError("Não foi possível salvar o registro.", 500);
     const change = clinicalRecordChange(result);
     if (change) this.changes.push(change);
+    if (change?.draft) this.lastDraftFactId = result.revision.factId;
     return result.entity;
   }
   expected(actual: string | number | null, expected: string | number | null): void {

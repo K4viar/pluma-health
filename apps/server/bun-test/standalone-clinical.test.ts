@@ -179,6 +179,18 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
         expect(actual).toBe(expected);
       }),
     );
+    const discovery = await request("/api/medcalc/calculators");
+    expect(discovery.status).toBe(200);
+    expect(discovery.headers.get("cache-control")).toBe("public, max-age=300");
+    const etag = discovery.headers.get("etag");
+    if (!etag) throw new Error("Missing catalog ETag");
+    await discovery.body?.cancel();
+    const revalidated = await fetch(origin + "/api/medcalc/calculators", {
+      headers: { Origin: origin, "If-None-Match": etag },
+    });
+    expect(revalidated.status).toBe(304);
+    expect(revalidated.headers.get("cache-control")).toBe("public, max-age=300");
+    expect(revalidated.headers.get("etag")).toBe(etag);
     const medcalc = await request("/api/medcalc/health");
     expect(medcalc.status).toBe(200);
     expect(await medcalc.json()).toMatchObject({ status: "ok", engineRuntime: "lean-native" });

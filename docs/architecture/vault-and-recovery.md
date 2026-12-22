@@ -69,6 +69,28 @@ Authenticated chunks store large payloads on disk. SQLite holds the blob metadat
 working vault, WAL and blobs stay on the hub. Ephemeral audio has a retention deadline.
 Verified copies preserve referenced durable blobs and omit temporary audio.
 
+Private assistant conversations append one durable, scope-encrypted segment per completed turn.
+The signed `AssistantThreadTurnAppended.v1` fact authenticates the head, previous blob ID and
+cumulative message count. Blob and head commit together; rename/trash/restore keep that head.
+The first append to an older inline conversation preserves its original messages in the first
+segment. Reads check scope, thread, owner, patient, consultation and chain counts; a missing or
+invalid segment is an error, not an empty history. Model calls read at most the latest 12
+messages. Lists use metadata. Ordinary GET and POST/SSE responses still return the full history.
+Updated Web and Android clients request a thread revision and opt into a turn receipt. When their
+base revision matches, the JSON response or SSE `done` contains only the new pair and thread
+metadata. A stale/missing base gets the complete authoritative thread with no second model call.
+Disconnected streams reconcile by reading; the client does not replay an ambiguous send.
+A receipt updates only a current, idle detail. If a GET is already in flight, the clients cancel it
+and reconcile with a post-commit GET so a delayed response cannot replace newer history.
+Independent real-time invalidation can also trigger a full read. Full recovery snapshots and signed deltas preserve these
+segments. On recovery and delta preflight, every new turn (including unselected conflict branches)
+is checked against its own signed predecessor. The first segment must match every field of the
+original inline prefix. The selective clinical archive is not a backup of private assistant conversations.
+
+Keep a verified pre-upgrade snapshot and upgrade every standalone/server hub before exchanging
+deltas. Earlier vault readers do not understand the new turn fact; wire compatibility with older
+clients does not make a vault writable or recoverable by an older hub after the first new turn.
+
 ## Signed history and rollback
 
 Facts bind stream, scope and sequence to their authenticated envelopes and signed device

@@ -1,7 +1,7 @@
 import { invalidateWorkspaceKey } from "../../lib/invalidate-directory";
-import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
+import { pagePatientGroups } from "@pluma/shared/patient-display";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { queryKeys } from "../../lib/api";
 import { workspaceApi, workspaceKey, type PatientMissingField } from "../../lib/api/workspace-ops";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
@@ -49,14 +49,10 @@ export function usePatientDirectory() {
   });
   const patients = patientsQuery.data?.patients ?? [];
   const total = patientsQuery.data?.total ?? 0;
-  const memberships = new Map<string, PatientGroup[]>();
-  for (const groupLocal of groups) {
-    for (const id of groupLocal.patientIds) {
-      const existing = memberships.get(id) ?? [];
-      existing.push(groupLocal);
-      memberships.set(id, existing);
-    }
-  }
+  const memberships = useMemo(
+    () => pagePatientGroups(patientsQuery.data?.patients, groupsQuery.data?.groups),
+    [patientsQuery.data?.patients, groupsQuery.data?.groups],
+  );
 
   async function refreshPatients() {
     await Promise.all([

@@ -46,6 +46,10 @@ export function assertPortableFact({ type, payload }: DecodedFact["content"]) {
 // reference. A new blob-referencing type must be added here.
 export const blobReferencingFactTypes = [
   "PatientDocumentArchived.v1",
+  "AssistantThreadTurnAppended.v1",
+  "AssistantThreadUpdated.v1",
+  "AssistantThreadTrashed.v1",
+  "AssistantThreadRestored.v1",
   "ConsultationCompleted.v1",
   "ConsultationReopened.v1",
   "ConsultationRestored.v1",
@@ -66,6 +70,16 @@ export function factBlob(fact: DecodedFact): string | undefined {
   if (!(blobReferencingFactTypes as readonly string[]).includes(type) || !("entity" in payload))
     return undefined;
   const entity = payload.entity;
+  if (type.startsWith("AssistantThread")) {
+    if (!entity || typeof entity !== "object" || !("history" in entity)) {
+      if (type === "AssistantThreadTurnAppended.v1") throw new VaultError("integrity");
+      return undefined; // Historical inline conversation.
+    }
+    const head = entity.history;
+    if (!head || typeof head !== "object" || !("blobId" in head) || typeof head.blobId !== "string")
+      throw new VaultError("integrity");
+    return head.blobId;
+  }
   if (
     entity &&
     typeof entity === "object" &&
