@@ -13,7 +13,12 @@ import { Cause, Context, Effect, Queue, Schema, Semaphore, Stream } from "effect
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { probeTorchVram, stopChild, type ObserveLocalProcess } from "./local-ai-backends";
+import {
+  probeTorchVram,
+  torchVramConfigKey,
+  stopChild,
+  type ObserveLocalProcess,
+} from "./local-ai-backends";
 import type { GpuScheduler } from "./gpu-scheduler";
 
 export const nemotronVramMib = 3500;
@@ -434,6 +439,15 @@ export const makeNemotronBackend = (
       yield* scheduler.register({
         id: "nemotron",
         vramMib: nemotronVramMib,
+        vramConfigKey: () => {
+          const installation = resolveInstallation();
+          return hasNemotronInstallation(installation)
+            ? JSON.stringify([
+                installation.models,
+                torchVramConfigKey(installation.python, nemotronVramMib, true),
+              ])
+            : "missing";
+        },
         resolveVramMib: () => {
           const installation = resolveInstallation();
           return hasNemotronInstallation(installation)

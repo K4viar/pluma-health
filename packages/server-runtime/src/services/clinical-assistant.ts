@@ -22,10 +22,7 @@ import type {
 import type { LibraryScope } from "@pluma/contracts/clinical/library";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { calculatorMetadata } from "@pluma/medcalc-core";
-import {
-  listEncounterTranscriptTurns,
-  latestPossibleCollection,
-} from "@pluma/projections/longitudinal";
+import { listEncounterTranscriptTurns } from "@pluma/projections/longitudinal";
 import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
 import { Context, Effect, Layer } from "effect";
@@ -170,10 +167,8 @@ function chartContext(
     Date.now(),
     encounter ? clinicDayBoundary(encounter.consultationDate, "end") : Date.now(),
   );
-  const labs = repo.structured
-    .labs(patient.id)
-    .filter((lab) => latestPossibleCollection(lab) <= cutoff);
-  for (const lab of labs.slice(-8))
+  const labs = repo.structured.labTimeline(patient.id).filter(({ latest }) => latest <= cutoff);
+  for (const { lab } of labs.slice(-8))
     add(
       "chart",
       lab.id,
@@ -218,46 +213,54 @@ const overviewCollectionDay = (date: string) => (date.length === 10 ? date : cli
 
 // Spread the laboratory budget across comparable series before adding history.
 // A repeated panel must not displace an older, different analyte.
-function overviewLabSelection(labs: ReturnType<NativeClinicalRepository["structured"]["labs"]>) {
-  const groups = new Map<string, typeof labs>();
-  const sorted = labs.toSorted(
-    (a, b) => latestPossibleCollection(b) - latestPossibleCollection(a) || a.id.localeCompare(b.id),
-  );
-  for (const lab of sorted) {
+function overviewLabSelection(
+  timeline: ReturnType<NativeClinicalRepository["structured"]["labTimeline"]>,
+) {
+  type Entry = (typeof timeline)[number] & { day: string };
+  const groups = new Map<string, Entry[]>();
+  // A plain reverse would invert the required ID order for equal collection times.
+  for (const entry of timeline.toSorted(
+    (a, b) => b.latest - a.latest || a.lab.id.localeCompare(b.lab.id),
+  )) {
+    const { lab } = entry;
     const key = JSON.stringify([lab.analyte, lab.unit]);
+    const dated = { ...entry, day: overviewCollectionDay(lab.measuredAt) };
     const group = groups.get(key);
-    if (group) group.push(lab);
-    else groups.set(key, [lab]);
+    if (group) group.push(dated);
+    else groups.set(key, [dated]);
   }
-  const latest: typeof labs = [];
-  const simultaneous: typeof labs = [];
-  const historical: typeof labs = [];
+  const budget = 32;
+  const latest: Entry[] = [];
+  const simultaneous: Entry[] = [];
+  const historical: Entry[] = [];
   for (const group of groups.values()) {
-    const first = group[0];
-    if (!first) continue;
-    const sameDay = group.filter(
-      (item) => overviewCollectionDay(item.measuredAt) === overviewCollectionDay(first.measuredAt),
-    );
-    const mostRecent = sameDay.some((item) => item.measuredAt.length === 10)
-      ? sameDay
-      : group.filter((item) => latestPossibleCollection(item) === latestPossibleCollection(first));
+    const first = group[0]!;
     latest.push(first);
-    simultaneous.push(...mostRecent.filter((item) => item.id !== first.id));
-    const previous = group.find(
-      (item) => overviewCollectionDay(item.measuredAt) !== overviewCollectionDay(first.measuredAt),
+    if (latest.length === budget) break;
+    // A date-only result keeps all results on that collection day. Otherwise only
+    // exact collection-time ties qualify, even when offsets differ.
+    const unknownTime = group.some(
+      ({ day, lab }) => day === first.day && lab.measuredAt.length === 10,
     );
-    const earliest = group.at(-1);
-    if (previous) historical.push(previous);
-    if (
-      earliest &&
-      previous &&
-      overviewCollectionDay(earliest.measuredAt) !== overviewCollectionDay(previous.measuredAt)
-    )
+    for (const item of group) {
+      if (simultaneous.length === budget) break;
+      if (
+        item.lab.id !== first.lab.id &&
+        (unknownTime ? item.day === first.day : item.latest === first.latest)
+      )
+        simultaneous.push(item);
+    }
+    const previous = group.find((item) => item.day !== first.day);
+    const earliest = group.at(-1)!;
+    if (previous && historical.length < budget) historical.push(previous);
+    if (previous && earliest.day !== previous.day && historical.length < budget)
       historical.push(earliest);
   }
   // The cap applies after coverage selection; exact original results are never averaged.
-  const selected = [...latest, ...simultaneous, ...historical].slice(0, 32);
-  return { selected, omitted: labs.length - selected.length };
+  const selected = [...latest, ...simultaneous, ...historical]
+    .slice(0, budget)
+    .map(({ lab }) => lab);
+  return { selected, omitted: timeline.length - selected.length };
 }
 
 // A bounded, explicit snapshot of finalized records. No transcripts, active drafts,
@@ -301,7 +304,7 @@ function patientOverviewContext(repo: NativeClinicalRepository, patientId: strin
   remaining = 14_000;
   const safety = repo.structured.safety(patientId).filter((item) => item.status === "active");
   const encounters = repo.encounters.list(patientId, "completed");
-  const allLabs = repo.structured.labs(patientId);
+  const timeline = repo.structured.labTimeline(patientId);
   const vitals = repo.structured.vitals(patientId);
   for (const item of bounded(
     safety.toSorted(
@@ -356,7 +359,7 @@ function patientOverviewContext(repo: NativeClinicalRepository, patientId: strin
   // Count skipped consultations once, including those excluded by the text budget.
   omittedSources = omittedBeforeEncounters + encounters.length - includedEncounters;
   remaining = 4_000;
-  const labs = overviewLabSelection(allLabs);
+  const labs = overviewLabSelection(timeline);
   omittedSources += labs.omitted;
   for (const lab of labs.selected)
     add(
@@ -380,7 +383,7 @@ function patientOverviewContext(repo: NativeClinicalRepository, patientId: strin
         summary,
         safety,
         encounters.map(({ id, updatedAt }) => [id, updatedAt]),
-        allLabs,
+        timeline.map(({ lab }) => lab),
         vitals,
         context.contextPii,
         sources,

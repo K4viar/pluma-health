@@ -173,6 +173,7 @@ describe("connection supervisor", () => {
         http: { fetch: async () => ticket(1) },
         cache: {
           invalidate() {},
+          invalidateDraft() {},
           setSession() {},
           clearPrivate() {},
           updateJob(key, update) {

@@ -805,3 +805,317 @@ test("cancelling a CPU-only cold start cleans up and lets waiting callers or shu
   expect(Exit.isFailure(await inflight)).toBe(true);
   expect(shutdownUnloads).toBe(1);
 });
+
+test("a pending device probe single-flights Nemotron without stalling warm OCR or OpenMed", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scheduler = yield* makeGpuScheduler({ readVram: () => Effect.succeed(null) });
+        for (const id of ["ocr", "openmed_pii"] as const) {
+          yield* scheduler.register({
+            id,
+            vramMib: 0,
+            load: () => Effect.void,
+            unload: () => Effect.void,
+          });
+          yield* scheduler.withLease(id, Effect.void);
+        }
+        const started = yield* Deferred.make<void>();
+        const finish = yield* Deferred.make<number>();
+        let probes = 0;
+        let loads = 0;
+        yield* scheduler.register({
+          id: "nemotron",
+          vramMib: 3500,
+          resolveVramMib: () =>
+            Effect.gen(function* () {
+              probes++;
+              yield* Deferred.succeed(started, undefined);
+              return yield* Deferred.await(finish);
+            }),
+          load: () =>
+            Effect.sync(() => {
+              loads++;
+            }),
+          unload: () => Effect.void,
+        });
+        const first = yield* Effect.forkChild(
+          scheduler.withLease("nemotron", Effect.succeed("first")),
+        );
+        yield* Deferred.await(started);
+        const second = yield* Effect.forkChild(
+          scheduler.withLease("nemotron", Effect.succeed("second")),
+        );
+        for (const id of ["ocr", "openmed_pii"] as const)
+          expect(
+            yield* scheduler.withLease(id, Effect.succeed(id)).pipe(Effect.timeout("1 second")),
+          ).toBe(id);
+        expect(yield* scheduler.evict("nemotron")).toBe(false);
+        expect(loads).toBe(0);
+        yield* Deferred.succeed(finish, 0);
+        expect(yield* Fiber.join(first)).toBe("first");
+        expect(yield* Fiber.join(second)).toBe("second");
+        expect([probes, loads]).toEqual([1, 1]);
+      }),
+    ),
+  );
+});
+
+for (const change of ["registration", "configuration"] as const) {
+  test(`a ${change} change invalidates an in-flight zero reservation before GPU admission`, async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const scheduler = yield* makeGpuScheduler({ readVram: () => Effect.succeed(null) });
+          let device = "cpu";
+          const firstProbe = yield* Deferred.make<void>();
+          const gpuProbe = yield* Deferred.make<void>();
+          const resume = yield* Deferred.make<void>();
+          let loads = 0;
+          let handoffs = 0;
+          const registration = {
+            id: "nemotron",
+            vramMib: 3500,
+            ...(change === "configuration" ? { vramConfigKey: () => device } : {}),
+            resolveVramMib: () =>
+              device === "cpu"
+                ? Deferred.succeed(firstProbe, undefined).pipe(
+                    Effect.andThen(Deferred.await(resume)),
+                    Effect.as(0),
+                  )
+                : Deferred.succeed(gpuProbe, undefined).pipe(Effect.as(3500)),
+            load: () =>
+              Effect.sync(() => {
+                loads++;
+              }),
+            unload: () => Effect.void,
+          } as const;
+          yield* scheduler.register(registration);
+          yield* scheduler.register({
+            id: "heavy_llm",
+            vramMib: 6000,
+            exclusive: true,
+            load: () => Effect.void,
+            unload: () => Effect.void,
+          });
+          const pending = yield* Effect.forkChild(
+            scheduler.withLease("nemotron", Effect.void, () =>
+              Effect.sync(() => {
+                handoffs++;
+              }),
+            ),
+          );
+          yield* Deferred.await(firstProbe);
+          // Occupy the GPU while the old CPU probe is stalled; admission must see this new lease.
+          yield* scheduler
+            .withLease(
+              "heavy_llm",
+              Effect.gen(function* () {
+                device = "gpu";
+                if (change === "registration") yield* scheduler.register(registration);
+                yield* Deferred.succeed(resume, undefined);
+                yield* Deferred.await(gpuProbe).pipe(Effect.timeout("1 second"));
+                expect(loads).toBe(0);
+                expect(handoffs).toBe(0);
+              }),
+            )
+            .pipe(Effect.timeout("2 seconds"));
+          yield* Fiber.join(pending);
+          expect([loads, handoffs]).toEqual([1, 1]);
+          expect(
+            (yield* scheduler.status()).slots.find((slot) => slot.id === "nemotron")?.vramMib,
+          ).toBe(3500);
+        }),
+      ),
+    );
+  });
+}
+
+test("probe interruption retries a waiting lease; runtime close cancels the replacement and wakes unregister", async () => {
+  const runtime = ManagedRuntime.make(
+    makeGpuSchedulerLayer({ readVram: () => Effect.succeed(null) }),
+  );
+  const scheduler = await runtime.runPromise(GpuScheduler);
+  const stages = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const;
+  let probes = 0;
+  let loads = 0;
+  let reaped = 0;
+  await runtime.runPromise(
+    scheduler.register({
+      id: "nemotron",
+      vramMib: 3500,
+      resolveVramMib: () =>
+        Effect.gen(function* () {
+          stages[probes++]?.resolve();
+          return yield* Effect.never;
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              reaped++;
+            }),
+          ),
+        ),
+      load: () =>
+        Effect.sync(() => {
+          loads++;
+        }),
+      unload: () => Effect.void,
+    }),
+  );
+  const ownerAbort = new AbortController();
+  const first = Effect.runPromiseExit(scheduler.withLease("nemotron", Effect.void), {
+    signal: ownerAbort.signal,
+  });
+  try {
+    await stages[0].promise;
+    // Exercise raw, caller-scoped acquire as well as withLease: scheduler shutdown must wake both.
+    const waiter = Effect.runPromiseExit(Effect.scoped(scheduler.acquire("nemotron")));
+    ownerAbort.abort();
+    expect(Exit.isFailure(await first)).toBe(true);
+    await stages[1].promise;
+    const unregistered = Effect.runPromise(scheduler.unregister("nemotron"));
+    await runtime.dispose();
+    expect(Exit.isFailure(await waiter)).toBe(true);
+    await unregistered;
+    expect([probes, reaped, loads]).toEqual([2, 2, 0]);
+  } finally {
+    ownerAbort.abort();
+    await runtime.dispose();
+  }
+});
+
+test("a failed device probe does not admit a lease; the next request retries", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scheduler = yield* makeGpuScheduler({ readVram: () => Effect.succeed(null) });
+        let probes = 0;
+        let loads = 0;
+        yield* scheduler.register({
+          id: "nemotron",
+          vramMib: 3500,
+          resolveVramMib: () => (++probes === 1 ? Effect.fail("probe failed") : Effect.succeed(0)),
+          load: () =>
+            Effect.sync(() => {
+              loads++;
+            }),
+          unload: () => Effect.void,
+        });
+        expect(
+          Exit.isFailure(yield* Effect.exit(scheduler.withLease("nemotron", Effect.void))),
+        ).toBe(true);
+        expect(loads).toBe(0);
+        yield* scheduler.withLease("nemotron", Effect.void);
+        expect([probes, loads]).toEqual([2, 1]);
+      }),
+    ),
+  );
+});
+
+test("changing the device of a resident CPU slot does not bypass a live exclusive GPU lease", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scheduler = yield* makeGpuScheduler({ readVram: () => Effect.succeed(null) });
+        let device = "cpu";
+        let loads = 0;
+        let unloads = 0;
+        const newProbe = yield* Deferred.make<void>();
+        yield* scheduler.register({
+          id: "nemotron",
+          vramMib: 3500,
+          vramConfigKey: () => device,
+          resolveVramMib: () =>
+            device === "cpu"
+              ? Effect.succeed(0)
+              : Deferred.succeed(newProbe, undefined).pipe(Effect.as(3500)),
+          load: () =>
+            Effect.sync(() => {
+              loads++;
+            }),
+          unload: () =>
+            Effect.sync(() => {
+              unloads++;
+            }),
+        });
+        yield* scheduler.register({
+          id: "heavy_llm",
+          vramMib: 6000,
+          exclusive: true,
+          load: () => Effect.void,
+          unload: () => Effect.void,
+        });
+        yield* scheduler.withLease("nemotron", Effect.void);
+        const entered = yield* Deferred.make<void>();
+        const leave = yield* Deferred.make<void>();
+        const heavy = yield* Effect.forkChild(
+          scheduler.withLease(
+            "heavy_llm",
+            Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(leave))),
+          ),
+        );
+        yield* Deferred.await(entered);
+        device = "gpu";
+        const lease = yield* Effect.forkChild(scheduler.withLease("nemotron", Effect.void));
+        yield* Deferred.await(newProbe).pipe(Effect.timeout("1 second"));
+        expect([loads, unloads]).toEqual([1, 1]);
+        yield* Deferred.succeed(leave, undefined);
+        yield* Fiber.join(heavy);
+        yield* Fiber.join(lease);
+        expect(loads).toBe(2);
+      }),
+    ),
+  );
+});
+
+test("unregistering a probed slot waiting for VRAM cannot turn its pending request into an unguarded lease", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scheduler = yield* makeGpuScheduler({ readVram: () => Effect.succeed(null) });
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let ran = false;
+        yield* scheduler.register({
+          id: "heavy_llm",
+          vramMib: 6000,
+          exclusive: true,
+          load: () => Effect.void,
+          unload: () => Effect.void,
+        });
+        yield* scheduler.register({
+          id: "nemotron",
+          vramMib: 3500,
+          resolveVramMib: () =>
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.as(3500),
+            ),
+          load: () => Effect.void,
+          unload: () => Effect.void,
+        });
+        const requestScope = yield* Effect.scope;
+        const pending = yield* scheduler.withLease(
+          "heavy_llm",
+          Effect.gen(function* () {
+            const request = yield* Effect.forkIn(
+              scheduler.withLease(
+                "nemotron",
+                Effect.sync(() => {
+                  ran = true;
+                }),
+              ),
+              requestScope,
+            );
+            yield* Deferred.await(started);
+            yield* Deferred.succeed(release, undefined);
+            yield* scheduler.unregister("nemotron");
+            return request;
+          }),
+        );
+        expect(Exit.isFailure(yield* Fiber.await(pending))).toBe(true);
+        expect(ran).toBe(false);
+      }),
+    ),
+  );
+});

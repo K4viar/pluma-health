@@ -320,7 +320,7 @@ export function makeHub(
     vault: createNativeVaultClient(origin, http),
     session: createSessionOperations(rpc),
     patients: createPatientOperations(rpc, { baseUrl: origin, accessEpoch, newRequestId }),
-    agenda: createAgendaOperations(rpc),
+    agenda: createAgendaOperations(rpc, { baseUrl: origin, accessEpoch }),
     consultations: createConsultationOperations(rpc),
     records: createClinicalRecordOperations(rpc),
     documents: createDocumentOperations(rpc),

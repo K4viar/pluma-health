@@ -62,7 +62,7 @@ function DocumentUpload({
       const { accessEpoch, ...content } = file;
       if (accessEpoch !== hub.http.accessEpoch())
         throw new Error("O contexto de acesso mudou. Selecione o arquivo novamente.");
-      return hub.documents.createPatientDocument({
+      return hub.documents.uploadPatientDocument({
         requestId,
         patientId: patient.id,
         consultationId: encounter?.id ?? null,

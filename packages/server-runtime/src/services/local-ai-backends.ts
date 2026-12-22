@@ -53,17 +53,27 @@ function torchPackageStamp(python: string): string {
   return "none";
 }
 
+export function torchVramConfigKey(python: string, vramMib: number, requireBf16 = false) {
+  let stamp: string;
+  try {
+    const info = statSync(python);
+    stamp = `${info.mtimeMs}:${info.size}`;
+  } catch {
+    stamp = "missing";
+  }
+  return JSON.stringify([
+    python,
+    stamp,
+    torchPackageStamp(python),
+    process.env.CUDA_VISIBLE_DEVICES ?? null,
+    vramMib,
+    requireBf16,
+  ]);
+}
+
 export function probeTorchVram(python: string, vramMib: number, requireBf16 = false) {
   return Effect.suspend(() => {
-    let stamp: string;
-    try {
-      const info = statSync(python);
-      stamp = `${info.mtimeMs}:${info.size}`;
-    } catch {
-      stamp = "missing";
-    }
-    const cudaVisible = process.env.CUDA_VISIBLE_DEVICES ?? "";
-    const key = `${python}|${stamp}|${torchPackageStamp(python)}|${cudaVisible}|${vramMib}|${requireBf16 ? "bf16" : "cuda"}`;
+    const key = torchVramConfigKey(python, vramMib, requireBf16);
     const cached = torchProbeCache.get(key);
     if (cached && Date.now() < cached.expiresAt)
       return Effect.tryPromise({

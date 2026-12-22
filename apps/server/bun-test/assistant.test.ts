@@ -25,6 +25,7 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
   let semanticStep = 0;
   let overviewSource = 1;
   let overviewCalls = 0;
+  const tiedLabs: { id: string; excerpt: string }[] = [];
   const model = new MockLanguageModelV4({
     doGenerate: async ({ prompt, responseFormat }) => {
       if (responseFormat?.type === "json") {
@@ -34,6 +35,22 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
           expect(promptText).toContain(ownFinding);
           expect(promptText).not.toContain(foreignFinding);
           expect(promptText).not.toContain("Nota manual atual");
+          if (overviewCalls === 1) {
+            // Coverage precedes simultaneous results, with ascending IDs at the tied instant.
+            const ordered = tiedLabs.toSorted((a, b) => a.id.localeCompare(b.id));
+            const expected = [
+              ordered[0]!.excerpt,
+              "sodium: 140 mmol/L",
+              ...ordered.slice(1, 31).map(({ excerpt }) => excerpt),
+            ];
+            let previous = -1;
+            for (const excerpt of expected) {
+              const index = promptText.indexOf(excerpt);
+              expect(index).toBeGreaterThan(previous);
+              previous = index;
+            }
+            expect(promptText).not.toContain(ordered[31]!.excerpt);
+          }
           return {
             content: [
               {
@@ -187,9 +204,21 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
         analyte: "creatinine",
         value: 1 + index / 100,
         unit: "mg/dL",
+        measuredAt: index % 2 ? "2026-01-13T14:00:00Z" : "2026-01-13T11:00:00-03:00",
       });
       expect(lab.status).toBe(201);
+      const result = Schema.decodeUnknownSync(
+        Schema.Struct({ id: Schema.String, value: Schema.Number }),
+      )(await lab.json());
+      tiedLabs.push({ id: result.id, excerpt: `creatinine: ${result.value} mg/dL` });
     }
+    const sodium = await api.send("/api/patients/" + first.id + "/labs", "POST", {
+      analyte: "sodium",
+      value: 140,
+      unit: "mmol/L",
+      measuredAt: "2025-12-01T11:00:00-03:00",
+    });
+    expect(sodium.status).toBe(201);
     const overviewPath = "/api/assistant/patients/" + first.id + "/overview-summary";
     const overview = await api.send(overviewPath, "POST");
     expect(overview.status).toBe(200);

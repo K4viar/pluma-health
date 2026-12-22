@@ -11,6 +11,7 @@ type QueryKeys = ReturnType<typeof createQueryKeys>;
 
 export interface ServerEventCache {
   invalidate(key: ClientQueryKey): void;
+  invalidateDraft(key: ClientQueryKey, revision: string | null): void;
   setSession(key: ClientQueryKey, session: SessionStatus): void;
   updateJob(key: ClientQueryKey, update: (previous?: JobDetails) => JobDetails | undefined): void;
   clearPrivate(): void;
@@ -37,6 +38,14 @@ export function applyServerEvent(
       cache.invalidate(keys.environment);
       break;
     case "record.changed":
+      if (event.draft) {
+        const key =
+          event.draft.kind === "encounterDraft"
+            ? keys.encounterDraft(event.entityId)
+            : keys.clinicalFormDraft(event.entityId, event.draft.formType);
+        cache.invalidateDraft(key, event.draft.revision);
+        break;
+      }
       for (const key of keysForChangedRecord(event, keys)) cache.invalidate(key);
       break;
     case "encounter.focus.changed":
@@ -107,13 +116,23 @@ function keysForChangedRecord(
       return [keys.clinicalLibraryRoot, keys.consultationTemplates];
     case "assistantThread":
       return [keys.assistantThreadsRoot, keys.assistantThreadRoot, trash, ...patientKeys];
-    case "pendingItem":
-    case "notificationAlert":
     case "notificationPreferences":
+      return [[...keys.workspaceRoot, "notification-preferences"], ...patientKeys];
     case "apiKey":
+      return [[...keys.workspaceRoot, "keys"], ...patientKeys];
     case "mcpServer":
+      return [[...keys.workspaceRoot, "mcp"], ...patientKeys];
     case "googleCalendarBinding":
+      return [[...keys.workspaceRoot, "calendar"], ...patientKeys];
+    case "pendingItem":
+      return [pending, trash, ...patientKeys];
     case "patientGroup":
+      return [
+        [...keys.workspaceRoot, "groups"],
+        [...keys.workspaceRoot, "directory"],
+        ...patientKeys,
+      ];
+    case "notificationAlert":
       return [keys.workspaceRoot, ...patientKeys];
     case "patientExtended":
       return [keys.patientsRoot, keys.workspaceRoot, ...patientKeys];
@@ -147,7 +166,6 @@ function keysForChangedRecord(
         keys.patientsRoot,
         patient,
         [...keys.workspaceRoot, "directory"],
-        [...keys.workspaceRoot, "completeness"],
         keys.globalEncounters,
       ];
     case "prescription":

@@ -20,6 +20,9 @@ export function requireEncounterAi(encounter: Consultation) {
   if (!consultationAllowsAi(encounter.aiPreference))
     throw new AppError("Este atendimento está no modo sem IA.", 409);
 }
+const newestEncounterFirst = (a: Consultation, b: Consultation) =>
+  b.consultationDate.localeCompare(a.consultationDate) || b.updatedAt.localeCompare(a.updatedAt);
+
 export class NativeEncounters {
   constructor(private readonly context: ClinicalContext) {}
   list(patientId: string, status?: string) {
@@ -27,11 +30,7 @@ export class NativeEncounters {
       .list("consultation", patientId)
       .filter(({ entity }) => !status || entity.status === status)
       .map(({ entity }) => withRenderedHtml(entity))
-      .toSorted(
-        (a, b) =>
-          b.consultationDate.localeCompare(a.consultationDate) ||
-          b.updatedAt.localeCompare(a.updatedAt),
-      );
+      .toSorted(newestEncounterFirst);
   }
   get(id: string) {
     return withRenderedHtml(this.context.require("consultation", id).entity);
@@ -74,13 +73,18 @@ export class NativeEncounters {
         ["completed", "cancelled", "no_show"].includes(appointment.status))
     )
       throw new AppError("Agendamento indisponível ou vinculado a outro paciente.", 409);
-    const all = this.list(data.patientId);
-    const existing = data.appointmentId
-      ? all.find((value) => value.appointmentId === data.appointmentId)
-      : all.find((value) => value.status === "in_progress");
-    if (existing) return existing;
-    if (all.some((value) => value.status === "in_progress"))
-      throw new AppError("Conclua o atendimento ativo antes de iniciar outro.", 409);
+    // Preserve the same first match as the sorted public list, without
+    // rendering a patient's entire note history to inspect status and linkage.
+    let existing: Consultation | undefined;
+    let hasActive = false;
+    for (const { entity } of this.context.list("consultation", data.patientId)) {
+      const active = entity.status === "in_progress";
+      if (active) hasActive = true;
+      const matches = data.appointmentId ? entity.appointmentId === data.appointmentId : active;
+      if (matches && (!existing || newestEncounterFirst(entity, existing) < 0)) existing = entity;
+    }
+    if (existing) return withRenderedHtml(existing);
+    if (hasActive) throw new AppError("Conclua o atendimento ativo antes de iniciar outro.", 409);
     const library = new NativeLibrary(this.context);
     const template =
       data.templateId === undefined
@@ -285,7 +289,11 @@ export class NativeEncounters {
     const current = this.get(id);
     this.context.writePermission();
     if (current.status === "in_progress") return current;
-    if (this.list(current.patientId, "in_progress").some((value) => value.id !== id))
+    if (
+      this.context
+        .list("consultation", current.patientId)
+        .some(({ entity }) => entity.status === "in_progress" && entity.id !== id)
+    )
       throw new AppError("Conclua o atendimento ativo antes de reabrir este.", 409);
     const result = this.context.save(
       "consultation",

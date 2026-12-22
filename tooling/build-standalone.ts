@@ -128,6 +128,7 @@ const allowed = new Set([
   ".ttf",
   ".bcmap",
   ".gz",
+  ".wasm",
   ".pfb",
   ".md",
   ".json",
@@ -165,7 +166,7 @@ try {
   const entries = files.map((file) => {
     const url = "/" + file;
     const bytes = readFileSync(join(dist, file));
-    if (/\.(?:html|m?js|css|svg|json|md)$/u.test(file)) {
+    if (/\.(?:html|m?js|css|svg|json|md|wasm)$/u.test(file)) {
       const br = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } });
       // Embed only Brotli (every supported Chromium/WebView client supports br,
       // and static-site.ts decompresses on demand for non-br clients).

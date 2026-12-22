@@ -9,7 +9,7 @@ import { AppError } from "@pluma/shared/errors";
 import { GpuScheduler } from "../gpu-scheduler";
 import { NativeOcr } from "../ocr-backend";
 import { nemotronVramMib, testNemotronInstallation } from "../nemotron-transcription";
-import { probeTorchVram, reserveEphemeralPort } from "../local-ai-backends";
+import { probeTorchVram, reserveEphemeralPort, torchVramConfigKey } from "../local-ai-backends";
 import { LocalResources } from "./manager";
 import { PortableProcesses } from "./processes";
 import { runProgram } from "./artifacts";
@@ -127,6 +127,7 @@ export class ManagedResources {
         exclusive: true,
         vramMib: id === "transcription" ? nemotronVramMib : 9600,
         ...(id === "transcription" && {
+          vramConfigKey: () => torchVramConfigKey(files.python, nemotronVramMib, true),
           resolveVramMib: () => probeTorchVram(files.python, nemotronVramMib, true),
         }),
         idleUnloadMs: 0,

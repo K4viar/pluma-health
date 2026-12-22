@@ -128,7 +128,6 @@ export const workspaceApi = {
     apiFetch(profileResult, `patients/${id}/extended`, "$put", input),
   archive: (id: string, reason: string) =>
     apiFetch(profileResult, `patients/${id}/archive`, "$post", { reason }),
-  completeness: () => apiFetch(completeness, "patients-completeness"),
   listPending: (
     filter: {
       scope?: PendingScope;

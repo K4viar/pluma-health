@@ -87,13 +87,17 @@ export function renalMeasurements(labs: readonly Lab[]) {
   };
 }
 
-export function listPatientLabs(vault: Vault, patientId: string) {
+export function listPatientLabTimeline(vault: Vault, patientId: string) {
   return listClinicalRecords(vault, "labResult", decodeUuid(patientId))
-    .map(versionedLabResult)
-    .toSorted(
-      (a, b) =>
-        latestPossibleCollection(a) - latestPossibleCollection(b) || a.id.localeCompare(b.id),
-    );
+    .map((record) => {
+      const lab = versionedLabResult(record);
+      return { lab, latest: latestPossibleCollection(lab) };
+    })
+    .toSorted((a, b) => a.latest - b.latest || a.lab.id.localeCompare(b.lab.id));
+}
+
+export function listPatientLabs(vault: Vault, patientId: string) {
+  return listPatientLabTimeline(vault, patientId).map(({ lab }) => lab);
 }
 
 export function listPatientCreatinine(vault: Vault, patientId: string) {

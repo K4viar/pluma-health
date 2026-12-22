@@ -120,6 +120,8 @@ async function persistEncounterDraft(input: EncounterDraftPersistence): Promise<
     return;
   }
 
+  const epoch = getAccessEpoch();
+  const draftKey = queryKeys.encounterDraft(encounterId);
   const capturedVersion = editVersionRef.current;
   setDraftStatus("saving");
   setDraftError(null);
@@ -137,9 +139,11 @@ async function persistEncounterDraft(input: EncounterDraftPersistence): Promise<
     async () => {
       try {
         const saved = await request;
+        if (epoch === null || epoch !== getAccessEpoch())
+          throw new Error("O acesso ao atendimento mudou.");
         draftRevisionRef.current = saved.revision;
         savedDraftVersionRef.current = capturedVersion;
-        queryClient.setQueryData(queryKeys.encounterDraft(encounterId), { draft: saved });
+        queryClient.setQueryData(draftKey, { draft: saved });
         if (editVersionRef.current === capturedVersion) {
           setDraftStatus("autosaved");
         } else {

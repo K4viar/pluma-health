@@ -170,6 +170,11 @@ test("renders vital and lab evolution charts with keyboard inspection, compariso
   await ldlLegend.click();
   await expect(ldlLegend).toHaveAttribute("aria-pressed", "true");
 
+  const labToggle = page.getByText("Evolução dos exames laboratoriais", { exact: true });
+  await labToggle.click();
+  await expect(page.locator("#overview-labs figure")).toHaveCount(0);
+  await labToggle.click();
+  await expect(page.locator("#overview-labs figcaption")).toContainText("Perfil lipídico");
   await expectNoSeriousAccessibilityViolations(page);
 
   const shotDir = process.env.PLUMA_TRENDS_SCREENSHOT_DIR;

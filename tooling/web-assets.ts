@@ -48,10 +48,15 @@ export function listWebAssets() {
     ["ocr/core/LICENSE", join(tesseractCoreRoot, "LICENSE")],
     ["ocr/lang/por.traineddata.gz", join(porRoot, "4.0.0_best_int", "por.traineddata.gz")],
     ["ocr/lang/README.md", join(porRoot, "README.md")],
-    ...["lstm", "simd-lstm", "relaxedsimd-lstm"].map((variant) => [
-      "ocr/core/tesseract-core-" + variant + ".wasm.js",
-      join(tesseractCoreRoot, "tesseract-core-" + variant + ".wasm.js"),
-    ]),
+    ...["lstm", "simd-lstm", "relaxedsimd-lstm"].flatMap((variant) => {
+      const stem = "tesseract-core-" + variant;
+      // Keep the URL chosen by tesseract.js feature detection but use the split loader.
+      // Emscripten resolves the WASM relative to self.location (/ocr/worker.min.js).
+      return [
+        ["ocr/core/" + stem + ".wasm.js", join(tesseractCoreRoot, stem + ".js")],
+        ["ocr/" + stem + ".wasm", join(tesseractCoreRoot, stem + ".wasm")],
+      ];
+    }),
   ] as const;
   const ocrAssets = ocrFiles.map(([name, path]) => ({
     name,

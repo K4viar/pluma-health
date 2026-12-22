@@ -1,3 +1,4 @@
+import { invalidateWorkspaceKey } from "../../lib/invalidate-directory";
 import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -21,14 +22,6 @@ export function usePatientDirectory() {
   });
   const groups = groupsQuery.data?.groups ?? [];
   const group = groups.find((item) => item.id === groupId);
-  const completenessKey = workspaceKey("completeness");
-  const counts = useQuery({
-    queryKey: completenessKey,
-    queryFn: workspaceApi.completeness,
-    // Seeded from the single-pass patient directory query so opening /patients
-    // does not hydrate and decrypt the full patient population twice.
-    enabled: false,
-  });
   const patientsQuery = useQuery({
     queryKey: workspaceKey(
       "directory",
@@ -38,28 +31,21 @@ export function usePatientDirectory() {
       missing ?? null,
       offset,
     ),
-    queryFn: async ({ signal }) => {
-      const targetCompletenessKey = completenessKey;
-      const completenessState = queryClient.getQueryState(targetCompletenessKey);
-      const includeCompleteness = !completenessState?.data || completenessState.isInvalidated;
-      const result = await workspaceApi.listPatients(
+    queryFn: ({ signal }) =>
+      workspaceApi.listPatients(
         {
           search: debouncedSearch,
           order,
           ...(groupId ? { groupId } : {}),
           ...(missing ? { missing } : {}),
-          ...(includeCompleteness ? { includeCompleteness: true } : {}),
+          includeCompleteness: true,
           offset,
           limit: patientPageSize,
         },
         signal,
-      );
-      if (result.completeness) {
-        queryClient.setQueryData(targetCompletenessKey, result.completeness);
-      }
-      return result;
-    },
-    placeholderData: (previous) => previous,
+      ),
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === workspaceKey()[1] ? previous : undefined,
   });
   const patients = patientsQuery.data?.patients ?? [];
   const total = patientsQuery.data?.total ?? 0;
@@ -74,8 +60,7 @@ export function usePatientDirectory() {
 
   async function refreshPatients() {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: workspaceKey("directory") }),
-      queryClient.invalidateQueries({ queryKey: workspaceKey("completeness") }),
+      invalidateWorkspaceKey(queryClient, workspaceKey("directory")),
       queryClient.invalidateQueries({ queryKey: workspaceKey("trash") }),
       queryClient.invalidateQueries({ queryKey: queryKeys.patientsRoot }),
     ]);
@@ -95,7 +80,7 @@ export function usePatientDirectory() {
     groupsQuery,
     groups,
     group,
-    counts,
+    counts: patientsQuery.data?.completeness,
     patientsQuery,
     patients,
     total,

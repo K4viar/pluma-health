@@ -1,3 +1,4 @@
+import { invalidatePatientDirectory, patientDirectoryPrefix } from "../../directory-query";
 import {
   createPatientInputSchema,
   isValidCpf,
@@ -154,18 +155,11 @@ export function PatientDirectory({
     enabled: canRead,
     queryFn: () => hub.request("/api/patient-groups", patientGroupsSchema),
   });
-  const counts = useQuery({
-    queryKey: ["patients", "completeness"],
-    enabled: false,
-    queryFn: () => hub.request("/api/patients-completeness", patientCompletenessSummarySchema),
-  });
   const patients = useQuery({
-    queryKey: ["patients", search, groupId, order, missing, offset],
+    queryKey: [...patientDirectoryPrefix, search, groupId, order, missing, offset],
     enabled: canRead,
-    queryFn: async () => {
-      const completenessState = queryClient.getQueryState(["patients", "completeness"]);
-      const includeCompleteness = !completenessState?.data || completenessState.isInvalidated;
-      const result = await hub.request(
+    queryFn: ({ signal }) =>
+      hub.request(
         "/api/patient-directory/search",
         NativePatientSearchResultSchema.pipe(
           Schema.fieldsAssign({
@@ -174,23 +168,20 @@ export function PatientDirectory({
         ),
         {
           method: "POST",
+          signal,
           body: {
             search: search.trim(),
             groupId,
             missing,
             order,
-            ...(includeCompleteness ? { includeCompleteness: true } : {}),
+            includeCompleteness: true,
             limit: 25,
             offset,
           },
         },
-      );
-      if (result.completeness) {
-        queryClient.setQueryData(["patients", "completeness"], result.completeness);
-      }
-      return result;
-    },
+      ),
   });
+  const counts = patients.data?.completeness;
   const addGroup = useMutation({
     mutationFn: () =>
       hub.request(
@@ -208,7 +199,7 @@ export function PatientDirectory({
       setGroupId(group.id);
       setOffset(0);
       await queryClient.invalidateQueries({ queryKey: ["patient-groups"] });
-      await queryClient.invalidateQueries({ queryKey: ["patients"] });
+      await invalidatePatientDirectory(queryClient);
     },
   });
   if (!canRead)
@@ -240,7 +231,7 @@ export function PatientDirectory({
             editable
             save={hub.patients.createPatient}
             onSaved={(patient) => {
-              void queryClient.invalidateQueries({ queryKey: ["patients"] });
+              void invalidatePatientDirectory(queryClient);
               setRegistering(false);
               open({ name: "chart", patientId: patient.id });
             }}
@@ -339,10 +330,10 @@ export function PatientDirectory({
             <FilterChip
               key={field}
               label={label}
-              {...(counts.data ? { count: counts.data[field] } : {})}
+              {...(counts ? { count: counts[field] } : {})}
               active={missing === field}
               onPress={() => {
-                if (counts.data) {
+                if (counts) {
                   setMissing(missing === field ? undefined : field);
                   setOffset(0);
                 }
@@ -350,7 +341,6 @@ export function PatientDirectory({
             />
           ))}
         </View>
-        {counts.error && <Message error>{counts.error.message}</Message>}
         {canWrite && groupEditing && (
           <Dialog
             title={groupEditing === "new" ? "Novo grupo" : "Editar grupo"}

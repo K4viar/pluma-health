@@ -5,8 +5,12 @@ import {
   updateSettingsInputSchema,
   unsignedDocumentFooter,
 } from "@pluma/contracts/settings";
-import { dashboardOutputSchema } from "@pluma/contracts/dashboard";
-import { type Appointment, appointmentWindowSchema } from "@pluma/contracts/appointment";
+import {
+  dashboardOutputSchema,
+  dashboardQuerySchema,
+  dashboardQueueOutputSchema,
+} from "@pluma/contracts/dashboard";
+import type { Appointment } from "@pluma/contracts/appointment";
 import { consultationTemplateSchema } from "@pluma/contracts/clinical-summary";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { readClinicalRecordPayload, isClinicalRecordType } from "@pluma/clinical-facts/record";
@@ -93,8 +97,8 @@ export class NativeAdministration {
     );
   }
   dashboard(input: unknown) {
-    const { startsFrom, startsBefore } = Schema.decodeUnknownSync(appointmentWindowSchema)(input);
-    const patients = searchNativePatients(this.context.vault, { limit: 5, offset: 0 });
+    const { startsFrom, startsBefore, view } =
+      Schema.decodeUnknownSync(dashboardQuerySchema)(input);
     const now = new Date(),
       start = new Date(now.getFullYear(), now.getMonth(), now.getDate()),
       end = new Date(start);
@@ -108,6 +112,11 @@ export class NativeAdministration {
     }
     matches.sort((a, b) => a.timestamp - b.timestamp);
     const appointments = matches.map(({ appointment }) => appointment);
+    if (view === "queue")
+      return Schema.decodeUnknownSync(dashboardQueueOutputSchema)({
+        todayAppointments: appointments,
+      });
+    const patients = searchNativePatients(this.context.vault, { limit: 5, offset: 0 });
     return Schema.decodeUnknownSync(dashboardOutputSchema)({
       stats: {
         totalPatients: patients.total,

@@ -8,6 +8,7 @@ export interface GpuSlotRegistration {
   readonly id: GpuSlotId;
   readonly vramMib: number;
   readonly resolveVramMib?: () => Effect.Effect<number, unknown>;
+  readonly vramConfigKey?: () => string;
   readonly exclusive?: boolean;
   readonly idleUnloadMs?: number;
   readonly isResident?: () => boolean;
@@ -75,10 +76,17 @@ export class GpuScheduler extends Context.Service<
   }
 >()("@pluma/server-runtime/GpuScheduler") {}
 
+interface VramContext {
+  readonly registration: GpuSlotRegistration;
+  readonly generation: number;
+  readonly config: string | undefined;
+}
+
 interface SlotState {
   registration: GpuSlotRegistration;
   reservedVramMib: number;
   loaded: boolean;
+  loadedContext?: VramContext;
   activeLeases: number;
   lastUsedAt: number;
   idleFiber: Fiber.Fiber<void> | undefined;
@@ -146,6 +154,7 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
     const gate = yield* Semaphore.make(1);
     const exclusive = gate.withPermits(1);
     let released = yield* Deferred.make<void>();
+    const closing = yield* Deferred.make<void>();
     let closed = false;
     let swaps = 0;
     let evictions = 0;
@@ -168,8 +177,9 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
       Effect.gen(function* () {
         yield* cancelIdleTimer(state);
         if (!state.loaded) return;
-        yield* state.registration.unload();
+        yield* (state.loadedContext?.registration ?? state.registration).unload();
         state.loaded = false;
+        delete state.loadedContext;
         evictions += 1;
       }).pipe(Effect.uninterruptible);
 
@@ -212,7 +222,8 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
         if (
           target.reservedVramMib > 0 &&
           other.reservedVramMib > 0 &&
-          (target.registration.exclusive || other.registration.exclusive)
+          (target.registration.exclusive ||
+            (other.loadedContext?.registration ?? other.registration).exclusive)
         ) {
           conflicts.push(other);
         }
@@ -235,43 +246,101 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
         }
       });
 
+    interface Probe {
+      readonly target: SlotState;
+      readonly context: VramContext;
+      readonly inflight: Deferred.Deferred<void, unknown>;
+    }
+    const stillCurrent = (target: SlotState, context: VramContext) =>
+      target.generation === context.generation &&
+      target.registration.vramConfigKey?.() === context.config;
+
     type AcquireAction =
+      | { readonly kind: "probe"; readonly run: Effect.Effect<number, unknown> }
+      | { readonly kind: "retry" }
       | { readonly kind: "acquired" }
       | { readonly kind: "wait"; readonly wait: Effect.Effect<void, unknown> }
       | {
           readonly kind: "cpuLoad";
+          readonly context: VramContext | undefined;
           readonly target: SlotState;
           readonly registration: GpuSlotRegistration;
           readonly inflight: Deferred.Deferred<void, unknown>;
           readonly generation: number;
         };
 
-    const acquire = (
+    interface Attempt {
+      pending: Probe | undefined;
+    }
+    // While an owner is probing, same-slot waiters, unregister and explicit
+    // eviction see a pending load; unrelated leases use the gate normally.
+    const finishProbe = (attempt: Attempt, exit: Exit.Exit<void, unknown>) =>
+      Effect.gen(function* () {
+        if (!attempt.pending) return;
+        const { target, inflight } = attempt.pending;
+        attempt.pending = undefined;
+        if (target.loading === inflight) target.loading = undefined;
+        if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause))
+          yield* Deferred.done(inflight, exit);
+        else yield* Deferred.succeed(inflight, undefined);
+      });
+
+    const acquireSlot = (
       id: GpuSlotId,
+      attempt: Attempt,
       beforeLoad?: BeforeGpuLoad,
     ): Effect.Effect<void, unknown, Scope.Scope> =>
       Effect.gen(function* () {
+        let probedMib = 0;
+        let initialTarget: SlotState | undefined;
         while (true) {
           const action: AcquireAction = yield* exclusive(
             Effect.uninterruptibleMask((restore) =>
               Effect.gen(function* () {
                 if (closed) return yield* Effect.interrupt;
                 const target = slots.get(id);
+                if (initialTarget && target !== initialTarget)
+                  return yield* Effect.fail(
+                    new AppError("O recurso local não está mais registrado.", 503),
+                  );
+                initialTarget = target;
                 if (!target) return { kind: "acquired" } as const;
-                if (target.loading)
+                if (target.loading && target.loading !== attempt.pending?.inflight)
                   return { kind: "wait", wait: Deferred.await(target.loading) } as const;
-                if (
+                if (target.loadedContext && !stillCurrent(target, target.loadedContext)) {
+                  if (target.activeLeases)
+                    return { kind: "wait", wait: Deferred.await(released) } as const;
+                  yield* unloadSlot(target);
+                } else if (
                   target.loaded &&
                   target.activeLeases === 0 &&
                   target.registration.isResident?.() === false
                 )
                   yield* unloadSlot(target);
                 if (!target.loaded) {
-                  target.reservedVramMib = yield* restore(
-                    target.registration.resolveVramMib?.() ??
-                      Effect.succeed(target.registration.vramMib),
-                  );
-                  const reservation = target.reservedVramMib;
+                  if (attempt.pending && !stillCurrent(target, attempt.pending.context))
+                    yield* finishProbe(attempt, Exit.void);
+                  const resolver = target.registration.resolveVramMib;
+                  if (resolver && !attempt.pending) {
+                    const inflight = yield* Deferred.make<void, unknown>();
+                    attempt.pending = {
+                      target,
+                      inflight,
+                      context: {
+                        generation: target.generation,
+                        registration: target.registration,
+                        config: target.registration.vramConfigKey?.(),
+                      },
+                    };
+                    target.loading = inflight;
+                    // Capture the installation that produced the key, but execute
+                    // its Effect (and any Python child) only after releasing the gate.
+                    return { kind: "probe", run: resolver() } as const;
+                  }
+                  const admission = attempt.pending?.context;
+                  if (admission) yield* finishProbe(attempt, Exit.void);
+                  const reservation = admission ? probedMib : target.registration.vramMib;
+                  target.reservedVramMib = reservation;
                   if (reservation === 0) {
                     // CPU-only slots reserve no VRAM and cannot conflict with GPU
                     // allocations; run their single-flight load outside the global
@@ -281,6 +350,7 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
                     target.loading = inflight;
                     return {
                       kind: "cpuLoad",
+                      context: admission,
                       target,
                       registration: target.registration,
                       inflight,
@@ -330,10 +400,20 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
                       ),
                     );
                   }
-                  yield* restore(Effect.suspend(target.registration.load)).pipe(
-                    Effect.onError(() => target.registration.unload()),
+                  // A handoff may take seconds. Do not load against a capability
+                  // result from a replaced installation or CUDA configuration.
+                  if (admission && !stillCurrent(target, admission))
+                    return { kind: "retry" } as const;
+                  const registration = target.registration;
+                  yield* restore(Effect.suspend(registration.load)).pipe(
+                    Effect.onError(() => registration.unload()),
                   );
+                  if (admission && !stillCurrent(target, admission)) {
+                    yield* registration.unload();
+                    return { kind: "retry" } as const;
+                  }
                   target.loaded = true;
+                  if (admission) target.loadedContext = admission;
                   swaps++;
                 }
                 yield* cancelIdleTimer(target);
@@ -345,6 +425,15 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
             ),
           );
           if (action.kind === "acquired") return;
+          if (action.kind === "retry") continue;
+          if (action.kind === "probe") {
+            probedMib = yield* action.run.pipe(
+              Effect.raceFirst(Deferred.await(closing).pipe(Effect.andThen(Effect.interrupt))),
+            );
+            if (!Number.isFinite(probedMib) || probedMib < 0)
+              yield* Effect.fail(new AppError("Reserva de GPU inválida.", 503));
+            continue;
+          }
           if (action.kind === "wait") {
             yield* action.wait;
             continue;
@@ -375,12 +464,14 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
                     closed ||
                     current !== target ||
                     target.generation !== generation ||
-                    target.registration !== registration
+                    target.registration !== registration ||
+                    (action.context && !stillCurrent(target, action.context))
                   ) {
                     return false;
                   }
                   if (target.loading === inflight) target.loading = undefined;
                   target.loaded = true;
+                  if (action.context) target.loadedContext = action.context;
                   swaps++;
                   yield* cancelIdleTimer(target);
                   target.activeLeases++;
@@ -408,6 +499,16 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
         }
       });
 
+    const acquire = (id: GpuSlotId, beforeLoad?: BeforeGpuLoad) =>
+      Effect.suspend(() => {
+        const attempt: Attempt = { pending: undefined };
+        return acquireSlot(id, attempt, beforeLoad).pipe(
+          Effect.onExit((exit) =>
+            attempt.pending ? exclusive(finishProbe(attempt, exit)) : Effect.void,
+          ),
+        );
+      });
+
     const release = (id: GpuSlotId) =>
       exclusive(
         Effect.gen(function* () {
@@ -425,6 +526,7 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
     yield* Effect.addFinalizer((exit) =>
       Effect.gen(function* () {
         closed = true;
+        yield* Deferred.succeed(closing, undefined);
         yield* Deferred.succeed(released, undefined);
         yield* Scope.close(operations, exit);
         yield* exclusive(
@@ -466,14 +568,17 @@ export function makeGpuScheduler(options: GpuSchedulerOptions = {}) {
               Effect.gen(function* () {
                 const existing = slots.get(id);
                 if (!existing) return undefined;
-                if (existing.activeLeases || existing.loading) return released;
+                if (existing.loading)
+                  return Deferred.await(existing.loading).pipe(Effect.exit, Effect.asVoid);
+                if (existing.activeLeases) return Deferred.await(released);
                 yield* unloadSlot(existing);
                 slots.delete(id);
+                yield* signalReleased();
                 return undefined;
               }),
             );
             if (!wait) return;
-            yield* Deferred.await(wait);
+            yield* wait;
           }
         }),
       acquire,

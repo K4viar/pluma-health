@@ -3,7 +3,11 @@ import { parseAccept } from "hono/utils/accept";
 import { existsSync, readdirSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { brotliDecompressSync } from "node:zlib";
+import { promisify } from "node:util";
+import { brotliDecompress, gzip as gzipBytes } from "node:zlib";
+
+const decompress = promisify(brotliDecompress);
+const compress = promisify(gzipBytes);
 
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -21,6 +25,7 @@ const types: Record<string, string> = {
   ".ttf": "font/ttf",
   ".bcmap": "application/octet-stream",
   ".gz": "application/gzip",
+  ".wasm": "application/wasm",
   ".pfb": "application/octet-stream",
   ".md": "text/plain; charset=utf-8",
   ".json": "application/json; charset=utf-8",
@@ -38,14 +43,50 @@ function assetType(path: string) {
 }
 
 type Asset = { type: string; cacheControl: string } & (
-  | { identity: Blob }
-  | {
-      br: Blob;
-      gzip?: Blob;
-      cachedGzip?: Uint8Array<ArrayBuffer>;
-      cachedIdentity?: Uint8Array<ArrayBuffer>;
-    }
+  { identity: Blob } | { br: Blob; gzip?: Blob }
 );
+
+// Only generated fallback encodings count against this per-server budget; the embedded
+// originals stay available, including when a single representation is larger than the budget.
+function makeFallbackCache(byteBudget = 4 * 1024 * 1024) {
+  const ready = new Map<string, Blob>();
+  const pending = new Map<string, Promise<Blob>>();
+  let retained = 0;
+  // One cold transcode at a time bounds temporary buffers without blocking clinical requests.
+  let lane = Promise.resolve();
+  return (key: string, br: Blob, encoding: "gzip" | "identity") => {
+    const hit = ready.get(key);
+    if (hit) {
+      ready.delete(key);
+      ready.set(key, hit);
+      return hit;
+    }
+    const underway = pending.get(key);
+    if (underway) return underway;
+    const work = lane
+      .then(async () => {
+        const raw = await decompress(await br.bytes());
+        const result = new Blob([encoding === "gzip" ? await compress(raw) : raw]);
+        if (result.size <= byteBudget) {
+          for (const [oldKey, old] of ready) {
+            if (retained + result.size <= byteBudget) break;
+            ready.delete(oldKey);
+            retained -= old.size;
+          }
+          ready.set(key, result);
+          retained += result.size;
+        }
+        return result;
+      })
+      .finally(() => pending.delete(key));
+    lane = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    pending.set(key, work);
+    return work;
+  };
+}
 
 // Vite emits content-hashed files under /assets/, and Lean emits
 // content-hashed evidence/documentation under /lean-engine/; those URLs
@@ -72,19 +113,23 @@ function encodingFor(asset: Asset, header: string | undefined) {
   return identity === 0 ? undefined : "identity";
 }
 
-export async function registerStaticSite(app: Hono, origins: readonly string[]): Promise<void> {
+export async function registerStaticSite(
+  app: Hono,
+  origins: readonly string[],
+  embeddedFiles: readonly Blob[] = Bun.embeddedFiles,
+): Promise<void> {
   const connections = origins
     .flatMap((origin) => [origin, origin.replace(/^http/u, "ws")])
     .join(" ");
   const assets = new Map<string, Asset>();
-  const manifest = Bun.embeddedFiles.find(
+  const manifest = embeddedFiles.find(
     (file) => "name" in file && file.name === "pluma-assets-manifest.json",
   );
   if (manifest) {
     const entries: unknown = JSON.parse(await manifest.text());
     if (!Array.isArray(entries)) throw new Error("Invalid embedded asset manifest");
     const blobs = new Map<string, Blob>();
-    for (const file of Bun.embeddedFiles) {
+    for (const file of embeddedFiles) {
       // build-standalone names every embedded asset file by its SHA-256 hex
       // digest; index directly to avoid reading and hashing ~16 MiB on boot.
       const name = "name" in file && typeof file.name === "string" ? basename(file.name) : "";
@@ -134,7 +179,7 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
       );
     }
     if (!assets.has("/index.html")) throw new Error("Embedded application entry missing");
-  } else if (!Bun.embeddedFiles.length) {
+  } else if (!embeddedFiles.length) {
     const root = resolve(import.meta.dir, "../../web/dist");
     const visit = (directory: string, relative = "") => {
       for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -155,6 +200,7 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
     };
     if (existsSync(root)) visit(root);
   }
+  const fallback = makeFallbackCache();
   app.get("*", async (c) => {
     const path = new URL(c.req.url).pathname;
     if (
@@ -163,7 +209,9 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
       path.split("/").some((part) => part.startsWith("."))
     )
       return c.json({ ok: false, error: "Rota não encontrada." }, 404);
-    const asset = assets.get(path) ?? (!extname(path) ? assets.get("/index.html") : undefined);
+    // SPA aliases share the canonical index entry; never index cached fallbacks by the raw URL.
+    const assetPath = !assets.has(path) && !extname(path) ? "/index.html" : path;
+    const asset = assets.get(assetPath);
     if (!asset) return c.text("Interface indisponível. Execute a compilação da aplicação.", 503);
     const encoding = encodingFor(asset, c.req.header("Accept-Encoding"));
     if (!encoding) return new Response(null, { status: 406, headers: { Vary: "Accept-Encoding" } });
@@ -174,19 +222,8 @@ export async function registerStaticSite(app: Hono, origins: readonly string[]):
       body = asset.br;
     } else if (encoding === "gzip" && asset.gzip) {
       body = asset.gzip;
-    } else if (encoding === "gzip" && asset.cachedGzip) {
-      body = asset.cachedGzip;
-    } else if (encoding === "identity" && asset.cachedIdentity) {
-      body = asset.cachedIdentity;
     } else {
-      const raw = new Uint8Array(brotliDecompressSync(await asset.br.bytes()));
-      if (encoding === "gzip") {
-        asset.cachedGzip = new Uint8Array(Bun.gzipSync(raw));
-        body = asset.cachedGzip;
-      } else {
-        asset.cachedIdentity = raw;
-        body = raw;
-      }
+      body = await fallback(encoding + ":" + assetPath, asset.br, encoding);
     }
     return new Response(body, {
       headers: {

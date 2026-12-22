@@ -1,3 +1,4 @@
+import { invalidateWorkspaceKey } from "../../lib/invalidate-directory";
 import type {
   PatientExtendedProfile,
   UpsertPatientExtendedProfileInput,
@@ -176,8 +177,7 @@ export function PatientExtendedPanel({
             void Promise.all([
               client.invalidateQueries({ queryKey: queryKeys.patient(patient.id) }),
               client.invalidateQueries({ queryKey: queryKeys.patientsRoot }),
-              client.invalidateQueries({ queryKey: workspaceKey("directory") }),
-              client.invalidateQueries({ queryKey: workspaceKey("completeness") }),
+              invalidateWorkspaceKey(client, workspaceKey("directory")),
             ]);
           }}
         />

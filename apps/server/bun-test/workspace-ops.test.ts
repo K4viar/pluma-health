@@ -249,6 +249,90 @@ test("patients, groups, operational tasks, alerts, and reversible trash use the 
   }
 });
 
+test("patient filters follow current links and suppress reassigned or deleted automatic items", async () => {
+  const api = await createNativeHttpFixture();
+  try {
+    const a = await api.patient();
+    const b = await api.patient("98765432100");
+    const unknown = crypto.randomUUID();
+    const pending = (patientId: string) => json(api, `/api/pending-items?patientId=${patientId}`);
+    const appointments = (patientId: string) =>
+      json(api, `/api/appointments?patientId=${patientId}`);
+    expect(await appointments(unknown)).toEqual({ appointments: [], total: 0 });
+    expect((await pending(unknown)).items).toEqual([]);
+
+    const { appointment } = await json(
+      api,
+      "/api/appointments",
+      "POST",
+      {
+        patientId: a.id,
+        patientName: a.fullName,
+        startsAt: new Date().toISOString(),
+      },
+      201,
+    );
+    const apptPath = `/api/appointments/${appointment.id}`;
+    await json(api, apptPath, "PATCH", { patientId: b.id });
+    expect((await appointments(a.id)).total).toBe(0);
+    expect((await appointments(b.id)).appointments).toMatchObject([{ id: appointment.id }]);
+    await json(api, apptPath, "PATCH", { patientId: null });
+    expect((await appointments(b.id)).total).toBe(0);
+    expect((await json(api, "/api/pending-items")).items).toMatchObject([{ id: appointment.id }]);
+    expect((await pending(b.id)).items).toEqual([]);
+
+    const { consultation } = await json(
+      api,
+      "/api/consultations/start",
+      "POST",
+      {
+        patientId: a.id,
+      },
+      201,
+    );
+    const { id, name, role } = await inVault(
+      api,
+      (vault) => readLocalAuthState(vault).state.users[0]!,
+    );
+    // Age only this synthetic encounter, without changing the system clock.
+    await api.runtime.runPromise(
+      Effect.flatMap(NativeClinicalService, (service) =>
+        service.perform({ id, name, role }, ({ context }) => {
+          const previous = context.require("consultation", consultation.id).entity;
+          const startedAt = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+          context.save(
+            "consultation",
+            previous.id,
+            { ...previous, startedAt },
+            { startedAt },
+            { reason: "Atendimento sintético antigo" },
+          );
+        }),
+      ),
+    );
+    expect((await pending(a.id)).items).toMatchObject([{ id: consultation.id, patientId: a.id }]);
+    const reason = "Arquivamento sintético";
+    await json(api, `/api/patients/${a.id}/archive`, "POST", { reason });
+    expect((await pending(a.id)).items).toEqual([]);
+    expect(
+      (await api.send(`/api/pending-items/${consultation.id}`, "PATCH", { status: "done" })).status,
+    ).toBe(404);
+    await json(api, "/api/trash/restore", "POST", { entityType: "patient", entityId: a.id });
+
+    const itemPath = `/api/pending-items/${consultation.id}`;
+    await json(api, itemPath, "PATCH", { patientId: b.id, consultationId: null });
+    expect((await pending(a.id)).items).toEqual([]);
+    expect((await pending(b.id)).items).toMatchObject([{ id: consultation.id, patientId: b.id }]);
+    await json(api, itemPath, "DELETE", { reason: "Remoção sintética" });
+    expect((await api.send(itemPath, "PATCH", { status: "open" })).status).toBe(404);
+    expect((await pending(a.id)).items).toEqual([]);
+    expect((await pending(b.id)).items).toEqual([]);
+    expect((await json(api, "/api/pending-items")).items).toMatchObject([{ id: appointment.id }]);
+  } finally {
+    await api.close();
+  }
+});
+
 test("organization trash restores each supported clinical record and retains the signed deletion", async () => {
   const api = await createNativeHttpFixture();
   try {

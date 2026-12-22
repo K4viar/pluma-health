@@ -1,3 +1,4 @@
+import { invalidatePatientDirectory } from "../../directory-query";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -316,7 +317,7 @@ export function ExtendedProfile({
   const base = `/api/patients/${encodeURIComponent(patient.id)}`;
   const refresh = async () => {
     await queries.invalidateQueries({ queryKey: ["chart", patient.id, "extended"] });
-    await queries.invalidateQueries({ queryKey: ["patients"] });
+    await invalidatePatientDirectory(queries);
   };
   const change = useMutation({
     mutationFn: async ({

@@ -137,13 +137,19 @@ function negotiateDiscoveryEncoding(header: string | null): "br" | "gzip" | "ide
 function encodeDiscovery(body: string): EncodedDiscovery {
   const identity = new TextEncoder().encode(body);
   const etag = `W/"${createHash("sha256").update(identity).digest("base64url").slice(0, 16)}"`;
+  let br: Uint8Array<ArrayBuffer> | undefined;
+  let gzip: Uint8Array<ArrayBuffer> | undefined;
   return {
     identity,
-    br: new Uint8Array(
-      brotliCompressSync(identity, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } }),
-    ),
-    gzip: new Uint8Array(Bun.gzipSync(identity)),
     etag,
+    get br() {
+      return (br ??= new Uint8Array(
+        brotliCompressSync(identity, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } }),
+      ));
+    },
+    get gzip() {
+      return (gzip ??= new Uint8Array(Bun.gzipSync(identity)));
+    },
   };
 }
 

@@ -7,6 +7,7 @@ import { listWebAssets } from "../../tooling/web-assets.ts";
 const assetContentTypes = new Map([
   [".js", "text/javascript; charset=utf-8"],
   [".mjs", "text/javascript; charset=utf-8"],
+  [".wasm", "application/wasm"],
   [".json", "application/json; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
   [".md", "text/markdown; charset=utf-8"],

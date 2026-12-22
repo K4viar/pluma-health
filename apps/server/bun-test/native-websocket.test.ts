@@ -1,3 +1,7 @@
+import {
+  clinicalFormDraftOutputSchema,
+  consultationOutputSchema,
+} from "@pluma/contracts/consultation";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { EventBusService } from "@pluma/server-runtime/events";
@@ -238,3 +242,95 @@ test("WebSocket refuses bad credentials, origins, protocols and enforces single-
   const fresh = await connection(api, credentials);
   expect(fresh.messages[0]?.type).toBe("connection.ready");
 }, 20000);
+
+test("draft notices reach only their author's clients and reveal no draft contents", async () => {
+  const api = await fixture();
+  const author = await connection(api, api.cookie);
+  const peer = await connection(
+    api,
+    cookie(
+      await api.send(
+        "/api/auth/sign-in/password",
+        "POST",
+        {
+          email: api.admin.email,
+          password: api.admin.password,
+        },
+        "",
+      ),
+    ),
+  );
+  const account = {
+    name: "Outro clínico sintético",
+    email: "draft-peer@example.invalid",
+    password: "SYNTHETIC_DRAFT_PEER_PASSWORD",
+    role: "clinician",
+  };
+  expect((await api.send("/api/users", "POST", account)).status).toBe(201);
+  const outsider = await connection(
+    api,
+    cookie(
+      await api.send(
+        "/api/auth/sign-in/password",
+        "POST",
+        {
+          email: account.email,
+          password: account.password,
+        },
+        "",
+      ),
+    ),
+  );
+  const patient = await api.patient();
+  const response = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+  const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await response.json(),
+  );
+  const path = "/api/consultations/" + consultation.id + "/form-drafts/vitals";
+  const saved = await api.send(path, "PATCH", {
+    expectedRevision: null,
+    payload: { note: "SYNTHETIC_DRAFT_CONTENT" },
+  });
+  const { draft } = Schema.decodeUnknownSync(clinicalFormDraftOutputSchema)(await saved.json());
+  if (!draft) throw new Error("Expected synthetic draft");
+  const draftEvent = (message: ServerWebSocketMessage) =>
+    message.type === "server.event" &&
+    message.event.type === "record.changed" &&
+    message.event.entityId === consultation.id &&
+    message.event.draft;
+  for (const client of [author, peer]) {
+    const message = await client.wait((m) => Boolean(draftEvent(m)));
+    expect(message).toMatchObject({
+      event: {
+        draft: {
+          kind: "clinicalFormDraft",
+          formType: "vitals",
+          authorUserId: draft.authorUserId,
+          revision: draft.revision,
+        },
+      },
+    });
+    expect(JSON.stringify(message)).not.toContain("SYNTHETIC_DRAFT_CONTENT");
+  }
+  expect((await api.send(path, "DELETE", { expectedRevision: draft.revision })).ok).toBe(true);
+  await peer.wait((m) => {
+    const item = draftEvent(m);
+    return !!item && item.revision === null;
+  });
+  // This marker traverses the same event stream after the committed deletion.
+  await api.runtime.runPromise(
+    Effect.flatMap(EventBusService, (events) => events.publish({ type: "vault.security.changed" })),
+  );
+  await outsider.wait(
+    (m) => m.type === "server.event" && m.event.type === "vault.security.changed",
+  );
+  expect(outsider.messages.some((m) => Boolean(draftEvent(m)))).toBe(false);
+  expect(
+    outsider.messages.some(
+      (m) =>
+        m.type === "server.event" &&
+        m.event.type === "record.changed" &&
+        m.event.entityId === consultation.id,
+    ),
+  ).toBe(true);
+}, 60000);

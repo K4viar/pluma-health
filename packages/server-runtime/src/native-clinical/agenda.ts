@@ -5,6 +5,7 @@ import {
   updateAppointmentInputSchema,
   appointmentListQuerySchema,
 } from "@pluma/contracts/appointment";
+import { listClinicalRecords } from "@pluma/projections/record";
 import { newId } from "@pluma/shared/ids";
 import { AppError } from "@pluma/shared/errors";
 import type { ClinicalContext } from "./context";
@@ -29,10 +30,12 @@ export class NativeAgenda {
     const since = start?.getTime() ?? -Infinity;
     const until = end?.getTime() ?? Infinity;
     const matches: { appointment: Appointment; timestamp: number }[] = [];
-    for (const { entity: appointment } of this.context.list("appointment")) {
+    // This is an optional collection filter, not a patient resource lookup:
+    // a valid but unknown patient ID should return an empty page.
+    const records = listClinicalRecords(this.context.vault, "appointment", query.patientId);
+    for (const { entity: appointment } of records) {
       if (query.clinicianUserId && appointment.clinicianUserId !== query.clinicianUserId) continue;
       if (query.status && appointment.status !== query.status) continue;
-      if (query.patientId && appointment.patientId !== query.patientId) continue;
       const timestamp = Date.parse(appointment.startsAt);
       if (timestamp < since || timestamp >= until) continue;
       matches.push({ appointment, timestamp });
@@ -43,7 +46,7 @@ export class NativeAgenda {
     );
     return {
       appointments: matches
-        .slice(query.offset, query.offset + query.limit)
+        .slice(query.offset, query.offset + (query.windowLimit ?? query.limit))
         .map(({ appointment }) => appointment),
       total: matches.length,
     };

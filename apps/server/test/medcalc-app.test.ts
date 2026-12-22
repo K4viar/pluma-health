@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { Schema } from "effect";
 
 import {
@@ -30,6 +31,42 @@ afterAll(async () => {
 });
 
 describe("MedCalc Lean Native HTTP API", () => {
+  it("negotiates byte-equivalent discovery variants under the same ETag, including a cold 304", async () => {
+    const catalog = { engineVersion: "synthetic", count: 0, calculators: [] };
+    const makeHandler = () =>
+      createMedCalcRoutes(async () => ({
+        ...adapter,
+        getCatalog: async () => catalog,
+      })).fetch;
+    const url = "http://localhost/api/medcalc/calculators";
+    const host = makeHandler();
+    const identity = await host(new Request(url));
+    expect(identity.status).toBe(200);
+    expect(identity.headers.get("content-encoding")).toBeNull();
+    const plain = Buffer.from(await identity.arrayBuffer());
+    const etag = identity.headers.get("etag");
+    expect(etag).toBeTruthy();
+    const restarted = makeHandler();
+    const conditional = await restarted(
+      new Request(url, {
+        headers: { "accept-encoding": "gzip", "if-none-match": etag! },
+      }),
+    );
+    expect(conditional.status).toBe(304);
+    expect(conditional.body).toBeNull();
+    for (const [encoding, decompress] of [
+      ["gzip", gunzipSync],
+      ["br", brotliDecompressSync],
+    ] as const) {
+      const headers = { "accept-encoding": encoding };
+      const response = await restarted(new Request(url, { headers }));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("etag")).toBe(etag);
+      expect(response.headers.get("content-encoding")).toBe(encoding);
+      expect(decompress(Buffer.from(await response.arrayBuffer()))).toEqual(plain);
+    }
+  });
+
   it("exposes health, catalog, priority, docs, OpenAPI 3.1, tools and same-origin MCP CORS", async () => {
     const healthRes = await handleRequest(new Request("http://localhost/api/medcalc/health"));
     expect(healthRes.status).toBe(200);

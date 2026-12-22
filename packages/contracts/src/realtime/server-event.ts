@@ -1,4 +1,5 @@
 import { Struct, Schema } from "effect";
+import { clinicalFormDraftTypeSchema } from "../clinical/encounter";
 import { plumaEnvironmentSchema, plumaServerStatusSchema } from "../environment";
 import { jobProgressSchema, jobSummarySchema } from "../jobs";
 import { idSchema, isoDateTimeSchema } from "../shared";
@@ -40,6 +41,20 @@ const recordChangedEntitySchema = Schema.Literals([
   "transcriptFinal",
 ]);
 
+// Additive refinement: older clients still recognize the consultation event.
+const draftIdentity = {
+  authorUserId: Schema.String.check(Schema.isMinLength(1)),
+  revision: Schema.NullOr(idSchema),
+};
+const draftChangeSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("encounterDraft"), ...draftIdentity }),
+  Schema.Struct({
+    kind: Schema.Literal("clinicalFormDraft"),
+    formType: clinicalFormDraftTypeSchema,
+    ...draftIdentity,
+  }),
+]);
+
 export const plumaServerEventSchema = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("server.ready"),
@@ -53,6 +68,7 @@ export const plumaServerEventSchema = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("record.changed"),
     entityType: recordChangedEntitySchema,
+    draft: Schema.optionalKey(draftChangeSchema),
     entityId: idSchema,
     patientId: Schema.NullOr(idSchema),
   }).mapFields(Struct.map(Schema.mutableKey)),

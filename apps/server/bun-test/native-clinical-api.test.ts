@@ -20,7 +20,10 @@ import { clinicalSummaryOutputSchema } from "@pluma/contracts/clinical-summary";
 import { dashboardOutputSchema } from "@pluma/contracts/dashboard";
 import { examRequestOutputSchema } from "@pluma/contracts/exam-request";
 import { medicalCertificateOutputSchema } from "@pluma/contracts/certificate";
-import { patientDocumentOutputSchema } from "@pluma/contracts/patient-document";
+import {
+  patientDocumentOutputSchema,
+  patientDocumentReceiptOutputSchema,
+} from "@pluma/contracts/patient-document";
 import { clinicalRevisionListOutputSchema } from "@pluma/contracts/revision";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { readNativeSystemAudit } from "@pluma/projections/system-audit";
@@ -36,6 +39,9 @@ async function ready() {
   fixtures.push(api);
   return api;
 }
+const readConsultation = async (response: Response) =>
+  Schema.decodeUnknownSync(consultationOutputSchema)(await response.json()).consultation;
+
 const medication = {
   medicationName: "Ibuprofeno",
   dosage: "dose sintética",
@@ -119,6 +125,79 @@ test("encounter AI choice is encrypted, revisioned and does not stop manual care
     readFileSync(join(api.directory, "clinic.plumavault")).includes("SYNTHETIC_AI_SUPPORT_NOTE"),
   ).toBe(false);
 });
+
+test("archive receipt preserves validation, authorization and cross-representation idempotency", async () => {
+  const api = await ready();
+  const patient = await api.patient();
+  const payload = Buffer.from("SYNTHETIC_DOC_RECEIPT_TEST");
+  const input = {
+    requestId: crypto.randomUUID(),
+    patientId: patient.id,
+    documentType: "report",
+    title: "Teste sintético",
+    fileName: "test.txt",
+    mimeType: "text/plain",
+    sizeBytes: payload.length,
+    contentBase64: payload.toString("base64"),
+    notes: "Notas sintéticas",
+  };
+  const path = "/api/patient-documents";
+  const receiptPath = path + "?response=receipt";
+  expect((await api.send(receiptPath, "POST", input, "")).status).toBe(401);
+  expect(
+    (await api.send(receiptPath, "POST", { ...input, sizeBytes: payload.length + 1 })).status,
+  ).toBe(400);
+  const response = await api.send(receiptPath, "POST", input);
+  expect(response.status).toBe(201);
+  const body: unknown = await response.json();
+  const { patientDocument } = Schema.decodeUnknownSync(patientDocumentReceiptOutputSchema)(body);
+  expect(body).toEqual({ patientDocument: { id: patientDocument.id, sizeBytes: payload.length } });
+
+  const filePath = path + "/" + patientDocument.id + "/file";
+  expect((await api.send(filePath, "GET", undefined, "")).status).toBe(401);
+  const download = await api.send(filePath);
+  expect(download.status).toBe(200);
+  expect(download.headers.get("content-type")).toBe("application/octet-stream");
+  expect(download.headers.get("cache-control")).toBe("no-store");
+  expect(Buffer.from(await download.arrayBuffer())).toEqual(payload);
+  expect((await api.send(filePath + "?sha256=" + "0".repeat(64))).status).toBe(409);
+
+  const replay = await api.send(path, "POST", input);
+  expect(replay.status).toBe(201);
+  const full = Schema.decodeUnknownSync(patientDocumentOutputSchema)(await replay.json());
+  expect(full.patientDocument.id).toBe(patientDocument.id);
+  expect(full.patientDocument.contentBase64).toBe(input.contentBase64);
+  expect(await (await api.send(receiptPath, "POST", input)).json()).toEqual(body);
+  expect((await api.send(receiptPath, "POST", { ...input, title: "Outro" })).status).toBe(409);
+  const listing = await (await api.send(path + "?patientId=" + patient.id)).json();
+  expect(listing.patientDocuments).toHaveLength(1);
+}, 20_000);
+
+test("a recording-consent receipt still requires the linked encounter and a PDF header", async () => {
+  const api = await ready();
+  const patient = await api.patient();
+  const start = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+  const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await start.json());
+  const content = Buffer.from("%PDF-synthetic-consent");
+  const input = {
+    patientId: patient.id,
+    consultationId: consultation.id,
+    documentType: "recording_consent",
+    title: "Synthetic consent",
+    fileName: "consent.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: content.length,
+    contentBase64: content.toString("base64"),
+  };
+  const send = (changes: Record<string, unknown>) =>
+    api.send("/api/patient-documents?response=receipt", "POST", { ...input, ...changes });
+  expect((await send({ consultationId: null })).status).toBe(400);
+  expect((await send({ mimeType: "text/plain" })).status).toBe(400);
+  expect(
+    (await send({ contentBase64: Buffer.alloc(content.length).toString("base64") })).status,
+  ).toBe(400);
+  expect((await send({})).status).toBe(201);
+}, 20_000);
 
 test("native HTTP completes linked clinical journey, encrypted documents, revisions and appointment scheduling", async () => {
   const api = await ready(),
@@ -511,6 +590,33 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
     await (await api.send("/api/dashboard" + window)).json(),
   );
   expect(localAgenda.appointments.map(({ id }) => id)).toEqual([unlinked.id, lateAppointment.id]);
+  const calendarPage = (suffix: string) => api.send("/api/appointments" + window + suffix);
+  for (const [suffix, ids] of [
+    ["&limit=1", [unlinked.id]],
+    ["&limit=1&windowLimit=500", [unlinked.id, lateAppointment.id]],
+    ["&limit=1&windowLimit=500&offset=1", [lateAppointment.id]],
+  ] as const) {
+    const page = Schema.decodeUnknownSync(appointmentListOutputSchema)(
+      await (await calendarPage(suffix)).json(),
+    );
+    expect(page.total).toBe(2);
+    expect(page.appointments.map(({ id }) => id)).toEqual([...ids]);
+  }
+  expect((await calendarPage("&windowLimit=501")).status).toBe(400);
+  expect((await api.send("/api/appointments?windowLimit=500")).status).toBe(400);
+  expect(
+    (
+      await api.send(
+        "/api/appointments?startsFrom=2026-01-01T00:00:00Z&startsBefore=2026-12-31T00:00:00Z&windowLimit=500",
+      )
+    ).status,
+  ).toBe(400);
+  expect(await (await api.send("/api/dashboard" + window + "&view=queue")).json()).toEqual({
+    todayAppointments: localDashboard.todayAppointments,
+  });
+  expect((await api.send("/api/dashboard?view=queue&startsFrom=2026-11-15T03:00:00Z")).status).toBe(
+    400,
+  );
   expect(localDashboard.todayAppointments).toEqual(localAgenda.appointments);
   expect(localDashboard.stats).toMatchObject({
     totalPrescriptions: 1,
@@ -532,6 +638,54 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
     }
   }
 }, 20000);
+
+test("starting or reopening respects the active appointment and returns the rendered existing encounter", async () => {
+  const api = await ready();
+  const patient = await api.patient();
+  const start = (appointmentId?: string) =>
+    api.send("/api/consultations/start", "POST", { patientId: patient.id, appointmentId });
+  const appointment = async () =>
+    Schema.decodeUnknownSync(appointmentOutputSchema)(
+      await (
+        await api.send("/api/appointments", "POST", {
+          patientId: patient.id,
+          patientName: patient.fullName,
+          startsAt: new Date().toISOString(),
+        })
+      ).json(),
+    ).appointment;
+  const a = await appointment();
+  const b = await appointment();
+  const first = await readConsultation(await start(a.id));
+  const endpoint = "/api/consultations/" + first.id;
+  const updated = await readConsultation(
+    await api.send(endpoint, "PATCH", {
+      expectedUpdatedAt: first.updatedAt,
+      assessment: "Síntese",
+      plan: "Plano",
+      reasonForEncounter: "Sintético",
+      richTextContentJson: {
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text: "Evolução sintética" }] }],
+      },
+    }),
+  );
+  for (const value of [undefined, a.id]) {
+    const existing = await readConsultation(await start(value));
+    expect(existing.id).toBe(first.id);
+    expect(existing.renderedHtml).toBe(updated.renderedHtml);
+    expect(existing.renderedHtml).toContain("Evolução sintética");
+  }
+  expect((await start(b.id)).status).toBe(409);
+  expect(
+    (await api.send(endpoint + "/complete", "POST", { expectedUpdatedAt: updated.updatedAt }))
+      .status,
+  ).toBe(200);
+  expect((await start(b.id)).status).toBe(201);
+  expect(
+    (await api.send(endpoint + "/reopen", "POST", { reason: "Reavaliação sintética" })).status,
+  ).toBe(409);
+});
 
 test("native clinical HTTP enforces cross-patient linkage, rejects invalid inputs and corrects lab results with revisions", async () => {
   const api = await ready(),

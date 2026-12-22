@@ -1,3 +1,4 @@
+import { invalidateWorkspaceKey } from "../../lib/invalidate-directory";
 import type { TrashEntityType } from "@pluma/contracts/clinical/workspace-ops";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -54,7 +55,7 @@ export function TrashDataSection() {
     }) => workspaceApi.restore(entityType, entityId),
     onSuccess: async (_, item) => {
       setFeedback(`${item.title || "Registro"} restaurado.`);
-      await client.invalidateQueries({ queryKey: workspaceKey().slice(0, 2) });
+      await invalidateWorkspaceKey(client, workspaceKey().slice(0, 2));
     },
   });
   const pill =

@@ -273,6 +273,10 @@ export const patientDocumentOutputSchema = Schema.Struct({
   patientDocument: patientDocumentSchema,
 }).mapFields(Struct.map(Schema.mutableKey));
 
+export const patientDocumentReceiptOutputSchema = Schema.Struct({
+  patientDocument: patientDocumentSchema.mapFields(Struct.pick(["id", "sizeBytes"])),
+});
+
 export const patientDocumentListOutputSchema = Schema.Struct({
   patientDocuments: Schema.Array(patientDocumentSchema).pipe(Schema.mutable),
 }).mapFields(Struct.map(Schema.mutableKey));

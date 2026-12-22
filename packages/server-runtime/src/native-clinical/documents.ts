@@ -440,7 +440,22 @@ export class NativeDocuments {
   archive(id: string) {
     return this.hydrate(this.context.require("patientDocument", id).entity);
   }
+  archiveFile(id: string) {
+    const document = this.context.require("patientDocument", id).entity;
+    return this.withVerifiedArchiveBytes(document, (bytes) => ({
+      file: Buffer.from(bytes),
+      fileName: document.fileName,
+      mimeType: document.mimeType,
+      signedPdf: document.signedPdf,
+    }));
+  }
   private hydrate(document: PatientDocument): PatientDocument {
+    return this.withVerifiedArchiveBytes(document, (bytes) => ({
+      ...document,
+      contentBase64: bytes.toString("base64"),
+    }));
+  }
+  private withVerifiedArchiveBytes<A>(document: PatientDocument, project: (bytes: Buffer) => A): A {
     const info = this.context.vault.blobInfo(document.id);
     if (info.scopeId !== document.patientId || info.bytes !== document.sizeBytes)
       throw new AppError("Integridade do documento inválida.", 500);
@@ -454,7 +469,7 @@ export class NativeDocuments {
         createHash("sha256").update(bytes).digest("hex") !== document.signedPdf.sha256
       )
         throw new AppError("Integridade do PDF assinado inválida.", 500);
-      return { ...document, contentBase64: bytes.toString("base64") };
+      return project(bytes);
     } finally {
       bytes.fill(0);
     }
@@ -501,16 +516,28 @@ export class NativeDocuments {
     );
   }
   createArchive(input: unknown, signedPdf?: PatientDocument["signedPdf"]) {
+    return this.hydrate(this.persistArchive(input, signedPdf));
+  }
+  createArchiveReceipt(input: unknown, signedPdf?: PatientDocument["signedPdf"]) {
+    const document = this.persistArchive(input, signedPdf);
+    return this.withVerifiedArchiveBytes(document, () => ({
+      id: document.id,
+      sizeBytes: document.sizeBytes,
+    }));
+  }
+  private persistArchive(input: unknown, signedPdf?: PatientDocument["signedPdf"]) {
     const data = Schema.decodeUnknownSync(createPatientDocumentInputSchema)(input);
     const replay = this.context.replay("patientDocument", data.requestId, data);
-    if (replay) return this.hydrate(replay.entity);
+    if (replay) return replay.entity;
     this.context.link(data.patientId, data.consultationId);
     validateDocumentPayload(data);
     if (
       data.documentType === "recording_consent" &&
       (!data.consultationId ||
         data.mimeType !== "application/pdf" ||
-        !Buffer.from(data.contentBase64, "base64").subarray(0, 5).equals(Buffer.from("%PDF-")))
+        !Buffer.from(data.contentBase64.slice(0, 8), "base64")
+          .subarray(0, 5)
+          .equals(Buffer.from("%PDF-")))
     )
       throw new AppError("Vincule o PDF de autorização assinada ao atendimento.", 400);
     const id = newId(),
@@ -521,7 +548,7 @@ export class NativeDocuments {
     } finally {
       bytes.fill(0);
     }
-    const result = this.context.save(
+    return this.context.save(
       "patientDocument",
       id,
       {
@@ -547,6 +574,5 @@ export class NativeDocuments {
         ...(data.requestId ? { requestId: data.requestId } : {}),
       },
     );
-    return this.hydrate(result);
   }
 }

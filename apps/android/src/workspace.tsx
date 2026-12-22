@@ -1,3 +1,5 @@
+import { invalidateDraftSnapshot } from "@pluma/client-runtime/operations";
+import { invalidatePatientDirectory } from "./directory-query";
 import { ClinicalAlerts, useClinicalAlert } from "./clinical-alert";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -1104,19 +1106,30 @@ export function Workspace({
           void client.invalidateQueries({ queryKey: ["ai-settings"] });
           return;
         }
-        const prefixes = changedQueries[event.entityType] ?? [];
-        void client.invalidateQueries({
-          predicate: (q) => {
-            const [group, id] = q.queryKey;
-            return (
-              typeof group === "string" &&
-              (prefixes.includes(group) ||
-                (group === "chart" && id === event.patientId) ||
-                (group === "print" && q.queryKey[2] === event.entityId) ||
-                group === "audit")
+        if (event.draft) {
+          if (event.patientId && event.draft.kind === "encounterDraft") {
+            void invalidateDraftSnapshot(
+              client,
+              ["chart", event.patientId, "draft", event.entityId],
+              event.draft.revision,
             );
-          },
-        });
+          }
+          // Android doesn't cache clinical form drafts; do not refresh the whole chart.
+          return;
+        }
+        const prefixes = changedQueries[event.entityType] ?? [];
+        const predicate = (q: { queryKey: readonly unknown[] }) => {
+          const [group, id] = q.queryKey;
+          return (
+            typeof group === "string" &&
+            (prefixes.includes(group) ||
+              (group === "chart" && id === event.patientId) ||
+              (group === "print" && q.queryKey[2] === event.entityId) ||
+              group === "audit")
+          );
+        };
+        if (prefixes.includes("patients")) void invalidatePatientDirectory(client, { predicate });
+        else void client.invalidateQueries({ predicate });
       }),
     [hub, client],
   );

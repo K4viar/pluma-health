@@ -820,7 +820,7 @@ export function registerNativeVidaasRoutes(
           },
           result.evidence,
           (fileName, title, bytes) =>
-            r.documents.createArchive({
+            r.documents.createArchiveReceipt({
               ...common,
               documentType: "other",
               title,
@@ -831,7 +831,7 @@ export function registerNativeVidaasRoutes(
             }).id,
         );
         const detached = detachedCms
-          ? r.documents.createArchive({
+          ? r.documents.createArchiveReceipt({
               ...common,
               documentType: "other",
               title: "Assinatura digital destacada (CAdES)",
@@ -841,7 +841,7 @@ export function registerNativeVidaasRoutes(
               contentBase64: detachedCms.toString("base64"),
             })
           : null;
-        const document = r.documents.createArchive(
+        const document = r.documents.createArchiveReceipt(
           {
             ...common,
             documentType: "pdf",

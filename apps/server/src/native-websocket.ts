@@ -18,6 +18,13 @@ const decodeServerMessage = Schema.decodeUnknownSync(serverWebSocketMessageSchem
 const decodeClientMessage = Schema.decodeUnknownSync(clientWebSocketMessageSchema);
 
 const allowed = (event: PublishedServerEvent, session: VaultSessionInfo) => {
+  if (
+    event.event.type === "record.changed" &&
+    event.event.draft &&
+    (event.event.draft.authorUserId !== session.user.id ||
+      !roleHasPermission(session.user.role, "records:read"))
+  )
+    return false;
   const audience = event.audience;
   return (
     audience.type === "broadcast" ||

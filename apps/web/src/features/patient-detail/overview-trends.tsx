@@ -166,7 +166,6 @@ export function OverviewTrends({
   const chartLabelId = useId();
   const clipId = useId();
   const groups = normalizeGroups(inputGroups, legacySeries);
-  const encounters = consultations?.length ? buildEncounterLookup(consultations) : undefined;
 
   const [selectedGroupId, setSelectedGroupId] = useState("");
   const [hiddenByGroup, setHiddenByGroup] = useState<Readonly<Record<string, readonly string[]>>>(
@@ -189,6 +188,7 @@ export function OverviewTrends({
     );
   }
 
+  const encounters = consultations?.length ? buildEncounterLookup(consultations) : undefined;
   const allSlots = buildTrendSlots(current);
   const slots = allSlots.length > limit ? allSlots.slice(-limit) : allSlots;
   const hidden = new Set(hiddenByGroup[current.id] ?? []);
