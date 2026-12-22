@@ -232,6 +232,10 @@ export const NativeClinicalLive = Layer.effect(
                     : undefined,
                 )
                 .pipe(Effect.catchCause(() => Effect.void));
+            if (context.lastDraftFactId)
+              yield* events
+                .publish({ type: "audit.appended", auditEventId: context.lastDraftFactId })
+                .pipe(Effect.catchCause(() => Effect.void));
             return value;
           }),
         ),

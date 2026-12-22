@@ -1,5 +1,6 @@
 import { hasUpdateFields } from "../schema";
 import { withFieldDefault } from "../schema";
+import { CoercedNumber } from "../primitives/validators";
 import { Struct, Schema } from "effect";
 import { idSchema, isoDateTimeSchema, calendarDateSchema, paginationQuerySchema } from "../shared";
 
@@ -121,11 +122,21 @@ export const appointmentWindowSchema = Schema.Struct(appointmentWindowFields).ch
 
 export type AppointmentWindow = typeof appointmentWindowSchema.Type;
 
+// Six calendar weeks plus the extra hour of a daylight-saving transition.
+const maxCalendarWindowMs = (42 * 24 + 1) * 60 * 60 * 1000;
+export const maxCalendarPageSize = 500;
+
 export const appointmentListQuerySchema = paginationQuerySchema
   .pipe(
     Schema.fieldsAssign(
       Schema.Struct({
         ...appointmentWindowFields,
+        windowLimit: Schema.optional(
+          CoercedNumber.check(
+            Schema.isInt(),
+            Schema.isBetween({ minimum: 1, maximum: maxCalendarPageSize }),
+          ),
+        ),
         clinicianUserId: Schema.optional(Schema.NonEmptyString),
         patientId: Schema.optional(idSchema),
         date: Schema.optional(calendarDateSchema),
@@ -141,8 +152,17 @@ export const appointmentListQuerySchema = paginationQuerySchema
         !((value.startsFrom || value.startsBefore) && (value.date || value.from || value.to)) &&
         !(value.date && (value.from || value.to)) &&
         !(value.from && value.to && value.from > value.to) &&
-        orderedAppointmentWindow(value),
-      { message: "Informe um intervalo válido por data ou por horário." },
+        orderedAppointmentWindow(value) &&
+        (value.windowLimit === undefined ||
+          Boolean(
+            value.startsFrom &&
+            value.startsBefore &&
+            Date.parse(value.startsBefore) - Date.parse(value.startsFrom) <= maxCalendarWindowMs,
+          )),
+      {
+        message:
+          "Informe um intervalo válido; a página ampliada exige uma janela de calendário de até seis semanas.",
+      },
     ),
   );
 

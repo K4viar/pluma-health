@@ -22,7 +22,11 @@ import {
   updateTemplateSection,
   type TemplateSection as Block,
 } from "@pluma/client-runtime/template-sections";
-import { ClinicalEditor, type ClinicalEditorVariable } from "../../components/clinical-editor";
+import {
+  ClinicalEditor,
+  flushClinicalEditor,
+  type ClinicalEditorVariable,
+} from "../../components/clinical-editor";
 import {
   Button,
   EmptyState,
@@ -370,14 +374,17 @@ function TemplateEditor({
   );
 
   function switchMode(mode: TemplateDraft["mode"]) {
-    if (mode === draft.mode || (mode === "sections" && fields.length)) return;
+    if (mode === draft.mode) return;
+    const flushed = draft.mode === "rich" ? flushClinicalEditor(editorRef.current) : null;
+    const currentContent = flushed ?? contentJson;
+    if (mode === "sections" && clinicalTemplateFields(currentContent).length) return;
     if (mode === "rich") {
-      setDraft({ mode, document: contentJson });
+      setDraft({ mode, document: currentContent });
     } else {
-      const blocks = readTemplateSections(contentJson.content, newId);
+      const blocks = readTemplateSections(currentContent.content, newId);
       setDraft({
         mode,
-        document: contentJson,
+        document: currentContent,
         blocks: blocks.length ? blocks : [createTemplateSection(newId())],
       });
     }
@@ -403,13 +410,33 @@ function TemplateEditor({
           className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!canSave) return;
+            const flushed = draft.mode === "rich" ? flushClinicalEditor(editorRef.current) : null;
+            const latestContent = flushed ?? contentJson;
+            const latestFields = clinicalTemplateFields(latestContent);
+            const latestHasContent =
+              latestFields.length > 0 ||
+              richTextToPlainText(latestContent).trim() ||
+              latestContent.content?.some(
+                (node) =>
+                  node && typeof node === "object" && !Array.isArray(node) && node.type === "table",
+              );
+            const latestValidFields =
+              latestFields.length === countClinicalTemplateFields(latestContent) &&
+              new Set(latestFields.map(({ id }) => id)).size === latestFields.length;
+            if (
+              write.isPending ||
+              !title.trim() ||
+              !category.trim() ||
+              !latestHasContent ||
+              !latestValidFields
+            )
+              return;
             const data = {
               title: title.trim(),
               category: category.trim(),
               specialty: specialty.trim(),
               description: description.trim(),
-              contentJson: protectClinicalTemplate(contentJson),
+              contentJson: protectClinicalTemplate(latestContent),
             };
             write.mutate({
               run: () =>
@@ -586,6 +613,9 @@ function TemplateEditor({
           <ClinicalEditor
             value={draft.document}
             onChange={(document) => setDraft({ mode: "rich", document })}
+            onEdit={() => {
+              if (!hasContent) flushClinicalEditor(editorRef.current);
+            }}
             onReady={captureEditor}
             variables={templateVariables}
             placeholder="Monte a estrutura do modelo com títulos, listas, tabelas e variáveis {{...}}."

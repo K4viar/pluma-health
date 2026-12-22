@@ -15,6 +15,7 @@ export {
   rewrapRecovery,
   wrapPatientKey,
   unwrapPatientKey,
+  unwrapPatientKeyWithKey,
 } from "./keys";
 export type { RecoveryEnvelope, RecoveryKdf, PatientKeyHeader, WrappedPatientKey } from "./keys";
 export {

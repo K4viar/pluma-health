@@ -79,6 +79,10 @@ export class StreamHistory<Fact extends StreamFact = DecodedFact> {
     return this.shared()?.fact;
   }
 
+  get hasConflict() {
+    return this.tips.size >= 2;
+  }
+
   conflict(this: StreamHistory): PendingStreamConflict | null {
     if (this.tips.size < 2) return null;
     const commonAncestor = this.shared()!.fact;
@@ -102,9 +106,28 @@ export class StreamHistory<Fact extends StreamFact = DecodedFact> {
     return projections;
   }
 
-  project(this: StreamHistory, reducer: ProjectionReducer): Projection | null {
+  project(
+    this: StreamHistory,
+    reducer: ProjectionReducer,
+    priorHash: string | null = null,
+  ): { current: Projection | null; previous: Projection | null } {
     const head = this.head;
-    return head ? this.projections(reducer).get(head.contentHash)! : null;
+    let current: Projection | null = null;
+    let previous: Projection | null = null;
+    // add() enforces seq = 1 + max(parent seq). If the head's path spans every
+    // node, insertion order is that path. No sibling needs an older projection.
+    if (head && head.header.streamSeq === this.nodes.size) {
+      for (const { fact } of this.nodes.values()) {
+        current = reducer.reduce(current, fact);
+        if (fact.contentHash === priorHash) previous = current;
+      }
+    } else if (head) {
+      const projections = this.projections(reducer);
+      current = projections.get(head.contentHash)!;
+      if (priorHash !== null) previous = projections.get(priorHash) ?? null;
+    }
+    if (priorHash !== null && !previous) throw new VaultError("projection");
+    return { current, previous };
   }
 }
 

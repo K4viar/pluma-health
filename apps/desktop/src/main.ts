@@ -55,6 +55,15 @@ let relaunchRequested = false;
 let cleanupPromptOpen = false;
 let stopPromise: Promise<void> | null = null;
 let stopCompleted = false;
+let cachedWindowIcon:
+  { readonly directory: string; readonly icon: ReturnType<typeof resolveWindowIcon> } | undefined;
+
+function windowIconFor(assetDirectory: string): ReturnType<typeof resolveWindowIcon> {
+  if (cachedWindowIcon?.directory === assetDirectory) return cachedWindowIcon.icon;
+  const icon = resolveWindowIcon(assetDirectory);
+  cachedWindowIcon = { directory: assetDirectory, icon };
+  return icon;
+}
 
 const ALLOWED_PERMISSIONS = new Set([
   "media",
@@ -72,7 +81,7 @@ const sandboxedRenderer = {
 
 function restrictNavigation({ webContents }: BrowserWindow, trustedOrigin: string): void {
   const assetDirectory = join(app.getAppPath(), "dist");
-  const windowIcon = resolveWindowIcon(assetDirectory);
+  const windowIcon = windowIconFor(assetDirectory);
   webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedSameOriginPopup(url, trustedOrigin)) {
       const parsed = new URL(url);
@@ -228,13 +237,20 @@ function extractCliArgs(): string[] {
   return filtered;
 }
 
+const spellCheckerSessions = new WeakSet<object>();
+
 function configureContextMenu(window: BrowserWindow): void {
   const { webContents } = window;
   const { session } = webContents;
-  try {
-    session.setSpellCheckerLanguages(["pt-BR", "en-US"]);
-  } catch (error) {
-    process.stderr.write(`Pluma Health: ${String(error)}\n`);
+  // Spellchecker languages are per-session; popups share the main session,
+  // so configuring once per session avoids repeating the call per window.
+  if (!spellCheckerSessions.has(session)) {
+    spellCheckerSessions.add(session);
+    try {
+      session.setSpellCheckerLanguages(["pt-BR", "en-US"]);
+    } catch (error) {
+      process.stderr.write(`Pluma Health: ${String(error)}\n`);
+    }
   }
 
   webContents.on("context-menu", (_event, params) => {
@@ -315,7 +331,7 @@ function createMainWindow(
 ): BrowserWindow {
   const trustedOrigin = new URL(targetUrl).origin;
   const assetDirectory = join(app.getAppPath(), "dist");
-  const windowIcon = resolveWindowIcon(assetDirectory);
+  const windowIcon = windowIconFor(assetDirectory);
   const initialTone = nativeTheme.shouldUseDarkColors ? "dark" : "light";
   const statePath = join(userData, "window-state.json");
   const { isMaximized, ...bounds } = clampWindowStateToDisplays(
@@ -530,8 +546,22 @@ function createMainWindow(
   return window;
 }
 
-async function bootstrap(): Promise<void> {
-  Menu.setApplicationMenu(null);
+interface PreparedBootstrap {
+  readonly devWebUrl: string | undefined;
+  readonly userData: string;
+  readonly remoteUrl: string | undefined;
+  readonly localAiDirectory: string | undefined;
+  readonly nemotronDirectory: string | undefined;
+  readonly serverReady: Promise<{ origin: string }> | undefined;
+}
+
+// Runs before app.whenReady(): resolving config and spawning the embedded
+// server need no Chromium, so the Bun/vault boot overlaps Electron init
+// instead of starting only after it. Window creation, IPC handlers and
+// error dialogs stay in bootstrap(), after whenReady, exactly as before.
+// Quit-during-startup is covered because the before-quit/signal handlers
+// are registered before this is called and serverManager is set here.
+function prepareBootstrap(): PreparedBootstrap {
   const devWebUrl = resolveDevWebUrl();
   const userData = app.getPath("userData");
   const configPath = join(userData, "desktop-config.json");
@@ -540,15 +570,14 @@ async function bootstrap(): Promise<void> {
     configPath,
   });
   if (baseConfig.remoteUrl) {
-    serverOrigin = baseConfig.remoteUrl;
-    mainWindow = createMainWindow(
-      serverOrigin,
+    return {
+      devWebUrl,
       userData,
-      true,
-      baseConfig.localAiDirectory,
-      baseConfig.nemotronDirectory,
-    );
-    return;
+      remoteUrl: baseConfig.remoteUrl,
+      localAiDirectory: baseConfig.localAiDirectory,
+      nemotronDirectory: baseConfig.nemotronDirectory,
+      serverReady: undefined,
+    };
   }
   const config = {
     ...baseConfig,
@@ -573,12 +602,43 @@ async function bootstrap(): Promise<void> {
         "Servidor encerrado inesperadamente",
         `O servidor local do Pluma Health encerrou inesperadamente (código ${String(code ?? signal)}). O aplicativo será fechado.`,
       );
-      app.quit();
+      app.exit(1);
     },
   });
   serverManager = manager;
 
-  const ready = await manager.start();
+  const serverReady = manager.start();
+  // bootstrap() awaits this after whenReady; swallow the early rejection
+  // here so a fast server failure is not an unhandled rejection meanwhile.
+  serverReady.catch(() => undefined);
+  return {
+    devWebUrl,
+    userData,
+    remoteUrl: undefined,
+    localAiDirectory: undefined,
+    nemotronDirectory: undefined,
+    serverReady,
+  };
+}
+
+async function bootstrap(prepared: PreparedBootstrap): Promise<void> {
+  if (isQuitting) return;
+  Menu.setApplicationMenu(null);
+  const { devWebUrl, userData } = prepared;
+  if (prepared.remoteUrl) {
+    serverOrigin = prepared.remoteUrl;
+    mainWindow = createMainWindow(
+      serverOrigin,
+      userData,
+      true,
+      prepared.localAiDirectory,
+      prepared.nemotronDirectory,
+    );
+    return;
+  }
+  if (!prepared.serverReady) throw new Error("Servidor local não foi iniciado.");
+  const ready = await prepared.serverReady;
+  if (isQuitting) return;
   serverOrigin = ready.origin;
 
   ipcMain.handle("pluma:get-host-info", () => ({
@@ -709,16 +769,33 @@ if (cleanupMode && customProfile) {
   process.once("SIGINT", handleSignal);
   process.once("SIGTERM", handleSignal);
 
+  // A synchronous prepare failure (bad config, missing server binary) must
+  // reach the same error dialog as an async bootstrap failure, not escape
+  // as an uncaught exception before whenReady.
+  let prepared: PreparedBootstrap | undefined;
+  let prepareError: unknown;
+  try {
+    prepared = prepareBootstrap();
+  } catch (error) {
+    prepareError = error;
+  }
   void app
     .whenReady()
-    .then(bootstrap)
+    .then(() => {
+      if (!prepared) throw prepareError;
+      return bootstrap(prepared);
+    })
     .catch((error: unknown) => {
+      if (isQuitting) return;
       isQuitting = true;
+      const stopped = stopEmbeddedServer();
       const message =
         error instanceof Error ? error.message : "Erro desconhecido ao iniciar o servidor local.";
       dialog.showErrorBox("Falha ao iniciar o Pluma Health", message);
-      void stopEmbeddedServer().finally(() => {
-        app.exit(1);
-      });
+      void stopped
+        .catch(() => undefined)
+        .finally(() => {
+          app.exit(1);
+        });
     });
 }

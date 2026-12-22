@@ -225,6 +225,53 @@ test("AI observations use the dedicated PostHog endpoint and contain no clinical
   }
 });
 
+test("unchanged local peaks do not rewrite history; failed and new-day writes still persist", async () => {
+  const { mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } =
+    await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { makeTelemetryHistory } = await import("../src/telemetry/history");
+  const root = mkdtempSync(join(tmpdir(), "pluma-history-peaks-"));
+  const directory = join(root, "diagnostics");
+  const file = join(directory, "history-v1.json");
+  try {
+    let date = new Date("2026-12-01T12:00:00Z");
+    writeFileSync(directory, "not a directory");
+    const history = makeTelemetryHistory(directory, true, () => date);
+    history.sample(100, 80);
+    history.flush();
+    expect(history.writable()).toBe(false);
+    rmSync(directory);
+    history.sample(90, 60);
+    history.flush();
+    expect(history.writable()).toBe(true);
+
+    // Use an explicit old mtime, independent of filesystem clock resolution.
+    const marker = new Date("2000-01-01T00:00:00Z");
+    utimesSync(file, marker, marker);
+    for (let i = 0; i < 90; i++) {
+      history.sample(100, 70);
+      history.flush();
+    }
+    expect(statSync(file).mtimeMs).toBe(marker.getTime());
+    history.sample(95, 81);
+    history.flush();
+    expect(JSON.parse(readFileSync(file, "utf8"))[0]).toMatchObject({
+      peakRssBytes: 100,
+      peakCpuPercent: 81,
+    });
+    date = new Date("2026-12-02T00:00:00Z");
+    history.sample(0, 0);
+    history.flush();
+    expect(JSON.parse(readFileSync(file, "utf8"))).toHaveLength(2);
+    date = new Date("2027-01-01T00:00:00Z");
+    history.flush();
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("local history survives restart, expires at 30 days and is cleared on opt-out", async () => {
   const { mkdtempSync, rmSync, existsSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");

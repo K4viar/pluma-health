@@ -4,6 +4,7 @@ import {
   LabExtractionProposal,
   OcrExtractionResult,
   OcrUploadInput,
+  canonicalBase64DecodedBytes,
   ocrMaxBytes,
 } from "@pluma/contracts/ai/ocr";
 import { VersionedEncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
@@ -40,14 +41,12 @@ export function registerNativeOcrRoutes(
     input: typeof OcrUploadInput.Type,
     deviceReport?: typeof OcrExtractionResult.Type,
   ) => {
+    const decodedBytes = canonicalBase64DecodedBytes(input.contentBase64);
+    if (!decodedBytes || decodedBytes > ocrMaxBytes)
+      throw new AppError("Arquivo inválido ou maior que 10 MB.");
     const bytes = Buffer.from(input.contentBase64, "base64");
     try {
-      if (
-        !bytes.length ||
-        bytes.length > ocrMaxBytes ||
-        bytes.toString("base64") !== input.contentBase64
-      )
-        throw new AppError("Arquivo inválido ou maior que 10 MB.");
+      if (bytes.length !== decodedBytes) throw new AppError("Arquivo inválido ou maior que 10 MB.");
       if (deviceReport) {
         const validMagic =
           input.mediaType === "application/pdf"

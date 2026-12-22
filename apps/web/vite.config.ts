@@ -7,6 +7,7 @@ import { listWebAssets } from "../../tooling/web-assets.ts";
 const assetContentTypes = new Map([
   [".js", "text/javascript; charset=utf-8"],
   [".mjs", "text/javascript; charset=utf-8"],
+  [".wasm", "application/wasm"],
   [".json", "application/json; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
   [".md", "text/markdown; charset=utf-8"],
@@ -58,6 +59,29 @@ export default defineConfig({
           });
         }
       },
+      transformIndexHtml(_html, ctx) {
+        // Emit the UI sans-serif preload in HTML so the browser preload scanner
+        // fetches it in parallel with the entry script instead of waiting for JS.
+        const interAsset = Object.values(ctx.bundle ?? {}).find(
+          (entry) =>
+            entry.type === "asset" &&
+            /^assets\/inter-normal-400-700-latin-.*\.woff2$/u.test(entry.fileName),
+        );
+        if (!interAsset) return [];
+        return [
+          {
+            tag: "link",
+            attrs: {
+              rel: "preload",
+              as: "font",
+              type: "font/woff2",
+              href: "/" + interAsset.fileName,
+              crossorigin: "anonymous",
+            },
+            injectTo: "head",
+          },
+        ];
+      },
     },
   ],
   build: {
@@ -66,10 +90,11 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: "prosemirror", test: /\/node_modules\/prosemirror-[^/]+\//u },
-            {
-              name: "calculator-schemas",
-              test: /\/packages\/medcalc-core\/src\/apps\/.*\/(?:schema|metadata)\.ts$/u,
-            },
+            // No calculator group: forcing every schema/metadata module into
+            // one chunk also pulled its shared dependencies (Effect) into
+            // that chunk and made the entry preload it. Metadata now travels
+            // with the lazy catalog surfaces (hub, Omni, settings) and each
+            // schema with its own lazy calculator.
           ],
         },
       },

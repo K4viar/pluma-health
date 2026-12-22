@@ -20,7 +20,7 @@ import {
   Select,
   Textarea,
 } from "../../components/ui/primitives";
-import { createPatientDocument, updateArchiveGovernance } from "../../lib/api";
+import { uploadPatientDocument, updateArchiveGovernance } from "../../lib/api";
 import { fileToBase64, formatFileSize } from "./helpers";
 import { RecordList } from "./record-list";
 import { SignedPdfActions } from "../signed-pdf-actions";
@@ -202,7 +202,7 @@ export function PatientDocumentsPanel({
         throw new Error("Selecione um arquivo.");
       }
 
-      return createPatientDocument({
+      return uploadPatientDocument({
         requestId,
         patientId,
         consultationId,

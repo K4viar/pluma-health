@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { newId } from "@pluma/shared/ids";
 import { canonicalBytes } from "@pluma/vault-crypto";
 import { createVault, openVault, repairProjections } from "../src/index";
-import type { Vault } from "../src/index";
+import type { ProjectionReducer, Vault } from "../src/index";
 import { migrate, verifySchema } from "../src/schema";
 import { command, passphrase, reducer, sentinels } from "./helpers";
 
@@ -37,6 +37,13 @@ async function fixture() {
   const vault = await createVault(place.path, passphrase);
   handles.push(vault);
   return { ...place, vault };
+}
+function visited(source: Vault, since?: number) {
+  const states: unknown[] = [];
+  source.verifyProjectionReplay(reducer, since, (id, previous, current) =>
+    states.push([id, previous, current]),
+  );
+  return states;
 }
 function digest(path: string) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -227,9 +234,42 @@ test("exclusive create, wrong-key open, retries, actor binding, unique claims an
   expect(() => reopened.verify()).toThrow();
 }, 15000);
 
+test("exact reads preserve binary UUID order and authenticated labels across multiple matches", async () => {
+  const { vault } = await fixture();
+  const grouped: ProjectionReducer = {
+    version: 1,
+    reduce(_previous, fact) {
+      const id = fact.header.streamId;
+      return {
+        value: id,
+        lookups: [
+          { namespace: "group", value: "synthetic shared", unique: false },
+          { namespace: "identity", value: id, unique: true },
+        ],
+      };
+    },
+  };
+  const first = vault.append(command(), grouped);
+  const ids = [first.streamId];
+  for (const prefix of ["a", "F", "9", "f", "A"]) {
+    const streamId = prefix + "0000000-0000-0000-0000-000000000000";
+    vault.append(command({ scopeId: first.scopeId, streamId }), grouped);
+    ids.push(streamId);
+  }
+  const sorted = ids.toSorted();
+  expect(vault.findExact("group", "synthetic shared")).toEqual(sorted);
+  expect(
+    vault
+      .readProjections("group", "synthetic shared")
+      .map(({ streamId, projection }) => [streamId, projection.value]),
+  ).toEqual(sorted.map((id) => [id, id]));
+  expect(vault.readProjections("group", "not present")).toEqual([]);
+});
+
 test("incremental projections match deterministic rebuild; corruption requires explicit repair", async () => {
   const { vault, path } = await fixture();
   const first = vault.append(command(), reducer);
+  const firstProjection = vault.readProjection(first.streamId);
   vault.append(
     command({
       scopeId: first.scopeId,
@@ -241,7 +281,15 @@ test("incremental projections match deterministic rebuild; corruption requires e
     reducer,
   );
   const history = vault.readStream(first.streamId);
-  const before = canonicalBytes(vault.readProjection(first.streamId));
+  const latest = vault.readProjection(first.streamId);
+  const before = canonicalBytes(latest);
+  expect(visited(vault)).toEqual([[first.streamId, null, latest]]);
+  expect(visited(vault, 0)).toEqual([[first.streamId, null, latest]]);
+  expect(visited(vault, 1)).toEqual([[first.streamId, firstProjection, latest]]);
+  expect(visited(vault, 2)).toEqual([]);
+  expect(() =>
+    vault.verifyProjectionReplay({ version: 1, reduce: () => ({ value: null, lookups: [] }) }),
+  ).toThrow("projection");
   vault.rebuildProjections(reducer);
   expect(canonicalBytes(vault.readProjection(first.streamId))).toEqual(before);
   expect(vault.readStream(first.streamId)).toEqual(history);
@@ -256,6 +304,7 @@ test("incremental projections match deterministic rebuild; corruption requires e
   handles.push(repaired);
   expect(canonicalBytes(repaired.readProjection(first.streamId))).toEqual(before);
   expect(repaired.readStream(first.streamId)).toEqual(history);
+  expect(visited(repaired, 1)).toEqual([[first.streamId, firstProjection, latest]]);
   expect(repaired.findExact("cpf/v1", sentinels[1])).toEqual([first.streamId]);
 }, 15000);
 

@@ -185,8 +185,9 @@ const makeCollaboration = Effect.gen(function* () {
     commitYjsSnapshot: (actor: NativeActor, id: string, expectedUpdatedAt: string) =>
       Effect.gen(function* () {
         const scope = yield* check(actor, id, true);
-        const snapshot = yield* rooms.exportSnapshot(roomKey(scope.vaultId, scope.encounterId));
-        return yield* clinical.perform(actor, (repo) => {
+        const key = roomKey(scope.vaultId, scope.encounterId);
+        const snapshot = yield* rooms.exportSnapshot(key);
+        const committed = yield* clinical.perform(actor, (repo) => {
           const { encounter } = encounterContext(repo, id, true);
           const { context } = repo;
           if (vaultAccessId(context.vault) !== scope.vaultId)
@@ -226,6 +227,8 @@ const makeCollaboration = Effect.gen(function* () {
             committedByClinicianId: ClinicianId.make(actor.id),
           };
         });
+        yield* rooms.markCommitted(key, snapshot.revision);
+        return committed;
       }),
   };
 });

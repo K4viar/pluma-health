@@ -28,7 +28,7 @@ test("device recognition is persisted through the authorized clinical audio pipe
     const scope = await api.runtime.runPromise(
       Effect.flatMap(EncounterCollaboration, (c) => c.check(actor, consultation.id, true)),
     );
-    const access = { actor, scope, sessionId: session.sessionId };
+    const access = { actor, scope, sessionId: session.sessionId, connectionEpoch: 1 };
     const streamId = AudioStreamId.make(crypto.randomUUID());
     const config = {
       sampleRateHz: 16000,
@@ -60,8 +60,27 @@ test("device recognition is persisted through the authorized clinical audio pipe
     await expect(
       run((audio) => audio.append(access, frame, [{ ...turn, endedAtMs: 10000 }])),
     ).rejects.toThrow();
-    await run((audio) => audio.append(access, frame, [turn]));
-    await run((audio) => audio.stop(access, streamId, []));
+    const resumed = { ...access, connectionEpoch: 2 };
+    await expect(run((audio) => audio.resume(resumed, streamId, 1))).rejects.toThrow();
+    expect(await run((audio) => audio.append(access, frame, [turn]))).toEqual({
+      lastAckedSequence: 0,
+    });
+    expect(await run((audio) => audio.resume(resumed, streamId, 0))).toEqual({
+      lastAckedSequence: 0,
+    });
+    const second = { ...frame, sequence: 1 };
+    await expect(run((audio) => audio.append(access, second, []))).rejects.toThrow();
+    await expect(run((audio) => audio.resume(access, streamId, 1))).rejects.toThrow();
+    await expect(run((audio) => audio.abortDevice(access, streamId))).rejects.toThrow();
+    await expect(run((audio) => audio.stop(access, streamId, []))).rejects.toThrow();
+    await expect(run((audio) => audio.append(resumed, frame, [turn]))).rejects.toThrow();
+    await expect(
+      run((audio) => audio.append(resumed, { ...frame, sequence: 2 }, [])),
+    ).rejects.toThrow();
+    expect(await run((audio) => audio.append(resumed, second, []))).toEqual({
+      lastAckedSequence: 1,
+    });
+    await run((audio) => audio.stop(resumed, streamId, []));
     const response = await api.send("/api/encounters/" + consultation.id + "/transcripts");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([

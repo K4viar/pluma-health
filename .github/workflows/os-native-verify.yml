@@ -13,6 +13,7 @@ on:
       - dev
     paths:
       - ".bun-version"
+      - "bun.lock"
       - "package.json"
       - "packages/server-runtime/src/vault/**"
       - "apps/desktop/**"
@@ -40,6 +41,7 @@ on:
       - "quality/e2e-desktop/**"
       - "quality/e2e/helpers.ts"
       - "tooling/build-standalone.ts"
+      - "tooling/desktop-package-report.ts"
       - "tooling/portable-resources.ts"
       - "tooling/os-native-smoke.ts"
       - ".github/workflows/os-native-verify.yml"

@@ -70,11 +70,10 @@ function routeStageKey(pathname: string) {
 }
 
 function SessionLayout() {
-  const location = useLocation();
-  const isPublic = publicPaths.has(location.pathname);
-  const isMedCalcRoute =
-    location.pathname === "/calculators" || location.pathname.startsWith("/calculators/");
-  const isPrintRoute = location.pathname.startsWith("/print/");
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const isPublic = publicPaths.has(pathname);
+  const isMedCalcRoute = pathname === "/calculators" || pathname.startsWith("/calculators/");
+  const isPrintRoute = pathname.startsWith("/print/");
   const sessionQuery = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
 
   if (sessionQuery.isLoading) {
@@ -153,13 +152,13 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   const navigate = useNavigate();
   const ws = useWebSocketStatus();
   const access = useAccessScope();
-  const location = useLocation();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const integratedSlots = useContext(AppShellSlots);
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const clinical = variant.kind === "clinical";
-  useCommandPaletteShortcut(clinical ? location.pathname : null, openPalette);
+  useCommandPaletteShortcut(clinical ? pathname : null, openPalette);
   const [helpOpen, setHelpOpen] = useState(false);
   const showHelp = useCallback(() => setHelpOpen(true), []);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -296,10 +295,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   const contextLabel = [
     ...(clinical ? navigationGroups.flatMap((group) => group.links) : nativeLinks),
   ]
-    .filter(
-      ({ to }) =>
-        to === location.pathname || (to !== "/" && location.pathname.startsWith(to + "/")),
-    )
+    .filter(({ to }) => to === pathname || (to !== "/" && pathname.startsWith(to + "/")))
     .toSorted((first, second) => second.to.length - first.to.length)[0]?.label;
   const lockVault = () => lockVaultMutation.mutate();
   const sidebar = (compact: boolean, onNavigate?: () => void) => (
@@ -398,7 +394,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
           />
         </header>
         <main className="px-[var(--layout-page-gutter)] py-2.5 md:py-3">
-          <div key={routeStageKey(location.pathname)} className="app-route-enter">
+          <div key={routeStageKey(pathname)} className="app-route-enter">
             <Outlet />
           </div>
         </main>
@@ -760,9 +756,9 @@ type AppShellProps = {
 };
 
 export function RootLayout() {
-  const location = useLocation();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const access = useAccessScope();
-  if (location.pathname === "/vault" || location.pathname.startsWith("/vault/")) return <Outlet />;
+  if (pathname === "/vault" || pathname.startsWith("/vault/")) return <Outlet />;
   return (
     <VaultAccessGate>
       <SessionLayout key={access.epoch} />

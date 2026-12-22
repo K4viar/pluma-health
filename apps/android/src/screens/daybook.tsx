@@ -6,7 +6,8 @@ import {
   googleCalendarConflictLabel,
   googleCalendarReadOnlyLabel,
 } from "@pluma/client-runtime/google-calendar";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useDisplayClock } from "../display-clock";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -116,24 +117,23 @@ const monthFormatter = new Intl.DateTimeFormat("pt-BR", {
 
 export function Dashboard({ hub, open, user }: ScreenProps) {
   const { colors } = useTheme();
-  const [nowMs, setNowMs] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  const nowMs = useDisplayClock(30_000);
   const today = localDay(new Date(nowMs));
   const [queueFilter, setQueueFilter] = useState("all");
   const canWrite = roleHasPermission(user.role, "clinical:write");
   const data = useQuery({
     queryKey: ["dashboard", today],
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       const begin = new Date(today + "T00:00:00");
       const end = new Date(begin);
       end.setDate(end.getDate() + 1);
-      return hub.agenda.getDashboard({
-        startsFrom: begin.toISOString(),
-        startsBefore: end.toISOString(),
-      });
+      return hub.agenda.getDashboardQueue(
+        {
+          startsFrom: begin.toISOString(),
+          startsBefore: end.toISOString(),
+        },
+        signal,
+      );
     },
   });
   const formattedToday = new Intl.DateTimeFormat("pt-BR", {
@@ -734,23 +734,15 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
   const data = useQuery({
     queryKey: ["agenda", period, day, listScope, status, clinician, visual ? 0 : offset],
     enabled: period !== "wait",
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const query = {
         ...dateInput,
         ...(status ? { status } : {}),
         ...(clinician ? { clinicianUserId: clinician } : {}),
-        limit: visual ? 100 : 50,
-        offset: visual ? 0 : offset,
       };
-      const response = await hub.agenda.listAppointments(query);
-      if (!visual) return response;
-      const rest = await Promise.all(
-        Array.from({ length: Math.ceil(response.total / 100) - 1 }, (_, i) =>
-          hub.agenda.listAppointments({ ...query, offset: (i + 1) * 100 }),
-        ),
-      );
-      const all = [...response.appointments, ...rest.flatMap((r) => r.appointments)];
-      return { appointments: all, total: all.length };
+      if (!visual) return hub.agenda.listAppointments({ ...query, limit: 50, offset }, signal);
+      const appointments = await hub.agenda.listCalendarAppointments(query, signal);
+      return { appointments, total: appointments.length };
     },
   });
   const professionals = useQuery({

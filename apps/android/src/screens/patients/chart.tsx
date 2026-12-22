@@ -1,3 +1,4 @@
+import { invalidatePatientDirectory } from "../../directory-query";
 import type { Consultation } from "@pluma/contracts/consultation";
 import {
   formatAge,
@@ -368,7 +369,7 @@ function RegistrationPanel(props: PatientPanelProps) {
       ),
     onSuccess: async () => {
       await queries.invalidateQueries({ queryKey: ["patient-groups"] });
-      await queries.invalidateQueries({ queryKey: ["patients"] });
+      await invalidatePatientDirectory(queries);
     },
   });
   return (
@@ -386,7 +387,7 @@ function RegistrationPanel(props: PatientPanelProps) {
           }
           onSaved={(saved) => {
             queries.setQueryData(["chart", patient.id, "patient"], { patient: saved });
-            void queries.invalidateQueries({ queryKey: ["patients"] });
+            void invalidatePatientDirectory(queries);
           }}
         />
       </Section>

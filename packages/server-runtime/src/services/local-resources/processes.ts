@@ -1,5 +1,6 @@
 import {
   AiPipelineError,
+  D1_CONTEXT_TOKENS,
   createLlamaSystemOneDecisionModel,
   type DecisionModel,
 } from "@pluma/ai-pipeline";
@@ -317,6 +318,9 @@ export class PortableProcesses {
       throw new Error("O Inkling não respondeu ao teste de geração de texto.");
   }
 
+  // Ephemeral spawn-per-decide model. Production decisions go through the
+  // resident scheduler backend; this remains for the installation probe
+  // (withDecisionModel) and as a fallback when no scheduler is present.
   decisionModel(
     installation: () => ResourceFiles | undefined,
     external?: DecisionModel,
@@ -358,11 +362,11 @@ export class PortableProcesses {
         "-ngl",
         "0",
         "-c",
-        "4096",
+        String(D1_CONTEXT_TOKENS),
         "-b",
-        "4096",
+        String(D1_CONTEXT_TOKENS),
         "-ub",
-        "4096",
+        String(D1_CONTEXT_TOKENS),
         "--parallel",
         "1",
         "--host",
@@ -390,6 +394,9 @@ export class PortableProcesses {
       await awaitHealth({ child, base, key: files.runtime, secret }, signal, Date.now() + 45_000);
       return await apply(
         createLlamaSystemOneDecisionModel(base, {
+          batchSize: 24,
+          timeoutMs: 60_000,
+          contextTokens: D1_CONTEXT_TOKENS,
           headers: { Authorization: "Bearer " + secret },
         }),
       );

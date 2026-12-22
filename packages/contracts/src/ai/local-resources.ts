@@ -66,6 +66,10 @@ export const LocalResourcesStatus = Schema.Struct({
   availableDiskBytes: Schema.NullOr(Schema.Number),
   supported: Schema.Boolean,
   installingAll: Schema.Boolean,
+  // Unique catalog artifacts across every stable resource (shared runtimes
+  // counted once). Excludes Python venv wheels, which uv resolves at
+  // install time and the catalog does not size.
+  catalogDownloadBytes: Schema.optionalKey(Schema.Number),
   batchIds: Schema.optionalKey(Schema.Array(LocalResourceId)),
   cancelling: Schema.optionalKey(Schema.Boolean),
   resources: Schema.Array(LocalResourceStatus),

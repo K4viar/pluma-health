@@ -100,6 +100,17 @@ const historicalGoogleCalendarBinding = Schema.Struct({
   calendarId: Schema.String.check(Schema.isMaxLength(200)),
 });
 
+// Internal storage only: public thread contracts still carry the complete messages array.
+export const assistantHistoryHead = Schema.Struct({
+  blobId: UuidString,
+  previousBlobId: Schema.NullOr(UuidString),
+  count: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: Number.MAX_SAFE_INTEGER })),
+});
+const storedAssistantThread = Schema.Struct({
+  ...assistantThreadSchema.fields,
+  history: Schema.optionalKey(assistantHistoryHead),
+});
+
 export const clinicalRecordDefinitions = {
   appointment: recordDefinition(
     appointmentSchema,
@@ -173,12 +184,13 @@ export const clinicalRecordDefinitions = {
     { allowsTombstone: true },
   ),
   assistantThread: recordDefinition(
-    assistantThreadSchema,
+    storedAssistantThread,
     [
       "AssistantThreadCreated.v1",
       "AssistantThreadUpdated.v1",
       "AssistantThreadTrashed.v1",
       "AssistantThreadRestored.v1",
+      "AssistantThreadTurnAppended.v1",
     ],
     { allowsTombstone: true, patientLink: "reassignable" },
   ),
@@ -466,6 +478,14 @@ export function reduceClinicalRecord(
       previous,
       fact.content.type,
     );
+    if (payload.kind === "assistantThread" && "messages" in entity)
+      validateAssistantHistory(
+        entity,
+        payload.actor.id,
+        previous,
+        fact.content.type,
+        payload.tombstone,
+      );
     validateArchiveGovernance(entity, payload.actor, previous, fact.content.type);
     validateDocumentApproval(
       entity,
@@ -580,6 +600,43 @@ function validateDocumentApproval(
     )
       throw new ClinicalFactError("invalid-fact");
   } else if (approval || prior) throw new ClinicalFactError("invalid-fact");
+}
+
+const sameHistoryHead = Schema.toEquivalence(assistantHistoryHead);
+
+function validateAssistantHistory(
+  entity: ClinicalEntity<"assistantThread">,
+  actorId: string,
+  previous: ClinicalRecord | null,
+  type: string,
+  tombstone: boolean,
+) {
+  const next = entity.history;
+  const prior = previous?.entity;
+  const old = prior && "messages" in prior ? prior : null;
+  if (!next && !old?.history && type !== "AssistantThreadTurnAppended.v1") return;
+  if (
+    !old ||
+    !next ||
+    entity.messages.length ||
+    entity.ownerUserId !== actorId ||
+    entity.ownerUserId !== old.ownerUserId ||
+    entity.patientId !== old.patientId ||
+    entity.consultationId !== old.consultationId ||
+    entity.createdAt !== old.createdAt
+  )
+    throw new ClinicalFactError("invalid-fact");
+  if (type === "AssistantThreadTurnAppended.v1") {
+    if (
+      previous?.deleted ||
+      tombstone ||
+      next.blobId === old.history?.blobId ||
+      next.previousBlobId !== (old.history?.blobId ?? null) ||
+      next.count !== (old.history?.count ?? old.messages.length) + 2
+    )
+      throw new ClinicalFactError("invalid-fact");
+  } else if (!old.history || !sameHistoryHead(old.history, next))
+    throw new ClinicalFactError("invalid-fact");
 }
 
 const equivalentDocument = Schema.toEquivalence(patientDocumentSchema);

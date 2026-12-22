@@ -34,7 +34,8 @@ import {
 import { ProposedMedicationItem, type PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import {
   getPatientLongitudinalContext,
-  latestPossibleCollection,
+  listPatientLabTimeline,
+  listPatientVitals,
   renalMeasurements,
   listEncounterTranscriptTurns,
 } from "@pluma/projections/longitudinal";
@@ -63,26 +64,28 @@ export function encounterContext(repo: NativeClinicalRepository, id: string, wri
 
 function encounterChart(repo: NativeClinicalRepository, id: string, active = true) {
   const { encounter, patient } = encounterContext(repo, id, active);
-  const { activeMedications, activeAllergies, labs, vitals } = getPatientLongitudinalContext(
-    repo.context.vault,
-    patient.id,
-  );
-  const cutoff = Math.min(Date.now(), clinicDayBoundary(encounter.consultationDate, "end"));
-  return {
-    encounter,
-    patient,
-    activeMedications,
-    activeAllergies,
-    safetyLabels: repo.structured
-      .safety(patient.id)
-      .filter(
-        ({ status, category }) =>
-          status === "active" && (category === "problem" || category === "alert"),
-      )
-      .map(({ label }) => normalizeMedicationSafetyText(label)),
-    labs: labs.filter((lab) => latestPossibleCollection(lab) <= cutoff),
-    vitals: vitals.filter(({ takenAt }) => Date.parse(takenAt) <= cutoff),
-  };
+  const vault = repo.context.vault;
+  return vault.readConsistently(() => {
+    const timeline = listPatientLabTimeline(vault, patient.id);
+    const safety = repo.context
+      .list("patientSafety", patient.id)
+      .map(({ entity }) => entity)
+      .filter(({ status }) => status === "active");
+    const vitals = listPatientVitals(vault, patient.id);
+    const cutoff = Math.min(Date.now(), clinicDayBoundary(encounter.consultationDate, "end"));
+    return {
+      encounter,
+      patient,
+      activeMedications: safety.filter(({ category }) => category === "medication"),
+      activeAllergies: safety.filter(({ category }) => category === "allergy"),
+      safetyLabels: safety
+        .filter(({ category }) => category === "problem" || category === "alert")
+        .toSorted((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label))
+        .map(({ label }) => normalizeMedicationSafetyText(label)),
+      labs: timeline.filter(({ latest }) => latest <= cutoff).map(({ lab }) => lab),
+      vitals: vitals.filter(({ takenAt }) => Date.parse(takenAt) <= cutoff),
+    };
+  });
 }
 
 function rxPatient({
@@ -533,22 +536,37 @@ const makeEncounterAi = Effect.gen(function* () {
       throw new AppError("As fontes clínicas foram alteradas. Gere uma nova proposta.", 409);
     return saved.proposal;
   };
+  type CollectedSources = {
+    readonly input: ReturnType<typeof collect>;
+    readonly choiceAt: string | undefined;
+  };
+  const collectSources = (
+    actor: NativeActor,
+    id: string,
+    scribeOptions?: typeof ScribeProposalInput.Type,
+  ) =>
+    clinical.perform(actor, (repo) => {
+      const { encounter } = encounterContext(repo, id, true);
+      requireEncounterAi(encounter);
+      return {
+        input: collect(repo, id, rooms.readDraftText, scribeOptions),
+        choiceAt: encounter.aiPreferenceRecordedAt,
+      } satisfies CollectedSources;
+    });
   const fromSources = <A, E>(
     actor: NativeActor,
     id: string,
     run: (context: ReturnType<typeof collect>) => Effect.Effect<A, E>,
     reviews?: (output: A) => readonly ProposalAudioReview[],
     scribeOptions?: typeof ScribeProposalInput.Type,
+    // A bundle collects once and shares the snapshot across its stages.
+    // Every stage still revalidates choice, vault and (where reviews apply)
+    // the evidence digest before publishing, so a mid-bundle edit fails the
+    // affected stage visibly instead of mixing evidence revisions.
+    shared?: CollectedSources,
   ) =>
     Effect.gen(function* () {
-      const { input, choiceAt } = yield* clinical.perform(actor, (repo) => {
-        const { encounter } = encounterContext(repo, id, true);
-        requireEncounterAi(encounter);
-        return {
-          input: collect(repo, id, rooms.readDraftText, scribeOptions),
-          choiceAt: encounter.aiPreferenceRecordedAt,
-        };
-      });
+      const { input, choiceAt } = shared ?? (yield* collectSources(actor, id, scribeOptions));
       const output = yield* settings.withSettings(input.config, run(input), {
         vaultId: input.vaultId,
         actorId: actor.id,
@@ -593,10 +611,11 @@ const makeEncounterAi = Effect.gen(function* () {
           Effect.fail(new AppError("O modelo excedeu o prazo para gerar a proposta.", 504)),
       }),
     );
-  const proposeScribe = (
+  const proposeScribeWithSources = (
     actor: NativeActor,
     id: string,
     options?: typeof ScribeProposalInput.Type,
+    shared?: CollectedSources,
   ) =>
     Effect.gen(function* () {
       const { input, output } = yield* fromSources(
@@ -615,11 +634,23 @@ const makeEncounterAi = Effect.gen(function* () {
           }),
         (draft) => [draft],
         options,
+        shared,
       );
       yield* publish(input.vaultId, { kind: "scribe", proposal: output });
-      return output;
+      return {
+        output,
+        digestChanged:
+          shared !== undefined &&
+          input.clinicalEvidenceDigest !== shared.input.clinicalEvidenceDigest,
+      };
     });
-  const proposeRx = (actor: NativeActor, id: string) =>
+  const proposeScribe = (
+    actor: NativeActor,
+    id: string,
+    options?: typeof ScribeProposalInput.Type,
+    shared?: CollectedSources,
+  ) => Effect.map(proposeScribeWithSources(actor, id, options, shared), ({ output }) => output);
+  const proposeRx = (actor: NativeActor, id: string, shared?: CollectedSources) =>
     Effect.gen(function* () {
       const { input, output } = yield* fromSources(
         actor,
@@ -632,6 +663,8 @@ const makeEncounterAi = Effect.gen(function* () {
             clinicalContext: source.sources.map(({ text }) => text).join("\n"),
           }),
         (items) => items,
+        undefined,
+        shared,
       );
       for (const proposal of output) {
         remember(proposal, actor.id, input);
@@ -774,24 +807,56 @@ const makeEncounterAi = Effect.gen(function* () {
       roles: ReturnType<typeof AiSettingsService.Service.proposalRoles>,
     ) =>
       Effect.gen(function* () {
-        const scribeOutcome = yield* Effect.result(
-          roles.scribe ? proposeScribe(actor, id) : Effect.succeed(null),
-        );
-        const selectionOutcome = roles.score
-          ? yield* Effect.result(
-              fromSources(actor, id, (input) =>
-                scores
-                  .selectCalculators(input)
-                  .pipe(
-                    Effect.catch((error) =>
-                      error instanceof AiPipelineError && error.code === "score_router_unconfigured"
-                        ? Effect.succeed(null)
-                        : Effect.fail(error),
-                    ),
-                  ),
-              ),
-            )
-          : undefined;
+        // Collect the encounter sources once for the whole bundle instead
+        // of once per stage; if Scribe persists an acoustic review resolution,
+        // refresh the shared snapshot so downstream stages do not fail 409
+        // against the pre-review evidence digest.
+        let sharedOutcome =
+          roles.scribe || roles.score || roles.rx
+            ? yield* Effect.result(collectSources(actor, id))
+            : undefined;
+        let shared = sharedOutcome?._tag === "Success" ? sharedOutcome.success : undefined;
+        const scribeRun = yield* !roles.scribe
+          ? Effect.result(Effect.succeed({ output: null, digestChanged: false }))
+          : sharedOutcome?._tag === "Failure"
+            ? Effect.result(Effect.fail(sharedOutcome.failure))
+            : Effect.result(proposeScribeWithSources(actor, id, undefined, shared));
+        const scribeOutcome =
+          scribeRun._tag === "Success"
+            ? ({ _tag: "Success", success: scribeRun.success.output } as const)
+            : scribeRun;
+        if (
+          scribeRun._tag === "Success" &&
+          scribeRun.success.digestChanged &&
+          (roles.score || roles.rx)
+        ) {
+          sharedOutcome = yield* Effect.result(collectSources(actor, id));
+          shared = sharedOutcome._tag === "Success" ? sharedOutcome.success : undefined;
+        }
+        const selectionOutcome = !roles.score
+          ? undefined
+          : sharedOutcome?._tag === "Failure"
+            ? yield* Effect.result(Effect.fail(sharedOutcome.failure))
+            : yield* Effect.result(
+                fromSources(
+                  actor,
+                  id,
+                  (input) =>
+                    scores
+                      .selectCalculators(input)
+                      .pipe(
+                        Effect.catch((error) =>
+                          error instanceof AiPipelineError &&
+                          error.code === "score_router_unconfigured"
+                            ? Effect.succeed(null)
+                            : Effect.fail(error),
+                        ),
+                      ),
+                  undefined,
+                  undefined,
+                  shared,
+                ),
+              );
         const scoreOutcome =
           selectionOutcome?._tag === "Success"
             ? yield* Effect.result(
@@ -812,6 +877,8 @@ const makeEncounterAi = Effect.gen(function* () {
                           : [],
                       ),
                     (items) => items,
+                    undefined,
+                    shared,
                   );
                   for (const proposal of output) {
                     remember(proposal, actor.id, input);
@@ -821,9 +888,11 @@ const makeEncounterAi = Effect.gen(function* () {
                 }),
               )
             : undefined;
-        const rxOutcome = yield* Effect.result(
-          roles.rx ? proposeRx(actor, id) : Effect.succeed([]),
-        );
+        const rxOutcome = yield* !roles.rx
+          ? Effect.result(Effect.succeed([]))
+          : sharedOutcome?._tag === "Failure"
+            ? Effect.result(Effect.fail(sharedOutcome.failure))
+            : Effect.result(proposeRx(actor, id, shared));
         const result: ProposalEvent[] = [];
         if (scribeOutcome._tag === "Success" && scribeOutcome.success)
           result.push({ kind: "scribe", proposal: scribeOutcome.success });

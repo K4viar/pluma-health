@@ -123,20 +123,19 @@ export function PatientFilters({
             type="button"
             key={field}
             aria-pressed={missing === field}
-            disabled={!counts.data}
+            disabled={!counts}
             onClick={() => {
               setMissing(missing === field ? undefined : field);
               setOffset(0);
             }}
           >
-            <span className="font-semibold tabular-nums">{counts.data?.[field] ?? "–"}</span>{" "}
-            {label}
+            <span className="font-semibold tabular-nums">{counts?.[field] ?? "–"}</span> {label}
           </button>
         ))}
       </div>
-      {(groupsQuery.error || counts.error) && (
+      {groupsQuery.error && (
         <p role="alert" className="text-sm text-clinical-muted">
-          {groupsQuery.error?.message ?? counts.error?.message}
+          {groupsQuery.error.message}
         </p>
       )}
     </section>

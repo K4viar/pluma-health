@@ -7,13 +7,119 @@ import os
 from pathlib import Path
 import re
 import sys
-from threading import Lock, Thread
+from threading import BoundedSemaphore, Lock, Thread
+import time
 import unicodedata
 
 
 MAX_BODY_BYTES = 2 * 1024 * 1024
 MAX_TOKENS = 4096
 WINDOW_STRIDE = 256
+MAX_TEXTS = 128
+# Align server-side per-request deadlines with the caller's AbortSignal
+# timeout (120 s CPU / 25 s GPU) so a stalled long document aborts between
+# microbatches instead of monopolizing the inference lock after timeout.
+CPU_DEADLINE_SECONDS = 120.0
+GPU_DEADLINE_SECONDS = 25.0
+# Admission is bounded before the body is read or anything is tokenized, so
+# concurrent clinicians (at most five) cannot pile up unbounded texts,
+# windows and tensors ahead of the serialized inference lock. Refusal fails
+# closed: the caller must not fall back to identifiable text.
+MAX_CONCURRENT_REQUESTS = 5
+ADMISSION_WAIT_SECONDS = 60
+# Windows are inferred in microbatches so a long text never materializes
+# every 4,096-token window as one padded tensor. Offsets and overlap are
+# unchanged; padding only ever extends a microbatch to its longest window.
+WINDOW_MICROBATCH = 4
+
+
+class AdmissionRefused(Exception):
+    pass
+
+
+class InferenceDeadlineExceeded(Exception):
+    pass
+
+
+class AdmissionGate:
+    def __init__(self, capacity=MAX_CONCURRENT_REQUESTS):
+        self._semaphore = BoundedSemaphore(capacity)
+
+    def acquire(self, timeout=ADMISSION_WAIT_SECONDS):
+        if not self._semaphore.acquire(timeout=timeout):
+            raise AdmissionRefused()
+        return self
+
+    def release(self):
+        self._semaphore.release()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        self.release()
+        return False
+
+
+def pii_thread_limit(environ=None, cpu_count=None):
+    """Cap CPU threads so OpenMed does not saturate a clinical laptop."""
+    environ = os.environ if environ is None else environ
+    configured = environ.get("PLUMA_PII_THREADS", "")
+    if configured.isdecimal() and int(configured) > 0:
+        return int(configured)
+    cores = cpu_count if cpu_count is not None else (os.cpu_count() or 2)
+    return max(1, min(4, cores - 1))
+
+
+def pad_windows(encoded, pad_token_id=0):
+    """Pad one microbatch of token windows to its longest window."""
+    longest = max((len(ids) for ids in encoded["input_ids"]), default=0)
+    padded = {}
+    for key, windows in encoded.items():
+        fill = pad_token_id if key == "input_ids" else 0
+        padded[key] = [list(window) + [fill] * (longest - len(window)) for window in windows]
+    return padded
+
+
+# Bound BLAS/OpenMP and HuggingFace tokenizer pools before torch/transformers load.
+for _thread_var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+    os.environ.setdefault(_thread_var, str(pii_thread_limit()))
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+
+def select_window_microbatches(lengths, device="cpu", max_batch=None):
+    """Group window indices into microbatches without quadratic padding waste.
+
+    On CPU, a single full window already saturates bounded BLAS threads and
+    batching a short tail window against a 4,096-token window nearly doubles
+    latency (O(L^2) attention over padding). On GPU, batch up to max_batch
+    only when windows are within 2x length of each other.
+    """
+    limit = WINDOW_MICROBATCH if max_batch is None else max(1, max_batch)
+    if device == "cpu" or limit <= 1:
+        return [[idx] for idx in range(len(lengths))]
+    batches = []
+    current = []
+    shortest = 0
+    longest = 0
+    for idx, length in enumerate(lengths):
+        if not current:
+            current = [idx]
+            shortest = longest = length
+            continue
+        next_short = min(shortest, length)
+        next_long = max(longest, length)
+        if len(current) >= limit or (next_short > 0 and next_long > next_short * 2):
+            batches.append(current)
+            current = [idx]
+            shortest = longest = length
+        else:
+            current.append(idx)
+            shortest, longest = next_short, next_long
+    if current:
+        batches.append(current)
+    return batches
+
 
 LABEL_TO_CATEGORY = {
     "FIRSTNAME": "name",
@@ -216,6 +322,11 @@ class OpenMedPiiEngine:
 
         self.device, dtype = inference_device_and_dtype(torch)
         self.torch = torch
+        torch.set_num_threads(pii_thread_limit())
+        try:
+            torch.set_num_interop_threads(1)
+        except RuntimeError:
+            pass
         self.dtype_name = str(dtype).removeprefix("torch.")
         self.tokenizer = AutoTokenizer.from_pretrained(str(model_dir), local_files_only=True)
         self.model = AutoModelForTokenClassification.from_pretrained(
@@ -226,25 +337,38 @@ class OpenMedPiiEngine:
         self.id2label = {int(k): v for k, v in self.model.config.id2label.items()}
         self.lock = Lock()
 
-    def predict_text(self, text, context_pii):
+    def predict_text(self, text, context_pii, deadline=None):
         if not text:
             return []
+        if deadline is not None and time.monotonic() >= deadline:
+            raise InferenceDeadlineExceeded()
         encoded = self.tokenizer(
             text,
-            return_tensors="pt",
             return_offsets_mapping=True,
             truncation=True,
             max_length=MAX_TOKENS,
             stride=WINDOW_STRIDE,
             return_overflowing_tokens=True,
-            padding=True,
         )
-        offset_windows = encoded.pop("offset_mapping").tolist()
+        offset_windows = encoded.pop("offset_mapping")
         encoded.pop("overflow_to_sample_mapping", None)
-        inputs = {key: value.to(self.device) for key, value in encoded.items()}
+        pad_token_id = getattr(self.tokenizer, "pad_token_id", None) or 0
+        lengths = [len(ids) for ids in encoded["input_ids"]]
+        pred_windows = []
         with self.lock, self.torch.inference_mode():
-            logits = self.model(**inputs).logits
-            pred_windows = logits.argmax(dim=-1).cpu().tolist()
+            for indices in select_window_microbatches(lengths, self.device, WINDOW_MICROBATCH):
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise InferenceDeadlineExceeded()
+                batch = {
+                    key: [windows[i] for i in indices]
+                    for key, windows in encoded.items()
+                }
+                inputs = {
+                    key: self.torch.tensor(value, dtype=self.torch.long).to(self.device)
+                    for key, value in pad_windows(batch, pad_token_id).items()
+                }
+                logits = self.model(**inputs).logits
+                pred_windows.extend(logits.argmax(dim=-1).cpu().tolist())
 
         raw_spans = []
         for preds, offsets in zip(pred_windows, offset_windows):
@@ -302,7 +426,13 @@ def write_status(event, **fields):
 
 
 def run_server(engine, token):
+    admission = AdmissionGate()
+
     class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(5)
+
         def log_message(self, format, *args):
             return
 
@@ -335,6 +465,12 @@ def run_server(engine, token):
                 self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
                 return
             try:
+                gate = admission.acquire()
+            except AdmissionRefused:
+                self.close_connection = True
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "busy"})
+                return
+            try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if length <= 0 or length > MAX_BODY_BYTES:
                     self.send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_length"})
@@ -342,21 +478,33 @@ def run_server(engine, token):
                 payload = json.loads(self.rfile.read(length).decode("utf-8"))
                 texts = payload.get("texts")
                 context_pii = payload.get("contextPii") or {}
-                if not isinstance(texts, list) or not all(isinstance(item, str) for item in texts):
+                if (
+                    not isinstance(texts, list)
+                    or len(texts) > MAX_TEXTS
+                    or not all(isinstance(item, str) for item in texts)
+                ):
                     self.send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_texts"})
                     return
+                deadline = time.monotonic() + (
+                    CPU_DEADLINE_SECONDS if engine.device == "cpu" else GPU_DEADLINE_SECONDS
+                )
                 combined = []
                 seen = set()
                 for item in texts:
-                    for entity in engine.predict_text(item, context_pii):
+                    for entity in engine.predict_text(item, context_pii, deadline=deadline):
                         key = (entity["text"], entity["category"])
                         if key in seen:
                             continue
                         seen.add(key)
                         combined.append(entity)
                 self.send_json(HTTPStatus.OK, {"entities": combined})
-            except Exception as error:
-                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(error)})
+            except InferenceDeadlineExceeded:
+                self.send_json(HTTPStatus.GATEWAY_TIMEOUT, {"error": "inference_timeout"})
+            except Exception:
+                # Never echo exception text: it could carry clinical content.
+                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "inference_failed"})
+            finally:
+                gate.release()
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True

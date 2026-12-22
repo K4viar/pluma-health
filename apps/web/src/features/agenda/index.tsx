@@ -7,7 +7,13 @@ import { CalendarPlus, ListPlus, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { ListSkeleton } from "../../components/page-skeleton";
 import { Button, LoadingNotice, Panel } from "../../components/ui/primitives";
-import { getPatient, getSession, listAppointments, queryKeys } from "../../lib/api";
+import {
+  getPatient,
+  getSession,
+  listCalendarAppointments,
+  listAppointments,
+  queryKeys,
+} from "../../lib/api";
 import * as schedule from "../../lib/api/schedule";
 import { AgendaFilters } from "./agenda-filters";
 import { AgendaList } from "./agenda-list";
@@ -23,7 +29,7 @@ import { AppointmentPopover } from "./appointment-popover";
 import { calendarDays, type AgendaView } from "./calendar-dates";
 import { CalendarGrid } from "./calendar-grid";
 import { NewAppointment, type AppointmentSeed } from "./new-appointment";
-import { agendaPageSize as pageSize, listCalendarAppointments } from "./schedule-queries";
+import { agendaPageSize as pageSize } from "./schedule-queries";
 import { ScheduleDialog } from "./schedule-controls";
 import { WaitlistDrawer } from "./waitlist-drawer";
 
@@ -87,9 +93,9 @@ export function AgendaPage({
   const loadAll = view !== "Lista";
   const appointmentsQuery = useQuery({
     queryKey: queryKeys.appointments(JSON.stringify([queryInput, loadAll, loadAll ? 0 : offset])),
-    queryFn: async () => {
-      if (!loadAll) return listAppointments({ ...queryInput, limit: pageSize, offset });
-      const appointments = await listCalendarAppointments(queryInput);
+    queryFn: async ({ signal }) => {
+      if (!loadAll) return listAppointments({ ...queryInput, limit: pageSize, offset }, signal);
+      const appointments = await listCalendarAppointments(queryInput, signal);
       return { appointments, total: appointments.length };
     },
   });

@@ -1,6 +1,7 @@
-import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
+import { invalidateWorkspaceKey } from "../../lib/invalidate-directory";
+import { pagePatientGroups } from "@pluma/shared/patient-display";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { queryKeys } from "../../lib/api";
 import { workspaceApi, workspaceKey, type PatientMissingField } from "../../lib/api/workspace-ops";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
@@ -21,10 +22,6 @@ export function usePatientDirectory() {
   });
   const groups = groupsQuery.data?.groups ?? [];
   const group = groups.find((item) => item.id === groupId);
-  const counts = useQuery({
-    queryKey: workspaceKey("completeness"),
-    queryFn: workspaceApi.completeness,
-  });
   const patientsQuery = useQuery({
     queryKey: workspaceKey(
       "directory",
@@ -34,32 +31,32 @@ export function usePatientDirectory() {
       missing ?? null,
       offset,
     ),
-    queryFn: () =>
-      workspaceApi.listPatients({
-        search: debouncedSearch,
-        order,
-        ...(groupId ? { groupId } : {}),
-        ...(missing ? { missing } : {}),
-        offset,
-        limit: patientPageSize,
-      }),
-    placeholderData: (previous) => previous,
+    queryFn: ({ signal }) =>
+      workspaceApi.listPatients(
+        {
+          search: debouncedSearch,
+          order,
+          ...(groupId ? { groupId } : {}),
+          ...(missing ? { missing } : {}),
+          includeCompleteness: true,
+          offset,
+          limit: patientPageSize,
+        },
+        signal,
+      ),
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === workspaceKey()[1] ? previous : undefined,
   });
   const patients = patientsQuery.data?.patients ?? [];
   const total = patientsQuery.data?.total ?? 0;
-  const memberships = new Map<string, PatientGroup[]>();
-  for (const groupLocal of groups) {
-    for (const id of groupLocal.patientIds) {
-      const existing = memberships.get(id) ?? [];
-      existing.push(groupLocal);
-      memberships.set(id, existing);
-    }
-  }
+  const memberships = useMemo(
+    () => pagePatientGroups(patientsQuery.data?.patients, groupsQuery.data?.groups),
+    [patientsQuery.data?.patients, groupsQuery.data?.groups],
+  );
 
   async function refreshPatients() {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: workspaceKey("directory") }),
-      queryClient.invalidateQueries({ queryKey: workspaceKey("completeness") }),
+      invalidateWorkspaceKey(queryClient, workspaceKey("directory")),
       queryClient.invalidateQueries({ queryKey: workspaceKey("trash") }),
       queryClient.invalidateQueries({ queryKey: queryKeys.patientsRoot }),
     ]);
@@ -79,7 +76,7 @@ export function usePatientDirectory() {
     groupsQuery,
     groups,
     group,
-    counts,
+    counts: patientsQuery.data?.completeness,
     patientsQuery,
     patients,
     total,

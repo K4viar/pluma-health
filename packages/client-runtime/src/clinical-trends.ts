@@ -187,6 +187,40 @@ export function parseReferenceRange(
   return null;
 }
 
+function chartableValue(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function spansDays(firstBySeries: Map<string, string>, key: string, day: string) {
+  const first = firstBySeries.get(key);
+  if (first !== undefined) return first !== day;
+  firstBySeries.set(key, day);
+  return false;
+}
+
+// Only test availability while the chart is collapsed; no points, sorting or bands are needed.
+export function hasLabTrend(records: readonly TrendLabRecord[]) {
+  const days = new Map<string, string>();
+  return records.some(
+    (lab) =>
+      chartableValue(lab.value) &&
+      !!lab.unit?.trim() &&
+      Number.isFinite(Date.parse(lab.measuredAt)) &&
+      spansDays(days, JSON.stringify([lab.analyte, lab.unit]), dayOf(lab.measuredAt)),
+  );
+}
+
+export function hasVitalTrend(records: readonly VitalSigns[]) {
+  const days = new Map<string, string>();
+  return records.some((vital) => {
+    if (!Number.isFinite(Date.parse(vital.takenAt))) return false;
+    const day = dayOf(vital.takenAt);
+    return vitalTrendFields(vital).some(
+      ([key, , value]) => chartableValue(value) && spansDays(days, key, day),
+    );
+  });
+}
+
 function addTrendPoint(
   series: Map<string, { id: string; label: string; unit: string | null; points: TrendPoint[] }>,
   id: string,
@@ -197,7 +231,7 @@ function addTrendPoint(
   value: number | null | undefined,
   extra?: { referenceText?: string | null; consultationId?: string | null },
 ) {
-  if (value == null || !Number.isFinite(value) || !Number.isFinite(Date.parse(date))) return;
+  if (!chartableValue(value) || !Number.isFinite(Date.parse(date))) return;
   let entry = series.get(id);
   if (!entry) {
     entry = { id, label, unit, points: [] };
@@ -266,28 +300,33 @@ export function labTrends(records: readonly TrendLabRecord[]): TrendSeries[] {
   return availableTrends(series);
 }
 
+function vitalTrendFields(
+  vital: VitalSigns,
+): readonly [string, string, number | null | undefined][] {
+  const pressure =
+    /^(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:[/x]|por)\s*(\d{1,3}(?:[.,]\d{1,2})?)(?:\s*mmHg)?$/iu.exec(
+      vital.bloodPressure.trim(),
+    );
+  return [
+    ["PAS", "mmHg", pressure?.[1] ? Number(pressure[1].replace(",", ".")) : null],
+    ["PAD", "mmHg", pressure?.[2] ? Number(pressure[2].replace(",", ".")) : null],
+    ["FC", "bpm", vital.heartRateBpm],
+    ["FR", "irpm", vital.respiratoryRateBpm],
+    ["SpO₂", "%", vital.oxygenSaturationPercent],
+    ["Peso", "kg", vital.weightKg],
+    ["Altura", "cm", vital.heightCm],
+    ["IMC", "kg/m²", vital.bmi],
+    ["Temperatura", "°C", vital.temperatureC],
+  ];
+}
+
 export function vitalTrends(records: readonly VitalSigns[]): TrendSeries[] {
   const series = new Map<
     string,
     { id: string; label: string; unit: string | null; points: TrendPoint[] }
   >();
   for (const vital of records) {
-    const pressure =
-      /^(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:[/x]|por)\s*(\d{1,3}(?:[.,]\d{1,2})?)(?:\s*mmHg)?$/iu.exec(
-        vital.bloodPressure.trim(),
-      );
-    const fields: readonly [string, string, number | null | undefined][] = [
-      ["PAS", "mmHg", pressure?.[1] ? Number(pressure[1].replace(",", ".")) : null],
-      ["PAD", "mmHg", pressure?.[2] ? Number(pressure[2].replace(",", ".")) : null],
-      ["FC", "bpm", vital.heartRateBpm],
-      ["FR", "irpm", vital.respiratoryRateBpm],
-      ["SpO₂", "%", vital.oxygenSaturationPercent],
-      ["Peso", "kg", vital.weightKg],
-      ["Altura", "cm", vital.heightCm],
-      ["IMC", "kg/m²", vital.bmi],
-      ["Temperatura", "°C", vital.temperatureC],
-    ];
-    for (const [label, unit, value] of fields) {
+    for (const [label, unit, value] of vitalTrendFields(vital)) {
       addTrendPoint(series, label, label, unit, vital.id, vital.takenAt, value, {
         consultationId: vital.consultationId,
       });

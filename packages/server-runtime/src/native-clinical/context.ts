@@ -24,6 +24,9 @@ import { currentVaultActor } from "../services/native-authority";
 type Change = Extract<PlumaServerEvent, { type: "record.changed" }>;
 export class ClinicalContext {
   readonly changes: Change[] = [];
+  // The audit view lists committed facts by factId. One notification after the
+  // transaction is enough even when completion discards several private drafts.
+  lastDraftFactId: string | undefined;
   constructor(
     readonly vault: Vault,
     readonly actor: NativeActor,
@@ -152,6 +155,7 @@ export class ClinicalContext {
     if (!result) throw new AppError("Não foi possível salvar o registro.", 500);
     const change = clinicalRecordChange(result);
     if (change) this.changes.push(change);
+    if (change?.draft) this.lastDraftFactId = result.revision.factId;
     return result.entity;
   }
   expected(actual: string | number | null, expected: string | number | null): void {
@@ -179,25 +183,38 @@ export function clinicalRecordChange(record: ClinicalRecord): Change | null {
     record.kind === "acceptedScore"
   )
     return null;
-  const entityType: Change["entityType"] =
-    record.kind === "patientSafety"
-      ? "patientSafetyEntry"
-      : record.kind === "encounterDraft" || record.kind === "clinicalFormDraft"
-        ? "consultation"
-        : record.kind;
+  if (record.kind === "encounterDraft" || record.kind === "clinicalFormDraft") {
+    const { entity } = record;
+    if (!("authorUserId" in entity) || !("consultationId" in entity) || !entity.consultationId)
+      throw new Error("Rascunho sem autor ou atendimento.");
+    const identity = {
+      authorUserId: entity.authorUserId,
+      revision: record.deleted ? null : record.revision.factId,
+    };
+    const draft =
+      record.kind === "encounterDraft"
+        ? { kind: "encounterDraft" as const, ...identity }
+        : "formType" in entity
+          ? { kind: "clinicalFormDraft" as const, formType: entity.formType, ...identity }
+          : null;
+    if (!draft) throw new Error("Rascunho sem tipo de formulário.");
+    return {
+      type: "record.changed",
+      entityType: "consultation",
+      entityId: entity.consultationId,
+      patientId: entity.patientId,
+      draft,
+    };
+  }
+  const entityType = record.kind === "patientSafety" ? "patientSafetyEntry" : record.kind;
   const patientId =
     record.kind !== "assistantThread" && "patientId" in record.entity
       ? record.entity.patientId
       : null;
-  const entityId =
-    "consultationId" in record.entity &&
-    (record.kind === "encounterDraft" || record.kind === "clinicalFormDraft")
-      ? record.entity.consultationId
-      : record.entityId;
   return {
     type: "record.changed",
     entityType,
-    entityId: entityId ?? record.entityId,
+    entityId: record.entityId,
     patientId,
   };
 }

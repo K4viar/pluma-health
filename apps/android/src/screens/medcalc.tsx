@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, Pressable, StyleSheet, Text, View, type ScrollView } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { normalizeSearchText } from "@pluma/medcalc-core/shared/lib/searchText";
@@ -87,8 +87,21 @@ function categoryLabel(id: string) {
 function useCatalog(engine: CalculatorEngine) {
   return useQuery({
     queryKey: ["medcalc", engine.key, "catalog"],
-    queryFn: async ({ signal }) => createPresentationCatalog(await engine.loadCatalog(signal)),
-    staleTime: 60_000,
+    queryFn: async ({ signal }) =>
+      createPresentationCatalog(await engine.loadCatalog(signal)).map((entry) => ({
+        ...entry,
+        searchText: normalizeSearchText(
+          [
+            entry.descriptor.name,
+            entry.descriptor.id,
+            entry.descriptor.description,
+            categoryLabel(entry.descriptor.category),
+            ...entry.tags,
+          ].join(" "),
+        ),
+      })),
+    staleTime: 10 * 60_000,
+    gcTime: 10 * 60_000,
   });
 }
 
@@ -139,6 +152,7 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
   const catalog = useCatalog(engine);
   const preferences = usePreferences(engine.key);
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [category, setCategory] = useState("");
   const [view, setView] = useState("all");
   const [about, setAbout] = useState(false);
@@ -198,23 +212,14 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
       </Section>
       <Load query={catalog}>
         {(entries) => {
-          const terms = normalizeSearchText(search).split(" ").filter(Boolean);
+          const terms = normalizeSearchText(deferredSearch).split(" ").filter(Boolean);
           const recent = new Map(preferences.data.recent.map((id, index) => [id, index]));
-          const visible = entries.filter(({ descriptor, tags }) => {
+          const visible = entries.filter(({ descriptor, searchText }) => {
             if (category && descriptor.category !== category) return false;
             if (view === "favorites" && !preferences.data.favorites.includes(descriptor.id))
               return false;
             if (view === "recent" && !recent.has(descriptor.id)) return false;
-            const text = normalizeSearchText(
-              [
-                descriptor.name,
-                descriptor.id,
-                descriptor.description,
-                categoryLabel(descriptor.category),
-                ...tags,
-              ].join(" "),
-            );
-            return terms.every((term) => text.includes(term));
+            return terms.every((term) => searchText.includes(term));
           });
           if (view === "recent")
             visible.sort(
@@ -315,6 +320,8 @@ function Instrument({
         ),
       ),
     staleTime: Infinity,
+    gcTime: 10 * 60_000,
+    refetchOnMount: false,
   });
   const favorite = preferences.data.favorites.includes(descriptor.id);
   return (

@@ -1,9 +1,12 @@
+import { settleAssistantDetail } from "@pluma/client-runtime/assistant";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { StyleSheet, Text, View } from "react-native";
 import { Schema } from "effect";
 import {
   assistantThreadSchema,
+  assistantSnapshotSchema,
+  type AssistantSnapshot,
   type AssistantEffort,
   type AssistantQuickAction,
 } from "@pluma/contracts/ai/assistant";
@@ -49,6 +52,7 @@ const citationLabels: Record<string, string> = {
 };
 
 interface AssistantRequest {
+  baseThread: AssistantSnapshot;
   id: string;
   threadId: string;
   epoch: number | null;
@@ -80,6 +84,7 @@ async function sendAssistantMessage(
   try {
     return await hub.streamAssistantMessage(request.threadId, body, {
       signal: request.controller.signal,
+      baseThread: request.baseThread,
       onDelta(delta) {
         if (controller.current === request && !request.controller.signal.aborted) onDelta(delta);
       },
@@ -152,7 +157,8 @@ export function Assistant({
   const thread = useQuery({
     queryKey: ["thread", selected],
     enabled: canWrite && selected !== null,
-    queryFn: () => hub.request(threads + "/" + selected, assistantThreadSchema),
+    queryFn: ({ signal }) =>
+      hub.request(threads + "/" + selected + "?revision=1", assistantSnapshotSchema, { signal }),
   });
   const send = useMutation({
     mutationFn: ({ request, body }: { request: AssistantRequest; body: AssistantMessageInput }) =>
@@ -161,15 +167,27 @@ export function Assistant({
           current?.id === request.id ? { ...current, response: current.response + delta } : current,
         );
       }),
-    onSuccess: (result, { request }) => {
-      if (request.epoch === null || hub.http.accessEpoch() !== request.epoch) return;
+    onSuccess: async (result, { request }) => {
+      const currentAccess = () =>
+        request.epoch !== null && hub.http.accessEpoch() === request.epoch;
+      if (!currentAccess()) return;
       if (result) {
-        cache.setQueryData(["thread", result.id], result);
+        await settleAssistantDetail(cache, ["thread", result.id], currentAccess, {
+          base: request.baseThread,
+          saved: result,
+        });
+        if (!currentAccess()) return;
         setQuestion("");
         void cache.invalidateQueries({ queryKey: ["threads"] });
       } else setNotice("Geração interrompida.");
     },
-    onSettled: (_result, _error, { request }) => {
+    onSettled: (result, _error, { request }) => {
+      if (!result && request.epoch !== null && hub.http.accessEpoch() === request.epoch)
+        void settleAssistantDetail(
+          cache,
+          ["thread", request.threadId],
+          () => hub.http.accessEpoch() === request.epoch,
+        );
       setLive((current) => (current?.id === request.id ? null : current));
     },
   });
@@ -409,6 +427,7 @@ export function Assistant({
                       const request: AssistantRequest = {
                         id: hub.newRequestId(),
                         threadId: selected,
+                        baseThread: t,
                         epoch: hub.http.accessEpoch(),
                         controller: new AbortController(),
                       };

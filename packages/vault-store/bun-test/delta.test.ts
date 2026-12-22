@@ -245,7 +245,15 @@ test("imports an enrolled peer and preserves both divergent clinical alternative
     );
     expect(source.readProjection(first.streamId)?.value).toMatchObject({ note: sentinels[2] });
 
+    const beforeFinal = source.verify().facts;
     const final = resolve(source, selectedB.head, selectedA.head);
+    const merged: unknown[] = [];
+    source.verifyProjectionReplay(projection, beforeFinal, (id, previous, current) => {
+      if (id === first.streamId) merged.push([previous?.value, current.value]);
+    });
+    expect(merged).toMatchObject([
+      [{ note: sentinels[2] }, { note: "Alternative from enrolled peer" }],
+    ]);
     await apply(peer, exportDelta(source, { directory }).path, directory);
     expect(source.readStreamConflict(first.streamId)).toBeNull();
     expect(peer.readStreamConflict(first.streamId)).toBeNull();

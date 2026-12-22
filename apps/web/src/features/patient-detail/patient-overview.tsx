@@ -33,7 +33,12 @@ import { SafetyEntriesPanel } from "./safety-panel";
 import type { Patient, Tab } from "./types";
 import { VitalsPanel } from "./vitals-panel";
 import { OverviewAiSummary } from "./overview-ai-summary";
-import { buildLabChartGroups, buildVitalChartGroups } from "@pluma/client-runtime/clinical-trends";
+import {
+  buildLabChartGroups,
+  buildVitalChartGroups,
+  hasLabTrend,
+  hasVitalTrend,
+} from "@pluma/client-runtime/clinical-trends";
 import { OverviewTrends } from "./overview-trends";
 import { latestMeasurements, latestVitalValues } from "./overview-data";
 
@@ -86,13 +91,19 @@ function ResourceContent<T>({
   return <>{children(query.data)}</>;
 }
 
-function Disclosure({ label, children }: { label: string; children: ReactNode }) {
-  const [opened, setOpened] = useState(false);
+function Disclosure({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode | ((expanded: boolean) => ReactNode);
+}) {
+  const [state, setState] = useState<"initial" | "open" | "closed">("initial");
   return (
     <details
       className="group mt-3 border-t border-clinical-border pt-2"
       onToggle={(event) => {
-        if (event.currentTarget.open) setOpened(true);
+        setState(event.currentTarget.open ? "open" : "closed");
       }}
     >
       <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 rounded-sm text-xs font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
@@ -103,7 +114,11 @@ function Disclosure({ label, children }: { label: string; children: ReactNode })
           className="shrink-0 transition-transform group-open:rotate-180"
         />
       </summary>
-      {opened ? <div className="mt-2 min-w-0">{children}</div> : null}
+      {state !== "initial" ? (
+        <div className="mt-2 min-w-0">
+          {typeof children === "function" ? children(state === "open") : children}
+        </div>
+      ) : null}
     </details>
   );
 }
@@ -340,7 +355,6 @@ export function PatientOverview({
   documents,
   refreshers,
 }: OverviewProps) {
-  const labGroups = longitudinal.isSuccess ? buildLabChartGroups(longitudinal.data.labs) : [];
   const encounterSummaries = consultations.data?.consultations;
   const from = calendarDayWindow(localCalendarDay(new Date())).startsFrom;
   const [creatingPending, setCreatingPending] = useState(false);
@@ -663,9 +677,6 @@ export function PatientOverview({
                     (a, b) => Date.parse(b.takenAt) - Date.parse(a.takenAt),
                   )[0];
                   const values = latestVitalValues(vitalSigns);
-                  const trendGroups = buildVitalChartGroups(vitalSigns, {
-                    birthDate: patient.dateOfBirth,
-                  });
                   return (
                     <>
                       {latest ? (
@@ -708,13 +719,21 @@ export function PatientOverview({
                       ) : (
                         <Muted>Nenhum sinal vital registrado.</Muted>
                       )}
-                      {trendGroups.length ? (
+                      {hasVitalTrend(vitalSigns) ? (
                         <Disclosure label="Evolução dos sinais vitais">
-                          <OverviewTrends
-                            groups={trendGroups}
-                            patientId={patient.id}
-                            {...(encounterSummaries ? { consultations: encounterSummaries } : {})}
-                          />
+                          {(expanded) => (
+                            <OverviewTrends
+                              groups={
+                                expanded
+                                  ? buildVitalChartGroups(vitalSigns, {
+                                      birthDate: patient.dateOfBirth,
+                                    })
+                                  : []
+                              }
+                              patientId={patient.id}
+                              {...(encounterSummaries ? { consultations: encounterSummaries } : {})}
+                            />
+                          )}
                         </Disclosure>
                       ) : null}
                       <Disclosure
@@ -833,13 +852,15 @@ export function PatientOverview({
                   />
                 )}
               </ResourceContent>
-              {labGroups.length ? (
+              {longitudinal.isSuccess && hasLabTrend(longitudinal.data.labs) ? (
                 <Disclosure label="Evolução dos exames laboratoriais">
-                  <OverviewTrends
-                    groups={labGroups}
-                    patientId={patient.id}
-                    {...(encounterSummaries ? { consultations: encounterSummaries } : {})}
-                  />
+                  {(expanded) => (
+                    <OverviewTrends
+                      groups={expanded ? buildLabChartGroups(longitudinal.data.labs) : []}
+                      patientId={patient.id}
+                      {...(encounterSummaries ? { consultations: encounterSummaries } : {})}
+                    />
+                  )}
                 </Disclosure>
               ) : null}
               <Disclosure

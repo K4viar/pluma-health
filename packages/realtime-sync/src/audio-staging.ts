@@ -48,12 +48,6 @@ export function pcmFrameBytes(config: AudioStreamConfig): number {
 const nonceBytes = 12;
 const tagBytes = 16;
 
-function recordPosition(offset: number) {
-  const aad = Buffer.alloc(8);
-  aad.writeBigUInt64BE(BigInt(offset));
-  return aad;
-}
-
 export function makeTempFileAudioStagingLayer(parentDirectory = tmpdir()) {
   return Layer.effect(
     AudioStagingSink,
@@ -77,17 +71,24 @@ export function makeTempFileAudioStagingLayer(parentDirectory = tmpdir()) {
           const key = randomBytes(32);
           const file = await open(path, "wx+", 0o600);
           const recordBytes = nonceBytes + tagBytes + pcmFrameBytes(config);
+          const writeAad = Buffer.alloc(8);
           let committedBytes = 0;
           return {
             append: async (pcm) => {
               if (pcm.byteLength !== recordBytes - nonceBytes - tagBytes) {
                 throw stagingError("append");
               }
+              const record = Buffer.allocUnsafe(recordBytes);
               const nonce = randomBytes(nonceBytes);
+              nonce.copy(record, 0);
               const cipher = createCipheriv("aes-256-gcm", key, nonce);
-              cipher.setAAD(recordPosition(committedBytes));
-              const ciphertext = Buffer.concat([cipher.update(pcm), cipher.final()]);
-              const record = Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]);
+              writeAad.writeBigUInt64BE(BigInt(committedBytes));
+              cipher.setAAD(writeAad);
+              const encrypted = cipher.update(pcm);
+              const tail = cipher.final();
+              encrypted.copy(record, nonceBytes + tagBytes);
+              if (tail.length > 0) tail.copy(record, nonceBytes + tagBytes + encrypted.length);
+              cipher.getAuthTag().copy(record, nonceBytes);
               let written = 0;
               while (written < recordBytes) {
                 // eslint-disable-next-line no-await-in-loop -- Each partial write determines the next authenticated record offset.
@@ -105,6 +106,7 @@ export function makeTempFileAudioStagingLayer(parentDirectory = tmpdir()) {
             read: async function* (firstSequence = 0) {
               const length = committedBytes;
               const record = Buffer.alloc(recordBytes);
+              const readAad = Buffer.alloc(8);
               for (
                 let offset = firstSequence * recordBytes;
                 offset < length;
@@ -127,12 +129,12 @@ export function makeTempFileAudioStagingLayer(parentDirectory = tmpdir()) {
                   key,
                   record.subarray(0, nonceBytes),
                 );
-                decipher.setAAD(recordPosition(offset));
+                readAad.writeBigUInt64BE(BigInt(offset));
+                decipher.setAAD(readAad);
                 decipher.setAuthTag(record.subarray(nonceBytes, nonceBytes + tagBytes));
-                yield Buffer.concat([
-                  decipher.update(record.subarray(nonceBytes + tagBytes)),
-                  decipher.final(),
-                ]);
+                const decrypted = decipher.update(record.subarray(nonceBytes + tagBytes));
+                const tail = decipher.final();
+                yield tail.length === 0 ? decrypted : Buffer.concat([decrypted, tail]);
               }
             },
             discard: async () => {

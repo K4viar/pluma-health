@@ -41,24 +41,32 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
     enabled: Boolean(patientId),
   });
   const patientFilter = patientId ? { patientId } : {};
+  // Counts for every scope load once (and on invalidation/focus), but only
+  // the visible list polls: three overlapping scope polls plus the filtered
+  // query re-downloaded the same items every refresh cycle.
+  const polling = status === "open" && !term;
   const mine = useQuery({
     queryKey: workspaceKey("pending", "mine", "open", patientId ?? null),
-    queryFn: () => workspaceApi.listPending({ scope: "mine", status: "open", ...patientFilter }),
-    refetchInterval: workspaceRefresh,
+    queryFn: ({ signal }) =>
+      workspaceApi.listPending({ scope: "mine", status: "open", ...patientFilter }, signal),
+    refetchInterval: polling && scope === "mine" ? workspaceRefresh : false,
   });
   const area = useQuery({
     queryKey: workspaceKey("pending", "area", "open", patientId ?? null),
-    queryFn: () => workspaceApi.listPending({ scope: "area", status: "open", ...patientFilter }),
-    refetchInterval: workspaceRefresh,
+    queryFn: ({ signal }) =>
+      workspaceApi.listPending({ scope: "area", status: "open", ...patientFilter }, signal),
+    refetchInterval: polling && scope === "area" ? workspaceRefresh : false,
   });
   const all = useQuery({
     queryKey: workspaceKey("pending", "all", "open", patientId ?? null),
-    queryFn: () => workspaceApi.listPending({ scope: "all", status: "open", ...patientFilter }),
-    refetchInterval: workspaceRefresh,
+    queryFn: ({ signal }) =>
+      workspaceApi.listPending({ scope: "all", status: "open", ...patientFilter }, signal),
+    refetchInterval: polling && scope === "all" ? workspaceRefresh : false,
   });
   const filtered = useQuery({
     queryKey: workspaceKey("pending", scope, status, term, patientId ?? null),
-    queryFn: () => workspaceApi.listPending({ scope, status, search: term, ...patientFilter }),
+    queryFn: ({ signal }) =>
+      workspaceApi.listPending({ scope, status, search: term, ...patientFilter }, signal),
     enabled: status === "done" || Boolean(term),
     refetchInterval: workspaceRefresh,
   });
@@ -132,7 +140,12 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
               key={value}
               type="button"
               aria-pressed={scope === value}
-              onClick={() => setScope(value)}
+              onClick={() => {
+                setScope(value);
+                void client.invalidateQueries({
+                  queryKey: workspaceKey("pending", value, "open", patientId ?? null),
+                });
+              }}
               className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-clinical-border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary aria-pressed:bg-clinical-primary aria-pressed:text-clinical-primary-foreground"
             >
               {label}

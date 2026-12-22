@@ -297,9 +297,14 @@ export function makeAiSettingsLayer(
       const resolvedOptions: ModelRegistryOptions = {
         ...options,
         ...(openMedPiiDetector && { openMedPiiDetector }),
-        ...(localAiOptions?.managedResources
-          ? { d1DecisionModel: localAiOptions.managedResources.decisionModel(d1DecisionModel) }
-          : d1DecisionModel && { d1DecisionModel }),
+        // With a scheduler, makeD1DecisionBackend already resolves the
+        // managed installation and stays resident for 60 s idle. The
+        // ephemeral spawn-per-decide model is only the no-scheduler fallback.
+        ...(d1DecisionModel
+          ? { d1DecisionModel }
+          : localAiOptions?.managedResources
+            ? { d1DecisionModel: localAiOptions.managedResources.decisionModel(undefined) }
+            : {}),
         ...(wrapLocalModel && { wrapLocalModel }),
       };
 

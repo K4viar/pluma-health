@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +9,7 @@ import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
 import { prepareTranscriptFinal, prepareTranscriptReview } from "@pluma/clinical-facts/record";
 import { nativeVaultReducer } from "@pluma/projections/system-audit";
 import { getClinicalRecord } from "@pluma/projections/record";
+import { prescriptionAmendmentPatient } from "../src/services/encounter-ai";
 import { NativeClinicalRepository } from "../src/services/native-clinical";
 import { ClinicalContext } from "../src/native-clinical/context";
 import type { NativeActor } from "@pluma/contracts/native-patient";
@@ -59,6 +60,83 @@ async function fixture() {
     vault.transaction(() => work(new NativeClinicalRepository(new ClinicalContext(vault, user))));
   return { directory, vault, perform, patientId: registered.scopeId };
 }
+
+test("encounter and manual prescription contexts preserve renal cutoffs and read only relevant chart projections", async () => {
+  const { vault, perform, patientId } = await fixture();
+  perform((repo) => {
+    const encounter = repo.encounters.start({ patientId });
+    const lab = (analyte: string, value: number, unit: string, measuredAt: string) => {
+      const key = crypto.randomUUID();
+      repo.context.save(
+        "labResult",
+        key,
+        {
+          id: key,
+          patientId,
+          consultationId: null,
+          analyte,
+          value,
+          unit,
+          measuredAt,
+        },
+        null,
+        { reason: "Resultado sintético" },
+      );
+    };
+    lab("egfr", 22, "mL/min/1,73 m²", "2020-01-01T12:00:00Z");
+    lab("egfr", 95, "mL/min/1,73 m²", "2099-01-01T12:00:00Z");
+    for (const [category, label] of [
+      ["allergy", "Alergia sintética"],
+      ["medication", "Medicamento sintético"],
+      ["problem", "Hemodiálise"],
+    ] as const)
+      repo.structured.createSafety({ patientId, category, label });
+    const reads = spyOn(vault, "readProjections");
+    try {
+      expect(prescriptionAmendmentPatient(repo, encounter.id)).toMatchObject({
+        egfrMlMin173m2: 22,
+        kidneyReplacementTherapy: true,
+        activeMedications: [{ name: "Medicamento sintético" }],
+        activeAllergies: [{ substance: "Alergia sintética" }],
+      });
+      const lookups = reads.mock.calls
+        .filter(([ns]) => ns === "clinical-record-patient/v1")
+        .map(([, token]) => token);
+      expect(lookups.filter((key) => key === "patientSafety:" + patientId)).toHaveLength(1);
+      expect(lookups).not.toContain("acceptedScore:" + patientId);
+    } finally {
+      reads.mockRestore();
+    }
+    const preview = () =>
+      repo.documents.previewPrescription({
+        patientId,
+        consultationId: encounter.id,
+        medications: [
+          {
+            medicationName: "metformina",
+            dosage: "simulada",
+            route: "oral",
+            frequency: "simulada",
+            duration: "simulada",
+            quantity: "1",
+          },
+        ],
+      });
+    expect(preview()).toMatchObject({
+      blocked: true,
+      alerts: expect.arrayContaining([
+        expect.objectContaining({ code: "metformin_egfr", severity: "blocking" }),
+      ]),
+    });
+    lab("creatinine", 1.4, "mg/dL", "2020-01-02T12:00:00Z");
+    expect(preview()).toMatchObject({
+      blocked: true,
+      alerts: expect.arrayContaining([
+        expect.objectContaining({ code: "renal_data_missing", severity: "blocking" }),
+      ]),
+    });
+  });
+});
 
 function appointment(patientId: string | null) {
   return {

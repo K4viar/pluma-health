@@ -5,7 +5,7 @@ import {
   googleCalendarConflictLabel,
   googleCalendarReadOnlyLabel,
 } from "@pluma/client-runtime/google-calendar";
-import { useEffect, useState } from "react";
+import { useDisplayClock } from "../display-clock";
 import {
   Pressable,
   ScrollView,
@@ -18,6 +18,7 @@ import {
 import type { Appointment, AppointmentStatus } from "@pluma/contracts/appointment";
 import type { ScheduleBlock, Weekday } from "@pluma/contracts/clinical/schedule";
 import {
+  bucketCalendarAppointments,
   calendarHours,
   civilDate,
   layoutDayAppointments,
@@ -69,11 +70,7 @@ export function CalendarGrid({
 }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = new Date(useDisplayClock(30_000));
   const today = localCalendarDay(now);
   const minute = minuteOfDay(now);
   const month = period === "month";
@@ -90,6 +87,7 @@ export function CalendarGrid({
     no_show: { bg: colors.warningSurface, fg: colors.warningInk, border: colors.warningBorder },
     cancelled: { bg: colors.dangerSurface, fg: colors.dangerInk, border: colors.dangerBorder },
   };
+  const appointmentsByDay = bucketCalendarAppointments(days, appointments);
   const groups = days.map((day) => ({
     day,
     holiday: holidays.find((h) => h.date === day),
@@ -101,7 +99,7 @@ export function CalendarGrid({
           (b.kind === "full_period" ||
             b.weekdays.some((w) => w === weekdays[civilDate(day).getDay()])),
     ),
-    appointments: appointments.filter((a) => localCalendarDay(new Date(a.startsAt)) === day),
+    appointments: appointmentsByDay.get(day) ?? [],
   }));
   const appointmentChip = (a: Appointment, placement?: ViewStyle) => {
     const tone = tones[a.status];

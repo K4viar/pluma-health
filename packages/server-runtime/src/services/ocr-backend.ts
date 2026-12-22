@@ -108,6 +108,7 @@ export function makeOcrLayer(options: LocalAiRuntimeOptions) {
                   stdin: "pipe",
                   stdout: "pipe",
                   stderr: "ignore",
+                  windowsHide: true,
                   env: {
                     PATH: process.env.PATH,
                     SYSTEMROOT: process.env.SYSTEMROOT,

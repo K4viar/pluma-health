@@ -22,6 +22,7 @@ const ManifestSchema = Schema.Struct({
 });
 export interface SystemSnapshot {
   readonly revision: number;
+  readonly snapshotId: string;
   readonly value: unknown;
 }
 
@@ -98,7 +99,7 @@ export class SystemStateStore {
           } finally {
             canonical.fill(0);
           }
-          return { revision: header.revision, value };
+          return { revision: header.revision, snapshotId: header.snapshotId, value };
         } finally {
           bytes.fill(0);
         }

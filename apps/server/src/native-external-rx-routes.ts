@@ -255,7 +255,7 @@ export function registerNativeExternalRxRoutes(
           },
           verified.evidence,
           (fileName, title, bytes) =>
-            r.documents.createArchive({
+            r.documents.createArchiveReceipt({
               ...common,
               documentType: "other",
               title,
@@ -265,7 +265,7 @@ export function registerNativeExternalRxRoutes(
               contentBase64: bytes.toString("base64"),
             }).id,
         );
-        const document = r.documents.createArchive(
+        const document = r.documents.createArchiveReceipt(
           {
             ...common,
             documentType: "pdf",

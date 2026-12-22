@@ -115,7 +115,7 @@ export function PatientPicker({
   const searching = !selected && debounced.trim().length >= 2 && debounced === term;
   const search = useQuery({
     queryKey: queryKeys.patients(debounced),
-    queryFn: () => listPatients(debounced),
+    queryFn: ({ signal }) => listPatients(debounced, {}, signal),
     enabled: searching,
   });
   return (

@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NativeBackupPolicy } from "@pluma/contracts/vault-jobs";
 import type { ScreenProps } from "../../navigation";
+import { useVisibleDeadline } from "../../display-clock";
 import type { Hub } from "../../hub";
 import { Action, Field, Message, Section, SwitchRow } from "../../ui";
 import { Load, Save, dateTime } from "../controls";
@@ -57,11 +58,6 @@ const states = {
 };
 export function Backups(props: ScreenProps) {
   const { hub } = props;
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
   const policy = useQuery({ queryKey: ["backup-policy"], queryFn: hub.backup.policy });
   const jobs = useQuery({
     queryKey: ["backup-jobs"],
@@ -84,6 +80,7 @@ export function Backups(props: ScreenProps) {
     selected?.status === "succeeded" && selected.result?.type === "preflight"
       ? selected.result
       : null;
+  const previewValid = useVisibleDeadline(preview?.expiresAt);
   const managed = policy.data?.managed === true;
   return (
     <>
@@ -260,19 +257,18 @@ export function Backups(props: ScreenProps) {
                     label="Aplicar restauração"
                     activity="transfer"
                     confirm="Substituir o cofre do hub por esta cópia verificada? As sessões serão encerradas."
-                    disabled={
-                      confirmation !== "RESTAURAR" ||
-                      pass.length < 12 ||
-                      Date.parse(preview.expiresAt) <= now
-                    }
-                    run={() =>
-                      hub.backup.apply({
+                    disabled={confirmation !== "RESTAURAR" || pass.length < 12 || !previewValid}
+                    run={async () => {
+                      // The confirmation dialog can stay open past the displayed deadline.
+                      if (!(Date.parse(preview.expiresAt) > Date.now()))
+                        throw new Error("A prévia expirou. Verifique o backup novamente.");
+                      return hub.backup.apply({
                         requestId: hub.newRequestId(),
                         preflightId: preview.preflightId,
                         passphrase: pass,
                         confirmation: "RESTAURAR",
-                      })
-                    }
+                      });
+                    }}
                     done={() => change(null)}
                   />
                 </>

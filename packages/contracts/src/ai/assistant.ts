@@ -75,6 +75,28 @@ export const assistantThreadSchema = Schema.Struct({
   updatedAt: isoDateTimeSchema,
 }).mapFields(Struct.map(Schema.mutableKey));
 
+// Only negotiated clients receive a revision or compact receipt. Older hubs return a plain thread.
+export const assistantSnapshotSchema = Schema.Struct({
+  ...assistantThreadSchema.fields,
+  revision: Schema.optionalKey(idSchema),
+});
+export const assistantTurnReceiptSchema = Schema.Struct({
+  kind: Schema.Literal("assistant.turn.v1"),
+  baseRevision: idSchema,
+  messageCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(2)),
+  thread: Schema.Struct({
+    ...assistantThreadSchema.mapFields(Struct.omit(["messages"])).fields,
+    revision: idSchema,
+  }),
+  messages: Schema.Tuple([assistantMessageSchema, assistantMessageSchema]),
+});
+export const assistantSendResultSchema = Schema.Union([
+  assistantTurnReceiptSchema,
+  assistantSnapshotSchema,
+]);
+export type AssistantSnapshot = typeof assistantSnapshotSchema.Type;
+export type AssistantTurnReceipt = typeof assistantTurnReceiptSchema.Type;
+
 export const createAssistantThreadInputSchema = Schema.Struct({
   title: withFieldDefault(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),

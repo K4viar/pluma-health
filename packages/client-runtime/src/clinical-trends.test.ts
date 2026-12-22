@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import type { VitalSigns } from "@pluma/contracts/clinical-summary";
 import {
   buildLabChartGroups,
+  hasLabTrend,
+  hasVitalTrend,
   buildTrendSegments,
   buildTrendSlots,
   buildVitalChartGroups,
@@ -65,6 +67,36 @@ const lab = (
         },
       }
     : {}),
+});
+
+test("a closed chart offers a disclosure exactly when comparable numeric points span two dates", () => {
+  const one = lab("sample", "2025-08-04", "glucose", 90, "mg/dL");
+  const labs = [
+    one,
+    lab("same-day", "2025-08-04T10:00:00", "glucose", 91, "mg/dL"),
+    lab("other-unit", "2025-08-03", "glucose", 5, "mmol/L"),
+    { ...one, value: { kind: "qualitative" as const, text: "negativo" }, measuredAt: "2025-08-03" },
+    { ...one, value: Number.NaN, measuredAt: "2025-08-03" },
+    { ...one, measuredAt: "not-a-date" },
+    { ...one, measuredAt: "2025-08-03" },
+  ];
+  for (let n = 0; n <= labs.length; n++) {
+    const input = labs.slice(0, n);
+    expect(hasLabTrend(input)).toBe(buildLabChartGroups(input).length > 0);
+    expect(hasLabTrend(input)).toBe(n === labs.length);
+  }
+  const vitals = [
+    vital("1", "2025-08-04T10:00:00", { bloodPressure: "120/80" }),
+    vital("2", "2025-08-04T09:00:00", { bloodPressure: "128/80" }),
+    vital("3", "2025-08-03T09:00:00", { heartRateBpm: 75, bloodPressure: "ilegível" }),
+    vital("4", "not-a-date", { heartRateBpm: 75 }),
+    vital("5", "2025-08-02T09:00:00", { bloodPressure: "120 por 80" }),
+  ];
+  for (let n = 0; n <= vitals.length; n++) {
+    const input = vitals.slice(0, n);
+    expect(hasVitalTrend(input)).toBe(buildVitalChartGroups(input).length > 0);
+    expect(hasVitalTrend(input)).toBe(n === vitals.length);
+  }
 });
 
 test("parseReferenceRange parses unambiguous numeric bounds and rejects complex or inverted ranges", () => {

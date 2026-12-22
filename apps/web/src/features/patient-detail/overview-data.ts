@@ -8,31 +8,32 @@ const day = (value: string) => (value.length === 10 ? value : localCalendarDay(n
 
 // Date-only observations carry no time of day; retain same-day values when their order is unknown.
 export function latestMeasurements(labs: readonly Lab[]): Lab[] {
-  const sorted = labs.toSorted(
-    (a, b) =>
-      day(b.measuredAt).localeCompare(day(a.measuredAt)) ||
-      Date.parse(b.measuredAt) - Date.parse(a.measuredAt),
-  );
-  const groups = new Map<string, Lab[]>();
-  for (const lab of sorted) {
+  type Sample = { lab: Lab; day: string; time: number; index: number };
+  type Group = { day: string; latestTime: number; dateOnly: boolean; samples: Sample[] };
+  const groups = new Map<string, Group>();
+  labs.forEach((lab, index) => {
     const key = JSON.stringify([lab.analyte, lab.unit]);
-    const group = groups.get(key);
-    if (!group) groups.set(key, [lab]);
-    else if (group[0] && day(group[0].measuredAt) === day(lab.measuredAt)) group.push(lab);
-  }
-  const visible = new Set<string>();
+    const collectionDay = day(lab.measuredAt);
+    let group = groups.get(key);
+    if (group && collectionDay < group.day) return;
+    const time = Date.parse(lab.measuredAt);
+    if (!group || collectionDay > group.day) {
+      group = { day: collectionDay, latestTime: time, dateOnly: false, samples: [] };
+      groups.set(key, group);
+    }
+    group.latestTime = Math.max(group.latestTime, time);
+    group.dateOnly ||= lab.measuredAt.length === 10;
+    group.samples.push({ lab, day: collectionDay, time, index });
+  });
+  const visible: Sample[] = [];
   for (const group of groups.values()) {
-    const latest = group[0];
-    if (!latest) continue;
-    if (group.some((lab) => lab.measuredAt.length === 10)) {
-      for (const lab of group) visible.add(lab.id);
-    } else {
-      for (const lab of group) {
-        if (Date.parse(lab.measuredAt) === Date.parse(latest.measuredAt)) visible.add(lab.id);
-      }
+    for (const sample of group.samples) {
+      if (group.dateOnly || sample.time === group.latestTime) visible.push(sample);
     }
   }
-  return sorted.filter((lab) => visible.has(lab.id));
+  return visible
+    .toSorted((a, b) => b.day.localeCompare(a.day) || b.time - a.time || a.index - b.index)
+    .map(({ lab }) => lab);
 }
 
 const metric = (value: number | null | undefined, unit: string) =>

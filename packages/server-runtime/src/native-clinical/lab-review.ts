@@ -230,7 +230,7 @@ export function approveLabs(
     };
   });
   const { contentBase64, mediaType } = pending.original;
-  const document = repo.documents.createArchive({
+  const document = repo.documents.createArchiveReceipt({
     patientId,
     consultationId: pending.consultationId,
     documentType: "exam_result",

@@ -5,7 +5,12 @@ import type {
   PatientDocument,
   CreatePatientDocumentInput,
 } from "@pluma/contracts/patient-document";
-import { choosePatientFile, savePatientFile, type SelectedPatientFile } from "../../patient-files";
+import {
+  choosePatientFile,
+  documentExportProblem,
+  saveSelectedPatientDocument,
+  type SelectedPatientFile,
+} from "../../patient-files";
 import {
   Action,
   Banner,
@@ -62,7 +67,7 @@ function DocumentUpload({
       const { accessEpoch, ...content } = file;
       if (accessEpoch !== hub.http.accessEpoch())
         throw new Error("O contexto de acesso mudou. Selecione o arquivo novamente.");
-      return hub.documents.createPatientDocument({
+      return hub.documents.uploadPatientDocument({
         requestId,
         patientId: patient.id,
         consultationId: encounter?.id ?? null,
@@ -159,25 +164,7 @@ function DocumentDownload({
   const [acknowledged, setAcknowledged] = useState(false);
   const [openWhenSaved, setOpenWhenSaved] = useState(false);
   const download = useMutation({
-    mutationFn: async () => {
-      const epoch = hub.http.accessEpoch();
-      const { patientDocument: current } = await hub.documents.getPatientDocument(document.id);
-      if (current.id !== document.id || current.patientId !== patient.id)
-        throw new Error("Este documento não está disponível neste prontuário.");
-      if (document.signedPdf && current.signedPdf?.sha256 !== document.signedPdf.sha256)
-        throw new Error("O PDF assinado não corresponde ao arquivo selecionado.");
-      return savePatientFile(
-        hub,
-        {
-          fileName: current.fileName,
-          mimeType: current.mimeType,
-          content: current.contentBase64,
-          base64: true,
-          openWhenSaved,
-        },
-        epoch,
-      );
-    },
+    mutationFn: () => saveSelectedPatientDocument(hub, patient.id, document, openWhenSaved),
     onSuccess: (saved) => {
       if (saved) setAcknowledged(false);
     },
@@ -284,7 +271,15 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
             <Message>{item.fileName}</Message>
             {item.resultText && <Message>{item.resultText}</Message>}
             {item.notes && <Message muted>{item.notes}</Message>}
-            <Action secondary label="Salvar ou abrir uma cópia" onPress={() => setSelected(item)} />
+            {documentExportProblem(item.sizeBytes) ? (
+              <Message>{documentExportProblem(item.sizeBytes)}</Message>
+            ) : (
+              <Action
+                secondary
+                label="Salvar ou abrir uma cópia"
+                onPress={() => setSelected(item)}
+              />
+            )}
           </Section>
         ))}
       {adding && canWrite && <DocumentUpload {...props} close={() => setAdding(false)} />}

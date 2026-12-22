@@ -1,3 +1,5 @@
+import { invalidateDraftSnapshot } from "@pluma/client-runtime/operations";
+import { invalidatePatientDirectory } from "./directory-query";
 import { ClinicalAlerts, useClinicalAlert } from "./clinical-alert";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -14,7 +16,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { roleHasPermission, type Permission, type Role } from "@pluma/contracts/permissions";
 import { formatDate } from "@pluma/shared/patient-display";
 import { MedCalcCatalog } from "@pluma/contracts/medcalc/http";
@@ -211,8 +213,9 @@ function MenuMatches({
     queryFn: () => hub.patients.listPatients(filter, { limit: 6 }),
   });
   const calc = useQuery({
-    queryKey: ["menu-calculators"],
-    staleTime: 60000,
+    queryKey: ["medcalc", hub.origin, "menu-calculators"],
+    staleTime: 10 * 60_000,
+    gcTime: 10 * 60_000,
     queryFn: ({ signal }) => hub.request("/api/medcalc/calculators", MedCalcCatalog, { signal }),
   });
   return (
@@ -240,12 +243,9 @@ function MenuMatches({
       <Section title="Calculadoras MedCalc" icon="calculator">
         <Load query={calc}>
           {(r) => {
+            const needle = filter.toLocaleLowerCase("pt-BR");
             const matched = r.calculators
-              .filter((c) =>
-                `${c.name} ${c.id}`
-                  .toLocaleLowerCase("pt-BR")
-                  .includes(filter.toLocaleLowerCase("pt-BR")),
-              )
+              .filter((c) => `${c.name} ${c.id}`.toLocaleLowerCase("pt-BR").includes(needle))
               .slice(0, 6);
             return matched.length ? (
               matched.map((c, index) => (
@@ -271,7 +271,7 @@ const changedQueries: Partial<
   Record<Extract<PlumaServerEvent, { type: "record.changed" }>["entityType"], readonly string[]>
 > = {
   patient: ["dashboard", "patients", "match", "menu-patients", "waiting-patient"],
-  patientExtended: ["patients"],
+  patientExtended: ["patients", "pending", "trash"],
   patientGroup: ["patient-groups", "patients"],
   appointment: ["agenda", "dashboard", "schedule-slots"],
   consultation: ["encounters", "dashboard", "agenda", "active-encounter"],
@@ -1088,9 +1088,21 @@ export function Workspace({
   );
 
   useEffect(() => hub.registerPrivateState(() => client.clear()), [client, hub]);
+  useEffect(() => {
+    focusManager.setFocused(visible);
+    if (!visible) void client.cancelQueries();
+    return () => {
+      focusManager.setFocused(false);
+    };
+  }, [client, visible]);
   useEffect(
     () =>
       hub.observeChanges((event) => {
+        if (event.type === "audit.appended") {
+          if (roleHasPermission(user.role, "audit:read"))
+            void client.invalidateQueries({ queryKey: ["audit"], exact: true });
+          return;
+        }
         if (event.type === "encounter.focus.changed") {
           void client.invalidateQueries({ queryKey: ["active-encounter"] });
           return;
@@ -1099,21 +1111,32 @@ export function Workspace({
           void client.invalidateQueries({ queryKey: ["ai-settings"] });
           return;
         }
-        const prefixes = changedQueries[event.entityType] ?? [];
-        void client.invalidateQueries({
-          predicate: (q) => {
-            const [group, id] = q.queryKey;
-            return (
-              typeof group === "string" &&
-              (prefixes.includes(group) ||
-                (group === "chart" && id === event.patientId) ||
-                (group === "print" && q.queryKey[2] === event.entityId) ||
-                group === "audit")
+        if (event.draft) {
+          if (event.patientId && event.draft.kind === "encounterDraft") {
+            void invalidateDraftSnapshot(
+              client,
+              ["chart", event.patientId, "draft", event.entityId],
+              event.draft.revision,
             );
-          },
-        });
+          }
+          // Android doesn't cache clinical form drafts; do not refresh the whole chart.
+          return;
+        }
+        const prefixes = changedQueries[event.entityType] ?? [];
+        const predicate = (q: { queryKey: readonly unknown[] }) => {
+          const [group, id] = q.queryKey;
+          return (
+            typeof group === "string" &&
+            (prefixes.includes(group) ||
+              (group === "chart" && id === event.patientId) ||
+              (group === "print" && q.queryKey[2] === event.entityId) ||
+              group === "audit")
+          );
+        };
+        if (prefixes.includes("patients")) void invalidatePatientDirectory(client, { predicate });
+        else void client.invalidateQueries({ predicate });
       }),
-    [hub, client],
+    [hub, client, user.role],
   );
 
   return (

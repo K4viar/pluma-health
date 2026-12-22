@@ -66,6 +66,17 @@ export const patientExtendedProfileSchema = Schema.Struct({
   updatedAt: isoDateTimeSchema,
 }).mapFields(Struct.map(Schema.mutableKey));
 
+const completenessCount = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+export const patientCompletenessSummarySchema = Schema.Struct({
+  birth: completenessCount,
+  address: completenessCount,
+  phone: completenessCount,
+  email: completenessCount,
+}).mapFields(Struct.map(Schema.mutableKey));
+export type PatientCompletenessSummary = Schema.Schema.Type<
+  typeof patientCompletenessSummarySchema
+>;
+
 export const upsertPatientExtendedProfileInputSchema = Schema.Struct({
   expectedUpdatedAt: isoDateTimeSchema,
   cns: Schema.optional(Schema.String.check(Schema.isMaxLength(32))),

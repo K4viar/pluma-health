@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../components/ui/primitives";
-import { getDashboard, getSession, queryKeys } from "../../lib/api";
+import { getDashboardQueue, getSession, queryKeys } from "../../lib/api";
 import { useAppointmentActions } from "../agenda/appointment-actions";
 import { appointmentDayWindow } from "../agenda/appointment-editor";
 import { AppointmentForm } from "./appointment-form";
@@ -26,7 +26,7 @@ export function DashboardPage() {
   const dayWindow = appointmentDayWindow(new Date(now));
   const dashboard = useQuery({
     queryKey: [...queryKeys.dashboard, dayWindow.startsFrom],
-    queryFn: () => getDashboard(dayWindow),
+    queryFn: ({ signal }) => getDashboardQueue(dayWindow, signal),
   });
   const actions = useAppointmentActions();
   const data = dashboard.data;

@@ -98,3 +98,61 @@ test("nested failed writes roll back their keys and nonces even when an outer tr
   expect(vault.verify()).toMatchObject({ facts: 1, scopes: 1, projections: 1 });
   expect(vault.findExact("cpf/v1", sentinels[1])).toHaveLength(1);
 }, 15000);
+test("cached stream head never hides tampering committed by another connection", async () => {
+  const vault = await fixture();
+  const first = vault.append(command(), reducer);
+  const second = vault.append(
+    command({
+      scopeId: first.scopeId,
+      streamId: first.streamId,
+      expectedHead: first.head,
+      type: "PatientDemographicsCorrected.v1",
+      payload: { fullName: "Corrected synthetic", cpf: sentinels[1], note: "note" },
+    }),
+    reducer,
+  );
+  // Populate and exercise the cached-head paths.
+  expect(vault.readProjection(first.streamId)?.value).toMatchObject({
+    fullName: "Corrected synthetic",
+  });
+  expect(vault.readStreamConflict(first.streamId)).toBeNull();
+  expect(() =>
+    vault.append(
+      command({
+        scopeId: first.scopeId,
+        streamId: first.streamId,
+        expectedHead: first.head,
+        type: "PatientDemographicsCorrected.v1",
+        payload: { fullName: "Stale writer", cpf: sentinels[1], note: "note" },
+      }),
+      reducer,
+    ),
+  ).toThrow("conflict");
+  const third = vault.append(
+    command({
+      scopeId: first.scopeId,
+      streamId: first.streamId,
+      expectedHead: second.head,
+      type: "PatientDemographicsCorrected.v1",
+      payload: { fullName: "Third synthetic", cpf: sentinels[1], note: "note" },
+    }),
+    reducer,
+  );
+  expect(third.streamSeq).toBe(3);
+  expect(vault.readProjection(first.streamId)?.value).toMatchObject({
+    fullName: "Third synthetic",
+  });
+  using raw = new Database(vault.path);
+  const trigger = raw
+    .query<{ sql: string }, []>(
+      "SELECT sql FROM sqlite_schema WHERE name='clinical_facts_no_update'",
+    )
+    .get()!;
+  raw.exec("DROP TRIGGER clinical_facts_no_update");
+  raw
+    .query("UPDATE clinical_facts SET record=zeroblob(length(record)) WHERE fact_id=?")
+    .run(first.factId);
+  raw.exec(trigger.sql);
+  expect(() => vault.readProjection(first.streamId)).toThrow();
+  expect(() => vault.readStreamConflict(first.streamId)).toThrow();
+}, 15000);

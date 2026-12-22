@@ -23,9 +23,11 @@ export function createPatientOperations(
   async function listPatients(
     search: string,
     pagination: { limit?: number; offset?: number } = {},
+    signal?: AbortSignal,
   ) {
     const response = await api.api.patients.search.$post({
       json: { search, limit: pagination.limit ?? 50, offset: pagination.offset ?? 0 },
+      ...(signal ? { signal, timeoutMs: 15_000 } : {}),
     });
     return Schema.decodeUnknownSync(patientListOutputSchema)(response);
   }

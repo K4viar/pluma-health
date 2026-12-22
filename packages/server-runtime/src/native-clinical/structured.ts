@@ -11,7 +11,7 @@ import {
   CorrectLabResultInput,
   CreateLabResultInput,
 } from "@pluma/contracts/realtime/encounter-api";
-import { listPatientLabs, versionedLabResult } from "@pluma/projections/longitudinal";
+import { listPatientLabTimeline, versionedLabResult } from "@pluma/projections/longitudinal";
 import { newId } from "@pluma/shared/ids";
 import { AppError } from "@pluma/shared/errors";
 import { calculateBmi } from "@pluma/clinical-domain/payload";
@@ -97,9 +97,12 @@ export class NativeStructuredRecords {
       },
     );
   }
-  labs(patientId: string) {
+  labTimeline(patientId: string) {
     this.context.patient(patientId);
-    return listPatientLabs(this.context.vault, patientId);
+    return listPatientLabTimeline(this.context.vault, patientId);
+  }
+  labs(patientId: string) {
+    return this.labTimeline(patientId).map(({ lab }) => lab);
   }
   createLab(patientId: string, input: unknown) {
     const {

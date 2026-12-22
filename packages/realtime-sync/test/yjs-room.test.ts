@@ -179,3 +179,32 @@ test("stale presence is removed and an old connection cannot disconnect the rejo
     mobile.doc.destroy();
   }
 });
+
+test("markCommitted evicts empty committed rooms and retains post-snapshot edits", async () => {
+  const desktop = client("desktop");
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const manager = yield* YjsRoomManager;
+        const conn = yield* manager.joinRoom(room, desktop.peer);
+        desktop.doc.getText(plainNoteField).insert(0, "primeira revisão");
+        yield* conn.applyUpdate(Y.encodeStateAsUpdate(desktop.doc, conn.stateVector.payload));
+        const firstSnapshot = yield* manager.exportSnapshot(room.encounterId);
+        // Simulate a concurrent edit arriving after exportSnapshot but before markCommitted.
+        desktop.doc.getText(plainNoteField).insert(0, "nova ");
+        yield* conn.applyUpdate(Y.encodeStateAsUpdate(desktop.doc, firstSnapshot.stateVector));
+        yield* conn.disconnect();
+        yield* manager.markCommitted(room.encounterId, firstSnapshot.revision);
+        // Uncommitted post-snapshot edit must survive eviction and 60s idle expiry.
+        yield* TestClock.adjust("90 seconds");
+        expect(manager.readDraftText(room.encounterId)).toBe("nova primeira revisão");
+        // Committing the latest snapshot revision on an empty room evicts it immediately.
+        const secondSnapshot = yield* manager.exportSnapshot(room.encounterId);
+        yield* manager.markCommitted(room.encounterId, secondSnapshot.revision);
+        expect(manager.readDraftText(room.encounterId)).toBeUndefined();
+      }).pipe(Effect.provide(YjsRoomManagerLive.pipe(Layer.provideMerge(TestClock.layer())))),
+    );
+  } finally {
+    desktop.doc.destroy();
+  }
+});

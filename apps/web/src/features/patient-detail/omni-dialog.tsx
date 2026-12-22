@@ -1,4 +1,4 @@
-import { scoreFieldLabel } from "@pluma/medcalc-ui";
+import { scoreFieldLabel } from "@pluma/medcalc-ui/score-card-fields.tsx";
 import type { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";

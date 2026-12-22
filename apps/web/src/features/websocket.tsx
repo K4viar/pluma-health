@@ -1,3 +1,5 @@
+import { invalidateDraftSnapshot } from "@pluma/client-runtime/operations";
+import { invalidateWorkspaceKey } from "../lib/invalidate-directory";
 import { useAtomValue } from "@effect/atom-react";
 import { serverConnectionAtom, type ConnectionStatus } from "@pluma/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
@@ -29,7 +31,9 @@ export function WebSocketProvider({
       onConnected: () =>
         connectionRegistry.upsert({ ...profile, lastConnectedAt: new Date().toISOString() }),
       cache: {
-        invalidate: (queryKey) => void queryClient.invalidateQueries({ queryKey }),
+        invalidate: (queryKey) => void invalidateWorkspaceKey(queryClient, queryKey),
+        invalidateDraft: (queryKey, revision) =>
+          void invalidateDraftSnapshot(queryClient, queryKey, revision),
         setSession: (key, session) => queryClient.setQueryData(key, session),
         updateJob: (key, update) => queryClient.setQueryData(key, update),
         clearPrivate: () => void clearPrivateClientState(queryClient),

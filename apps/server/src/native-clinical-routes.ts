@@ -274,7 +274,13 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
   app.post("/api/patient-documents", async (c) => {
     const body: unknown = await c.req.json();
     return c.json(
-      { patientDocument: await run(c, "clinical:write", (r) => r.documents.createArchive(body)) },
+      {
+        patientDocument: await run(c, "clinical:write", (r) =>
+          c.req.query("response") === "receipt"
+            ? r.documents.createArchiveReceipt(body)
+            : r.documents.createArchive(body),
+        ),
+      },
       201,
     );
   });
@@ -317,7 +323,7 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
     return c.json(await run(c, "clinical:write", (r) => r.chart(id(c), input.purpose)));
   });
   app.get("/api/patient-documents/:id/file", async (c) => {
-    const document = await run(c, "records:read", (r) => r.documents.archive(id(c)));
+    const document = await run(c, "records:read", (r) => r.documents.archiveFile(id(c)));
     const expected = c.req.query("sha256");
     if (expected !== undefined && document.signedPdf?.sha256 !== expected)
       throw new AppError("O PDF não corresponde ao arquivo assinado solicitado.", 409);
@@ -330,7 +336,7 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
       document.mimeType === "application/pdf" &&
       document.signedPdf !== undefined &&
       document.signedPdf.provider !== "serpro";
-    return new Response(Buffer.from(document.contentBase64, "base64"), {
+    return new Response(document.file, {
       headers: {
         "Content-Type": inline ? "application/pdf" : "application/octet-stream",
         "Content-Disposition":

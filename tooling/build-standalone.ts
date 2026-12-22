@@ -128,6 +128,7 @@ const allowed = new Set([
   ".ttf",
   ".bcmap",
   ".gz",
+  ".wasm",
   ".pfb",
   ".md",
   ".json",
@@ -165,11 +166,11 @@ try {
   const entries = files.map((file) => {
     const url = "/" + file;
     const bytes = readFileSync(join(dist, file));
-    if (/\.(?:html|m?js|css|svg|json|md)$/u.test(file)) {
-      const gzip = Bun.gzipSync(bytes);
-      const br = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } });
-      // Keep both wire encodings only when together they cost less than the original.
-      if (br.length + gzip.length < bytes.length) return { url, br: embed(br), gzip: embed(gzip) };
+    if (/\.(?:html|m?js|css|svg|json|md|wasm)$/u.test(file)) {
+      const br = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } });
+      // Embed only Brotli (every supported Chromium/WebView client supports br,
+      // and static-site.ts decompresses on demand for non-br clients).
+      if (br.length < bytes.length) return { url, br: embed(br) };
     }
     return { url, identity: embed(bytes) };
   });

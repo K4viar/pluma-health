@@ -80,7 +80,7 @@ async function transformSnapshot(
     const codec = options.compress
       ? createZstdCompress({
           params: {
-            [constants.ZSTD_c_compressionLevel]: 22,
+            [constants.ZSTD_c_compressionLevel]: 6,
             [constants.ZSTD_c_checksumFlag]: 1,
           },
           pledgedSrcSize: inputBytes,

@@ -11,6 +11,7 @@ import {
   mcpServerConfigSchema,
   notificationAlertSchema,
   notificationPreferencesSchema,
+  patientCompletenessSummarySchema,
   patientExtendedProfileSchema,
   patientGroupSchema,
   pendingItemSchema,
@@ -42,6 +43,7 @@ async function apiFetch<A, I>(
   method: RpcMethod = "$get",
   json?: unknown,
   query?: Record<string, string | undefined>,
+  signal?: AbortSignal,
 ) {
   const epoch = getAccessEpoch();
   const base = getActiveApiBaseUrl();
@@ -50,7 +52,11 @@ async function apiFetch<A, I>(
     base,
     ["api", ...path.split("/")],
     method,
-    { ...(json === undefined ? {} : { json }), ...(query ? { query } : {}) },
+    {
+      ...(json === undefined ? {} : { json }),
+      ...(query ? { query } : {}),
+      ...(signal ? { signal, timeoutMs: 15_000 } : {}),
+    },
     clientRuntime.http.fetch,
     undefined,
     clientRuntime.http.run,
@@ -84,12 +90,10 @@ const testResult = Schema.Struct({
   discoveredTools: Schema.Array(Schema.String),
 });
 const ok = Schema.Struct({ ok: Schema.Literal(true) });
-const completeness = Schema.Struct({
-  birth: Schema.Number,
-  address: Schema.Number,
-  phone: Schema.Number,
-  email: Schema.Number,
-});
+const completeness = patientCompletenessSummarySchema;
+const directoryResult = NativePatientSearchResultSchema.pipe(
+  Schema.fieldsAssign({ completeness: Schema.optionalKey(completeness) }),
+);
 export type PatientMissingField = keyof typeof completeness.Type;
 export type PendingScope = "mine" | "area" | "all";
 export type PublicMcpServer = typeof publicServer.Type;
@@ -99,14 +103,18 @@ export type NotificationPreferenceInput = Omit<
 >;
 
 export const workspaceApi = {
-  listPatients: (input: {
-    search: string;
-    order: "recent" | "name";
-    groupId?: string;
-    missing?: PatientMissingField;
-    limit: number;
-    offset: number;
-  }) => apiFetch(NativePatientSearchResultSchema, "patient-directory/search", "$post", input),
+  listPatients: (
+    input: {
+      search: string;
+      order: "recent" | "name";
+      groupId?: string;
+      missing?: PatientMissingField;
+      includeCompleteness?: boolean;
+      limit: number;
+      offset: number;
+    },
+    signal?: AbortSignal,
+  ) => apiFetch(directoryResult, "patient-directory/search", "$post", input, undefined, signal),
   listGroups: () => apiFetch(groupsResult, "patient-groups"),
   createGroup: (input: Partial<CreatePatientGroupInput> & Pick<CreatePatientGroupInput, "name">) =>
     apiFetch(groupResult, "patient-groups", "$post", input),
@@ -120,7 +128,6 @@ export const workspaceApi = {
     apiFetch(profileResult, `patients/${id}/extended`, "$put", input),
   archive: (id: string, reason: string) =>
     apiFetch(profileResult, `patients/${id}/archive`, "$post", { reason }),
-  completeness: () => apiFetch(completeness, "patients-completeness"),
   listPending: (
     filter: {
       scope?: PendingScope;
@@ -128,7 +135,8 @@ export const workspaceApi = {
       status?: PendingItem["status"];
       patientId?: string;
     } = {},
-  ) => apiFetch(pendingsResult, "pending-items", "$get", undefined, filter),
+    signal?: AbortSignal,
+  ) => apiFetch(pendingsResult, "pending-items", "$get", undefined, filter, signal),
   createPending: (input: Partial<CreatePendingItemInput> & Pick<CreatePendingItemInput, "title">) =>
     apiFetch(pendingResult, "pending-items", "$post", input),
   updatePending: (

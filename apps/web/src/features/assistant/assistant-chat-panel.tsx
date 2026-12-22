@@ -1,3 +1,4 @@
+import { settleAssistantDetail } from "@pluma/client-runtime/assistant";
 import { useLocalDictation } from "../../lib/use-local-dictation";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
 import { DotCircle, keyedJsonItems, NoiseRings, useToast } from "@pluma/ui";
@@ -6,6 +7,7 @@ import type {
   AssistantEffort,
   AssistantMessage,
   AssistantQuickAction,
+  AssistantSnapshot,
 } from "@pluma/contracts/ai/assistant";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -24,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { useAccessScope } from "../../lib/access-scope";
+import { getAccessEpoch, useAccessScope } from "../../lib/access-scope";
 import { getAiSettings, queryKeys } from "../../lib/api";
 import { Field, FileInput } from "../../components/ui/primitives";
 import { AiSetupLink } from "../settings/ai-setup-link";
@@ -141,6 +143,7 @@ interface PendingSend {
   controller: AbortController;
   cancellation?: Promise<unknown>;
   threadId?: string | undefined;
+  baseThread?: AssistantSnapshot | undefined;
 }
 
 async function streamChatMessage(
@@ -153,11 +156,13 @@ async function streamChatMessage(
   if (!operation.threadId) {
     const created = await createAssistantThread(threadInput);
     operation.threadId = created.id;
+    operation.baseThread = created;
     onCreated(created);
   }
   operation.controller.signal.throwIfAborted();
   return sendAssistantMessageStream(operation.threadId, messageInput, {
     signal: operation.controller.signal,
+    baseThread: operation.baseThread,
     onDelta,
   });
 }
@@ -179,7 +184,8 @@ export function AssistantChatPanel({
   const threadId = selected ?? createdId;
   const details = useQuery({
     queryKey: threadKey(epoch, threadId),
-    queryFn: () => (threadId ? getAssistantThread(threadId) : Promise.resolve(null)),
+    queryFn: ({ signal }) =>
+      threadId ? getAssistantThread(threadId, signal) : Promise.resolve(null),
     enabled: !!threadId,
     retry: false,
   });
@@ -229,7 +235,11 @@ export function AssistantChatPanel({
     event.preventDefault();
     const content = text.trim();
     if (missingProvider || pending.current || !content || (threadId && !thread)) return;
-    const operation: PendingSend = { controller: new AbortController(), threadId };
+    const operation: PendingSend = {
+      controller: new AbortController(),
+      threadId,
+      baseThread: thread ?? undefined,
+    };
     pending.current = operation;
     setNotice("");
     setLive({ sent: content, response: "" });
@@ -244,6 +254,8 @@ export function AssistantChatPanel({
           },
           { content, effort, quickAction: action, attachments },
           (created) => {
+            if (getAccessEpoch() !== epoch) operation.controller.abort();
+            if (operation.controller.signal.aborted) return;
             client.setQueryData(threadKey(epoch, created.id), created);
             setCreatedId(created.id);
             void client.invalidateQueries({ queryKey: assistantThreadKeys(epoch) });
@@ -251,8 +263,14 @@ export function AssistantChatPanel({
           (delta) =>
             setLive((current) => current && { ...current, response: current.response + delta }),
         )
-          .then((saved) => {
-            client.setQueryData(threadKey(epoch, saved.id), saved);
+          .then(async (saved) => {
+            const currentAccess = () => getAccessEpoch() === epoch;
+            if (!currentAccess()) return undefined;
+            await settleAssistantDetail(client, threadKey(epoch, saved.id), currentAccess, {
+              base: operation.baseThread,
+              saved,
+            });
+            if (!currentAccess()) return undefined;
             void client.invalidateQueries({ queryKey: assistantThreadKeys(epoch) });
             setDraft("");
             setAttachments([]);
@@ -260,6 +278,14 @@ export function AssistantChatPanel({
             return undefined;
           })
           .catch((error: unknown) => {
+            // Losing the final frame does not prove the turn was rolled back. Re-read, never re-POST.
+            if (getAccessEpoch() !== epoch) return;
+            if (operation.threadId)
+              void settleAssistantDetail(
+                client,
+                threadKey(epoch, operation.threadId),
+                () => getAccessEpoch() === epoch,
+              );
             if (!operation.controller.signal.aborted)
               setNotice(
                 error instanceof Error ? error.message : "Não foi possível enviar a mensagem.",
@@ -325,10 +351,15 @@ export function AssistantChatPanel({
               if (!thread || !title.trim()) return;
               void renameAssistantThread(thread.id, title.trim())
                 .then((saved) => {
-                  client.setQueryData(threadKey(epoch, saved.id), saved);
+                  if (getAccessEpoch() !== epoch) return undefined;
+                  // PATCH may have finished before a later send. Its legacy snapshot isn't authoritative now.
+                  void settleAssistantDetail(
+                    client,
+                    threadKey(epoch, saved.id),
+                    () => getAccessEpoch() === epoch,
+                  );
                   void client.invalidateQueries({ queryKey: assistantThreadKeys(epoch) });
                   setTitle(undefined);
-
                   return undefined;
                 })
                 .catch((error: unknown) =>

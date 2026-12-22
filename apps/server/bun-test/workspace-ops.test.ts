@@ -51,6 +51,7 @@ test("patients, groups, operational tasks, alerts, and reversible trash use the 
       limit: 1,
     });
     expect(filtered.patients.map((row: { id: string }) => row.id)).toEqual([patient.id]);
+    expect(filtered.completeness).toBeUndefined();
     const profile = `/api/patients/${patient.id}/extended`;
     const initialVersion = (await json(api, profile)).profile.updatedAt;
     await json(api, profile, "PUT", {
@@ -58,7 +59,18 @@ test("patients, groups, operational tasks, alerts, and reversible trash use the 
       familyHistory: "História sintética",
       additionalPhones: [{ countryCode: "+55", number: "11900000000", kind: "mobile", note: "" }],
     });
-    expect((await json(api, "/api/patients-completeness")).phone).toBe(1);
+    const standaloneCompleteness = await json(api, "/api/patients-completeness");
+    expect(standaloneCompleteness.phone).toBe(1);
+    const filteredWithCompleteness = await json(api, directory, "POST", {
+      search: "grupo de retorno",
+      order: "name",
+      limit: 1,
+      includeCompleteness: true,
+    });
+    expect(filteredWithCompleteness.patients.map((row: { id: string }) => row.id)).toEqual([
+      patient.id,
+    ]);
+    expect(filteredWithCompleteness.completeness).toEqual(standaloneCompleteness);
     const reason = "Cadastro sintético duplicado";
     await json(api, `/api/patients/${patient.id}/archive`, "POST", { reason });
     expect(
@@ -232,6 +244,90 @@ test("patients, groups, operational tasks, alerts, and reversible trash use the 
       dailySummaryTime: "17:45",
       bellSoundEnabled: true,
     });
+  } finally {
+    await api.close();
+  }
+});
+
+test("patient filters follow current links and suppress reassigned or deleted automatic items", async () => {
+  const api = await createNativeHttpFixture();
+  try {
+    const a = await api.patient();
+    const b = await api.patient("98765432100");
+    const unknown = crypto.randomUUID();
+    const pending = (patientId: string) => json(api, `/api/pending-items?patientId=${patientId}`);
+    const appointments = (patientId: string) =>
+      json(api, `/api/appointments?patientId=${patientId}`);
+    expect(await appointments(unknown)).toEqual({ appointments: [], total: 0 });
+    expect((await pending(unknown)).items).toEqual([]);
+
+    const { appointment } = await json(
+      api,
+      "/api/appointments",
+      "POST",
+      {
+        patientId: a.id,
+        patientName: a.fullName,
+        startsAt: new Date().toISOString(),
+      },
+      201,
+    );
+    const apptPath = `/api/appointments/${appointment.id}`;
+    await json(api, apptPath, "PATCH", { patientId: b.id });
+    expect((await appointments(a.id)).total).toBe(0);
+    expect((await appointments(b.id)).appointments).toMatchObject([{ id: appointment.id }]);
+    await json(api, apptPath, "PATCH", { patientId: null });
+    expect((await appointments(b.id)).total).toBe(0);
+    expect((await json(api, "/api/pending-items")).items).toMatchObject([{ id: appointment.id }]);
+    expect((await pending(b.id)).items).toEqual([]);
+
+    const { consultation } = await json(
+      api,
+      "/api/consultations/start",
+      "POST",
+      {
+        patientId: a.id,
+      },
+      201,
+    );
+    const { id, name, role } = await inVault(
+      api,
+      (vault) => readLocalAuthState(vault).state.users[0]!,
+    );
+    // Age only this synthetic encounter, without changing the system clock.
+    await api.runtime.runPromise(
+      Effect.flatMap(NativeClinicalService, (service) =>
+        service.perform({ id, name, role }, ({ context }) => {
+          const previous = context.require("consultation", consultation.id).entity;
+          const startedAt = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+          context.save(
+            "consultation",
+            previous.id,
+            { ...previous, startedAt },
+            { startedAt },
+            { reason: "Atendimento sintético antigo" },
+          );
+        }),
+      ),
+    );
+    expect((await pending(a.id)).items).toMatchObject([{ id: consultation.id, patientId: a.id }]);
+    const reason = "Arquivamento sintético";
+    await json(api, `/api/patients/${a.id}/archive`, "POST", { reason });
+    expect((await pending(a.id)).items).toEqual([]);
+    expect(
+      (await api.send(`/api/pending-items/${consultation.id}`, "PATCH", { status: "done" })).status,
+    ).toBe(404);
+    await json(api, "/api/trash/restore", "POST", { entityType: "patient", entityId: a.id });
+
+    const itemPath = `/api/pending-items/${consultation.id}`;
+    await json(api, itemPath, "PATCH", { patientId: b.id, consultationId: null });
+    expect((await pending(a.id)).items).toEqual([]);
+    expect((await pending(b.id)).items).toMatchObject([{ id: consultation.id, patientId: b.id }]);
+    await json(api, itemPath, "DELETE", { reason: "Remoção sintética" });
+    expect((await api.send(itemPath, "PATCH", { status: "open" })).status).toBe(404);
+    expect((await pending(a.id)).items).toEqual([]);
+    expect((await pending(b.id)).items).toEqual([]);
+    expect((await json(api, "/api/pending-items")).items).toMatchObject([{ id: appointment.id }]);
   } finally {
     await api.close();
   }

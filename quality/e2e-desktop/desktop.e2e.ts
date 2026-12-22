@@ -317,6 +317,18 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     );
     await expect(page).toHaveTitle("Pluma Health");
     expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu() === null)).toBe(true);
+    // DESK-13 baseline: per-process RSS snapshot in the test log. No budget
+    // is asserted until a measured baseline exists on the Windows runner.
+    const appMetrics = await app.evaluate(({ app: host }) =>
+      host.getAppMetrics().map((metric) => ({
+        type: metric.type,
+        pid: metric.pid,
+        workingSetSizeKB: metric.memory.workingSetSize,
+        privateBytesKB: metric.memory.privateBytes ?? null,
+      })),
+    );
+    expect(appMetrics.length).toBeGreaterThan(0);
+    console.log(`pluma-app-metrics ${JSON.stringify(appMetrics)}`);
     await expect(page.getByRole("heading", { name: "Configurar cofre local" })).toBeVisible();
     expect(
       await page.evaluate(async () => {

@@ -142,12 +142,21 @@ export function makeVoiceCapture(
       current.startedAt === undefined
         ? 0
         : Math.max(0, Math.floor((Date.now() - current.lastVoiceAtMs) / 1000));
+    const queued = status.state === "idle" ? 0 : status.queuedFrames;
+    const acked = status.state === "idle" ? undefined : status.lastAckedSequence + 1;
+    const elapsed = current.startedAt === undefined ? undefined : elapsedSince(current.startedAt);
+    const snapshot = atoms.get(state);
+    if (
+      snapshot.queued === queued &&
+      (acked === undefined || snapshot.acked === acked) &&
+      (elapsed === undefined ||
+        (snapshot.elapsed === elapsed && snapshot.silenceSeconds === silenceSeconds))
+    )
+      return;
     publish({
-      queued: status.state === "idle" ? 0 : status.queuedFrames,
-      ...(status.state === "idle" ? {} : { acked: status.lastAckedSequence + 1 }),
-      ...(current.startedAt === undefined
-        ? {}
-        : { elapsed: elapsedSince(current.startedAt), silenceSeconds }),
+      queued,
+      ...(acked === undefined ? {} : { acked }),
+      ...(elapsed === undefined ? {} : { elapsed, silenceSeconds }),
     });
   }
 

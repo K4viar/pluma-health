@@ -1,7 +1,7 @@
 import { Dialog, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/components/calculator";
+import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
 import { patientSafetyEntrySchema, type PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import { Schema } from "effect";
 import { useId, useRef, useState } from "react";
@@ -49,6 +49,7 @@ export function PatientHeader({
   canScheduleFirstConsultation,
   onSafetySaved,
   onOpenOmni,
+  onPreloadOmni,
 }: {
   canWrite: boolean;
   canExport: boolean;
@@ -63,6 +64,7 @@ export function PatientHeader({
   canScheduleFirstConsultation: boolean;
   onSafetySaved: () => Promise<void>;
   onOpenOmni: () => void;
+  onPreloadOmni?: () => void;
 }) {
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -178,6 +180,8 @@ export function PatientHeader({
                 className="shrink-0 whitespace-nowrap"
                 disabled={safetyState !== "ready"}
                 onClick={onOpenOmni}
+                onMouseEnter={onPreloadOmni}
+                onFocus={onPreloadOmni}
               >
                 <Command size={14} />
                 Omni

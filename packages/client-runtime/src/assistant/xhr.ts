@@ -1,5 +1,5 @@
 import { TransportError } from "@pluma/contracts/errors";
-import type { SendAssistantMessageInput, AssistantThread } from "@pluma/contracts/ai/assistant";
+import type { SendAssistantMessageInput, AssistantSnapshot } from "@pluma/contracts/ai/assistant";
 import {
   assertAssistantAccess,
   createAssistantStreamDecoder,
@@ -32,7 +32,7 @@ export function sendAssistantMessageWithXhr(
     readonly onStatus: (status: number) => void;
   },
   createRequest: () => AssistantXmlHttpRequest = () => new XMLHttpRequest(),
-): Promise<AssistantThread> {
+): Promise<AssistantSnapshot> {
   return new Promise((resolve, reject) => {
     const request = createRequest();
     const decoder = createAssistantStreamDecoder(options);
@@ -51,7 +51,7 @@ export function sendAssistantMessageWithXhr(
       request.abort();
       reject(error);
     };
-    const complete = (thread: AssistantThread) => {
+    const complete = (thread: AssistantSnapshot) => {
       if (settled) return;
       settled = true;
       cleanup();

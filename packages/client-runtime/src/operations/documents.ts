@@ -21,6 +21,7 @@ import type {
 import {
   patientDocumentListOutputSchema,
   patientDocumentOutputSchema,
+  patientDocumentReceiptOutputSchema,
 } from "@pluma/contracts/patient-document";
 import type { RpcClientNode } from "../rpc/protocol";
 
@@ -53,6 +54,15 @@ export function createDocumentOperations(api: RpcClientNode) {
   async function createPatientDocument(input: CreatePatientDocumentInput) {
     const response = await api.api["patient-documents"].$post({ json: input, timeoutMs: 120000 });
     return Schema.decodeUnknownSync(patientDocumentOutputSchema)(response);
+  }
+
+  async function uploadPatientDocument(input: CreatePatientDocumentInput) {
+    const response = await api.api["patient-documents"].$post({
+      query: { response: "receipt" },
+      json: input,
+      timeoutMs: 120000,
+    });
+    return Schema.decodeUnknownSync(patientDocumentReceiptOutputSchema)(response);
   }
 
   async function updateArchiveGovernance(id: string, input: AudioArchiveGovernanceInput) {
@@ -95,6 +105,7 @@ export function createDocumentOperations(api: RpcClientNode) {
     updateExamRequest,
     listPatientDocuments,
     createPatientDocument,
+    uploadPatientDocument,
     getPatientDocument,
     updateArchiveGovernance,
     listCertificates,

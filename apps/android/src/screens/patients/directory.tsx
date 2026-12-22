@@ -1,15 +1,21 @@
+import { invalidatePatientDirectory, patientDirectoryPrefix } from "../../directory-query";
 import {
   createPatientInputSchema,
   isValidCpf,
   type CreatePatientInput,
   type Patient,
 } from "@pluma/contracts/patient";
+import { pagePatientGroups } from "@pluma/shared/patient-display";
 import { NativePatientSearchResultSchema } from "@pluma/contracts/native-patient";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { patientGroupSchema, type PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
+import {
+  patientCompletenessSummarySchema,
+  patientGroupSchema,
+  type PatientGroup,
+} from "@pluma/contracts/clinical/workspace-ops";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { View } from "react-native";
 import type { ScreenProps } from "../../navigation";
 import {
@@ -150,29 +156,37 @@ export function PatientDirectory({
     enabled: canRead,
     queryFn: () => hub.request("/api/patient-groups", patientGroupsSchema),
   });
-  const counts = useQuery({
-    queryKey: ["patients", "completeness"],
+  const patients = useQuery({
+    queryKey: [...patientDirectoryPrefix, search, groupId, order, missing, offset],
     enabled: canRead,
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       hub.request(
-        "/api/patients-completeness",
-        Schema.Struct({
-          birth: Schema.Number,
-          address: Schema.Number,
-          phone: Schema.Number,
-          email: Schema.Number,
-        }),
+        "/api/patient-directory/search",
+        NativePatientSearchResultSchema.pipe(
+          Schema.fieldsAssign({
+            completeness: Schema.optionalKey(patientCompletenessSummarySchema),
+          }),
+        ),
+        {
+          method: "POST",
+          signal,
+          body: {
+            search: search.trim(),
+            groupId,
+            missing,
+            order,
+            includeCompleteness: true,
+            limit: 25,
+            offset,
+          },
+        },
       ),
   });
-  const patients = useQuery({
-    queryKey: ["patients", search, groupId, order, missing, offset],
-    enabled: canRead,
-    queryFn: () =>
-      hub.request("/api/patient-directory/search", NativePatientSearchResultSchema, {
-        method: "POST",
-        body: { search: search.trim(), groupId, missing, order, limit: 25, offset },
-      }),
-  });
+  const memberships = useMemo(
+    () => pagePatientGroups(patients.data?.patients, groups.data?.groups),
+    [patients.data?.patients, groups.data?.groups],
+  );
+  const counts = patients.data?.completeness;
   const addGroup = useMutation({
     mutationFn: () =>
       hub.request(
@@ -190,7 +204,7 @@ export function PatientDirectory({
       setGroupId(group.id);
       setOffset(0);
       await queryClient.invalidateQueries({ queryKey: ["patient-groups"] });
-      await queryClient.invalidateQueries({ queryKey: ["patients"] });
+      await invalidatePatientDirectory(queryClient);
     },
   });
   if (!canRead)
@@ -222,7 +236,7 @@ export function PatientDirectory({
             editable
             save={hub.patients.createPatient}
             onSaved={(patient) => {
-              void queryClient.invalidateQueries({ queryKey: ["patients"] });
+              void invalidatePatientDirectory(queryClient);
               setRegistering(false);
               open({ name: "chart", patientId: patient.id });
             }}
@@ -321,10 +335,10 @@ export function PatientDirectory({
             <FilterChip
               key={field}
               label={label}
-              {...(counts.data ? { count: counts.data[field] } : {})}
+              {...(counts ? { count: counts[field] } : {})}
               active={missing === field}
               onPress={() => {
-                if (counts.data) {
+                if (counts) {
                   setMissing(missing === field ? undefined : field);
                   setOffset(0);
                 }
@@ -332,7 +346,6 @@ export function PatientDirectory({
             />
           ))}
         </View>
-        {counts.error && <Message error>{counts.error.message}</Message>}
         {canWrite && groupEditing && (
           <Dialog
             title={groupEditing === "new" ? "Novo grupo" : "Editar grupo"}
@@ -397,24 +410,22 @@ export function PatientDirectory({
                     }
                     badge={
                       <View style={{ gap: 4, alignItems: "flex-end" }}>
-                        {groups.data?.groups
-                          .filter((g) => g.patientIds.includes(patient.id))
-                          .map((g) => (
-                            <Badge
-                              key={g.id}
-                              tone={
-                                g.color === "blue"
-                                  ? "blue"
-                                  : g.color === "rose"
-                                    ? "red"
-                                    : g.color === "amber"
-                                      ? "amber"
-                                      : "sage"
-                              }
-                            >
-                              {g.name}
-                            </Badge>
-                          ))}
+                        {memberships.get(patient.id)?.map((g) => (
+                          <Badge
+                            key={g.id}
+                            tone={
+                              g.color === "blue"
+                                ? "blue"
+                                : g.color === "rose"
+                                  ? "red"
+                                  : g.color === "amber"
+                                    ? "amber"
+                                    : "sage"
+                            }
+                          >
+                            {g.name}
+                          </Badge>
+                        ))}
                       </View>
                     }
                     last={index === rows.length - 1}

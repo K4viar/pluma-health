@@ -8,6 +8,7 @@ import { MedCalcService } from "@pluma/server-runtime/medcalc";
 import { createMedCalcRoutes } from "./medcalc/app";
 import type { CreateNativeAppInput } from "./native-app";
 import { discoverServerEndpoints } from "./network-endpoints";
+import { staticAssetCacheControl } from "./static-site";
 
 function defaultResolveClientIp(c: Context): string | null {
   const env: unknown = c.env;
@@ -29,6 +30,16 @@ function isLoopbackAddress(address: string | null): boolean {
     normalized.startsWith("127.") ||
     normalized === "::ffff:127.0.0.1" ||
     normalized.startsWith("::ffff:127.")
+  );
+}
+
+function isPublicCacheablePath(path: string): boolean {
+  return (
+    staticAssetCacheControl(path) !== "no-store" ||
+    path === "/openapi" ||
+    path === "/openapi/" ||
+    path === "/api/medcalc/calculators" ||
+    path === "/api/medcalc/tools"
   );
 }
 
@@ -95,10 +106,25 @@ export function registerNativeRequestSecurity(
   const secureCookie = (c: Context) => secureHosts.has(c.req.header("host") ?? "");
 
   app.use("*", async (c, next) => {
-    c.header("Cache-Control", "no-store");
-    c.header("Pragma", "no-cache");
-    await next();
-    c.header("Cache-Control", "no-store");
+    // Hono merges headers prepared before next() over a returned Response when CORS
+    // has accessed c.res. Make the decision on the final response, not a placeholder.
+    try {
+      await next();
+    } finally {
+      const { headers, status } = c.res;
+      const allowPublic =
+        (c.req.method === "GET" || c.req.method === "HEAD") &&
+        (status === 200 || status === 304) &&
+        isPublicCacheablePath(c.req.path) &&
+        headers.get("Cache-Control")?.startsWith("public, ") &&
+        !headers.has("Set-Cookie") &&
+        !headers.get("Content-Type")?.toLowerCase().startsWith("text/event-stream");
+      if (allowPublic) c.header("Pragma", undefined);
+      else {
+        c.header("Cache-Control", "no-store");
+        c.header("Pragma", "no-cache");
+      }
+    }
   });
   app.use("*", async (c, next) => {
     if (!hosts.has(c.req.header("host") ?? "")) {

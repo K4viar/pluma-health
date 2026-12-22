@@ -16,6 +16,21 @@ export function localCalendarDay(date: Date) {
   ].join("-");
 }
 
+// A month can have 42 tiles. Parse each start once using the view's local date rules;
+// appointment chips keep the input order, including repeated local times at DST fallback.
+export function bucketCalendarAppointments<T extends { readonly startsAt: string }>(
+  days: readonly string[],
+  appointments: readonly T[],
+  localDay: (date: Date) => string = localCalendarDay,
+): ReadonlyMap<string, readonly T[]> {
+  const buckets = new Map<string, T[]>();
+  for (const day of days) buckets.set(day, []);
+  if (!buckets.size) return buckets;
+  for (const appointment of appointments)
+    buckets.get(localDay(new Date(appointment.startsAt)))?.push(appointment);
+  return buckets;
+}
+
 export function shiftCalendarDays(day: string, amount: number) {
   const date = civilDate(day);
   date.setDate(date.getDate() + amount);

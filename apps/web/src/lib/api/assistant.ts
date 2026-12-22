@@ -1,9 +1,11 @@
 import { readJson, runHttpRequest } from "@pluma/client-runtime/rpc";
-import { readAssistantMessageStream } from "@pluma/client-runtime/assistant";
+import { assistantMessagesPath, readAssistantMessageStream } from "@pluma/client-runtime/assistant";
 import {
   assistantDocumentAssistInputSchema,
   assistantDocumentAssistOutputSchema,
   assistantThreadSchema,
+  assistantSnapshotSchema,
+  type AssistantSnapshot,
   patientOverviewResponseSchema,
   type PatientOverviewSummary,
   createAssistantThreadInputSchema,
@@ -69,9 +71,16 @@ function request<A>(
   );
 }
 
-function json<A>(path: string, schema: Schema.Decoder<A>, method = "GET", payload?: unknown) {
+function json<A>(
+  path: string,
+  schema: Schema.Decoder<A>,
+  method = "GET",
+  payload?: unknown,
+  signal?: AbortSignal,
+) {
   return request(path, async (response) => decode(schema, await readJson(response)), {
     method,
+    ...(signal && { signal }),
     ...(payload !== undefined && {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -85,10 +94,11 @@ export function listAssistantThreads(query: Query = {}) {
   return json(threads + "?" + params, threadList);
 }
 
-export const getAssistantThread = (id: string) => json(threadPath(id), assistantThreadSchema);
+export const getAssistantThread = (id: string, signal?: AbortSignal) =>
+  json(threadPath(id) + "?revision=1", assistantSnapshotSchema, "GET", undefined, signal);
 export const createAssistantThread = (
   input: typeof createAssistantThreadInputSchema.Encoded = {},
-) => json(threads, assistantThreadSchema, "POST", input);
+) => json(threads + "?revision=1", assistantSnapshotSchema, "POST", input);
 export const renameAssistantThread = (id: string, title: string) =>
   json(threadPath(id), assistantThreadSchema, "PATCH", { title });
 export const deleteAssistantThread = (id: string) =>
@@ -109,10 +119,14 @@ export async function listAssistantPrompts() {
 export function sendAssistantMessageStream(
   id: string,
   input: typeof sendAssistantMessageInputSchema.Encoded,
-  options: { onDelta: (delta: string) => void; signal: AbortSignal },
+  options: {
+    onDelta: (delta: string) => void;
+    signal: AbortSignal;
+    baseThread?: AssistantSnapshot | undefined;
+  },
 ) {
   return request(
-    threadPath(id) + "/messages",
+    assistantMessagesPath(id, options.baseThread),
     (response, assertCurrent) =>
       readAssistantMessageStream(response, { ...options, threadId: id, assertCurrent }),
     {

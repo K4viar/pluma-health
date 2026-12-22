@@ -23,7 +23,7 @@ test("oversized signature evidence is archived losslessly in bounded clinical at
         service.perform(Schema.decodeUnknownSync(NativeActorSchema)(session.user), (r) =>
           archiveSigningEvidence(metadata, evidence, (fileName, title, bytes) => {
             expect(bytes.length).toBeLessThanOrEqual(maxPatientDocumentBytes);
-            return r.documents.createArchive({
+            return r.documents.createArchiveReceipt({
               patientId: patient.id,
               documentType: "other",
               fileName,

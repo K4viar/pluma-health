@@ -3,6 +3,8 @@ import {
   assistantDocumentAssistInputSchema,
   assistantDocumentAssistOutputSchema,
   assistantThreadSchema,
+  assistantSnapshotSchema,
+  assistantSendResultSchema,
   patientOverviewRequestSchema,
   patientOverviewResponseSchema,
   createAssistantThreadInputSchema,
@@ -110,8 +112,10 @@ export function registerNativeAssistantRoutes(
     const command = await body(c, createAssistantThreadInputSchema);
     return respond(
       c,
-      assistantThreadSchema,
-      Effect.flatMap(ClinicalAssistantService, (service) => service.createThread(actor, command)),
+      assistantSnapshotSchema,
+      Effect.flatMap(ClinicalAssistantService, (service) =>
+        service.createThread(actor, command, c.req.query("revision") === "1"),
+      ),
       201,
     );
   });
@@ -119,8 +123,10 @@ export function registerNativeAssistantRoutes(
     const actor = await auth(c);
     return respond(
       c,
-      assistantThreadSchema,
-      Effect.flatMap(ClinicalAssistantService, (service) => service.getThread(actor, id(c))),
+      assistantSnapshotSchema,
+      Effect.flatMap(ClinicalAssistantService, (service) =>
+        service.getThread(actor, id(c), c.req.query("revision") === "1"),
+      ),
     );
   });
   app.patch(thread, async (c) => {
@@ -162,6 +168,10 @@ export function registerNativeAssistantRoutes(
     const actor = await auth(c);
     const threadId = id(c);
     const command = await body(c, sendAssistantMessageInputSchema);
+    const receipt = c.req.query("result") === "turn-v1";
+    const base = c.req.query("baseRevision");
+    const baseRevision = receipt && base ? Schema.decodeUnknownSync(UuidString)(base) : undefined;
+    c.header("Cache-Control", "no-store");
     if (
       !c.req
         .header("Accept")
@@ -170,18 +180,17 @@ export function registerNativeAssistantRoutes(
     ) {
       return respond(
         c,
-        assistantThreadSchema,
+        assistantSendResultSchema,
         Effect.flatMap(ClinicalAssistantService, (service) =>
-          service.sendMessage(actor, threadId, command),
+          service.sendMessage(actor, threadId, command, { receipt, baseRevision }),
         ),
         201,
       );
     }
     await run(
       c.req.raw.signal,
-      Effect.flatMap(ClinicalAssistantService, (service) => service.getThread(actor, threadId)),
+      Effect.flatMap(ClinicalAssistantService, (service) => service.checkThread(actor, threadId)),
     );
-    c.header("Cache-Control", "no-store");
     c.header("X-Accel-Buffering", "no");
     return streamSSE(c, async (stream) => {
       const closed = new AbortController();
@@ -210,11 +219,13 @@ export function registerNativeAssistantRoutes(
           Effect.flatMap(ClinicalAssistantService, (service) =>
             service.sendMessage(actor, threadId, command, {
               signal,
+              receipt,
+              baseRevision,
               onDelta: (delta) => emit("delta", { delta }),
             }),
           ),
         );
-        emit("done", Schema.encodeSync(assistantThreadSchema)(saved));
+        emit("done", Schema.encodeSync(assistantSendResultSchema)(saved));
       } catch (error) {
         emit("error", { error: streamError(error) });
       } finally {

@@ -1,5 +1,6 @@
 import {
   AiPipelineError,
+  D1_CONTEXT_TOKENS,
   createLlamaSystemOneDecisionModel,
   withModelLease,
   type DecisionModel,
@@ -11,8 +12,8 @@ import { PiiCategory } from "@pluma/contracts/ai/deidentification";
 import type { TelemetryProcess } from "@pluma/contracts/settings";
 import type { LocalProvider } from "@pluma/contracts/ai/provider-config";
 import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
-import { Context, Effect, Schema } from "effect";
-import { existsSync, readdirSync } from "node:fs";
+import { Context, Effect, Schema, Semaphore } from "effect";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { defaultStoragePath, localDataHome } from "@pluma/shared/local-storage";
 import { dirname, join } from "node:path";
@@ -23,9 +24,65 @@ import type { ManagedResources } from "./local-resources";
 
 type SchedulerShape = Context.Service.Shape<typeof GpuScheduler>;
 
+// Spawning Python and importing torch costs seconds and used to run on every
+// cold Nemotron acquire. The answer only changes with the installation or the
+// driver, so cache it per interpreter (mtime in the key catches in-place
+// upgrades) for a bounded window; failures are never cached.
+const torchProbeCache = new Map<
+  string,
+  { readonly expiresAt: number; readonly result: Promise<number> }
+>();
+const torchProbePositiveTtlMs = 30 * 60_000;
+const torchProbeZeroTtlMs = 15_000;
+
+function torchPackageStamp(python: string): string {
+  const venvRoot = dirname(dirname(python));
+  const candidates = [
+    join(venvRoot, "Lib", "site-packages", "torch", "__init__.py"),
+    join(venvRoot, "lib", "python3.13", "site-packages", "torch", "__init__.py"),
+    join(venvRoot, "lib", "python3.12", "site-packages", "torch", "__init__.py"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      const info = statSync(candidate);
+      return `${info.mtimeMs}:${info.size}`;
+    } catch {
+      continue;
+    }
+  }
+  return "none";
+}
+
+export function torchVramConfigKey(python: string, vramMib: number, requireBf16 = false) {
+  let stamp: string;
+  try {
+    const info = statSync(python);
+    stamp = `${info.mtimeMs}:${info.size}`;
+  } catch {
+    stamp = "missing";
+  }
+  return JSON.stringify([
+    python,
+    stamp,
+    torchPackageStamp(python),
+    process.env.CUDA_VISIBLE_DEVICES ?? null,
+    vramMib,
+    requireBf16,
+  ]);
+}
+
 export function probeTorchVram(python: string, vramMib: number, requireBf16 = false) {
-  return Effect.tryPromise({
-    try: async (signal) => {
+  return Effect.suspend(() => {
+    const key = torchVramConfigKey(python, vramMib, requireBf16);
+    const cached = torchProbeCache.get(key);
+    if (cached && Date.now() < cached.expiresAt)
+      return Effect.tryPromise({
+        try: () => cached.result,
+        catch: (error) =>
+          error instanceof Error ? error : new Error("Falha ao verificar PyTorch."),
+      });
+    const controller = new AbortController();
+    const runProbe = async () => {
       const condition = requireBf16
         ? "torch.cuda.is_available() and torch.cuda.is_bf16_supported()"
         : "torch.cuda.is_available()";
@@ -33,7 +90,7 @@ export function probeTorchVram(python: string, vramMib: number, requireBf16 = fa
         stdout: "pipe",
         stderr: "pipe",
         windowsHide: true,
-        signal,
+        signal: controller.signal,
         timeout: 30_000,
         killSignal: "SIGKILL",
       });
@@ -49,8 +106,35 @@ export function probeTorchVram(python: string, vramMib: number, requireBf16 = fa
             diagnostic.trim().slice(-450),
         );
       return result === "1" ? vramMib : 0;
-    },
-    catch: (error) => (error instanceof Error ? error : new Error("Falha ao verificar PyTorch.")),
+    };
+    const entry = {
+      expiresAt: Date.now() + torchProbePositiveTtlMs,
+      result: Promise.resolve(0),
+    };
+    const promise = (async () => {
+      try {
+        const value = await runProbe();
+        // Keep transient 0 MiB probes short-lived so CUDA recovery after sleep/TDR
+        // cannot bypass GPU eviction for 30 minutes.
+        if (torchProbeCache.get(key) === entry && value === 0) {
+          entry.expiresAt = Date.now() + torchProbeZeroTtlMs;
+        }
+        return value;
+      } catch (error) {
+        if (torchProbeCache.get(key) === entry) torchProbeCache.delete(key);
+        throw error;
+      }
+    })();
+    entry.result = promise;
+    torchProbeCache.set(key, entry);
+    const abortProbe = controller.abort.bind(controller);
+    return Effect.tryPromise({
+      try: (signal) => {
+        signal.addEventListener("abort", abortProbe, { once: true });
+        return promise.finally(() => signal.removeEventListener("abort", abortProbe));
+      },
+      catch: (error) => (error instanceof Error ? error : new Error("Falha ao verificar PyTorch.")),
+    });
   });
 }
 
@@ -236,6 +320,7 @@ export function makeOpenMedPiiBackend(
           stdin: "pipe",
           stdout: "pipe",
           stderr: "ignore",
+          windowsHide: true,
           env: {
             PATH: process.env.PATH,
             HOME: process.env.HOME,
@@ -243,6 +328,9 @@ export function makeOpenMedPiiBackend(
             USERPROFILE: process.env.USERPROFILE,
             CUDA_VISIBLE_DEVICES: "",
             PLUMA_PII_DEVICE: "cpu",
+            ...(process.env.PLUMA_PII_THREADS && {
+              PLUMA_PII_THREADS: process.env.PLUMA_PII_THREADS,
+            }),
             HF_HUB_OFFLINE: "1",
             TRANSFORMERS_OFFLINE: "1",
             PLUMA_LOCAL_AI_TOKEN: token,
@@ -281,6 +369,8 @@ export function makeOpenMedPiiBackend(
       vramMib: 0,
       exclusive: false,
       idleUnloadMs: options.idleUnloadMs ?? 60_000,
+      isResident: () =>
+        Boolean(active && active.child.exitCode === null && active.child.signalCode === null),
       load,
       unload,
     });
@@ -335,14 +425,24 @@ export function makeD1DecisionBackend(
 ): Effect.Effect<DecisionModel | undefined> {
   return Effect.gen(function* () {
     const localAiDir = options.localAiDirectory ?? defaultLocalAiDirectory();
+    const legacyInstallation = () => {
+      const model = join(localAiDir, "models", "d1-2b", "d1-2B-Q8_0.gguf");
+      const binary = findLlamaServerBinary(localAiDir, options.llamaServerBinary);
+      return binary && existsSync(model) ? { binary, model, cwd: localAiDir } : undefined;
+    };
+    // The managed "scores" resource uses this same resident backend (60 s
+    // idle unload via the scheduler) instead of spawning and killing a
+    // llama-server per decide(); the ephemeral path remains only as the
+    // installation probe and the no-scheduler fallback.
     const resolveInstallation =
       options.resolveDecisionInstallation ??
-      (() => {
-        const model = join(localAiDir, "models", "d1-2b", "d1-2B-Q8_0.gguf");
-        const binary = findLlamaServerBinary(localAiDir, options.llamaServerBinary);
-        return binary && existsSync(model) ? { binary, model, cwd: localAiDir } : undefined;
-      });
-    if (!options.resolveDecisionInstallation && !resolveInstallation()) return undefined;
+      (() => options.managedResources?.resolveDecision() ?? legacyInstallation());
+    if (!options.resolveDecisionInstallation && !options.managedResources && !resolveInstallation())
+      return undefined;
+    // llama-server runs with --parallel 1: serialize decide() calls from up
+    // to five clinicians here so queueing is FIFO and each request's timeout
+    // only starts when it actually reaches the model.
+    const gate = yield* Semaphore.make(1);
 
     let active:
       | {
@@ -393,11 +493,11 @@ export function makeD1DecisionBackend(
             "-ngl",
             "0",
             "-c",
-            "4096",
+            String(D1_CONTEXT_TOKENS),
             "-b",
-            "4096",
+            String(D1_CONTEXT_TOKENS),
             "-ub",
-            "4096",
+            String(D1_CONTEXT_TOKENS),
             "--parallel",
             "1",
             "--host",
@@ -410,6 +510,7 @@ export function makeD1DecisionBackend(
             stdin: "pipe",
             stdout: "ignore",
             stderr: "ignore",
+            windowsHide: true,
             env: {
               PATH: process.env.PATH,
               SYSTEMROOT: process.env.SYSTEMROOT,
@@ -459,8 +560,9 @@ export function makeD1DecisionBackend(
           Effect.onInterrupt(() => stopChild(child)),
         );
         const client = createLlamaSystemOneDecisionModel(`http://127.0.0.1:${port}`, {
-          batchSize: 16,
-          timeoutMs: 30_000,
+          batchSize: 24,
+          timeoutMs: 60_000,
+          contextTokens: D1_CONTEXT_TOKENS,
           headers: { Authorization: "Bearer " + secret },
         });
         active = { child, port, client, model: modelPath, binary };
@@ -472,6 +574,17 @@ export function makeD1DecisionBackend(
       vramMib: 0,
       exclusive: false,
       idleUnloadMs: options.idleUnloadMs ?? 60_000,
+      isResident: () => {
+        const installation = resolveInstallation();
+        return Boolean(
+          active &&
+          active.child.exitCode === null &&
+          active.child.signalCode === null &&
+          installation &&
+          active.model === installation.model &&
+          active.binary === installation.binary,
+        );
+      },
       load,
       unload,
     });
@@ -493,7 +606,7 @@ export function makeD1DecisionBackend(
                   message: "Modelo local de decisão d1-2B indisponível.",
                 });
               }
-              return yield* active.client.decide(state, questions);
+              return yield* gate.withPermits(1)(active.client.decide(state, questions));
             }),
           )
           .pipe(
@@ -522,6 +635,11 @@ export function makeHeavyLlmWrapper(
     Effect.gen(function* () {
       yield* scheduler.register({
         id: "heavy_llm",
+        // Reservation used for eviction accounting. The catalog recommends
+        // 12,000 MiB for the assistant; reserving the full recommendation
+        // would exceed the scheduler fallback total and 12 GiB cards, so
+        // this stays below it until the real working set is measured on
+        // target hardware.
         vramMib: 9600,
         exclusive: true,
         idleUnloadMs,

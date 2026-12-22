@@ -4,10 +4,14 @@ import { Schema } from "effect";
 import type { PlumaServerEvent } from "@pluma/contracts/server-event";
 import { makeClientRuntime, type VoiceCapture } from "@pluma/client-runtime";
 import {
+  assistantMessagesPath,
   sendAssistantMessageWithXhr,
   type AssistantXmlHttpRequest,
 } from "@pluma/client-runtime/assistant";
-import { sendAssistantMessageInputSchema } from "@pluma/contracts/ai/assistant";
+import {
+  sendAssistantMessageInputSchema,
+  type AssistantSnapshot,
+} from "@pluma/contracts/ai/assistant";
 import { cancelPatientFiles } from "./patient-files";
 import {
   createClinicalHttpClient,
@@ -115,7 +119,7 @@ const newRequestId = () => platform.newRequestId();
 
 type WorkspaceChange = Extract<
   PlumaServerEvent,
-  { type: "record.changed" | "encounter.focus.changed" | "ai.settings.changed" }
+  { type: "record.changed" | "encounter.focus.changed" | "ai.settings.changed" | "audit.appended" }
 >;
 
 export function makeHub(
@@ -261,7 +265,11 @@ export function makeHub(
   async function streamAssistantMessage(
     threadId: string,
     input: typeof sendAssistantMessageInputSchema.Encoded,
-    options: { onDelta: (delta: string) => void; signal: AbortSignal },
+    options: {
+      onDelta: (delta: string) => void;
+      signal: AbortSignal;
+      baseThread?: AssistantSnapshot | undefined;
+    },
   ) {
     const start = epoch;
     const cookies = platform.cookieEpoch();
@@ -280,11 +288,11 @@ export function makeHub(
       const result = await runHttpRequest(
         (signal) =>
           sendAssistantMessageWithXhr(
-            new URL("/api/assistant/threads/" + encodeURIComponent(threadId) + "/messages", origin)
-              .href,
+            new URL(assistantMessagesPath(threadId, options.baseThread), origin).href,
             body,
             {
               threadId,
+              baseThread: options.baseThread,
               onDelta: options.onDelta,
               assertCurrent,
               signal,
@@ -320,7 +328,7 @@ export function makeHub(
     vault: createNativeVaultClient(origin, http),
     session: createSessionOperations(rpc),
     patients: createPatientOperations(rpc, { baseUrl: origin, accessEpoch, newRequestId }),
-    agenda: createAgendaOperations(rpc),
+    agenda: createAgendaOperations(rpc, { baseUrl: origin, accessEpoch }),
     consultations: createConsultationOperations(rpc),
     records: createClinicalRecordOperations(rpc),
     documents: createDocumentOperations(rpc),

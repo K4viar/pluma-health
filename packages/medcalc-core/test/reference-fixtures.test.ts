@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { portedSchemas } from "../src/ported-schemas";
 import { calculatorRegistry } from "../src/registry";
 import {
   evaluateBmiGrowthChart,
@@ -806,9 +807,9 @@ const categories = [...new Set(allSuites.map((suite) => suite.category))].toSort
 
 describe("MedCalc independent clinical reference fixtures", () => {
   it("covers every registered calculator in the Lean catalog", () => {
-    expect(allSuites.map((suite) => suite.id).toSorted()).toEqual(
-      calculatorRegistry.map((entry) => entry.id).toSorted(),
-    );
+    const registryIds: string[] = calculatorRegistry.map((entry) => entry.id).toSorted();
+    expect(registryIds).toEqual(Object.keys(portedSchemas).toSorted());
+    expect(allSuites.map((suite) => suite.id).toSorted()).toEqual(registryIds);
   });
 
   for (const category of categories) {
