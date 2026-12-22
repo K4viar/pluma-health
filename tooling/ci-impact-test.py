@@ -31,6 +31,12 @@ class ImpactTests(unittest.TestCase):
         p = plan("README.md", "docs/architecture/monorepo-blueprint.md")
         self.assertFalse(any(p[key] for key in ("full", "test", "e2e", "lean", "build", "android", "static")))
 
+    def test_toolchain_inputs_outside_workspaces_still_run_the_static_contract(self):
+        for path in ("docs/.prettierrc", "docs/example/package.json", "licenses/.oxlintrc.jsonc", "docs/fixture/.husky/pre-commit"):
+            result = plan(path)
+            self.assertTrue(result["static"], path)
+            self.assertFalse(any(result[k] for k in ("test", "e2e", "android", "build")), path)
+
     def test_worker_is_isolated(self):
         p = plan("packaging/telemetry/cloudflare/worker.ts")
         self.assertTrue(p["worker"])

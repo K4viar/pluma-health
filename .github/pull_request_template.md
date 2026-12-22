@@ -18,4 +18,4 @@ Nunca inclua dados reais de pacientes, cofres, credenciais ou segredos.
 
 - [ ] Sem dados reais de pacientes, cofres ou credenciais no diff ou em anexos.
 - [ ] Alterações clínicas / MedCalc seguem Lean como fonte de verdade e preservam as barreiras de segurança (aprovação explícita e alertas bloqueantes de Rx).
-- [ ] `bun run fmt:check`, `bun run lint`, `bun run typecheck` e testes relevantes passaram localmente.
+- [ ] `bun fmt --no-script --check`, `bun run lint`, `bun run typecheck` e testes relevantes passaram localmente.

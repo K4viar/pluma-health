@@ -87,7 +87,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
       - name: Check formatting
-        run: bun run fmt:check
+        run: bun fmt --no-script --check
       - name: Lint
         run: bun run lint
       - name: Check package boundaries and platform parity
@@ -115,6 +115,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
+      - name: Check the toolchain contract on isolated Worker changes
+        if: needs.plan.outputs.static != 'true'
+        run: bun tooling/check-bun-toolchain.ts
       - name: Test Cloudflare telemetry Worker and durable quotas
         working-directory: packaging/telemetry/cloudflare
         run: |

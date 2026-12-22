@@ -92,6 +92,16 @@ def is_browser(path):
     return bool(re.search(r"@playwright/test|(?:chromium|firefox|webkit)\.launch\(|calculatorBrowser\(", (ROOT / path).read_text()))
 
 
+def toolchain_input(path):
+    # A hidden package or formatter config is executable policy even under docs/.
+    name = path.rsplit("/", 1)[-1]
+    return (name in {"package.json", ".bun-version", "bunfig.toml", ".eslintignore", ".prettierignore"}
+            or name.startswith((".eslintrc", ".oxlintrc", ".prettierrc", ".oxfmtrc", "eslint.config.",
+                                "oxlint.config.", "oxfmt.config.", "prettier.config.", "Dockerfile", "Containerfile"))
+            or any(part in {".husky", ".githooks"} for part in path.split("/"))
+            or name.endswith((".sh", ".ps1", ".cmd", ".bat")))
+
+
 def batches(paths, count):
     # Deterministic round-robin, so expensive integration files do not all land in one contiguous block.
     return [paths[i::count] for i in range(count) if paths[i::count]]
@@ -234,7 +244,7 @@ def plan(changes, files, full=False, dev=False):
     for job in jobs:
         job["lean"] = any(needs_lean(p) for p in job["files"])
     lean = full or lean_sources or standalone or bool(e2e_jobs) or any(job["lean"] for job in jobs)
-    static = full or bool(direct or exact or e2e_exact or tools or native or standalone)
+    static = full or bool(direct or exact or e2e_exact or tools or native or standalone) or any(toolchain_input(p) for p in changes)
     android = native or full or "apps/android" in affected
     # Native/Gradle or shared clinical dependency edits still compile in dev. Only isolated JS/TS
     # edits and presentation token changes may defer the native build to promotion.
