@@ -76,14 +76,17 @@ Read the matching doc before changing code in that area:
   client-side Wasm engine. VPS hosting is not part of the primary architecture. Integrate the
   MedCalc Hub and embedded scores into the clinical workspace. Keep contracts, clinical logic, crypto and sync
   platform-agnostic. QR mobile capture opens the encounter in the phone browser or Android app.
-- Use the Bun version pinned in `.bun-version` and a frozen `bun.lock`. Use native `bun fmt`,
+- Use the Bun version pinned in `.bun-version` and a frozen `bun.lock`. Use native `bun fmt --no-script`,
   `bun check`, `bun test`, `bun build --compile`, and `bunx knip`. Keep standalone server binaries
   (`pluma-health.exe` and `medcalc_native.exe`) with embedded web assets for packaging inside
   `apps/desktop` (Windows x64 NSIS). Node is used by development tooling
   and the Electron main process. Shared Linux runners support build tooling, server and Web tests,
   and Android CI. Run desktop verification and packaging on Windows x64.
 - Run `bun run lint` to use the built-in linter in the pinned Bun release. The lint gate rejects
-  every warning and error, then checks every frontend source with React Compiler. Web and
+  every warning and error, caps native lint at four threads, then checks every frontend source with React Compiler.
+  CI formats directly with `bun fmt --no-script --check` (no nested script launch).
+  Keep lint and formatting in the root `bunfig.toml`; do not reintroduce alternate toolchains.
+  See the [toolchain audit](docs/architecture/bun-toolchain-audit.md) for measured exceptions. Web and
   Android builds also reject compiler errors instead of silently
   skipping components. Do not add a warning baseline or weaken checks to pass the gate. Reviewed
   exceptions must describe an actual API contract or ordering requirement; see
