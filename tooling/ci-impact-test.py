@@ -28,8 +28,11 @@ def journeys(result):
 
 class ImpactTests(unittest.TestCase):
     def test_docs_do_not_build_or_install(self):
-        p = plan("README.md", "docs/architecture/monorepo-blueprint.md")
-        self.assertFalse(any(p[key] for key in ("full", "test", "e2e", "lean", "build", "android", "static")))
+        for dev in (True, False):
+            with self.subTest(dev=dev):
+                p = plan("README.md", "docs/architecture/monorepo-blueprint.md", dev=dev)
+                self.assertEqual(journeys(p), set())
+                self.assertFalse(any(p[key] for key in ("full", "test", "e2e", "lean", "build", "android", "worker", "python", "static")))
 
     def test_toolchain_inputs_outside_workspaces_still_run_the_static_contract(self):
         for path in ("docs/.prettierrc", "docs/example/package.json", "licenses/.oxlintrc.jsonc", "docs/fixture/.husky/pre-commit"):
@@ -49,6 +52,56 @@ class ImpactTests(unittest.TestCase):
         self.assertIn("quality/e2e/clinical-agenda-labs-flow.spec.ts", journeys(p))
         self.assertNotIn("quality/e2e/ocr-lab-extraction.spec.ts", journeys(p))
         self.assertNotIn("apps/server/bun-test/library.test.ts", tests(p))
+
+    def test_dedicated_browser_journeys_follow_their_features(self):
+        # Name the surface that each journey exercises, not just a changed spec file.
+        # The release inventory forces new journeys to acquire a source-change sentinel.
+        cases = {
+            "patient-detail/overview-trends.tsx": {"clinical-trends"},
+            "patient-detail/patient-overview.tsx": {"patient-overview-density"},
+            "patient-detail/encounter-workspace.tsx": {"encounter-form-ergonomics", "patient-clinical-flow", "connect-delta-handover"},
+            "encounters/patient-document-share.tsx": {"connect-delta-handover"},
+            "patients/registration-drawer.tsx": {"clinical-agenda-labs-flow"},
+            "vidaas-signing-panel.tsx": {"signing-diagnostics"},
+            "settings/signing-diagnostics-panel.tsx": {"signing-diagnostics"},
+            "settings/telemetry-settings-section.tsx": {"telemetry-settings"},
+            "mobile-capture/mobile-capture-page.tsx": {"remote-microphone", "realtime-ai-clinical-flow"},
+            "agenda/agenda-list.tsx": {"clinical-agenda-labs-flow", "google-calendar", "responsive-keyboard"},
+            "library/library-hub-page.tsx": {"library-pdf-import", "semantic-template-editor", "rx-library"},
+            "medcalc/medcalc-hub-page.tsx": {"medcalc-hub-and-clinical-workflows"},
+            "patient-detail/lab-import.tsx": {"ocr-lab-extraction"},
+            "patient-detail/encounter-audio-review.tsx": {"acoustic-review"},
+            "print-page.tsx": {"documents-print-flow"},
+            "native-backup-panel.tsx": {"settings-backup-pairing"},
+            "native-vault/patients.tsx": {"native-vault"},
+        }
+        covered = {"smoke"}.union(*cases.values())
+        all_journeys = journeys(plan(full=True))
+        self.assertEqual({f"{impact.E2E}{name}.spec.ts" for name in covered}, all_journeys)
+        for module, names in cases.items():
+            path = "apps/web/src/features/" + module
+            self.assertIn(path, FILES)
+            for dev in (True, False):
+                with self.subTest(module=module, dev=dev):
+                    result = plan(path, dev=dev)
+                    selected = journeys(result)
+                    self.assertTrue(result["e2e"] and result["test"] and result["build"])
+                    self.assertEqual(result["profile"], "dev" if dev else "promotion")
+                    self.assertTrue({f"{impact.E2E}{n}.spec.ts" for n in names | {"smoke"}} <= selected)
+                    if module.startswith(("native-vault/", "settings/")):
+                        self.assertEqual(selected, all_journeys)
+                    else:
+                        self.assertLess(selected, all_journeys)
+                        self.assertNotIn(impact.E2E + "telemetry-settings.spec.ts", selected)
+
+    def test_shared_clinical_fixture_keeps_all_consumer_suites(self):
+        for dev in (True, False):
+            with self.subTest(dev=dev):
+                result = plan("quality/seed/fixtures/manual-followup.ts", dev=dev)
+                self.assertTrue(result["full"])
+                self.assertIn(impact.E2E + "patient-clinical-flow.spec.ts", journeys(result))
+                self.assertIn("apps/android/test/clinical-integration.test.ts", tests(result))
+                self.assertIn("apps/android/test/snapshot-integration.test.ts", tests(result))
 
     def test_transitive_consumers_and_invariants(self):
         p = plan("packages/vault-crypto/src/envelopes.ts")
@@ -135,6 +188,8 @@ class ImpactTests(unittest.TestCase):
     def test_runtime_documents_and_parity_are_not_plain_docs(self):
         self.assertTrue(plan("docs/access-local.md")["standalone"])
         self.assertTrue(plan("docs/architecture/multiplatform-parity.md")["static"])
+        self.assertTrue(plan("docs/compliance/brazil.json")["static"])
+        self.assertFalse(plan("docs/compliance/README.md")["static"])
 
     def test_android_javascript_and_shared_dependencies_compile(self):
         self.assertTrue(plan("apps/android/src/ui.tsx")["android"])

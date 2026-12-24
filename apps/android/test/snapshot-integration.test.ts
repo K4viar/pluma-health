@@ -1,4 +1,6 @@
+import { manualFollowup as scenario } from "../../../quality/seed/fixtures/manual-followup";
 import { createHash } from "node:crypto";
+import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
 import { NativeRestoreApplyInputSchema } from "@pluma/contracts/vault-jobs";
@@ -23,10 +25,19 @@ test("Android SAF receipts match the published snapshot, and restore requires RE
   };
   try {
     await fixture.login();
-    await api.patient();
+    const { patient } = await hub.patients.createPatient(scenario.patient);
+    const { consultation } = await hub.consultations.startConsultation({
+      patientId: patient.id,
+      appointmentId: null,
+    });
+    await hub.consultations.updateConsultation(consultation.id, {
+      ...scenario.consultation,
+      expectedUpdatedAt: consultation.updatedAt,
+    });
     const snapshot = await waitForJob((await hub.backup.create(hub.newRequestId())).jobId);
     if (snapshot?.type !== "snapshot") throw new Error("The synthetic backup did not exist");
-    let selected: ArrayBuffer | undefined;
+    // Stand in for a user-selected SAF document, not the hub's live vault or restore upload.
+    const selected = Bun.file(join(api.directory, "synthetic-saf-export.plumavault"));
     const deadline = Date.now() + 30_000;
     hub.setTransferDeadline(deadline);
     snapshotSelectors.set(hub.origin, async (artifactId, transferDeadline) => {
@@ -38,13 +49,15 @@ test("Android SAF receipts match the published snapshot, and restore requires RE
           headers,
         });
         expect(download.ok).toBe(true);
-        selected = await download.arrayBuffer();
-        expect(selected.byteLength).toBeGreaterThan(0);
-        expect(download.headers.get("X-Content-SHA256")).toBe(sha256(selected));
-        expect(sha256(selected)).toBe(snapshot.sha256);
+        const bytes = await download.arrayBuffer();
+        expect(bytes.byteLength).toBeGreaterThan(0);
+        expect(download.headers.get("X-Content-SHA256")).toBe(sha256(bytes));
+        expect(sha256(bytes)).toBe(snapshot.sha256);
+        await Bun.write(selected, bytes);
         return null;
       }
-      if (!selected) throw new Error("No snapshot selected in the mock SAF picker");
+      if (!(await selected.exists()))
+        throw new Error("No snapshot selected in the mock SAF picker");
       headers.set("Content-Type", "application/octet-stream");
       const response = await fetch(api.origin + "/api/vault/restore/uploads", {
         method: "POST",
@@ -57,7 +70,7 @@ test("Android SAF receipts match the published snapshot, and restore requires RE
     await hub.snapshotFiles.save(snapshot.artifactId);
     const receipt = await hub.snapshotFiles.upload();
     expect(receipt.sha256).toBe(snapshot.sha256);
-    expect(selected?.byteLength).toBe(receipt.sizeBytes);
+    expect(selected.size).toBe(receipt.sizeBytes);
 
     const secondPatient = await api.patient("52998224725");
     const { jobId: preflightJob } = await hub.backup.preflight({
@@ -81,6 +94,7 @@ test("Android SAF receipts match the published snapshot, and restore requires RE
       status: 400,
     });
     await expect(hub.patients.getPatient(secondPatient.id)).resolves.toBeDefined();
+    expect(sha256(await selected.arrayBuffer())).toBe(snapshot.sha256);
 
     await hub.backup.apply({ ...command, confirmation: "RESTAURAR" });
     await eventually(async () => {
@@ -88,6 +102,14 @@ test("Android SAF receipts match the published snapshot, and restore requires RE
     }, 15_000);
     await fixture.login();
     await expect(hub.patients.getPatient(secondPatient.id)).rejects.toMatchObject({ status: 404 });
+    expect(sha256(await selected.arrayBuffer())).toBe(snapshot.sha256);
+    expect((await hub.patients.getPatient(patient.id)).patient.fullName).toBe(
+      scenario.patient.fullName,
+    );
+    expect((await hub.consultations.getConsultation(consultation.id)).consultation).toMatchObject({
+      ...scenario.consultation,
+      patientId: patient.id,
+    });
   } finally {
     await fixture.close();
   }

@@ -1,0 +1,269 @@
+{
+  "reviewedOn": "2026-12-23",
+  "sources": {
+    "cfm-doc": {
+      "title": "CFM 2.381/2024 (identificação do art. 3º alterada pela CFM 2.418/2024)",
+      "url": "https://sistemas.cfm.org.br/normas/arquivos/resolucoes/BR/2024/2381_2024.pdf",
+      "applicability": "02/07/2024 (art. 9º); redação do art. 3º pela CFM 2.418/2024 desde 09/10/2024."
+    },
+    "cfm-ia": {
+      "title": "CFM 2.454/2026; em vigor desde 26/08/2026",
+      "url": "https://sistemas.cfm.org.br/normas/arquivos/resolucoes/BR/2026/2454_2026.pdf",
+      "applicability": "26/08/2026, após a vacância prevista na resolução."
+    },
+    "lgpd": {
+      "title": "Lei 13.709/2018, texto atualizado",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+      "applicability": "Dispositivos materiais citados vigentes desde 18/09/2020; não confundir com início das sanções administrativas."
+    },
+    "guarda": {
+      "title": "Lei 13.787/2018, prontuários",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13787.htm",
+      "applicability": "28/12/2018 (art. 7º)."
+    },
+    "assinatura": {
+      "title": "Lei 14.063/2020, assinaturas em saúde",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2020/lei/l14063.htm",
+      "applicability": "24/09/2020 (art. 20)."
+    },
+    "iti": {
+      "title": "ITI, alcance do serviço VALIDAR",
+      "url": "https://validar.iti.gov.br/sobre.html",
+      "applicability": "Descrição do serviço, não norma com vigência; consultada na data de revisão."
+    },
+    "sncr": {
+      "title": "RDC 1.000/2025, texto consolidado AnvisaLegis",
+      "url": "https://anvisalegis.datalegis.net/action/UrlPublicasAction.php?acao=abrirAtoPublico&cod_menu=9434&cod_modulo=310&num_ato=00001000&seq_ato=000&sgl_orgao=RDC%2FDC%2FANVISA%2FMS&sgl_tipo=RDC&vlr_ano=2025",
+      "applicability": "Art. 27: 60 dias após a publicação em 15/12/2025. Observar o cronograma de disponibilização do sistema e a redação atual do art. 18."
+    },
+    "transicao": {
+      "title": "RDC 1.046/2026, altera o art. 18 da RDC 1.000/2025",
+      "url": "https://anvisalegis.datalegis.net/action/ActionDatalegis.php?acao=abrirTextoAto&cod_menu=9428&cod_modulo=310&link=S&numeroAto=00001046&orgao=RDC%2FDC%2FANVISA%2FMS&seqAto=000&tipo=RDC&valorAno=2026",
+      "applicability": "03/11/2026 (art. 2º); emissão transitória até 03/03/2027, inclusive."
+    },
+    "modelos": {
+      "title": "Anvisa, modelos eletrônicos e numeração de receituários",
+      "url": "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados/sncr/receituario-eletronico",
+      "applicability": "Orientação operacional e modelos vigentes na data de revisão; não substituem o texto da RDC."
+    },
+    "telemedicina": {
+      "title": "CFM 2.314/2022, telemedicina",
+      "url": "https://sistemas.cfm.org.br/normas/arquivos/resolucoes/BR/2022/2314_2022.pdf",
+      "applicability": "05/05/2022 (art. 22)."
+    }
+  },
+  "cases": {
+    "cpf": {
+      "file": "packages/contracts/test/patient.test.ts",
+      "name": "validates, rejects invalid and normalizes Brazilian CPF identifiers at the contract boundary"
+    },
+    "emissao": {
+      "file": "apps/server/bun-test/native-clinical-api.test.ts",
+      "name": "native HTTP completes linked clinical journey, encrypted documents, revisions and appointment scheduling"
+    },
+    "preferencia": {
+      "file": "apps/server/bun-test/native-clinical-api.test.ts",
+      "name": "encounter AI choice is encrypted, revisioned and does not stop manual care"
+    },
+    "pdf": {
+      "file": "apps/server/bun-test/native-external-signed-pdf.test.ts",
+      "name": "external import archives only a matching whole-document ICP-Brasil signature"
+    },
+    "canal": {
+      "file": "apps/server/bun-test/native-vidaas.test.ts",
+      "name": "VIDaaS commissioning config permits explicit self-enrollment and automatic trust, rejects partial trust and duplicate identities"
+    },
+    "exportacao": {
+      "file": "apps/server/bun-test/native-administration-api.test.ts",
+      "name": "filtered patient audit and chart export retain reassigned appointments and pending items"
+    },
+    "guarda": {
+      "file": "apps/server/bun-test/native-backup-api.test.ts",
+      "name": "selective automatic archive preserves approved versions and amendments, excludes raw transcripts and drafts, and mirrors verifiable objects"
+    },
+    "externo": {
+      "file": "apps/server/bun-test/prescription-provider.test.ts",
+      "name": "external provider execution requires consent, a current patient and revision, and a durable preceding audit"
+    },
+    "dados-remotos": {
+      "file": "packages/ai-pipeline/test/pipeline.test.ts",
+      "name": "Cloud ZDR fails closed on missing/remote deidentifiers, invalid responses, missed names, allowlist violations and audio"
+    },
+    "simbolica": {
+      "file": "apps/server/bun-test/check-compliance-behavior.test.ts",
+      "name": "the local prescription path never offers a signed artifact or an SNCR number"
+    },
+    "finalidade": {
+      "file": "apps/server/bun-test/check-compliance-behavior.test.ts",
+      "name": "plaintext chart export requires explicit confirmation and a purpose"
+    },
+    "modalidade": {
+      "file": "apps/server/bun-test/encounter-documents.test.ts",
+      "name": "global encounter filters, signed document revisions and reversible trash via Hono"
+    }
+  },
+  "requirements": [
+    {
+      "id": "id-emissao",
+      "mode": "Documento médico ambulatorial",
+      "rule": "Identificar médico (nome, CRM/UF, RQE quando houver), paciente (nome e CPF quando houver), emissão, contato e endereço do médico. Conferir a identidade do interessado/representante conforme o art. 3º e sua exceção.",
+      "authority": {
+        "cfm-doc": "arts. 2º, § 1º, e 3º"
+      },
+      "status": "partial",
+      "controls": [
+        "apps/web/src/features/print-page.tsx#header.crmUf",
+        "packages/contracts/src/clinical/patient.ts#isValidCpf"
+      ],
+      "cases": ["cpf", "emissao"],
+      "limit": "O CPF sintético e o vínculo são verificáveis; não provam conferência de identidade, CRM ativo, completude em todos os layouts ou preservação do autor original na reimpressão. Fase 2: snapshot do emissor e campos por espécie."
+    },
+    {
+      "id": "atestado",
+      "mode": "Atestado de afastamento",
+      "rule": "Informar o tempo de dispensa. Diagnóstico, mesmo sem código, só por justa causa, dever legal ou pedido do paciente/representante; neste último caso, documentar a concordância no atestado e no prontuário.",
+      "authority": {
+        "cfm-doc": "arts. 4º, I, e 5º, §§ 3º e 4º"
+      },
+      "status": "partial",
+      "controls": ["packages/contracts/src/clinical/certificate.ts#Período obrigatório"],
+      "cases": ["emissao"],
+      "limit": "A duração integra o fluxo, mas texto livre não verifica justificativa de divulgação ou dupla documentação. Não preencher CID automaticamente; validação por modalidade pendente na fase 2."
+    },
+    {
+      "id": "pdf-assinado",
+      "mode": "Arquivo eletrônico assinado, não prévia nem papel",
+      "rule": "Receituários de controle especial e atestados eletrônicos abrangidos pelo art. 13 exigem assinatura qualificada. O art. 14 admite avançada ou qualificada nas demais situações ali previstas; o CFM exige qualificada no documento médico eletrônico. Observar a ressalva dos atos internos hospitalares.",
+      "authority": {
+        "assinatura": "arts. 4º, III, 13, parágrafo único, e 14",
+        "cfm-doc": "art. 2º, § 1º, V–VI",
+        "iti": "Sobre, escopo da verificação"
+      },
+      "status": "external-acceptance",
+      "controls": [
+        "apps/server/src/native-vidaas-routes.ts#registerNativeVidaasRoutes",
+        "apps/android/src/screens/patients/printing.tsx#Cópia em papel sem validade digital ICP-Brasil",
+        "apps/web/src/features/print-page.tsx#A impressão desta prévia não contém assinatura ICP-Brasil"
+      ],
+      "cases": ["pdf", "simbolica"],
+      "limit": "O teste atesta a aceitação/rejeição de PDFs sintéticos vinculados ao documento. A via destacada requer PDF + .p7s. Não houve certificado real, aceitação de farmácia nem validação ITI; VALIDAR não avalia o conteúdo clínico."
+    },
+    {
+      "id": "vidaas",
+      "mode": "Canal remoto opcional de assinatura",
+      "rule": "Titular e integridade importam; ativação comercial, credenciais e vínculo do profissional são pré-condições da integração escolhida, não obrigações universais ou certificação do app.",
+      "authority": {
+        "assinatura": "art. 4º, III; arts. 13–14",
+        "iti": "Sobre, autoria e integridade"
+      },
+      "status": "external-acceptance",
+      "controls": ["apps/server/src/native-vidaas-config.ts#readVidaasConfiguration"],
+      "cases": ["canal"],
+      "limit": "Canal somente quando configurado. O ensaio verifica configuração; não verifica cadastro profissional nem homologa provedor, hardware ou middleware. Atendimento manual independe do canal."
+    },
+    {
+      "id": "rx-sncr",
+      "mode": "Notificação de Receita eletrônica",
+      "rule": "Respeitar o modelo eletrônico obrigatório e a numeração individualizada do SNCR. Impressão de uma prévia comum e assinatura de PDF não substituem a notificação autorizada.",
+      "authority": {
+        "sncr": "arts. 1º e 7º",
+        "modelos": "Modelos de Notificações de Receita em meio eletrônico"
+      },
+      "status": "not-supported",
+      "controls": [
+        "packages/server-runtime/src/services/prescription-provider.ts#LocalSymbolicPrescriptionProvider",
+        "packages/contracts/src/clinical/prescription.ts#prescriptionDispensationNotice"
+      ],
+      "cases": ["simbolica", "externo"],
+      "limit": "O modo local mantém registro simbólico e não emite número/artefato SNCR. O aviso não classifica medicamentos em texto livre nem comprova a integração de qualquer terceiro. Usar o fluxo regulamentar apropriado fora deste modo."
+    },
+    {
+      "id": "rx-ret",
+      "mode": "RCE e receitas sujeitas à retenção, emitidas eletronicamente",
+      "rule": "A dispensa temporária de numeração do SNCR para emissão termina em 03/03/2027, inclusive. Não afasta assinatura, demais requisitos nem altera o prazo de validade da receita regularmente emitida. Não estender a transição às Notificações.",
+      "authority": {
+        "sncr": "art. 18",
+        "transicao": "art. 1º, nova redação do art. 18 e § 1º",
+        "assinatura": "arts. 13–14"
+      },
+      "status": "not-supported",
+      "controls": [
+        "packages/server-runtime/src/services/prescription-provider.ts#LocalSymbolicPrescriptionProvider",
+        "packages/contracts/src/clinical/prescription.ts#prescriptionDispensationNotice"
+      ],
+      "cases": ["simbolica"],
+      "limit": "O Pluma não se vale da transição para declarar o registro local apto à dispensação. Reconsultar Anvisa antes de mudar a orientação ou habilitar emissão.",
+      "reviewBy": "2027-03-03"
+    },
+    {
+      "id": "ia-escolha",
+      "mode": "Consulta manual, recusa informada e assistência por IA",
+      "rule": "Informar quando IA prestar apoio relevante, respeitar recusa, preservar mediação e decisão médicas e registrar no prontuário o uso em apoio à decisão.",
+      "authority": {
+        "cfm-ia": "art. 4º, I, II e V; art. 5º, §§ 1º–3º"
+      },
+      "status": "partial",
+      "controls": ["packages/contracts/src/clinical/encounter.ts#consultationAllowsAi"],
+      "cases": ["preferencia"],
+      "limit": "A recusa explícita bloqueia os endpoints testados e o atendimento manual continua. Ausência de escolha ainda não bloqueia IA por padrão; registrar preferência não equivale a registrar cada uso clínico. Fases 1.7 e 4."
+    },
+    {
+      "id": "ia-dados",
+      "mode": "Texto clínico encaminhado a provedor externo opcional",
+      "rule": "Dados de saúde são sensíveis. O controlador define e documenta finalidade e hipótese do art. 11; medidas técnicas não substituem base legal, governança da instituição ou regras de transferência internacional quando aplicáveis.",
+      "authority": {
+        "lgpd": "arts. 5º, II, 6º, 11, 33 e 46",
+        "cfm-ia": "art. 6º"
+      },
+      "status": "partial",
+      "controls": ["packages/ai-pipeline/src/deidentification.ts#assertZdrPolicy"],
+      "cases": ["dados-remotos"],
+      "limit": "O modo remoto protegido recusa rotas ou desidentificação inválidas; pseudonimização reversível não é anonimização. A proteção não comprova termos ZDR, base legal ou conduta de terceiro. IA é opcional."
+    },
+    {
+      "id": "acesso",
+      "mode": "Consulta/exportação de prontuário identificado",
+      "rule": "Assegurar o direito de acesso do titular e proteger contra acesso não autorizado. Exportar somente no contexto autorizado; confirmação e finalidade são controles do Pluma, não redação da lei.",
+      "authority": {
+        "lgpd": "arts. 18, II, 19 e 46"
+      },
+      "status": "partial",
+      "controls": [
+        "apps/server/src/native-clinical-routes.ts#/api/exports/patients/:id/chart",
+        "packages/contracts/src/chart-export.ts#plaintextChartExportQuerySchema"
+      ],
+      "cases": ["exportacao", "finalidade"],
+      "limit": "A exportação é identificada, auditada e em texto claro. Não verifica identidade do solicitante fora do aplicativo nem protege o arquivo no destino; operador atende solicitações e prazos."
+    },
+    {
+      "id": "guarda",
+      "mode": "Prontuário original digital, arquivo e recuperação",
+      "rule": "O prazo mínimo é de 20 anos desde o último registro. Passado o prazo pode haver eliminação, não obrigação nem autorização automática. Aplicam-se prazos diferenciados, destinação e confidencialidade previstos na lei.",
+      "authority": {
+        "guarda": "art. 6º, caput e §§ 1º–5º",
+        "lgpd": "arts. 16 e 46"
+      },
+      "status": "partial",
+      "controls": [
+        "packages/server-runtime/src/services/clinical-archive-policy.ts#selectClinicalArchiveFacts",
+        "packages/server-runtime/src/services/native-backup.ts#clinicalArchive"
+      ],
+      "cases": ["guarda"],
+      "limit": "O teste confirma seleção e recuperação de versões aprovadas e retificações. Não demonstra preservação por 20 anos. Rotação de cópias, descarte de áudio transitório e eliminação do prontuário são operações diferentes."
+    },
+    {
+      "id": "teleconsulta",
+      "mode": "Registro de consulta prestada à distância, não o simples acesso do médico pela rede da clínica",
+      "rule": "Registrar a modalidade e preservar dados do atendimento. Na emissão remota de relatório, atestado ou prescrição, registrar identificação, data/hora, assinatura e modalidade. Incorporar ao prontuário o consentimento livre e esclarecido para telemedicina e transmissão, observadas as exceções legais.",
+      "authority": {
+        "telemedicina": "arts. 3º, 13 e 15"
+      },
+      "status": "partial",
+      "controls": [
+        "packages/contracts/src/clinical/encounter-documents.ts#encounterModalitySchema"
+      ],
+      "cases": ["modalidade"],
+      "limit": "A API preserva a modalidade. O marcador não obtém consentimento, não atesta que o SRES satisfaz NGS2 nem verifica o serviço prestado. Permissão de IA/áudio não é termo de teleconsulta."
+    }
+  ]
+}

@@ -27,15 +27,20 @@ FEATURES = {
     "agenda": ["clinical-agenda-labs-flow", "google-calendar", "responsive-keyboard"],
     "assistant": ["realtime-ai-clinical-flow", "patient-clinical-flow"],
     "dashboard": ["smoke", "patient-clinical-flow"],
-    "encounters": ["patient-clinical-flow", "remote-microphone", "realtime-ai-clinical-flow", "acoustic-review", "documents-print-flow"],
+    "encounters": ["patient-clinical-flow", "remote-microphone", "realtime-ai-clinical-flow", "acoustic-review", "documents-print-flow", "connect-delta-handover"],
     "library": ["library-pdf-import", "semantic-template-editor", "rx-library"],
     "medcalc": ["medcalc-hub-and-clinical-workflows", "clinical-agenda-labs-flow"],
     "mobile-capture": ["remote-microphone", "realtime-ai-clinical-flow", "connect-delta-handover"],
-    "patient-detail": ["patient-clinical-flow", "clinical-agenda-labs-flow", "realtime-ai-clinical-flow", "remote-microphone", "acoustic-review", "documents-print-flow", "medcalc-hub-and-clinical-workflows", "ocr-lab-extraction", "rx-library", "semantic-template-editor", "responsive-keyboard"],
-    "patients": ["patient-clinical-flow", "responsive-keyboard"],
+    "patient-detail": [
+        "patient-clinical-flow", "clinical-agenda-labs-flow", "realtime-ai-clinical-flow", "remote-microphone",
+        "acoustic-review", "documents-print-flow", "medcalc-hub-and-clinical-workflows", "ocr-lab-extraction",
+        "rx-library", "semantic-template-editor", "responsive-keyboard", "clinical-trends",
+        "patient-overview-density", "encounter-form-ergonomics", "connect-delta-handover",
+    ],
+    "patients": ["patient-clinical-flow", "responsive-keyboard", "clinical-agenda-labs-flow"],
     "print-page.tsx": ["documents-print-flow"],
     "native-backup-panel.tsx": ["settings-backup-pairing", "native-vault"],
-    "vidaas-signing-panel.tsx": ["documents-print-flow", "patient-clinical-flow"],
+    "vidaas-signing-panel.tsx": ["documents-print-flow", "patient-clinical-flow", "signing-diagnostics"],
 }
 # Only isolated route modules are eligible for reduced journeys. Auth, vault,
 # patient identity, shared server services and unknown routes remain full-browser scope.
@@ -124,8 +129,8 @@ def plan(changes, files, full=False, dev=False):
             lean_sources = True
         elif path in {"docs/access-local.md", "docs/security-compliance.md"}:
             direct.add("apps/server")  # embedded operator assets in the standalone binary
-        elif path == "docs/architecture/multiplatform-parity.md":
-            tools = True  # the parity check parses this document
+        elif path in {"docs/architecture/multiplatform-parity.md", "docs/compliance/brazil.json"}:
+            tools = True  # executable parity and regulatory evidence inputs
         elif path in DOC_ROOTS or path.startswith(("licenses/", "docs/")):
             docs = True
         elif path in {"tooling/telemetry-quota-core.ts", "tooling/telemetry-relay-core.ts", "tooling/telemetry-quota.ts", "tooling/telemetry-relay.ts"}:

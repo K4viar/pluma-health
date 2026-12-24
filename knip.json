@@ -8,6 +8,7 @@
         "quality/e2e-desktop/{playwright.config,*.e2e}.ts",
         "quality/e2e-{bridge,cloud}/{playwright.config,*.e2e}.ts",
         "quality/seed/*.test.ts",
+        "quality/performance/release-probe.ts",
         "quality/seed/contract.ts",
         "tooling/vite-aot/*.test.ts",
         "quality/bombadil/spec.ts",

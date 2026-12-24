@@ -8,6 +8,7 @@ export function launchPackagedClinic(executablePath: string, directory: string, 
       env[key] = value;
   }
   env["PLUMA_DISABLE_OS_KEYRING"] = "1";
+  env["PLUMA_TELEMETRY_ENABLED"] = "false";
   return electron.launch({
     executablePath,
     cwd: directory,

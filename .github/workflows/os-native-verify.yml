@@ -45,6 +45,10 @@ on:
       - "tooling/portable-resources.ts"
       - "tooling/os-native-smoke.ts"
       - ".github/workflows/os-native-verify.yml"
+      - ".github/workflows/android-release.yml"
+      - "quality/performance/release-probe.ts"
+      - "quality/performance/packaged-clinic.ts"
+      - "tooling/release_candidate*.py"
 
 permissions:
   contents: read
@@ -66,12 +70,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.repository == 'K4viar/pluma-health' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && '0' || '2' }}
+      - name: Verify trusted Windows signing context
+        id: trusted-tag
+        if: github.repository == 'K4viar/pluma-health' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")"
+          git merge-base --is-ancestor HEAD origin/main
+          echo "verified=true" >> "$GITHUB_OUTPUT"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22.23.3
+      - name: Test release preflight without credentials or real artifacts
+        run: python -B tooling/release_candidate_test.py
       - name: Cache Bun packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -143,11 +160,11 @@ jobs:
       - name: Package Windows installer
         shell: bash
         env:
-          WIN_CSC_LINK: ${{ github.repository == 'K4viar/pluma-health' && (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.WIN_CSC_LINK || '' }}
-          WIN_CSC_KEY_PASSWORD: ${{ github.repository == 'K4viar/pluma-health' && (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.WIN_CSC_KEY_PASSWORD || '' }}
-          CSC_LINK: ${{ github.repository == 'K4viar/pluma-health' && (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ github.repository == 'K4viar/pluma-health' && (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.CSC_KEY_PASSWORD || '' }}
-          PLUMA_REQUIRE_DESKTOP_SIGNATURE: ${{ vars.PLUMA_REQUIRE_DESKTOP_SIGNATURE || 'false' }}
+          WIN_CSC_LINK: ${{ github.repository == 'K4viar/pluma-health' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.trusted-tag.outputs.verified == 'true' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ github.repository == 'K4viar/pluma-health' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.trusted-tag.outputs.verified == 'true' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          CSC_LINK: ${{ github.repository == 'K4viar/pluma-health' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.trusted-tag.outputs.verified == 'true' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ github.repository == 'K4viar/pluma-health' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.trusted-tag.outputs.verified == 'true' && secrets.CSC_KEY_PASSWORD || '' }}
+          PLUMA_REQUIRE_DESKTOP_SIGNATURE: ${{ github.repository == 'K4viar/pluma-health' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.trusted-tag.outputs.verified == 'true' && vars.PLUMA_REQUIRE_DESKTOP_SIGNATURE || 'false' }}
         run: |
           set -euo pipefail
           version=$(bun -p 'require("./apps/desktop/package.json").version')
@@ -177,7 +194,23 @@ jobs:
           if [[ "$signed" == "true" ]]; then
             pwsh -NoProfile -Command "\$sig = Get-AuthenticodeSignature -LiteralPath 'output/release-artifacts/$artifact'; if (\$sig.Status -ne 'Valid') { throw \"Invalid Authenticode signature: \$(\$sig.Status)\" }"
           fi
+          printf 'v%s\n%s\n' "$version" "$(git rev-parse HEAD)" > output/release-artifacts/source.txt
           (cd output/release-artifacts && sha256sum -- "$artifact" > SHA256SUMS-desktop-windows-x64.txt)
+      - name: Select release-upgrade probe
+        id: upgrade
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          run=true
+          if [[ "$EVENT" == pull_request && "$GITHUB_HEAD_REF" != release/* ]]; then
+            if git cat-file -e "$BASE^{commit}" && git diff --quiet "$BASE" HEAD -- .github/workflows/os-native-verify.yml .github/workflows/android-release.yml tooling/release_candidate.py quality/performance/release-probe.ts quality/performance/packaged-clinic.ts packaging; then
+              run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Install and smoke test Windows production executable
         timeout-minutes: 5
         shell: pwsh
@@ -204,6 +237,60 @@ jobs:
               }
             }
           }
+      - name: Replace published installer with candidate and open synthetic vault
+        if: steps.upgrade.outputs.run == 'true'
+        timeout-minutes: 7
+        shell: pwsh
+        env:
+          PLUMA_TELEMETRY_ENABLED: "false"
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP 'pluma-upgrade-install'
+          $installer = @(Get-ChildItem output/release-artifacts -Filter '*.exe')
+          if ($installer.Count -ne 1 -or (Test-Path -LiteralPath $target)) { throw 'Invalid upgrade fixture' }
+          $uninstaller = Join-Path $target 'Uninstall Pluma Health.exe'
+          $probe = Join-Path $env:RUNNER_TEMP 'pluma-upgrade-synthetic'
+          $evidence = Join-Path $env:GITHUB_WORKSPACE 'output/release-evidence'
+          $env:PLUMA_DESKTOP_EXECUTABLE = Join-Path $target 'Pluma Health.exe'
+          try {
+            New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
+            $previous = Join-Path $env:RUNNER_TEMP 'Pluma-Health-0.0.5-alpha-windows-x64.exe'
+            $url = 'https://github.com/K4viar/pluma-health/releases/download/v0.0.5-alpha/Pluma-Health-0.0.5-alpha-windows-x64.exe'
+            curl.exe --fail --location --silent --show-error --retry 2 -o $previous $url
+            if ($LASTEXITCODE -ne 0) { throw 'Pinned published upgrade fixture unavailable' }
+            $pinned = '4c7a26614d8cd75e7d67e42d625332d385d760eb0249f22511e238c79b28cae7'
+            if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne $pinned) { throw 'Prior installer digest differs' }
+            $prior = Start-Process -FilePath $previous -ArgumentList '/S', "/D=$target" -Wait -PassThru
+            if ($prior.ExitCode -ne 0) { throw 'Prior Windows installer failed' }
+            bun quality/performance/release-probe.ts seed $probe $env:PLUMA_DESKTOP_EXECUTABLE "$evidence/previous.json"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create synthetic record with the published application' }
+            $install = Start-Process -FilePath $installer[0].FullName -ArgumentList '/S', "/D=$target" -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "Replacement installer exited $($install.ExitCode)" }
+            foreach ($relative in 'resources/app.asar', 'resources/server/pluma-health.exe') {
+              $installed = (Get-FileHash (Join-Path $target $relative) -Algorithm SHA256).Hash
+              $built = (Get-FileHash (Join-Path 'output/desktop/win-unpacked' $relative) -Algorithm SHA256).Hash
+              if ($installed -ne $built) { throw "Installed file is not the candidate: $relative" }
+            }
+            foreach ($mode in 'cold', 'warm') {
+              bun quality/performance/release-probe.ts $mode $probe $env:PLUMA_DESKTOP_EXECUTABLE "$evidence/$mode.json"
+              if ($LASTEXITCODE -ne 0) { throw "Installed candidate failed synthetic replacement: $mode" }
+            }
+            $installedBytes = (Get-ChildItem $target -File -Recurse | Measure-Object Length -Sum).Sum
+            @{ commit = (git rev-parse HEAD); installerBytes = $installer[0].Length; installedFileBytes = $installedBytes; previousInstallerSha256 = $pinned } | ConvertTo-Json | Out-File "$evidence/sizes.json" -Encoding utf8
+          } finally {
+            if (Test-Path -LiteralPath $uninstaller) {
+              $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S', '/currentuser' -Wait -PassThru
+              if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath (Join-Path $target 'Pluma Health.exe'))) {
+                throw 'Silent uninstallation of replacement failed'
+              }
+            }
+          }
+      - name: Upload synthetic upgrade evidence (no profile or vault)
+        if: steps.upgrade.outputs.run == 'true' && success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: candidate-windows-evidence
+          path: output/release-evidence/*.json
+          if-no-files-found: error
       - name: Upload verified desktop installer
         if: (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha')) || startsWith(github.head_ref, 'release/')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
