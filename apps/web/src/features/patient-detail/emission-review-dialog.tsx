@@ -20,6 +20,7 @@ export function EmissionReviewDialog({
   blocked = false,
   acknowledged = false,
   acknowledgementReason = "",
+  decisionLocked = false,
   pending,
   error,
   onAcknowledged,
@@ -36,6 +37,7 @@ export function EmissionReviewDialog({
   blocked?: boolean;
   acknowledged?: boolean;
   acknowledgementReason?: string;
+  decisionLocked?: boolean;
   pending: boolean;
   error: Error | null;
   onAcknowledged?: (checked: boolean) => void;
@@ -122,6 +124,7 @@ export function EmissionReviewDialog({
               <label className="flex items-start gap-2 font-medium">
                 <input
                   checked={acknowledged}
+                  disabled={decisionLocked || pending}
                   className="mt-1 size-4"
                   type="checkbox"
                   onChange={(event) => onAcknowledged?.(event.target.checked)}
@@ -131,6 +134,7 @@ export function EmissionReviewDialog({
               <Field label="Motivo da decisão clínica">
                 <Textarea
                   value={acknowledgementReason}
+                  disabled={decisionLocked || pending}
                   onChange={(event) => onAcknowledgementReason?.(event.target.value)}
                 />
               </Field>

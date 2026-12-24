@@ -1,3 +1,8 @@
+import type {
+  PrepareDocumentReview,
+  ConfirmDocumentReview,
+  DocumentReviewResult,
+} from "@pluma/contracts/clinical/document-review";
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
@@ -32,42 +37,105 @@ test("manual follow-up: Android issues only the revised lines; a second clinicia
     expect(await blockedCapture.text()).toContain("modo sem IA");
     await hub.records.createPatientSafetyEntry({ ...scenario.allergy, patientId: patient.id });
 
-    const request = {
+    const editorScope = {
+      kind: "active",
       patientId: patient.id,
       consultationId: saved.id,
-      outsideEncounterReason: null,
-      medications: [...scenario.medications],
-      notes: "",
-      warningOverride: null,
+      expectedEncounterUpdatedAt: saved.updatedAt,
+      expectedDraftRevision: null,
+    } as const;
+    const request: PrepareDocumentReview = {
+      target: { operation: "create" },
+      editorScope,
+      mode: "clinical_record",
+      content: {
+        kind: "prescription",
+        purpose: { kind: "prescription" },
+        outsideEncounterReason: null,
+        medications: [...scenario.medications],
+        notes: "",
+      },
     };
-    const preview = await hub.prescriptions.previewPrescription(request);
-    expect(preview.blocked).toBe(true);
-    expect(preview.alerts).toContainEqual(
+    const preview = await hub.documents.prepareDocumentReview(request);
+    expect(preview.status).toBe("blocked");
+    expect(preview.reviewId).toBeNull();
+    expect(preview.issues).toContainEqual(
       expect.objectContaining({ code: "allergy", severity: "blocking" }),
     );
-    await expect(hub.prescriptions.createPrescription(request)).rejects.toMatchObject({
-      status: 409,
-    });
+    // A direct command and even a syntactically valid invented lease never bypass the hub.
+    await expect(
+      hub.documents.confirmDocumentReview({
+        kind: "prescription",
+        reviewId: hub.newRequestId(),
+        requestId: hub.newRequestId(),
+        approved: true,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
     expect((await hub.prescriptions.listPrescriptions(patient.id)).prescriptions).toEqual([]);
 
     const [first, , third] = scenario.medications;
     const corrected = {
       ...request,
-      medications: [first, scenario.replacement, third],
-      requestId: hub.newRequestId(),
+      content: { ...request.content, medications: [first, scenario.replacement, third] },
     };
-    const { prescription } = await hub.prescriptions.createPrescription(corrected);
-    expect((await hub.prescriptions.createPrescription(corrected)).prescription.id).toBe(
-      prescription.id,
-    );
+    const reviewed = await hub.documents.prepareDocumentReview(corrected);
+    expect(reviewed.status).toBe("reviewable");
+    const approval = (review: DocumentReviewResult): ConfirmDocumentReview => {
+      if (review.status !== "reviewable") throw Error("Missing review lease");
+      const warnings = [
+        ...new Set(
+          review.issues
+            .filter((issue) => issue.severity === "warning")
+            .map((issue) => issue.message),
+        ),
+      ];
+      return {
+        kind: review.snapshot.kind,
+        reviewId: review.reviewId,
+        requestId: hub.newRequestId(),
+        approved: true,
+        ...(warnings.length && {
+          warningOverride: {
+            acknowledged: true,
+            reviewedWarnings: warnings,
+            reason: "Conferência sintética do registro manual sem cobertura completa.",
+          },
+        }),
+      };
+    };
+    const decision = approval(reviewed);
+    // Curated catalog does not know the synthetic placeholder medications; explicitly review
+    // that uncertainty instead of silently treating an unknown name as a safe prescription.
+    expect(decision.warningOverride?.reviewedWarnings.length).toBeGreaterThan(0);
+    await expect(
+      hub.documents.confirmDocumentReview({ ...decision, warningOverride: null }),
+    ).rejects.toMatchObject({ status: 409 });
+    const result = await hub.documents.confirmDocumentReview(decision);
+    if (result.kind !== "prescription") throw Error("Unexpected document kind");
+    const prescription = result.entity;
+    expect(prescription.issue?.provenance).toEqual({ kind: "manual" });
+    expect(prescription.issue?.mode).toBe("clinical_record");
+    expect(await hub.documents.confirmDocumentReview(decision)).toEqual(result);
     expect((await hub.prescriptions.listPrescriptions(patient.id)).prescriptions).toHaveLength(1);
-    const { examRequest } = await hub.documents.createExamRequest({
-      patientId: patient.id,
-      consultationId: saved.id,
-      outsideEncounterReason: null,
-      ...scenario.exam,
-      requestedExams: [...scenario.exam.requestedExams],
+    const examReview = await hub.documents.prepareDocumentReview({
+      target: { operation: "create" },
+      editorScope,
+      mode: "clinical_record",
+      content: {
+        kind: "examRequest",
+        purpose: {
+          kind: "exam_request",
+          diagnosisDisclosure: { kind: "absent" },
+          minimumNecessaryConfirmed: true,
+        },
+        outsideEncounterReason: null,
+        ...scenario.exam,
+        requestedExams: [...scenario.exam.requestedExams],
+      },
     });
+    const examResult = await hub.documents.confirmDocumentReview(approval(examReview));
+    if (examResult.kind !== "examRequest") throw Error("Unexpected document kind");
+    const examRequest = examResult.entity;
     expect(examRequest).toMatchObject({
       patientId: patient.id,
       consultationId: saved.id,
@@ -107,7 +175,9 @@ test("manual follow-up: Android issues only the revised lines; a second clinicia
       consultationId: saved.id,
       createdByUserId: issuer.id,
     });
-    expect(stored.medications).toEqual(corrected.medications);
+    expect(stored.medications).toEqual(corrected.content.medications);
+    expect(stored.issue).toEqual(prescription.issue);
+    expect(stored.sourceHead).toBe(result.sourceHead);
     const final = await api.send(`/api/consultations/${saved.id}`, "GET", undefined, cookie);
     expect(final.status).toBe(200);
     const { consultation: closed } = Schema.decodeUnknownSync(consultationOutputSchema)(

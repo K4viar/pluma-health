@@ -29,10 +29,7 @@ import { registerNativeClinicalRoutes } from "./native-clinical-routes";
 import { registerNativeEncounterDocRoutes } from "./native-encounter-docs-routes";
 import { registerNativeEncounterRoutes } from "./native-encounter-routes";
 import { registerNativeEncounterWebSocket } from "./native-encounter-websocket";
-import {
-  registerNativeExternalRxRoutes,
-  type ExternalPrescriptionTrustResolver,
-} from "./native-external-rx-routes";
+import { registerNativeExternalRxRoutes } from "./native-external-rx-routes";
 import { registerNativeGoogleCalendarRoutes } from "./native-google-calendar-routes";
 import { registerNativeLibraryRoutes } from "./native-library-routes";
 import { registerNativePairingRoutes } from "./native-pairing-routes";
@@ -62,7 +59,6 @@ export interface CreateNativeAppInput {
     provider?: "vidaas" | "birdid" | "safeid",
   ) => VidaasConfiguration | null;
   readonly localSigningAdapter?: LocalSigningAdapter;
-  readonly externalPrescriptionTrust?: ExternalPrescriptionTrustResolver;
   readonly baseUrl: string;
   readonly webOrigin: string;
   readonly extraOrigins?: readonly string[];
@@ -234,13 +230,7 @@ export function createNativeApp(input: CreateNativeAppInput) {
     );
   };
   registerNativeAssistantRoutes(app, { runtime: input.runtime, actor, session: readSession });
-  registerNativeExternalRxRoutes(
-    app,
-    input.runtime,
-    actor,
-    runClinical,
-    input.externalPrescriptionTrust ?? input.localSigningAdapter?.trust,
-  );
+  registerNativeExternalRxRoutes(app, input.runtime, access);
   registerNativeClinicalRoutes(app, runClinical);
   const clearSigningRoutes = registerNativeVidaasRoutes(
     app,

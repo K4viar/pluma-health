@@ -4,6 +4,7 @@ import { keyedJsonItems } from "./keyed-json-items";
 export type RxProposalCardProps = {
   proposal: PrescriptionProposal;
   onApprove?: (proposal: PrescriptionProposal) => void | Promise<void>;
+  approvalLabel?: string;
   onDismiss?: (proposalId: string) => void;
   approving?: boolean;
   approved?: boolean;
@@ -32,6 +33,7 @@ const number = new Intl.NumberFormat("pt-BR", { maximumSignificantDigits: 21 });
 export function RxProposalCard({
   proposal,
   onApprove,
+  approvalLabel = "Aprovar prescrição",
   onDismiss,
   approving,
   approved,
@@ -165,7 +167,7 @@ export function RxProposalCard({
             disabled={approving || approved || !onApprove}
             onClick={() => onApprove?.(proposal)}
           >
-            {approved ? "Prescrição aprovada" : approving ? "Aprovando…" : "Aprovar prescrição"}
+            {approved ? "Prescrição aprovada" : approving ? "Aprovando…" : approvalLabel}
           </button>
         ) : null}
         {onDismiss ? (

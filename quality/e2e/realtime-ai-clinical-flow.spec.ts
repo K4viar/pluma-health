@@ -1,5 +1,8 @@
 import { Schema } from "effect";
-import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import {
+  clinicalFormDraftOutputSchema,
+  consultationOutputSchema,
+} from "@pluma/contracts/consultation";
 import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import { EncounterServerMessage } from "@pluma/contracts/realtime/protocol";
 import {
@@ -326,9 +329,27 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     await expect(banner).toBeVisible();
     await expect(banner).toContainText("Possível reação cruzada com amoxicilina");
     await expect(desktop.getByTestId("rx-approve-button")).toHaveCount(0);
-    const refused = await desktop.request.post(encounterApi + "/rx/approve", {
+    const clinicalPath = api(`/api/consultations/${encounterId}`);
+    const { consultation: currentEncounter } = Schema.decodeUnknownSync(consultationOutputSchema)(
+      await (await desktop.request.get(clinicalPath)).json(),
+    );
+    const { draft } = Schema.decodeUnknownSync(clinicalFormDraftOutputSchema)(
+      await (await desktop.request.get(clinicalPath + "/form-drafts/prescription")).json(),
+    );
+    const refused = await desktop.request.post(encounterApi + "/rx/preview", {
       headers,
-      data: { proposalId: await replayedRx.promise },
+      data: {
+        proposalId: await replayedRx.promise,
+        quantities: ["1 embalagem"],
+        mode: "clinical_record",
+        editorScope: {
+          kind: "active",
+          patientId,
+          consultationId: encounterId,
+          expectedEncounterUpdatedAt: currentEncounter.updatedAt,
+          expectedDraftRevision: draft?.revision ?? null,
+        },
+      },
     });
     expect(refused.status()).toBe(409);
     expect(await refused.json()).toMatchObject({ code: "PrescriptionSafetyBlockedError" });

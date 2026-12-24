@@ -2,27 +2,39 @@ import { expect, test } from "bun:test";
 import { createClinicalHttpClient, PrescriptionSafetyBlockedError } from "../src";
 import { bindAudioSender } from "../src/realtime/pcm";
 
-test("HTTP approval distinguishes a safety refusal from a stale chart and guards stale access responses", async () => {
+test("HTTP review preparation distinguishes a safety refusal from a stale chart and guards stale access responses", async () => {
   let epoch = 0;
   const pending = Promise.withResolvers<Response>();
   const client = createClinicalHttpClient("http://localhost", {
     accessEpoch: () => epoch,
     fetch: async () => (await pending.promise).clone(),
   });
-  const attempt = client.approveRx("encounter", { proposalId: "proposal" });
+  const input = {
+    proposalId: "proposal",
+    quantities: ["1 caixa"],
+    mode: "clinical_record" as const,
+    editorScope: {
+      kind: "active" as const,
+      patientId: "patient",
+      consultationId: "encounter",
+      expectedEncounterUpdatedAt: "2026-12-01T00:00:00Z",
+      expectedDraftRevision: null,
+    },
+  };
+  const attempt = client.prepareRxReview("encounter", input);
   epoch++;
   pending.resolve(
     Response.json({ code: "PrescriptionSafetyBlockedError", error: "Bloqueada." }, { status: 409 }),
   );
   await expect(attempt).rejects.toMatchObject({ _tag: "TransportError", status: 409 });
-  await expect(client.approveRx("encounter", { proposalId: "proposal" })).rejects.toBeInstanceOf(
+  await expect(client.prepareRxReview("encounter", input)).rejects.toBeInstanceOf(
     PrescriptionSafetyBlockedError,
   );
 
   const conflict = createClinicalHttpClient("http://localhost", {
     fetch: async () => Response.json({ error: "Revisão desatualizada." }, { status: 409 }),
   });
-  await expect(conflict.approveRx("encounter", { proposalId: "proposal" })).rejects.toMatchObject({
+  await expect(conflict.prepareRxReview("encounter", input)).rejects.toMatchObject({
     _tag: "TransportError",
     status: 409,
   });

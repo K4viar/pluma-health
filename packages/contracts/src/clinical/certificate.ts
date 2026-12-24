@@ -1,16 +1,21 @@
+import { documentIssueSnapshotSchema } from "./document-issue";
+import { documentHeadSchema } from "./document-identity";
 import { hasUpdateFields } from "../schema";
 import { withFieldDefault } from "../schema";
 import { Struct, Schema } from "effect";
 import { idSchema, isoDateTimeSchema, localDateSchema } from "../shared";
 
-const certificateTypeSchema = Schema.Literals(["attendance", "medical_leave", "fitness", "other"]);
+import { certificatePurposeSchema, certificateTypeSchema } from "./document-purpose-fields";
 
 export const medicalCertificateSchema = Schema.Struct({
+  issue: Schema.optionalKey(documentIssueSnapshotSchema),
+  sourceHead: Schema.optionalKey(documentHeadSchema),
   id: idSchema,
   patientId: idSchema,
   consultationId: Schema.NullOr(idSchema),
   outsideEncounterReason: Schema.NullOr(Schema.String),
   certificateType: certificateTypeSchema,
+  purpose: Schema.optionalKey(certificatePurposeSchema),
   body: Schema.String,
   startDate: Schema.NullOr(localDateSchema),
   durationDays: Schema.NullOr(Schema.Finite.check(Schema.isInt(), Schema.isGreaterThan(0))),

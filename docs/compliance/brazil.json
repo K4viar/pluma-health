@@ -105,6 +105,38 @@
     "modalidade": {
       "file": "apps/server/bun-test/encounter-documents.test.ts",
       "name": "global encounter filters, signed document revisions and reversible trash via Hono"
+    },
+    "identidade-revisada": {
+      "file": "apps/server/bun-test/native-document-review.test.ts",
+      "name": "formal identity is explicit, profile ABA invalidates a lease, approved issuer cannot be rewritten"
+    },
+    "revisao-canonica": {
+      "file": "apps/server/bun-test/native-document-review.test.ts",
+      "name": "exact hub review, originating session, immutable retry, historical patient/scope and draft CAS"
+    },
+    "finalidade-atestado": {
+      "file": "packages/clinical-domain/test/document-purpose.test.ts",
+      "name": "leave disclosure must be documented and tied to the reviewed requester"
+    },
+    "modalidade-atestado": {
+      "file": "packages/clinical-domain/test/document-purpose.test.ts",
+      "name": "companion distinct subject; certificate types cannot be reinterpreted"
+    },
+    "regime-bloqueio": {
+      "file": "apps/server/bun-test/prescription-provider.test.ts",
+      "name": "regulated and unresolved prescriptions stay internal and never reach even a provider named sncr"
+    },
+    "sncr-simulacao": {
+      "file": "packages/clinical-domain/test/sncr-simulation.test.ts",
+      "name": "reservation, issuance and cancellation are exact-intent operations and terminal numbers never return"
+    },
+    "saida-formal": {
+      "file": "apps/server/bun-test/native-document-output.test.ts",
+      "name": "formal output gates paper/electronic/internal and freezes companion, issuer, identity and exact revision"
+    },
+    "saida-evidencia-atual": {
+      "file": "apps/server/bun-test/native-document-output.test.ts",
+      "name": "new allergy after approval prevents paper output and new signing, but the exact signed original is retained"
     }
   },
   "requirements": [
@@ -118,11 +150,12 @@
       },
       "status": "partial",
       "controls": [
-        "apps/web/src/features/print-page.tsx#header.crmUf",
+        "packages/server-runtime/src/native-clinical/document-review.ts#resolveIdentity",
+        "packages/server-runtime/src/native-clinical/document-review.ts#documentView",
         "packages/contracts/src/clinical/patient.ts#isValidCpf"
       ],
-      "cases": ["cpf", "emissao"],
-      "limit": "O CPF sintético e o vínculo são verificáveis; não provam conferência de identidade, CRM ativo, completude em todos os layouts ou preservação do autor original na reimpressão. Fase 2: snapshot do emissor e campos por espécie."
+      "cases": ["cpf", "emissao", "identidade-revisada", "revisao-canonica", "saida-formal"],
+      "limit": "A emissão formal exige perfil profissional e atestação explícita da conferência de identidade e vincula a revisão demográfica ao conteúdo/autoria aprovados. Os testes usam dados fictícios; o software não verifica fisicamente documento, CRM/RQE ativo ou habilitação do profissional."
     },
     {
       "id": "atestado",
@@ -132,9 +165,12 @@
         "cfm-doc": "arts. 4º, I, e 5º, §§ 3º e 4º"
       },
       "status": "partial",
-      "controls": ["packages/contracts/src/clinical/certificate.ts#Período obrigatório"],
-      "cases": ["emissao"],
-      "limit": "A duração integra o fluxo, mas texto livre não verifica justificativa de divulgação ou dupla documentação. Não preencher CID automaticamente; validação por modalidade pendente na fase 2."
+      "controls": [
+        "packages/clinical-domain/src/document-purpose.ts#validateDocumentPurpose",
+        "packages/clinical-domain/src/document-purpose.ts#normalizeDocumentPurpose"
+      ],
+      "cases": ["emissao", "finalidade-atestado", "modalidade-atestado"],
+      "limit": "Finalidades distintas, dados mínimos e divulgação de diagnóstico são estruturados; o sistema registra a declaração explícita do profissional, não confirma por si a justa causa, concordância real ou avaliação clínica. Documentos legados não são promovidos automaticamente a documentos formais."
     },
     {
       "id": "pdf-assinado",
@@ -148,11 +184,13 @@
       "status": "external-acceptance",
       "controls": [
         "apps/server/src/native-vidaas-routes.ts#registerNativeVidaasRoutes",
-        "apps/android/src/screens/patients/printing.tsx#Cópia em papel sem validade digital ICP-Brasil",
-        "apps/web/src/features/print-page.tsx#A impressão desta prévia não contém assinatura ICP-Brasil"
+        "packages/server-runtime/src/native-clinical/document-review.ts#readDocumentOutput",
+        "apps/web/src/features/print-page.tsx#Prévia sem validade digital. Não entregar ou dispensar.",
+        "apps/android/src/screens/patients/printing.tsx#Registro clínico",
+        "packages/server-runtime/src/services/prescription-output-safety.ts#requirePrescriptionClinicalOutput"
       ],
-      "cases": ["pdf", "simbolica"],
-      "limit": "O teste atesta a aceitação/rejeição de PDFs sintéticos vinculados ao documento. A via destacada requer PDF + .p7s. Não houve certificado real, aceitação de farmácia nem validação ITI; VALIDAR não avalia o conteúdo clínico."
+      "cases": ["pdf", "simbolica", "saida-formal", "saida-evidencia-atual"],
+      "limit": "Os testes verificam o modo aprovado, as versões, a identidade declarada e os PDFs sintéticos. Candidato eletrônico não é via assinada; assinatura destacada exige PDF + P7S originais. Não houve certificado real, aceitação de farmácia nem validação ITI; VALIDAR não avalia o conteúdo clínico."
     },
     {
       "id": "vidaas",
@@ -178,10 +216,12 @@
       "status": "not-supported",
       "controls": [
         "packages/server-runtime/src/services/prescription-provider.ts#LocalSymbolicPrescriptionProvider",
-        "packages/contracts/src/clinical/prescription.ts#prescriptionDispensationNotice"
+        "packages/contracts/src/clinical/prescription.ts#prescriptionDispensationNotice",
+        "packages/clinical-domain/src/prescription-regime.ts#prescriptionDeliveryDecision",
+        "packages/server-runtime/src/services/prescription-delivery.ts#requirePrescriptionDelivery"
       ],
-      "cases": ["simbolica", "externo"],
-      "limit": "O modo local mantém registro simbólico e não emite número/artefato SNCR. O aviso não classifica medicamentos em texto livre nem comprova a integração de qualquer terceiro. Usar o fluxo regulamentar apropriado fora deste modo."
+      "cases": ["simbolica", "externo", "regime-bloqueio", "sncr-simulacao", "saida-formal"],
+      "limit": "Catálogo curado, classificação conservadora, bloqueio de emissão regular para itens desconhecidos/regulados e simulação offline de numeração/cotas sem emitir números oficiais. Sem conexão, credenciais, homologação ou entrega real SNCR; fluxo externo regulamentar continua necessário."
     },
     {
       "id": "rx-ret",
@@ -197,8 +237,8 @@
         "packages/server-runtime/src/services/prescription-provider.ts#LocalSymbolicPrescriptionProvider",
         "packages/contracts/src/clinical/prescription.ts#prescriptionDispensationNotice"
       ],
-      "cases": ["simbolica"],
-      "limit": "O Pluma não se vale da transição para declarar o registro local apto à dispensação. Reconsultar Anvisa antes de mudar a orientação ou habilitar emissão.",
+      "cases": ["simbolica", "regime-bloqueio", "sncr-simulacao"],
+      "limit": "A transição é representada separadamente, pela data civil de emissão. O Pluma não usa a dispensa temporária para declarar registro local apto à dispensação; os regimes desconhecidos ou sujeitos à retenção seguem bloqueados para emissão formal. Reconsultar Anvisa antes de habilitar qualquer fluxo.",
       "reviewBy": "2027-03-03"
     },
     {

@@ -111,6 +111,16 @@ export const signingSourceKind = Schema.Literals([
 export type SigningSourceKind = typeof signingSourceKind.Type;
 const hexDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
 const revisionDigest = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
+export const DetachedSignatureArtifact = Schema.Struct({
+  id: idSchema,
+  sha256: hexDigest,
+  sizeBytes: Schema.Int.check(
+    Schema.isGreaterThan(0),
+    Schema.isLessThanOrEqualTo(maxPatientDocumentBytes),
+  ),
+  mimeType: Schema.Literal("application/pkcs7-signature"),
+});
+export type DetachedSignatureArtifact = typeof DetachedSignatureArtifact.Type;
 export const SignedClinicalPdf = Schema.Struct({
   provider: Schema.Literals([
     "vidaas",
@@ -129,7 +139,10 @@ export const SignedClinicalPdf = Schema.Struct({
     "2.16.76.1.7.1.1.2.3",
   ]),
   detachedSignatureDocumentId: Schema.optionalKey(idSchema),
+  detachedSignature: Schema.optionalKey(DetachedSignatureArtifact),
   sourceOrigin: Schema.optionalKey(Schema.Literals(["clinical_record", "external_reviewed"])),
+  issueReviewDigest: Schema.optionalKey(revisionDigest),
+  previewSha256: Schema.optionalKey(hexDigest),
   sourceKind: signingSourceKind,
   sourceId: idSchema,
   sourceHead: revisionDigest,
@@ -147,7 +160,14 @@ export const SignedClinicalPdf = Schema.Struct({
   ),
   signerUserId: Schema.String,
   verifiedAt: isoDateTimeSchema,
-});
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      !value.detachedSignature ||
+      (value.provider === "serpro" &&
+        value.detachedSignatureDocumentId === value.detachedSignature.id),
+  ),
+);
 export const clinicalSigningProvider = Schema.Literals([
   "vidaas",
   "birdid",
@@ -166,12 +186,11 @@ export const prepareClinicalSigningInput = Schema.Struct({
   kind: signingSourceKind,
   sourceId: idSchema,
   expectedUpdatedAt: isoDateTimeSchema,
+  expectedSourceHead: revisionDigest,
+  patientId: idSchema,
+  confirmIdentityBinding: Schema.optionalKey(Schema.Literal(true)),
   padesProfile: Schema.optionalKey(Schema.Literals(["pades-etsi", "pbad-pades"])),
   aiAssistanceDisclosed: Schema.optionalKey(Schema.Boolean),
-  letterheadId: Schema.optionalKey(idSchema),
-  pdfBase64: Schema.optionalKey(
-    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(14 * 1024 * 1024)),
-  ),
 });
 export const clinicalSigningStatus = Schema.Struct({
   available: Schema.Boolean,
@@ -202,6 +221,8 @@ export const clinicalSigningHash = Schema.Struct({ digest: Schema.String });
 export const clinicalSigningPrepared = Schema.Struct({
   attemptId: idSchema,
   expiresAt: isoDateTimeSchema,
+  sourceHead: revisionDigest,
+  previewSha256: hexDigest,
 });
 export const clinicalSigningAuthorization = Schema.Union([
   Schema.Struct({
@@ -219,12 +240,19 @@ export const clinicalSigningPoll = Schema.Struct({
   status: Schema.Literals(["pending", "authorized", "denied"]),
 });
 export const clinicalSigningPreview = Schema.Struct({
+  previewSha256: hexDigest,
+  sizeBytes: Schema.Int.check(
+    Schema.isGreaterThan(0),
+    Schema.isLessThanOrEqualTo(maxPatientDocumentBytes),
+  ),
   pdfBase64: Schema.String.check(Schema.isMaxLength(14 * 1024 * 1024)),
 });
 export const clinicalSigningCompleted = Schema.Struct({
   documentId: idSchema,
   sha256: hexDigest,
+  sourceHead: revisionDigest,
   detachedSignatureDocumentId: Schema.optionalKey(idSchema),
+  detachedSignature: Schema.optionalKey(DetachedSignatureArtifact),
 });
 
 export const patientDocumentSchema = Schema.Struct({

@@ -3,16 +3,19 @@ import type { NativeActor } from "../native-patient";
 import type { Prescription } from "../clinical/prescription";
 import { NonEmptyString, UuidString } from "../schema";
 import { isoDateTimeSchema } from "../shared";
+import { documentHeadSchema } from "../clinical/document-identity";
 
 export interface PrescriptionProviderTarget {
   readonly prescriptionId: string;
   readonly patientId: string;
   readonly revision: string;
+  readonly sourceHead: string;
 }
 
 export interface PrescriptionProviderDraft {
   readonly prescription: Omit<Prescription, "signatureDigital">;
   readonly issuer: Pick<NativeActor, "name" | "role">;
+  readonly sourceHead?: string | undefined;
 }
 
 export const ExternalPrescriptionConsent = Schema.Struct({
@@ -21,6 +24,7 @@ export const ExternalPrescriptionConsent = Schema.Struct({
   prescriptionId: UuidString,
   patientId: UuidString,
   revision: isoDateTimeSchema,
+  expectedSourceHead: documentHeadSchema,
 });
 
 export const ExternalPrescriptionStatus = Schema.Literals([
@@ -47,12 +51,14 @@ export const ExternalPrescriptionActionInput = Schema.Struct({
   confirmed: Schema.Literal(true),
   patientId: UuidString,
   revision: isoDateTimeSchema,
+  expectedSourceHead: documentHeadSchema,
 });
 
 export const ExternalPrescriptionFetchSignedInput = Schema.Struct({
   confirmed: Schema.Literal(true),
   patientId: UuidString,
   revision: isoDateTimeSchema,
+  expectedSourceHead: Schema.optionalKey(documentHeadSchema),
   cpf: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d{11}$/u))),
 });
 

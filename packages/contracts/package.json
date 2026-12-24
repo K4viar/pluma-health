@@ -46,6 +46,11 @@
     "./clinical/encounter": "./src/clinical/encounter.ts",
     "./clinical/safety": "./src/clinical/safety.ts",
     "./clinical/prescription": "./src/clinical/prescription.ts",
+    "./clinical/document-purpose": "./src/clinical/document-purpose.ts",
+    "./clinical/document-purpose-fields": "./src/clinical/document-purpose-fields.ts",
+    "./clinical/document-review": "./src/clinical/document-review.ts",
+    "./clinical/document-issue": "./src/clinical/document-issue.ts",
+    "./clinical/document-identity": "./src/clinical/document-identity.ts",
     "./clinical/documents": "./src/clinical/documents.ts",
     "./clinical/audit": "./src/clinical/audit.ts",
     "./clinical/encounter-documents": "./src/clinical/encounter-documents.ts",
@@ -70,7 +75,10 @@
     "./medcalc/accepted-score": "./src/medcalc/accepted-score.ts",
     "./rx/protocol": "./src/rx/protocol.ts",
     "./rx/proposal": "./src/rx/proposal.ts",
+    "./rx/prescription-safety": "./src/rx/prescription-safety.ts",
     "./rx/provider": "./src/rx/provider.ts",
+    "./rx/regime": "./src/rx/regime.ts",
+    "./rx/sncr": "./src/rx/sncr.ts",
     "./schema-export": "./src/schema-export.ts"
   },
   "scripts": {

@@ -1,6 +1,7 @@
 import { Schema, Struct } from "effect";
 import { withFieldDefault } from "../schema";
 import { idSchema, isoDateTimeSchema, jsonValueSchema } from "../shared";
+import { purposeTemplateMetadataSchema } from "./document-purpose-fields";
 
 export const libraryScopeSchema = Schema.Literals(["personal", "organization"]);
 
@@ -20,6 +21,7 @@ export const documentTemplateSchema = Schema.Struct({
   description: Schema.String.check(Schema.isMaxLength(500)),
   scope: libraryScopeSchema,
   isBuiltin: Schema.Boolean,
+  purposeTemplate: Schema.optionalKey(purposeTemplateMetadataSchema),
   isFavorite: Schema.Boolean,
   isDefault: Schema.Boolean,
   usageCount: Schema.Finite.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),

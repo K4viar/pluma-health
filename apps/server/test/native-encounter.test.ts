@@ -13,7 +13,18 @@ import { nativeVaultReducer } from "@pluma/projections/system-audit";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
-import { prescriptionSchema } from "@pluma/contracts/prescription";
+import { confirmDocumentReviewResultSchema } from "@pluma/contracts/clinical/document-review";
+import {
+  confirmSyntheticDocumentResponse,
+  confirmSyntheticDocument,
+  prepareSyntheticAiReviewResponse,
+  prepareSyntheticDocument,
+  readActiveSyntheticEditorScope,
+  readSyntheticReviewResponse,
+  requireReviewableDocument,
+  syntheticPrescriptionContent,
+  syntheticReviewWarnings,
+} from "../../../quality/fixtures/document-review";
 import {
   EncounterCaptureSession,
   VersionedEncounterLabResult,
@@ -315,6 +326,12 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
         return count;
       }),
     );
+  const reviewScope = await readActiveSyntheticEditorScope(
+    api.send,
+    scorePatient.id,
+    scoreConsult.id,
+    "prescription",
+  );
   const before = await factCount();
   expect((await api.send(scorePath + "/scribe/propose", "POST", {})).status).toBe(200);
   const scores = await api.send(scorePath + "/scores/propose", "POST", { calculatorId: "curb-65" });
@@ -329,8 +346,11 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
     alerts: expect.arrayContaining([expect.objectContaining({ severity: "blocking" })]),
   });
   expect(await factCount()).toBe(before);
-  const refusal = await api.send(scorePath + "/rx/approve", "POST", {
+  const refusal = await api.send(scorePath + "/rx/preview", "POST", {
     proposalId: proposal?.proposalId,
+    editorScope: reviewScope,
+    mode: "clinical_record",
+    quantities: ["1 embalagem"],
   });
   expect(refusal.status).toBe(409);
   expect(await refusal.json()).toMatchObject({ code: "PrescriptionSafetyBlockedError" });
@@ -1639,10 +1659,16 @@ test("historical encounter proposals respect consultation date and admin/clinici
       expect.objectContaining({ code: "unstable_creatinine", severity: "blocking" }),
     ]),
   });
-  const blockedApproval = await api.send(encounterPath + "/rx/approve", "POST", {
-    proposalId: proposal?.proposalId,
-    quantities: ["1 embalagem"],
-  });
+  if (!proposal) throw new Error("Expected renal proposal.");
+  const blockedApproval = await prepareSyntheticAiReviewResponse(
+    api.send,
+    patient.id,
+    consultation.id,
+    {
+      proposalId: proposal.proposalId,
+      quantities: ["1 embalagem"],
+    },
+  );
   expect(blockedApproval.status).toBe(409);
   expect(await blockedApproval.json()).toMatchObject({ code: "PrescriptionSafetyBlockedError" });
 
@@ -1689,34 +1715,37 @@ test("historical encounter proposals respect consultation date and admin/clinici
       medications: [{ dcb: "sulfato de salbutamol" }, { dcb: "prednisona", conditional: true }],
     });
     if (!regimen) throw new Error("Expected asthma proposal");
-    const reviewedWarnings = regimen.alerts
+    const protocolWarnings = regimen.alerts
       .filter(({ severity }) => severity === "warning")
       .map(({ message }) => message);
-    expect(reviewedWarnings.length).toBeGreaterThan(0);
-    const approve = (
-      selectedMedications: readonly string[],
-      quantities: readonly string[],
-      acknowledge = true,
-    ) =>
-      send(api.path + "/rx/approve", "POST", {
+    expect(protocolWarnings.length).toBeGreaterThan(0);
+    const prepare = (selectedMedications: readonly string[], quantities: readonly string[]) =>
+      prepareSyntheticAiReviewResponse(send, api.patient.id, api.consultation.id, {
         proposalId: regimen.proposalId,
         selectedMedications,
         quantities,
-        ...(acknowledge && {
-          warningOverride: {
-            acknowledged: true,
-            reviewedWarnings,
-            reason: "Alertas do protocolo revisados na consulta sintética",
-          },
-        }),
       });
-    expect((await approve([], [])).status).toBe(400);
-    expect((await approve(["Não proposto"], ["1 embalagem"])).status).toBe(400);
-    expect((await approve(["sulfato de salbutamol"], [])).status).toBe(400);
-    expect((await approve(["sulfato de salbutamol"], ["1 embalagem"], false)).status).toBe(409);
-    const approved = await approve(["sulfato de salbutamol"], ["1 embalagem"]);
+    expect((await prepare([], [])).status).toBe(400);
+    expect((await prepare(["Não proposto"], ["1 embalagem"])).status).toBe(400);
+    expect((await prepare(["sulfato de salbutamol"], [])).status).toBe(400);
+    const review = await readSyntheticReviewResponse(
+      await prepare(["sulfato de salbutamol"], ["1 embalagem"]),
+    );
+    const reviewedWarnings = syntheticReviewWarnings(review);
+    expect(reviewedWarnings).toEqual(expect.arrayContaining(protocolWarnings));
+    const requestId = crypto.randomUUID();
+    const reason = "Alertas do protocolo revisados na consulta sintética";
+    expect((await confirmSyntheticDocumentResponse(send, review, { requestId })).status).toBe(409);
+    const approved = await confirmSyntheticDocumentResponse(send, review, {
+      requestId,
+      warningOverride: { acknowledged: true, reviewedWarnings, reason },
+    });
     expect(approved.status).toBe(201);
-    const issued = Schema.decodeUnknownSync(prescriptionSchema)(await approved.json());
+    const issuedResult = Schema.decodeUnknownSync(confirmDocumentReviewResultSchema)(
+      await approved.json(),
+    );
+    if (issuedResult.kind !== "prescription") throw new Error("Expected prescription");
+    const issued = issuedResult.entity;
     expect(issued).toMatchObject({
       medications: [{ medicationName: "sulfato de salbutamol", quantity: "1 embalagem" }],
       interactionWarnings: reviewedWarnings,
@@ -1730,22 +1759,59 @@ test("historical encounter proposals respect consultation date and admin/clinici
     const preview = await send(path + "/preview", "POST", notesOnly);
     expect(await preview.json()).toMatchObject({
       blocked: false,
-      interactionWarnings: reviewedWarnings,
+      interactionWarnings: expect.arrayContaining(protocolWarnings),
       priorAcknowledgementReason: issued.warningAcknowledgementReason,
     });
-    const edit = await send(path, "PATCH", notesOnly);
-    expect(edit.status).toBe(200);
-    const edited = Schema.decodeUnknownSync(prescriptionSchema)((await edit.json()).prescription);
-    expect(edited).toMatchObject({
-      interactionWarnings: reviewedWarnings,
-      warningAcknowledgementReason: issued.warningAcknowledgementReason,
-      warningAcknowledgedAt: issued.warningAcknowledgedAt,
+    const amend = async (
+      current: typeof issuedResult,
+      medications = current.entity.medications,
+      notes = current.entity.notes,
+    ) =>
+      prepareSyntheticDocument(send, {
+        target: {
+          operation: "amend",
+          id: current.entity.id,
+          expectedUpdatedAt: current.entity.updatedAt,
+          expectedSourceHead: current.sourceHead,
+        },
+        editorScope: await readActiveSyntheticEditorScope(
+          send,
+          api.patient.id,
+          api.consultation.id,
+          "prescription",
+        ),
+        mode: "clinical_record",
+        content: syntheticPrescriptionContent({ medications, notes }),
+      });
+    // Every changed content now requires an exact, fresh canonical review, including notes-only edits.
+    expect((await send(path, "PATCH", notesOnly)).status).toBe(409);
+    const noteReview = requireReviewableDocument(
+      await amend(issuedResult, issued.medications, notesOnly.notes),
+    );
+    const newWarnings = syntheticReviewWarnings(noteReview);
+    expect(newWarnings).toEqual(expect.arrayContaining(protocolWarnings));
+    const editedResult = await confirmSyntheticDocument(send, noteReview, {
+      requestId: crypto.randomUUID(),
+      amendmentReason: "Observação administrativa revisada",
+      warningOverride: { acknowledged: true, reviewedWarnings: newWarnings, reason },
     });
-    const revisedQuantity = {
-      expectedUpdatedAt: edited.updatedAt,
-      medications: [{ ...edited.medications[0]!, quantity: "2 embalagens" }],
-    };
-    expect((await send(path, "PATCH", revisedQuantity)).status).toBe(409);
+    if (editedResult.kind !== "prescription") throw new Error("Expected prescription");
+    const edited = editedResult.entity;
+    expect(edited).toMatchObject({
+      interactionWarnings: newWarnings,
+      warningAcknowledgementReason: reason,
+    });
+    expect(edited.issue?.previousSourceHead).toBe(issuedResult.sourceHead);
+    const revisedQuantity = [{ ...edited.medications[0]!, quantity: "2 embalagens" }];
+    const quantityReview = requireReviewableDocument(await amend(editedResult, revisedQuantity));
+    expect(
+      (
+        await confirmSyntheticDocumentResponse(send, quantityReview, {
+          requestId: crypto.randomUUID(),
+          amendmentReason: "Revisão sintética da quantidade",
+        })
+      ).status,
+    ).toBe(409);
     if (send === api.send) {
       expect(
         (
@@ -1762,34 +1828,51 @@ test("historical encounter proposals respect consultation date and admin/clinici
         blocked: true,
         alerts: expect.arrayContaining([expect.objectContaining({ severity: "blocking" })]),
       });
-      expect(
-        (
-          await send(path, "PATCH", {
-            ...blockedEdit,
-            warningOverride: { acknowledged: true, reviewedWarnings, reason: "Revisão sintética" },
-          })
-        ).status,
-      ).toBe(409);
-      const replacement = await send(path, "PATCH", {
-        expectedUpdatedAt: edited.updatedAt,
-        medications: [
-          { ...edited.medications[0]!, medicationName: "Medicamento sintético distinto" },
-        ],
+      const blockedReview = await amend(editedResult, edited.medications, notesOnly.notes);
+      expect(blockedReview).toMatchObject({ status: "blocked", reviewId: null });
+      const unknownReplacement = await amend(editedResult, [
+        { ...edited.medications[0]!, medicationName: "Medicamento sintético distinto" },
+      ]);
+      expect(unknownReplacement).toMatchObject({ status: "blocked", reviewId: null });
+      // A genuinely identified, distinct ingredient may leave the former protocol. Free text cannot.
+      const replacementReview = requireReviewableDocument(
+        await amend(editedResult, [
+          {
+            medicationName: "Paracetamol",
+            dosage: "500 mg",
+            route: "oral",
+            frequency: "a cada 8 horas",
+            duration: "3 dias",
+            quantity: "1 caixa",
+            instructions: "",
+          },
+        ]),
+      );
+      const replacementWarnings = syntheticReviewWarnings(replacementReview);
+      const replacement = await confirmSyntheticDocument(send, replacementReview, {
+        requestId: crypto.randomUUID(),
+        amendmentReason: "Substituição sintética revisada",
+        ...(replacementWarnings.length && {
+          warningOverride: {
+            acknowledged: true as const,
+            reviewedWarnings: replacementWarnings,
+            reason,
+          },
+        }),
       });
-      expect(replacement.status).toBe(200);
-      expect((await replacement.json()).prescription).toMatchObject({
+      expect(replacement.entity).toMatchObject({
         protocolId: null,
-        interactionWarnings: [],
-        warningAcknowledgementReason: null,
+        interactionWarnings: replacementWarnings,
       });
+      expect(replacementWarnings).not.toEqual(expect.arrayContaining(protocolWarnings));
       const history = await send("/api/revisions?entityType=prescription&entityId=" + issued.id);
       expect((await history.json()).revisions.at(-1)).toMatchObject({
         previousSnapshot: {
-          interactionWarnings: reviewedWarnings,
-          warningAcknowledgementReason: issued.warningAcknowledgementReason,
-          warningAcknowledgedAt: issued.warningAcknowledgedAt,
+          interactionWarnings: newWarnings,
+          warningAcknowledgementReason: reason,
+          warningAcknowledgedAt: edited.warningAcknowledgedAt,
         },
-        nextSnapshot: { interactionWarnings: [], warningAcknowledgementReason: null },
+        nextSnapshot: { interactionWarnings: replacementWarnings, protocolId: null },
       });
     }
   }
@@ -1925,18 +2008,25 @@ test("Rx uses the current renal result and reviewed pregnancy, and rejects newly
   await lab("creatinine", 1.4, "mg/dL", "2026-06-01T10:00:00Z");
   const eligible = await propose();
   expect(eligible.medications[0]?.dose.value).toBe(250);
-  const approve = (proposal: PrescriptionProposal) =>
-    api.send(rx + "/approve", "POST", {
+  const approve = async (proposal: PrescriptionProposal) => {
+    const prepared = await prepareSyntheticAiReviewResponse(api.send, patient.id, consultation.id, {
       proposalId: proposal.proposalId,
       quantities: ["1 caixa"],
-      warningOverride: {
-        acknowledged: true,
-        reason: "Revisão clínica dos alertas",
-        reviewedWarnings: proposal.alerts
-          .filter((a) => a.severity === "warning")
-          .map((a) => a.message),
-      },
     });
+    if (!prepared.ok) return prepared;
+    const review = await readSyntheticReviewResponse(prepared);
+    const reviewedWarnings = syntheticReviewWarnings(review);
+    return confirmSyntheticDocumentResponse(api.send, review, {
+      requestId: crypto.randomUUID(),
+      ...(reviewedWarnings.length && {
+        warningOverride: {
+          acknowledged: true as const,
+          reason: "Revisão clínica dos alertas",
+          reviewedWarnings,
+        },
+      }),
+    });
+  };
   expect((await approve(eligible)).ok).toBe(true);
   await update({ reasonForEncounter: "Pielonefrite aguda." });
   await lab("creatinine_clearance", 27.8, "mL/min", "2026-06-01T10:00:00Z");

@@ -1,7 +1,30 @@
+import { RevisionHistory, SelectedDocumentRevisionHistory } from "./revision-history";
+import {
+  classifyHandoverResource,
+  extendDocumentHandover,
+  handoverStatusMessage,
+  type HandoverState,
+} from "@pluma/client-runtime/document-handover";
+import { VidaasSigningPanel } from "../vidaas-signing-panel";
 import { ClosedPrivateDrafts } from "./closed-private-drafts";
 import { Link } from "@tanstack/react-router";
 import { SignedPdfActions } from "../signed-pdf-actions";
-import { VidaasSigningPanel } from "../vidaas-signing-panel";
+import {
+  isTypedRichDocument,
+  TypedAdditionalDocument,
+  useEncounterDocumentReviewAdapter,
+} from "./typed-additional-document";
+import { usePurposeReview } from "./use-purpose-review";
+import { CanonicalDocumentReview } from "./document-review-ui";
+import { EmissionReviewDialog } from "./emission-review-dialog";
+import { useChartCommitGuard } from "./chart-commit-guard";
+import { initialReviewOptions } from "@pluma/client-runtime/document-review-ui";
+import {
+  emptyRichDocumentPurpose,
+  type RichDocumentContent,
+} from "@pluma/contracts/clinical/document-purpose";
+import { stableJsonStringify } from "@pluma/shared/json";
+import type { DocumentTarget } from "@pluma/contracts/clinical/document-review";
 import type { RxSuggestionContext } from "@pluma/client-runtime/rx-library";
 import { encounterProposalGenerationLabel } from "@pluma/client-runtime";
 import {
@@ -151,6 +174,7 @@ export function EncounterWorkspace({
   safetyState,
   onRetrySafety,
   recordsState,
+  handoverState,
   onRetryRecords,
   startPending,
   startError,
@@ -174,6 +198,7 @@ export function EncounterWorkspace({
   safetyState: "loading" | "error" | "ready";
   onRetrySafety: () => void;
   recordsState: "loading" | "error" | "ready";
+  handoverState: HandoverState;
   onRetryRecords: () => void;
   startPending: boolean;
   startError: Error | null;
@@ -201,6 +226,8 @@ export function EncounterWorkspace({
           examRequests={examRequests}
           certificates={certificates}
           recordsState={recordsState}
+          handoverState={handoverState}
+          onRetryRecords={onRetryRecords}
           patientDocuments={patientDocuments}
           canWrite={canWrite}
           onReopened={refreshers.consultations}
@@ -219,6 +246,8 @@ export function EncounterWorkspace({
         canWrite={canWrite}
         patient={patient}
         completed={completed}
+        handoverState={handoverState}
+        onRetryRecords={onRetryRecords}
         prescriptions={prescriptions}
         examRequests={examRequests}
         certificates={certificates}
@@ -431,16 +460,39 @@ function ActiveEncounterWorkspace({
   });
   const refreshDocuments = () =>
     client.invalidateQueries({ queryKey: queryKeys.encounterDocuments(active.id) });
+  const assertDocumentContext = useChartCommitGuard();
   const documentAction = useMutation({
     mutationFn: async (action: { kind: "create" } | { kind: "trash" | "restore"; id: string }) => {
+      assertDocumentContext({ patientId: patient.id, consultationId: active.id });
       if (action.kind === "restore") return restoreEncounterDocument(active.id, action.id);
       if (action.kind === "trash") return deleteEncounterDocument(active.id, action.id);
       const template = templates.data?.find(({ id }) => id === templateId);
       if (adding === "template" && !template) throw new Error("Selecione um modelo.");
+      const purpose = template?.purposeTemplate?.kind;
+      if (purpose) {
+        if (
+          purpose !== "referral" &&
+          purpose !== "circumstantial_report" &&
+          purpose !== "specialized_report" &&
+          purpose !== "guidance"
+        )
+          throw new Error("Use os formulários de atestados e exames nas Condutas rápidas.");
+        const kind =
+          purpose === "referral" ? "referral" : purpose === "guidance" ? "guidance" : "report";
+        return createEncounterDocument(active.id, {
+          title: template.title,
+          requestId: requestId.current,
+          kind,
+          templateId: template.id,
+          purpose: emptyRichDocumentPurpose(purpose),
+          contentJson: { type: "doc", content: [{ type: "paragraph" }] },
+        });
+      }
       return createEncounterDocument(active.id, {
         title: title.trim(),
         requestId: requestId.current,
         kind: template ? "custom" : "blank",
+        purpose: { kind: "internal_record" },
         templateId: template?.id ?? null,
         contentJson: template
           ? resolveTemplateVariables(
@@ -526,14 +578,6 @@ function ActiveEncounterWorkspace({
     examRequests: linkedExamRequests,
     certificates: linkedCertificates,
   });
-  const printItems = encounterPrintItems(
-    patient,
-    active,
-    documents.data?.documents ?? [],
-    linkedPrescriptions,
-    linkedExamRequests,
-    linkedCertificates,
-  );
 
   if (live.connection === "auth-error") {
     return (
@@ -870,7 +914,23 @@ function ActiveEncounterWorkspace({
                 </p>
               </Panel>
             )}
-            {document && (
+            {document && isTypedRichDocument(document) && (
+              <TypedAdditionalDocument
+                key={document.id}
+                document={document}
+                patient={patient}
+                consultationId={active.id}
+                canWrite={canWrite}
+                onDirty={setDocumentDirty}
+                onBusy={setDocumentBusy}
+                onSaved={async () => {
+                  setDocumentDirty(false);
+                  await refreshDocuments();
+                }}
+                onTrash={() => documentAction.mutate({ kind: "trash", id: document.id })}
+              />
+            )}
+            {document && !isTypedRichDocument(document) && (
               <AdditionalDocument
                 key={canWrite ? document.id : document.updatedAt}
                 consultationId={active.id}
@@ -1027,6 +1087,7 @@ function ActiveEncounterWorkspace({
               <EncounterAudioReviewControl review={audioReview} />
               <EncounterAiSidebar
                 key={active.aiPreferenceRecordedAt ?? "initial"}
+                aiChoiceAt={active.aiPreferenceRecordedAt ?? null}
                 audioReview={audioReview}
                 encounterId={active.id}
                 liveProposals={live.proposals}
@@ -1208,19 +1269,40 @@ function ActiveEncounterWorkspace({
                   }}
                 >
                   <option value="">Selecione um modelo</option>
-                  {templates.data?.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title}
-                    </option>
-                  ))}
+                  {templates.data
+                    ?.filter(
+                      (item) =>
+                        !item.purposeTemplate ||
+                        [
+                          "referral",
+                          "circumstantial_report",
+                          "specialized_report",
+                          "guidance",
+                        ].includes(item.purposeTemplate.kind),
+                    )
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}
+                        {!item.purposeTemplate && item.category === "Documento"
+                          ? " (registro interno)"
+                          : ""}
+                      </option>
+                    ))}
                 </Select>
               </Field>
+            )}
+            {adding === "template" && (
+              <p className="text-xs text-clinical-muted">
+                Para certificados e solicitações de exame, use os formulários específicos nas
+                Condutas rápidas.
+              </p>
             )}
             <Field label="Título do documento">
               <Input
                 required
                 value={title}
                 maxLength={200}
+                disabled={!!templates.data?.find((item) => item.id === templateId)?.purposeTemplate}
                 onChange={(event) => {
                   requestId.current = crypto.randomUUID();
                   setTitle(event.target.value);
@@ -1254,7 +1336,11 @@ function ActiveEncounterWorkspace({
         </dialog>
       )}
       {printing && (
-        <PrintPreviewModal patient={patient} items={printItems} close={() => setPrinting(false)} />
+        <PrintPreviewModal
+          patient={patient}
+          documents={signedDocs}
+          close={() => setPrinting(false)}
+        />
       )}
     </div>
   );
@@ -1386,20 +1472,65 @@ function AdditionalDocument({
       applyEpoch.current = null;
     };
   }, [content, fieldId, aiAllowed, aiChoiceAt, proposal, snapshot, document.updatedAt]);
+  const reviewContent: RichDocumentContent = {
+    kind: "encounterDocument",
+    purpose: { kind: "internal_record" },
+    title: title.trim(),
+    documentKind: snapshot.kind,
+    templateId: snapshot.templateId,
+    contentJson: content,
+  };
+  const { draft: reviewDraft, verifyTarget: verifyDocumentRevision } =
+    useEncounterDocumentReviewAdapter(
+      patient.id,
+      consultationId,
+      snapshot,
+      stableJsonStringify(reviewContent),
+    );
+  const reviewTarget: DocumentTarget | null = snapshot.sourceHead
+    ? {
+        operation: snapshot.certification ? "amend" : "certify",
+        id: snapshot.id,
+        expectedUpdatedAt: snapshot.updatedAt,
+        expectedSourceHead: snapshot.sourceHead,
+      }
+    : null;
+  const review = usePurposeReview({
+    draft: reviewDraft,
+    editor: { patientId: patient.id, consultationId },
+    target: reviewTarget,
+    content: reviewContent,
+    options: { ...initialReviewOptions(), amendmentReason: approvalReason },
+    subject: { name: patient.fullName, cpf: patient.documentId, sourceHead: patient.revision.head },
+    verifyTarget: verifyDocumentRevision,
+    onConfirmed: async (_token, _revision, result) => {
+      if (result.kind !== "encounterDocument")
+        throw new Error("Resposta não corresponde ao documento.");
+      const saved = result.entity;
+      setSnapshot(saved);
+      setApprovalReason("");
+      setContent(saved.contentJson);
+      setTitle(saved.title);
+      setDirty(false);
+      setRenaming(false);
+      await onSaved();
+      toast({ title: "Versão interna aprovada", tone: "success" });
+    },
+  });
+  useEffect(() => {
+    onBusy(review.pending);
+    return () => onBusy(false);
+  }, [review.pending, onBusy]);
   const save = useMutation({
-    mutationFn: ({
-      action,
-      contentJson,
-    }: {
-      action?: "certify" | "amend";
-      contentJson: EncounterDocument["contentJson"];
-    }) =>
-      updateEncounterDocument(consultationId, document.id, {
+    mutationFn: ({ contentJson }: { contentJson: EncounterDocument["contentJson"] }) => {
+      verifyDocumentRevision();
+      return updateEncounterDocument(consultationId, document.id, {
         title: title.trim(),
         contentJson,
         expectedUpdatedAt: snapshot.updatedAt,
-        ...(action && { approval: { action, reason: approvalReason.trim() } }),
-      }),
+        purpose: { kind: "internal_record" },
+      });
+    },
     onMutate: () => {
       onBusy(true);
     },
@@ -1423,16 +1554,13 @@ function AdditionalDocument({
   const canSave =
     canWrite && !snapshot.certification && dirty && Boolean(title.trim()) && !save.isPending;
   const { mutate: saveMutate } = save;
-  const saveDocument = useCallback(
-    (action?: "certify" | "amend") => {
-      // Flush coalesced editor serialization so Ctrl+S (no blur) saves the
-      // latest revision, not the snapshot from before the last keystrokes.
-      const flushed = flushClinicalEditor(editor);
-      if (flushed) setContent(flushed);
-      saveMutate({ ...(action && { action }), contentJson: flushed ?? content });
-    },
-    [content, editor, saveMutate],
-  );
+  const saveDocument = useCallback(() => {
+    // Flush coalesced editor serialization so Ctrl+S (no blur) saves the
+    // latest revision, not the snapshot from before the last keystrokes.
+    const flushed = flushClinicalEditor(editor);
+    if (flushed) setContent(flushed);
+    saveMutate({ contentJson: flushed ?? content });
+  }, [content, editor, saveMutate]);
   useEffect(() => {
     const saveActiveDocument = () => {
       if (canSave) saveDocument();
@@ -1455,8 +1583,8 @@ function AdditionalDocument({
     save.reset();
   };
   const blocker = useBlocker({
-    shouldBlockFn: () => save.isPending || dirty,
-    enableBeforeUnload: dirty || save.isPending,
+    shouldBlockFn: () => save.isPending || review.pending || dirty,
+    enableBeforeUnload: dirty || save.isPending || review.pending,
     withResolver: true,
   });
   return (
@@ -1577,7 +1705,7 @@ function AdditionalDocument({
             <p className="text-sm text-clinical-muted">
               {snapshot.certification
                 ? `Versão aprovada ${snapshot.certification.version}. Alterações geram adendo, sem substituir a versão anterior.`
-                : "Rascunho. A aprovação registra a versão no histórico assinado do cofre; não equivale a assinatura ICP-Brasil."}
+                : "Rascunho compartilhado. A aprovação registra a versão no prontuário interno; não autoriza emissão de documento médico externo."}
             </p>
             <Field
               label={
@@ -1593,13 +1721,26 @@ function AdditionalDocument({
             <Button
               disabled={
                 save.isPending ||
+                review.pending ||
+                !reviewTarget ||
                 !title.trim() ||
                 !richTextToPlainText(content).trim() ||
                 pendingFields > 0 ||
                 approvalReason.trim().length < 5 ||
                 (Boolean(snapshot.certification) && !dirty)
               }
-              onClick={() => saveDocument(snapshot.certification ? "amend" : "certify")}
+              onClick={() => {
+                const flushed = flushClinicalEditor(editor);
+                if (flushed && stableJsonStringify(flushed) !== stableJsonStringify(content)) {
+                  setContent(flushed);
+                  toast({
+                    title: "Edição atualizada. Revise novamente o conteúdo.",
+                    tone: "warning",
+                  });
+                  return;
+                }
+                review.prepare();
+              }}
             >
               {snapshot.certification ? "Aprovar adendo" : "Aprovar versão final"}
             </Button>
@@ -1634,18 +1775,32 @@ function AdditionalDocument({
           )}
         </div>
       )}
-      {canWrite &&
-        snapshot.certification &&
-        !dirty &&
-        snapshot.updatedAt === document.updatedAt && (
-          <VidaasSigningPanel
-            key={snapshot.updatedAt}
-            kind="encounterDocument"
-            sourceId={snapshot.id}
-            updatedAt={snapshot.updatedAt}
-            patientId={snapshot.patientId}
-          />
-        )}
+      {review.error && (
+        <p role="alert" className="text-sm text-clinical-danger-ink">
+          {review.error.message}
+        </p>
+      )}
+      {review.prepared && (
+        <EmissionReviewDialog
+          title="Revisar versão interna"
+          patient={patient}
+          pending={review.pending}
+          blocked={review.blocked}
+          error={review.error}
+          warnings={review.warnings}
+          decisionLocked={review.decisionLocked}
+          acknowledged={review.warningAck}
+          acknowledgementReason={review.warningReason}
+          onAcknowledged={review.setWarningAck}
+          onAcknowledgementReason={review.setWarningReason}
+          confirmLabel={snapshot.certification ? "Confirmar adendo" : "Confirmar versão final"}
+          onCancel={review.cancel}
+          onConfirm={review.confirm}
+        >
+          <CanonicalDocumentReview review={review.prepared.review} />
+        </EmissionReviewDialog>
+      )}
+
       {canWrite && aiAllowed && assistOpen && (fields.length > 0 || !fieldsOnlyTemplate) && (
         <div className="mt-3 grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-3">
           {fields.length ? (
@@ -1775,6 +1930,11 @@ function AdditionalDocument({
           )}
         </div>
       )}
+      <SelectedDocumentRevisionHistory
+        key={snapshot.id}
+        documentId={snapshot.id}
+        sourceHead={document.sourceHead ?? snapshot.sourceHead}
+      />
     </Panel>
   );
 }
@@ -1786,6 +1946,8 @@ function CompletedEncounterPreview({
   examRequests,
   certificates,
   recordsState,
+  handoverState,
+  onRetryRecords,
   patientDocuments,
   canWrite,
   onReopened,
@@ -1796,21 +1958,32 @@ function CompletedEncounterPreview({
   | "examRequests"
   | "certificates"
   | "recordsState"
+  | "handoverState"
+  | "onRetryRecords"
   | "patientDocuments"
 >) {
   const [printing, setPrinting] = useState(false);
+  const [historyId, setHistoryId] = useState("");
   const consultationPdfs = patientDocuments.filter(
     (document) =>
       document.signedPdf?.sourceKind === "consultation" &&
       document.signedPdf.sourceId === encounter.id,
   );
   const currentPdf = consultationPdfs.find(
-    (document) => document.signedPdf?.sourceUpdatedAt === encounter.updatedAt,
+    (document) => !!encounter.sourceHead && document.signedPdf?.sourceHead === encounter.sourceHead,
   );
   const documents = useQuery({
     queryKey: queryKeys.encounterDocuments(encounter.id),
     queryFn: () => listEncounterDocuments(encounter.id),
   });
+  const completeHandover = extendDocumentHandover(
+    handoverState,
+    classifyHandoverResource("documentos do atendimento", documents),
+  );
+  const retryHandover = () => {
+    onRetryRecords();
+    void documents.refetch();
+  };
   const linkedPrescriptions = prescriptions.filter((item) => item.consultationId === encounter.id);
   const linkedExamRequests = examRequests.filter((item) => item.consultationId === encounter.id);
   const linkedCertificates = certificates.filter((item) => item.consultationId === encounter.id);
@@ -1819,9 +1992,9 @@ function CompletedEncounterPreview({
     prescriptions: linkedPrescriptions,
     examRequests: linkedExamRequests,
     certificates: linkedCertificates,
+    documents: documents.data?.documents ?? [],
   });
-  const items = encounterPrintItems(
-    patient,
+  const items = encounterClinicalItems(
     encounter,
     documents.data?.documents ?? [],
     linkedPrescriptions,
@@ -1844,7 +2017,9 @@ function CompletedEncounterPreview({
         action={
           <Button
             variant="secondary"
-            disabled={!documents.isSuccess || recordsState !== "ready"}
+            disabled={
+              !documents.isSuccess || recordsState !== "ready" || completeHandover.kind !== "ready"
+            }
             onClick={() => setPrinting(true)}
           >
             <Printer size={16} />{" "}
@@ -1854,33 +2029,44 @@ function CompletedEncounterPreview({
       />
 
       {canWrite && <ClosedPrivateDrafts key={encounter.id} encounter={encounter} />}
-      {consultationPdfs.map(
-        (document) =>
-          document.signedPdf && (
-            <div
-              key={document.id}
-              className="my-3 grid gap-2 rounded-lg border border-clinical-border p-3"
-            >
-              <p className="font-semibold">
-                {document.id === currentPdf?.id
-                  ? "Consulta assinada · ICP-Brasil (PAdES)"
-                  : "Versão anterior assinada · ICP-Brasil (PAdES)"}
-              </p>
-              <SignedPdfActions documentId={document.id} sha256={document.signedPdf.sha256} />
-            </div>
-          ),
-      )}
-      {canWrite && recordsState === "ready" && !currentPdf && (
+      {completeHandover.kind === "ready" &&
+        consultationPdfs.map(
+          (document) =>
+            document.signedPdf && (
+              <div
+                key={document.id}
+                className="my-3 grid gap-2 rounded-lg border border-clinical-border p-3"
+              >
+                <p className="font-semibold">
+                  {document.id === currentPdf?.id
+                    ? "Consulta assinada · ICP-Brasil (PAdES)"
+                    : "Versão anterior assinada · ICP-Brasil (PAdES)"}
+                </p>
+                <SignedPdfActions
+                  documentId={document.id}
+                  sha256={document.signedPdf.sha256}
+                  patientId={document.patientId}
+                  sourceHead={document.signedPdf.sourceHead}
+                  detachedSignatureDocumentId={document.signedPdf.detachedSignatureDocumentId}
+                  detachedSignature={document.signedPdf.detachedSignature}
+                />
+              </div>
+            ),
+        )}
+      {canWrite && recordsState === "ready" && completeHandover.kind === "ready" && !currentPdf && (
         <VidaasSigningPanel
-          key={encounter.updatedAt}
+          key={encounter.sourceHead ?? encounter.updatedAt}
           kind="consultation"
           sourceId={encounter.id}
           updatedAt={encounter.updatedAt}
+          sourceHead={encounter.sourceHead}
           patientId={patient.id}
         />
       )}
 
-      {signedDocuments.length > 0 ? (
+      {completeHandover.kind !== "ready" ? (
+        <HandoverNotice state={completeHandover} onRetry={retryHandover} />
+      ) : signedDocuments.length > 0 ? (
         <div className="mb-4">
           <SignedDocumentsHandoverBar
             patientName={patient.fullName}
@@ -1890,13 +2076,42 @@ function CompletedEncounterPreview({
             }
           />
         </div>
-      ) : null}
+      ) : (
+        <p className="text-sm text-clinical-muted">
+          Nenhum documento disponível para entrega neste atendimento.
+        </p>
+      )}
 
       {items.map((item) => (
         <div key={item.id} className="border-t border-clinical-border">
           {item.body}
         </div>
       ))}
+      {documents.isSuccess && documents.data.documents.length > 0 && (
+        <div className="mt-3 grid gap-2">
+          <Field label="Documento para histórico">
+            <Select value={historyId} onChange={(event) => setHistoryId(event.target.value)}>
+              <option value="">Selecionar documento</option>
+              {documents.data.documents.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {documents.data.documents
+            .filter((item) => item.id === historyId)
+            .map((item) => (
+              <RevisionHistory
+                key={item.id}
+                entityType="encounterDocument"
+                entityId={item.id}
+                sourceHead={item.sourceHead}
+                title="Histórico do documento"
+              />
+            ))}
+        </div>
+      )}
       {documents.error && <p role="alert">{documents.error.message}</p>}
       {canWrite && (
         <ReopenEncounterControls
@@ -1905,8 +2120,12 @@ function CompletedEncounterPreview({
           onSaved={onReopened}
         />
       )}
-      {printing && (
-        <PrintPreviewModal patient={patient} items={items} close={() => setPrinting(false)} />
+      {printing && completeHandover.kind === "ready" && (
+        <PrintPreviewModal
+          patient={patient}
+          documents={signedDocuments}
+          close={() => setPrinting(false)}
+        />
       )}
     </Panel>
   );
@@ -1919,37 +2138,17 @@ const richText = (html: string) => (
   />
 );
 
-function encounterPrintItems(
-  patient: Patient,
+function encounterClinicalItems(
   encounter: Consultation,
   documents: readonly EncounterDocument[],
   prescriptions: ComponentProps<typeof EncounterWorkspace>["prescriptions"],
   exams: ComponentProps<typeof EncounterWorkspace>["examRequests"],
   certificates: ComponentProps<typeof EncounterWorkspace>["certificates"],
 ) {
-  const shareableById = new Map(
-    buildSignedEncounterDocuments({
-      patient,
-      prescriptions,
-      examRequests: exams,
-      certificates,
-      documents,
-    }).map((item) => [item.id, item]),
-  );
   return [
     {
       id: encounter.id,
       title: "Evolução principal",
-      shareable: {
-        id: encounter.id,
-        patientId: patient.id,
-        updatedAt: encounter.updatedAt,
-        kind: "consultation" as const,
-        title: "Evolução principal",
-        signedAt: encounter.updatedAt,
-        signatureLabel: "Registro clínico",
-        plainText: "",
-      },
       body: (
         <section className="grid gap-2 py-4 text-sm">
           <h2 className="text-lg font-semibold">Evolução principal</h2>
@@ -1976,7 +2175,6 @@ function encounterPrintItems(
     ...documents.map((document) => ({
       id: document.id,
       title: document.title,
-      shareable: shareableById.get(document.id),
       body: (
         <section className="py-4">
           <h2 className="text-lg font-semibold">{document.title}</h2>
@@ -1987,19 +2185,16 @@ function encounterPrintItems(
     ...prescriptions.map((prescription, index) => ({
       id: prescription.id,
       title: `Receita ${index + 1}`,
-      shareable: shareableById.get(prescription.id),
       body: <PrescriptionPrint prescription={prescription} />,
     })),
     ...exams.map((examRequest, index) => ({
       id: examRequest.id,
       title: `Solicitação de exames ${index + 1}`,
-      shareable: shareableById.get(examRequest.id),
       body: <ExamRequestPrint examRequest={examRequest} />,
     })),
     ...certificates.map((certificate, index) => ({
       id: certificate.id,
       title: `Atestado ${index + 1}`,
-      shareable: shareableById.get(certificate.id),
       body: <CertificatePrint certificate={certificate} />,
     })),
   ];
@@ -2009,6 +2204,8 @@ function ClosedEncounterWorkspace({
   canWrite,
   patient,
   completed,
+  handoverState,
+  onRetryRecords,
   prescriptions,
   examRequests,
   certificates,
@@ -2020,6 +2217,8 @@ function ClosedEncounterWorkspace({
   canWrite: boolean;
   patient: Patient;
   completed: Consultation[];
+  handoverState: HandoverState;
+  onRetryRecords: () => void;
   prescriptions: ComponentProps<typeof EncounterWorkspace>["prescriptions"];
   examRequests: ComponentProps<typeof EncounterWorkspace>["examRequests"];
   certificates: ComponentProps<typeof EncounterWorkspace>["certificates"];
@@ -2030,9 +2229,23 @@ function ClosedEncounterWorkspace({
 }) {
   const [printingEncounter, setPrintingEncounter] = useState<Consultation | null>(null);
   const latestCompleted = completed[0];
+  const latestDocuments = useQuery({
+    queryKey: queryKeys.encounterDocuments(latestCompleted?.id ?? "none"),
+    queryFn: () => listEncounterDocuments(latestCompleted?.id ?? ""),
+    enabled: !!latestCompleted,
+  });
+  const completeHandover = extendDocumentHandover(
+    handoverState,
+    classifyHandoverResource("documentos do atendimento", latestDocuments),
+  );
+  const retryHandover = () => {
+    onRetryRecords();
+    void latestDocuments.refetch();
+  };
   const latestSignedDocs = latestCompleted
     ? buildSignedEncounterDocuments({
         patient,
+        documents: latestDocuments.data?.documents ?? [],
         prescriptions: prescriptions.filter((item) => item.consultationId === latestCompleted.id),
         examRequests: examRequests.filter((item) => item.consultationId === latestCompleted.id),
         certificates: certificates.filter((item) => item.consultationId === latestCompleted.id),
@@ -2040,13 +2253,19 @@ function ClosedEncounterWorkspace({
     : [];
   return (
     <div className="grid gap-4">
-      {latestCompleted && latestSignedDocs.length > 0 ? (
+      {latestCompleted && completeHandover.kind !== "ready" ? (
+        <HandoverNotice state={completeHandover} onRetry={retryHandover} />
+      ) : latestCompleted && latestSignedDocs.length > 0 ? (
         <SignedDocumentsHandoverBar
           patientName={patient.fullName}
           documents={latestSignedDocs}
           title={`Documentos emitidos · ${latestCompleted.title}`}
           onOpenPrint={() => setPrintingEncounter(latestCompleted)}
         />
+      ) : latestCompleted ? (
+        <p className="text-sm text-clinical-muted">
+          Nenhum documento disponível para entrega no último atendimento.
+        </p>
       ) : null}
 
       <Panel>
@@ -2116,12 +2335,13 @@ function ClosedEncounterWorkspace({
                     <strong>Conduta:</strong> {consultation.plan || "não registrada"}
                   </p>
                 </div>
-                {encounterSignedDocs.length > 0 && consultation.id !== latestCompleted?.id ? (
+                {handoverState.kind === "ready" &&
+                encounterSignedDocs.length > 0 &&
+                consultation.id !== latestCompleted?.id ? (
                   <SignedDocumentsHandoverBar
                     patientName={patient.fullName}
                     documents={encounterSignedDocs}
-                    title="Documentos emitidos neste atendimento"
-                    onOpenPrint={() => setPrintingEncounter(consultation)}
+                    title="Receitas, exames e atestados deste atendimento"
                   />
                 ) : null}
                 <div className="flex flex-wrap items-center gap-2">
@@ -2147,21 +2367,49 @@ function ClosedEncounterWorkspace({
         })}
       />
 
-      {printingEncounter ? (
+      {printingEncounter &&
+      completeHandover.kind === "ready" &&
+      printingEncounter.id === latestCompleted?.id ? (
         <PrintPreviewModal
           patient={patient}
-          items={encounterPrintItems(
+          documents={buildSignedEncounterDocuments({
             patient,
-            printingEncounter,
-            [],
-            prescriptions.filter((item) => item.consultationId === printingEncounter.id),
-            examRequests.filter((item) => item.consultationId === printingEncounter.id),
-            certificates.filter((item) => item.consultationId === printingEncounter.id),
-          )}
+            prescriptions: prescriptions.filter(
+              (item) => item.consultationId === printingEncounter.id,
+            ),
+            examRequests: examRequests.filter(
+              (item) => item.consultationId === printingEncounter.id,
+            ),
+            certificates: certificates.filter(
+              (item) => item.consultationId === printingEncounter.id,
+            ),
+            documents: latestDocuments.data?.documents ?? [],
+          })}
           close={() => setPrintingEncounter(null)}
         />
       ) : null}
     </div>
+  );
+}
+
+function HandoverNotice({
+  state,
+  onRetry,
+}: {
+  state: Exclude<HandoverState, { kind: "ready" }>;
+  onRetry: () => void;
+}) {
+  return (
+    <Panel>
+      <p role={state.failed.length ? "alert" : "status"} className="text-sm text-clinical-muted">
+        {handoverStatusMessage(state)}
+      </p>
+      {state.failed.length > 0 && (
+        <Button variant="secondary" size="sm" onClick={onRetry}>
+          Tentar carregar documentos novamente
+        </Button>
+      )}
+    </Panel>
   );
 }
 

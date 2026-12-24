@@ -17,6 +17,12 @@ import {
   bindVerifiedSigningIdentity,
 } from "@pluma/server-runtime/native-auth";
 import type { NativeClinicalRepository } from "@pluma/server-runtime/native-clinical";
+import {
+  readApprovedDocument,
+  reviewedDocumentPresentation,
+} from "@pluma/server-runtime/document-review";
+import { requirePrescriptionDelivery } from "@pluma/server-runtime/prescription-delivery";
+import { requirePrescriptionClinicalOutput } from "@pluma/server-runtime/prescription-output-safety";
 import { finishRemotePades, type RemoteSigningAttempt } from "@pluma/vault-crypto/remote-signing";
 import { BirdIdSigningAttempt } from "@pluma/vault-crypto/birdid";
 import { VidaasSigningAttempt } from "@pluma/vault-crypto/vidaas";
@@ -50,7 +56,6 @@ import {
 import type { NativeClinicalRunner } from "./native-clinical-routes";
 import { readRemoteSigningConfiguration, type VidaasConfiguration } from "./native-vidaas-config";
 import { archiveSigningEvidence } from "./native-signing-evidence";
-import { unsignedDocumentFooter } from "@pluma/contracts/settings";
 
 // Keep the PDF font tables out of startup and unrelated AOT entry points.
 const loadClinicalPdf = () => import("@pluma/vault-crypto/clinical-pdf");
@@ -67,7 +72,9 @@ function authority(r: NativeClinicalRepository, c: Context, config: VidaasConfig
   );
   const binding = configuredIdentity?.crm === active.user.crm ? configuredIdentity : undefined;
   const users = readLocalAuthState(r.context.vault).state.users;
-  const localIdentity = users.find((user) => user.id === active.user.id)?.signingIdentity;
+  const localUser = users.find((user) => user.id === active.user.id);
+  if (!localUser) throw new AppError("Identidade indisponível.", 403);
+  const localIdentity = localUser.signingIdentity;
   const reservedCpfs = new Set([
     ...users.flatMap((user) =>
       user.id !== active.user.id && user.signingIdentity ? [user.signingIdentity.cpf] : [],
@@ -79,6 +86,9 @@ function authority(r: NativeClinicalRepository, c: Context, config: VidaasConfig
   return {
     crm: active.user.crm,
     localIdentity,
+    identityDigest: localIdentity ? r.context.intent(localIdentity) : null,
+    profileRevision: localUser.documentProfileRevision ?? localUser.updatedAt,
+    professionalProfile: localUser.professionalDocumentProfile ?? null,
     sessionId: active.sessionId,
     userId: active.user.id,
     name: active.user.name,
@@ -95,17 +105,55 @@ function source(
   kind: SigningSourceKind,
   id: string,
   updatedAt: string,
+  expectedSourceHead: string,
+  patientId: string,
+  owner: Owner,
 ) {
   const record = r.context.require(kind, id);
   const entity = record.entity;
-  if (entity.updatedAt !== updatedAt) throw new AppError("A versão do documento mudou.", 409);
   if (
-    record.actor.id !== r.context.actor.id ||
-    ("contentJson" in entity && entity.certification?.approvedByUserId !== r.context.actor.id)
+    entity.updatedAt !== updatedAt ||
+    expectedSourceHead !== record.revision.head ||
+    entity.patientId !== patientId
   )
-    throw new AppError("A versão deve estar aprovada pelo médico signatário.", 403);
-  const consultation = kind === "consultation" ? r.encounters.signingSnapshot(id) : undefined;
+    throw new AppError("O paciente ou a versão do documento mudou.", 409);
   const patient = r.context.patient(entity.patientId);
+  const consultation = kind === "consultation" ? r.encounters.signingSnapshot(id) : undefined;
+  const approved =
+    kind === "consultation"
+      ? undefined
+      : readApprovedDocument(r.context, { kind, sourceId: id, expectedSourceHead, patientId });
+  if (approved) {
+    const issue = approved.issue;
+    const identity = issue.identity;
+    const issuer = identity.issuer;
+    if (
+      issue.mode !== "electronic_candidate" ||
+      identity.kind !== "complete" ||
+      issuer.userId !== owner.userId ||
+      issuer.name !== owner.name ||
+      issuer.profileRevision !== owner.profileRevision ||
+      issuer.signingIdentityDigest !== owner.identityDigest ||
+      r.context.intent(issuer.professionalProfile) !== r.context.intent(owner.professionalProfile)
+    )
+      throw new AppError("Revise a emissão com a identidade atual do médico signatário.", 409);
+    if (identity.attestation.patientDemographicsHead !== patient.revision.head)
+      throw new AppError(
+        "O cadastro conferido do paciente mudou. Revise novamente a emissão.",
+        409,
+      );
+    if (kind === "prescription") {
+      const prescription = r.context.require("prescription", id).entity;
+      requirePrescriptionDelivery(prescription, "electronic", new Date().toISOString());
+      requirePrescriptionClinicalOutput(r.context, prescription);
+    }
+    if (
+      issue.layout &&
+      r.context.require("letterhead", issue.layout.letterheadId).revision.head !==
+        issue.layout.sourceHead
+    )
+      throw new AppError("O timbrado aprovado mudou. Revise novamente a emissão.", 409);
+  }
   const existing = r.context
     .list("patientDocument", entity.patientId)
     .find(
@@ -117,6 +165,7 @@ function source(
   if (existing) throw new AppError("Esta versão já possui um PDF assinado.", 409);
   return {
     patientId: entity.patientId,
+    approved,
     consultationId: "consultationId" in entity ? entity.consultationId : id,
     previousSignedPdfSha256: consultation?.previousSignedPdfSha256,
     previousSourceHead: consultation?.previousSourceHead,
@@ -126,118 +175,61 @@ function source(
 }
 function sourceLines(
   r: NativeClinicalRepository,
-  kind: SigningSourceKind,
+  snapshot: Snapshot,
   id: string,
   owner: Owner,
-  letterheadId?: string,
 ): { lines: ClinicalPdfPart[]; options: ClinicalPdfOptions } {
-  const entity = r.context.require(kind, id).entity;
-  const patient = r.context.patient(entity.patientId);
-  const settings = r.administration.settings();
-  const defaults = r.letterheads.list().filter((item) => item.isDefault);
-  const letterhead = letterheadId
-    ? r.letterheads.get(letterheadId)
-    : (defaults.find((item) => item.ownerUserId === owner.userId) ??
-      defaults.find((item) => item.sharedWithClinic));
-  const clinic = letterhead ?? settings;
-  const footer = letterhead?.footerText ?? settings.documentFooter;
-  const finish = (lines: ClinicalPdfPart[]) => ({
-    lines: footer && footer !== unsignedDocumentFooter ? [...lines, "", footer] : lines,
-    options: { logoDataUrl: letterhead?.logoDataUrl, marginMm: letterhead?.marginMm },
-  });
-  const header = [
-    clinic.clinicName || "Pluma Health",
-    ...(letterhead?.headerSubtitle ? [letterhead.headerSubtitle] : []),
-    ...[clinic.clinicAddress, clinic.clinicPhone].filter(Boolean),
-    "Paciente: " + patient.fullName,
+  const approved = snapshot.approved;
+  if (approved) {
+    const presentation = reviewedDocumentPresentation(r.context, approved);
+    return {
+      lines: [presentation.title, ...presentation.lines],
+      options: { logoDataUrl: presentation.logoDataUrl, marginMm: presentation.marginMm },
+    };
+  }
+  const { encounter } = r.encounters.signingSnapshot(id);
+  const patient = r.context.patient(encounter.patientId);
+  const lines: ClinicalPdfPart[] = [
+    snapshot.previousSignedPdfSha256
+      ? "Adendo de atendimento — registro clínico interno"
+      : "Atendimento concluído — registro clínico interno",
+    "Paciente (identificação na revisão para assinatura): " + patient.fullName,
     "CPF: " + patient.documentId,
     "Nascimento: " + patient.dateOfBirth,
-    "Médico: " + owner.name + " - " + owner.crm,
-    "Emissão: " + entity.createdAt,
-    "Versão: " + entity.updatedAt,
+    "Médico responsável pela versão concluída, revisão e assinatura: " +
+      owner.name +
+      " - " +
+      owner.crm,
+    encounter.title,
+    "Data do atendimento: " + encounter.consultationDate,
+    "Início: " + encounter.startedAt,
+    "Conclusão: " + encounter.completedAt,
+    "Identificador da revisão: " + snapshot.head,
+    ...(snapshot.previousSignedPdfSha256
+      ? [
+          "PDF anterior (SHA-256): " + snapshot.previousSignedPdfSha256,
+          "Revisão anterior: " + snapshot.previousSourceHead,
+        ]
+      : []),
     "",
-  ];
-  if ("richTextContentJson" in entity) {
-    const snapshot = r.encounters.signingSnapshot(id);
-    return finish([
-      ...header,
-      snapshot.previousSignedPdfSha256 ? "Adendo de atendimento" : "Atendimento concluído",
-      entity.title,
-      "Data do atendimento: " + entity.consultationDate,
-      "Início: " + entity.startedAt,
-      "Conclusão: " + entity.completedAt,
-      "Identificador da revisão: " + snapshot.head,
-      ...(snapshot.previousSignedPdfSha256
-        ? [
-            "PDF anterior (SHA-256): " + snapshot.previousSignedPdfSha256,
-            "Revisão anterior: " + snapshot.previousSourceHead,
-          ]
-        : []),
-      "",
-      "Motivo: " + entity.reasonForEncounter,
-      { richText: entity.richTextContentJson },
-      "Avaliação: " + entity.assessment,
-      "Conduta: " + entity.plan,
-      ...r.context
-        .list("patientDocument", entity.patientId)
-        .filter(
-          ({ entity: document }) =>
-            document.consultationId === id &&
-            document.signedPdf &&
-            document.signedPdf.sourceKind !== "consultation",
-        )
-        .flatMap(({ entity: document }) => [
-          "Documento vinculado: " + document.title,
-          "SHA-256: " + document.signedPdf!.sha256,
-        ]),
-    ]);
-  }
-  if ("contentJson" in entity)
-    return finish([...header, entity.title, "", { richText: entity.contentJson }]);
-  if ("medications" in entity)
-    return finish([
-      ...header,
-      "Prescrição",
-      "",
-      ...entity.medications.flatMap((m) => [
-        m.medicationName,
-        "Dose: " + m.dosage,
-        "Via: " + m.route,
-        "Frequência: " + m.frequency,
-        "Duração: " + m.duration,
-        "Quantidade: " + m.quantity,
-        m.instructions,
-        "",
+    "Motivo: " + encounter.reasonForEncounter,
+    { richText: encounter.richTextContentJson },
+    "Avaliação: " + encounter.assessment,
+    "Conduta: " + encounter.plan,
+    ...r.context
+      .list("patientDocument", encounter.patientId)
+      .filter(
+        ({ entity: document }) =>
+          document.consultationId === id &&
+          document.signedPdf &&
+          document.signedPdf.sourceKind !== "consultation",
+      )
+      .flatMap(({ entity: document }) => [
+        "Documento vinculado: " + document.title,
+        "SHA-256: " + document.signedPdf!.sha256,
       ]),
-      entity.notes,
-    ]);
-  if ("requestedExams" in entity)
-    return finish([
-      ...header,
-      "Solicitação de exames",
-      "",
-      ...entity.requestedExams,
-      "",
-      "Indicação clínica: " + entity.clinicalIndication,
-      entity.notes,
-    ]);
-  return finish([
-    ...header,
-    "Atestado médico",
-    "Tipo: " +
-      (
-        {
-          attendance: "Comparecimento",
-          medical_leave: "Afastamento",
-          fitness: "Aptidão",
-          other: "Outro",
-        } as const
-      )[entity.certificateType],
-    "",
-    entity.body,
-    ...(entity.startDate ? ["Data inicial: " + entity.startDate] : []),
-    ...(entity.durationDays !== null ? ["Duração (dias): " + entity.durationDays] : []),
-  ]);
+  ];
+  return { lines, options: {} };
 }
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const trustHash = (trust: VidaasConfiguration["trust"]) =>
@@ -307,7 +299,10 @@ type Attempt = {
   mode: ClinicalSigningProvider;
   cpf: string;
   original: Buffer | null;
-  sourceOrigin: "clinical_record" | "external_reviewed";
+  sourceOrigin: "clinical_record";
+  previewSha256?: string;
+  previewPresented?: boolean;
+  cancelled?: boolean;
   aiAssistanceDisclosed?: boolean | undefined;
 };
 
@@ -364,6 +359,19 @@ export function registerNativeVidaasRoutes(
     attempt.oauthSecret?.fill(0);
     attempt.oauthSecret = null;
   };
+  const active = (attempt: Attempt) => {
+    if (attempt.cancelled || attempts.get(attempt.id) !== attempt || Date.now() >= attempt.expires)
+      throw new AppError("Autorização expirada ou cancelada.", 409);
+  };
+  const invalidate = (attempt: Attempt) => {
+    attempt.cancelled = true;
+    if (attempt.phase === "prepared" || attempt.phase === "authorized") remove(attempt);
+  };
+  const requirePreview = (attempt: Attempt, hash: string) => {
+    active(attempt);
+    if (!attempt.previewPresented || !attempt.previewSha256 || hash !== attempt.previewSha256)
+      throw new AppError("Revise a prévia exata desta versão antes de autorizar.", 409);
+  };
   const check = (
     r: NativeClinicalRepository,
     c: Context,
@@ -379,8 +387,12 @@ export function registerNativeVidaasRoutes(
       current.userId !== original.userId
     )
       throw new AppError("Operação não encontrada.", 404);
-    if (!attempts.has(attempt.id) || Date.now() >= attempt.expires)
-      throw new AppError("Autorização expirada.", 409);
+    active(attempt);
+    if (
+      current.identityDigest !== original.identityDigest ||
+      current.profileRevision !== original.profileRevision
+    )
+      throw new AppError("A identidade ou o perfil revisado mudou.", 409);
     if (
       isRemote(attempt.mode) &&
       (!config ||
@@ -414,7 +426,15 @@ export function registerNativeVidaasRoutes(
           (current.localIdentity.cpf !== attempt.cpf || current.localIdentity.crm !== current.crm)))
     )
       throw new AppError("Identidade ou acesso local alterado.", 409);
-    const latest = source(r, attempt.kind, attempt.sourceId, attempt.updatedAt);
+    const latest = source(
+      r,
+      attempt.kind,
+      attempt.sourceId,
+      attempt.updatedAt,
+      attempt.snapshot.head,
+      attempt.snapshot.patientId,
+      current,
+    );
     if (
       latest.head !== attempt.snapshot.head ||
       latest.patientHead !== attempt.snapshot.patientHead ||
@@ -516,30 +536,40 @@ export function registerNativeVidaasRoutes(
     });
   });
   app.post("/api/vidaas/prepare", async (c) => {
-    const input = Schema.decodeUnknownSync(prepareClinicalSigningInput)(await c.req.json());
+    const input = Schema.decodeUnknownSync(prepareClinicalSigningInput, {
+      onExcessProperty: "error",
+    })(await c.req.json());
     const mode = input.provider ?? "vidaas";
     if (input.kind === "consultation" && mode === "serpro")
       throw new AppError(
         "Selecione uma assinatura PAdES incorporada para certificar o atendimento.",
         400,
       );
-    if (input.kind === "consultation" && input.pdfBase64 !== undefined)
-      throw new AppError("A assinatura do atendimento exige o PDF canônico do Pluma.", 400);
-    if (mode === "externalPdf" && (!externalEnabled(c) || input.pdfBase64 !== undefined))
-      throw new AppError("Importação de assinatura externa indisponível para este PDF.", 403);
-    if (input.pdfBase64 !== undefined && input.aiAssistanceDisclosed)
-      throw new AppError("Informe o auxílio de IA no documento canônico, antes de assinar.", 400);
+    if (mode === "externalPdf" && !externalEnabled(c))
+      throw new AppError("Importação de assinatura externa indisponível.", 403);
+    if (input.kind !== "consultation" && input.aiAssistanceDisclosed)
+      throw new AppError("Revise a redação no fluxo de emissão antes de assinar.", 400);
     const config = getConfig(mode);
     const { owner, snapshot, document } = await run(c, "clinical:write", (r) => {
       const currentOwner = authority(r, c, config);
-      const currentSnapshot = source(r, input.kind, input.sourceId, input.expectedUpdatedAt);
+      const currentSnapshot = source(
+        r,
+        input.kind,
+        input.sourceId,
+        input.expectedUpdatedAt,
+        input.expectedSourceHead,
+        input.patientId,
+        currentOwner,
+      );
+      if (!currentOwner.localIdentity && input.confirmIdentityBinding !== true)
+        throw new AppError(
+          "Confirme que este certificado será vinculado ao seu perfil profissional.",
+          409,
+        );
       return {
         owner: currentOwner,
         snapshot: currentSnapshot,
-        document:
-          input.pdfBase64 === undefined
-            ? sourceLines(r, input.kind, input.sourceId, currentOwner, input.letterheadId)
-            : undefined,
+        document: sourceLines(r, currentSnapshot, input.sourceId, currentOwner),
       };
     });
     const cpf = owner.binding?.cpf ?? owner.localIdentity?.cpf ?? input.cpf;
@@ -588,7 +618,7 @@ export function registerNativeVidaasRoutes(
       expires = Date.now() + (mode === "externalPdf" ? 15 : 5) * 60_000;
     const timer = setTimeout(() => {
       const pending = attempts.get(id);
-      if (pending) remove(pending);
+      if (pending) invalidate(pending);
     }, expires - Date.now());
     timer.unref();
     const attempt: Attempt = {
@@ -612,35 +642,28 @@ export function registerNativeVidaasRoutes(
       mode,
       cpf,
       original: null,
-      sourceOrigin: input.pdfBase64 === undefined ? "clinical_record" : "external_reviewed",
+      sourceOrigin: "clinical_record",
       aiAssistanceDisclosed: input.aiAssistanceDisclosed,
     };
     attempts.set(id, attempt);
     try {
       const preparedAt = new Date();
-      let signatureBox: CertificationBox | undefined;
-      if (document) {
-        const rendered = await renderClinicalSourcePdfWithLayout(document.lines, {
-          ...document.options,
-          ...(mode === "serpro"
-            ? {}
-            : {
-                certification: {
-                  physician: owner.name + " - " + owner.crm,
-                  revision: snapshot.head,
-                  at: preparedAt,
-                  qr: encodeQrMatrix("https://validar.iti.gov.br/"),
-                  aiAssistanceDisclosed: input.aiAssistanceDisclosed,
-                },
-              }),
-        });
-        bytes = rendered.pdf;
-        signatureBox = rendered.signatureBox;
-      } else {
-        if (input.pdfBase64 === undefined) throw new AppError("PDF inválido.", 400);
-        bytes = Buffer.from(input.pdfBase64, "base64");
-        if (bytes.toString("base64") !== input.pdfBase64) throw new AppError("PDF inválido.", 400);
-      }
+      const rendered = await renderClinicalSourcePdfWithLayout(document.lines, {
+        ...document.options,
+        ...(mode === "serpro"
+          ? {}
+          : {
+              certification: {
+                physician: owner.name + " - " + owner.crm,
+                revision: snapshot.head,
+                at: preparedAt,
+                qr: encodeQrMatrix("https://validar.iti.gov.br/"),
+                aiAssistanceDisclosed: input.aiAssistanceDisclosed,
+              },
+            }),
+      });
+      bytes = rendered.pdf;
+      const signatureBox: CertificationBox | undefined = rendered.signatureBox;
       attempt.prepared =
         mode === "serpro" || mode === "externalPdf"
           ? await prepareDetachedClinicalPdf(bytes)
@@ -653,8 +676,18 @@ export function registerNativeVidaasRoutes(
             );
       if (mode === "serpro") attempt.original = attempt.prepared.pdf;
       await run(c, "clinical:write", (r) => check(r, c, attempt, getConfig(attempt.mode)));
+      active(attempt);
+      attempt.previewSha256 = digest(attempt.original ?? attempt.prepared.pdf);
       attempt.phase = "prepared";
-      return c.json({ attemptId: id, expiresAt: new Date(expires).toISOString() }, 201);
+      return c.json(
+        {
+          attemptId: id,
+          expiresAt: new Date(expires).toISOString(),
+          sourceHead: snapshot.head,
+          previewSha256: attempt.previewSha256,
+        },
+        201,
+      );
     } catch (error) {
       remove(attempt);
       if (error instanceof ClinicalPdfLayoutError) throw new AppError(error.message, 400);
@@ -667,8 +700,9 @@ export function registerNativeVidaasRoutes(
     const a = find(c);
     await run(c, "clinical:write", (r) => check(r, c, a, getConfig(a.mode)));
     if (a.phase !== "prepared" || !a.prepared) throw new AppError("Prévia indisponível.", 409);
-    // User-supplied PDFs remain download-only even if the request asks for inline display.
-    const inline = a.sourceOrigin === "clinical_record" && c.req.query("view") === "inline";
+    active(a);
+    a.previewPresented = true;
+    const inline = c.req.query("view") === "inline";
     return new Response(Uint8Array.from(a.original ?? a.prepared.pdf), {
       headers: {
         "Content-Type": inline ? "application/pdf" : "application/octet-stream",
@@ -684,15 +718,25 @@ export function registerNativeVidaasRoutes(
     const a = find(c);
     await run(c, "clinical:write", (r) => check(r, c, a, getConfig(a.mode)));
     if (a.phase !== "prepared" || !a.prepared) throw new AppError("Prévia indisponível.", 409);
-    return c.json({ pdfBase64: (a.original ?? a.prepared.pdf).toString("base64") }, 200, {
-      "Cache-Control": "no-store",
-    });
+    active(a);
+    a.previewPresented = true;
+    const pdf = a.original ?? a.prepared.pdf;
+    return c.json(
+      { pdfBase64: pdf.toString("base64"), previewSha256: digest(pdf), sizeBytes: pdf.length },
+      200,
+      {
+        "Cache-Control": "no-store",
+      },
+    );
   });
   app.post("/api/vidaas/attempts/:id/begin", async (c) => {
     const a = find(c),
       config = getConfig(a.mode);
-    Schema.decodeUnknownSync(Schema.Struct({ reviewed: Schema.Literal(true) }))(await c.req.json());
+    const input = Schema.decodeUnknownSync(
+      Schema.Struct({ reviewed: Schema.Literal(true), previewSha256: Schema.String }),
+    )(await c.req.json());
     const current = await run(c, "clinical:write", (r) => check(r, c, a, config));
+    requirePreview(a, input.previewSha256);
     if (
       !isRemote(a.mode) ||
       a.phase !== "prepared" ||
@@ -725,6 +769,7 @@ export function registerNativeVidaasRoutes(
         throw new Error("Unsupported QR authorization");
       a.authorizationKind = authorization.kind;
       await run(c, "clinical:write", (r) => check(r, c, a, getConfig(a.mode)));
+      active(a);
       a.phase = "authorized";
       return c.json(authorization, 200, { "Cache-Control": "no-store" });
     } catch {
@@ -735,6 +780,7 @@ export function registerNativeVidaasRoutes(
   app.post("/api/vidaas/attempts/:id/poll", async (c) => {
     const a = find(c);
     await run(c, "clinical:write", (r) => check(r, c, a, getConfig(a.mode)));
+    active(a);
     if (
       !isRemote(a.mode) ||
       a.phase !== "authorized" ||
@@ -752,6 +798,7 @@ export function registerNativeVidaasRoutes(
         status: await a.provider.pollAuthorization(),
       });
       await run(c, "clinical:write", (r) => check(r, c, a, getConfig(a.mode)));
+      active(a);
       if (status.status === "denied") remove(a);
       else {
         a.qrReady = status.status === "authorized";
@@ -809,6 +856,10 @@ export function registerNativeVidaasRoutes(
                 }
               : {}),
             sourceSha256: a.prepared!.sourceSha256,
+            previewSha256: a.previewSha256,
+            ...(a.snapshot.approved
+              ? { issueReviewDigest: a.snapshot.approved.issue.reviewDigest }
+              : {}),
             pdfSha256: pdfHash,
             contentSha256: result.contentSha256,
             certificateSha256: result.certificateSha256,
@@ -841,6 +892,15 @@ export function registerNativeVidaasRoutes(
               contentBase64: detachedCms.toString("base64"),
             })
           : null;
+        const detachedSignature =
+          detached && detachedCms
+            ? {
+                id: detached.id,
+                sha256: digest(detachedCms),
+                sizeBytes: detachedCms.length,
+                mimeType: "application/pkcs7-signature" as const,
+              }
+            : undefined;
         const document = r.documents.createArchiveReceipt(
           {
             ...common,
@@ -862,6 +922,10 @@ export function registerNativeVidaasRoutes(
             policyOid: result.policyOid,
             sourceKind: a.kind,
             sourceOrigin: a.sourceOrigin,
+            ...(a.previewSha256 ? { previewSha256: a.previewSha256 } : {}),
+            ...(a.snapshot.approved
+              ? { issueReviewDigest: a.snapshot.approved.issue.reviewDigest }
+              : {}),
             sourceId: a.sourceId,
             sourceHead: a.snapshot.head,
             sourceUpdatedAt: a.updatedAt,
@@ -876,7 +940,9 @@ export function registerNativeVidaasRoutes(
                 }
               : {}),
             sha256: pdfHash,
-            ...(detached ? { detachedSignatureDocumentId: detached.id } : {}),
+            ...(detachedSignature
+              ? { detachedSignatureDocumentId: detachedSignature.id, detachedSignature }
+              : {}),
             contentSha256: result.contentSha256,
             certificateSha256: result.certificateSha256,
             evidenceDocumentId: archived.documentId,
@@ -888,7 +954,10 @@ export function registerNativeVidaasRoutes(
         return {
           documentId: document.id,
           sha256: pdfHash,
-          ...(detached ? { detachedSignatureDocumentId: detached.id } : {}),
+          sourceHead: a.snapshot.head,
+          ...(detachedSignature
+            ? { detachedSignatureDocumentId: detachedSignature.id, detachedSignature }
+            : {}),
         };
       }),
       201,
@@ -907,6 +976,7 @@ export function registerNativeVidaasRoutes(
       }),
     )(await c.req.json());
     await run(c, "clinical:write", (r) => check(r, c, a, config));
+    active(a);
     if (
       !isRemote(a.mode) ||
       a.phase !== "authorized" ||
@@ -952,10 +1022,12 @@ export function registerNativeVidaasRoutes(
     const input = Schema.decodeUnknownSync(
       Schema.Struct({
         reviewed: Schema.Literal(true),
+        previewSha256: Schema.String,
         algorithm: Schema.Literals(["sha256", "sha512"]),
       }),
     )(await c.req.json());
     await run(c, "clinical:write", (r) => check(r, c, a, getConfig(a.mode)));
+    requirePreview(a, input.previewSha256);
     if (a.mode !== "serpro" || a.phase !== "prepared" || !a.original)
       throw new AppError("Autorização indisponível.", 409);
     a.phase = "authorized";
@@ -966,13 +1038,15 @@ export function registerNativeVidaasRoutes(
     if (a.mode !== "externalPdf" || !externalEnabled(c) || a.phase !== "prepared" || !a.prepared)
       throw new AppError("Importação de assinatura indisponível.", 409);
     await run(c, "clinical:write", (r) => check(r, c, a, getConfig(a.mode)));
-    const { reviewed, pdfBase64 } = Schema.decodeUnknownSync(
+    const { reviewed, pdfBase64, previewSha256 } = Schema.decodeUnknownSync(
       Schema.Struct({
         reviewed: Schema.Literal(true),
+        previewSha256: Schema.String,
         pdfBase64: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(14 * 1024 * 1024)),
       }),
       { onExcessProperty: "error" },
     )(await c.req.json());
+    requirePreview(a, previewSha256);
     if (!reviewed || a.phase !== "prepared" || !a.prepared)
       throw new AppError("Revise o PDF antes de importar.", 409);
     a.phase = "signing";
@@ -1005,11 +1079,13 @@ export function registerNativeVidaasRoutes(
     Schema.Struct({
       provider: Schema.Literal("windows"),
       reviewed: Schema.Literal(true),
+      previewSha256: Schema.optionalKey(Schema.String),
       fingerprint: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
     }),
     Schema.Struct({
       provider: Schema.Literal("a1"),
       reviewed: Schema.Literal(true),
+      previewSha256: Schema.optionalKey(Schema.String),
       password: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
       pkcs12Base64: Schema.optionalKey(
         Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1398104)),
@@ -1018,6 +1094,7 @@ export function registerNativeVidaasRoutes(
     Schema.Struct({
       provider: Schema.Literal("pkcs11"),
       reviewed: Schema.Literal(true),
+      previewSha256: Schema.optionalKey(Schema.String),
       password: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
     }),
   ]);
@@ -1165,6 +1242,8 @@ export function registerNativeVidaasRoutes(
       ]),
     )(await c.req.json());
     await run(c, "clinical:write", (r) => check(r, c, a, getConfig(a.mode)));
+    active(a);
+    if (input.provider !== "serpro") requirePreview(a, input.previewSha256 ?? "");
     if (
       a.mode !== input.provider ||
       !a.prepared ||
@@ -1220,9 +1299,7 @@ export function registerNativeVidaasRoutes(
       )
         throw new AppError("Operação não encontrada.", 404);
     });
-    if (a.phase === "signing" || a.phase === "authorizing")
-      throw new AppError("Operação em andamento.", 409);
-    remove(a);
+    invalidate(a);
     return c.json({ cancelled: true });
   });
   return (sessionIds?: readonly string[], userId?: string) => {
@@ -1230,6 +1307,6 @@ export function registerNativeVidaasRoutes(
       userId !== undefined
         ? owner.userId === userId
         : !sessionIds || sessionIds.includes(owner.sessionId);
-    for (const attempt of attempts.values()) if (matches(attempt.owner)) remove(attempt);
+    for (const attempt of attempts.values()) if (matches(attempt.owner)) invalidate(attempt);
   };
 }

@@ -48,6 +48,7 @@ export class PrivateForm {
     this.state = { phase: this.loaded ? "ready" : "loading", payload: null, error: null };
   }
   snapshot = () => this.state;
+  confirmedRevision = () => this.revision;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {

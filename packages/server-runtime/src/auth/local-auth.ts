@@ -1,3 +1,7 @@
+import {
+  professionalDocumentProfileSchema,
+  type ProfessionalDocumentProfile,
+} from "@pluma/contracts/clinical/document-identity";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Schema } from "effect";
 import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
@@ -46,6 +50,8 @@ const LocalPinRecordSchema = Schema.Struct({
 });
 
 const LocalUserRecordSchema = Schema.Struct({
+  professionalDocumentProfile: Schema.optionalKey(Schema.NullOr(professionalDocumentProfileSchema)),
+  documentProfileRevision: Schema.optionalKey(Schema.NonEmptyString),
   id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
   name: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(120)),
   email: Schema.String.check(Schema.isMaxLength(254)),
@@ -374,6 +380,8 @@ export function toPublicUser(user: LocalUserRecord): UserSession {
     ? Math.max(0, USER_PIN_MAX_ATTEMPTS - (user.pin?.failedAttempts ?? 0))
     : 0;
   return Schema.decodeUnknownSync(userSessionSchema)({
+    professionalDocumentProfile: user.professionalDocumentProfile ?? null,
+    documentProfileRevision: user.documentProfileRevision ?? user.updatedAt,
     id: user.id,
     name: user.name,
     email: user.email,
@@ -703,16 +711,27 @@ export function updateOwnLocalProfile(
     name?: string | undefined;
     crm?: string | null | undefined;
     specialty?: string | null | undefined;
+    professionalDocumentProfile?: ProfessionalDocumentProfile | null;
   },
 ): UserSession {
   const { revision, state } = readLocalAuthState(vault);
   const index = state.users.findIndex((user) => user.id === actor.id);
   if (index < 0) throw new AppError("Usuário não encontrado.", 404);
   const existing = state.users[index]!;
+  const requestedCrm = input.crm !== undefined ? normalizeOptionalText(input.crm) : existing.crm;
+  const profile =
+    input.professionalDocumentProfile !== undefined
+      ? input.professionalDocumentProfile
+      : requestedCrm !== existing.crm
+        ? null
+        : (existing.professionalDocumentProfile ?? null);
+  const crm = profile ? `CRM/${profile.crmUf} ${profile.crmNumber}` : requestedCrm;
   const updated: LocalUserRecord = {
     ...existing,
+    professionalDocumentProfile: profile,
+    documentProfileRevision: newId(),
     name: input.name !== undefined ? input.name.trim() : existing.name,
-    crm: input.crm !== undefined ? normalizeOptionalText(input.crm) : existing.crm,
+    crm,
     specialty:
       input.specialty !== undefined ? normalizeOptionalText(input.specialty) : existing.specialty,
     updatedAt: new Date().toISOString(),

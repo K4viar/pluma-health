@@ -3,6 +3,18 @@ import { plumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
 import { VaultLifecycleError } from "@pluma/contracts/vault";
 import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import {
+  encounterDocumentSchema,
+  type EncounterDocument,
+} from "@pluma/contracts/clinical/encounter-documents";
+import type { PrepareDocumentReview } from "@pluma/contracts/clinical/document-review";
+import {
+  prepareSyntheticDocument,
+  requireReviewableDocument,
+  confirmSyntheticDocument,
+  readActiveSyntheticEditorScope,
+  syntheticReviewWarnings,
+} from "../../../quality/fixtures/document-review";
 import { NativeBackupService } from "@pluma/server-runtime/native-backup";
 import { readNativeJob } from "@pluma/projections/jobs";
 import { nativeGraphPolicy } from "@pluma/projections/integrity";
@@ -529,16 +541,78 @@ test("selective automatic archive preserves approved versions and amendments, ex
     contentJson: body("DRAFT_PRIVATE_SENTINEL"),
   });
   expect(create.status).toBe(201);
-  const draft = (await create.json()).document;
+  const readDocument = Schema.decodeUnknownSync(
+    Schema.Struct({ document: encounterDocumentSchema }),
+  );
+  const draft = readDocument(await create.json()).document;
   const patch = (input: unknown) => api.send(endpoint + "/" + draft.id, "PATCH", input);
-  const approved = await patch({
-    expectedUpdatedAt: draft.updatedAt,
-    contentJson: body("APPROVED_ORIGINAL_SENTINEL"),
-    approval: { action: "certify", reason: "Revisão clínica final" },
-  });
-  expect(approved.status).toBe(200);
-  const original = (await approved.json()).document;
-  expect(original.certification.version).toBe(1);
+  const reviewInput = async (
+    record: EncounterDocument,
+    operation: "certify" | "amend",
+    text: string,
+  ): Promise<PrepareDocumentReview> => {
+    if (!record.sourceHead) throw new Error("Documento sintético sem revisão de origem.");
+    return {
+      target: {
+        operation,
+        id: record.id,
+        expectedUpdatedAt: record.updatedAt,
+        expectedSourceHead: record.sourceHead,
+      },
+      editorScope: await readActiveSyntheticEditorScope(
+        (path, method, data) => api.send(path, method, data),
+        patient.id,
+        consultation.id,
+      ),
+      mode: "clinical_record",
+      content: {
+        kind: "encounterDocument",
+        purpose: { kind: "internal_record" },
+        documentKind: record.kind,
+        title: record.title,
+        templateId: record.templateId,
+        contentJson: body(text),
+      },
+    };
+  };
+  const approve = async (
+    record: EncounterDocument,
+    operation: "certify" | "amend",
+    text: string,
+    reason: string,
+  ) => {
+    const review = requireReviewableDocument(
+      await prepareSyntheticDocument(api.send, await reviewInput(record, operation, text)),
+    );
+    const warnings = syntheticReviewWarnings(review);
+    const result = await confirmSyntheticDocument(api.send, review, {
+      requestId: crypto.randomUUID(),
+      amendmentReason: reason,
+      ...(warnings.length && {
+        warningOverride: { acknowledged: true, reviewedWarnings: warnings, reason },
+      }),
+    });
+    if (result.kind !== "encounterDocument")
+      throw new Error("Revisão não corresponde ao documento sintético.");
+    return result.entity;
+  };
+  // Direct legacy certification is no longer accepted; use the exact same review as the clients.
+  expect(
+    (
+      await patch({
+        expectedUpdatedAt: draft.updatedAt,
+        contentJson: body("BYPASS_SENTINEL"),
+        approval: { action: "certify", reason: "Revisão clínica final" },
+      })
+    ).status,
+  ).toBe(409);
+  const original = await approve(
+    draft,
+    "certify",
+    "APPROVED_ORIGINAL_SENTINEL",
+    "Revisão clínica final",
+  );
+  expect(original.certification?.version).toBe(1);
   expect(
     (await patch({ expectedUpdatedAt: original.updatedAt, contentJson: body("NOT_APPROVED") }))
       .status,
@@ -546,21 +620,20 @@ test("selective automatic archive preserves approved versions and amendments, ex
   expect((await api.send(endpoint + "/" + draft.id, "DELETE", { reason: "Teste" })).status).toBe(
     409,
   );
-  const amended = await patch({
-    expectedUpdatedAt: original.updatedAt,
-    contentJson: body("APPROVED_AMENDMENT_SENTINEL"),
-    approval: { action: "amend", reason: "Correção clínica registrada" },
-  });
-  expect(amended.status).toBe(200);
-  const corrected = (await amended.json()).document;
-  expect(corrected.certification.version).toBe(2);
+  const corrected = await approve(
+    original,
+    "amend",
+    "APPROVED_AMENDMENT_SENTINEL",
+    "Correção clínica registrada",
+  );
+  expect(corrected.certification?.version).toBe(2);
   expect(
     (
-      await patch({
-        expectedUpdatedAt: original.updatedAt,
-        contentJson: body("STALE"),
-        approval: { action: "amend", reason: "Revisão desatualizada" },
-      })
+      await api.send(
+        "/api/document-reviews/prepare",
+        "POST",
+        await reviewInput(original, "amend", "STALE"),
+      )
     ).status,
   ).toBe(409);
   expect(
@@ -656,6 +729,8 @@ test("selective automatic archive preserves approved versions and amendments, ex
   expect(combined).not.toContain("UNAPPROVED_SENTINEL");
   expect(combined).not.toContain("RAW_TRANSCRIPT_SENTINEL");
   expect(combined).not.toContain("NOT_APPROVED");
+  expect(combined).not.toContain("BYPASS_SENTINEL");
+  expect(combined).not.toContain("STALE");
   const repeatResponse = await api.send("/api/vault/snapshots", "POST", {
     requestId: crypto.randomUUID(),
     kind: "clinical",

@@ -27,7 +27,7 @@ FEATURES = {
     "agenda": ["clinical-agenda-labs-flow", "google-calendar", "responsive-keyboard"],
     "assistant": ["realtime-ai-clinical-flow", "patient-clinical-flow", "linked-ai-choice"],
     "dashboard": ["smoke", "patient-clinical-flow"],
-    "encounters": ["patient-clinical-flow", "remote-microphone", "realtime-ai-clinical-flow", "acoustic-review", "documents-print-flow", "connect-delta-handover"],
+    "encounters": ["patient-clinical-flow", "remote-microphone", "realtime-ai-clinical-flow", "acoustic-review", "documents-print-flow", "connect-delta-handover", "signed-original-share"],
     "library": ["library-pdf-import", "semantic-template-editor", "rx-library"],
     "medcalc": ["medcalc-hub-and-clinical-workflows", "clinical-agenda-labs-flow"],
     "mobile-capture": ["remote-microphone", "realtime-ai-clinical-flow", "connect-delta-handover", "linked-ai-choice"],
@@ -38,11 +38,12 @@ FEATURES = {
         "patient-overview-density", "encounter-form-ergonomics", "connect-delta-handover",
         "vital-correction", "chart-draft-ai-race", "lab-chart-context",
         "omni-chart-context", "chart-amendment-guard", "linked-ai-choice", "private-draft-context-loss",
+        "rx-editor-review", "signed-original-share", "document-revision-history", "document-purpose-flow",
     ],
     "patients": ["patient-clinical-flow", "responsive-keyboard", "clinical-agenda-labs-flow"],
-    "print-page.tsx": ["documents-print-flow"],
+    "print-page.tsx": ["documents-print-flow", "signed-original-share"],
     "native-backup-panel.tsx": ["settings-backup-pairing", "native-vault"],
-    "vidaas-signing-panel.tsx": ["documents-print-flow", "patient-clinical-flow", "signing-diagnostics"],
+    "vidaas-signing-panel.tsx": ["documents-print-flow", "patient-clinical-flow", "signing-diagnostics", "signed-original-share"],
 }
 # Only isolated route modules are eligible for reduced journeys. Auth, vault,
 # patient identity, shared server services and unknown routes remain full-browser scope.
@@ -51,7 +52,7 @@ SERVER_JOURNEYS = {
     "native-google-calendar-routes.ts": ["google-calendar", "clinical-agenda-labs-flow"],
     "native-library-routes.ts": ["library-pdf-import", "semantic-template-editor", "rx-library", "patient-clinical-flow", "realtime-ai-clinical-flow"],
     "native-ocr-routes.ts": ["ocr-lab-extraction", "clinical-agenda-labs-flow", "library-pdf-import", "lab-chart-context"],
-    "native-vidaas-routes.ts": ["documents-print-flow", "patient-clinical-flow"],
+    "native-vidaas-routes.ts": ["documents-print-flow", "patient-clinical-flow", "signed-original-share"],
 }
 DOC_ROOTS = {"README.md", "CONTRIBUTING.md", "AGENTS.md", "LICENSE", "SECURITY.md", "THIRD_PARTY_NOTICES.md"}
 

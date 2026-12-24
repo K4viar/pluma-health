@@ -1,7 +1,12 @@
+import {
+  initialProfessionalDocumentProfileForm,
+  readProfessionalDocumentProfileForm,
+  professionalCrmUfs,
+} from "@pluma/contracts/clinical/document-identity";
 import type { UserSession } from "@pluma/contracts/auth";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button, Field, Input, Panel } from "../../components/ui/primitives";
+import { Button, Field, Input, Panel, Select } from "../../components/ui/primitives";
 import { changePassword, queryKeys, removeMyPin, setMyPin, updateMyProfile } from "../../lib/api";
 import { nativeKeys } from "../../lib/native-private-state";
 import { useWebSocketStatus } from "../websocket";
@@ -11,6 +16,9 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
   const [name, setName] = useState(user.name);
   const [crm, setCrm] = useState(user.crm ?? "");
   const [specialty, setSpecialty] = useState(user.specialty ?? "");
+  const [documentProfile, setDocumentProfile] = useState(() =>
+    initialProfessionalDocumentProfileForm(user.professionalDocumentProfile),
+  );
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -18,6 +26,7 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
         name: name.trim(),
         crm: crm.trim() || null,
         specialty: specialty.trim() || null,
+        professionalDocumentProfile: readProfessionalDocumentProfileForm(documentProfile),
       }),
     onSuccess: async () => {
       await Promise.all([
@@ -55,7 +64,12 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
             <Input
               maxLength={120}
               placeholder="CRM/SP 123456"
-              value={crm}
+              value={
+                documentProfile.enabled
+                  ? [documentProfile.crmUf, documentProfile.crmNumber].filter(Boolean).join(" ")
+                  : crm
+              }
+              disabled={documentProfile.enabled}
               onChange={(event) => setCrm(event.target.value)}
             />
           </Field>
@@ -68,6 +82,109 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
             />
           </Field>
         </div>
+        <fieldset className="grid gap-3 rounded border border-clinical-border p-3">
+          <legend className="text-sm font-semibold">Identificação para documentos médicos</legend>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={documentProfile.enabled}
+              onChange={(event) =>
+                setDocumentProfile((p) => ({ ...p, enabled: event.target.checked }))
+              }
+            />
+            Informar e confirmar meu perfil profissional
+          </label>
+          <p className="text-xs text-clinical-muted">
+            Dados autodeclarados; o Pluma não verifica a inscrição no conselho. Sem esse perfil, o
+            registro clínico interno permanece disponível.
+          </p>
+          {documentProfile.enabled && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Número do CRM">
+                  <Input
+                    required
+                    value={documentProfile.crmNumber}
+                    inputMode="numeric"
+                    onChange={(event) =>
+                      setDocumentProfile((p) => ({ ...p, crmNumber: event.target.value }))
+                    }
+                  />
+                </Field>
+                <Field label="UF do CRM">
+                  <Select
+                    required
+                    value={documentProfile.crmUf}
+                    onChange={(event) =>
+                      setDocumentProfile((p) => ({ ...p, crmUf: event.target.value }))
+                    }
+                  >
+                    <option value="">Selecionar</option>
+                    {professionalCrmUfs.map((uf) => (
+                      <option key={uf} value={uf}>
+                        {uf}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+              <Field label="RQE">
+                <Select
+                  required
+                  value={documentProfile.rqeStatus}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === "" || value === "number" || value === "none_declared")
+                      setDocumentProfile((p) => ({ ...p, rqeStatus: value }));
+                  }}
+                >
+                  <option value="">Conferir</option>
+                  <option value="number">Possuo RQE</option>
+                  <option value="none_declared">Não possuo RQE para informar</option>
+                </Select>
+              </Field>
+              {documentProfile.rqeStatus === "number" && (
+                <Field label="Número do RQE">
+                  <Input
+                    required
+                    inputMode="numeric"
+                    value={documentProfile.rqeNumber}
+                    onChange={(event) =>
+                      setDocumentProfile((p) => ({ ...p, rqeNumber: event.target.value }))
+                    }
+                  />
+                </Field>
+              )}
+              <Field label="Telefone profissional">
+                <Input
+                  type="tel"
+                  value={documentProfile.phone}
+                  onChange={(event) =>
+                    setDocumentProfile((p) => ({ ...p, phone: event.target.value }))
+                  }
+                />
+              </Field>
+              <Field label="E-mail profissional">
+                <Input
+                  type="email"
+                  value={documentProfile.email}
+                  onChange={(event) =>
+                    setDocumentProfile((p) => ({ ...p, email: event.target.value }))
+                  }
+                />
+              </Field>
+              <Field label="Endereço profissional">
+                <Input
+                  required
+                  value={documentProfile.address}
+                  onChange={(event) =>
+                    setDocumentProfile((p) => ({ ...p, address: event.target.value }))
+                  }
+                />
+              </Field>
+            </>
+          )}
+        </fieldset>
         {mutation.error ? (
           <p role="alert" className="text-sm text-clinical-danger-ink">
             {mutation.error.message}

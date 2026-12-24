@@ -72,6 +72,7 @@ test("global encounter filters, signed document revisions and reversible trash v
       expectedUpdatedAt: updated.updatedAt,
     });
     expect(complete.status).toBe(200);
+    const closed = readConsultation(await complete.json()).consultation;
     const list = async (query = "") =>
       readEncounters(await (await api.send("/api/encounters" + query)).json()).encounters;
     expect((await list()).map(({ id }) => id)).toEqual([second.id, first.id]);
@@ -112,6 +113,13 @@ test("global encounter filters, signed document revisions and reversible trash v
         ],
       },
     };
+    // Preserve all global filters above; typing new documents requires an active encounter.
+    expect((await api.send(location, "POST", request)).status).toBe(409);
+    const reopened = await api.send(`/api/consultations/${first.id}/reopen`, "POST", {
+      expectedUpdatedAt: closed.updatedAt,
+      reason: "Reabertura sintética para revisar documentos",
+    });
+    expect(reopened.status).toBe(200);
     expect(
       (await api.send(location, "POST", { ...request, templateId: crypto.randomUUID() })).status,
     ).toBe(404);
@@ -122,9 +130,10 @@ test("global encounter filters, signed document revisions and reversible trash v
       '<p style="text-align:center"><strong>&lt;sintético&gt;</strong></p>',
     );
     expect(document.patientId).toBe(p1.id);
-    expect(readDocument(await (await api.send(location, "POST", request)).json()).document.id).toBe(
-      document.id,
-    );
+    const replay = readDocument(await (await api.send(location, "POST", request)).json()).document;
+    expect(replay.id).toBe(document.id);
+    expect(replay.sourceHead).toBe(document.sourceHead);
+    expect(document.sourceHead).toBeDefined();
     const other = await api.send(location, "POST", { title: "Anexo" });
     expect(other.status).toBe(201);
     expect(readDocuments(await (await api.send(location)).json()).documents).toHaveLength(2);
@@ -190,6 +199,19 @@ test("global encounter filters, signed document revisions and reversible trash v
     expect(readDocuments(await (await api.send(location)).json()).documents).toHaveLength(2);
 
     const consult = `/api/consultations/${first.id}`;
+    const active = readConsultation(await (await api.send(consult)).json()).consultation;
+    expect(
+      (await api.send(consult + "/complete", "POST", { expectedUpdatedAt: active.updatedAt }))
+        .status,
+    ).toBe(200);
+    // A network replay after closure retrieves the original successful result, never creates a third document.
+    const afterClosure = await api.send(location, "POST", request);
+    expect(afterClosure.status).toBe(201);
+    expect(readDocument(await afterClosure.json()).document.sourceHead).toBe(document.sourceHead);
+    expect(readDocuments(await (await api.send(location)).json()).documents).toHaveLength(2);
+    expect(
+      (await api.send(location, "POST", { ...request, requestId: crypto.randomUUID() })).status,
+    ).toBe(409);
     expect((await api.send(consult, "DELETE")).status).toBe(200);
     expect(await list()).toMatchObject([{ id: second.id }]);
     expect(await list("?trashed=1")).toMatchObject([{ id: first.id }]);

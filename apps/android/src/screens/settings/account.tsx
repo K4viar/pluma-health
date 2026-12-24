@@ -1,3 +1,8 @@
+import {
+  initialProfessionalDocumentProfileForm,
+  readProfessionalDocumentProfileForm,
+  professionalCrmUfs,
+} from "@pluma/contracts/clinical/document-identity";
 import { useState } from "react";
 import { View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +24,9 @@ export function Profile({ hub, user }: ScreenProps) {
   const [name, setName] = useState(user.name),
     [crm, setCrm] = useState(user.crm ?? ""),
     [specialty, setSpecialty] = useState(user.specialty ?? "");
+  const [documentProfile, setDocumentProfile] = useState(() =>
+    initialProfessionalDocumentProfileForm(user.professionalDocumentProfile),
+  );
   const [password, setPassword] = useState(""),
     [next, setNext] = useState(""),
     [confirm, setConfirm] = useState(""),
@@ -34,12 +42,96 @@ export function Profile({ hub, user }: ScreenProps) {
     <>
       <Section title="Meu perfil">
         <Field label="Nome" value={name} onChangeText={setName} />
-        <Field label="CRM" value={crm} onChangeText={setCrm} />
+        <Field
+          label="CRM"
+          value={
+            documentProfile.enabled
+              ? [documentProfile.crmUf, documentProfile.crmNumber].filter(Boolean).join(" ")
+              : crm
+          }
+          editable={!documentProfile.enabled}
+          onChangeText={setCrm}
+        />
         <Field label="Especialidade" value={specialty} onChangeText={setSpecialty} />
+        <Message>
+          Identificação profissional autodeclarada. O Pluma não verifica inscrição no conselho. Sem
+          perfil, mantenha o atendimento e registro clínico interno.
+        </Message>
+        <SelectField
+          label="Perfil para documentos médicos"
+          options={
+            [
+              ["internal", "Somente registro interno"],
+              ["complete", "Informar e confirmar perfil"],
+            ] as const
+          }
+          value={documentProfile.enabled ? "complete" : "internal"}
+          onChange={(value) => setDocumentProfile((p) => ({ ...p, enabled: value === "complete" }))}
+        />
+        {documentProfile.enabled && (
+          <>
+            <Field
+              label="Número do CRM"
+              keyboardType="number-pad"
+              value={documentProfile.crmNumber}
+              onChangeText={(value) => setDocumentProfile((p) => ({ ...p, crmNumber: value }))}
+            />
+            <SelectField
+              label="UF do CRM"
+              options={professionalCrmUfs.map((uf) => [uf, uf] as const)}
+              value={documentProfile.crmUf}
+              onChange={(value) => setDocumentProfile((p) => ({ ...p, crmUf: value }))}
+            />
+            <SelectField
+              label="RQE"
+              options={
+                [
+                  ["", "Conferir"],
+                  ["number", "Possuo RQE"],
+                  ["none_declared", "Não possuo RQE para informar"],
+                ] as const
+              }
+              value={documentProfile.rqeStatus}
+              onChange={(value) => setDocumentProfile((p) => ({ ...p, rqeStatus: value }))}
+            />
+            {documentProfile.rqeStatus === "number" && (
+              <Field
+                label="Número do RQE"
+                keyboardType="number-pad"
+                value={documentProfile.rqeNumber}
+                onChangeText={(value) => setDocumentProfile((p) => ({ ...p, rqeNumber: value }))}
+              />
+            )}
+            <Field
+              label="Telefone profissional"
+              keyboardType="phone-pad"
+              value={documentProfile.phone}
+              onChangeText={(value) => setDocumentProfile((p) => ({ ...p, phone: value }))}
+            />
+            <Field
+              label="E-mail profissional"
+              keyboardType="email-address"
+              value={documentProfile.email}
+              onChangeText={(value) => setDocumentProfile((p) => ({ ...p, email: value }))}
+            />
+            <Field
+              label="Endereço profissional"
+              value={documentProfile.address}
+              onChangeText={(value) => setDocumentProfile((p) => ({ ...p, address: value }))}
+            />
+          </>
+        )}
         <Save
           label="Salvar perfil"
           disabled={name.trim().length < 2}
-          run={() => hub.session.updateMyProfile({ name, crm, specialty })}
+          run={async () =>
+            hub.session.updateMyProfile({
+              name,
+              crm,
+              specialty,
+              professionalDocumentProfile: readProfessionalDocumentProfileForm(documentProfile),
+            })
+          }
         />
       </Section>
       <Section title="Acesso pessoal">

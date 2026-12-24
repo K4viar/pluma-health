@@ -10,7 +10,7 @@ import { validateDocumentPayload } from "@pluma/clinical-domain/payload";
 
 import { verifyAssistantAppendBlob } from "./assistant-history";
 
-export const nativeGraphPolicy = "pluma/native-graph/v4";
+export const nativeGraphPolicy = "pluma/native-graph/v5";
 
 export function validateNativeVaultOnOpen(vault: Vault, forceFull = false) {
   return vault.validateOnOpen(
@@ -205,9 +205,27 @@ function referenceValidator(vault: Vault) {
               detached.entity.mimeType !== "application/pkcs7-signature" ||
               signature.policyOid === "2.16.76.1.7.1.11.1.3"
             : signature.detachedSignatureDocumentId ||
+              signature.detachedSignature ||
               signature.policyOid !== "2.16.76.1.7.1.11.1.3"
         )
           throw new AppError("Formato de assinatura inválido no arquivo.", 400);
+        if (signature.detachedSignature) {
+          const artifact = signature.detachedSignature;
+          const detachedInfo = vault.blobInfo(artifact.id);
+          if (
+            !detached ||
+            detached.entity.id === document.id ||
+            detached.entity.signedPdf ||
+            artifact.id !== detached.entity.id ||
+            artifact.mimeType !== detached.entity.mimeType ||
+            artifact.sizeBytes !== detached.entity.sizeBytes ||
+            detachedInfo.retentionPolicy !== "durable" ||
+            detachedInfo.scopeId !== document.patientId ||
+            detachedInfo.bytes !== artifact.sizeBytes ||
+            detachedInfo.digest !== Buffer.from(artifact.sha256, "hex").toString("base64url")
+          )
+            throw new AppError("Integridade da assinatura destacada inválida no arquivo.", 400);
+        }
         if (
           document.documentType !== "pdf" ||
           document.mimeType !== "application/pdf" ||

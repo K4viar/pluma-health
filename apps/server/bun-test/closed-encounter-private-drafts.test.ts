@@ -1,4 +1,11 @@
 import { expect, test } from "bun:test";
+import {
+  prepareSyntheticDocument,
+  requireReviewableDocument,
+  confirmSyntheticDocumentResponse,
+  readActiveSyntheticEditorScope,
+  syntheticExamRequestContent,
+} from "../../../quality/fixtures/document-review";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { Schema } from "effect";
 import { createNativeHttpFixture } from "./native-http-helpers";
@@ -92,6 +99,24 @@ test("closing a consultation preserves each author's private drafts without publ
     );
     expect(withoutAi.aiPreferenceRecordedAt).not.toBe(started.aiPreferenceRecordedAt);
     expect(withoutAi.aiPreference).toBe("declined");
+    const peerSend = (path: string, method = "GET", body?: unknown) =>
+      api.send(path, method, body, cookie);
+    const pendingReview = requireReviewableDocument(
+      await prepareSyntheticDocument(peerSend, {
+        target: { operation: "create" },
+        editorScope: await readActiveSyntheticEditorScope(
+          peerSend,
+          patient.id,
+          started.id,
+          "examRequest",
+        ),
+        mode: "clinical_record",
+        content: syntheticExamRequestContent({
+          requestedExams: ["Exame fictício"],
+          clinicalIndication: "Teste sintético",
+        }),
+      }),
+    );
     const complete = () =>
       api.send(url + "/complete", "POST", { expectedUpdatedAt: withoutAi.updatedAt });
     const first = await read(await complete());
@@ -124,6 +149,13 @@ test("closing a consultation preserves each author's private drafts without publ
       cookie,
     );
     expect(emit.status).toBe(409);
+    expect(
+      (
+        await confirmSyntheticDocumentResponse(peerSend, pendingReview, {
+          requestId: crypto.randomUUID(),
+        })
+      ).status,
+    ).toBe(409);
     const history = await api.send("/api/revisions?entityType=consultation&entityId=" + started.id);
     expect(history.ok).toBe(true);
     const exportResponse = await api.send(

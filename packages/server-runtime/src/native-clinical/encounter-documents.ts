@@ -1,4 +1,5 @@
-import { countClinicalTemplateFields } from "@pluma/shared/rich-text";
+import { decorativeLetterhead } from "./letterhead-review";
+import { documentView, assertRichDocumentPurpose } from "./document-review";
 import { Schema } from "effect";
 import {
   createEncounterDocumentInputSchema,
@@ -136,7 +137,7 @@ export class NativeEncounterDocuments {
       : this.context.list("encounterDocument", patientId);
     return records
       .filter(({ entity }) => entity.consultationId === consultationId)
-      .map(({ entity }) => withRenderedHtml(entity))
+      .map((record) => withRenderedHtml(documentView(record)))
       .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   }
 
@@ -151,18 +152,25 @@ export class NativeEncounterDocuments {
   getDocument(id: string, consultationId?: string) {
     const record = this.documentRecord(id, consultationId);
     if (record.deleted) throw new AppError("Documento não encontrado neste atendimento.", 404);
-    return withRenderedHtml(record.entity);
+    return withRenderedHtml(documentView(record));
   }
 
   createDocument(consultationId: string, input: unknown) {
-    const { patientId } = this.encounters.get(consultationId);
-    this.context.patient(patientId);
-    const { requestId, ...data } = Schema.decodeUnknownSync(createEncounterDocumentInputSchema)(
-      input,
-    );
+    const { requestId, ...data } = Schema.decodeUnknownSync(createEncounterDocumentInputSchema, {
+      onExcessProperty: "error",
+    })(input);
     const intent = { consultationId, ...data };
     const replay = this.context.replay("encounterDocument", requestId, intent);
-    if (replay) return replay.entity;
+    if (replay && requestId) {
+      const original = this.context.vault.readRequest(requestId);
+      if (!original) throw new AppError("Registro idempotente indisponível.", 409);
+      return { ...replay.entity, sourceHead: original.fact.contentHash };
+    }
+    const { patientId, status } = this.encounters.get(consultationId);
+    if (status !== "in_progress")
+      throw new AppError("Somente atendimentos ativos aceitam novos rascunhos.", 409);
+    this.context.patient(patientId);
+    assertRichDocumentPurpose(this.context, data.templateId, data.purpose, data.kind);
     const id = newId();
     const now = this.context.now();
     const contentJson = data.contentJson ?? { type: "doc", content: [{ type: "paragraph" }] };
@@ -188,58 +196,57 @@ export class NativeEncounterDocuments {
       },
     );
     if (data.templateId) new NativeLibrary(this.context).recordTemplateUse(data.templateId);
-    return saved;
+    return documentView(this.context.require("encounterDocument", saved.id));
   }
 
   updateDocument(id: string, input: unknown, consultationId?: string) {
-    const current = this.getDocument(id, consultationId);
+    const record = this.documentRecord(id, consultationId);
+    if (record.deleted) throw new AppError("Documento não encontrado neste atendimento.", 404);
+    const current = record.entity;
+    if (this.encounters.get(current.consultationId).status !== "in_progress")
+      throw new AppError("Somente atendimentos ativos aceitam rascunhos.", 409);
+    if (current.createdByUserId !== this.context.actor.id)
+      throw new AppError("Somente o autor pode editar este rascunho.", 403);
     const { expectedUpdatedAt, approval, ...data } = Schema.decodeUnknownSync(
       updateEncounterDocumentInputSchema,
+      { onExcessProperty: "error" },
     )(input);
     this.context.expected(current.updatedAt, expectedUpdatedAt);
-    if (current.certification ? approval?.action !== "amend" : approval?.action === "amend")
-      throw new AppError(
-        "Documento aprovado exige adendo justificado; rascunho exige aprovação inicial.",
-        409,
-      );
+    if (current.certification || approval)
+      throw new AppError("Revise e confirme o documento antes de registrar.", 409);
+    if (
+      (data.purpose?.kind ?? current.purpose?.kind ?? "internal_record") !==
+        (current.purpose?.kind ?? "internal_record") ||
+      (current.purpose?.kind !== undefined &&
+        current.purpose.kind !== "internal_record" &&
+        data.kind !== undefined &&
+        data.kind !== current.kind)
+    )
+      throw new AppError("Crie um novo rascunho para outra finalidade.", 409);
+    assertRichDocumentPurpose(
+      this.context,
+      current.templateId,
+      data.purpose ?? current.purpose,
+      current.kind,
+    );
     const now = this.context.now(current.updatedAt);
     const contentJson = data.contentJson ?? current.contentJson;
-    if (approval && countClinicalTemplateFields(contentJson))
-      throw new AppError(
-        "Preencha ou remova os campos IA pendentes antes de aprovar o documento.",
-        400,
-      );
-    return this.context.save(
+    this.context.save(
       "encounterDocument",
       id,
       {
         ...current,
         title: data.title ?? current.title,
         kind: data.kind ?? current.kind,
+        ...(data.purpose && { purpose: data.purpose }),
         contentJson,
         renderedHtml: renderRichTextToHtml(contentJson),
         updatedAt: now,
-        ...(approval && {
-          certification: {
-            kind: "clinician_approved" as const,
-            version: (current.certification?.version ?? 0) + 1,
-            approvedAt: now,
-            approvedByUserId: this.context.actor.id,
-            reason: approval.reason,
-          },
-        }),
       },
-      { ...data, ...(approval && { approval }) },
-      {
-        reason: approval?.reason ?? "Documento do atendimento atualizado",
-        type:
-          approval?.action === "certify"
-            ? "EncounterDocumentCertified.v1"
-            : approval?.action === "amend"
-              ? "EncounterDocumentAmended.v1"
-              : "EncounterDocumentUpdated.v1",
-      },
+      data,
+      { reason: "Documento do atendimento atualizado", type: "EncounterDocumentUpdated.v1" },
     );
+    return documentView(this.context.require("encounterDocument", id));
   }
 
   trashDocument(id: string, reason = "Documento enviado para a lixeira", consultationId?: string) {
@@ -262,6 +269,8 @@ export class NativeEncounterDocuments {
     if (record.deleted === deleted) return current;
     if (current.certification)
       throw new AppError("Documento aprovado não pode ser descartado. Registre um adendo.", 409);
+    if (current.createdByUserId !== this.context.actor.id)
+      throw new AppError("Somente o autor pode descartar ou restaurar seu rascunho.", 403);
     return this.context.save(
       "encounterDocument",
       id,
@@ -288,6 +297,21 @@ export class NativeLetterheads {
       .map(({ entity }) => entity)
       .filter((item) => item.sharedWithClinic || item.ownerUserId === this.context.actor.id)
       .toSorted((a, b) => a.name.localeCompare(b.name, "pt-BR") || a.id.localeCompare(b.id));
+  }
+
+  listReviewLayouts() {
+    return this.context
+      .list("letterhead")
+      .filter(
+        (record) =>
+          (record.entity.sharedWithClinic || record.entity.ownerUserId === this.context.actor.id) &&
+          !this.context.vault.readStreamConflict(record.streamId),
+      )
+      .map(decorativeLetterhead)
+      .toSorted(
+        (a, b) =>
+          a.name.localeCompare(b.name, "pt-BR") || a.letterheadId.localeCompare(b.letterheadId),
+      );
   }
 
   get(id: string) {

@@ -19,6 +19,7 @@ import {
 } from "@pluma/contracts/patient-document";
 import { clientRuntime } from "../connection/runtime";
 import { getActiveApiBaseUrl } from "../lib/api/client";
+import { useAccessScope } from "../lib/access-scope";
 import { listPatientDocuments, queryKeys } from "../lib/api";
 import { activeSignedDocument } from "@pluma/client-runtime/operations";
 import { Button, Field, FileInput, LoadingNotice, Select } from "../components/ui/primitives";
@@ -55,34 +56,71 @@ export async function requestSigning<S extends Schema.Decoder<unknown>>(
 }
 type State =
   | { stage: "new" }
-  | { stage: "prepared"; id: string; expiresAt: string; generated: boolean }
+  | { stage: "prepared"; id: string; expiresAt: string; previewSha256: string }
   | {
       stage: "authorized";
       id: string;
       expiresAt: string;
       authorization: ClinicalSigningAuthorization;
     }
-  | { stage: "complete"; documentId: string; sha256: string; detachedSignatureDocumentId?: string };
-export function VidaasSigningPanel({
-  kind,
-  sourceId,
-  updatedAt,
-  patientId,
-  letterheadId,
-}: {
+  | ({ stage: "complete"; attemptId: string } & typeof clinicalSigningCompleted.Type);
+type SigningProps = {
   kind: SigningSourceKind;
   sourceId: string;
   updatedAt: string;
   patientId: string;
-  letterheadId?: string | undefined;
-}) {
+  sourceHead?: string | undefined;
+};
+export function VidaasSigningPanel(props: SigningProps) {
+  const { epoch, blocked } = useAccessScope();
+  if (!props.sourceHead || blocked || clientRuntime.http.accessEpoch() !== epoch)
+    return <p className="text-sm">Revise a versão atual do documento antes de assinar.</p>;
+  return (
+    <SigningPanel
+      key={JSON.stringify([
+        epoch,
+        getActiveApiBaseUrl(),
+        props.patientId,
+        props.kind,
+        props.sourceId,
+        props.sourceHead,
+      ])}
+      {...props}
+      sourceHead={props.sourceHead}
+    />
+  );
+}
+const cancelAttempt = (id: string) =>
+  requestSigning(
+    Schema.Struct({ cancelled: Schema.Boolean }),
+    "api/vidaas/attempts/:id",
+    "$delete",
+    { param: { id } },
+  );
+function SigningPanel({
+  kind,
+  sourceId,
+  updatedAt,
+  patientId,
+  sourceHead,
+}: SigningProps & { sourceHead: string }) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<State>({ stage: "new" });
-  const [externalPdf, setExternalPdf] = useState(false);
+  const [confirmBinding, setConfirmBinding] = useState(false);
+  const attemptRef = useRef<string | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const pending = attemptRef.current;
+      attemptRef.current = null;
+      if (pending) void cancelAttempt(pending).catch(() => undefined);
+    };
+  }, []);
   const [aiDisclosed, setAiDisclosed] = useState(false);
   const [profile, setProfile] = useState<"pbad-pades" | "pades-etsi">("pbad-pades");
   const [importFile, setImportFile] = useState<File | null>(null);
-  const [file, setFile] = useState<File | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [credential, setCredential] = useState("");
   const [selectedProvider, setSelectedProvider] = useState<ClinicalSigningProvider | null>(null);
@@ -101,7 +139,7 @@ export function VidaasSigningPanel({
     patientId,
     kind,
     sourceId,
-    updatedAt,
+    sourceHead,
   );
   const status = useQuery({
     queryKey: [...queryKeys.patientDocuments(patientId), "vidaas-status", sourceId],
@@ -183,12 +221,9 @@ export function VidaasSigningPanel({
   });
   const task = useMutation({
     mutationFn: async (
-      action: "prepare" | "begin" | "finish" | "cancel" | "local" | "import",
+      action: "prepare" | "begin" | "finish" | "local" | "import",
     ): Promise<State> => {
       if (action === "prepare") {
-        if (externalPdf && !file) throw new Error("Selecione o PDF externo.");
-        if (file && file.size > 9 * 1024 * 1024)
-          throw new Error("Selecione um PDF estático de até 9 MiB.");
         const result = await requestSigning(
           clinicalSigningPrepared,
           "api/vidaas/prepare",
@@ -200,39 +235,38 @@ export function VidaasSigningPanel({
               kind,
               sourceId,
               expectedUpdatedAt: updatedAt,
+              expectedSourceHead: sourceHead,
+              patientId,
+              ...(!status.data?.bound && confirmBinding ? { confirmIdentityBinding: true } : {}),
               ...(provider !== "serpro" && provider !== "externalPdf"
                 ? { padesProfile: profile }
                 : {}),
-              ...(!externalPdf && aiDisclosed ? { aiAssistanceDisclosed: true } : {}),
-              ...(letterheadId ? { letterheadId } : {}),
-              ...(provider !== "externalPdf" && externalPdf && file
-                ? { pdfBase64: await fileToBase64(file) }
-                : {}),
+              ...(kind === "consultation" && aiDisclosed ? { aiAssistanceDisclosed: true } : {}),
             },
           },
         );
+        if (!mounted.current || result.sourceHead !== sourceHead) {
+          void cancelAttempt(result.attemptId).catch(() => undefined);
+          throw new Error("A versão revisada mudou.");
+        }
+        attemptRef.current = result.attemptId;
         setSelectedProvider(provider);
         if (provider === "windows") setFingerprint(selectedFingerprint);
         return {
           stage: "prepared",
           id: result.attemptId,
           expiresAt: result.expiresAt,
-          generated: !externalPdf || provider === "externalPdf",
+          previewSha256: result.previewSha256,
         };
       }
       if (state.stage === "new" || state.stage === "complete")
         throw new Error("Operação indisponível.");
       const path = "api/vidaas/attempts/:id";
-      if (action === "cancel") {
-        try {
-          await requestSigning(Schema.Struct({ cancelled: Schema.Boolean }), path, "$delete", {
-            param: { id: state.id },
-          });
-        } catch (error) {
-          if (!(error instanceof TransportError && error.status === 404)) throw error;
-        }
-        return { stage: "new" };
-      }
+      const activeAttempt = () => {
+        if (!mounted.current || attemptRef.current !== state.id)
+          throw new Error("A autorização foi cancelada ou o documento mudou.");
+      };
+      activeAttempt();
       if (
         action === "import" &&
         provider === "externalPdf" &&
@@ -247,10 +281,17 @@ export function VidaasSigningPanel({
           "$post",
           {
             param: { id: state.id },
-            json: { reviewed: true, pdfBase64: await fileToBase64(importFile) },
+            json: {
+              reviewed: true,
+              previewSha256: state.previewSha256,
+              pdfBase64: await fileToBase64(importFile),
+            },
           },
         );
-        return { stage: "complete", ...result };
+        activeAttempt();
+        if (result.sourceHead !== sourceHead)
+          throw new Error("O arquivo pertence a outra revisão.");
+        return { stage: "complete", attemptId: state.id, ...result };
       }
       if (
         action === "local" &&
@@ -263,7 +304,12 @@ export function VidaasSigningPanel({
         if (provider === "windows")
           input = {
             param: { id: state.id },
-            json: { provider: "windows", reviewed: true, fingerprint },
+            json: {
+              provider: "windows",
+              reviewed: true,
+              previewSha256: state.previewSha256,
+              fingerprint,
+            },
             timeoutMs: localSigningResponseTimeoutSeconds * 1000,
           };
         else if (provider === "a1") {
@@ -271,15 +317,24 @@ export function VidaasSigningPanel({
             throw new Error("Selecione um certificado .p12 ou .pfx de até 1 MiB.");
           input = {
             param: { id: state.id },
-            json: { provider, reviewed: true, password, pkcs12Base64: await fileToBase64(a1File) },
+            json: {
+              provider,
+              reviewed: true,
+              previewSha256: state.previewSha256,
+              password,
+              pkcs12Base64: await fileToBase64(a1File),
+            },
           };
         } else if (provider === "pkcs11")
-          input = { param: { id: state.id }, json: { provider, reviewed: true, password } };
+          input = {
+            param: { id: state.id },
+            json: { provider, reviewed: true, previewSha256: state.previewSha256, password },
+          };
         else {
           const algorithm = "sha256";
           const hash = await requestSigning(clinicalSigningHash, path + "/serpro-hash", "$post", {
             param: { id: state.id },
-            json: { reviewed: true, algorithm },
+            json: { reviewed: true, previewSha256: state.previewSha256, algorithm },
           });
           const cmsBase64 = await signSerproHash(hash.digest, algorithm);
           input = { param: { id: state.id }, json: { provider: "serpro", cmsBase64 } };
@@ -290,7 +345,10 @@ export function VidaasSigningPanel({
           "$post",
           input,
         );
-        return { stage: "complete", ...result };
+        activeAttempt();
+        if (result.sourceHead !== sourceHead)
+          throw new Error("O arquivo pertence a outra revisão.");
+        return { stage: "complete", attemptId: state.id, ...result };
       }
       if (action === "begin" && state.stage === "prepared" && reviewed) {
         const result = await requestSigning(
@@ -301,9 +359,11 @@ export function VidaasSigningPanel({
             param: { id: state.id },
             json: {
               reviewed: true,
+              previewSha256: state.previewSha256,
             },
           },
         );
+        activeAttempt();
         return {
           stage: "authorized",
           id: state.id,
@@ -316,26 +376,60 @@ export function VidaasSigningPanel({
           param: { id: state.id },
           json: state.authorization.kind !== "redirect" ? {} : { credentialId: credential.trim() },
         });
-        return { stage: "complete", ...result };
+        activeAttempt();
+        if (result.sourceHead !== sourceHead)
+          throw new Error("O arquivo pertence a outra revisão.");
+        return { stage: "complete", attemptId: state.id, ...result };
       }
       throw new Error("Operação indisponível.");
     },
     onSuccess: async (next) => {
+      if (!mounted.current) return;
+      if (next.stage === "complete" && attemptRef.current !== next.attemptId) {
+        await queryClient.invalidateQueries({ queryKey: queryKeys.patientDocuments(patientId) });
+        return;
+      }
+      if (next.stage === "authorized" && attemptRef.current !== next.id) return;
+      if (next.stage === "complete" || next.stage === "new") attemptRef.current = null;
       setState(next);
       await status.refetch();
       setCredential("");
       setPassword("");
       setA1File(null);
-      setFile(null);
       setReviewed(false);
       setImportFile(null);
       if (next.stage === "complete")
         await queryClient.invalidateQueries({ queryKey: queryKeys.patientDocuments(patientId) });
     },
     onError: () => {
+      if (!mounted.current) return;
+      void queryClient.invalidateQueries({ queryKey: queryKeys.patientDocuments(patientId) });
       setCredential("");
       setPassword("");
       setA1File(null);
+    },
+  });
+  const cancel = useMutation({
+    mutationFn: async () => {
+      const id = attemptRef.current;
+      if (!id) return;
+      try {
+        await cancelAttempt(id);
+      } catch (error) {
+        if (!(error instanceof TransportError && error.status === 404)) throw error;
+      }
+      if (attemptRef.current === id) attemptRef.current = null;
+    },
+    onSuccess: async () => {
+      if (!mounted.current) return;
+      setState({ stage: "new" });
+      setCredential("");
+      setPassword("");
+      setA1File(null);
+      setImportFile(null);
+      setReviewed(false);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.patientDocuments(patientId) });
+      await status.refetch();
     },
   });
   const automaticAttempt = useRef<string | null>(null);
@@ -346,19 +440,23 @@ export function VidaasSigningPanel({
       automaticAttempt.current = null;
       return;
     }
-    if (!qrApproved || task.isPending || automaticAttempt.current === qrAttempt) return;
+    if (!qrApproved || task.isPending || cancel.isPending || automaticAttempt.current === qrAttempt)
+      return;
     automaticAttempt.current = qrAttempt;
     mutateSigning("finish");
-  }, [qrAttempt, qrApproved, task.isPending, mutateSigning]);
+  }, [qrAttempt, qrApproved, task.isPending, cancel.isPending, mutateSigning]);
 
-  if (state.stage === "new" && archived?.signedPdf)
+  if (archived?.signedPdf && archives.isSuccess && !archives.isFetching)
     return (
       <section className="no-print my-3 grid gap-2 text-sm">
         <h3 className="font-semibold">Documento assinado</h3>
         <SignedPdfActions
           documentId={archived.id}
           sha256={archived.signedPdf.sha256}
+          patientId={archived.patientId}
+          sourceHead={archived.signedPdf.sourceHead}
           detachedSignatureDocumentId={archived.signedPdf.detachedSignatureDocumentId}
+          detachedSignature={archived.signedPdf.detachedSignature}
         />
       </section>
     );
@@ -370,6 +468,7 @@ export function VidaasSigningPanel({
           : "Conferindo PDFs assinados…"}
       </p>
     );
+  const busy = task.isPending || cancel.isPending;
   const hasStandardProvider = Boolean(
     status.data?.available ||
     status.data?.birdid ||
@@ -399,7 +498,7 @@ export function VidaasSigningPanel({
           <Field label="Método de assinatura">
             <Select
               value={provider}
-              disabled={task.isPending}
+              disabled={busy}
               onChange={(e) =>
                 setSelectedProvider(
                   Schema.decodeUnknownSync(clinicalSigningProvider)(e.target.value),
@@ -496,30 +595,6 @@ export function VidaasSigningPanel({
               .p7s juntos. O PDF isolado não contém a assinatura.
             </p>
           )}
-          {provider !== "externalPdf" && kind !== "consultation" && (
-            <label className="flex items-start gap-2">
-              <input
-                type="checkbox"
-                checked={externalPdf}
-                disabled={task.isPending}
-                onChange={(e) => {
-                  setExternalPdf(e.target.checked);
-                  setFile(null);
-                }}
-              />
-              <span>Usar PDF externo (confira a equivalência com a versão aprovada).</span>
-            </label>
-          )}
-          {provider !== "externalPdf" && externalPdf && (
-            <Field label="PDF externo final">
-              <FileInput
-                accept="application/pdf,.pdf"
-                disabled={task.isPending}
-                fileName={file?.name ?? null}
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              />
-            </Field>
-          )}
           {provider !== "serpro" && provider !== "externalPdf" && (
             <Field label="Perfil PAdES">
               <Select
@@ -527,7 +602,7 @@ export function VidaasSigningPanel({
                 onChange={(e) =>
                   setProfile(e.target.value === "pades-etsi" ? "pades-etsi" : "pbad-pades")
                 }
-                disabled={task.isPending}
+                disabled={busy}
               >
                 <option value="pbad-pades">PBAD-PAdES (padrão)</option>
                 <option value="pades-etsi">
@@ -536,21 +611,36 @@ export function VidaasSigningPanel({
               </Select>
             </Field>
           )}
-          {!externalPdf && (
+          {kind === "consultation" && (
             <label className="flex items-start gap-2">
               <input
                 type="checkbox"
                 checked={aiDisclosed}
-                disabled={task.isPending}
+                disabled={busy}
                 onChange={(e) => setAiDisclosed(e.target.checked)}
               />
               <span>Houve auxílio de IA na redação; revisei e aprovo o conteúdo clínico.</span>
             </label>
           )}
+          {!status.data?.bound && (
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={confirmBinding}
+                disabled={busy}
+                onChange={(event) => setConfirmBinding(event.target.checked)}
+              />
+              <span>
+                Conferi titular, CPF e CRM. Autorizo vincular o certificado verificado ao meu
+                perfil.
+              </span>
+            </label>
+          )}
           <Button
             disabled={
-              (provider !== "externalPdf" && externalPdf && !file) ||
-              task.isPending ||
+              (!status.data?.bound && !confirmBinding) ||
+              cancel.isPending ||
+              busy ||
               (provider === "windows" && !selectedFingerprint) ||
               (requiresCpf && cpf.replace(/\D/gu, "").length !== 11)
             }
@@ -562,7 +652,7 @@ export function VidaasSigningPanel({
       )}
       {state.stage === "prepared" && (
         <>
-          {state.generated && (
+          {
             <a
               className="underline"
               href={
@@ -573,7 +663,7 @@ export function VidaasSigningPanel({
             >
               Abrir PDF exato para revisão (nova aba)
             </a>
-          )}
+          }
           <a
             className="underline"
             href={getActiveApiBaseUrl() + "/api/vidaas/attempts/" + state.id + "/preview"}
@@ -604,7 +694,7 @@ export function VidaasSigningPanel({
             <Field label="Arquivo do certificado A1 (.p12 ou .pfx)">
               <FileInput
                 accept=".p12,.pfx,application/x-pkcs12"
-                disabled={task.isPending}
+                disabled={busy}
                 fileName={a1File?.name ?? null}
                 onChange={(e) => setA1File(e.target.files?.[0] ?? null)}
               />
@@ -622,7 +712,7 @@ export function VidaasSigningPanel({
                 className="rounded border border-clinical-border p-2"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                disabled={task.isPending}
+                disabled={busy}
               />
             </Field>
           )}
@@ -636,13 +726,13 @@ export function VidaasSigningPanel({
               <Field label="Importar PDF assinado">
                 <FileInput
                   accept="application/pdf,.pdf"
-                  disabled={task.isPending}
+                  disabled={busy}
                   fileName={importFile?.name ?? null}
                   onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
                 />
               </Field>
               <Button
-                disabled={!reviewed || !importFile || task.isPending}
+                disabled={!reviewed || !importFile || busy}
                 onClick={() => task.mutate("import")}
               >
                 Verificar e arquivar PDF
@@ -653,7 +743,7 @@ export function VidaasSigningPanel({
             <Button
               disabled={
                 !reviewed ||
-                task.isPending ||
+                busy ||
                 ((provider === "a1" || provider === "pkcs11") && !password) ||
                 (provider === "a1" && (!a1File || !a1File.size || a1File.size > 1024 * 1024))
               }
@@ -699,7 +789,7 @@ export function VidaasSigningPanel({
             disabled={
               !/^(?:[A-Za-z0-9_-]{1,200}|[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{1,200})$/u.test(
                 credential.trim(),
-              ) || task.isPending
+              ) || busy
             }
             onClick={() => task.mutate("finish")}
           >
@@ -724,8 +814,8 @@ export function VidaasSigningPanel({
               <p role="alert">Autorização recusada, expirada ou indisponível.</p>
               <Button
                 variant="secondary"
-                disabled={task.isPending}
-                onClick={() => task.mutate("cancel")}
+                disabled={cancel.isPending}
+                onClick={() => cancel.mutate()}
               >
                 Reiniciar
               </Button>
@@ -738,11 +828,7 @@ export function VidaasSigningPanel({
           <p className="text-xs text-clinical-muted">
             Expira às {new Date(state.expiresAt).toLocaleTimeString("pt-BR")}.
           </p>
-          <Button
-            variant="secondary"
-            disabled={task.isPending}
-            onClick={() => task.mutate("cancel")}
-          >
+          <Button variant="secondary" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
             Cancelar
           </Button>
         </>
@@ -758,25 +844,29 @@ export function VidaasSigningPanel({
             documentId={state.documentId}
             sha256={state.sha256}
             detachedSignatureDocumentId={state.detachedSignatureDocumentId}
+            detachedSignature={state.detachedSignature}
+            patientId={patientId}
+            sourceHead={state.sourceHead}
           />
           <p className="break-all text-xs">SHA-256: {state.sha256}</p>
         </>
       )}
-      {task.isPending && (
+      {busy && (
         <LoadingNotice kind="process" size={20} className="text-sm text-clinical-text">
           {state.stage === "prepared" && provider === "windows"
             ? "Aguardando o certificado do Windows. Se o VIDaaS pedir, confirme no celular."
             : "Processando assinatura…"}
         </LoadingNotice>
       )}
+      {cancel.error && <p role="alert">{cancel.error.message}</p>}
       {task.error && (
         <div role="alert">
           <p>{task.error.message}</p>
           <Button
             variant="secondary"
-            disabled={task.isPending}
+            disabled={busy}
             onClick={() => {
-              if (state.stage === "prepared" || state.stage === "authorized") task.mutate("cancel");
+              if (state.stage === "prepared" || state.stage === "authorized") cancel.mutate();
               else task.reset();
             }}
           >
@@ -784,13 +874,13 @@ export function VidaasSigningPanel({
           </Button>
         </div>
       )}
-      {state.stage === "new" && kind === "prescription" && hasExternalRxProvider ? (
+      {state.stage === "new" && kind === "prescription" && hasExternalRxProvider && sourceHead ? (
         <ExternalPrescriptionProviderPanel
+          key={sourceHead}
+          expectedSourceHead={sourceHead}
           prescriptionId={sourceId}
           patientId={patientId}
           revision={updatedAt}
-          requiresCpf={!status.data?.bound}
-          onSigned={(signed) => setState({ stage: "complete", ...signed })}
         />
       ) : null}
     </section>

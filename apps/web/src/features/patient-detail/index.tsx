@@ -1,4 +1,8 @@
 import {
+  classifyHandoverResource,
+  resolveDocumentHandover,
+} from "@pluma/client-runtime/document-handover";
+import {
   assertChartSnapshotCurrent,
   chartEncounterKey,
   resolveChartEncounter,
@@ -474,6 +478,12 @@ function ScopedPatientDetail({
     : supportingQueries.some((query) => query.isPending)
       ? "loading"
       : "ready";
+  const handoverState = resolveDocumentHandover([
+    classifyHandoverResource("receitas", prescriptionsQuery),
+    classifyHandoverResource("exames", examsQuery),
+    classifyHandoverResource("atestados", certificatesQuery),
+    classifyHandoverResource("arquivos", documentsQuery),
+  ]);
   const unavailable = !contextReady && (
     <DataState
       kind={
@@ -627,6 +637,7 @@ function ScopedPatientDetail({
                 safetyState={safetyState}
                 onRetrySafety={() => void patientSafetyQuery.refetch()}
                 recordsState={recordsState}
+                handoverState={handoverState}
                 onRetryRecords={() => void refreshAllClinical()}
                 startPending={startEncounterMutation.isPending}
                 startError={startEncounterMutation.error}

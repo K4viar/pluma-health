@@ -1,3 +1,4 @@
+import { documentLayoutListSchema } from "@pluma/contracts/clinical/document-review";
 import { TransportError } from "@pluma/contracts/errors";
 import { Schema } from "effect";
 import { requestJson, type RpcMethod, type RpcRequestInput } from "@pluma/client-runtime/rpc";
@@ -101,6 +102,8 @@ export const restoreEncounterDocument = (id: string, docId: string) =>
   apiFetch(documentResponse, `${documents}/:docId/restore`, "$post", { param: { id, docId } });
 
 export const listLetterheads = () => apiFetch(letterheadList, "api/letterheads", "$get");
+export const listReviewLetterheads = () =>
+  apiFetch(documentLayoutListSchema, "api/letterheads", "$get", { query: { view: "review" } });
 
 export const getLetterhead = (id: string) =>
   apiFetch(letterheadResponse, "api/letterheads/:id", "$get", { param: { id } });

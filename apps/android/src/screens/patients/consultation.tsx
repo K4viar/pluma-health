@@ -1,3 +1,10 @@
+import { SelectedDocumentRevisionHistory } from "./revision-history";
+import {
+  classifyHandoverResource,
+  documentHandoverCandidate,
+  handoverStatusMessage,
+  resolveDocumentHandover,
+} from "@pluma/client-runtime/document-handover";
 import { ClosedPrivateDrafts } from "./closed-private-drafts";
 import { clinicalReviewFields, clinicalReviewOptions } from "@pluma/client-runtime/rx-library";
 import { encounterProposalGenerationLabel } from "@pluma/client-runtime/realtime";
@@ -10,10 +17,20 @@ import {
   type RichTextContent,
   type UpdateConsultationInput,
 } from "@pluma/contracts/consultation";
+import { encounterDocumentSchema } from "@pluma/contracts/clinical/encounter-documents";
 import {
-  encounterDocumentKindSchema,
-  encounterDocumentSchema,
-} from "@pluma/contracts/clinical/encounter-documents";
+  emptyRichDocumentPurpose,
+  renewRichDocumentPurpose,
+  richDocumentPurposeSchema,
+  type RichDocumentPurpose,
+  type RichDocumentContent,
+} from "@pluma/contracts/clinical/document-purpose";
+import type { DocumentTarget, EditorScope } from "@pluma/contracts/clinical/document-review";
+import { initialReviewOptions, reviewOptionsError } from "@pluma/client-runtime/document-review-ui";
+import { stableJsonStringify } from "@pluma/shared/json";
+import { RichPurposeFields } from "./purpose-fields";
+import { DocumentReviewOptions } from "./document-review-ui";
+import { usePurposeReview } from "./purpose-review";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
@@ -372,15 +389,12 @@ function EncounterEditor({
 
 const documentList = Schema.Struct({ documents: Schema.Array(encounterDocumentSchema) });
 const documentResponse = Schema.Struct({ document: encounterDocumentSchema });
-const documentKinds = [
-  ["anamnesis", "Anamnese"],
-  ["evolution", "Evolução"],
-  ["certificate", "Atestado"],
+const documentPurposes = [
+  ["internal_record", "Registro interno"],
   ["referral", "Encaminhamento"],
-  ["report", "Relatório"],
+  ["circumstantial_report", "Relatório circunstanciado"],
+  ["specialized_report", "Relatório especializado"],
   ["guidance", "Orientações"],
-  ["blank", "Em branco"],
-  ["custom", "Personalizado"],
 ] as const;
 function EncounterDocuments({
   props,
@@ -396,53 +410,210 @@ function EncounterDocuments({
   const list = useQuery({ queryKey: key, queryFn: () => hub.request(path, documentList) });
   const writable = canWrite && encounter.status === "in_progress";
   const [editing, setEditing] = useState<typeof encounterDocumentSchema.Type | null>();
+  const [historyId, setHistoryId] = useState<string>();
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
-  const [kind, setKind] = useState<typeof encounterDocumentKindSchema.Type>("custom");
+  const [purpose, setPurpose] = useState<RichDocumentPurpose>({ kind: "internal_record" });
   const [requestId, setRequestId] = useState("");
+  const [options, setOptions] = useState(initialReviewOptions);
+  const subject = {
+    name: patient.fullName,
+    cpf: patient.documentId,
+    sourceHead: patient.revision.head,
+  };
   const begin = (item: typeof encounterDocumentSchema.Type | null) => {
     setEditing(item);
     setTitle(item?.title ?? "");
-    setKind(item?.kind ?? "custom");
     setText("");
+    setPurpose(
+      item?.purpose
+        ? item.certification
+          ? renewRichDocumentPurpose(item.purpose)
+          : item.purpose
+        : { kind: "internal_record" },
+    );
     setRequestId(hub.newRequestId());
+    setOptions(initialReviewOptions());
   };
-  const save = useMutation({
-    mutationFn: () => {
-      const previous = editing?.contentJson;
-      const contentJson: RichTextContent = {
-        type: "doc",
-        content: [
-          ...(previous?.content ?? []),
-          ...text
-            .split("\n")
-            .filter((line) => line.trim())
-            .map((line) => ({ type: "paragraph", content: [{ type: "text", text: line }] })),
-        ],
-      };
-      return editing
-        ? hub.request(`${path}/${encodeURIComponent(editing.id)}`, documentResponse, {
-            method: "PATCH",
-            body: { title: title.trim(), kind, contentJson, expectedUpdatedAt: editing.updatedAt },
-          })
-        : hub.request(path, documentResponse, {
-            method: "POST",
-            body: { requestId, title: title.trim(), kind, contentJson, templateId: null },
-          });
+  const choose = (kind: RichDocumentPurpose["kind"], label: string) => {
+    if (editing) return;
+    setPurpose(kind === "internal_record" ? { kind } : emptyRichDocumentPurpose(kind));
+    setTitle(kind === "internal_record" ? "" : label);
+    setRequestId(hub.newRequestId());
+    setText("");
+    setOptions(initialReviewOptions());
+  };
+  const guard = () => {
+    if (!writable || !props.assertEncounterCurrent)
+      throw new Error("O atendimento não está confirmado para edição.");
+    props.assertEncounterCurrent();
+    const scope = props.encounterContext;
+    if (
+      scope?.kind !== "active" ||
+      scope.encounter.id !== encounter.id ||
+      scope.patientId !== patient.id
+    )
+      throw new Error("O contexto do atendimento mudou.");
+    return scope;
+  };
+  const verifyTarget = () => {
+    guard();
+    if (!editing) return;
+    const cached = queries.getQueryState<NonNullable<typeof list.data>>(key);
+    const current =
+      cached?.status === "success" && !cached.isInvalidated
+        ? cached.data?.documents.find((item) => item.id === editing.id)
+        : undefined;
+    if (
+      !current ||
+      current.patientId !== patient.id ||
+      current.consultationId !== encounter.id ||
+      current.updatedAt !== editing.updatedAt ||
+      !editing.sourceHead ||
+      current.sourceHead !== editing.sourceHead
+    )
+      throw new Error("O documento ou sua revisão mudou. Recarregue antes de editar.");
+  };
+  const currentScope = (): EditorScope => {
+    verifyTarget();
+    const scope = guard();
+    return {
+      kind: "active",
+      patientId: patient.id,
+      consultationId: encounter.id,
+      expectedEncounterUpdatedAt: scope.revision,
+      expectedDraftRevision: null,
+    };
+  };
+  const contentJson: RichTextContent = {
+    type: "doc",
+    content: [
+      ...(editing?.contentJson.content ?? []),
+      ...text
+        .split("\n")
+        .filter((line) => line.trim())
+        .map((line) => ({ type: "paragraph", content: [{ type: "text", text: line }] })),
+    ],
+  };
+  const kind =
+    purpose.kind === "referral"
+      ? "referral"
+      : purpose.kind === "guidance"
+        ? "guidance"
+        : purpose.kind === "internal_record"
+          ? (editing?.kind ?? "custom")
+          : "report";
+  const content: RichDocumentContent | null = editing
+    ? {
+        kind: "encounterDocument",
+        purpose,
+        title: title.trim(),
+        documentKind: kind,
+        templateId: editing.templateId,
+        contentJson,
+      }
+    : null;
+  const token = stableJsonStringify(content);
+  const target: DocumentTarget | null = editing?.sourceHead
+    ? {
+        operation: editing.certification ? "amend" : "certify",
+        id: editing.id,
+        expectedUpdatedAt: editing.updatedAt,
+        expectedSourceHead: editing.sourceHead,
+      }
+    : null;
+  const review = usePurposeReview({
+    props,
+    draft: {
+      token,
+      scopeForReview: async (reviewedToken) => {
+        if (reviewedToken !== token) throw new Error("O conteúdo mudou.");
+        return currentScope();
+      },
+      assertPreparedReview: (reviewedToken, scope) => {
+        if (
+          reviewedToken !== token ||
+          stableJsonStringify(currentScope()) !== stableJsonStringify(scope)
+        )
+          throw new Error("O documento ou o contexto mudou.");
+      },
+      consumed: (reviewedToken) => reviewedToken === token,
     },
-    onSuccess: async () => {
+    target,
+    content,
+    options,
+    verifyTarget,
+    onSaved: async () => {
       setEditing(undefined);
+      setOptions(initialReviewOptions());
       await queries.invalidateQueries({ queryKey: key });
     },
   });
+  const save = useMutation({
+    mutationFn: async () => {
+      verifyTarget();
+      if (!title.trim()) throw new Error("Informe o título do documento.");
+      const checked = Schema.decodeUnknownResult(richDocumentPurposeSchema, {
+        onExcessProperty: "error",
+      })(purpose);
+      if (checked._tag === "Failure") throw new Error("Confira as datas e os campos do rascunho.");
+      if (editing?.certification)
+        throw new Error("Uma revisão aprovada precisa de adendo conferido.");
+      const body = { title: title.trim(), kind, purpose: checked.success, contentJson };
+      return editing
+        ? hub.request(`${path}/${encodeURIComponent(editing.id)}`, documentResponse, {
+            method: "PATCH",
+            body: { ...body, expectedUpdatedAt: editing.updatedAt },
+          })
+        : hub.request(path, documentResponse, {
+            method: "POST",
+            body: { ...body, requestId, templateId: null },
+          });
+    },
+    onSuccess: async ({ document: saved }) => {
+      await queries.invalidateQueries({ queryKey: key });
+      if (purpose.kind === "internal_record") setEditing(undefined);
+      else begin(saved);
+    },
+  });
+  const pending = save.isPending || review.pending;
+  const formalError = reviewOptionsError(options, subject);
   return (
     <Section title="Documentos do atendimento">
       {list.error && <Message error>{list.error.message}</Message>}
       {list.data?.documents.map((item) => (
         <Section key={item.id} title={item.title}>
-          <Message>{richTextToPlainText(item.contentJson)}</Message>
+          <Message>
+            {richTextToPlainText(item.contentJson) ||
+              (item.purpose && item.purpose.kind !== "internal_record"
+                ? "Rascunho de finalidade estruturada."
+                : "Registro interno.")}
+          </Message>
+          {item.purpose && item.purpose.kind !== "internal_record" && (
+            <Message muted>
+              {item.certification ? "Versão aprovada" : "Rascunho compartilhado, não emitido"}
+            </Message>
+          )}
+          <Action
+            label={historyId === item.id ? "Fechar histórico" : "Ver histórico de " + item.title}
+            secondary
+            onPress={() => setHistoryId(historyId === item.id ? undefined : item.id)}
+          />
+          {historyId === item.id && (
+            <SelectedDocumentRevisionHistory
+              key={item.id}
+              hub={hub}
+              patientId={patient.id}
+              documentId={item.id}
+              sourceHead={item.sourceHead}
+            />
+          )}
           {writable && editing === undefined && (
-            <Action label="Editar documento" secondary onPress={() => begin(item)} />
+            <Action
+              label={item.certification ? "Preparar adendo" : "Editar documento"}
+              secondary
+              onPress={() => begin(item)}
+            />
           )}
         </Section>
       ))}
@@ -451,44 +622,95 @@ function EncounterDocuments({
       )}
       {writable && editing !== undefined && (
         <>
+          {review.dialog}
+          {!editing && (
+            <>
+              <Message muted>
+                Para atestados e exames, use os painéis próprios. Escolha aqui a finalidade do
+                registro adicional.
+              </Message>
+              <ActionRow>
+                {documentPurposes.map(([value, label]) => (
+                  <Action
+                    key={value}
+                    size="sm"
+                    label={label}
+                    secondary={purpose.kind !== value}
+                    disabled={pending}
+                    onPress={() => choose(value, label)}
+                  />
+                ))}
+              </ActionRow>
+            </>
+          )}
           <Field
             label="Título do documento"
             value={title}
             onChangeText={setTitle}
-            editable={!save.isPending}
+            editable={!pending && purpose.kind === "internal_record"}
             maxLength={200}
           />
-          <ActionRow>
-            {documentKinds.map(([value, label]) => (
-              <Action
-                key={value}
-                size="sm"
-                label={label}
-                secondary={kind !== value}
-                disabled={save.isPending}
-                onPress={() => setKind(value)}
+          {purpose.kind === "internal_record" ? (
+            <>
+              <Message muted>
+                Registro interno de texto livre; não autoriza entrega como documento médico externo.
+              </Message>
+              <Field
+                label={editing ? "Acrescentar ao documento" : "Texto do documento"}
+                value={text}
+                onChangeText={setText}
+                editable={!pending}
+                multiline
               />
-            ))}
-          </ActionRow>
-          <Field
-            label={editing ? "Acrescentar ao documento" : "Texto do documento"}
-            value={text}
-            onChangeText={setText}
-            editable={!save.isPending}
-            multiline
-          />
-          <Action
-            label="Salvar documento"
-            disabled={save.isPending || !title.trim()}
-            onPress={() => save.mutate()}
-          />
+            </>
+          ) : (
+            <RichPurposeFields purpose={purpose} onChange={setPurpose} disabled={pending} />
+          )}
+          {editing && purpose.kind !== "internal_record" ? (
+            <DocumentReviewOptions
+              hub={hub}
+              options={options}
+              subject={subject}
+              onChange={setOptions}
+              amendment
+              disabled={pending}
+            />
+          ) : editing ? (
+            <Field
+              label={
+                editing.certification ? "Justificativa do adendo" : "Justificativa da aprovação"
+              }
+              value={options.amendmentReason}
+              multiline
+              editable={!pending}
+              onChangeText={(amendmentReason) => setOptions({ ...options, amendmentReason })}
+            />
+          ) : null}
+          {formalError && <Message error>{formalError}</Message>}
+          {save.error && <Message error>{save.error.message}</Message>}
+          {review.error && <Message error>{review.error}</Message>}
+          {!editing?.certification && (
+            <Action
+              label="Salvar documento"
+              disabled={pending || !title.trim()}
+              onPress={() => save.mutate()}
+            />
+          )}
+          {editing && (
+            <Action
+              label={editing.certification ? "Revisar adendo" : "Revisar versão final"}
+              disabled={
+                pending || !target || !!formalError || options.amendmentReason.trim().length < 5
+              }
+              onPress={review.prepare}
+            />
+          )}
           <Action
             label="Cancelar"
             secondary
-            disabled={save.isPending}
+            disabled={pending}
             onPress={() => setEditing(undefined)}
           />
-          {save.error && <Message error>{save.error.message}</Message>}
         </>
       )}
     </Section>
@@ -711,7 +933,9 @@ function ConsultationCertification({
       (item) =>
         item.signedPdf?.sourceKind === "consultation" && item.signedPdf.sourceId === encounter.id,
     ) ?? [];
-  const current = signed.find((item) => item.signedPdf?.sourceUpdatedAt === encounter.updatedAt);
+  const current = signed.find(
+    (item) => !!encounter.sourceHead && item.signedPdf?.sourceHead === encounter.sourceHead,
+  );
   const alert = useClinicalAlert();
   const save = useMutation({
     mutationFn: async () => {
@@ -750,6 +974,7 @@ function ConsultationCertification({
           kind="consultation"
           id={encounter.id}
           updatedAt={encounter.updatedAt}
+          sourceHead={encounter.sourceHead}
           patientId={patient.id}
         />
       )}
@@ -770,43 +995,85 @@ function CompletedSignedDocumentsHandover({
     queryFn: () => hub.prescriptions.listPrescriptions(patient.id),
   });
   const examsQuery = useQuery({
-    queryKey: ["chart", patient.id, "exam-requests"],
+    queryKey: ["chart", patient.id, "exams"],
     queryFn: () => hub.documents.listExamRequests(patient.id),
   });
   const certificatesQuery = useQuery({
     queryKey: ["chart", patient.id, "certificates"],
     queryFn: () => hub.documents.listCertificates(patient.id),
   });
+  const prescriptionResource = classifyHandoverResource("receitas", prescriptionsQuery);
+  const examResource = classifyHandoverResource("exames", examsQuery);
+  const certificateResource = classifyHandoverResource("atestados", certificatesQuery);
+  const state = resolveDocumentHandover([prescriptionResource, examResource, certificateResource]);
   const items = [
-    ...(prescriptionsQuery.data?.prescriptions ?? [])
-      .filter((item) => item.consultationId === encounterId)
+    ...(prescriptionResource.state === "confirmed"
+      ? (prescriptionsQuery.data?.prescriptions ?? [])
+      : []
+    )
+      .filter(
+        (item) =>
+          item.consultationId === encounterId &&
+          Boolean(documentHandoverCandidate("prescription", patient.id, item)),
+      )
       .map((item, index) => ({
         id: item.id,
         kind: "prescription" as const,
         title: "Receita " + (index + 1),
       })),
-    ...(examsQuery.data?.examRequests ?? [])
-      .filter((item) => item.consultationId === encounterId)
+    ...(examResource.state === "confirmed" ? (examsQuery.data?.examRequests ?? []) : [])
+      .filter(
+        (item) =>
+          item.consultationId === encounterId &&
+          Boolean(documentHandoverCandidate("examRequest", patient.id, item)),
+      )
       .map((item, index) => ({
         id: item.id,
         kind: "examRequest" as const,
         title: "Solicitação de exames " + (index + 1),
       })),
-    ...(certificatesQuery.data?.medicalCertificates ?? [])
-      .filter((item) => item.consultationId === encounterId)
+    ...(certificateResource.state === "confirmed"
+      ? (certificatesQuery.data?.medicalCertificates ?? [])
+      : []
+    )
+      .filter(
+        (item) =>
+          item.consultationId === encounterId &&
+          Boolean(documentHandoverCandidate("medicalCertificate", patient.id, item)),
+      )
       .map((item, index) => ({
         id: item.id,
         kind: "certificate" as const,
         title: "Atestado " + (index + 1),
       })),
   ];
-  if (!items.length) return null;
   return (
-    <Section title="Documentos emitidos · Entregar ao paciente" icon="file-text">
+    <Section title="Documentos revisados · Entregar ao paciente" icon="file-text">
+      {state.kind !== "ready" ? (
+        <>
+          <Message error={state.failed.length > 0}>{handoverStatusMessage(state)}</Message>
+          {state.failed.length > 0 && (
+            <Action
+              label="Tentar carregar documentos novamente"
+              secondary
+              onPress={() =>
+                void Promise.all([
+                  prescriptionsQuery.refetch(),
+                  examsQuery.refetch(),
+                  certificatesQuery.refetch(),
+                ])
+              }
+            />
+          )}
+        </>
+      ) : items.length === 0 ? (
+        <Message muted>Nenhum documento disponível para entrega neste atendimento.</Message>
+      ) : null}
       {items.map((item) => (
         <Section key={item.id} subtle title={item.title}>
           <Action
             label="Abrir documento e opções de entrega"
+            disabled={state.kind !== "ready"}
             onPress={() => open({ name: "print", kind: item.kind, id: item.id })}
           />
         </Section>

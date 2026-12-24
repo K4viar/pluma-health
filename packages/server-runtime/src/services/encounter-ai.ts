@@ -1,4 +1,5 @@
-import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
+import type { PrepareAiPrescriptionReview } from "@pluma/contracts/clinical/document-review";
+import type { Prescription } from "@pluma/contracts/prescription";
 import { patientPii } from "./patient-pii";
 import { stableJsonStringify } from "@pluma/shared/json";
 import {
@@ -34,13 +35,9 @@ import {
 import { ProposedMedicationItem, type PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import {
   getPatientLongitudinalContext,
-  listPatientLabTimeline,
-  listPatientVitals,
-  renalMeasurements,
   listEncounterTranscriptTurns,
 } from "@pluma/projections/longitudinal";
-import { RxProtocolEngine, type RxPatientContext } from "@pluma/rx-protocols";
-import { normalizeMedicationSafetyText } from "@pluma/clinical-domain/medication-safety";
+import { RxProtocolEngine } from "@pluma/rx-protocols";
 import { AppError } from "@pluma/shared/errors";
 import { YjsRoomManager } from "@pluma/realtime-sync";
 import type { Vault } from "@pluma/vault-store";
@@ -52,13 +49,17 @@ import { roomKey, stableId, vaultAccessId } from "./encounter-identity";
 import {
   ClinicalRequestSession,
   NativeClinicalService,
-  type NativeClinicalRepository,
+  NativeClinicalRepository,
 } from "./native-clinical";
 import { persistProposalReview, type ProposalAudioReview } from "./proposal-audio-review";
 import { hasVaultSession } from "../auth/local-auth";
 import { requireEncounterAi } from "../native-clinical/encounters";
 
-import { prescribingLists } from "../native-clinical/safety-chart";
+import {
+  encounterClinicalChart,
+  rxPatient,
+  prescriptionAmendmentPatientFromContext,
+} from "../native-clinical/prescription-context";
 export function encounterContext(repo: NativeClinicalRepository, id: string, write = false) {
   if (write) repo.context.writePermission();
   const encounter = repo.encounters.get(id);
@@ -69,93 +70,11 @@ export function encounterContext(repo: NativeClinicalRepository, id: string, wri
 }
 
 function encounterChart(repo: NativeClinicalRepository, id: string, active = true) {
-  const { encounter, patient } = encounterContext(repo, id, active);
-  const vault = repo.context.vault;
-  return vault.readConsistently(() => {
-    const timeline = listPatientLabTimeline(vault, patient.id);
-    const chart = repo.structured.safetyChart(patient.id);
-    const vitals = listPatientVitals(vault, patient.id);
-    const cutoff = Math.min(Date.now(), clinicDayBoundary(encounter.consultationDate, "end"));
-    return {
-      encounter,
-      patient,
-      prescribing: prescribingLists(chart),
-      safetyLabels: chart.entries
-        .filter(
-          ({ category, status }) =>
-            status === "active" && (category === "problem" || category === "alert"),
-        )
-        .toSorted((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label))
-        .map(({ label }) => normalizeMedicationSafetyText(label)),
-      labs: timeline.filter(({ latest }) => latest <= cutoff).map(({ lab }) => lab),
-      vitals: vitals.filter(({ takenAt }) => Date.parse(takenAt) <= cutoff),
-    };
-  });
-}
-
-function rxPatient({
-  encounter,
-  patient,
-  prescribing,
-  safetyLabels,
-  labs,
-  vitals,
-}: ReturnType<typeof encounterChart>): RxPatientContext {
-  const renal = renalMeasurements(labs);
-  const date = encounter.consultationDate;
-  const ageYears =
-    Number(date.slice(0, 4)) -
-    Number(patient.dateOfBirth.slice(0, 4)) -
-    Number(date.slice(5) < patient.dateOfBirth.slice(5));
-  const weightKg = vitals.findLast((entry) => entry.weightKg != null)?.weightKg;
-  const heightCm = vitals.findLast((entry) => entry.heightCm != null)?.heightCm;
-  const sex = patient.sexGender;
-  const reviewed = (
-    key: keyof NonNullable<typeof encounter.clinicalReview>,
-    affirmative: RegExp,
-  ) => {
-    if (safetyLabels.some((label) => affirmative.test(label))) return true;
-    const status = encounter.clinicalReview?.[key];
-    return status === "present" ? true : status === "absent" ? false : undefined;
-  };
-  const pregnant = reviewed(
-    "pregnancy",
-    /^(?:gestante|gestacao|gravidez)(?: em curso| confirmada)?$/u,
-  );
-  const lactating = reviewed("lactation", /^(?:lactante|amamentacao|lactacao)(?: em curso)?$/u);
-  const unstableCreatinine = reviewed(
-    "unstableCreatinine",
-    /\b(?:lesao renal aguda|creatinina instavel|aki|lra)\b/u,
-  );
-  const kidneyReplacementTherapy = reviewed(
-    "kidneyReplacementTherapy",
-    /^(?:hemodialise|dialise(?: peritoneal)?|terapia renal substitutiva)$/u,
-  );
-  return {
-    patientId: PatientId.make(patient.id),
-    encounterId: EncounterId.make(encounter.id),
-    ...(ageYears >= 0 && { ageYears }),
-    ...((sex === "female" || sex === "male") && { sex }),
-    ...(weightKg != null && { weightKg }),
-    ...(heightCm != null && { heightCm }),
-    ...(pregnant !== undefined && { pregnant }),
-    ...(lactating !== undefined && { lactating }),
-    ...(unstableCreatinine !== undefined && { unstableCreatinine }),
-    ...(kidneyReplacementTherapy !== undefined && { kidneyReplacementTherapy }),
-    ...(renal.serumCreatinineMgDl !== undefined && {
-      serumCreatinineMgDl: renal.serumCreatinineMgDl,
-    }),
-    ...(renal.egfrMlMin173m2 !== undefined && { egfrMlMin173m2: renal.egfrMlMin173m2 }),
-    ...(renal.creatinineClearanceMlMin !== undefined && {
-      creatinineClearanceMlMin: renal.creatinineClearanceMlMin,
-    }),
-    ...(renal.absoluteGfrMlMin !== undefined && { absoluteGfrMlMin: renal.absoluteGfrMlMin }),
-    ...prescribing,
-  };
+  return encounterClinicalChart(repo.context, id, active);
 }
 
 export function prescriptionAmendmentPatient(repo: NativeClinicalRepository, encounterId: string) {
-  return rxPatient(encounterChart(repo, encounterId, false));
+  return prescriptionAmendmentPatientFromContext(repo.context, encounterId);
 }
 
 export function measuredVitals(vital: ReturnType<typeof encounterChart>["vitals"][number]) {
@@ -1141,14 +1060,21 @@ const makeEncounterAi = Effect.gen(function* () {
           return save(repo, completed);
         });
       }),
-    approvePrescriptionProposal: (
+    preparePrescriptionProposal: (
       actor: NativeActor,
       id: string,
-      command: typeof ApprovePrescriptionInput.Type,
+      command: PrepareAiPrescriptionReview,
     ) =>
       Effect.gen(function* () {
+        const session = yield* ClinicalRequestSession;
+        if (command.editorScope.kind !== "active" || command.editorScope.consultationId !== id)
+          return yield* Effect.fail(new AppError("Revise a proposta no atendimento ativo.", 409));
+
         const candidate = yield* clinical.perform(actor, (repo) => {
           const patient = rxPatient(encounterChart(repo, id));
+          const stored = lookup(repo, id, command.proposalId);
+          if (!session || stored.sessionId !== session)
+            throw new AppError("Proposta de outra sessão. Gere novamente.", 409);
           const saved = find(repo, id, command.proposalId);
           if (!("protocolId" in saved) || saved.patientId !== patient.patientId)
             throw new AppError("Proposta de prescrição indisponível.", 404);
@@ -1191,18 +1117,53 @@ const makeEncounterAi = Effect.gen(function* () {
             quantity: quantities[index],
             instructions: item.instructions ?? "",
           }));
-          return repo.documents.createPrescription(
+          return repo.documentReviews.prepare(
             {
-              patientId: candidate.patient.patientId,
-              consultationId: id,
-              requestId: stableId("approved-rx", command.proposalId),
-              medications,
-              ...(command.warningOverride && { warningOverride: command.warningOverride }),
+              target: { operation: "create" },
+              editorScope: command.editorScope,
+              mode: command.mode,
+              ...(command.identityCheck && { identityCheck: command.identityCheck }),
+              ...(command.letterheadId && {
+                letterheadId: command.letterheadId,
+                expectedLetterheadSourceHead: command.expectedLetterheadSourceHead,
+              }),
+              content: {
+                kind: "prescription",
+                purpose: { kind: "prescription" },
+                medications,
+                notes: "",
+                outsideEncounterReason: null,
+              },
             },
-            reevaluated,
+            {
+              protocol: reevaluated,
+              protocolContextRevision: repo.context.intent(candidate.patient),
+              proposal: {
+                id: command.proposalId,
+                documentId: stableId("approved-rx", command.proposalId),
+                verify: (context) => {
+                  const currentRepo = new NativeClinicalRepository(context);
+                  if (
+                    lookup(currentRepo, id, command.proposalId).sessionId !== session ||
+                    find(currentRepo, id, command.proposalId) !== candidate.saved ||
+                    !isDeepStrictEqual(
+                      rxPatient(encounterChart(currentRepo, id)),
+                      candidate.patient,
+                    )
+                  )
+                    throw new AppError("A proposta mudou. Gere nova revisão.", 409);
+                },
+              },
+            },
           );
         });
       }),
+    approvePrescriptionProposal: (
+      _actor: NativeActor,
+      _id: string,
+      _command: typeof ApprovePrescriptionInput.Type,
+    ): Effect.Effect<Prescription, AppError> =>
+      Effect.fail(new AppError("Revise e confirme o documento antes de registrar.", 409)),
     clear: Effect.sync(() => proposals.clear()),
   };
 });

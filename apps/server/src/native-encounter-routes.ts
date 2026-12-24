@@ -1,3 +1,10 @@
+import {
+  prepareDocumentReviewSchema,
+  documentReviewResultSchema,
+  confirmDocumentReviewSchema,
+  confirmDocumentReviewResultSchema,
+  prepareAiPrescriptionReviewSchema,
+} from "@pluma/contracts/clinical/document-review";
 import { UuidString } from "@pluma/contracts/schema";
 import type { Context, Hono } from "hono";
 import { getBunServer } from "@hono/bun";
@@ -16,7 +23,6 @@ import type { NativeActor } from "@pluma/contracts/native-patient";
 import type { Permission } from "@pluma/contracts/permissions";
 import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import {
-  prescriptionOutputSchema,
   prescriptionPreviewOutputSchema,
   updatePrescriptionInputSchema,
 } from "@pluma/contracts/prescription";
@@ -34,8 +40,6 @@ import { AcousticUncertainty, AudioReviewTelemetry } from "@pluma/contracts/real
 import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
 import {
   ActiveEncounterState,
-  ApprovePrescriptionInput,
-  ApprovedPrescription,
   ApproveScoreInput,
   ClearActiveEncounterInput,
   RecalculateReviewedScoreInput,
@@ -367,39 +371,73 @@ export function registerNativeEncounterRoutes(
       Effect.flatMap(EncounterAiService, (service) => service.proposeRx(actor, encounterId)),
     );
   });
+  app.post("/api/document-reviews/prepare", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    const command = await body(c, prepareDocumentReviewSchema);
+    c.header("Cache-Control", "no-store");
+    const target = command.target,
+      content = command.content;
+    const work =
+      content.kind === "prescription" && target.operation === "amend"
+        ? withPrescriptionAmendment(
+            actor,
+            target.id,
+            {
+              expectedUpdatedAt: target.expectedUpdatedAt,
+              medications: content.medications,
+              notes: content.notes,
+            },
+            (_documents, _current, source, repo) =>
+              repo.documentReviews.prepare(command, source ?? {}),
+          )
+        : Effect.flatMap(NativeClinicalService, (service) =>
+            service.perform(actor, (repo) => repo.documentReviews.prepare(command)),
+          );
+    return run(c, documentReviewResultSchema, work);
+  });
+  app.post("/api/document-reviews/confirm", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    const command = await body(c, confirmDocumentReviewSchema);
+    c.header("Cache-Control", "no-store");
+    return run(
+      c,
+      confirmDocumentReviewResultSchema,
+      Effect.flatMap(NativeClinicalService, (service) =>
+        service.perform(actor, (repo) => repo.documentReviews.confirm(command)),
+      ),
+      201,
+    );
+  });
+  app.post("/api/encounters/:encounterId/rx/preview", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    const command = await body(c, prepareAiPrescriptionReviewSchema);
+    c.header("Cache-Control", "no-store");
+    return run(
+      c,
+      documentReviewResultSchema,
+      Effect.flatMap(EncounterAiService, (service) =>
+        service.preparePrescriptionProposal(actor, id(c), command),
+      ),
+    );
+  });
   app.post("/api/prescriptions/:id/preview", async (c) => {
     const actor = await input.actor(c, "clinical:write");
     const command = await body(c, updatePrescriptionInputSchema);
     return run(
       c,
       prescriptionPreviewOutputSchema,
-      withPrescriptionAmendment(actor, id(c, "id"), command, (documents, current, protocol) =>
-        documents.amendmentReview(current, command, protocol?.alerts ?? []),
+      withPrescriptionAmendment(actor, id(c, "id"), command, (documents, current, source) =>
+        documents.amendmentReview(current, command, source?.protocol.alerts ?? []),
       ),
     );
   });
   app.patch("/api/prescriptions/:id", async (c) => {
-    const actor = await input.actor(c, "clinical:write");
-    const command = await body(c, updatePrescriptionInputSchema);
-    return run(
-      c,
-      prescriptionOutputSchema,
-      withPrescriptionAmendment(actor, id(c, "id"), command, (documents, current, protocol) => ({
-        prescription: documents.updatePrescription(current, command, protocol),
-      })),
-    );
+    await input.actor(c, "clinical:write");
+    throw new AppError("Revise e confirme o documento antes de registrar.", 409);
   });
   app.post("/api/encounters/:encounterId/rx/approve", async (c) => {
-    const actor = await input.actor(c, "clinical:write");
-    const command = await body(c, ApprovePrescriptionInput);
-    return run(
-      c,
-      ApprovedPrescription,
-      Effect.flatMap(EncounterAiService, (service) =>
-        service.approvePrescriptionProposal(actor, id(c), command),
-      ),
-      201,
-    );
+    await input.actor(c, "clinical:write");
+    throw new AppError("Revise e confirme o documento antes de registrar.", 409);
   });
   app.post("/api/encounters/:encounterId/yjs/snapshot", async (c) => {
     const actor = await input.actor(c, "clinical:write");

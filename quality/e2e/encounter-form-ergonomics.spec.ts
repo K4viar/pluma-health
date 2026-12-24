@@ -98,7 +98,7 @@ for (const theme of ["light", "dark"] as const) {
     await conduct("Atestados");
     const type = tools.getByRole("combobox", { name: "Tipo", exact: true });
     await type.selectOption("medical_leave");
-    await tools.getByRole("textbox", { name: "Texto", exact: true }).fill("Atestado sintético.");
+    await tools.getByLabel("Data inicial", { exact: true }).fill("2025-01-10");
     await expect(tools.getByText("Afastamento exige data inicial e período.")).toBeVisible();
     await expect(tools.getByRole("button", { name: "Revisar atestado" })).toBeDisabled();
     await capture("certificate-validation");
@@ -165,12 +165,12 @@ test("outside-encounter form requires deliberate discard before navigating away"
     cpf: syntheticCpf(),
   });
   await page.getByRole("tab", { name: "Atestados", exact: true }).click();
-  const body = page.getByRole("textbox", { name: "Texto", exact: true });
-  await body.fill("Rascunho sintético não emitido");
+  const date = page.getByLabel("Data de comparecimento", { exact: true });
+  await date.fill("2025-01-10");
   const leave = page.getByRole("tab", { name: "Receitas", exact: true });
   await leave.click();
   await page.getByRole("button", { name: "Continuar editando" }).click();
-  await expect(body).toHaveValue("Rascunho sintético não emitido");
+  await expect(date).toHaveValue("2025-01-10");
   await leave.click();
   await page.getByRole("button", { name: "Descartar e sair" }).click();
   await expect(leave).toHaveAttribute("aria-selected", "true");

@@ -638,9 +638,38 @@ test("HTTP proposals require explicit approval and a blocked Rx throws the typed
   if (!score || !rx) throw new Error("Expected clinical proposals");
   expect(score).toMatchObject({ kind: "computable", numericScore: 1 });
   expect(rx.blocked).toBe(true);
-  await expect(http.approveRx(encounterId, { proposalId: rx.proposalId })).rejects.toBeInstanceOf(
-    PrescriptionSafetyBlockedError,
+  const { consultation: current } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await (await api.send("/api/consultations/" + encounterId, "GET", undefined, cookie)).json(),
   );
+  await expect(
+    http.prepareRxReview(encounterId, {
+      proposalId: rx.proposalId,
+      quantities: rx.medications.length ? rx.medications.map(() => "1 caixa") : ["1 caixa"],
+      mode: "clinical_record",
+      editorScope: {
+        kind: "active",
+        patientId: patient.id,
+        consultationId: encounterId,
+        expectedEncounterUpdatedAt: current.updatedAt,
+        expectedDraftRevision: null,
+      },
+    }),
+  ).rejects.toBeInstanceOf(PrescriptionSafetyBlockedError);
+  const direct = await api.send(
+    "/api/encounters/" + encounterId + "/rx/approve",
+    "POST",
+    { proposalId: rx.proposalId },
+    cookie,
+  );
+  expect(direct.status).toBe(409);
+  const prescriptions = await api.send(
+    "/api/prescriptions?patientId=" + patient.id,
+    "GET",
+    undefined,
+    cookie,
+  );
+  expect(prescriptions.status).toBe(200);
+  expect(await prescriptions.json()).toMatchObject({ prescriptions: [] });
   expect(await http.getPatientLongitudinalContext(patient.id)).toMatchObject({
     acceptedScores: [],
     activeAllergies: [{ label: "amoxicilina" }],

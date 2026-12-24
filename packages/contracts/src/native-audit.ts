@@ -39,6 +39,9 @@ export const NativeSystemEventSchema = Schema.Union([
     actor: NativeActorSchema,
     data: Schema.Struct({
       ...ExternalPrescriptionConsent.fields,
+      // Historical V1 facts lack these fields; new registry operations always supply both.
+      expectedSourceHead: Schema.optionalKey(ExternalPrescriptionConsent.fields.expectedSourceHead),
+      actorSessionId: Schema.optionalKey(ActorIdString),
       operation: Schema.Literals(["createDraft", "getStatus", "fetchSignedArtifact"]),
     }),
   }),

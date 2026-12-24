@@ -4,8 +4,12 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./medication-catalog": "./src/medication-catalog.ts",
+    "./prescription-assessment": "./src/prescription-assessment.ts",
     "./medication-safety": "./src/medication-safety.ts",
+    "./prescription-regime": "./src/prescription-regime.ts",
     "./clinic-calendar": "./src/clinic-calendar.ts",
+    "./document-purpose": "./src/document-purpose.ts",
     "./payload": "./src/payload.ts",
     "./schedule-slots": "./src/schedule-slots.ts",
     "./validation": {

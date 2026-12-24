@@ -1,3 +1,11 @@
+import {
+  prepareSyntheticDocument,
+  requireReviewableDocument,
+  confirmSyntheticDocument,
+  readActiveSyntheticEditorScope,
+  syntheticPrescriptionContent,
+  syntheticReviewWarnings,
+} from "../fixtures/document-review";
 import { scheduleConflictSchema } from "@pluma/contracts/clinical/schedule";
 import { Effect, Schema } from "effect";
 import { userListOutputSchema } from "@pluma/contracts/auth";
@@ -170,19 +178,41 @@ async function encounters(send: Send, patients: Patient[], sentinels: string[]) 
     .filter((alert) => alert.severity === "blocking")
     .map((alert) => ({ protocolId, alertCode: alert.code }));
   const second = patients[1]!;
-  await send("/api/prescriptions", "POST", {
-    patientId: second.id,
-    consultationId: second.encounterIds.active[0],
-    medications: [
-      {
-        medicationName: "Medicamento sintético",
-        dosage: "Dose do cenário",
-        route: "oral",
-        frequency: "Frequência do cenário",
-        duration: "Período do cenário",
-        quantity: "Quantidade do cenário",
+  const review = requireReviewableDocument(
+    await prepareSyntheticDocument(send, {
+      target: { operation: "create" },
+      editorScope: await readActiveSyntheticEditorScope(
+        send,
+        second.id,
+        second.encounterIds.active[0]!,
+        "prescription",
+      ),
+      mode: "clinical_record",
+      content: syntheticPrescriptionContent({
+        medications: [
+          {
+            medicationName: "Medicamento sintético",
+            dosage: "Dose do cenário",
+            route: "oral",
+            frequency: "Frequência do cenário",
+            duration: "Período do cenário",
+            quantity: "Quantidade do cenário",
+            instructions: "",
+          },
+        ],
+      }),
+    }),
+  );
+  const warnings = syntheticReviewWarnings(review);
+  await confirmSyntheticDocument(send, review, {
+    requestId: crypto.randomUUID(),
+    ...(warnings.length && {
+      warningOverride: {
+        acknowledged: true,
+        reviewedWarnings: warnings,
+        reason: "Revisão do cenário estritamente sintético",
       },
-    ],
+    }),
   });
   const bytes = Buffer.from(sentinels[2]!);
   await send("/api/patient-documents", "POST", {

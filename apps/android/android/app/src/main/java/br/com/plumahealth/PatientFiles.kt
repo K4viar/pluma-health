@@ -22,13 +22,15 @@ import java.io.Writer
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.concurrent.Executors
+import java.security.MessageDigest
 
 class PatientFiles(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     private sealed interface Task {
         data class Read(val types: List<String>, val limit: Int, val textOnly: Boolean = false) : Task
-        data class Write(val mime: String, val data: String, val base64: Boolean, val openWhenSaved: Boolean) : Task
+        data class Write(val mime: String, val data: String, val base64: Boolean, val openWhenSaved: Boolean, val expected: OriginalDigest? = null) : Task
     }
 
+    private data class OriginalDigest(val sha256: String, val size: Int)
     private data class Selection(val code: Int, val epoch: Long, val generation: Long, val deadline: Long, val task: Task, val promise: Promise)
     private class InputFailure(message: String) : IllegalArgumentException(message)
     private var nextCode = 20100
@@ -97,6 +99,57 @@ class PatientFiles(private val context: ReactApplicationContext) : ReactContextB
         }
         pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType(mime).putExtra(Intent.EXTRA_TITLE, fileName),
             Task.Write(mime, data, base64, openWhenSaved), deadline, promise)
+    }
+
+    private fun originalDigest(sha256: String, size: Int): OriginalDigest {
+        if (!sha256.matches(Regex("[0-9a-f]{64}")) || size !in 1..(48 * 1024 * 1024))
+            throw InputFailure("Integridade esperada inválida.")
+        return OriginalDigest(sha256, size)
+    }
+
+    private fun verifyOriginalBytes(bytes: ByteArray, expected: OriginalDigest) {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        val hex = digest.joinToString("") { "%02x".format(it.toInt() and 255) }
+        if (bytes.size != expected.size || hex != expected.sha256)
+            throw InputFailure("O arquivo não corresponde ao original arquivado.")
+    }
+
+    @ReactMethod
+    fun verifyOutput(data: String, sha256: String, size: Int, deadline: Double, promise: Promise) {
+        val epoch = HubCookies.generation()
+        val ownGeneration = synchronized(this) { generation }
+        worker.execute {
+            var bytes: ByteArray? = null
+            try {
+                fun current() = synchronized(this) {
+                    epoch == HubCookies.generation() && ownGeneration == generation &&
+                    deadline.isFinite() && deadline >= 0 &&
+                    (deadline == 0.0 || System.currentTimeMillis() < deadline)
+                }
+                check(current() && data.length <= 64 * 1024 * 1024)
+                bytes = Base64.decode(data, Base64.NO_WRAP)
+                verifyOriginalBytes(bytes, originalDigest(sha256, size))
+                if (!current()) throw InputFailure("O contexto de acesso mudou.")
+                promise.resolve(true)
+            } catch (_: Exception) {
+                promise.reject("file", "Não foi possível confirmar a integridade ou o acesso ao arquivo.")
+            } finally { bytes?.fill(0) }
+        }
+    }
+
+    @ReactMethod
+    fun saveVerifiedOutput(fileName: String, mime: String, data: String, sha256: String, size: Int,
+                           openWhenSaved: Boolean, deadline: Double, promise: Promise) {
+        val expected = try { originalDigest(sha256, size) } catch (error: InputFailure) {
+            promise.reject("file", error.message); return
+        }
+        if (fileName.isBlank() || data.isBlank() || data.length > 64 * 1024 * 1024 ||
+            mime !in listOf("application/pdf", "application/pkcs7-signature")) {
+            promise.reject("file", "Nome ou conteúdo inválido para exportação.")
+            return
+        }
+        pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType(mime).putExtra(Intent.EXTRA_TITLE, fileName),
+            Task.Write(mime, data, true, openWhenSaved, expected), deadline, promise)
     }
 
     private fun pick(intent: Intent, task: Task, deadline: Double, promise: Promise) {
@@ -233,6 +286,7 @@ class PatientFiles(private val context: ReactApplicationContext) : ReactContextB
     private fun write(selection: Selection, activity: Activity, uri: Uri, task: Task.Write): Boolean {
         val bytes = if (task.base64) Base64.decode(task.data, Base64.NO_WRAP) else task.data.toByteArray(Charsets.UTF_8)
         try {
+            task.expected?.let { verifyOriginalBytes(bytes, it) }
             ensureCurrent(selection)
             (context.contentResolver.openOutputStream(uri, "wt") ?: error("Destino indisponível")).use { output ->
                 var offset = 0

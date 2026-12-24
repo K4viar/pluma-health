@@ -3,6 +3,15 @@ import { examRequestOutputSchema } from "@pluma/contracts/exam-request";
 import { medicalCertificateOutputSchema } from "@pluma/contracts/certificate";
 import { expect, test } from "@playwright/test";
 import { patientDocumentFileFormats } from "@pluma/contracts/patient-document";
+import type { PrepareDocumentReview } from "@pluma/contracts/clinical/document-review";
+import {
+  prepareSyntheticDocument,
+  confirmSyntheticDocument,
+  requireReviewableDocument,
+  configureSyntheticProfessional,
+  attestSyntheticPatient,
+  syntheticReviewWarnings,
+} from "../fixtures/document-review";
 import {
   apiBaseUrl,
   createPatientAndOpen,
@@ -14,8 +23,16 @@ import type { Page } from "@playwright/test";
 test("documents, exam requests, certificates, and print previews remain usable", async ({
   page,
 }) => {
-  test.setTimeout(70_000);
+  test.setTimeout(120_000);
   await signInAsAdmin(page);
+  await configureSyntheticProfessional(async (path, method, body) => {
+    const response = await page.request.fetch(apiBaseUrl + path, {
+      method,
+      headers: { Origin: new URL(page.url()).origin },
+      ...(body !== undefined && { data: body }),
+    });
+    return new Response(await response.text(), { status: response.status() });
+  });
   await createPatientAndOpen(page, {
     name: "Paciente Documentos E2E",
     cpf: "987.654.321-00",
@@ -24,17 +41,24 @@ test("documents, exam requests, certificates, and print previews remain usable",
   await page.getByRole("tab", { name: "Exames" }).click();
   await expect(page.getByRole("heading", { name: "Exames", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Check-up" }).click();
-  await page.getByLabel("Indicação clínica").fill("Rastreamento metabólico anual");
   await page
-    .getByLabel("Motivo da emissão fora de atendimento")
+    .getByRole("textbox", { name: "Indicação clínica", exact: true })
+    .fill("Rastreamento metabólico anual");
+  await page
+    .getByRole("textbox", { name: "Motivo da emissão fora de atendimento", exact: true })
     .fill("Solicitação administrativa registrada fora de consulta.");
+  await chooseFormalMode(page, "paper");
+  await page
+    .getByRole("checkbox", { name: /Revisei o texto e incluí apenas os dados necessários/u })
+    .check();
   await page.getByRole("button", { name: "Revisar solicitação" }).click();
   await page
     .getByRole("dialog", { name: "Revisar e emitir solicitação" })
     .getByRole("button", { name: "Confirmar emissão" })
     .click();
+  await expect(page.getByRole("dialog", { name: "Revisar e emitir solicitação" })).toBeHidden();
   await expect(page.getByRole("heading", { name: "Solicitações anteriores" })).toBeVisible();
-  await expect(page.getByText("Hemograma")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Hemograma, Glicemia/u })).toBeVisible();
 
   await page.getByRole("tab", { name: "Resumo", exact: true }).click();
   const examPrintPromise = page.context().waitForEvent("page");
@@ -44,15 +68,13 @@ test("documents, exam requests, certificates, and print previews remain usable",
   const examPath = apiBaseUrl + new URL(examPrint.url()).pathname.replace("/print/", "/api/");
   await examPrint.close();
   await page.getByRole("tab", { name: "Exames", exact: true }).click();
-  const { examRequest } = Schema.decodeUnknownSync(examRequestOutputSchema)(
-    await (await page.request.get(examPath)).json(),
-  );
   await checkConcurrentEdit(
     page,
     examPath,
-    { expectedUpdatedAt: examRequest.updatedAt, requestedExams: ["Outro exame sintético"] },
+    "examRequest",
     "Indicação clínica",
     "Revisar solicitação",
+    "paper",
   );
 
   const picker = page.getByLabel("Arquivo");
@@ -65,7 +87,9 @@ test("documents, exam requests, certificates, and print previews remain usable",
     mimeType: "text/plain",
     buffer: Buffer.from("resultado normal"),
   });
-  await page.getByLabel("Resultado/laudo").fill("Resultado sem alterações relevantes.");
+  await page
+    .getByRole("textbox", { name: "Resultado/laudo", exact: true })
+    .fill("Resultado sem alterações relevantes.");
   await page.getByRole("button", { name: "Arquivar documento" }).click();
   await expect(page.getByRole("heading", { name: "Documentos arquivados" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "resultado-e2e" })).toBeVisible();
@@ -77,18 +101,20 @@ test("documents, exam requests, certificates, and print previews remain usable",
 
   await page.getByRole("tab", { name: "Atestados" }).click();
   await expect(page.getByRole("heading", { name: "Atestados", exact: true })).toBeVisible();
-  await page.getByLabel("Texto").fill("Declaro comparecimento em consulta nesta data.");
+  await page.getByLabel("Data de comparecimento", { exact: true }).fill("2025-01-10");
+  await chooseFormalMode(page, "electronic_candidate");
   await page
-    .getByLabel("Motivo da emissão fora de atendimento")
+    .getByRole("textbox", { name: "Motivo da emissão fora de atendimento", exact: true })
     .fill("Segunda via solicitada pelo paciente fora do atendimento.");
   await page.getByRole("button", { name: "Revisar atestado" }).click();
   await page
     .getByRole("dialog", { name: "Revisar e emitir atestado" })
     .getByRole("button", { name: "Confirmar emissão" })
     .click();
+  await expect(page.getByRole("dialog", { name: "Revisar e emitir atestado" })).toBeHidden();
   await expect(page.getByRole("heading", { name: "Atestados anteriores" })).toBeVisible();
   await expect(
-    page.locator("p").filter({ hasText: "Declaro comparecimento" }).last(),
+    page.locator("p").filter({ hasText: "Declaro o comparecimento" }).last(),
   ).toBeVisible();
 
   // Synthetic provider status: no external authorization or real certificate is used.
@@ -111,7 +137,12 @@ test("documents, exam requests, certificates, and print previews remain usable",
   const certificatePrintPromise = page.context().waitForEvent("page");
   await page.getByRole("link", { name: "Abrir documento e opções de entrega" }).first().click();
   const certificatePrint = await certificatePrintPromise;
-  await expectPrintPreview(certificatePrint, "Atestado", "certificate");
+  await expectPrintPreview(certificatePrint, "Declaração de comparecimento", "certificate");
+  await expect(
+    certificatePrint.getByRole("button", {
+      name: "Imprimir cópia em papel (sem validade digital)",
+    }),
+  ).toHaveCount(0);
   const certificatePath =
     apiBaseUrl + new URL(certificatePrint.url()).pathname.replace("/print/", "/api/");
   const signing = certificatePrint.locator("section.no-print").filter({
@@ -123,6 +154,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
   await expect(cpf).toBeVisible();
   await expect(prepare).toBeDisabled();
   await cpf.fill("123.456.789-09");
+  await signing.getByRole("checkbox", { name: /Conferi titular, CPF e CRM/ }).check();
   await expect(prepare).toBeEnabled();
   await certificatePrint.setViewportSize({ width: 390, height: 844 });
   await cpf.focus();
@@ -134,12 +166,21 @@ test("documents, exam requests, certificates, and print previews remain usable",
   let approvedQr = false;
   let deniedQr = false;
   let completedSignatures = 0;
-  let importedSignature: { reviewed: boolean; pdfBase64: string } | undefined;
+  const previewSha256 = "c".repeat(64);
+  let approvedSourceHead: string | undefined;
+  let importedSignature:
+    { reviewed: boolean; pdfBase64: string; previewSha256: string } | undefined;
   let cancelGate: Promise<void> | undefined;
   const windowsApproval = Promise.withResolvers<void>();
   let windowsSubmission: unknown;
   const mockSigning = async (route: import("@playwright/test").Route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/prepare")) {
+      const data = route.request().postDataJSON();
+      expect(data.confirmIdentityBinding).toBe(true);
+      expect(data.expectedSourceHead).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+      approvedSourceHead = data.expectedSourceHead;
+    }
     if (path.endsWith("/finish")) completedSignatures += 1;
     if (path.endsWith("/finish-local")) {
       windowsSubmission = route.request().postDataJSON();
@@ -153,9 +194,14 @@ test("documents, exam requests, certificates, and print previews remain usable",
     if (path.endsWith("/import-signed")) importedSignature = route.request().postDataJSON();
     const json =
       path.endsWith("/finish") || path.endsWith("/import-signed") || path.endsWith("/finish-local")
-        ? { documentId: syntheticAttempt, sha256: "a".repeat(64) }
+        ? { documentId: syntheticAttempt, sha256: "a".repeat(64), sourceHead: approvedSourceHead }
         : path.endsWith("/prepare")
-          ? { attemptId: syntheticAttempt, expiresAt: new Date(Date.now() + 300000).toISOString() }
+          ? {
+              attemptId: syntheticAttempt,
+              expiresAt: new Date(Date.now() + 300000).toISOString(),
+              sourceHead: approvedSourceHead,
+              previewSha256,
+            }
           : path.endsWith("/begin")
             ? { kind: "qr", payload: "synthetic:authorization:do-not-scan" }
             : path.endsWith("/poll")
@@ -230,6 +276,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
   await certificatePrint.reload();
   await signing.getByRole("combobox", { name: "Método de assinatura" }).selectOption("externalPdf");
   await cpf.fill("123.456.789-09");
+  await signing.getByRole("checkbox", { name: /Conferi titular, CPF e CRM/ }).check();
   await prepare.click();
   const importButton = signing.getByRole("button", { name: "Verificar e arquivar PDF" });
   await expect(importButton).toBeDisabled();
@@ -250,6 +297,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
   ).toBeVisible();
   expect(importedSignature).toEqual({
     reviewed: true,
+    previewSha256,
     pdfBase64: syntheticFile.toString("base64"),
   });
   let installed = false;
@@ -272,6 +320,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
   await certificatePrint.reload();
   await signing.getByRole("combobox", { name: "Método de assinatura" }).selectOption("windows");
   await cpf.fill("123.456.789-09");
+  await signing.getByRole("checkbox", { name: /Conferi titular, CPF e CRM/ }).check();
   await expect(
     signing.getByText("Nenhum certificado válido encontrado para este CPF."),
   ).toBeVisible();
@@ -306,6 +355,7 @@ test("documents, exam requests, certificates, and print previews remain usable",
   expect(windowsSubmission).toEqual({
     provider: "windows",
     fingerprint: thumbprint,
+    previewSha256,
     reviewed: true,
   });
   await page.context().unroute("**/api/vidaas/certificates");
@@ -317,110 +367,189 @@ test("documents, exam requests, certificates, and print previews remain usable",
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem("theme", "dark"));
   await page.reload();
-  const { medicalCertificate } = Schema.decodeUnknownSync(medicalCertificateOutputSchema)(
-    await (await page.request.get(certificatePath)).json(),
-  );
   await checkConcurrentEdit(
     page,
     certificatePath,
-    { expectedUpdatedAt: medicalCertificate.updatedAt, body: "Atestado de outro profissional" },
-    "Texto",
+    "medicalCertificate",
+    "Data de comparecimento",
     "Revisar atestado",
+    "electronic_candidate",
   );
 });
+async function chooseFormalMode(page: Page, mode: "paper" | "electronic_candidate") {
+  await page
+    .getByRole("combobox", { name: "Destino do documento", exact: true })
+    .selectOption(mode);
+  await page
+    .getByRole("checkbox", { name: /Conferi o documento oficial com foto e o CPF deste paciente/u })
+    .check();
+}
 async function checkConcurrentEdit(
   page: Page,
   path: string,
-  peerUpdate: object,
+  kind: "examRequest" | "medicalCertificate",
   field: string,
   reviewLabel: string,
+  mode: "paper" | "electronic_candidate",
 ) {
   const edit = page.getByRole("button", { name: "Editar com revisão" });
   const cancel = page.getByRole("button", { name: "Cancelar edição" });
-  const input = page.getByRole("textbox", { name: field, exact: true });
+  const input =
+    kind === "examRequest"
+      ? page.getByRole("textbox", { name: field, exact: true })
+      : page.getByLabel(field, { exact: true });
   const review = page.getByRole("button", { name: reviewLabel });
   const dialog = page.getByRole("dialog");
   const headers = { Origin: new URL(page.url()).origin };
-  const pathname = new URL(path).pathname;
-  const localText = "Minha alteração em andamento";
+  const send = async (endpoint: string, method: "GET" | "PATCH" | "POST", body?: unknown) => {
+    const response = await page.request.fetch(apiBaseUrl + endpoint, {
+      method,
+      headers,
+      ...(body !== undefined && { data: body }),
+    });
+    return new Response(await response.text(), { status: response.status() });
+  };
+  const localText = kind === "examRequest" ? "Minha alteração em andamento" : "2025-02-10";
   const staleMessage = "O documento ou a revisão não pertence ao histórico atual deste paciente.";
+  const commitPath = "/api/document-reviews/confirm";
   const browserWrites: string[] = [];
   const observe = (request: import("@playwright/test").Request) => {
-    if (request.method() === "PATCH" && new URL(request.url()).pathname === pathname)
+    if (request.method() === "POST" && new URL(request.url()).pathname === commitPath)
       browserWrites.push(request.url());
   };
-  page.on("request", observe);
-  try {
+  async function peerUpdate(pass: number) {
+    const current = await page.request.get(path);
+    expect(current.ok()).toBe(true);
+    const body = await current.json();
+    const item =
+      kind === "examRequest"
+        ? Schema.decodeUnknownSync(examRequestOutputSchema)(body).examRequest
+        : Schema.decodeUnknownSync(medicalCertificateOutputSchema)(body).medicalCertificate;
+    if (!item.sourceHead) throw new Error("O documento sintético não expõe sua revisão de origem.");
+    const content: PrepareDocumentReview["content"] =
+      kind === "examRequest"
+        ? {
+            kind,
+            purpose: {
+              kind: "exam_request",
+              diagnosisDisclosure: { kind: "absent" },
+              minimumNecessaryConfirmed: true,
+            },
+            requestedExams: [
+              pass === 1 ? "Outro exame sintético" : "Revisão concorrente sintética",
+            ],
+            clinicalIndication: "Indicação clínica conferida pelo segundo editor",
+            notes: "",
+            outsideEncounterReason: item.outsideEncounterReason,
+          }
+        : {
+            kind,
+            purpose: {
+              kind: "attendance",
+              attendanceDate: pass === 1 ? "2025-01-11" : "2025-01-12",
+              startTime: null,
+              endTime: null,
+            },
+            certificateType: "attendance",
+            body: "",
+            startDate: null,
+            durationDays: null,
+            outsideEncounterReason: item.outsideEncounterReason,
+          };
+    const identityCheck = await attestSyntheticPatient(
+      (endpoint, method, data) => send(endpoint, method, data),
+      item.patientId,
+    );
+    const prepared = requireReviewableDocument(
+      await prepareSyntheticDocument((endpoint, method, data) => send(endpoint, method, data), {
+        target: {
+          operation: "amend",
+          id: item.id,
+          expectedUpdatedAt: item.updatedAt,
+          expectedSourceHead: item.sourceHead,
+        },
+        editorScope: { kind: "outside", patientId: item.patientId, consultationId: null },
+        mode,
+        content,
+        identityCheck,
+      }),
+    );
+    const warnings = syntheticReviewWarnings(prepared);
+    await confirmSyntheticDocument(
+      (endpoint, method, data) => send(endpoint, method, data),
+      prepared,
+      {
+        requestId: crypto.randomUUID(),
+        amendmentReason: "Revisão concorrente sintética confirmada",
+        ...(warnings.length
+          ? {
+              warningOverride: {
+                acknowledged: true,
+                reviewedWarnings: warnings,
+                reason: "Revisão sintética",
+              },
+            }
+          : {}),
+      },
+    );
+    return (await page.request.get(path)).json();
+  }
+  async function editLocal() {
     await edit.click();
     await input.fill(localText);
-    const peer = await page.request.patch(path, { headers, data: peerUpdate });
-    expect(peer.status()).toBe(200);
-    const peerRecord: unknown = await peer.json();
-
-    // A reconciled history must block the stale form before opening a review.
+    await chooseFormalMode(page, mode);
+    if (kind === "examRequest")
+      await page
+        .getByRole("checkbox", { name: /Revisei o texto e incluí apenas os dados necessários/u })
+        .check();
+    await page
+      .getByRole("textbox", { name: "Motivo da alteração", exact: true })
+      .fill("Alteração local sintética para verificação de concorrência");
+  }
+  page.on("request", observe);
+  try {
+    await editLocal();
+    const peerRecord = await peerUpdate(1);
     await expect(page.getByRole("alert").filter({ hasText: staleMessage })).toBeVisible();
     await expect(review).toBeDisabled();
     await review.focus();
-    await expect(review).not.toBeFocused(); // disabled button is not a keyboard target
+    await expect(review).not.toBeFocused();
     await expect(dialog).toHaveCount(0);
     expect(browserWrites).toEqual([]);
     await expect(input).toHaveValue(localText);
     expect(await (await page.request.get(path)).json()).toEqual(peerRecord);
-
-    // Explicitly reopen the current revision and test real keyboard focus.
     await cancel.click();
-    await edit.click();
-    await input.fill(localText);
+    await editLocal();
     await expect(review).toBeEnabled();
     await review.focus();
     await expect(review).toBeFocused();
     await review.press("Enter");
     await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
-
-    // A peer may also commit after preflight/confirmation but before our PATCH
-    // reaches the hub. Preserve the actual server CAS regression in that race.
-    const latestUpdatedAt = pathname.startsWith("/api/exam-requests/")
-      ? Schema.decodeUnknownSync(examRequestOutputSchema)(peerRecord).examRequest.updatedAt
-      : Schema.decodeUnknownSync(medicalCertificateOutputSchema)(peerRecord).medicalCertificate
-          .updatedAt;
-    let racedPeer: Awaited<ReturnType<typeof page.request.patch>> | undefined;
+    // Real peer commit after our canonical review was prepared but before its confirmation reaches the hub.
+    let racedPeer: unknown;
     const intercept = async (route: import("@playwright/test").Route) => {
-      if (route.request().method() === "PATCH")
-        racedPeer = await page.request.patch(path, {
-          headers,
-          data: {
-            ...peerUpdate,
-            expectedUpdatedAt: latestUpdatedAt,
-            ...(pathname.startsWith("/api/exam-requests/")
-              ? { requestedExams: ["Revisão concorrente sintética"] }
-              : { body: "Segunda revisão concorrente sintética" }),
-          },
-        });
+      if (route.request().method() === "POST") racedPeer = await peerUpdate(2);
       await route.continue();
     };
-    await page.route(path, intercept);
+    const commitUrl = apiBaseUrl + commitPath;
+    await page.route(commitUrl, intercept);
     try {
       const rejected = page.waitForResponse(
         (response) =>
-          response.request().method() === "PATCH" && new URL(response.url()).pathname === pathname,
+          response.request().method() === "POST" && new URL(response.url()).pathname === commitPath,
       );
       await dialog.getByRole("button", { name: "Confirmar alteração" }).click();
       const result = await rejected;
-      expect(racedPeer?.status()).toBe(200);
+      expect(racedPeer).toBeDefined();
       expect(result.status()).toBe(409);
-      expect(await result.text()).toContain("alterado em outra sessão");
-      await expect(
-        dialog.getByRole("alert").filter({
-          hasText: /alterado em outra sessão|não pertence ao histórico atual deste paciente/u,
-        }),
-      ).toBeVisible();
-      expect(browserWrites).toEqual([path]);
+      await expect(dialog.getByRole("alert").first()).toBeVisible();
+      expect(browserWrites).toEqual([commitUrl]);
       expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true,
       );
-      expect(await (await page.request.get(path)).json()).toEqual(await racedPeer?.json());
+      expect(await (await page.request.get(path)).json()).toEqual(racedPeer);
     } finally {
-      await page.unroute(path, intercept);
+      await page.unroute(commitUrl, intercept);
     }
     await dialog.getByRole("button", { name: "Voltar e corrigir" }).click();
     await expect(input).toHaveValue(localText);

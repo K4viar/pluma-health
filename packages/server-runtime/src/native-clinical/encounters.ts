@@ -35,11 +35,15 @@ export class NativeEncounters {
     return this.context
       .list("consultation", patientId)
       .filter(({ entity }) => !status || entity.status === status)
-      .map(({ entity }) => withRenderedHtml(entity))
+      .map(({ entity, revision }) => ({ ...withRenderedHtml(entity), sourceHead: revision.head }))
       .toSorted(newestEncounterFirst);
   }
   get(id: string) {
     return withRenderedHtml(this.context.require("consultation", id).entity);
+  }
+  view(id: string) {
+    const record = this.context.require("consultation", id);
+    return { ...withRenderedHtml(record.entity), sourceHead: record.revision.head };
   }
   signingSnapshot(id: string) {
     const record = this.context.require("consultation", id);
@@ -94,10 +98,15 @@ export class NativeEncounters {
     const library = new NativeLibrary(this.context);
     const template =
       data.templateId === undefined
-        ? library.listTemplates().find((item) => item.isDefault)
+        ? library.listTemplates().find((item) => item.isDefault && !item.purposeTemplate)
         : data.templateId
           ? library.getTemplate(data.templateId)
           : undefined;
+    if (template?.purposeTemplate)
+      throw new AppError(
+        "Use o formulário correspondente ao documento estruturado, não a evolução.",
+        400,
+      );
     const richTextContentJson = template?.contentJson ?? {
       type: "doc",
       content: [{ type: "paragraph" }],

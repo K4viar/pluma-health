@@ -7,6 +7,11 @@ import {
   X509Certificate,
 } from "node:crypto";
 import { createNativeHttpFixture } from "./native-http-helpers";
+import {
+  configureSigningProfessional,
+  reviewSigningDraft,
+  prepareSigningAttempt,
+} from "./signing-review-helpers";
 import type { VidaasConfiguration } from "../src/native-vidaas-config";
 import fixture from "./fixtures/synthetic-pades.json";
 
@@ -83,6 +88,7 @@ test("Bird ID requires one reviewed document per authorization and logout clears
   });
   try {
     const patient = await api.patient();
+    await configureSigningProfessional(api.send);
     const started = await (
       await api.send("/api/consultations/start", "POST", { patientId: patient.id })
     ).json();
@@ -92,6 +98,13 @@ test("Bird ID requires one reviewed document per authorization and logout clears
         await (
           await api.send(endpoint, "POST", {
             title: "Synthetic report",
+            kind: "guidance",
+            purpose: {
+              kind: "guidance",
+              instructions: "Synthetic document",
+              returnAdvice: "Retorno sintético.",
+              minimumNecessaryConfirmed: true,
+            },
             contentJson: {
               type: "doc",
               content: [
@@ -101,23 +114,26 @@ test("Bird ID requires one reviewed document per authorization and logout clears
           })
         ).json()
       ).document;
-      const approved = (
-        await (
-          await api.send(endpoint + "/" + draft.id, "PATCH", {
-            expectedUpdatedAt: draft.updatedAt,
-            approval: { action: "certify", reason: "Synthetic review" },
-          })
-        ).json()
-      ).document;
+      const approved = await reviewSigningDraft(
+        api.send,
+        patient.id,
+        started.consultation.id,
+        draft,
+        "certify",
+        "Synthetic document",
+      );
       const response = await api.send("/api/vidaas/prepare", "POST", {
         provider: "birdid",
         cpf: "12345678909",
         kind: "encounterDocument",
         sourceId: draft.id,
         expectedUpdatedAt: approved.updatedAt,
+        expectedSourceHead: approved.sourceHead,
+        patientId: patient.id,
+        confirmIdentityBinding: true,
       });
       expect(response.status).toBe(201);
-      return "/api/vidaas/attempts/" + (await response.json()).attemptId;
+      return prepareSigningAttempt(api.send, response);
     };
     const rotated = await prepare();
     const original = config.birdid!;
@@ -128,34 +144,32 @@ test("Bird ID requires one reviewed document per authorization and logout clears
       { provider: "safeid" as const },
     ]) {
       config.birdid = { ...original, ...change };
-      expect((await api.send(rotated + "/begin", "POST", { reviewed: true })).status).toBe(409);
+      expect((await api.send(rotated.path + "/begin", "POST", rotated.reviewed)).status).toBe(409);
       expect(tokens).toBe(0);
       config.birdid = original;
     }
     const first = await prepare();
-    const response = await api.send(first + "/begin", "POST", {
-      reviewed: true,
-    });
+    const response = await api.send(first.path + "/begin", "POST", first.reviewed);
     expect(response.status).toBe(200);
     const url = new URL((await response.json()).authorizationUrl);
     challenge = url.searchParams.get("code_challenge")!;
     expect(
       (
-        await api.send(first + "/finish", "POST", {
+        await api.send(first.path + "/finish", "POST", {
           credentialId: url.searchParams.get("state") + ".synthetic-code",
         })
       ).status,
     ).toBe(201);
     const second = await prepare();
-    expect((await api.send(second + "/finish", "POST", {})).status).toBe(409);
+    expect((await api.send(second.path + "/finish", "POST", {})).status).toBe(409);
     const next = new URL(
-      (await (await api.send(second + "/begin", "POST", { reviewed: true })).json())
+      (await (await api.send(second.path + "/begin", "POST", second.reviewed)).json())
         .authorizationUrl,
     );
     challenge = next.searchParams.get("code_challenge")!;
     expect(
       (
-        await api.send(second + "/finish", "POST", {
+        await api.send(second.path + "/finish", "POST", {
           credentialId: next.searchParams.get("state") + ".synthetic-code",
         })
       ).status,
@@ -163,11 +177,11 @@ test("Bird ID requires one reviewed document per authorization and logout clears
     expect(tokens).toBe(2);
     expect(signs).toBe(2);
     const third = await prepare();
-    expect((await (await api.send(third + "/begin", "POST", { reviewed: true })).json()).kind).toBe(
-      "redirect",
-    );
+    expect(
+      (await (await api.send(third.path + "/begin", "POST", third.reviewed)).json()).kind,
+    ).toBe("redirect");
     expect((await api.send("/api/auth/sign-out", "POST", {})).status).toBe(200);
-    expect((await api.send(third + "/finish", "POST", {})).status).toBe(404);
+    expect((await api.send(third.path + "/finish", "POST", {})).status).toBe(404);
     expect(signs).toBe(2);
     expect((await api.send("/api/vidaas/status")).status).toBe(401);
   } finally {

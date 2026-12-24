@@ -1,4 +1,12 @@
 import { expect, test } from "bun:test";
+import {
+  prepareSyntheticDocument,
+  requireReviewableDocument,
+  confirmSyntheticDocumentResponse,
+  readActiveSyntheticEditorScope,
+  syntheticPrescriptionContent,
+  syntheticReviewWarnings,
+} from "../../../quality/fixtures/document-review";
 import { Effect, Schema } from "effect";
 import { publishSnapshot } from "@pluma/vault-store";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
@@ -50,18 +58,41 @@ test("vital corrections survive encrypted restore and affect future views, not i
       contentBase64: "YWJj",
     });
     expect(archive.status).toBe(201);
-    const rx = await api.send("/api/prescriptions", "POST", {
-      ...scope,
-      medications: [
-        {
-          medicationName: "Medicamento sintético",
-          dosage: "Original",
-          route: "sintética",
-          frequency: "sintética",
-          duration: "sintética",
-          quantity: "sintética",
+    const review = requireReviewableDocument(
+      await prepareSyntheticDocument(api.send, {
+        target: { operation: "create" },
+        editorScope: await readActiveSyntheticEditorScope(
+          api.send,
+          patient.id,
+          consultation.id,
+          "prescription",
+        ),
+        mode: "clinical_record",
+        content: syntheticPrescriptionContent({
+          medications: [
+            {
+              medicationName: "Medicamento sintético",
+              dosage: "Original",
+              route: "sintética",
+              frequency: "sintética",
+              duration: "sintética",
+              quantity: "sintética",
+              instructions: "",
+            },
+          ],
+        }),
+      }),
+    );
+    const warnings = syntheticReviewWarnings(review);
+    const rx = await confirmSyntheticDocumentResponse(api.send, review, {
+      requestId: crypto.randomUUID(),
+      ...(warnings.length && {
+        warningOverride: {
+          acknowledged: true,
+          reviewedWarnings: warnings,
+          reason: "Conferência do cenário sintético, apenas registro clínico",
         },
-      ],
+      }),
     });
     expect(rx.status).toBe(201);
     const chart = async (f: typeof api) =>

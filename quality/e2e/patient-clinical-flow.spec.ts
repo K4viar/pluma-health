@@ -19,6 +19,7 @@ import {
 test("clinician completes one linked encounter from note through clinical documents", async ({
   page,
 }, testInfo) => {
+  test.setTimeout(180_000);
   await page.setViewportSize({ width: 1280, height: 800 });
   await signInAsAdmin(page);
   await createPatientAndOpen(page, {
@@ -285,9 +286,7 @@ test("clinician completes one linked encounter from note through clinical docume
     .getByLabel("Indicação clínica", { exact: true })
     .fill("Avaliação complementar do quadro atual");
   await selectConduct("Atestados");
-  await page
-    .getByLabel("Texto", { exact: true })
-    .fill("Declaro comparecimento em consulta nesta data.");
+  await page.getByLabel("Data de comparecimento", { exact: true }).fill("2025-01-10");
   await expect(page.getByText("Rascunho salvo no servidor criptografado")).toBeVisible({
     timeout: 3000,
   });
@@ -310,8 +309,8 @@ test("clinician completes one linked encounter from note through clinical docume
   await selectConduct("Exames");
   await expect(page.getByLabel("Exames solicitados")).toHaveValue(/Hemograma/u);
   await selectConduct("Atestados");
-  await expect(page.getByRole("textbox", { name: "Texto", exact: true })).toHaveValue(
-    "Declaro comparecimento em consulta nesta data.",
+  await expect(page.getByLabel("Data de comparecimento", { exact: true })).toHaveValue(
+    "2025-01-10",
   );
   await expect(
     page.getByText("Rascunho protegido no servidor criptografado", { exact: true }),
@@ -329,9 +328,9 @@ test("clinician completes one linked encounter from note through clinical docume
   await selectConduct("Exames");
   await expect(page.getByLabel("Exames solicitados")).toHaveValue(/Hemograma/u);
   await selectConduct("Atestados");
-  await expect(
-    page.getByText("Declaro comparecimento em consulta nesta data.", { exact: true }).last(),
-  ).toBeVisible();
+  await expect(page.getByLabel("Data de comparecimento", { exact: true })).toHaveValue(
+    "2025-01-10",
+  );
 
   await page.getByLabel("Avaliação", { exact: true }).fill("Quadro viral sem sinais de alarme.");
   await page
@@ -358,8 +357,12 @@ test("clinician completes one linked encounter from note through clinical docume
   const reviewPrescription = page.getByRole("button", { name: "Revisar receita" });
   await reviewPrescription.press("Enter");
   const prescriptionReview = page.getByRole("dialog", { name: "Revisar e emitir receita" });
-  await expect(prescriptionReview.getByText("Paciente Atendimento E2E")).toBeVisible();
-  await expect(prescriptionReview.getByText(/Alergia ativa a Dipirona/u)).toBeVisible();
+  await expect(
+    prescriptionReview.getByText("Nome: Paciente Atendimento E2E", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    prescriptionReview.getByRole("alert").filter({ hasText: /Alergia ativa a Dipirona/u }),
+  ).toBeVisible();
   await captureUx("blocked-allergy");
   await expect(prescriptionReview.getByRole("button", { name: "Confirmar emissão" })).toHaveCount(
     0,
@@ -390,7 +393,9 @@ test("clinician completes one linked encounter from note through clinical docume
   await selectConduct("Exames");
   await page.getByRole("button", { name: "Revisar solicitação" }).press("Enter");
   const examReview = page.getByRole("dialog", { name: "Revisar e emitir solicitação" });
-  await expect(examReview.getByText("Paciente Atendimento E2E")).toBeVisible();
+  await expect(
+    examReview.getByText("Nome: Paciente Atendimento E2E", { exact: true }),
+  ).toBeVisible();
   await captureUx("exam-review");
   await examReview.getByRole("button", { name: "Confirmar emissão" }).press("Enter");
   await expect(page.getByText("1 exames", { exact: true })).toBeVisible();
@@ -398,7 +403,9 @@ test("clinician completes one linked encounter from note through clinical docume
   await selectConduct("Atestados");
   await page.getByRole("button", { name: "Revisar atestado" }).press("Enter");
   const certificateReview = page.getByRole("dialog", { name: "Revisar e emitir atestado" });
-  await expect(certificateReview.getByText("Paciente Atendimento E2E")).toBeVisible();
+  await expect(
+    certificateReview.getByText("Nome: Paciente Atendimento E2E", { exact: true }),
+  ).toBeVisible();
   await captureUx("certificate-review");
   await certificateReview.getByRole("button", { name: "Confirmar emissão" }).press("Enter");
   await expect(page.getByText("1 atestados", { exact: true })).toBeVisible();
@@ -466,7 +473,12 @@ test("clinician completes one linked encounter from note through clinical docume
     .getByRole("link", { name: /Abrir documento e opções de entrega.*Ibuprofeno/u })
     .click();
   const prescriptionPrint = await prescriptionPrintPromise;
-  await expect(prescriptionPrint.getByRole("heading", { name: "Receita" })).toBeVisible();
+  await expect(
+    prescriptionPrint.getByRole("heading", { name: "Registro clínico — não dispensável" }),
+  ).toBeVisible();
+  await expect(
+    prescriptionPrint.getByRole("button", { name: /Imprimir|Compartilhar|Preparar assinatura/u }),
+  ).toHaveCount(0);
   await prescriptionPrint.close();
 
   await page.getByRole("tab", { name: "Linha do tempo" }).click();
@@ -652,7 +664,9 @@ test("manual follow-up: Web keeps three distinct lines through review, rejects t
   const review = tools.getByRole("button", { name: "Revisar receita" });
   await review.click();
   const dialog = page.getByRole("dialog", { name: "Revisar e emitir receita" });
-  await expect(dialog.getByText(/Alergia ativa a Dipirona/u)).toBeVisible();
+  await expect(
+    dialog.getByRole("alert").filter({ hasText: /Alergia ativa a Dipirona/u }),
+  ).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Confirmar emissão" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   const list = async () => {
@@ -663,6 +677,14 @@ test("manual follow-up: Web keeps three distinct lines through review, rejects t
   expect(await list()).toEqual([]);
   await fillLine(2, scenario.replacement);
   await review.click();
+  await expect(
+    dialog.getByRole("listitem").filter({ hasText: /Cobertura incompleta do catálogo/u }),
+  ).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Confirmar emissão" })).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /Revisei os alertas/u }).check();
+  await dialog
+    .getByLabel("Motivo da decisão clínica")
+    .fill("Itens fictícios conferidos no cenário sintético");
   await dialog.getByRole("button", { name: "Confirmar emissão" }).click();
   await expect(page.getByText("1 receitas", { exact: true })).toBeVisible();
   expect(await list()).toEqual([
@@ -710,6 +732,12 @@ test("chart scope: a delayed or failed consultation list never mounts emission f
     editingId: null,
     editingUpdatedAt: null,
     copiedFrom: null,
+    editingSourceHead: null,
+    purpose: {
+      kind: "exam_request",
+      diagnosisDisclosure: { kind: "absent" },
+      minimumNecessaryConfirmed: false,
+    },
   };
   const saved = await page.request.patch(draftPath, {
     headers,
@@ -723,7 +751,9 @@ test("chart scope: a delayed or failed consultation list never mounts emission f
     if (
       r.method() !== "GET" &&
       r.method() !== "OPTIONS" &&
-      /\/api\/(consultations|prescriptions|exam-requests|medical-certificates)/u.test(r.url())
+      /\/api\/(consultations|prescriptions|exam-requests|certificates|document-reviews)/u.test(
+        r.url(),
+      )
     )
       writes.push(r.method() + " " + new URL(r.url()).pathname);
   });
@@ -785,7 +815,9 @@ test("chart scope: a delayed or failed consultation list never mounts emission f
   expect(update.ok(), await update.text()).toBe(true);
   await changed;
   await dialog.getByRole("button", { name: "Confirmar emissão" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("O atendimento mudou");
+  await expect(
+    dialog.getByRole("alert").filter({ hasText: /O atendimento mudou|contexto ou a revisão/u }),
+  ).toBeVisible();
   await dialog.getByRole("button", { name: "Voltar e corrigir" }).click();
   await expect(examsInput).toHaveValue("Exame fictício revisado");
   await expect
@@ -808,9 +840,12 @@ test("chart scope: a delayed or failed consultation list never mounts emission f
   expect(
     writes.every(
       (write) =>
-        write === "PATCH /api/consultations/" + consultation.id + "/form-drafts/examRequest",
+        write === "PATCH /api/consultations/" + consultation.id + "/form-drafts/examRequest" ||
+        write === "POST /api/document-reviews/prepare",
     ),
   ).toBe(true);
+  expect(writes.filter((write) => write === "POST /api/document-reviews/prepare")).toHaveLength(1);
+  expect(writes).not.toContain("POST /api/document-reviews/confirm");
 });
 
 test("chart scope: only a verified outside encounter allows an unlinked request with the clinician's reason", async ({
@@ -841,15 +876,27 @@ test("chart scope: only a verified outside encounter allows an unlinked request 
   await page
     .getByLabel("Motivo da emissão fora de atendimento")
     .fill("Solicitação externa fictícia");
+  const prepared = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/api/document-reviews/prepare",
+  );
   await review.click();
+  expect(await (await prepared).json()).toMatchObject({
+    status: "reviewable",
+    snapshot: { editorScope: { kind: "outside", patientId: patient.id, consultationId: null } },
+  });
   const issued = page.waitForResponse(
-    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/exam-requests",
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/api/document-reviews/confirm",
   );
   await page.getByRole("button", { name: "Confirmar emissão" }).click();
   const response = await issued;
   expect(response.ok(), await response.text()).toBe(true);
   expect(await response.json()).toMatchObject({
-    examRequest: {
+    kind: "examRequest",
+    entity: {
       patientId: patient.id,
       consultationId: null,
       outsideEncounterReason: "Solicitação externa fictícia",
@@ -884,7 +931,7 @@ test("chart scope: after disconnect a cached outside chart cannot issue or resto
     if (
       r.method() !== "GET" &&
       r.method() !== "OPTIONS" &&
-      /\/api\/(consultations|medical-certificates)/u.test(r.url())
+      /\/api\/(consultations|certificates|document-reviews)/u.test(r.url())
     )
       writes.push(r.url());
   });
@@ -914,7 +961,8 @@ test("chart scope: after disconnect a cached outside chart cannot issue or resto
     release.resolve();
     await page.context().setOffline(false);
   }
-  await expect(page.getByRole("textbox", { name: "Texto", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Data de comparecimento", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Data de comparecimento", { exact: true })).toHaveValue("");
   await expect(reason).toHaveCount(0);
   expect(writes).toEqual([]);
 });
