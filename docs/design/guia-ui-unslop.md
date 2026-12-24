@@ -11,7 +11,7 @@ que finge ser informação. Este guia transforma cada ponto em regra operável:
 o que fazer, como reconhecer a violação no código e na tela, quais são as
 exceções legítimas e como verificar.
 
-**Proveniência das imagens.** As imagens comparativas vivem em `imagens/` (10 comparativas + `frames-video/`). Nota de publicação: neste PR os arquivos PNG não puderam ser enviados pela ferramenta de push disponível (só aceita texto UTF-8), então os links de imagem ficam pendentes até um push git normal da branch incluir `docs/design/imagens/`.  As imagens comparativas de cada seção são
+**Proveniência das imagens.** As imagens comparativas vivem em `imagens/` (10 comparativas + `frames-video/`).  As imagens comparativas de cada seção são
 *recriações fiéis* dos exemplos do vídeo (mesmas telas fictícias, mesmos textos,
 estados ruim e bom lado a lado), geradas por `gerar-imagens.py` — o download do
 vídeo pelo player do X não funcionou, então não foi possível extrair todos os
