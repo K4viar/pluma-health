@@ -1,3 +1,4 @@
+import { localCalendarDay, parseClinicDateTime, shiftCalendarDays } from "./agenda-calendar";
 export function formatDate(value: string): string {
   const [date] = value.split("T");
   const parts = date?.split("-");
@@ -33,10 +34,10 @@ export function formatAge(dateOfBirth: string): number {
 }
 
 export function nextReturnStartAt(): Date {
-  const date = new Date();
-  date.setDate(date.getDate() + 30);
-  date.setHours(9, 0, 0, 0);
-  return date;
+  const day = shiftCalendarDays(localCalendarDay(new Date()), 30);
+  const start = parseClinicDateTime(day + "T09:00");
+  if (!start) throw new Error("Horário de retorno inválido no fuso da clínica.");
+  return start;
 }
 
 // Keep badge lists for the visible directory page, not every patient in the clinic.

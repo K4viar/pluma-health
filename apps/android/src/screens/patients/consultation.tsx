@@ -1,3 +1,4 @@
+import { ClosedPrivateDrafts } from "./closed-private-drafts";
 import { clinicalReviewFields, clinicalReviewOptions } from "@pluma/client-runtime/rx-library";
 import { encounterProposalGenerationLabel } from "@pluma/client-runtime/realtime";
 import {
@@ -135,7 +136,8 @@ function EncounterEditor({
           <Message>Aguarde a sincronização da evolução para revisar as propostas.</Message>
         ) : (
           <EncounterProposals
-            key={encounter.id}
+            key={encounter.id + ":" + (encounter.aiPreferenceRecordedAt ?? "initial")}
+            choiceAt={encounter.aiPreferenceRecordedAt ?? null}
             props={props}
             encounterId={encounter.id}
             client={link.client}
@@ -505,7 +507,9 @@ export function ConsultationPanel({
   const { hub, patient, canWrite, encounter } = props;
   const queries = useQueryClient();
   const [reason, setReason] = useState("");
-  const [reopening, setReopening] = useState(false);
+  const [reopenReview, setReopenReview] = useState<{ id: string; updatedAt: string } | null>(null);
+  const reopening = reopenReview !== null && reopenReview.id === selected?.id;
+  const reviewCurrent = reopening && reopenReview.updatedAt === selected?.updatedAt;
   const scope = `${selected?.id ?? ""}:${selected?.status ?? ""}`;
   const defaultSection = selected?.status === "completed" ? "summary" : "editor";
   const [sectionSelection, setSectionSelection] = useState<{
@@ -525,7 +529,7 @@ export function ConsultationPanel({
   });
   const refresh = async (id: string) => {
     select(id);
-    setReopening(false);
+    setReopenReview(null);
     setReason("");
     await queries.invalidateQueries({ queryKey: ["chart", patient.id, "consultations"] });
     await queries.invalidateQueries({ queryKey: ["encounters"] });
@@ -536,7 +540,12 @@ export function ConsultationPanel({
     onSuccess: ({ consultation }) => refresh(consultation.id),
   });
   const reopen = useMutation({
-    mutationFn: (id: string) => hub.consultations.reopenConsultation(id, { reason: reason.trim() }),
+    mutationFn: (input: { id: string; expectedUpdatedAt: string; reason: string }) =>
+      hub.consultations.reopenConsultation(input.id, {
+        expectedUpdatedAt: input.expectedUpdatedAt,
+        reason: input.reason,
+      }),
+    onError: () => queries.invalidateQueries({ queryKey: ["chart", patient.id, "consultations"] }),
     onSuccess: ({ consultation }) => refresh(consultation.id),
   });
   return (
@@ -611,6 +620,9 @@ export function ConsultationPanel({
           ) : (
             <>
               <CompletedSignedDocumentsHandover props={props} encounterId={selected.id} />
+              {canWrite && (
+                <ClosedPrivateDrafts key={selected.id} props={props} encounter={selected} />
+              )}
               <ConsultationCertification props={props} encounter={selected} />
               <Section title="Atendimento concluído">
                 <Message>{selected.title || "Consulta"}</Message>
@@ -635,7 +647,13 @@ export function ConsultationPanel({
                     label={reopening ? "Cancelar" : "Reabrir com auditoria"}
                     secondary
                     disabled={reopen.isPending}
-                    onPress={() => setReopening(!reopening)}
+                    onPress={() => {
+                      setReopenReview(
+                        reopening ? null : { id: selected.id, updatedAt: selected.updatedAt },
+                      );
+                      setReason("");
+                      reopen.reset();
+                    }}
                   />
                 )}
                 {canWrite && !encounter && reopening && (
@@ -648,9 +666,22 @@ export function ConsultationPanel({
                     />
                     <Action
                       label="Reabrir atendimento"
-                      disabled={reason.trim().length < 3 || reopen.isPending}
-                      onPress={() => reopen.mutate(selected.id)}
+                      disabled={!reviewCurrent || reason.trim().length < 3 || reopen.isPending}
+                      onPress={() => {
+                        if (reviewCurrent)
+                          reopen.mutate({
+                            id: selected.id,
+                            expectedUpdatedAt: reopenReview.updatedAt,
+                            reason: reason.trim(),
+                          });
+                      }}
                     />
+                    {!reviewCurrent && (
+                      <Message error>
+                        O atendimento mudou. Cancele e revise o registro atualizado antes de
+                        reabrir.
+                      </Message>
+                    )}
                     {reopen.error && <Message error>{reopen.error.message}</Message>}
                   </>
                 )}

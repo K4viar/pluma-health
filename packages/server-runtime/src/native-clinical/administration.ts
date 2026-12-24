@@ -1,3 +1,4 @@
+import { calendarDayWindow, localCalendarDay } from "@pluma/shared/agenda-calendar";
 import { auditEventSchema, auditEventListQuerySchema } from "@pluma/contracts/audit";
 import type { AuditEvent, AuditEntityType } from "@pluma/contracts/audit";
 import {
@@ -38,6 +39,7 @@ const legacyAuditTypes: Record<string, string> = {
   ConsultationCompleted: "consultation.completed",
   ConsultationReopened: "consultation.reopened",
   ClinicalSummaryUpdated: "clinicalSummary.updated",
+  VitalSignsCorrected: "vitalSigns.corrected",
   VitalSignsRecorded: "vitalSigns.created",
   PatientSafetyEntryAdded: "patientSafety.created",
   PatientSafetyEntryUpdated: "patientSafety.updated",
@@ -99,12 +101,9 @@ export class NativeAdministration {
   dashboard(input: unknown) {
     const { startsFrom, startsBefore, view } =
       Schema.decodeUnknownSync(dashboardQuerySchema)(input);
-    const now = new Date(),
-      start = new Date(now.getFullYear(), now.getMonth(), now.getDate()),
-      end = new Date(start);
-    end.setDate(end.getDate() + 1);
-    const since = startsFrom ? Date.parse(startsFrom) : start.getTime();
-    const until = startsBefore ? Date.parse(startsBefore) : end.getTime();
+    const window = calendarDayWindow(localCalendarDay(new Date()));
+    const since = Date.parse(startsFrom ?? window.startsFrom);
+    const until = Date.parse(startsBefore ?? window.startsBefore);
     const matches: { appointment: Appointment; timestamp: number }[] = [];
     for (const { entity: appointment } of this.context.list("appointment")) {
       const timestamp = Date.parse(appointment.startsAt);

@@ -1,3 +1,9 @@
+import {
+  editSummaryField,
+  rebaseSummary,
+  summaryConflicts,
+} from "@pluma/client-runtime/summary-draft";
+import { createReviewCommands, rebaseSafetyDraft } from "@pluma/client-runtime/safety-review";
 import { manualFollowup as scenario } from "../../../quality/seed/fixtures/manual-followup";
 import { MedCalcCalculator } from "@pluma/contracts/medcalc/http";
 import { jsonValueSchema } from "@pluma/contracts/shared";
@@ -29,6 +35,8 @@ import {
 } from "../src/screens/patients/note-edit";
 import { rxReviewAvailability } from "../src/screens/patients/rx-review";
 import { createAndroidFixture, eventually } from "./hub-fixture";
+import { scheduleConflictSchema } from "@pluma/contracts/clinical/schedule";
+import { calendarDayWindow, parseClinicDateTime } from "@pluma/shared/agenda-calendar";
 import { patientFilePicker, snapshotSelectors } from "./native-modules";
 
 const { chooseKnowledgeFile, chooseLabReport } = await import("../src/patient-files");
@@ -283,12 +291,45 @@ test("Android cannot issue a prescription that the real hub blocks for an allerg
     await fixture.login();
     const patient = await api.patient();
     const { consultation } = await hub.consultations.startConsultation({
+      aiPreference: "informed",
       patientId: patient.id,
       appointmentId: null,
     });
     await hub.consultations.updateConsultation(consultation.id, {
       expectedUpdatedAt: consultation.updatedAt,
       reasonForEncounter: "Pneumonia adquirida na comunidade.",
+    });
+    const { clinicalSummary } = await hub.records.getClinicalSummary(patient.id);
+    const localNarrative = editSummaryField(
+      null,
+      clinicalSummary,
+      "currentMedications",
+      "Relato sintético não conciliado.",
+    );
+    if (!localNarrative) throw Error("Missing draft");
+    const { clinicalSummary: remoteSummary } = await hub.records.updateClinicalSummary(patient.id, {
+      expectedUpdatedAt: clinicalSummary.updatedAt,
+      currentMedications: "Relato de outra sessão",
+      importantNotes: "Não sobrescrever.",
+    });
+    await expect(
+      hub.records.updateClinicalSummary(patient.id, {
+        expectedUpdatedAt: localNarrative.base.updatedAt,
+        ...localNarrative.fields,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(summaryConflicts(localNarrative, remoteSummary)).toContain(
+      "Medicações em uso (versão salva): Relato de outra sessão",
+    );
+    const merged = rebaseSummary(localNarrative, remoteSummary);
+    if (!merged) throw Error("Draft unexpectedly cleared");
+    const { clinicalSummary: updatedSummary } = await hub.records.updateClinicalSummary(
+      patient.id,
+      { expectedUpdatedAt: merged.base.updatedAt, ...merged.fields },
+    );
+    expect(updatedSummary).toMatchObject({
+      currentMedications: "Relato sintético não conciliado.",
+      importantNotes: "Não sobrescrever.",
     });
     const allergy = await api.send("/api/patient-safety", "POST", {
       category: "allergy",
@@ -300,12 +341,49 @@ test("Android cannot issue a prescription that the real hub blocks for an allerg
     const [proposal] = await hub.clinical.proposeRx(consultation.id);
     if (!proposal) throw new Error("Expected a deterministic prescription proposal");
     expect(proposal.blocked).toBe(true);
+    expect(proposal.alerts.map(({ code }) => code)).toContain("safety_reconciliation");
     expect(proposal.alerts.map(({ severity }) => severity)).toContain("blocking");
     expect(rxReviewAvailability(proposal, true)).toEqual({ blocked: true, canReview: false });
     await expect(
       hub.clinical.approveRx(consultation.id, { proposalId: proposal.proposalId }),
     ).rejects.toBeInstanceOf(PrescriptionSafetyBlockedError);
     expect((await hub.prescriptions.listPrescriptions(patient.id)).prescriptions).toEqual([]);
+    const chart = await hub.records.listPatientSafetyEntries(patient.id);
+    const medicationReview = chart.reviews.find((r) => r.category === "medication");
+    if (!medicationReview) throw Error("Missing medication review");
+    const command = createReviewCommands(() => hub.newRequestId());
+    await hub.records.reviewPatientSafety(patient.id, command(medicationReview));
+    expect(
+      (await hub.records.listPatientSafetyEntries(patient.id)).reviews.find(
+        (r) => r.category === "medication",
+      )?.state,
+    ).toBe("none_known");
+    const [entry] = chart.entries;
+    if (!entry) throw Error("Missing structured allergy");
+    const mobileDraft = {
+      category: entry.category,
+      label: entry.label,
+      details: "Edição local mantida",
+    };
+    const { entry: remote } = await hub.records.updatePatientSafetyEntry(entry.id, {
+      expectedUpdatedAt: entry.updatedAt,
+      requestId: hub.newRequestId(),
+      label: "Alteração remota",
+    });
+    await expect(
+      hub.records.updatePatientSafetyEntry(entry.id, {
+        expectedUpdatedAt: entry.updatedAt,
+        requestId: hub.newRequestId(),
+        ...mobileDraft,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const corrected = rebaseSafetyDraft(entry, mobileDraft, remote);
+    expect(corrected).toMatchObject({ label: "Alteração remota", details: "Edição local mantida" });
+    await hub.records.updatePatientSafetyEntry(entry.id, {
+      ...corrected,
+      requestId: hub.newRequestId(),
+      expectedUpdatedAt: remote.updatedAt,
+    });
   } finally {
     await fixture.close();
   }
@@ -329,6 +407,7 @@ test("Android reviews and approves only the applicable CAM-ICU inputs against th
     await fixture.login();
     const patient = await api.patient();
     const { consultation } = await hub.consultations.startConsultation({
+      aiPreference: "informed",
       patientId: patient.id,
       appointmentId: null,
     });
@@ -544,3 +623,49 @@ test("Android selected reports stay in review until approval and scanned library
     }
   }
 });
+
+test("Android hub submits the chosen clinic instant and must review live schedule conflicts", async () => {
+  const fixture = await createAndroidFixture();
+  const { api, hub } = fixture;
+  try {
+    await fixture.login();
+    const patient = await api.patient();
+    const data = {
+      patientId: patient.id,
+      patientName: patient.fullName,
+      startsAt: parseClinicDateTime("2030-05-07T09:15")!.toISOString(),
+      durationMinutes: 30,
+      reason: "Consulta sintética",
+      notes: "",
+    };
+    const first = await hub.agenda.createAppointment({ ...data, requestId: hub.newRequestId() });
+    await expect(
+      hub.agenda.createAppointment({ ...data, requestId: hub.newRequestId() }),
+    ).rejects.toThrow("Conflito de agenda");
+    const warnings = await hub.request(
+      "/api/schedule/conflicts",
+      Schema.Array(scheduleConflictSchema),
+      {
+        method: "POST",
+        body: data,
+      },
+    );
+    expect(warnings).toHaveLength(1);
+    const reviewed = await hub.agenda.createAppointment({
+      ...data,
+      requestId: hub.newRequestId(),
+      conflictReview: {
+        reviewKey: warnings[0]!.reviewKey!,
+        reason: "Encaixe sintético pelo Android",
+      },
+    });
+    expect(reviewed.appointment.id).not.toBe(first.appointment.id);
+    expect(reviewed.appointment.startsAt).toBe("2030-05-07T12:15:00.000Z");
+    const { appointments } = await hub.agenda.listAppointments(calendarDayWindow("2030-05-07"));
+    expect(appointments.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([first.appointment.id, reviewed.appointment.id]),
+    );
+  } finally {
+    await fixture.close();
+  }
+}, 25_000);

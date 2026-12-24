@@ -21,10 +21,12 @@ export const {
   getClinicalSummary,
   updateClinicalSummary,
   listPatientSafetyEntries,
+  reviewPatientSafety,
   createPatientSafetyEntry,
   updatePatientSafetyEntry,
   listVitalSigns,
   createVitalSigns,
+  correctVitalSigns,
   listClinicalRevisions,
 } = createClinicalRecordOperations(api);
 

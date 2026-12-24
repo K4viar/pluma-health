@@ -1,5 +1,5 @@
 import { Struct, Schema } from "effect";
-import { vitalSignsSchema } from "../clinical/clinical-summary";
+import { vitalSignsViewSchema } from "../clinical/clinical-summary";
 import { patientSafetyEntrySchema } from "../clinical/safety";
 import { AcceptedScoreFact } from "../medcalc/accepted-score";
 import { ComputableScoreCard } from "../medcalc/extraction";
@@ -201,7 +201,7 @@ export type ResolveAcousticUncertaintyInput = typeof ResolveAcousticUncertaintyI
 export const PatientLongitudinalContext = Schema.Struct({
   labs: Schema.Array(VersionedEncounterLabResult),
   latestCreatinine: Schema.NullOr(VersionedEncounterLabResult),
-  vitals: Schema.Array(vitalSignsSchema),
+  vitals: Schema.Array(vitalSignsViewSchema),
   activeAllergies: Schema.Array(patientSafetyEntrySchema),
   activeMedications: Schema.Array(patientSafetyEntrySchema),
   acceptedScores: Schema.Array(AcceptedEncounterScore),

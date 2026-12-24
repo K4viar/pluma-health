@@ -9,6 +9,7 @@ const revisionEntityTypeSchema = Schema.Literals([
   "clinicalSummary",
   "patientSafetyEntry",
   "labResult",
+  "vitalSigns",
   "patient",
 ]);
 

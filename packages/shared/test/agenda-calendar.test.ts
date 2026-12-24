@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import {
   bucketCalendarAppointments,
+  calendarDayWindow,
+  clinicLocalDateTime,
+  parseClinicDateTime,
   localCalendarDay,
   calendarDays,
   civilDate,
@@ -33,7 +36,9 @@ test("week and month views share Monday-first civil-date boundaries", () => {
 
 const item = (id: string, hour: number, minute: number, durationMinutes: number) => ({
   id,
-  startsAt: new Date(2026, 10, 25, hour, minute).toISOString(),
+  startsAt: parseClinicDateTime(
+    "2026-11-25T" + String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0"),
+  )!.toISOString(),
   durationMinutes,
 });
 
@@ -79,4 +84,18 @@ test("appointment bucketing matches local filters at midnight and DST boundaries
       );
     expect([...buckets.keys()]).toEqual(days);
   }
+});
+
+test("canonical clinic clock, DST and day windows do not depend on host timezone", () => {
+  expect(parseClinicDateTime("2026-11-25T09:00")?.toISOString()).toBe("2026-11-25T12:00:00.000Z");
+  expect(clinicLocalDateTime(new Date("2026-11-25T02:30:00Z"))).toBe("2026-11-24T23:30:00");
+  expect(calendarDayWindow("2026-11-25")).toEqual({
+    startsFrom: "2026-11-25T03:00:00.000Z",
+    startsBefore: "2026-11-26T03:00:00.000Z",
+  });
+  expect(calendarDayWindow("2018-11-04").startsFrom).toBe("2018-11-04T03:00:00.000Z");
+  expect(parseClinicDateTime("2018-11-04T00:30")).toBeNull();
+  expect(parseClinicDateTime("2019-02-16T23:30")).toBeNull();
+  expect(parseClinicDateTime("2025-02-29T09:00")).toBeNull();
+  expect(parseClinicDateTime("2024-02-29T09:00")).not.toBeNull();
 });

@@ -214,8 +214,8 @@ export function registerNativeEncounterWebSocket(
                   const bus = yield* EncounterEvents;
                   yield* Stream.runForEach(
                     Stream.fromPubSub(bus),
-                    ({ vaultId, actorId, message }) =>
-                      Effect.sync(() => {
+                    ({ vaultId, actorId, grant, message }) =>
+                      Effect.gen(function* () {
                         if (token && message.type !== "transcript") return;
                         if (actorId && (actorId !== actor.id || !canWrite || joinedAsMicrophone))
                           return;
@@ -226,9 +226,16 @@ export function registerNativeEncounterWebSocket(
                           vaultId === initial.scope.vaultId &&
                           payload.encounterId === id &&
                           payload.patientId === initial.scope.patientId
-                        )
-                          send(socket, message);
-                      }),
+                        ) {
+                          const permitted = yield* (yield* EncounterCollaboration).canDeliverAi(
+                            actor,
+                            initial.sessionId,
+                            scope,
+                            grant,
+                          );
+                          if (permitted) send(socket, message);
+                        }
+                      }).pipe(Effect.ignore),
                   );
                 }),
               );
@@ -396,6 +403,12 @@ export function registerNativeEncounterWebSocket(
                   case "mic.command":
                     if (!room || !canWrite)
                       throw new AppError("Acesso colaborativo indisponível.", 403);
+                    if (message.action === "start")
+                      await run(
+                        Effect.flatMap(EncounterCollaboration, (service) =>
+                          service.check(actor, id, true, true),
+                        ),
+                      );
                     return run(
                       room.sendMicCommand({
                         action: message.action,

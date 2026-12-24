@@ -1,3 +1,8 @@
+import {
+  localCalendarDay,
+  parseClinicDateTime,
+  shiftCalendarDays,
+} from "@pluma/shared/agenda-calendar";
 import type { CreateAppointmentInput } from "@pluma/contracts/appointment";
 import type { CreatePatientSafetyEntryInput } from "@pluma/contracts/patient-safety";
 import { Result, Schema, Struct } from "effect";
@@ -63,9 +68,11 @@ export function parseOmniInput(value: string, now = new Date()): OmniParseResult
 
   if (/^retorno em \d+ dias?$/iu.test(text)) {
     const days = Number(text.match(/\d+/u)?.[0] ?? "0");
-    const startsAt = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-    startsAt.setHours(9, 0, 0, 0);
-    if (!Number.isFinite(startsAt.getTime()) || startsAt.getUTCFullYear() > 9999)
+    const startsAt =
+      Number.isSafeInteger(days) && days <= 3_650_000
+        ? parseClinicDateTime(shiftCalendarDays(localCalendarDay(now), days) + "T09:00")
+        : null;
+    if (!startsAt)
       return { ok: false, message: "O prazo do retorno excede o intervalo de datas da agenda." };
     return {
       ok: true,

@@ -1119,7 +1119,7 @@ export function Workspace({
               event.draft.revision,
             );
           }
-          // Android doesn't cache clinical form drafts; do not refresh the whole chart.
+          // Private form editors observe their own author-scoped events; do not refresh the whole chart.
           return;
         }
         const prefixes = changedQueries[event.entityType] ?? [];

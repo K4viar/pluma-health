@@ -117,6 +117,53 @@ describe("clinical form draft persistence", () => {
     expect(state.cacheDraft.mock.calls).toEqual([[null]]);
   });
 
+  test("a flush waits for an intermediate PATCH even after reverting to the last confirmed payload", async () => {
+    const state = fixture();
+    const original = snapshot("texto anterior");
+    const intermediateAck = Promise.withResolvers<{ draft: typeof savedDraft }>();
+    const revertedAck = Promise.withResolvers<{ draft: typeof savedDraft }>();
+    const revertedStarted = Promise.withResolvers<void>();
+    const revertedDraft = {
+      ...savedDraft,
+      payload: original.payload,
+      revision: "00000000-0000-4000-8000-000000000009",
+    };
+    state.saveDraft.mockImplementationOnce(() => intermediateAck.promise);
+    state.saveDraft.mockImplementationOnce(() => {
+      revertedStarted.resolve();
+      return revertedAck.promise;
+    });
+    const saving = persistClinicalFormDraft(state.input);
+    state.input.latestRef.current = original;
+    let flushSettled = false;
+    const flushing = persistClinicalFormDraft(state.input).then(() => {
+      flushSettled = true;
+      return undefined;
+    });
+    try {
+      await Promise.resolve();
+      expect(flushSettled).toBe(false);
+      intermediateAck.resolve({ draft: savedDraft });
+      await revertedStarted.promise;
+      expect(state.saveDraft).toHaveBeenCalledTimes(2);
+      expect(state.saveDraft).toHaveBeenLastCalledWith("encounter-fixture", "prescription", {
+        payload: original.payload,
+        expectedRevision: savedDraft.revision,
+      });
+      expect(flushSettled).toBe(false);
+      revertedAck.resolve({ draft: revertedDraft });
+      await Promise.all([saving, flushing]);
+      expect(state.input.savedRef.current).toBe(original.serialized);
+      expect(state.input.revisionRef.current).toBe(revertedDraft.revision);
+      expect(state.input.pendingRef.current).toBeNull();
+      expect(flushSettled).toBe(true);
+    } finally {
+      intermediateAck.resolve({ draft: savedDraft });
+      revertedAck.resolve({ draft: revertedDraft });
+      await Promise.all([saving, flushing]);
+    }
+  });
+
   test("flushes new edits made during cleanup before pending navigation can proceed", async () => {
     const state = fixture();
     const pendingDelete = Promise.withResolvers<undefined>();

@@ -15,6 +15,12 @@ export const patientSafetyEntrySchema = Schema.Struct({
   status: patientSafetyStatusSchema,
   onsetDate: Schema.NullOr(localDateSchema),
   resolvedAt: Schema.NullOr(isoDateTimeSchema),
+  exitedSafetyCategories: Schema.optionalKey(
+    Schema.Struct({
+      allergy: Schema.optionalKey(isoDateTimeSchema),
+      medication: Schema.optionalKey(isoDateTimeSchema),
+    }),
+  ),
   createdByUserId: Schema.NullOr(Schema.String),
   updatedByUserId: Schema.NullOr(Schema.String),
   createdAt: isoDateTimeSchema,
@@ -31,7 +37,7 @@ export const createPatientSafetyEntryInputSchema = Schema.Struct({
   onsetDate: Schema.optional(Schema.NullOr(localDateSchema)),
 }).mapFields(Struct.map(Schema.mutableKey));
 
-const safetyUpdate = Schema.Struct({
+const safetyPatchFields = {
   category: Schema.optional(patientSafetyCategorySchema),
   label: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
   details: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
@@ -40,14 +46,51 @@ const safetyUpdate = Schema.Struct({
     Schema.Trim.check(Schema.isMinLength(5), Schema.isMaxLength(1000)),
   ),
   onsetDate: Schema.optional(Schema.NullOr(localDateSchema)),
+};
+const safetyUpdate = Schema.Struct({
+  requestId: idSchema,
+  expectedUpdatedAt: isoDateTimeSchema,
+  ...safetyPatchFields,
 }).mapFields(Struct.map(Schema.mutableKey));
 export const updatePatientSafetyEntryInputSchema = safetyUpdate.check(
-  Schema.makeFilter((value) => hasUpdateFields(safetyUpdate.fields, value), {
+  Schema.makeFilter((value) => hasUpdateFields(safetyPatchFields, value, "statusChangeReason"), {
     message: "Informe ao menos uma alteração",
   }),
 );
 
+const reviewCategory = Schema.Literals(["allergy", "medication"]);
+export type ReviewCategory = typeof reviewCategory.Type;
+const reviewRevision = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
+export const reviewPatientSafetyInputSchema = Schema.Struct({
+  requestId: idSchema,
+  category: reviewCategory,
+  expectedRevision: reviewRevision,
+  disposition: Schema.Literals(["none_known", "active_list"]),
+});
+export type ReviewPatientSafetyInput = typeof reviewPatientSafetyInputSchema.Type;
+export const recordedReviewSchema = Schema.Struct({
+  revision: reviewRevision,
+  disposition: reviewPatientSafetyInputSchema.fields.disposition,
+  reviewedAt: isoDateTimeSchema,
+  reviewedBy: Schema.NonEmptyString,
+});
+const safetyReviewState = Schema.Struct({
+  category: reviewCategory,
+  revision: reviewRevision,
+  narrative: Schema.String,
+  hasActive: Schema.Boolean,
+  state: Schema.Literals([
+    "unknown",
+    "structured_unreviewed",
+    "needs_review",
+    "none_known",
+    "active_list",
+  ]),
+  lastReview: Schema.NullOr(recordedReviewSchema),
+});
+export type SafetyReviewState = typeof safetyReviewState.Type;
 export const patientSafetyListOutputSchema = Schema.Struct({
+  reviews: Schema.Array(safetyReviewState),
   entries: Schema.Array(patientSafetyEntrySchema).pipe(Schema.mutable),
 }).mapFields(Struct.map(Schema.mutableKey));
 

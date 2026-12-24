@@ -39,6 +39,19 @@ function background(repo: NativeClinicalRepository, patient: Patient, index: num
     relevantHistory: "Revisões periódicas com exame físico e resultados estruturados.",
     importantNotes: "Registro fictício para ensaio de desempenho.",
   });
+  // The fixture has explicitly recorded the same active allergy in the
+  // narrative and structured list, so reconcile that exact synthetic revision
+  // before the scenario issues prescriptions.
+  const allergyReview = repo.structured
+    .safetyChart(patient.id)
+    .reviews.find(({ category }) => category === "allergy");
+  if (!allergyReview?.hasActive) throw new Error("Alergia sintética ausente.");
+  repo.structured.reviewSafety(patient.id, {
+    requestId: crypto.randomUUID(),
+    category: "allergy",
+    expectedRevision: allergyReview.revision,
+    disposition: "active_list",
+  });
   repo.workspaceOps.upsertExtendedProfile(patient.id, {
     expectedUpdatedAt: repo.workspaceOps.getExtendedProfile(patient.id).updatedAt,
     familyHistory: "História familiar revisada em entrevista sintética.",
@@ -141,10 +154,16 @@ export function seedStressChart(
     const stamp = new Date(context.time).toISOString();
     const date = stamp.slice(0, 10);
     const title = reasons[visit % reasons.length]!;
+    const candidate = { startsAt: stamp, durationMinutes: 30, clinicianUserId: clinician.id };
+    const warnings = repo.schedule.checkConflicts(candidate);
+    const reviewKey = warnings[0]?.reviewKey;
     const appointment = repo.agenda.create({
+      ...candidate,
+      ...(reviewKey && {
+        conflictReview: { reviewKey, reason: "Encaixe do cenário sintético de volume" },
+      }),
       patientId: patient.id,
       patientName: patient.fullName,
-      startsAt: stamp,
       reason: title,
     });
     const started = repo.encounters.start({

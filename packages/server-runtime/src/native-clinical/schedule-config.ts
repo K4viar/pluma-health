@@ -1,3 +1,5 @@
+import type { Appointment, AppointmentConflictReview } from "@pluma/contracts/appointment";
+import type { ScheduleCandidate } from "@pluma/clinical-domain/schedule-slots";
 import { linkedCalendarOwners } from "../services/google-calendar/state";
 import { Schema } from "effect";
 import {
@@ -102,10 +104,11 @@ const slotsQuery = Schema.Struct({
 const conflictsInput = Schema.Struct({
   startsAt: isoDateTimeSchema,
   durationMinutes: duration,
-  clinicianUserId: clinicianId,
+  clinicianUserId: Schema.optional(Schema.NullOr(clinicianId)),
   serviceId: optionalResource,
   locationId: optionalResource,
   appointmentId: Schema.optional(idSchema),
+  status: Schema.optional(Schema.Literals(["scheduled", "in_progress", "completed"])),
   timeZone: timezone,
 });
 const holidayQuery = Schema.Struct({ fromDate: calendarDateSchema, days });
@@ -322,9 +325,9 @@ export class NativeScheduleConfig {
   listBlocks(input: unknown) {
     const query = Schema.decodeUnknownSync(blocksQuery)(input);
     const now = Date.now();
-    const today = scheduleLocalDate(now, query.timeZone);
+    const today = scheduleLocalDate(now, clinicTimeZone);
     const time = new Intl.DateTimeFormat("pt-BR", {
-      timeZone: query.timeZone ?? clinicTimeZone,
+      timeZone: clinicTimeZone,
       hour: "2-digit",
       minute: "2-digit",
       hourCycle: "h23",
@@ -553,15 +556,98 @@ export class NativeScheduleConfig {
     if (query.locationId && !locations.has(query.locationId)) return [];
     return computeAvailableSlots({
       ...query,
-      ...this.slotContext(query.clinicianUserId, query.timeZone),
+      ...this.slotContext(query.clinicianUserId, clinicTimeZone),
       durationMinutes: query.durationMinutes ?? service?.durationMinutes ?? 30,
     }).filter(({ locationId }) => !locationId || locations.has(locationId));
   }
 
+  private reviewConflicts(
+    candidate: ScheduleCandidate & { status?: Appointment["status"] | undefined },
+  ) {
+    // The authenticated actor is already authoritative for their own clinical
+    // scope; selecting another professional still requires registry validation.
+    if (
+      candidate.clinicianUserId !== this.context.actor.id ||
+      !roleHasPermission(this.context.actor.role, "clinical:write")
+    )
+      this.requireProfessional(candidate.clinicianUserId);
+    const scope = {
+      startsAt: new Date(candidate.startsAt).toISOString(),
+      durationMinutes: candidate.durationMinutes,
+      clinicianUserId: candidate.clinicianUserId,
+      serviceId: candidate.serviceId ?? null,
+      locationId: candidate.locationId ?? null,
+      appointmentId: candidate.appointmentId ?? null,
+      status: candidate.status ?? "scheduled",
+    };
+    const context = this.slotContext(scope.clinicianUserId, clinicTimeZone);
+    const conflicts = detectScheduleConflicts(
+      {
+        ...scope,
+        appointmentId: scope.appointmentId ?? undefined,
+      },
+      context,
+    );
+    if (!conflicts.length) return [];
+    // Bind acknowledgment to effective resources, status, appointment revision
+    // and all current conflicting facts. Only local vault data is read here.
+    const reviewKey = this.context.intent({
+      scope,
+      actorId: this.context.actor.id,
+      appointmentVersion: scope.appointmentId
+        ? this.context.require("appointment", scope.appointmentId).revision.factId
+        : null,
+      conflicts: conflicts
+        .toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+        .map((conflict) => ({
+          ...conflict,
+          revision:
+            (conflict.kind === "holiday"
+              ? context.holidayPreference?.updatedAt
+              : conflict.conflictingId
+                ? this.context.require(
+                    conflict.kind === "appointment_overlap"
+                      ? "appointment"
+                      : conflict.kind === "outside_availability"
+                        ? "scheduleAvailability"
+                        : "scheduleBlock",
+                    conflict.conflictingId,
+                  ).revision.factId
+                : null) ?? null,
+        })),
+    });
+    return conflicts.map((conflict) => ({ ...conflict, reviewKey }));
+  }
+
   checkConflicts(input: unknown) {
     const data = Schema.decodeUnknownSync(conflictsInput)(input);
-    this.requireProfessional(data.clinicianUserId);
-    return detectScheduleConflicts(data, this.slotContext(data.clinicianUserId, data.timeZone));
+    return this.reviewConflicts({
+      ...data,
+      clinicianUserId: data.clinicianUserId ?? this.context.actor.id,
+    });
+  }
+
+  requireBookingReview(
+    appointment: Appointment,
+    review: AppointmentConflictReview | undefined,
+    appointmentId?: string,
+  ) {
+    const conflicts = this.reviewConflicts({
+      startsAt: appointment.startsAt,
+      durationMinutes: appointment.durationMinutes,
+      clinicianUserId: appointment.clinicianUserId ?? this.context.actor.id,
+      serviceId: appointment.serviceId,
+      locationId: appointment.locationId,
+      appointmentId,
+      status: appointment.status,
+    });
+    if (conflicts.length && review?.reviewKey !== conflicts[0]?.reviewKey)
+      throw new AppError(
+        "Conflito de agenda. Revise os conflitos atuais e confirme o encaixe com um motivo.",
+        409,
+      );
+    if (!conflicts.length && review)
+      throw new AppError("Os conflitos de agenda mudaram. Verifique o horário novamente.", 409);
   }
 }
 

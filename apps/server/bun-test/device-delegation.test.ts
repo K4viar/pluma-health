@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { makeDeviceDelegationBroker, validateDeviceOutput } from "../src/device-delegation";
 
-const owner = { sessionId: "session", actorId: "actor", encounterId: "encounter" };
+const owner = {
+  sessionId: "session",
+  actorId: "actor",
+  encounterId: "encounter",
+  choiceAt: "before",
+};
 const questions = { select: { type: "noul", instructions: "Synthetic decision" } } as const;
 const answer = { kind: "decide", answers: { select: { type: "noul", noul: 0.5 } } } as const;
 
@@ -17,6 +22,7 @@ test("delegation binds task to exact clinical session and consumes replies once"
     expect(task.request.kind).toBe("decide");
     expect(await broker.poll("job", { ...owner, sessionId: "other" }, signal)).toBeNull();
     expect(await broker.poll("job", { ...owner, encounterId: "other" }, signal)).toBeNull();
+    expect(await broker.poll("job", { ...owner, choiceAt: "after" }, signal)).toBeNull();
     expect(() => broker.reply("job", { ...owner, sessionId: "other" }, task.id, answer)).toThrow();
     broker.reply("job", owner, task.id, answer);
     expect(await result).toEqual(answer.answers);

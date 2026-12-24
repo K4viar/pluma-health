@@ -154,6 +154,12 @@ creatinina e terapia renal substitutiva no atendimento. A prescrição usa o val
 pelo profissional. O formulário de exames permite registrar ClCr e TFG absoluta em
 mL/min e TFGe indexada em mL/min/1,73 m².
 
+### Conciliação de alergias e medicações
+
+Em **Segurança clínica**, Web/Electron e Android mostram separadamente o relato do resumo e os itens estruturados ativos. A ausência de itens não significa ausência confirmada. O profissional pode atualizar a lista e confirmar cada categoria, inclusive a ausência conhecida quando não houver item ativo. A confirmação fica no histórico do resumo, com autor, data e revisão dos dados conferidos.
+
+Se o relato não vazio ainda não foi conciliado ou os dados de uma confirmação mudaram, a revisão e a emissão de receitas, inclusive propostas de IA, exigem nova conciliação. Texto livre (mesmo uma negação) não cria alergia. Um prontuário antigo sem relato ou confirmação permanece desconhecido e não gera bloqueio universal. A confirmação nunca remove bloqueios dos itens ativos. Duas edições do mesmo item não se sobrescrevem: o segundo cliente conserva seu texto para comparação com a versão salva.
+
 ## Rotas e capacidades
 
 O comando `bun run check:parity` compara esta tabela com as rotas, os estados de acesso Android e
@@ -202,6 +208,15 @@ Yjs que o hub recompõe a partir das revisões assinadas. O histórico apresenta
 alternativas e seus predecessores. A revisão e a resolução explícita de conflitos usam a API e a
 CLI autenticadas. A prova automatizada usa hubs locais com cofres sintéticos e verifica que os
 clientes recebem a revisão resolvida e preservam o conteúdo colaborativo ao reabrir a consulta.
+
+### Retificar uma aferição
+
+No resumo do paciente, abra o histórico de sinais vitais e selecione **Retificar aferição**.
+No Android, use **Mostrar mais aferições** para alcançar registros anteriores. A mesma permissão
+de escrita é exigida no hub, no Web/Desktop e no Android. Cada retificação identifica a medida
+original, a versão conferida, a pessoa responsável e o motivo. O histórico mostra antes e depois;
+erros de concorrência exigem rever a versão atual. Os gráficos e a próxima consulta de peso usam a
+aferição corrigida. Uma retificação não recalcula nem reemite receitas ou documentos já arquivados.
 
 ### Hosted staging
 

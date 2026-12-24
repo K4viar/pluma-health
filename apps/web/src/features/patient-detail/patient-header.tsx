@@ -1,3 +1,6 @@
+import type { AppointmentConflictReview } from "@pluma/contracts/appointment";
+import { ScheduleReviewField, useScheduleReview } from "../agenda/schedule-review";
+import { clinicTimeZone } from "@pluma/shared/agenda-calendar";
 import { Dialog, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -44,6 +47,7 @@ export function PatientHeader({
   safetyState,
   onAttend,
   attendPending,
+  encounterContextReady,
   hasActiveEncounter,
   attending,
   canScheduleFirstConsultation,
@@ -59,6 +63,7 @@ export function PatientHeader({
   safetyState: "loading" | "error" | "ready";
   onAttend: () => void;
   attendPending: boolean;
+  encounterContextReady: boolean;
   hasActiveEncounter: boolean;
   attending: boolean;
   canScheduleFirstConsultation: boolean;
@@ -94,9 +99,16 @@ export function PatientHeader({
     },
   });
   const appointmentMutation = useMutation({
-    mutationFn: (startsAt: Date) =>
+    mutationFn: ({
+      startsAt,
+      conflictReview,
+    }: {
+      startsAt: Date;
+      conflictReview?: AppointmentConflictReview;
+    }) =>
       createAppointment({
         requestId: appointmentRequestId,
+        ...(conflictReview && { conflictReview }),
         patientId: patient.id,
         patientName: patient.fullName,
         startsAt: startsAt.toISOString(),
@@ -104,10 +116,12 @@ export function PatientHeader({
         reason: "Retorno",
         notes: "Criado a partir do prontuário.",
       }),
-    onSuccess: async (_, startsAt) => {
+    onSuccess: async (_, { startsAt }) => {
       setAppointmentRequestId(crypto.randomUUID());
       setScheduledReturnDate(localDateTimeInput(startsAt).slice(0, 10));
-      setAppointmentMessage(`Retorno agendado para ${startsAt.toLocaleString("pt-BR")}.`);
+      setAppointmentMessage(
+        `Retorno agendado para ${startsAt.toLocaleString("pt-BR", { timeZone: clinicTimeZone })}.`,
+      );
       setReturnDialogOpen(false);
       toast({ title: "Retorno confirmado na agenda.", tone: "success" });
       await Promise.all([
@@ -163,7 +177,7 @@ export function PatientHeader({
                 <Button
                   size="sm"
                   className="shrink-0 whitespace-nowrap"
-                  disabled={attendPending}
+                  disabled={attendPending || !encounterContextReady}
                   onClick={onAttend}
                 >
                   {attendPending ? (
@@ -178,7 +192,7 @@ export function PatientHeader({
                 size="sm"
                 variant="secondary"
                 className="shrink-0 whitespace-nowrap"
-                disabled={safetyState !== "ready"}
+                disabled={!encounterContextReady || safetyState !== "ready"}
                 onClick={onOpenOmni}
                 onMouseEnter={onPreloadOmni}
                 onFocus={onPreloadOmni}
@@ -375,12 +389,19 @@ function ReturnAppointmentDialog({
   onStartsAt: (value: string) => void;
   onDuration: (value: number) => void;
   onCancel: () => void;
-  onConfirm: (startsAt: Date) => void;
+  onConfirm: (input: { startsAt: Date; conflictReview?: AppointmentConflictReview }) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useDialogFocus(dialogRef, onCancel, !pending);
   const parsedStart = parseAppointmentStart(startsAt);
+  const review = useScheduleReview(
+    {
+      startsAt: parsedStart?.toISOString() ?? "",
+      durationMinutes: duration,
+    },
+    Boolean(parsedStart && duration >= 10 && duration <= 240),
+  );
   return (
     <dialog
       ref={dialogRef}
@@ -417,16 +438,18 @@ function ReturnAppointmentDialog({
           />
         </Field>
       </div>
-      <p className="mt-2 text-xs text-clinical-muted">
-        Horário local: {new Intl.DateTimeFormat().resolvedOptions().timeZone}.
-      </p>
+      <p className="mt-2 text-xs text-clinical-muted">Horário da clínica: {clinicTimeZone}.</p>
       {!parsedStart && (
         <p className="mt-2 text-sm text-clinical-danger-ink">Informe a data e a hora completas.</p>
       )}
+      <ScheduleReviewField review={review} />
       {error ? (
-        <p className="mt-3 text-sm text-clinical-danger-ink" role="alert">
-          Não foi possível agendar. Os campos foram mantidos.
-        </p>
+        <div className="mt-3 text-sm text-clinical-danger-ink" role="alert">
+          <p>{error.message} Os campos foram mantidos.</p>
+          <Button type="button" variant="secondary" onClick={() => void review.refresh()}>
+            Verificar conflitos novamente
+          </Button>
+        </div>
       ) : null}
       <div className="mt-5 flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" disabled={pending} onClick={onCancel}>
@@ -434,9 +457,13 @@ function ReturnAppointmentDialog({
         </Button>
         <Button
           type="button"
-          disabled={!parsedStart || duration < 10 || duration > 240 || pending}
+          disabled={!parsedStart || duration < 10 || duration > 240 || !review.ready || pending}
           onClick={() => {
-            if (parsedStart) onConfirm(parsedStart);
+            if (parsedStart)
+              onConfirm({
+                startsAt: parsedStart,
+                ...(review.conflictReview && { conflictReview: review.conflictReview }),
+              });
           }}
         >
           {pending ? "Agendando..." : "Confirmar retorno"}

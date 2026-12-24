@@ -142,3 +142,23 @@ for (const theme of ["light", "dark"] as const) {
     expect(respiratoryError).toBe(true);
   });
 }
+
+test("outside-encounter form requires deliberate discard before navigating away", async ({
+  page,
+}) => {
+  await signInAsAdmin(page);
+  await createPatientAndOpen(page, {
+    name: "Paciente sintético sem consulta",
+    cpf: syntheticCpf(),
+  });
+  await page.getByRole("tab", { name: "Atestados", exact: true }).click();
+  const body = page.getByRole("textbox", { name: "Texto", exact: true });
+  await body.fill("Rascunho sintético não emitido");
+  const leave = page.getByRole("tab", { name: "Receitas", exact: true });
+  await leave.click();
+  await page.getByRole("button", { name: "Continuar editando" }).click();
+  await expect(body).toHaveValue("Rascunho sintético não emitido");
+  await leave.click();
+  await page.getByRole("button", { name: "Descartar e sair" }).click();
+  await expect(leave).toHaveAttribute("aria-selected", "true");
+});

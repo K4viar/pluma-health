@@ -1,3 +1,4 @@
+import { useChartCommitGuard } from "./chart-commit-guard";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -13,7 +14,8 @@ import { clinicalApi } from "../../lib/api/client";
 import { getEnvironment } from "../../lib/api/settings";
 import { readNativeOcr, useNativeExecution } from "../../lib/native-execution";
 import { readDeviceOcr, supportsDeviceOcr } from "../../lib/device-ocr";
-import { queryKeys } from "../../lib/api";
+import { consultationAllowsAi } from "@pluma/contracts/consultation";
+import { getConsultation, queryKeys } from "../../lib/api";
 import { readOcrUpload } from "../../lib/ocr-upload";
 import { useAbortableRequest } from "../../lib/use-abortable-request";
 import { LibraryDialog } from "../library/library-controls";
@@ -95,9 +97,13 @@ function LabImportDialog({
         : "server");
   const ocrStatus = setup.data?.services.find((service) => service.id === "ocr");
   const approval = proposal ? labApproval(rows, proposal.revision) : null;
+  const guard = useChartCommitGuard();
+  const checkContext = () => guard({ patientId, consultationId });
   const save = useMutation({
-    mutationFn: ({ id, input }: { id: string; input: NonNullable<typeof approval> }) =>
-      clinicalApi.approveExtractedLabs(patientId, id, input),
+    mutationFn: ({ id, input }: { id: string; input: NonNullable<typeof approval> }) => {
+      checkContext();
+      return clinicalApi.approveExtractedLabs(patientId, id, input);
+    },
     onSuccess: async () => {
       await onSaved();
       onClose();
@@ -117,23 +123,41 @@ function LabImportDialog({
     setFileName(file.name);
     setError("");
     const work = async () => {
+      checkContext();
       if (proposal?.rows.length) await discard(proposal.proposalId);
       if (signal.aborted) return;
       setProposal(undefined);
       setRows([]);
       save.reset();
       const input = await readOcrUpload(file, signal);
+      checkContext();
+      let expectedAiChoiceAt: string | null | undefined;
+      if (consultationId && (route === "native" || route === "device")) {
+        const { consultation } = await getConsultation(consultationId);
+        if (
+          consultation.patientId !== patientId ||
+          consultation.status !== "in_progress" ||
+          !consultationAllowsAi(consultation.aiPreference)
+        )
+          throw new Error("O atendimento não está autorizado para leitura automática.");
+        expectedAiChoiceAt = consultation.aiPreferenceRecordedAt ?? null;
+        signal.throwIfAborted();
+      }
+      checkContext();
       const deviceOcrReport =
         route === "native"
           ? await readNativeOcr(input, signal)
           : route === "device"
             ? await readDeviceOcr(file, input.mediaType, signal)
             : undefined;
+      signal.throwIfAborted();
+      checkContext();
       const result = await clinicalApi.extractLabs(
         patientId,
         {
           ...input,
           ...(deviceOcrReport && { deviceOcrReport }),
+          ...(expectedAiChoiceAt !== undefined && { expectedAiChoiceAt }),
           ...(consultationId && { consultationId }),
           ...(refineLabels && { refineLabels }),
         },
@@ -142,6 +166,12 @@ function LabImportDialog({
       if (signal.aborted) {
         if (result.rows.length) void discard(result.proposalId);
         return;
+      }
+      try {
+        checkContext();
+      } catch (cause) {
+        if (result.rows.length) void discard(result.proposalId);
+        throw cause;
       }
       setProposal(result);
       setRows(reviewRows(result));

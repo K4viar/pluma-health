@@ -9,26 +9,25 @@ import { listClinicalRecords } from "@pluma/projections/record";
 import { newId } from "@pluma/shared/ids";
 import { AppError } from "@pluma/shared/errors";
 import type { ClinicalContext } from "./context";
+import { NativeScheduleConfig } from "./schedule-config";
+import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
 export class NativeAgenda {
   constructor(private readonly context: ClinicalContext) {}
   list(input: unknown) {
     const query = Schema.decodeUnknownSync(appointmentListQuerySchema)(input);
     const startDate = query.date ?? query.from;
     const endDate = query.date ?? query.to;
-    const start = query.startsFrom
-      ? new Date(query.startsFrom)
+    const since = query.startsFrom
+      ? Date.parse(query.startsFrom)
       : startDate
-        ? new Date(startDate + "T00:00:00")
-        : null;
-    const end = query.startsBefore
-      ? new Date(query.startsBefore)
+        ? clinicDayBoundary(startDate, "start")
+        : -Infinity;
+    const until = query.startsBefore
+      ? Date.parse(query.startsBefore)
       : endDate
-        ? new Date(endDate + "T00:00:00")
-        : null;
-    if (end && !query.startsBefore) end.setDate(end.getDate() + 1);
-    const order = start || end ? 1 : -1;
-    const since = start?.getTime() ?? -Infinity;
-    const until = end?.getTime() ?? Infinity;
+        ? clinicDayBoundary(endDate, "end") + 1
+        : Infinity;
+    const order = Number.isFinite(since) || Number.isFinite(until) ? 1 : -1;
     const matches: { appointment: Appointment; timestamp: number }[] = [];
     // This is an optional collection filter, not a patient resource lookup:
     // a valid but unknown patient ID should return an empty page.
@@ -55,41 +54,47 @@ export class NativeAgenda {
     const data = Schema.decodeUnknownSync(createAppointmentInputSchema)(input);
     const replay = this.context.replay("appointment", data.requestId, data);
     if (replay) return replay.entity;
-    if (data.patientId) this.context.patient(data.patientId);
+    const patient = data.patientId ? this.context.patient(data.patientId) : null;
+    if (patient && data.patientName !== patient.fullName)
+      throw new AppError("Confira o paciente selecionado no cadastro.", 409);
     const now = this.context.now();
     const id = newId();
-    return this.context.save(
-      "appointment",
+    const appointment: Appointment = {
       id,
-      {
-        id,
-        patientId: data.patientId,
-        patientName: data.patientName,
-        startsAt: data.startsAt,
-        durationMinutes: data.durationMinutes,
-        reason: data.reason,
-        notes: data.notes,
-        clinicianUserId: data.clinicianUserId ?? this.context.actor.id,
-        serviceId: data.serviceId ?? null,
-        locationId: data.locationId ?? null,
-        modality: data.modality ?? "in_person",
-        teamContext: data.teamContext ?? "",
-        status: "scheduled",
-        statusReason: "",
-        createdAt: now,
-        updatedAt: now,
-      },
-      data,
-      {
-        reason: "Agendamento registrado",
-        ...(data.requestId ? { requestId: data.requestId } : {}),
-      },
-    );
+      patientId: data.patientId,
+      patientName: data.patientName,
+      startsAt: data.startsAt,
+      durationMinutes: data.durationMinutes,
+      reason: data.reason,
+      notes: data.notes,
+      clinicianUserId: data.clinicianUserId ?? this.context.actor.id,
+      serviceId: data.serviceId ?? null,
+      locationId: data.locationId ?? null,
+      modality: data.modality ?? "in_person",
+      teamContext: data.teamContext ?? "",
+      status: "scheduled",
+      statusReason: "",
+      createdAt: now,
+      updatedAt: now,
+    };
+    new NativeScheduleConfig(this.context).requireBookingReview(appointment, data.conflictReview);
+    return this.context.save("appointment", id, appointment, data, {
+      reason: data.conflictReview
+        ? "Agendamento registrado com encaixe: " + data.conflictReview.reason
+        : "Agendamento registrado",
+      ...(data.requestId ? { requestId: data.requestId } : {}),
+    });
   }
   update(id: string, input: unknown) {
     const data = Schema.decodeUnknownSync(updateAppointmentInputSchema)(input);
+    const intent = { appointmentId: id, ...data };
+    const replay = this.context.replay("appointment", data.requestId, intent);
+    if (replay) return replay.entity;
     const current = this.context.require("appointment", id).entity;
-    if (data.patientId) this.context.patient(data.patientId);
+    const patientId = data.patientId === undefined ? current.patientId : data.patientId;
+    const patient = patientId ? this.context.patient(patientId) : null;
+    if (patient && data.patientName !== undefined && data.patientName !== patient.fullName)
+      throw new AppError("Confira o paciente selecionado no cadastro.", 409);
     if (data.status && data.status !== current.status) {
       const rescheduled =
         (current.status === "cancelled" || current.status === "no_show") &&
@@ -115,29 +120,53 @@ export class NativeAgenda {
         "O paciente de um agendamento com atendimento não pode ser alterado.",
         409,
       );
-    return this.context.save(
-      "appointment",
-      id,
-      {
-        ...current,
-        patientId: data.patientId === undefined ? current.patientId : data.patientId,
-        patientName: data.patientName ?? current.patientName,
-        startsAt: data.startsAt ?? current.startsAt,
-        durationMinutes: data.durationMinutes ?? current.durationMinutes,
-        reason: data.reason ?? current.reason,
-        notes: data.notes ?? current.notes,
-        clinicianUserId:
-          data.clinicianUserId === undefined ? current.clinicianUserId : data.clinicianUserId,
-        serviceId: data.serviceId === undefined ? current.serviceId : data.serviceId,
-        locationId: data.locationId === undefined ? current.locationId : data.locationId,
-        modality: data.modality ?? current.modality,
-        teamContext: data.teamContext ?? current.teamContext,
-        status: data.status ?? current.status,
-        statusReason: data.statusReason ?? current.statusReason,
-        updatedAt: this.context.now(current.updatedAt),
-      },
-      data,
-      { reason: data.statusReason?.trim() || "Agendamento atualizado" },
-    );
+    const appointment: Appointment = {
+      ...current,
+      patientId,
+      patientName: patient ? patient.fullName : (data.patientName ?? current.patientName),
+      startsAt: data.startsAt ?? current.startsAt,
+      durationMinutes: data.durationMinutes ?? current.durationMinutes,
+      reason: data.reason ?? current.reason,
+      notes: data.notes ?? current.notes,
+      clinicianUserId:
+        data.clinicianUserId === undefined
+          ? current.clinicianUserId
+          : (data.clinicianUserId ?? this.context.actor.id),
+      serviceId: data.serviceId === undefined ? current.serviceId : data.serviceId,
+      locationId: data.locationId === undefined ? current.locationId : data.locationId,
+      modality: data.modality ?? current.modality,
+      teamContext: data.teamContext ?? current.teamContext,
+      status: data.status ?? current.status,
+      statusReason: data.statusReason ?? current.statusReason,
+      updatedAt: this.context.now(current.updatedAt),
+    };
+    const active =
+      appointment.status === "scheduled" ||
+      appointment.status === "in_progress" ||
+      appointment.status === "completed";
+    const rescheduling =
+      Date.parse(current.startsAt) !== Date.parse(appointment.startsAt) ||
+      current.durationMinutes !== appointment.durationMinutes ||
+      current.clinicianUserId !== appointment.clinicianUserId ||
+      current.serviceId !== appointment.serviceId ||
+      current.locationId !== appointment.locationId ||
+      (current.status !== "scheduled" && appointment.status === "scheduled");
+    if (active && rescheduling) {
+      // Match creation: an unspecified professional uses the current actor.
+      // Legacy unassigned rows retain their identity until deliberately rebooked.
+      appointment.clinicianUserId ??= this.context.actor.id;
+      new NativeScheduleConfig(this.context).requireBookingReview(
+        appointment,
+        data.conflictReview,
+        id,
+      );
+    } else if (data.conflictReview)
+      throw new AppError("O agendamento mudou. Verifique o encaixe novamente.", 409);
+    return this.context.save("appointment", id, appointment, intent, {
+      reason: data.conflictReview
+        ? "Agendamento atualizado com encaixe: " + data.conflictReview.reason
+        : data.statusReason?.trim() || "Agendamento atualizado",
+      ...(data.requestId ? { requestId: data.requestId } : {}),
+    });
   }
 }

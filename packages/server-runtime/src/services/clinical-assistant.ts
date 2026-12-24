@@ -48,6 +48,7 @@ interface ThreadQuery {
 }
 
 interface SendOptions {
+  expectedAiChoiceAt?: string | null;
   receipt?: boolean;
   baseRevision?: string | undefined;
   onDelta?: (chunk: string) => void;
@@ -92,6 +93,19 @@ function linkedPatient(
     throw new AppError("O atendimento não pertence ao paciente informado.", 409);
   const resolved = encounter?.patientId ?? patientId;
   return { encounter, patient: resolved ? repo.context.patient(resolved) : null };
+}
+
+function assistantGrant(
+  repo: NativeClinicalRepository,
+  consultationId: string | null,
+  expectedChoiceAt?: string | null,
+) {
+  return consultationId
+    ? requireEncounterAi(
+        repo.context.require("consultation", consultationId).entity,
+        expectedChoiceAt,
+      )
+    : null;
 }
 
 function chartContext(
@@ -743,10 +757,10 @@ const makeClinicalAssistant = Effect.gen(function* () {
           .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
           .map((thread) => publicAssistantThread(thread, []));
       }),
-    checkThread: (actor: NativeActor, threadId: string) =>
-      clinical.perform(actor, (repo) => {
-        ownedThread(repo, threadId);
-      }),
+    checkThread: (actor: NativeActor, threadId: string, expectedChoiceAt?: string | null) =>
+      clinical.perform(actor, (repo) =>
+        assistantGrant(repo, ownedThread(repo, threadId).entity.consultationId, expectedChoiceAt),
+      ),
     getThread: (actor: NativeActor, threadId: string, includeRevision = false) =>
       clinical.perform(actor, (repo) => {
         const record = ownedThread(repo, threadId);
@@ -839,7 +853,8 @@ const makeClinicalAssistant = Effect.gen(function* () {
     ) =>
       Effect.gen(function* () {
         const prepared = yield* clinical.perform(actor, (repo) => {
-          ownedThread(repo, threadId);
+          const { entity: thread } = ownedThread(repo, threadId);
+          const choiceAt = assistantGrant(repo, thread.consultationId, options.expectedAiChoiceAt);
           if (
             input.attachments.length > 5 ||
             input.attachments.some(
@@ -856,6 +871,7 @@ const makeClinicalAssistant = Effect.gen(function* () {
             throw new AppError("Prompt não encontrado.", 404);
           return {
             content,
+            choiceAt,
             instruction: prompt ? `${prompt.body}\n\n${content}` : content,
             config: aiSettings(repo.context),
             vaultId: vaultAccessId(repo.context.vault),
@@ -871,6 +887,7 @@ const makeClinicalAssistant = Effect.gen(function* () {
                   throw cancelled();
                 return {
                   patientId: thread.patientId,
+                  choiceAt: assistantGrant(repo, thread.consultationId, prepared.choiceAt),
                   expectedHead: revision.head,
                   history: assistantHistoryMessages(repo.context.vault, scopeId, thread, 12),
                   context: assistantContext(
@@ -910,8 +927,7 @@ const makeClinicalAssistant = Effect.gen(function* () {
               const record = ownedThread(repo, threadId);
               repo.context.expected(record.revision.head, snapshot.expectedHead);
               const thread = record.entity;
-              if (thread.consultationId)
-                requireEncounterAi(repo.encounters.get(thread.consultationId));
+              assistantGrant(repo, thread.consultationId, snapshot.choiceAt);
               const base = { effort: input.effort, quickAction: input.quickAction };
               const createdAt = repo.context.now(thread.updatedAt);
               const updatedAt = repo.context.now(createdAt);
@@ -948,6 +964,7 @@ const makeClinicalAssistant = Effect.gen(function* () {
             return {
               config: aiSettings(repo.context),
               vaultId: vaultAccessId(repo.context.vault),
+              choiceAt: assistantGrant(repo, input.consultationId, input.expectedAiChoiceAt),
               context: assistantContext(
                 repo,
                 null,
@@ -977,8 +994,7 @@ const makeClinicalAssistant = Effect.gen(function* () {
               repo.context.writePermission("assistantThread");
               if (signal.aborted || vaultAccessId(repo.context.vault) !== prepared.vaultId)
                 throw cancelled();
-              if (input.consultationId)
-                requireEncounterAi(repo.encounters.get(input.consultationId));
+              assistantGrant(repo, input.consultationId, prepared.choiceAt);
               return proposal;
             });
           }),

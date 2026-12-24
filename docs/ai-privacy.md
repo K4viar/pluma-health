@@ -78,7 +78,13 @@ locais devem ser encaminhadas ao respectivo controlador.
 
 ### Atendimento sem IA
 
-Na evolução, registre a escolha em **Uso de IA**. **Atender sem IA** e
+O atendimento começa sem IA, sem exigir uma escolha para atender manualmente.
+Para habilitar a IA, o profissional precisa registrar **Paciente informado sobre o uso de IA**
+naquela consulta. Consultas antigas sem escolha registrada continuam sem IA.
+A conclusão encerra a autorização de IA deste atendimento. Se ele for reaberto,
+a recusa ou o modo manual permanecem registrados; para retomar a IA é necessário
+registrar uma nova escolha explícita, sem reativar sessões ou propostas anteriores.
+**Atender sem IA** e
 **Paciente recusou o uso de IA** desativam as propostas, a transcrição, o
 assistente contextual e a leitura de laudos vinculados a essa consulta. A
 digitação, os registros, a prescrição e os pedidos continuam disponíveis. A

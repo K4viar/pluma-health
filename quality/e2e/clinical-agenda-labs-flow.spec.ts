@@ -1,3 +1,4 @@
+import { syntheticCpf } from "../../tooling/ai-e2e/scenarios";
 import { expect, test } from "@playwright/test";
 import {
   apiBaseUrl,
@@ -282,4 +283,99 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   ).toBeVisible();
   await page.getByRole("link", { name: "Voltar ao painel", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Painel do dia", exact: true })).toBeVisible();
+});
+
+test("rescheduling verifies homonym identity and explicitly accepts the current overlap", async ({
+  page,
+}) => {
+  await signInAsAdmin(page);
+  const origin = new URL(page.url()).origin;
+  const fullName = "Paciente Homônimo Sintético Agenda";
+  const firstCpf = syntheticCpf();
+  const secondCpf = syntheticCpf();
+  async function patient(documentId: string, dateOfBirth: string) {
+    const result = await page.request.post(apiBaseUrl + "/api/patients", {
+      headers: { Origin: origin },
+      data: {
+        requestId: crypto.randomUUID(),
+        demographics: { fullName, documentId, dateOfBirth, sexGender: "not_disclosed" },
+      },
+    });
+    expect(result.status(), await result.text()).toBe(201);
+    return (await result.json()).patient;
+  }
+  const a = await patient(firstCpf, "1980-01-01");
+  const b = await patient(secondCpf, "1981-02-02");
+  const next = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+  async function booking(patientId: string, hour: string, reason: string) {
+    const result = await page.request.post(apiBaseUrl + "/api/appointments", {
+      headers: { Origin: origin },
+      data: {
+        requestId: crypto.randomUUID(),
+        patientId,
+        patientName: fullName,
+        startsAt: next + "T" + hour + ":00Z",
+        reason,
+      },
+    });
+    expect(result.status(), await result.text()).toBe(201);
+    return (await result.json()).appointment;
+  }
+  const original = await booking(a.id, "13:00", "Horário sintético A");
+  await booking(b.id, "14:00", "Horário sintético B");
+  await page.goto("/agenda?date=" + next);
+  const card = page
+    .getByRole("article", { name: "Agendamento de " + fullName })
+    .filter({ hasText: "Horário sintético A" });
+  await card.getByRole("button", { name: "Remarcar" }).click();
+  const search = card.getByLabel("Paciente vinculado");
+  const save = card.getByRole("button", { name: "Salvar alteração" });
+  await search.fill("Nome ainda não selecionado");
+  await expect(save).toBeDisabled();
+  await search.fill(fullName);
+  await card.getByRole("button", { name: /02\/02\/1981/u }).click();
+  const [year, month, day] = next.split("-");
+  await card
+    .getByLabel("Data e hora", { exact: true })
+    .fill(day + "/" + month + "/" + year + " 11:00");
+  await expect(card.getByText("Conflito de agenda", { exact: true })).toBeVisible();
+  await expect(save).toBeDisabled();
+  await card.getByLabel("Motivo do encaixe").fill("Encaixe sintético autorizado");
+  await card
+    .getByRole("checkbox", { name: "Confirmo o encaixe apesar dos conflitos atuais" })
+    .check();
+  const submissions: Array<{ requestId: string; conflictReview: { reviewKey: string } }> = [];
+  await page.route("**/api/appointments/" + original.id, async (route) => {
+    if (route.request().method() !== "PATCH") {
+      await route.continue();
+      return;
+    }
+    submissions.push(route.request().postDataJSON());
+    if (submissions.length === 1) {
+      // Commit through the real API but lose the client's acknowledgment.
+      const committed = await route.fetch();
+      expect(committed.status(), await committed.text()).toBe(200);
+      await route.abort("failed");
+      return;
+    }
+    await route.continue();
+  });
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/appointments/" + original.id) &&
+        response.request().method() === "PATCH" &&
+        response.status() === 200,
+    ),
+    save.click(),
+  ]);
+  expect(saved.status(), await saved.text()).toBe(200);
+  expect(submissions).toHaveLength(2);
+  expect(submissions[0]?.requestId).toBeTruthy();
+  expect(submissions[1]).toEqual(submissions[0]);
+  const response = await page.request.get(apiBaseUrl + "/api/appointments?date=" + next);
+  const updated = (await response.json()).appointments.find(
+    (row: { id: string }) => row.id === original.id,
+  );
+  expect(updated).toMatchObject({ patientId: b.id, startsAt: next + "T14:00:00.000Z" });
 });

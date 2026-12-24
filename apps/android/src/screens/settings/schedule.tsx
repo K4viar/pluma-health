@@ -1,3 +1,4 @@
+import { clinicTimeZone } from "@pluma/shared/agenda-calendar";
 import {
   googleBlockLabel,
   googleCalendarReadOnlyLabel,
@@ -356,7 +357,7 @@ function Blocks({
           "blocks?" +
           new URLSearchParams({
             scope,
-            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timeZone: clinicTimeZone,
           }),
         Schema.Array(scheduleBlockSchema),
       ),

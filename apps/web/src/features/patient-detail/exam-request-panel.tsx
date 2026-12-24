@@ -1,6 +1,6 @@
 import { useToast } from "@pluma/ui";
 import type { CreateExamRequestInput } from "@pluma/contracts/exam-request";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FilePenLine, FilePlus2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -12,7 +12,8 @@ import {
   Textarea,
 } from "../../components/ui/primitives";
 import type { listExamRequests, listPatientDocuments } from "../../lib/api";
-import { createExamRequest, updateExamRequest } from "../../lib/api";
+import { createExamRequest, updateExamRequest, queryKeys } from "../../lib/api";
+import { amendmentTargetError, requireAmendmentTarget } from "./amendment-target";
 import { EmissionReviewDialog } from "./emission-review-dialog";
 import { formatDateTime } from "./helpers";
 import { PatientDocumentsPanel } from "./patient-documents-panel";
@@ -43,6 +44,7 @@ export function ExamRequestPanel({
   showDocuments?: boolean;
 }) {
   const { toast } = useToast();
+  const client = useQueryClient();
   const editorHeading = useRef<HTMLDivElement>(null);
   const examsInput = useRef<HTMLInputElement>(null);
   const [requestId, setRequestId] = useState<string>(() => crypto.randomUUID());
@@ -55,6 +57,13 @@ export function ExamRequestPanel({
   const [copiedFrom, setCopiedFrom] = useState<string | null>(null);
   const [editingUpdatedAt, setEditingUpdatedAt] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const amendmentError = amendmentTargetError(
+    examRequests,
+    patient.id,
+    editingId,
+    editingUpdatedAt,
+  );
   const formDraft = useClinicalFormDraft({
     consultationId: canWrite ? consultationId : null,
     formType: "examRequest",
@@ -70,13 +79,20 @@ export function ExamRequestPanel({
       copiedFrom,
     },
     onRestore: (payload) => {
+      const target = examRequests.find(
+        (item) =>
+          item.patientId === patient.id &&
+          item.id === payload.editingId &&
+          item.updatedAt === payload.editingUpdatedAt,
+      );
       if (typeof payload.requestId === "string") setRequestId(payload.requestId);
       if (typeof payload.exams === "string") setExams(payload.exams);
       if (typeof payload.clinicalIndication === "string") {
         setClinicalIndication(payload.clinicalIndication);
       }
       if (typeof payload.notes === "string") setNotes(payload.notes);
-      if (typeof payload.outsideEncounterReason === "string") {
+      if (target) setOutsideEncounterReason(target.outsideEncounterReason ?? "");
+      else if (typeof payload.outsideEncounterReason === "string") {
         setOutsideEncounterReason(payload.outsideEncounterReason);
       }
       setEditingUpdatedAt(
@@ -85,9 +101,12 @@ export function ExamRequestPanel({
       setEditingId(typeof payload.editingId === "string" ? payload.editingId : null);
       setCopiedFrom(typeof payload.copiedFrom === "string" ? payload.copiedFrom : null);
       setRecordConsultationId(
-        typeof payload.recordConsultationId === "string" || payload.recordConsultationId === null
-          ? payload.recordConsultationId
-          : consultationId,
+        target
+          ? target.consultationId
+          : typeof payload.recordConsultationId === "string" ||
+              payload.recordConsultationId === null
+            ? payload.recordConsultationId
+            : consultationId,
       );
     },
   });
@@ -114,6 +133,29 @@ export function ExamRequestPanel({
     clinicalIndication,
     notes,
   };
+  const editorScope = { patientId: patient.id, consultationId };
+  const verifyAmendment = (id: string, updatedAt: string | null) => {
+    formDraft.assertCurrent(editorScope);
+    const latest = client.getQueryState<Awaited<ReturnType<typeof listExamRequests>>>(
+      queryKeys.examRequests(patient.id),
+    );
+    return requireAmendmentTarget(
+      latest?.status === "success" && !latest.isInvalidated ? latest.data?.examRequests : undefined,
+      patient.id,
+      id,
+      updatedAt,
+    );
+  };
+  const openReview = () => {
+    try {
+      if (editingId) verifyAmendment(editingId, editingUpdatedAt);
+      else formDraft.assertCurrent(input);
+      setReviewError(null);
+      setReviewOpen(true);
+    } catch (cause) {
+      setReviewError(cause instanceof Error ? cause.message : "Revise o contexto do documento.");
+    }
+  };
   const mutation = useMutation({
     mutationFn: async ({
       editingId: targetId,
@@ -125,11 +167,13 @@ export function ExamRequestPanel({
       if (!targetId)
         return createExamRequest({
           ...input,
-          expectedDraftRevision: await formDraft.revisionForSave(),
+          expectedDraftRevision: await formDraft.revisionForSave(input),
         });
-      if (!targetUpdatedAt) throw new Error("Reabra a solicitação para revisar a versão atual.");
+      verifyAmendment(targetId, targetUpdatedAt);
+      await formDraft.revisionForSave(editorScope);
+      const expectedUpdatedAt = verifyAmendment(targetId, targetUpdatedAt);
       return updateExamRequest(targetId, {
-        expectedUpdatedAt: targetUpdatedAt,
+        expectedUpdatedAt,
         requestedExams,
         clinicalIndication,
         notes,
@@ -211,6 +255,12 @@ export function ExamRequestPanel({
 
   return (
     <Panel>
+      {formDraft.discardDialog}
+      {canWrite && !consultationId && (
+        <p className="print:hidden text-xs text-clinical-muted">
+          Fora de atendimento: o formulário só fica salvo após a confirmação do registro.
+        </p>
+      )}
       <div
         ref={editorHeading}
         tabIndex={-1}
@@ -322,14 +372,20 @@ export function ExamRequestPanel({
                   />
                 </Field>
               ) : null}
+              {amendmentError || reviewError ? (
+                <p role="alert" className="text-sm text-clinical-danger-ink">
+                  {amendmentError ?? reviewError}
+                </p>
+              ) : null}
               <div className="flex flex-wrap gap-2">
                 <Button
                   disabled={
+                    Boolean(amendmentError) ||
                     requestedExams.length === 0 ||
                     !clinicalIndication.trim() ||
                     (!recordConsultationId && outsideEncounterReason.trim().length < 5)
                   }
-                  onClick={() => setReviewOpen(true)}
+                  onClick={openReview}
                 >
                   <FilePlus2 size={16} /> Revisar solicitação
                 </Button>
@@ -402,7 +458,8 @@ export function ExamRequestPanel({
           title={editingId ? "Revisar alteração da solicitação" : "Revisar e emitir solicitação"}
           patient={patient}
           pending={mutation.isPending}
-          error={mutation.error}
+          blocked={!!amendmentError}
+          error={amendmentError ? new Error(amendmentError) : mutation.error}
           confirmLabel={editingId ? "Confirmar alteração" : "Confirmar emissão"}
           onCancel={() => setReviewOpen(false)}
           onConfirm={() => mutation.mutate({ editingId, editingUpdatedAt })}

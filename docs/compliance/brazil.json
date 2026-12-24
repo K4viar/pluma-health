@@ -2,9 +2,14 @@
   "reviewedOn": "2026-12-23",
   "sources": {
     "cfm-doc": {
-      "title": "CFM 2.381/2024 (identificação do art. 3º alterada pela CFM 2.418/2024)",
+      "title": "CFM 2.381/2024 (art. 3º atualizado pela CFM 2.475/2026)",
       "url": "https://sistemas.cfm.org.br/normas/arquivos/resolucoes/BR/2024/2381_2024.pdf",
-      "applicability": "02/07/2024 (art. 9º); redação do art. 3º pela CFM 2.418/2024 desde 09/10/2024."
+      "applicability": "02/07/2024 (art. 9º); observar a nova redação do art. 3º vigente desde 11/12/2026."
+    },
+    "cfm-identidade": {
+      "title": "CFM 2.475/2026; restabelecimento da conferência de identidade",
+      "url": "https://sistemas.cfm.org.br/normas/visualizar/resolucoes/BR/2026/2475",
+      "applicability": "Publicada e vigente em 11/12/2026; revogou a CFM 2.418/2024 e a exceção de identificação por certidão de nascimento."
     },
     "cfm-ia": {
       "title": "CFM 2.454/2026; em vigor desde 26/08/2026",
@@ -106,9 +111,10 @@
     {
       "id": "id-emissao",
       "mode": "Documento médico ambulatorial",
-      "rule": "Identificar médico (nome, CRM/UF, RQE quando houver), paciente (nome e CPF quando houver), emissão, contato e endereço do médico. Conferir a identidade do interessado/representante conforme o art. 3º e sua exceção.",
+      "rule": "Identificar médico (nome, CRM/UF, RQE quando houver), paciente (nome e CPF quando houver), emissão, contato e endereço do médico. Conferir documento de identidade oficial com foto e CPF do interessado e do representante legal, quando houver, inclusive de pessoas legalmente incapazes.",
       "authority": {
-        "cfm-doc": "arts. 2º, § 1º, e 3º"
+        "cfm-doc": "arts. 2º, § 1º, e 3º",
+        "cfm-identidade": "alteração do art. 3º e revogação da CFM 2.418/2024"
       },
       "status": "partial",
       "controls": [
@@ -205,7 +211,7 @@
       "status": "partial",
       "controls": ["packages/contracts/src/clinical/encounter.ts#consultationAllowsAi"],
       "cases": ["preferencia"],
-      "limit": "A recusa explícita bloqueia os endpoints testados e o atendimento manual continua. Ausência de escolha ainda não bloqueia IA por padrão; registrar preferência não equivale a registrar cada uso clínico. Fases 1.7 e 4."
+      "limit": "A recusa explícita e a ausência de escolha bloqueiam IA no atendimento; atendimento manual continua. Registrar preferência não equivale a registrar cada uso clínico. Fase 4."
     },
     {
       "id": "ia-dados",

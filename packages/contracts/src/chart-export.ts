@@ -1,7 +1,7 @@
 import { Struct, Schema } from "effect";
 import { auditEventSchema } from "./clinical/audit";
 import { medicalCertificateSchema } from "./clinical/certificate";
-import { clinicalSummarySchema, vitalSignsSchema } from "./clinical/clinical-summary";
+import { clinicalSummarySchema, vitalSignsViewSchema } from "./clinical/clinical-summary";
 import { consultationSchema } from "./clinical/encounter";
 import { encounterDocumentSchema } from "./clinical/encounter-documents";
 import { examRequestSchema } from "./clinical/exam-request";
@@ -17,7 +17,7 @@ export const chartExportSchema = Schema.Struct({
   exportedAt: isoDateTimeSchema,
   patient: patientSchema,
   clinicalSummary: Schema.NullOr(clinicalSummarySchema),
-  vitalSigns: Schema.Array(vitalSignsSchema).pipe(Schema.mutable),
+  vitalSigns: Schema.Array(vitalSignsViewSchema).pipe(Schema.mutable),
   consultations: Schema.Array(consultationSchema).pipe(Schema.mutable),
   encounterDocuments: Schema.Array(encounterDocumentSchema).pipe(Schema.mutable),
   prescriptions: Schema.Array(prescriptionSchema).pipe(Schema.mutable),

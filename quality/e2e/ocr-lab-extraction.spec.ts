@@ -80,7 +80,7 @@ test("reviewed local OCR writes labs shared immediately with the deterministic r
     expect(settings.status(), await settings.text()).toBe(200);
     const started = await page.request.post(api("/api/consultations/start"), {
       headers,
-      data: { patientId },
+      data: { patientId, aiPreference: "informed" },
     });
     expect(started.status(), await started.text()).toBe(201);
     const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(

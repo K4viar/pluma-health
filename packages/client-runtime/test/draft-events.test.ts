@@ -54,6 +54,7 @@ test("personal draft notices never fan out to clinical pages; clinical edits sti
   ]);
   applyServerEvent(changed, keys, cache, () => {});
   expect(normal).toContainEqual(keys.consultations("patient"));
+  expect(normal).toContainEqual(keys.consultationAiChoice("encounter"));
   expect(normal).toContainEqual(keys.timeline("patient"));
   expect(normal).toContainEqual(keys.dashboard);
 });

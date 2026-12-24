@@ -1,8 +1,11 @@
+import { chartEncounterKey, type ChartEncounter } from "@pluma/client-runtime/chart-encounter";
+import { consultationAllowsAi } from "@pluma/contracts/consultation";
 import {
   labAnalyteLabel,
   labCollectionDateLabel,
   labValueLabel,
 } from "@pluma/client-runtime/lab-review";
+import { reviewPresentation } from "@pluma/client-runtime/safety-review";
 import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -40,13 +43,14 @@ import {
   hasVitalTrend,
 } from "@pluma/client-runtime/clinical-trends";
 import { OverviewTrends } from "./overview-trends";
-import { latestMeasurements, latestVitalValues } from "./overview-data";
+import { latestMeasurements, latestVitalValues, vitalSummarySourceVersion } from "./overview-data";
 
 type Resource<T> = UseQueryResult<T>;
 
 type OverviewProps = {
   patient: Patient;
   canWrite: boolean;
+  encounterContext: ChartEncounter;
   summary: Resource<Awaited<ReturnType<typeof getClinicalSummary>>>;
   safety: Resource<Awaited<ReturnType<typeof listPatientSafetyEntries>>>;
   vitals: Resource<Awaited<ReturnType<typeof listVitalSigns>>>;
@@ -343,6 +347,7 @@ function OverviewShortcuts() {
 
 export function PatientOverview({
   patient,
+  encounterContext,
   canWrite,
   summary,
   safety,
@@ -355,6 +360,12 @@ export function PatientOverview({
   documents,
   refreshers,
 }: OverviewProps) {
+  const verified = encounterContext.kind !== "unresolved";
+  const consultationId = encounterContext.kind === "active" ? encounterContext.encounter.id : null;
+  const contextKey = verified ? chartEncounterKey(encounterContext) : undefined;
+  const contextUnavailable = (
+    <Muted>O atendimento precisa ser confirmado para editar os registros.</Muted>
+  );
   const encounterSummaries = consultations.data?.consultations;
   const from = calendarDayWindow(localCalendarDay(new Date())).startsFrom;
   const [creatingPending, setCreatingPending] = useState(false);
@@ -498,7 +509,7 @@ export function PatientOverview({
                     consultations.data?.consultations
                       .filter(({ status }) => status === "completed")
                       .map(({ id, updatedAt }) => [id, updatedAt]),
-                    vitals.data?.vitalSigns.map(({ id, takenAt }) => [id, takenAt]),
+                    vitalSummarySourceVersion(vitals.data?.vitalSigns ?? []),
                     longitudinal.data?.labs.map(({ id, revision }) => [id, revision]),
                   ])}
                   revisionSources={[
@@ -743,12 +754,18 @@ export function PatientOverview({
                             : "Ver histórico de sinais vitais"
                         }
                       >
-                        <VitalsPanel
-                          canWrite={canWrite}
-                          patientId={patient.id}
-                          vitalSigns={vitalSigns}
-                          onSaved={refreshers.vitals}
-                        />
+                        {verified ? (
+                          <VitalsPanel
+                            key={contextKey}
+                            consultationId={consultationId}
+                            canWrite={canWrite}
+                            patientId={patient.id}
+                            vitalSigns={vitalSigns}
+                            onSaved={refreshers.vitals}
+                          />
+                        ) : (
+                          contextUnavailable
+                        )}
                       </Disclosure>
                     </>
                   );
@@ -774,7 +791,7 @@ export function PatientOverview({
                 query={safety}
                 errorMessage="Segurança clínica indisponível. Não prescreva até recarregar."
               >
-                {({ entries }) => (
+                {({ entries, reviews }) => (
                   <>
                     <div className="grid gap-2 sm:grid-cols-2">
                       {safetySections.map(({ category, title }) => (
@@ -787,6 +804,13 @@ export function PatientOverview({
                           >
                             {title}
                           </h3>
+                          {reviews
+                            .filter((review) => review.category === category)
+                            .map((review) => (
+                              <p key={review.category} className="text-sm">
+                                {reviewPresentation(review).status}
+                              </p>
+                            ))}
                           <PreviewList
                             rows={entries
                               .filter(
@@ -816,6 +840,7 @@ export function PatientOverview({
                         canWrite={canWrite}
                         patientId={patient.id}
                         entries={entries}
+                        reviews={reviews}
                         onSaved={refreshers.safety}
                       />
                     </Disclosure>
@@ -866,11 +891,21 @@ export function PatientOverview({
               <Disclosure
                 label={canWrite ? "Gerenciar exames laboratoriais" : "Ver histórico laboratorial"}
               >
-                <LabsPanel
-                  patientId={patient.id}
-                  canWrite={canWrite}
-                  onSaved={refreshers.longitudinal}
-                />
+                {verified ? (
+                  <LabsPanel
+                    key={contextKey}
+                    consultationId={consultationId}
+                    allowOcr={
+                      encounterContext.kind !== "active" ||
+                      consultationAllowsAi(encounterContext.encounter.aiPreference)
+                    }
+                    patientId={patient.id}
+                    canWrite={canWrite}
+                    onSaved={refreshers.longitudinal}
+                  />
+                ) : (
+                  contextUnavailable
+                )}
               </Disclosure>
               <div className="mt-3 border-t border-clinical-border pt-2">
                 <h3 className="mb-2 text-sm font-medium">

@@ -65,11 +65,16 @@ class ImpactTests(unittest.TestCase):
             "vidaas-signing-panel.tsx": {"signing-diagnostics"},
             "settings/signing-diagnostics-panel.tsx": {"signing-diagnostics"},
             "settings/telemetry-settings-section.tsx": {"telemetry-settings"},
-            "mobile-capture/mobile-capture-page.tsx": {"remote-microphone", "realtime-ai-clinical-flow"},
+            "mobile-capture/mobile-capture-page.tsx": {"remote-microphone", "realtime-ai-clinical-flow", "linked-ai-choice"},
             "agenda/agenda-list.tsx": {"clinical-agenda-labs-flow", "google-calendar", "responsive-keyboard"},
             "library/library-hub-page.tsx": {"library-pdf-import", "semantic-template-editor", "rx-library"},
             "medcalc/medcalc-hub-page.tsx": {"medcalc-hub-and-clinical-workflows"},
-            "patient-detail/lab-import.tsx": {"ocr-lab-extraction"},
+            "patient-detail/lab-import.tsx": {"ocr-lab-extraction", "lab-chart-context"},
+            "patient-detail/vital-correction.tsx": {"vital-correction"},
+            "patient-detail/use-clinical-form-draft.ts": {"chart-draft-ai-race", "chart-amendment-guard", "private-draft-context-loss"},
+            "patient-detail/omni-dialog.tsx": {"omni-chart-context"},
+            "patient-detail/amendment-target.ts": {"chart-amendment-guard"},
+            "assistant/assistant-chat-panel.tsx": {"linked-ai-choice"},
             "patient-detail/encounter-audio-review.tsx": {"acoustic-review"},
             "print-page.tsx": {"documents-print-flow"},
             "native-backup-panel.tsx": {"settings-backup-pairing"},
@@ -93,6 +98,16 @@ class ImpactTests(unittest.TestCase):
                     else:
                         self.assertLess(selected, all_journeys)
                         self.assertNotIn(impact.E2E + "telemetry-settings.spec.ts", selected)
+
+    def test_clinical_source_crossing_ocr_and_shared_ai_keeps_required_journeys(self):
+        for dev in (True, False):
+            with self.subTest(dev=dev):
+                result = plan("apps/server/src/native-ocr-routes.ts", dev=dev)
+                self.assertIn(impact.E2E + "ocr-lab-extraction.spec.ts", journeys(result))
+                self.assertIn(impact.E2E + "lab-chart-context.spec.ts", journeys(result))
+                self.assertNotIn(impact.E2E + "telemetry-settings.spec.ts", journeys(result))
+                shared = plan("apps/web/src/lib/use-consultation-ai-choice.ts", dev=dev)
+                self.assertEqual(journeys(shared), journeys(plan(full=True)))
 
     def test_shared_clinical_fixture_keeps_all_consumer_suites(self):
         for dev in (True, False):

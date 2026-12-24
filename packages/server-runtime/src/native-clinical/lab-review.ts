@@ -43,13 +43,18 @@ function activeSession(context: ClinicalContext, headers: Headers) {
   return active;
 }
 
-function chartRevision(context: ClinicalContext, patientId: string, consultationId: string | null) {
+function chartRevision(
+  context: ClinicalContext,
+  patientId: string,
+  consultationId: string | null,
+  expectedChoiceAt?: string | null,
+) {
   context.link(patientId, consultationId);
   const patient = context.patient(patientId);
   const encounter = consultationId ? context.require("consultation", consultationId) : null;
   if (encounter && encounter.entity.status !== "in_progress")
     throw new AppError("O atendimento já foi concluído.", 409);
-  if (encounter) requireEncounterAi(encounter.entity);
+  if (encounter) requireEncounterAi(encounter.entity, expectedChoiceAt);
   return context.intent({
     vaultId: context.vault.vaultId,
     patient: patient.updatedAt,
@@ -63,12 +68,13 @@ export function labReviewScope(
   headers: Headers,
   patientId: string,
   consultationId: string | null,
+  expectedChoiceAt?: string | null,
 ) {
   const session = activeSession(context, headers);
   return {
     sessionId: session.sessionId,
     expiresAt: Math.min(session.expiresAt, Date.now() + 15 * 60_000),
-    revision: chartRevision(context, patientId, consultationId),
+    revision: chartRevision(context, patientId, consultationId, expectedChoiceAt),
   };
 }
 

@@ -34,6 +34,15 @@ test("Android SAF receipts match the published snapshot, and restore requires RE
       ...scenario.consultation,
       expectedUpdatedAt: consultation.updatedAt,
     });
+    const privatePayload = {
+      requestId: hub.newRequestId(),
+      form: { body: "PRIVATE_FIXTURE_SNAPSHOT" },
+    };
+    const draft = await hub.consultations.saveClinicalFormDraft(
+      consultation.id,
+      "medicalCertificate",
+      { expectedRevision: null, payload: privatePayload },
+    );
     const snapshot = await waitForJob((await hub.backup.create(hub.newRequestId())).jobId);
     if (snapshot?.type !== "snapshot") throw new Error("The synthetic backup did not exist");
     // Stand in for a user-selected SAF document, not the hub's live vault or restore upload.
@@ -101,6 +110,9 @@ test("Android SAF receipts match the published snapshot, and restore requires RE
       expect(await hub.vault.session()).toMatchObject({ authenticated: false });
     }, 15_000);
     await fixture.login();
+    expect(
+      await hub.consultations.getClinicalFormDraft(consultation.id, "medicalCertificate"),
+    ).toEqual(draft);
     await expect(hub.patients.getPatient(secondPatient.id)).rejects.toMatchObject({ status: 404 });
     expect(sha256(await selected.arrayBuffer())).toBe(snapshot.sha256);
     expect((await hub.patients.getPatient(patient.id)).patient.fullName).toBe(

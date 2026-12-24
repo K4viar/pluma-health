@@ -46,13 +46,19 @@ import { YjsRoomManager } from "@pluma/realtime-sync";
 import type { Vault } from "@pluma/vault-store";
 import { Context, Effect, Layer, PubSub, Schema } from "effect";
 import { calculatorDiscovery, aiSettings, AiSettingsService } from "./ai-settings";
-import { EncounterEvents, type EncounterEvent } from "./encounter-events";
+import { EncounterEvents, type EncounterAiGrant, type EncounterEvent } from "./encounter-events";
 import type { EncounterScope } from "./encounter-collaboration";
 import { roomKey, stableId, vaultAccessId } from "./encounter-identity";
-import { NativeClinicalService, type NativeClinicalRepository } from "./native-clinical";
+import {
+  ClinicalRequestSession,
+  NativeClinicalService,
+  type NativeClinicalRepository,
+} from "./native-clinical";
 import { persistProposalReview, type ProposalAudioReview } from "./proposal-audio-review";
+import { hasVaultSession } from "../auth/local-auth";
 import { requireEncounterAi } from "../native-clinical/encounters";
 
+import { prescribingLists } from "../native-clinical/safety-chart";
 export function encounterContext(repo: NativeClinicalRepository, id: string, write = false) {
   if (write) repo.context.writePermission();
   const encounter = repo.encounters.get(id);
@@ -67,19 +73,18 @@ function encounterChart(repo: NativeClinicalRepository, id: string, active = tru
   const vault = repo.context.vault;
   return vault.readConsistently(() => {
     const timeline = listPatientLabTimeline(vault, patient.id);
-    const safety = repo.context
-      .list("patientSafety", patient.id)
-      .map(({ entity }) => entity)
-      .filter(({ status }) => status === "active");
+    const chart = repo.structured.safetyChart(patient.id);
     const vitals = listPatientVitals(vault, patient.id);
     const cutoff = Math.min(Date.now(), clinicDayBoundary(encounter.consultationDate, "end"));
     return {
       encounter,
       patient,
-      activeMedications: safety.filter(({ category }) => category === "medication"),
-      activeAllergies: safety.filter(({ category }) => category === "allergy"),
-      safetyLabels: safety
-        .filter(({ category }) => category === "problem" || category === "alert")
+      prescribing: prescribingLists(chart),
+      safetyLabels: chart.entries
+        .filter(
+          ({ category, status }) =>
+            status === "active" && (category === "problem" || category === "alert"),
+        )
         .toSorted((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label))
         .map(({ label }) => normalizeMedicationSafetyText(label)),
       labs: timeline.filter(({ latest }) => latest <= cutoff).map(({ lab }) => lab),
@@ -91,8 +96,7 @@ function encounterChart(repo: NativeClinicalRepository, id: string, active = tru
 function rxPatient({
   encounter,
   patient,
-  activeMedications,
-  activeAllergies,
+  prescribing,
   safetyLabels,
   labs,
   vitals,
@@ -146,8 +150,7 @@ function rxPatient({
       creatinineClearanceMlMin: renal.creatinineClearanceMlMin,
     }),
     ...(renal.absoluteGfrMlMin !== undefined && { absoluteGfrMlMin: renal.absoluteGfrMlMin }),
-    activeAllergies: activeAllergies.map(({ label }) => ({ substance: label })),
-    activeMedications: activeMedications.map(({ label }) => ({ name: label })),
+    ...prescribing,
   };
 }
 
@@ -436,6 +439,7 @@ type ProposalEvent = Extract<EncounterEvent, { type: "proposal" }>["payload"];
 type ProposalGeneration = Extract<EncounterEvent, { type: "proposal.generation" }>["payload"];
 interface AutomaticProposalRun {
   streamId: string;
+  sessionId: string;
   choiceAt: string | null;
   expiresAt: number;
   generation: ProposalGeneration;
@@ -471,13 +475,16 @@ const makeEncounterAi = Effect.gen(function* () {
       proposal: Proposal;
       originalScore?: ScorePipelineCard;
       actorId: string;
+      sessionId: string | undefined;
       expiresAt: number;
     }
   >();
   const publish = (
     vaultId: string,
+    grant: EncounterAiGrant,
     payload: Extract<RealtimeEnvelope, { type: "proposal" }>["payload"],
-  ) => PubSub.publish(events, { vaultId, message: { version: 1, type: "proposal", payload } });
+  ) =>
+    PubSub.publish(events, { vaultId, grant, message: { version: 1, type: "proposal", payload } });
   const remember = (
     proposal: Proposal,
     actorId: string,
@@ -490,6 +497,7 @@ const makeEncounterAi = Effect.gen(function* () {
       ReturnType<typeof collect>,
       "vaultId" | "noteRevision" | "clinicalEvidenceDigest" | "openAcousticIds"
     >,
+    sessionId: string | undefined,
     originalScore?: ScorePipelineCard,
   ) => {
     const oldest = proposals.keys().next();
@@ -498,6 +506,7 @@ const makeEncounterAi = Effect.gen(function* () {
       proposal,
       ...(originalScore && { originalScore }),
       actorId,
+      sessionId,
       vaultId,
       noteRevision,
       clinicalEvidenceDigest,
@@ -513,6 +522,8 @@ const makeEncounterAi = Effect.gen(function* () {
       !saved ||
       saved.expiresAt <= Date.now() ||
       saved.actorId !== repo.context.actor.id ||
+      (saved.sessionId !== undefined &&
+        !hasVaultSession(repo.context.vault, saved.sessionId, saved.actorId)) ||
       saved.vaultId !== vaultAccessId(repo.context.vault) ||
       saved.proposal.encounterId !== encounterId ||
       saved.noteRevision.aiChoiceAt !== (encounter.aiPreferenceRecordedAt ?? null)
@@ -544,10 +555,11 @@ const makeEncounterAi = Effect.gen(function* () {
     actor: NativeActor,
     id: string,
     scribeOptions?: typeof ScribeProposalInput.Type,
+    expectedChoiceAt?: string | null,
   ) =>
     clinical.perform(actor, (repo) => {
       const { encounter } = encounterContext(repo, id, true);
-      requireEncounterAi(encounter);
+      requireEncounterAi(encounter, expectedChoiceAt);
       return {
         input: collect(repo, id, rooms.readDraftText, scribeOptions),
         choiceAt: encounter.aiPreferenceRecordedAt,
@@ -567,6 +579,14 @@ const makeEncounterAi = Effect.gen(function* () {
   ) =>
     Effect.gen(function* () {
       const { input, choiceAt } = shared ?? (yield* collectSources(actor, id, scribeOptions));
+      // Recheck before the next stage, not only after expensive model work.
+      if (shared)
+        yield* clinical.perform(actor, (repo) => {
+          const { encounter } = encounterContext(repo, id, true);
+          requireEncounterAi(encounter, choiceAt ?? null);
+          if (vaultAccessId(repo.context.vault) !== input.vaultId)
+            throw new AppError("O cofre ativo mudou.", 409);
+        });
       const output = yield* settings.withSettings(input.config, run(input), {
         vaultId: input.vaultId,
         actorId: actor.id,
@@ -636,9 +656,18 @@ const makeEncounterAi = Effect.gen(function* () {
         options,
         shared,
       );
-      yield* publish(input.vaultId, { kind: "scribe", proposal: output });
+      const proposal = { ...output, aiChoiceAt: input.noteRevision.aiChoiceAt };
+      yield* publish(
+        input.vaultId,
+        {
+          choiceAt: input.noteRevision.aiChoiceAt,
+          sessionId: yield* ClinicalRequestSession,
+          issuerId: actor.id,
+        },
+        { kind: "scribe", proposal },
+      );
       return {
-        output,
+        output: proposal,
         digestChanged:
           shared !== undefined &&
           input.clinicalEvidenceDigest !== shared.input.clinicalEvidenceDigest,
@@ -667,8 +696,16 @@ const makeEncounterAi = Effect.gen(function* () {
         shared,
       );
       for (const proposal of output) {
-        remember(proposal, actor.id, input);
-        yield* publish(input.vaultId, { kind: "rx", proposal });
+        remember(proposal, actor.id, input, yield* ClinicalRequestSession);
+        yield* publish(
+          input.vaultId,
+          {
+            choiceAt: input.noteRevision.aiChoiceAt,
+            sessionId: yield* ClinicalRequestSession,
+            issuerId: actor.id,
+          },
+          { kind: "rx", proposal },
+        );
       }
       return output;
     });
@@ -677,11 +714,13 @@ const makeEncounterAi = Effect.gen(function* () {
     actor: NativeActor,
     scope: EncounterScope,
     streamId: string,
+    sessionId: string,
     choiceAt: string | null,
     status: ProposalGeneration["status"],
     result?: readonly ProposalEvent[],
   ) =>
     Effect.gen(function* () {
+      const grant = { choiceAt, sessionId, issuerId: actor.id };
       const key = automaticKey(actor, scope.encounterId);
       const runs = automatic.get(vault) ?? new Map<string, AutomaticProposalRun>();
       if (result && runs.get(key)?.streamId !== streamId) return;
@@ -692,6 +731,7 @@ const makeEncounterAi = Effect.gen(function* () {
       if (runs.size >= 128 && !oldest.done) runs.delete(oldest.value);
       runs.set(key, {
         streamId,
+        sessionId,
         choiceAt,
         generation,
         proposals: result ?? [],
@@ -700,11 +740,13 @@ const makeEncounterAi = Effect.gen(function* () {
       for (const payload of result ?? [])
         yield* PubSub.publish(events, {
           vaultId: scope.vaultId,
+          grant,
           actorId: actor.id,
           message: { version: 1, type: "proposal", payload },
         });
       yield* PubSub.publish(events, {
         vaultId: scope.vaultId,
+        grant,
         actorId: actor.id,
         message: { version: 1, type: "proposal.generation", payload: generation },
       });
@@ -719,6 +761,7 @@ const makeEncounterAi = Effect.gen(function* () {
         if (
           !state ||
           state.expiresAt <= Date.now() ||
+          !hasVaultSession(repo.context.vault, state.sessionId, actor.id) ||
           state.choiceAt !== (encounter.aiPreferenceRecordedAt ?? null) ||
           encounter.status !== "in_progress" ||
           !consultationAllowsAi(encounter.aiPreference) ||
@@ -734,12 +777,22 @@ const makeEncounterAi = Effect.gen(function* () {
       actor: NativeActor,
       scope: EncounterScope,
       streamId: string,
+      sessionId: string,
       choiceAt: string | null,
     ) =>
       Effect.suspend(() =>
         automatic.get(vault)?.get(automaticKey(actor, scope.encounterId))?.generation.status ===
         "generating"
-          ? reportProposalGeneration(vault, actor, scope, streamId, choiceAt, "failed", [])
+          ? reportProposalGeneration(
+              vault,
+              actor,
+              scope,
+              streamId,
+              sessionId,
+              choiceAt,
+              "failed",
+              [],
+            )
           : Effect.void,
       ),
     longitudinal: (actor: NativeActor, id: string) =>
@@ -795,8 +848,16 @@ const makeEncounterAi = Effect.gen(function* () {
           (items) => items,
         );
         for (const proposal of output) {
-          remember(proposal, actor.id, input);
-          yield* publish(input.vaultId, { kind: "score", proposal });
+          remember(proposal, actor.id, input, yield* ClinicalRequestSession);
+          yield* publish(
+            input.vaultId,
+            {
+              choiceAt: input.noteRevision.aiChoiceAt,
+              sessionId: yield* ClinicalRequestSession,
+              issuerId: actor.id,
+            },
+            { kind: "score", proposal },
+          );
         }
         return output;
       }),
@@ -805,6 +866,7 @@ const makeEncounterAi = Effect.gen(function* () {
       actor: NativeActor,
       id: string,
       roles: ReturnType<typeof AiSettingsService.Service.proposalRoles>,
+      expectedChoiceAt: string | null,
     ) =>
       Effect.gen(function* () {
         // Collect the encounter sources once for the whole bundle instead
@@ -813,7 +875,7 @@ const makeEncounterAi = Effect.gen(function* () {
         // against the pre-review evidence digest.
         let sharedOutcome =
           roles.scribe || roles.score || roles.rx
-            ? yield* Effect.result(collectSources(actor, id))
+            ? yield* Effect.result(collectSources(actor, id, undefined, expectedChoiceAt))
             : undefined;
         let shared = sharedOutcome?._tag === "Success" ? sharedOutcome.success : undefined;
         const scribeRun = yield* !roles.scribe
@@ -830,7 +892,9 @@ const makeEncounterAi = Effect.gen(function* () {
           scribeRun.success.digestChanged &&
           (roles.score || roles.rx)
         ) {
-          sharedOutcome = yield* Effect.result(collectSources(actor, id));
+          sharedOutcome = yield* Effect.result(
+            collectSources(actor, id, undefined, expectedChoiceAt),
+          );
           shared = sharedOutcome._tag === "Success" ? sharedOutcome.success : undefined;
         }
         const selectionOutcome = !roles.score
@@ -881,8 +945,16 @@ const makeEncounterAi = Effect.gen(function* () {
                     shared,
                   );
                   for (const proposal of output) {
-                    remember(proposal, actor.id, input);
-                    yield* publish(input.vaultId, { kind: "score", proposal });
+                    remember(proposal, actor.id, input, yield* ClinicalRequestSession);
+                    yield* publish(
+                      input.vaultId,
+                      {
+                        choiceAt: input.noteRevision.aiChoiceAt,
+                        sessionId: yield* ClinicalRequestSession,
+                        issuerId: actor.id,
+                      },
+                      { kind: "score", proposal },
+                    );
                   }
                   return output;
                 }),
@@ -982,11 +1054,19 @@ const makeEncounterAi = Effect.gen(function* () {
             throw new AppError("As fontes clínicas mudaram. Gere uma nova proposta.", 409);
           const cached = proposals.get(candidate.nextId)?.proposal;
           if (cached && "kind" in cached) return cached;
-          remember(result, actor.id, current, candidate.card);
+          remember(result, actor.id, current, candidate.saved.sessionId, candidate.card);
           return result;
         });
         if (verified === result)
-          yield* publish(candidate.saved.vaultId, { kind: "score", proposal: verified });
+          yield* publish(
+            candidate.saved.vaultId,
+            {
+              choiceAt: candidate.saved.noteRevision.aiChoiceAt,
+              sessionId: candidate.saved.sessionId,
+              issuerId: actor.id,
+            },
+            { kind: "score", proposal: verified },
+          );
         return verified;
       }),
     approveScoreProposal: (

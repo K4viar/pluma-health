@@ -69,13 +69,13 @@ export async function persistClinicalFormDraft(input: ClinicalFormPersistence): 
       );
     return;
   }
-  if (latestRef.current.serialized === savedRef.current) return;
   const generation = generationRef.current;
   if (pendingRef.current) {
     await pendingRef.current;
     if (generation === generationRef.current) await persistClinicalFormDraft(input);
     return;
   }
+  if (latestRef.current.serialized === savedRef.current) return;
   const captured = latestRef.current;
   setStatus("saving");
   setError(null);

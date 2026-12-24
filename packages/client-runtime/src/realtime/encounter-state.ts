@@ -107,7 +107,24 @@ export function makeEncounterState({
     };
   });
 
-  function receiveProposal(event: EncounterProposalEvent) {
+  let choiceAt: string | null | undefined;
+  function resetAiChoice(next: string | null) {
+    if (choiceAt === next) return;
+    choiceAt = next;
+    registry.set(interims, initialInterims);
+    registry.update(state, (current) => ({
+      ...current,
+      proposals: {},
+      proposalGeneration: undefined,
+    }));
+  }
+
+  function receiveProposal(event: EncounterProposalEvent, expectedChoiceAt = choiceAt) {
+    if (
+      expectedChoiceAt !== choiceAt ||
+      (choiceAt !== undefined && event.kind === "scribe" && event.proposal.aiChoiceAt !== choiceAt)
+    )
+      return;
     const { proposal } = event;
     if (proposal.encounterId !== encounterId || proposal.patientId !== patientId) return;
     registry.update(state, (current) =>
@@ -196,5 +213,5 @@ export function makeEncounterState({
     return dispose;
   }
 
-  return { live, interims, attach, receiveProposal };
+  return { live, interims, attach, resetAiChoice, receiveProposal };
 }

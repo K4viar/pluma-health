@@ -12,6 +12,13 @@ const appointmentStatusSchema = Schema.Literals([
   "no_show",
 ]);
 
+// The token covers the entire current conflict set and effective booking.
+export const appointmentConflictReviewSchema = Schema.Struct({
+  reviewKey: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  reason: Schema.Trim.check(Schema.isMinLength(3), Schema.isMaxLength(1000)),
+});
+export type AppointmentConflictReview = typeof appointmentConflictReviewSchema.Type;
+
 export const appointmentSchema = Schema.Struct({
   id: idSchema,
   patientId: Schema.NullOr(idSchema),
@@ -37,6 +44,7 @@ export const appointmentSchema = Schema.Struct({
 
 export const createAppointmentInputSchema = Schema.Struct({
   requestId: Schema.optional(idSchema),
+  conflictReview: Schema.optional(appointmentConflictReviewSchema),
   patientId: withFieldDefault(Schema.NullOr(idSchema), () => null),
   patientName: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
   startsAt: isoDateTimeSchema,
@@ -58,6 +66,8 @@ export const createAppointmentInputSchema = Schema.Struct({
 }).mapFields(Struct.map(Schema.mutableKey));
 
 const appointmentUpdate = Schema.Struct({
+  requestId: Schema.optional(idSchema),
+  conflictReview: Schema.optional(appointmentConflictReviewSchema),
   patientId: Schema.optional(Schema.NullOr(idSchema)),
   patientName: Schema.optional(Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200))),
   startsAt: Schema.optional(isoDateTimeSchema),
@@ -81,7 +91,8 @@ const appointmentUpdate = Schema.Struct({
 export const updateAppointmentInputSchema = appointmentUpdate.check(
   Schema.makeFilter((value) => {
     const issues: Schema.FilterIssue[] = [];
-    if (!hasUpdateFields(appointmentUpdate.fields, value)) {
+    const { requestId: _, conflictReview: __, ...fields } = value;
+    if (!hasUpdateFields(appointmentUpdate.fields, fields)) {
       issues.push({ path: [], issue: "Informe ao menos um campo para atualizar" });
     }
     if (

@@ -233,7 +233,7 @@ export function createNativeApp(input: CreateNativeAppInput) {
       }),
     );
   };
-  registerNativeAssistantRoutes(app, { runtime: input.runtime, actor });
+  registerNativeAssistantRoutes(app, { runtime: input.runtime, actor, session: readSession });
   registerNativeExternalRxRoutes(
     app,
     input.runtime,

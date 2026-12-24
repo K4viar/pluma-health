@@ -1,3 +1,7 @@
+import {
+  clinicalFormDraftOutputSchema,
+  consultationOutputSchema,
+} from "@pluma/contracts/consultation";
 import { Schema } from "effect";
 import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import { expect, test } from "@playwright/test";
@@ -122,6 +126,15 @@ test("clinician completes one linked encounter from note through clinical docume
   }
 
   const editor = page.getByTestId("clinical-editor-yjs");
+  await expect(editor.getByRole("button", { name: "Ditado por voz" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Propostas IA", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Iniciar gravação" })).toHaveCount(0);
+  await page.getByText("Uso de IA · Escolha não registrada", { exact: true }).press("Enter");
+  const aiChoice = page.getByLabel("Escolha sobre IA neste atendimento");
+  await aiChoice.selectOption("informed");
+  await expect(
+    page.getByText("Uso de IA · Paciente informado sobre o uso de IA", { exact: true }),
+  ).toBeVisible();
   await page.evaluate(() => {
     Object.defineProperty(window, "SpeechRecognition", {
       configurable: true,
@@ -179,8 +192,10 @@ test("clinician completes one linked encounter from note through clinical docume
   const aiRequestsBeforeRefusal = aiRequests[0]!;
   expect(aiRequestsBeforeRefusal).toMatch(/\/scribe\/propose$/u);
   aiRequests.length = 0;
-  await page.getByText("Uso de IA · Escolha não registrada", { exact: true }).press("Enter");
-  const aiChoice = page.getByLabel("Escolha sobre IA neste atendimento");
+  if (!(await aiChoice.isVisible()))
+    await page
+      .getByText("Uso de IA · Paciente informado sobre o uso de IA", { exact: true })
+      .press("Enter");
   await aiChoice.selectOption("declined");
   await expect(
     page.getByText("Uso de IA · Paciente recusou o uso de IA", { exact: true }),
@@ -580,6 +595,15 @@ test("manual follow-up: Web keeps three distinct lines through review, rejects t
   const patientId = patient.id;
   await page.goto("/patients/" + patientId);
   await expect(page.getByRole("heading", { name: scenario.patient.fullName })).toBeVisible();
+  await page.getByText("Editar resumo e ver revisões", { exact: true }).click();
+  await page.getByLabel("Alergias", { exact: true }).fill(scenario.negatedNarrative);
+  await page.getByRole("button", { name: "Salvar resumo", exact: true }).click();
+  await page.getByText("Gerenciar segurança e histórico", { exact: true }).click();
+  const reconcile = page.getByRole("region", { name: "Conciliação: Alergias" });
+  await expect(reconcile).toContainText(scenario.negatedNarrative);
+  await expect(reconcile).toContainText("conciliação necessária");
+  await reconcile.getByRole("button", { name: "Confirmar que não há alergia conhecida" }).click();
+  await expect(reconcile).toContainText("Ausência conhecida confirmada");
   await page.getByRole("button", { name: "Adicionar segurança" }).click();
   await page.getByLabel("Nome do item de segurança").fill(scenario.allergy.label);
   await page.getByLabel("Detalhes do item de segurança").fill(scenario.allergy.details);
@@ -588,6 +612,9 @@ test("manual follow-up: Web keeps three distinct lines through review, rejects t
     .getByRole("button", { name: "Salvar", exact: true })
     .click();
   await expect(page.getByText("Alergias: Dipirona")).toBeVisible();
+  await expect(reconcile).toContainText("conciliação necessária");
+  await reconcile.getByRole("button", { name: "Confirmar lista de alergias ativas" }).click();
+  await expect(reconcile).toContainText("Lista ativa conciliada");
   await page.getByRole("tab", { name: "Consulta", exact: true }).click();
   await page.getByRole("button", { name: "Iniciar atendimento", exact: true }).click();
   await page.getByText("Uso de IA · Escolha não registrada", { exact: true }).click();
@@ -644,4 +671,250 @@ test("manual follow-up: Web keeps three distinct lines through review, rejects t
       medications: [first, scenario.replacement, third],
     }),
   ]);
+});
+
+test("chart scope: a delayed or failed consultation list never mounts emission forms, and retry restores the linked draft", async ({
+  page,
+}) => {
+  test.setTimeout(95_000);
+  await signInAsAdmin(page);
+  const headers = { Origin: new URL(page.url()).origin };
+  const create = await page.request.post(apiBaseUrl + "/api/patients", {
+    headers,
+    data: {
+      requestId: crypto.randomUUID(),
+      demographics: {
+        ...scenario.patient,
+        fullName: "Pessoa sintética de contexto",
+        documentId: "75383100296",
+      },
+    },
+  });
+  expect(create.status(), await create.text()).toBe(201);
+  const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(await create.json());
+  const start = await page.request.post(apiBaseUrl + "/api/consultations/start", {
+    headers,
+    data: { patientId: patient.id, appointmentId: null },
+  });
+  expect(start.ok(), await start.text()).toBe(true);
+  const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await start.json());
+  const draftPath =
+    apiBaseUrl + "/api/consultations/" + consultation.id + "/form-drafts/examRequest";
+  const payload = {
+    requestId: crypto.randomUUID(),
+    recordConsultationId: consultation.id,
+    exams: "Painel sintético",
+    clinicalIndication: "Conteúdo privado recuperado",
+    notes: "",
+    outsideEncounterReason: "",
+    editingId: null,
+    editingUpdatedAt: null,
+    copiedFrom: null,
+  };
+  const saved = await page.request.patch(draftPath, {
+    headers,
+    data: { expectedRevision: null, payload },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const writes: string[] = [];
+  const draftWrites: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PATCH" && r.url() === draftPath) draftWrites.push(r.postDataJSON());
+    if (
+      r.method() !== "GET" &&
+      r.method() !== "OPTIONS" &&
+      /\/api\/(consultations|prescriptions|exam-requests|medical-certificates)/u.test(r.url())
+    )
+      writes.push(r.method() + " " + new URL(r.url()).pathname);
+  });
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let fail = true;
+  await page.route(
+    (url) =>
+      url.pathname === "/api/consultations" && url.searchParams.get("patientId") === patient.id,
+    async (route) => {
+      requested.resolve();
+      await release.promise;
+      if (fail)
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "indisponível" }),
+        });
+      else await route.continue();
+    },
+  );
+  try {
+    await page.goto("/patients/" + patient.id + "?tab=receitas");
+    await requested.promise;
+    for (const tab of ["Receitas", "Exames", "Atestados"]) {
+      await page.getByRole("tab", { name: tab, exact: true }).click();
+      await expect(
+        page.getByRole("tabpanel").getByText("Carregando contexto do atendimento…"),
+      ).toBeVisible();
+      await expect(page.getByRole("tabpanel").getByRole("textbox")).toHaveCount(0);
+    }
+  } finally {
+    release.resolve();
+  }
+  await expect(page.getByRole("tabpanel").getByRole("alert")).toContainText(
+    "Não foi possível confirmar",
+  );
+  await page.getByRole("tab", { name: "Exames", exact: true }).click();
+  await expect(page.getByLabel("Exames solicitados", { exact: true })).toHaveCount(0);
+  expect(writes).toEqual([]);
+  fail = false;
+  await page.getByRole("tabpanel").getByRole("button", { name: "Tentar novamente" }).click();
+  await expect(page.getByRole("textbox", { name: "Indicação clínica", exact: true })).toHaveValue(
+    payload.clinicalIndication,
+  );
+  await expect(page.getByLabel("Motivo da emissão fora de atendimento")).toHaveCount(0);
+  const examsInput = page.getByRole("textbox", { name: "Exames solicitados", exact: true });
+  await examsInput.fill("Exame fictício revisado");
+  await page.getByRole("button", { name: "Revisar solicitação" }).click();
+  const dialog = page.getByRole("dialog", { name: "Revisar e emitir solicitação" });
+  await expect(dialog).toBeVisible();
+  const changed = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/api/consultations" && r.ok(),
+  );
+  const update = await page.request.patch(apiBaseUrl + "/api/consultations/" + consultation.id, {
+    headers,
+    data: { expectedUpdatedAt: consultation.updatedAt, title: "Revisão sintética" },
+  });
+  expect(update.ok(), await update.text()).toBe(true);
+  await changed;
+  await dialog.getByRole("button", { name: "Confirmar emissão" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("O atendimento mudou");
+  await dialog.getByRole("button", { name: "Voltar e corrigir" }).click();
+  await expect(examsInput).toHaveValue("Exame fictício revisado");
+  await expect
+    .poll(async () => {
+      const { draft } = Schema.decodeUnknownSync(clinicalFormDraftOutputSchema)(
+        await (await page.request.get(draftPath)).json(),
+      );
+      return draft?.payload.exams;
+    })
+    .toBe("Exame fictício revisado");
+  expect(draftWrites.length).toBeGreaterThan(0);
+  for (const write of draftWrites)
+    expect(write).toMatchObject({
+      payload: {
+        clinicalIndication: payload.clinicalIndication,
+        exams: "Exame fictício revisado",
+        recordConsultationId: consultation.id,
+      },
+    });
+  expect(
+    writes.every(
+      (write) =>
+        write === "PATCH /api/consultations/" + consultation.id + "/form-drafts/examRequest",
+    ),
+  ).toBe(true);
+});
+
+test("chart scope: only a verified outside encounter allows an unlinked request with the clinician's reason", async ({
+  page,
+}) => {
+  await signInAsAdmin(page);
+  const headers = { Origin: new URL(page.url()).origin };
+  const created = await page.request.post(apiBaseUrl + "/api/patients", {
+    headers,
+    data: {
+      requestId: crypto.randomUUID(),
+      demographics: {
+        ...scenario.patient,
+        fullName: "Pessoa sintética de contexto",
+        documentId: "75383100377",
+      },
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(await created.json());
+  await page.goto("/patients/" + patient.id + "?tab=exames");
+  await page.getByLabel("Exames solicitados", { exact: true }).fill("Exame fictício");
+  await page
+    .getByRole("textbox", { name: "Indicação clínica", exact: true })
+    .fill("Caso sintético externo");
+  const review = page.getByRole("button", { name: "Revisar solicitação" });
+  await expect(review).toBeDisabled();
+  await page
+    .getByLabel("Motivo da emissão fora de atendimento")
+    .fill("Solicitação externa fictícia");
+  await review.click();
+  const issued = page.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/exam-requests",
+  );
+  await page.getByRole("button", { name: "Confirmar emissão" }).click();
+  const response = await issued;
+  expect(response.ok(), await response.text()).toBe(true);
+  expect(await response.json()).toMatchObject({
+    examRequest: {
+      patientId: patient.id,
+      consultationId: null,
+      outsideEncounterReason: "Solicitação externa fictícia",
+    },
+  });
+});
+
+test("chart scope: after disconnect a cached outside chart cannot issue or restore its old form before revalidation", async ({
+  page,
+}) => {
+  test.setTimeout(65_000);
+  await signInAsAdmin(page);
+  const headers = { Origin: new URL(page.url()).origin };
+  const created = await page.request.post(apiBaseUrl + "/api/patients", {
+    headers,
+    data: {
+      requestId: crypto.randomUUID(),
+      demographics: {
+        ...scenario.patient,
+        fullName: "Pessoa sintética reconectada",
+        documentId: "75383100458",
+      },
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(await created.json());
+  await page.goto("/patients/" + patient.id + "?tab=atestados");
+  const reason = page.getByRole("textbox", { name: "Motivo da emissão fora de atendimento" });
+  await reason.fill("Somente no primeiro contexto");
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (
+      r.method() !== "GET" &&
+      r.method() !== "OPTIONS" &&
+      /\/api\/(consultations|medical-certificates)/u.test(r.url())
+    )
+      writes.push(r.url());
+  });
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(
+    (u) => u.pathname === "/api/consultations" && u.searchParams.get("patientId") === patient.id,
+    async (route) => {
+      requested.resolve();
+      await release.promise;
+      await route.continue();
+    },
+  );
+  try {
+    await page.context().setOffline(true);
+    await expect(reason).toHaveCount(0);
+    const started = await page.request.post(apiBaseUrl + "/api/consultations/start", {
+      headers,
+      data: { patientId: patient.id, appointmentId: null },
+    });
+    expect(started.ok(), await started.text()).toBe(true);
+    await page.context().setOffline(false);
+    await requested.promise;
+    await expect(page.getByRole("tabpanel").getByRole("textbox")).toHaveCount(0);
+    expect(writes).toEqual([]);
+  } finally {
+    release.resolve();
+    await page.context().setOffline(false);
+  }
+  await expect(page.getByRole("textbox", { name: "Texto", exact: true })).toBeVisible();
+  await expect(reason).toHaveCount(0);
+  expect(writes).toEqual([]);
 });

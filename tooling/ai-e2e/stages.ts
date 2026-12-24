@@ -1950,7 +1950,10 @@ export async function runCaseStage(input: {
         `/api/consultations/${encounterId}/reopen`,
         consultationOutputSchema,
         "POST",
-        { reason: "Revisão complementar automatizada pela suíte DX." },
+        {
+          expectedUpdatedAt: completed.consultation.updatedAt,
+          reason: "Revisão complementar automatizada pela suíte DX.",
+        },
       );
       assert.equal(reopened.consultation.status, "in_progress");
 

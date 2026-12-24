@@ -104,9 +104,13 @@ export function listPatientCreatinine(vault: Vault, patientId: string) {
   return listPatientLabs(vault, patientId).filter(({ analyte }) => analyte === "creatinine");
 }
 
+export function versionedVitalSigns({ entity, revision }: ClinicalRecord<"vitalSigns">) {
+  return { ...entity, revision: revision.version };
+}
+
 export function listPatientVitals(vault: Vault, patientId: string) {
   return listClinicalRecords(vault, "vitalSigns", decodeUuid(patientId))
-    .map(({ entity }) => entity)
+    .map(versionedVitalSigns)
     .toSorted((a, b) => Date.parse(a.takenAt) - Date.parse(b.takenAt) || a.id.localeCompare(b.id));
 }
 

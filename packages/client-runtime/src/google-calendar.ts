@@ -1,3 +1,8 @@
+import {
+  calendarDayWindow,
+  clinicTimeZone,
+  clinicLocalDateTime,
+} from "@pluma/shared/agenda-calendar";
 import type { Appointment } from "@pluma/contracts/appointment";
 import type { ScheduleBlock } from "@pluma/contracts/clinical/schedule";
 import type {
@@ -41,15 +46,20 @@ export function appointmentConflictsWithGoogle(
 export function googleBlockOnDay(block: ScheduleBlock, day: string) {
   const external = block.external;
   if (!external) return false;
-  const start = new Date(day + "T00:00:00");
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  return Date.parse(external.startsAt) < +end && +start < Date.parse(external.endsAt);
+  const { startsFrom, startsBefore } = calendarDayWindow(day);
+  return (
+    Date.parse(external.startsAt) < Date.parse(startsBefore) &&
+    Date.parse(startsFrom) < Date.parse(external.endsAt)
+  );
 }
 
 export function googleBlockLabel(block: ScheduleBlock) {
   if (!block.external) return block.reason;
-  const format = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  const format = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: clinicTimeZone,
+    dateStyle: "short",
+    timeStyle: "short",
+  });
   return (
     format.format(new Date(block.external.startsAt)) +
     " – " +
@@ -59,14 +69,15 @@ export function googleBlockLabel(block: ScheduleBlock) {
 
 export function googleBlockMinutes(block: ScheduleBlock, day: string) {
   if (!block.external) return null;
+  const { startsFrom, startsBefore } = calendarDayWindow(day);
+  const start = Date.parse(startsFrom);
+  const end = Date.parse(startsBefore);
   const minute = (value: string) => {
     const date = new Date(value);
-    const beginning = new Date(day + "T00:00:00");
-    const ending = new Date(beginning);
-    ending.setDate(ending.getDate() + 1);
-    if (date <= beginning) return 0;
-    if (date >= ending) return 24 * 60;
-    return date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
+    if (+date <= start) return 0;
+    if (+date >= end) return 24 * 60;
+    const time = clinicLocalDateTime(date).slice(11);
+    return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + Number(time.slice(6, 8)) / 60;
   };
   return { start: minute(block.external.startsAt), end: minute(block.external.endsAt) };
 }

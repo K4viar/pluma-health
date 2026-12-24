@@ -22,6 +22,7 @@ const auditEventTypeSchema = Schema.Union([
     "appointment.updated",
     "clinicalSummary.updated",
     "vitalSigns.created",
+    "vitalSigns.corrected",
     "prescription.created",
     "prescription.warningAcknowledged",
     "prescription.updated",

@@ -40,7 +40,11 @@ import type { EncounterScope } from "./encounter-collaboration";
 import { EncounterEvents } from "./encounter-events";
 import { stableId, vaultAccessId } from "./encounter-identity";
 import { diarizeLocalAudio, pcmWave } from "./local-transcription";
-import { NativeClinicalService } from "./native-clinical";
+import {
+  ClinicalRequestSession,
+  NativeClinicalService,
+  type NativeClinicalRepository,
+} from "./native-clinical";
 import { JobQueueFullError, NativeJobsService } from "./native-jobs";
 import { VaultLifecycleService } from "./vault-lifecycle";
 import {
@@ -115,18 +119,18 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
     );
     const authorize = <A>(
       { actor, scope, sessionId }: RecordingAccess,
-      work: Parameters<typeof clinical.perform<A>>[1],
+      work: (repo: NativeClinicalRepository, choiceAt: string | null) => A,
     ) =>
       clinical.perform(actor, (repo) => {
         const { encounter, patient } = encounterContext(repo, scope.encounterId, true);
-        requireEncounterAi(encounter);
+        const choiceAt = requireEncounterAi(encounter, scope.aiChoiceAt);
         if (
           patient.id !== scope.patientId ||
           vaultAccessId(repo.context.vault) !== scope.vaultId ||
           !hasVaultSession(repo.context.vault, sessionId, actor.id)
         )
           throw new AppError("Sessão de áudio encerrada.", 401);
-        return work(repo);
+        return work(repo, choiceAt);
       });
     const owned = (id: AudioStreamId, access: RecordingAccess, resuming = false) =>
       Effect.try({
@@ -160,11 +164,9 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
     ) {
       const { actor, scope } = recording.access;
       const flush = Effect.gen(function* () {
-        const { vault, choiceAt } = yield* authorize(recording.access, (repo) => ({
+        const { vault, choiceAt } = yield* authorize(recording.access, (repo, grantAt) => ({
           vault: repo.context.vault,
-          choiceAt:
-            encounterContext(repo, scope.encounterId, true).encounter.aiPreferenceRecordedAt ??
-            null,
+          choiceAt: grantAt,
         }));
         if (!recording.bytes) return { streamId: id };
         const chunks = yield* audio.withStagedAudio(id, (data) => Array.fromAsync(data));
@@ -248,6 +250,7 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
               actor,
               scope,
               id,
+              recording.access.sessionId,
               choiceAt,
               "transcription_failed",
             );
@@ -324,7 +327,15 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
             settings.proposalRoles(aiSettings(context)),
           );
           if (roles.scribe || roles.score || roles.rx) {
-            yield* ai.reportProposalGeneration(vault, actor, scope, id, choiceAt, "generating");
+            yield* ai.reportProposalGeneration(
+              vault,
+              actor,
+              scope,
+              id,
+              recording.access.sessionId,
+              choiceAt,
+              "generating",
+            );
             yield* jobs
               .enqueue(actor, "encounter.proposals", stableId("proposals", id), { id }, () =>
                 Effect.gen(function* () {
@@ -333,13 +344,18 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
                     result: proposals,
                     failure,
                     scoreRouting,
-                  } = yield* ai.proposeEncounterBundle(actor, scope.encounterId, roles);
+                  } = yield* ai
+                    .proposeEncounterBundle(actor, scope.encounterId, roles, choiceAt)
+                    .pipe(
+                      Effect.provideService(ClinicalRequestSession, recording.access.sessionId),
+                    );
                   yield* authorize(recording.access, () => undefined);
                   yield* ai.reportProposalGeneration(
                     vault,
                     actor,
                     scope,
                     id,
+                    recording.access.sessionId,
                     choiceAt,
                     failure
                       ? proposals.length
@@ -354,18 +370,50 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
                   return { type: "proposals" as const, scoreRouting };
                 }).pipe(
                   Effect.tapError(() =>
-                    ai.failProposalGeneration(vault, actor, scope, id, choiceAt),
+                    ai.failProposalGeneration(
+                      vault,
+                      actor,
+                      scope,
+                      id,
+                      recording.access.sessionId,
+                      choiceAt,
+                    ),
                   ),
                 ),
               )
               .pipe(
-                Effect.tapError(() => ai.failProposalGeneration(vault, actor, scope, id, choiceAt)),
+                Effect.tapError(() =>
+                  ai.failProposalGeneration(
+                    vault,
+                    actor,
+                    scope,
+                    id,
+                    recording.access.sessionId,
+                    choiceAt,
+                  ),
+                ),
                 Effect.catch(onQueueFull("Tente gerar as propostas pelo atendimento.")),
               );
           } else
-            yield* ai.reportProposalGeneration(vault, actor, scope, id, choiceAt, "unconfigured");
+            yield* ai.reportProposalGeneration(
+              vault,
+              actor,
+              scope,
+              id,
+              recording.access.sessionId,
+              choiceAt,
+              "unconfigured",
+            );
         } else if (queueFollowups)
-          yield* ai.reportProposalGeneration(vault, actor, scope, id, choiceAt, "no_transcript");
+          yield* ai.reportProposalGeneration(
+            vault,
+            actor,
+            scope,
+            id,
+            recording.access.sessionId,
+            choiceAt,
+            "no_transcript",
+          );
         return {
           streamId: id,
           ...(warnings.length && {
@@ -384,7 +432,10 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
           if ((recording.access.captureExpiresAt ?? Infinity) <= now) {
             recording.phase = "stopping";
             yield* finalize(id, recording, false).pipe(Effect.ignore, Effect.forkScoped);
-          } else if (recording.expiresAt <= now) {
+          } else if (
+            recording.expiresAt <= now ||
+            (yield* Effect.result(authorize(recording.access, () => undefined)))._tag === "Failure"
+          ) {
             yield* clear(id, recording).pipe(Effect.ignore);
           }
         }
@@ -393,10 +444,10 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
     yield* expiry.pipe(Effect.repeat(Schedule.spaced("1 second")), Effect.forkScoped);
     yield* purge.pipe(Effect.ignore, Effect.repeat(Schedule.spaced("1 minute")), Effect.forkScoped);
     return {
-      start: (access: RecordingAccess, streamId: AudioStreamId, config: AudioStreamConfig) =>
+      start: (initial: RecordingAccess, streamId: AudioStreamId, config: AudioStreamConfig) =>
         gate.withPermits(1)(
           Effect.gen(function* () {
-            const { scope, captureExpiresAt } = access;
+            const { scope, captureExpiresAt } = initial;
             if (config.execution === "device" && captureExpiresAt !== undefined)
               return yield* Effect.fail(
                 new AppError("Execução de dispositivo exige sessão clínica completa.", 403),
@@ -405,48 +456,52 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
               return yield* Effect.fail(
                 new AppError("Não foi possível iniciar a captura de áudio.", 409),
               );
-            const { provider, aiConfig } = yield* authorize(access, ({ context }) => {
-              if ((captureExpiresAt ?? Infinity) <= Date.now())
-                throw new AppError("Sessão de áudio encerrada.", 401);
-              if (context.find("transcriptFinal", stableId("transcript", streamId, "0")))
-                throw new AppError("Identificador de áudio já utilizado.", 409);
-              if (config.archive) {
-                context.writePermission("patientDocument");
-                if (
-                  config.archive.retention.mode === "review" &&
-                  config.archive.retention.reviewDate <= new Date().toISOString().slice(0, 10)
-                )
-                  throw new AppError("A data de revisão da guarda deve ser futura.", 400);
-                const consent = context.require(
-                  "patientDocument",
-                  config.archive.consentDocumentId,
-                ).entity;
-                if (
-                  consent.patientId !== scope.patientId ||
-                  consent.consultationId !== scope.encounterId ||
-                  consent.documentType !== "recording_consent"
-                )
-                  throw new AppError("Vincule a autorização assinada deste atendimento.", 400);
-                if (context.find("patientDocument", stableId("archived-audio", streamId)))
+            const { provider, aiConfig, choiceAt } = yield* authorize(
+              initial,
+              ({ context }, grantAt) => {
+                if ((captureExpiresAt ?? Infinity) <= Date.now())
+                  throw new AppError("Sessão de áudio encerrada.", 401);
+                if (context.find("transcriptFinal", stableId("transcript", streamId, "0")))
                   throw new AppError("Identificador de áudio já utilizado.", 409);
-              }
-              const savedSettings = aiSettings(context);
-              const clinicianConfig = options.managedAiSettings?.(savedSettings) ?? savedSettings;
-              const stt: SttProvider | undefined =
-                config.execution === "device" || options.resolveNemotronInstallation?.()
-                  ? { kind: "nemotron" }
-                  : clinicianConfig.stt;
-              if (!stt) throw new AppError("Configure a transcrição local.", 409);
-              if (
-                config.execution !== "device" &&
-                stt.kind === "nemotron" &&
-                (!options.sidecarPath ||
-                  !existsSync(options.sidecarPath) ||
-                  !hasNemotronInstallation(nemotronInstallationFor(options)))
-              )
-                throw new AppError("Instale o motor Nemotron no servidor da clínica.", 409);
-              return { provider: stt, aiConfig: clinicianConfig };
-            });
+                if (config.archive) {
+                  context.writePermission("patientDocument");
+                  if (
+                    config.archive.retention.mode === "review" &&
+                    config.archive.retention.reviewDate <= new Date().toISOString().slice(0, 10)
+                  )
+                    throw new AppError("A data de revisão da guarda deve ser futura.", 400);
+                  const consent = context.require(
+                    "patientDocument",
+                    config.archive.consentDocumentId,
+                  ).entity;
+                  if (
+                    consent.patientId !== scope.patientId ||
+                    consent.consultationId !== scope.encounterId ||
+                    consent.documentType !== "recording_consent"
+                  )
+                    throw new AppError("Vincule a autorização assinada deste atendimento.", 400);
+                  if (context.find("patientDocument", stableId("archived-audio", streamId)))
+                    throw new AppError("Identificador de áudio já utilizado.", 409);
+                }
+                const savedSettings = aiSettings(context);
+                const clinicianConfig = options.managedAiSettings?.(savedSettings) ?? savedSettings;
+                const stt: SttProvider | undefined =
+                  config.execution === "device" || options.resolveNemotronInstallation?.()
+                    ? { kind: "nemotron" }
+                    : clinicianConfig.stt;
+                if (!stt) throw new AppError("Configure a transcrição local.", 409);
+                if (
+                  config.execution !== "device" &&
+                  stt.kind === "nemotron" &&
+                  (!options.sidecarPath ||
+                    !existsSync(options.sidecarPath) ||
+                    !hasNemotronInstallation(nemotronInstallationFor(options)))
+                )
+                  throw new AppError("Instale o motor Nemotron no servidor da clínica.", 409);
+                return { provider: stt, aiConfig: clinicianConfig, choiceAt: grantAt };
+              },
+            );
+            const access = { ...initial, scope: { ...scope, aiChoiceAt: choiceAt } };
             const changed = yield* Queue.sliding<void>(1);
             const capture = { changed, nextSequence: 0, finished: false };
             const nextFrame = (
@@ -494,6 +549,7 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
               Effect.gen(function* () {
                 if (event.kind === "interim") {
                   yield* audio.validateInterim(event);
+                  yield* authorize(access, () => undefined);
                   if (!transcripts.interim(event)) return;
                 }
                 const payload =
@@ -509,6 +565,7 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
                 if (payload)
                   yield* PubSub.publish(events, {
                     vaultId: scope.vaultId,
+                    grant: { choiceAt, issuerId: access.actor.id, sessionId: access.sessionId },
                     message: { version: 1, type: "transcript", payload },
                   });
               }),
@@ -568,7 +625,7 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
         gate.withPermits(1)(
           Effect.gen(function* () {
             const recording = yield* owned(frame.streamId, access);
-            yield* authorize(access, () => undefined).pipe(
+            yield* authorize(recording.access, () => undefined).pipe(
               Effect.tapError(() => clear(frame.streamId, recording).pipe(Effect.ignore)),
             );
             const nemotron = recording.provider.kind === "nemotron";
@@ -613,7 +670,7 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
         gate.withPermits(1)(
           Effect.gen(function* () {
             const recording = yield* owned(id, access, true);
-            yield* authorize(access, () => undefined).pipe(
+            yield* authorize(recording.access, () => undefined).pipe(
               Effect.tapError(() => clear(id, recording).pipe(Effect.ignore)),
             );
             if (recording.phase !== "recording")
@@ -644,7 +701,7 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
           const recording = yield* gate.withPermits(1)(
             Effect.gen(function* () {
               const recordingLocal = yield* owned(id, access);
-              yield* authorize(access, () => undefined).pipe(
+              yield* authorize(recordingLocal.access, () => undefined).pipe(
                 Effect.tapError(() => clear(id, recordingLocal).pipe(Effect.ignore)),
               );
               if (recordingLocal.phase !== "recording")

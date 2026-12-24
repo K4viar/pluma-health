@@ -15,6 +15,8 @@ import type { NativeActor } from "@pluma/contracts/native-patient";
 import type { Permission } from "@pluma/contracts/permissions";
 import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import { UuidString } from "@pluma/contracts/schema";
+import { ClinicalRequestSession } from "@pluma/server-runtime/native-clinical";
+import type { VaultSession } from "./native-encounter-routes";
 import { ClinicalAssistantService } from "@pluma/server-runtime/clinical-assistant";
 import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
 import { AppError } from "@pluma/shared/errors";
@@ -47,13 +49,20 @@ export function registerNativeAssistantRoutes(
   input: {
     runtime: NativeRuntime;
     actor: (c: Context, permission: Permission) => Promise<NativeActor>;
+    session: (headers: Headers) => Promise<VaultSession | null>;
   },
 ) {
   const run = async <A, E>(
+    c: Context,
     signal: AbortSignal,
     work: Effect.Effect<A, E, ClinicalAssistantService>,
   ) => {
-    const result = await input.runtime.runPromiseExit(work, { signal });
+    const session = await input.session(c.req.raw.headers);
+    if (!session) throw new AppError("Autenticação necessária.", 401);
+    const result = await input.runtime.runPromiseExit(
+      Effect.provideService(work, ClinicalRequestSession, session.sessionId),
+      { signal },
+    );
     if (Exit.isFailure(result)) throw Cause.squash(result.cause);
     return result.value;
   };
@@ -63,7 +72,7 @@ export function registerNativeAssistantRoutes(
     work: Effect.Effect<A, E, ClinicalAssistantService>,
     status: 200 | 201 = 200,
   ) => {
-    const result = await run(c.req.raw.signal, work);
+    const result = await run(c, c.req.raw.signal, work);
     return c.json(Schema.encodeSync(schema)(result), status);
   };
   const auth = (c: Context) => input.actor(c, "clinical:write");
@@ -73,6 +82,7 @@ export function registerNativeAssistantRoutes(
     await body(c, plaintextChartExportQuerySchema.mapFields(Struct.pick(["confirmation"])));
     const patientId = id(c);
     const result = await run(
+      c,
       c.req.raw.signal,
       Effect.flatMap(ClinicalAssistantService, (service) => service.exportCase(actor, patientId)),
     );
@@ -86,6 +96,7 @@ export function registerNativeAssistantRoutes(
     const patientId = id(c);
     const { knownSnapshot } = c.req.raw.body ? await body(c, patientOverviewRequestSchema) : {};
     const result = await run(
+      c,
       c.req.raw.signal,
       Effect.flatMap(ClinicalAssistantService, (service) =>
         service.summarizePatient(actor, patientId, c.req.raw.signal, knownSnapshot),
@@ -143,6 +154,7 @@ export function registerNativeAssistantRoutes(
   app.delete(thread, async (c) => {
     const actor = await auth(c);
     await run(
+      c,
       c.req.raw.signal,
       Effect.flatMap(ClinicalAssistantService, (service) => service.trashThread(actor, id(c))),
     );
@@ -159,6 +171,7 @@ export function registerNativeAssistantRoutes(
   app.post(thread + "/cancel", async (c) => {
     const actor = await auth(c);
     const result = await run(
+      c,
       c.req.raw.signal,
       Effect.flatMap(ClinicalAssistantService, (service) => service.cancelGeneration(actor, id(c))),
     );
@@ -187,7 +200,8 @@ export function registerNativeAssistantRoutes(
         201,
       );
     }
-    await run(
+    const choiceAt = await run(
+      c,
       c.req.raw.signal,
       Effect.flatMap(ClinicalAssistantService, (service) => service.checkThread(actor, threadId)),
     );
@@ -200,6 +214,27 @@ export function registerNativeAssistantRoutes(
       const emit = (event: string, data: unknown) => {
         writes = writes
           .then(async () => {
+            if (signal.aborted) return undefined;
+            if (event === "delta" || event === "done") {
+              // A queued SSE write may outlive its request authorization.
+              try {
+                await run(
+                  c,
+                  signal,
+                  Effect.flatMap(ClinicalAssistantService, (service) =>
+                    service.checkThread(actor, threadId, choiceAt),
+                  ),
+                );
+              } catch (error) {
+                if (!signal.aborted)
+                  await stream.writeSSE({
+                    event: "error",
+                    data: JSON.stringify({ error: streamError(error) }),
+                  });
+                closed.abort();
+                return undefined;
+              }
+            }
             if (!signal.aborted) await stream.writeSSE({ event, data: JSON.stringify(data) });
             return undefined;
           })
@@ -215,12 +250,14 @@ export function registerNativeAssistantRoutes(
       }, 4000);
       try {
         const saved = await run(
+          c,
           signal,
           Effect.flatMap(ClinicalAssistantService, (service) =>
             service.sendMessage(actor, threadId, command, {
               signal,
               receipt,
               baseRevision,
+              expectedAiChoiceAt: choiceAt,
               onDelta: (delta) => emit("delta", { delta }),
             }),
           ),

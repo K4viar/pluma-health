@@ -62,8 +62,8 @@ export function calculateBmi(weightKg: number | null, heightCm: number | null): 
   if (!weightKg || !heightCm) {
     return null;
   }
-  const heightM = heightCm / 100;
-  return Math.round((weightKg / (heightM * heightM)) * 10) / 10;
+  // Work in centimeters to avoid rounding 48 kg / (1.60 m)² down from 18.75.
+  return Math.round((weightKg * 100_000) / (heightCm * heightCm)) / 10;
 }
 
 function renderNode(node: unknown): string {

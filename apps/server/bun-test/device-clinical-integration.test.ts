@@ -4,6 +4,7 @@ import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { AudioStreamId } from "@pluma/contracts/primitives/ids";
 import { EncounterCaptureSession } from "@pluma/contracts/realtime/encounter-api";
 import { EncounterAudioService } from "@pluma/server-runtime/encounter-audio";
+import { EncounterAiService } from "@pluma/server-runtime/encounter-ai";
 import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
 import { readVaultSession } from "@pluma/server-runtime/native-auth";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
@@ -14,7 +15,10 @@ test("device recognition is persisted through the authorized clinical audio pipe
   const api = await createNativeHttpFixture();
   try {
     const patient = await api.patient();
-    const start = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+    const start = await api.send("/api/consultations/start", "POST", {
+      aiPreference: "informed",
+      patientId: patient.id,
+    });
     const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await start.json());
     const session = await api.runtime.runPromise(
       Effect.flatMap(VaultLifecycleService, (lifecycle) =>
@@ -98,6 +102,10 @@ test("device recognition is persisted through the authorized clinical audio pipe
         await api.send("/api/encounters/" + consultation.id + "/capture-session", "POST", {})
       ).json(),
     );
+    expect(consultation.aiPreferenceRecordedAt).toBe(consultation.startedAt);
+    expect(consultation.aiPreferenceRecordedByUserId).toBe(id);
+    const originalStream = AudioStreamId.make(crypto.randomUUID());
+    await run((audio) => audio.start(access, originalStream, config));
     const secondStream = AudioStreamId.make(crypto.randomUUID());
     await run((audio) => audio.start(access, secondStream, config));
     const informed = await api.send("/api/consultations/" + consultation.id, "PATCH", {
@@ -111,7 +119,7 @@ test("device recognition is persisted through the authorized clinical audio pipe
           service.captureIdentity(capture.token, consultation.id),
         ),
       );
-    // Recording that the patient was informed keeps AI allowed, so the paired phone stays connected.
+    // Repeating the same preference leaves the original grant in force.
     expect((await identity()).scope.vaultId).toBe(scope.vaultId);
     const declined = await api.send("/api/consultations/" + consultation.id, "PATCH", {
       expectedUpdatedAt: Schema.decodeUnknownSync(consultationOutputSchema)(await informed.json())
@@ -127,6 +135,40 @@ test("device recognition is persisted through the authorized clinical audio pipe
       run((audio) => audio.append(access, { ...frame, streamId: secondStream }, [turn])),
     ).rejects.toThrow("Fluxo de áudio indisponível.");
     await expect(run((audio) => audio.resume(access, secondStream, 0))).rejects.toThrow();
+    const renewed = await api.send("/api/consultations/" + consultation.id, "PATCH", {
+      expectedUpdatedAt: Schema.decodeUnknownSync(consultationOutputSchema)(await declined.json())
+        .consultation.updatedAt,
+      aiPreference: "informed",
+    });
+    expect(renewed.ok).toBe(true);
+    const staleBundle = await api.runtime.runPromise(
+      Effect.flatMap(EncounterAiService, (service) =>
+        service.proposeEncounterBundle(
+          access.actor,
+          consultation.id,
+          { scribe: true, score: true, rx: true },
+          consultation.aiPreferenceRecordedAt ?? null,
+        ),
+      ),
+    );
+    expect(staleBundle.result).toEqual([]);
+    expect(staleBundle.failure?.failure).toMatchObject({
+      message: "A escolha de uso da IA mudou. Inicie uma nova operação.",
+    });
+    await expect(identity()).rejects.toThrow();
+    await expect(run((audio) => audio.resume(access, originalStream, 0))).rejects.toThrow();
+    const fresh = AudioStreamId.make(crypto.randomUUID());
+    await run((audio) => audio.start(access, fresh, config));
+    await run((audio) => audio.stop(access, fresh, []));
+    const newGrant = await api.send(
+      "/api/encounters/" + consultation.id + "/capture-session",
+      "POST",
+      {},
+    );
+    expect(newGrant.ok).toBe(true);
+    expect(Schema.decodeUnknownSync(EncounterCaptureSession)(await newGrant.json()).token).not.toBe(
+      capture.token,
+    );
     expect(
       await (await api.send("/api/encounters/" + consultation.id + "/transcripts")).json(),
     ).toHaveLength(1);
@@ -139,7 +181,10 @@ test("foreground score proposal delegates decisions to the authenticated device"
   const api = await createNativeHttpFixture();
   try {
     const patient = await api.patient();
-    const start = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+    const start = await api.send("/api/consultations/start", "POST", {
+      aiPreference: "informed",
+      patientId: patient.id,
+    });
     const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await start.json());
     const actor = await api.runtime.runPromise(
       Effect.flatMap(VaultLifecycleService, (lifecycle) =>

@@ -98,7 +98,10 @@ async function setup(options?: Parameters<typeof createNativeHttpFixture>[0]) {
     await (await send("/api/session")).json(),
   ).user;
   const patient = await api.patient();
-  const started = await send("/api/consultations/start", "POST", { patientId: patient.id });
+  const started = await send("/api/consultations/start", "POST", {
+    aiPreference: "informed",
+    patientId: patient.id,
+  });
   expect(started.status).toBe(201);
   const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await started.json());
   const path = "/api/encounters/" + consultation.id;
@@ -280,7 +283,10 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   const scorePatient = await api.registerPatient("52998224725");
   const scoreConsult = Schema.decodeUnknownSync(consultationOutputSchema)(
     await (
-      await api.send("/api/consultations/start", "POST", { patientId: scorePatient.id })
+      await api.send("/api/consultations/start", "POST", {
+        aiPreference: "informed",
+        patientId: scorePatient.id,
+      })
     ).json(),
   ).consultation;
   const scorePath = "/api/encounters/" + scoreConsult.id;
@@ -345,7 +351,10 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   const partialPatient = await api.registerPatient("11144477735");
   const partialConsult = Schema.decodeUnknownSync(consultationOutputSchema)(
     await (
-      await api.send("/api/consultations/start", "POST", { patientId: partialPatient.id })
+      await api.send("/api/consultations/start", "POST", {
+        aiPreference: "informed",
+        patientId: partialPatient.id,
+      })
     ).json(),
   ).consultation;
   const partialPath = "/api/encounters/" + partialConsult.id;
@@ -1029,6 +1038,7 @@ test("native scoped capture drains a PCM burst in order, streams an interim with
     const { token } = Schema.decodeUnknownSync(EncounterCaptureSession)(await issued.json());
     const otherPatient = await api.registerPatient("52998224725");
     const started = await api.send("/api/consultations/start", "POST", {
+      aiPreference: "informed",
       patientId: otherPatient.id,
     });
     expect(started.status).toBe(201);
@@ -1398,6 +1408,7 @@ test("a local OpenAI-compatible STT ends a turn at a pause and keeps final turns
           : Schema.decodeUnknownSync(consultationOutputSchema)(
               await (
                 await api.send("/api/consultations/start", "POST", {
+                  aiPreference: "informed",
                   patientId: (await api.registerPatient("52998224725")).id,
                 })
               ).json(),
@@ -1523,7 +1534,10 @@ test("historical encounter proposals respect consultation date and admin/clinici
   });
   expect(registered.status).toBe(201);
   const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(await registered.json());
-  const started = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+  const started = await api.send("/api/consultations/start", "POST", {
+    aiPreference: "informed",
+    patientId: patient.id,
+  });
   const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await started.json());
   const note = await api.send("/api/consultations/" + consultation.id, "PATCH", {
     expectedUpdatedAt: consultation.updatedAt,
@@ -1815,7 +1829,12 @@ test("Rx uses the current renal result and reviewed pregnancy, and rejects newly
     await (await register(demographics.dateOfBirth)).json(),
   );
   const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-    await (await api.send("/api/consultations/start", "POST", { patientId: patient.id })).json(),
+    await (
+      await api.send("/api/consultations/start", "POST", {
+        aiPreference: "informed",
+        patientId: patient.id,
+      })
+    ).json(),
   );
   const encounter = "/api/consultations/" + consultation.id;
   const rx = "/api/encounters/" + consultation.id + "/rx";

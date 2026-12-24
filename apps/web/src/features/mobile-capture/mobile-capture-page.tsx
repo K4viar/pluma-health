@@ -1,4 +1,4 @@
-import { consultationAllowsAi } from "@pluma/contracts/consultation";
+import { useConsultationAiChoice } from "../../lib/use-consultation-ai-choice";
 import { useAtomValue } from "@effect/atom-react";
 import { idleVoiceCaptureAtom, type VoiceCapture } from "@pluma/client-runtime";
 import type {
@@ -20,7 +20,6 @@ import { androidAppLink } from "../../lib/android-app-link";
 import { connectionRegistry, getActiveApiBaseUrl } from "../../lib/api/client";
 import { queryKeys } from "../../lib/api/query-keys";
 import { getSession } from "../../lib/api/session";
-import { getConsultation } from "../../lib/api/clinical";
 import { createCaptureSession } from "./capture-session";
 import { RecordingNavigation } from "./recording-navigation";
 import { TranscriptionSettingsLink, useNeedsTranscription } from "./transcription-setup";
@@ -88,23 +87,23 @@ function EncounterCapture({
   });
   const role = session.data?.user?.role;
   const clinician = role !== undefined && roleHasPermission(role, "clinical:write");
-  const encounter = useQuery({
-    queryKey: ["capture-consultation", encounterId],
-    queryFn: () => getConsultation(encounterId),
-    enabled: !paired && clinician,
-    refetchOnWindowFocus: true,
-  });
-  const manual = !consultationAllowsAi(encounter.data?.consultation.aiPreference);
-  const canWrite = paired || (clinician && encounter.isSuccess && !manual);
+  const aiChoice = useConsultationAiChoice(!paired && clinician ? encounterId : undefined);
+  const encounter = aiChoice.query;
+  // A QR grant has no chart read permission; the hub validates its choice and session.
+  const manual = !paired && clinician && encounter.isSuccess && !aiChoice.permission;
+  const canWrite = paired || (clinician && !!aiChoice.permission);
   const needsTranscription = useNeedsTranscription(!paired && canWrite);
-  const canJoin = paired || (role !== undefined && (!clinician || canWrite));
-
-  useEffect(() => (canJoin ? capture.mount() : undefined), [capture, canJoin]);
+  const binding = paired ? "paired" : clinician ? aiChoice.permission : role !== undefined;
+  useEffect(() => (binding ? capture.mount() : undefined), [capture, binding]);
 
   if (manual) {
     return (
       <section className={panel} aria-label="Captura móvel">
-        <p>Este atendimento está no modo sem IA. Continue na evolução manual.</p>
+        <p>
+          {encounter.data.consultation.status === "completed"
+            ? "Este atendimento já foi concluído."
+            : "Este atendimento está no modo sem IA. Continue na evolução manual."}
+        </p>
       </section>
     );
   }
@@ -142,6 +141,7 @@ function EncounterCapture({
       <AudioControls
         capture={voice}
         canRecord={canWrite && !needsTranscription}
+        {...(!paired && { confirmCanRecord: aiChoice.confirm })}
         connection={connection}
         connectionError={error}
       />
@@ -161,11 +161,13 @@ function EncounterCapture({
 function AudioControls({
   capture,
   canRecord,
+  confirmCanRecord,
   connection,
   connectionError,
 }: {
   capture: VoiceCapture | undefined;
   canRecord: boolean;
+  confirmCanRecord?: () => Promise<boolean>;
   connection: EncounterConnectionState;
   connectionError: string | undefined;
 }) {
@@ -227,7 +229,14 @@ function AudioControls({
         disabled={
           phase === "stopping" || (phase === "idle" && (!canRecord || connection !== "connected"))
         }
-        onClick={() => void (phase === "idle" ? capture?.start() : capture?.stop())}
+        onClick={async () => {
+          if (phase !== "idle") {
+            await capture?.stop();
+            return;
+          }
+          if (canRecord && (!confirmCanRecord || (await confirmCanRecord())))
+            await capture?.start();
+        }}
       >
         {buttonLabel}
       </Button>

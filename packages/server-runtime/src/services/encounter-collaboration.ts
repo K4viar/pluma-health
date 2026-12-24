@@ -1,3 +1,6 @@
+import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
+import { hasVaultSession } from "../auth/local-auth";
+import type { EncounterAiGrant } from "./encounter-events";
 import { requireEncounterAi } from "../native-clinical/encounters";
 import { createHash, randomBytes } from "node:crypto";
 import type { NativeActor } from "@pluma/contracts/native-patient";
@@ -66,6 +69,7 @@ function savedYjsUpdate(vault: Vault, streamId: string) {
 export interface EncounterScope {
   readonly vaultId: string;
   readonly encounterId: EncounterId;
+  readonly aiChoiceAt?: string | null;
   readonly patientId: PatientId;
 }
 
@@ -91,11 +95,34 @@ const makeCollaboration = Effect.gen(function* () {
       return {
         vaultId: vaultAccessId(repo.context.vault),
         encounterId: EncounterId.make(encounter.id),
+        ...(forCapture && { aiChoiceAt: encounter.aiPreferenceRecordedAt ?? null }),
         patientId: PatientId.make(patient.id),
       };
     });
   return {
     check,
+    canDeliverAi: (
+      actor: NativeActor,
+      sessionId: string,
+      scope: EncounterScope,
+      grant: EncounterAiGrant,
+    ) =>
+      clinical.perform(actor, (repo) => {
+        const vault = repo.context.vault;
+        if (
+          vaultAccessId(vault) !== scope.vaultId ||
+          !hasVaultSession(vault, sessionId, actor.id) ||
+          (grant.sessionId !== undefined &&
+            !hasVaultSession(vault, grant.sessionId, grant.issuerId))
+        )
+          return false;
+        const record = repo.context.require("consultation", scope.encounterId).entity;
+        return (
+          record.patientId === scope.patientId &&
+          matchesConsultationAiGrant(record, grant.choiceAt) &&
+          (scope.aiChoiceAt === undefined || scope.aiChoiceAt === grant.choiceAt)
+        );
+      }),
     clear: Effect.andThen(
       Effect.sync(() => captures.clear()),
       rooms.clear,
@@ -122,7 +149,7 @@ const makeCollaboration = Effect.gen(function* () {
         if (!saved || saved.expiresAt <= Date.now() || saved.scope.encounterId !== id)
           return yield* Effect.fail(new AppError("Sessão de captura inválida.", 401));
         const scope = yield* check(saved.actor, id, true, true);
-        if (scope.vaultId !== saved.scope.vaultId)
+        if (scope.vaultId !== saved.scope.vaultId || scope.aiChoiceAt !== saved.scope.aiChoiceAt)
           return yield* Effect.fail(new AppError("Sessão de captura encerrada.", 401));
         return saved;
       }),

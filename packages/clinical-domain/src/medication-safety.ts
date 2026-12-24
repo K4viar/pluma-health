@@ -27,6 +27,7 @@ export interface MedicationSafetyDrug {
 }
 
 export interface MedicationSafetyContext {
+  readonly requiresSafetyReview?: boolean;
   readonly egfrMlMin173m2?: number | null;
   readonly egfrNeedsReview?: boolean;
   readonly sex?: "female" | "male";

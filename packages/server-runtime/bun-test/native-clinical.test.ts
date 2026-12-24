@@ -474,7 +474,10 @@ test("native agenda, encounters, actor-scoped drafts and history rebuild enforce
   expect(getClinicalRecord(vault, "consultation", encounter.id)).toEqual(before);
   expect(before?.revision.version).toBe(3);
   const reopened = perform((r) =>
-    r.encounters.reopen(encounter.id, { reason: "Correção clínica sintética" }),
+    r.encounters.reopen(encounter.id, {
+      expectedUpdatedAt: completed.updatedAt,
+      reason: "Correção clínica sintética",
+    }),
   );
   expect(reopened.status).toBe("in_progress");
   expect(reopened.completedAt).toBe(null);
@@ -557,10 +560,18 @@ test("native clinical writes enforce linkage, viewer denial, audit reasons, roll
     r.structured.createSafety({ patientId, category: "allergy", label: "SYNTHETIC_ALLERGY" }),
   );
   expect(() =>
-    perform((r) => r.structured.updateSafety(entry.id, { status: "resolved" })),
+    perform((r) =>
+      r.structured.updateSafety(entry.id, {
+        expectedUpdatedAt: entry.updatedAt,
+        requestId: crypto.randomUUID(),
+        status: "resolved",
+      }),
+    ),
   ).toThrow();
   const resolved = perform((r) =>
     r.structured.updateSafety(entry.id, {
+      expectedUpdatedAt: entry.updatedAt,
+      requestId: crypto.randomUUID(),
       status: "resolved",
       statusChangeReason: "Revisão clínica sintética",
     }),
@@ -594,3 +605,106 @@ test("native clinical writes enforce linkage, viewer denial, audit reasons, roll
     }
   }
 }, 15000);
+
+test("concurrent safety edits replay only identical actor and intent and never resurrect an obsolete review", async () => {
+  const { perform, patientId } = await fixture();
+  // Persist the legacy summary shape: no review or narrative metadata existed in old vaults.
+  perform((r) =>
+    r.context.save(
+      "clinicalSummary",
+      patientId,
+      {
+        patientId,
+        activeProblems: "",
+        allergies: "Nega alergias.",
+        currentMedications: "",
+        relevantHistory: "",
+        importantNotes: "",
+        updatedAt: "2025-01-01T12:00:00.000Z",
+      },
+      {},
+      { reason: "Fixture legado" },
+    ),
+  );
+  const legacy = perform((r) => r.structured.safetyChart(patientId));
+  expect(legacy.entries).toEqual([]);
+  expect(legacy.reviews).toMatchObject([
+    { category: "allergy", state: "needs_review", hasActive: false, lastReview: null },
+    { category: "medication", state: "unknown", lastReview: null },
+  ]);
+  const old = perform((r) =>
+    r.structured.createSafety({
+      patientId,
+      category: "allergy",
+      label: "Teste",
+      details: "Original",
+    }),
+  );
+  const update = {
+    expectedUpdatedAt: old.updatedAt,
+    requestId: crypto.randomUUID(),
+    details: "Confirmação sintética",
+  };
+  const first = perform((r) => r.structured.updateSafety(old.id, update));
+  expect(perform((r) => r.structured.updateSafety(old.id, update))).toEqual(first);
+  expect(() =>
+    perform((r) => r.structured.updateSafety(old.id, update), { ...actor, id: "peer" }),
+  ).toThrow("idempotência");
+  expect(() =>
+    perform((r) => r.structured.updateSafety(old.id, { ...update, details: "Outra intenção" })),
+  ).toThrow("idempotência");
+  expect(() =>
+    perform((r) =>
+      r.structured.updateSafety(old.id, {
+        ...update,
+        requestId: crypto.randomUUID(),
+        details: "Edição concorrente",
+      }),
+    ),
+  ).toThrow("outra sessão");
+  expect(perform((r) => r.history("patientSafetyEntry", old.id))).toHaveLength(2);
+  const review = (category: "allergy" | "medication") =>
+    perform((r) =>
+      r.structured.safetyChart(patientId).reviews.find((v) => v.category === category),
+    );
+  const snapshot = review("medication");
+  if (!snapshot) throw Error("Missing medication state");
+  const command = {
+    requestId: crypto.randomUUID(),
+    category: "medication",
+    expectedRevision: snapshot.revision,
+    disposition: "none_known",
+  };
+  const saved = perform((r) => r.structured.reviewSafety(patientId, command));
+  expect(saved.safetyReviews?.medication).toMatchObject({
+    reviewedBy: actor.id,
+    revision: snapshot.revision,
+    disposition: "none_known",
+  });
+  expect(perform((r) => r.structured.reviewSafety(patientId, command))).toEqual(saved);
+  expect(() =>
+    perform((r) => r.structured.reviewSafety(patientId, command), { ...actor, id: "peer" }),
+  ).toThrow("idempotência");
+  const moved = perform((r) =>
+    r.structured.updateSafety(old.id, {
+      requestId: crypto.randomUUID(),
+      expectedUpdatedAt: first.updatedAt,
+      category: "medication",
+    }),
+  );
+  perform((r) =>
+    r.structured.updateSafety(old.id, {
+      requestId: crypto.randomUUID(),
+      expectedUpdatedAt: moved.updatedAt,
+      category: "allergy",
+    }),
+  );
+  expect(review("medication")).toMatchObject({ state: "needs_review", hasActive: false });
+  expect(() =>
+    perform((r) =>
+      r.structured.reviewSafety(patientId, { ...command, requestId: crypto.randomUUID() }),
+    ),
+  ).toThrow("outra sessão");
+  expect(perform((r) => r.structured.reviewSafety(patientId, command))).toEqual(saved);
+  expect(review("medication")?.state).toBe("needs_review");
+});

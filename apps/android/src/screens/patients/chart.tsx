@@ -1,4 +1,10 @@
 import { invalidatePatientDirectory } from "../../directory-query";
+import {
+  assertChartSnapshotCurrent,
+  chartEncounterKey,
+  resolveChartEncounter,
+} from "@pluma/client-runtime/chart-encounter";
+import { androidChartConsultations, ChartEncounterForms } from "./chart-encounter";
 import type { Consultation } from "@pluma/contracts/consultation";
 import {
   formatAge,
@@ -13,7 +19,7 @@ import type { RevisionEntityType } from "@pluma/contracts/revision";
 import { patientExtendedProfileSchema } from "@pluma/contracts/clinical/workspace-ops";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ScrollView, View, Text } from "react-native";
 import type { ScreenProps } from "../../navigation";
 import {
@@ -40,6 +46,7 @@ import { PatientExportDialog } from "./exports";
 import { PatientDemographics, patientGroupResponseSchema, patientGroupsSchema } from "./directory";
 import { CertificatesPanel, ExamsPanel, PrescriptionsPanel } from "./emissions";
 import { OverviewPanel, SafetyPanel } from "./overview";
+import { InterruptedPrivateDraftNotice } from "./private-form";
 import { LabsPanel } from "./labs-panel";
 import {
   labAnalyteLabel,
@@ -249,14 +256,22 @@ function RevisionsPanel({
   const extra = useQuery({
     queryKey: ["chart", patient.id, "revision-targets"],
     queryFn: async () => {
-      const [prescriptions, exams, certificates, safety, labs] = await Promise.all([
+      const [prescriptions, exams, certificates, safety, labs, vitals] = await Promise.all([
         hub.prescriptions.listPrescriptions(patient.id),
         hub.documents.listExamRequests(patient.id),
         hub.documents.listCertificates(patient.id),
         hub.records.listPatientSafetyEntries(patient.id),
         hub.clinical.listPatientLabs(patient.id),
+        hub.records.listVitalSigns(patient.id),
       ]);
       return [
+        ...vitals.vitalSigns.map((row): Target => ({
+          type: "vitalSigns",
+          id: row.id,
+          label:
+            "Aferição · " +
+            new Date(row.takenAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }),
+        })),
         ...prescriptions.prescriptions.map((item): Target => ({
           type: "prescription",
           id: item.id,
@@ -420,10 +435,27 @@ type ChartProps = ScreenProps & {
 };
 
 export function PatientChart(props: ChartProps) {
-  return <ChartWorkspace key={`${props.patientId}:${props.encounterId ?? ""}`} {...props} />;
+  const epoch = useSyncExternalStore(
+    useCallback((notify: () => void) => props.hub.registerPrivateState(notify), [props.hub]),
+    props.hub.http.accessEpoch,
+    props.hub.http.accessEpoch,
+  );
+  return (
+    <ChartWorkspace
+      key={JSON.stringify([props.hub.origin, epoch, props.patientId, props.encounterId])}
+      {...props}
+      accessEpoch={epoch}
+    />
+  );
 }
 
-function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartProps) {
+function ChartWorkspace({
+  patientId,
+  encounterId,
+  initialTab,
+  accessEpoch,
+  ...base
+}: ChartProps & { accessEpoch: number | null }) {
   const { colors } = useTheme();
   const { hub, user, open } = base;
   const canRead = roleHasPermission(user.role, "records:read");
@@ -431,6 +463,14 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
   const [tab, setTab] = useState<(typeof tabs)[number][0]>(
     initialTab ?? (encounterId ? "consultation" : "summary"),
   );
+  const queries = useQueryClient();
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [selection, setSelection] = useState(encounterId);
   const [headerDialog, setHeaderDialog] = useState<"return" | "safety" | "export">();
   const patientQuery = useQuery({
@@ -450,10 +490,10 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
     queryFn: () => hub.records.getClinicalSummary(patientId),
   });
 
+  const consultationOptions = androidChartConsultations(hub, patientId, accessEpoch);
   const records = useQuery({
-    queryKey: ["chart", patientId, "consultations"],
+    ...consultationOptions,
     enabled: canRead && patient?.id === patientId,
-    queryFn: () => hub.consultations.listConsultations(patientId),
   });
   if (!canRead || !patient || patient.id !== patientId)
     return (
@@ -475,11 +515,29 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
         )}
       </Screen>
     );
-  const consultations =
-    records.data?.consultations.filter((item) => item.patientId === patientId) ?? [];
-  const active = consultations.find((item) => item.status === "in_progress");
+  const context = resolveChartEncounter(patientId, accessEpoch, records);
+  const contextReady = context.kind !== "unresolved";
+  const contextKey = contextReady ? chartEncounterKey(context) : undefined;
+  const consultations = contextReady ? (records.data?.consultations ?? []) : [];
+  const active = context.kind === "active" ? context.encounter : undefined;
+  const assertEncounterCurrent = () =>
+    assertChartSnapshotCurrent(
+      context,
+      patientId,
+      mounted.current ? hub.http.accessEpoch() : null,
+      queries.getQueryState<Awaited<ReturnType<typeof hub.consultations.listConsultations>>>(
+        consultationOptions.queryKey,
+      ),
+    );
+
   const selected = selection ? consultations.find((item) => item.id === selection) : active;
-  const props = { ...base, patient, encounter: active, canWrite };
+  const props = {
+    ...base,
+    patient,
+    encounter: active,
+    canWrite,
+    ...(contextReady ? { encounterContext: context, assertEncounterCurrent } : {}),
+  };
   const inspect = (id: string) => {
     setSelection(id);
     setTab("consultation");
@@ -516,7 +574,7 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
           </View>
         </View>
         <ActionRow>
-          {canWrite && records.isSuccess ? (
+          {canWrite && contextReady ? (
             <Action
               icon="clipboard-list"
               size="sm"
@@ -646,26 +704,29 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
         value={tab}
         onChange={setTab}
       />
-      {records.error && (
-        <>
-          <Message error>{records.error.message}</Message>
-          <Action
-            label="Recarregar atendimentos"
-            secondary
-            onPress={() => {
-              void records.refetch();
-            }}
-          />
-        </>
+      <InterruptedPrivateDraftNotice props={props} />
+      {!contextReady &&
+        (context.reason === "loading" || (context.reason === "stale" && records.isFetching) ? (
+          <Message activity="load">Carregando contexto do atendimento…</Message>
+        ) : (
+          <>
+            <Message error>Não foi possível confirmar o atendimento deste paciente.</Message>
+            <Action
+              label="Recarregar atendimentos"
+              secondary
+              onPress={() => {
+                void records.refetch();
+              }}
+            />
+          </>
+        ))}
+      {tab === "summary" && contextReady && (
+        <OverviewPanel key={contextKey} {...props} consultations={consultations} />
       )}
-      {tab === "summary" && <OverviewPanel {...props} consultations={consultations} />}
-      {tab === "timeline" && (
+      {tab === "timeline" && contextReady && (
         <ClinicalHistory props={props} consultations={consultations} inspect={inspect} />
       )}
-      {tab === "consultation" && records.isPending && (
-        <Message activity="load">Carregando atendimento…</Message>
-      )}
-      {tab === "consultation" && records.isSuccess && (
+      {tab === "consultation" && contextReady && (
         <>
           {consultations.length > 0 && (
             <ScrollView
@@ -695,20 +756,24 @@ function ChartWorkspace({ patientId, encounterId, initialTab, ...base }: ChartPr
           )}
         </>
       )}
-      {tab === "prescriptions" && (
-        <PrescriptionsPanel {...props} canWrite={canWrite && records.isSuccess} />
+      <ChartEncounterForms context={context}>
+        {() => (
+          <>
+            {tab === "prescriptions" && <PrescriptionsPanel {...props} canWrite={canWrite} />}
+            {tab === "exams" && (
+              <>
+                <ExamsPanel {...props} canWrite={canWrite} />
+                <LabsPanel {...props} consultations={consultations} />
+              </>
+            )}
+            {tab === "certificates" && <CertificatesPanel {...props} canWrite={canWrite} />}
+            {tab === "documents" && <PatientDocumentsPanel {...props} />}
+          </>
+        )}
+      </ChartEncounterForms>
+      {tab === "revisions" && contextReady && (
+        <RevisionsPanel props={props} consultations={consultations} />
       )}
-      {tab === "exams" && (
-        <>
-          <ExamsPanel {...props} canWrite={canWrite && records.isSuccess} />
-          <LabsPanel {...props} consultations={consultations} />
-        </>
-      )}
-      {tab === "certificates" && (
-        <CertificatesPanel {...props} canWrite={canWrite && records.isSuccess} />
-      )}
-      {tab === "documents" && <PatientDocumentsPanel {...props} />}
-      {tab === "revisions" && <RevisionsPanel props={props} consultations={consultations} />}
       {tab === "registration" && <RegistrationPanel {...props} />}
     </Screen>
   );

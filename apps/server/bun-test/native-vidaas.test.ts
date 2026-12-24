@@ -872,6 +872,7 @@ test("completed consultation signing binds the revision, retains the prior PDF a
     };
     const reopen = async () => {
       const response = await api.send(endpoint + "/reopen", "POST", {
+        expectedUpdatedAt: consultation.updatedAt,
         reason: "Correção clínica fictícia",
       });
       expect(response.status).toBe(200);

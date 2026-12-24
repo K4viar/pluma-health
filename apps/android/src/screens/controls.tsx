@@ -1,3 +1,4 @@
+import { localCalendarDay } from "@pluma/shared/agenda-calendar";
 import { useClinicalAlert } from "../clinical-alert";
 import { useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
@@ -220,19 +221,11 @@ export function useSubmittedSearch() {
 }
 
 export function localDay(date = new Date()) {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
+  return localCalendarDay(date);
 }
 
 export function dateTime(value: string) {
   return formatDateTime(value);
-}
-
-export function timeOfDay(value: string) {
-  return new Date(value).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
 
 const styles = StyleSheet.create({

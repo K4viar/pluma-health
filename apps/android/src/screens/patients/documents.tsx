@@ -43,6 +43,7 @@ function DocumentUpload({
   hub,
   patient,
   encounter,
+  assertEncounterCurrent,
   close,
 }: PatientPanelProps & { close: () => void }) {
   const queries = useQueryClient();
@@ -53,8 +54,17 @@ function DocumentUpload({
     useState<CreatePatientDocumentInput["documentType"]>("exam_result");
   const [resultText, setResultText] = useState("");
   const [notes, setNotes] = useState("");
+  const checkContext = () => {
+    if (!assertEncounterCurrent) throw new Error("O contexto do atendimento não está disponível.");
+    assertEncounterCurrent();
+  };
   const choose = useMutation({
-    mutationFn: () => choosePatientFile(hub),
+    mutationFn: async () => {
+      checkContext();
+      const selected = await choosePatientFile(hub);
+      checkContext();
+      return selected;
+    },
     onSuccess: (selected) => {
       if (!selected) return;
       setFile(selected);
@@ -63,6 +73,7 @@ function DocumentUpload({
   });
   const upload = useMutation({
     mutationFn: async () => {
+      checkContext();
       if (!file) throw new Error("Selecione o arquivo que será anexado.");
       const { accessEpoch, ...content } = file;
       if (accessEpoch !== hub.http.accessEpoch())

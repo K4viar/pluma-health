@@ -28,6 +28,7 @@ export function LabsPanel({
   encounter,
   canWrite,
   consultations,
+  assertEncounterCurrent,
 }: PatientPanelProps & { consultations?: readonly Consultation[] }) {
   const queries = useQueryClient();
   const key = ["chart", patient.id, "longitudinal"];
@@ -55,8 +56,13 @@ export function LabsPanel({
       requestId: hub.newRequestId(),
     });
   };
+  const checkContext = () => {
+    if (!assertEncounterCurrent) throw new Error("O contexto do atendimento não está disponível.");
+    assertEncounterCurrent();
+  };
   const save = useMutation({
     mutationFn: () => {
+      checkContext();
       const measuredAt = form.measuredAt;
       const valid = editing
         ? CorrectLabResultInput.fields.measuredAt
@@ -109,15 +115,18 @@ export function LabsPanel({
         groups={trendGroups}
         {...(consultations ? { consultations } : {})}
       />
-      {canWrite && consultationAllowsAi(encounter?.aiPreference) && editing === undefined && (
-        <LabImport
-          key={`${patient.id}:${encounter?.id ?? ""}`}
-          hub={hub}
-          patientId={patient.id}
-          consultationId={encounter?.id}
-          onSaved={() => queries.invalidateQueries({ queryKey: ["chart", patient.id] })}
-        />
-      )}
+      {canWrite &&
+        (!encounter || consultationAllowsAi(encounter.aiPreference)) &&
+        editing === undefined && (
+          <LabImport
+            key={`${patient.id}:${encounter?.id ?? ""}`}
+            hub={hub}
+            patientId={patient.id}
+            consultationId={encounter?.id}
+            assertEncounterCurrent={checkContext}
+            onSaved={() => queries.invalidateQueries({ queryKey: ["chart", patient.id] })}
+          />
+        )}
       {history.error && <Message error>{history.error.message}</Message>}
       {history.data?.labs.map((lab) => (
         <Section key={lab.id} title={labAnalyteLabel(lab.analyte)}>

@@ -273,7 +273,10 @@ export const clinicalRecordDefinitions = {
     { allowsTombstone: true },
   ),
   clinicalSummary: recordDefinition(clinicalSummarySchema, ["ClinicalSummaryUpdated.v1"]),
-  vitalSigns: recordDefinition(vitalSignsSchema, ["VitalSignsRecorded.v1"]),
+  vitalSigns: recordDefinition(vitalSignsSchema, [
+    "VitalSignsRecorded.v1",
+    "VitalSignsCorrected.v1",
+  ]),
   labResult: recordDefinition(LabResultSchema, ["LabResultRecorded.v1", "LabResultCorrected.v1"], {
     strict: true,
   }),
@@ -421,6 +424,7 @@ export function prepareClinicalRecord<K extends ClinicalRecordKind>(
   const entity = parseClinicalEntity(input.kind, input.entity);
   validateLongitudinalRecord(entity, input.entityId, actor, input.previous ?? null, input.type);
   const type = input.type ?? (input.previous ? (events[1] ?? events[0]) : events[0]);
+  validateVitalsCorrection(entity, input.previous, type, input.reason);
   validateArchiveGovernance(entity, actor, input.previous, type);
   validateDocumentApproval(
     entity,
@@ -486,6 +490,7 @@ export function reduceClinicalRecord(
         fact.content.type,
         payload.tombstone,
       );
+    validateVitalsCorrection(entity, previous, fact.content.type, payload.reason);
     validateArchiveGovernance(entity, payload.actor, previous, fact.content.type);
     validateDocumentApproval(
       entity,
@@ -719,6 +724,27 @@ function validateArchiveGovernance(
     )
       throw new ClinicalFactError("invalid-fact");
   } else throw new ClinicalFactError("invalid-fact");
+}
+
+// Older facts replay unchanged. A correction cannot move or re-date the original record.
+function validateVitalsCorrection(
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  type: string,
+  reason: string,
+) {
+  if (type !== "VitalSignsCorrected.v1") return;
+  if (
+    previous?.kind !== "vitalSigns" ||
+    !("takenAt" in previous.entity) ||
+    !("takenAt" in entity) ||
+    entity.id !== previous.entity.id ||
+    entity.patientId !== previous.entity.patientId ||
+    entity.consultationId !== previous.entity.consultationId ||
+    entity.createdAt !== previous.entity.createdAt ||
+    reason.trim().length < 5
+  )
+    throw new ClinicalFactError("invalid-fact");
 }
 
 function validateLongitudinalRecord(
