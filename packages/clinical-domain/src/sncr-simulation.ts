@@ -61,7 +61,7 @@ export type SimulationState = {
   readonly tokens: readonly Token[];
 };
 
-export class SncrSimulationError extends Error {
+class SncrSimulationError extends Error {
   constructor(
     readonly code: "conflict" | "quota" | "unavailable" | "invalid",
     message: string,

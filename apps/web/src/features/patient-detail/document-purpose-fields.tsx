@@ -29,7 +29,7 @@ export function chooseCertificatePurpose(kind: string): CertificatePurpose {
       return { kind: "internal_legacy" };
   }
 }
-export function PurposeCheck({
+function PurposeCheck({
   checked,
   onChange,
   children,

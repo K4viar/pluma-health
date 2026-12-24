@@ -50,9 +50,5 @@ export const {
   getPediatricWeight,
   checkPediatric,
   listPrescriptions,
-  createPrescription,
-  previewPrescription,
-  previewPrescriptionAmendment,
-  updatePrescription,
   getPrescription,
 } = createPrescriptionOperations(api);

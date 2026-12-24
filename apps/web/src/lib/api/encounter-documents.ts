@@ -5,7 +5,6 @@ import { requestJson, type RpcMethod, type RpcRequestInput } from "@pluma/client
 import { consultationOutputSchema, consultationSchema } from "@pluma/contracts/consultation";
 import {
   encounterDocumentSchema,
-  letterheadSchema,
   type CreateEncounterDocumentInput,
   type GlobalEncounterListQuery,
   type UpdateEncounterDocumentInput,
@@ -19,8 +18,6 @@ const encounterWithPatient = consultationSchema.pipe(
 const encounterList = Schema.Struct({ encounters: Schema.Array(encounterWithPatient) });
 const documentList = Schema.Struct({ documents: Schema.Array(encounterDocumentSchema) });
 const documentResponse = Schema.Struct({ document: encounterDocumentSchema });
-const letterheadList = Schema.Struct({ letterheads: Schema.Array(letterheadSchema) });
-const letterheadResponse = Schema.Struct({ letterhead: letterheadSchema });
 
 export type GlobalEncounter = typeof encounterWithPatient.Type;
 
@@ -101,9 +98,5 @@ export const deleteEncounterDocument = (id: string, docId: string, reason?: stri
 export const restoreEncounterDocument = (id: string, docId: string) =>
   apiFetch(documentResponse, `${documents}/:docId/restore`, "$post", { param: { id, docId } });
 
-export const listLetterheads = () => apiFetch(letterheadList, "api/letterheads", "$get");
 export const listReviewLetterheads = () =>
   apiFetch(documentLayoutListSchema, "api/letterheads", "$get", { query: { view: "review" } });
-
-export const getLetterhead = (id: string) =>
-  apiFetch(letterheadResponse, "api/letterheads/:id", "$get", { param: { id } });
