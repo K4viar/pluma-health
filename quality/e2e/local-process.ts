@@ -17,6 +17,25 @@ export function freePort() {
   });
 }
 
+export class FixtureBindConflict extends Error {}
+
+export function nativeStartupError(output: string, port: number) {
+  const message = "Native server exited before readiness: " + output.slice(-1500);
+  return port > 0 && output.includes(`Failed to start server. Is port ${port} in use?`)
+    ? new FixtureBindConflict(message)
+    : new Error(message);
+}
+
+export async function retryFixtureBind<T>(start: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await start();
+    } catch (error) {
+      if (!(error instanceof FixtureBindConflict) || attempt >= 2) throw error;
+    }
+  }
+}
+
 type CommandOptions = {
   env?: NodeJS.ProcessEnv;
   timeout?: number;

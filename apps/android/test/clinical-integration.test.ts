@@ -1,3 +1,4 @@
+import { manualFollowup as scenario } from "../../../quality/seed/fixtures/manual-followup";
 import { MedCalcCalculator } from "@pluma/contracts/medcalc/http";
 import { jsonValueSchema } from "@pluma/contracts/shared";
 import { reviewScoreInputs } from "@pluma/medcalc-core/calculator-fields";
@@ -131,11 +132,11 @@ test("Android converts pending AI fields without replacing surrounding text", ()
 
 test("Android encounter notes synchronize across peers and the private draft survives reconnect", async () => {
   const fixture = await createAndroidFixture();
-  const { api, hub } = fixture;
+  const { hub } = fixture;
   const cleanup = new Set<() => void>();
   try {
     await fixture.login();
-    const patient = await api.patient();
+    const { patient } = await hub.patients.createPatient(scenario.patient);
     const { consultation } = await hub.consultations.startConsultation({
       patientId: patient.id,
       appointmentId: null,
@@ -144,12 +145,12 @@ test("Android encounter notes synchronize across peers and the private draft sur
       expectedRevision: null,
       title: consultation.title,
       consultationDate: consultation.consultationDate,
-      reasonForEncounter: "Motivo pessoal sintético",
+      reasonForEncounter: scenario.consultation.reasonForEncounter,
       assessment: "",
       plan: "",
       richTextContentJson: consultation.richTextContentJson,
     });
-    expect(draft?.reasonForEncounter).toBe("Motivo pessoal sintético");
+    expect(draft?.reasonForEncounter).toBe(scenario.consultation.reasonForEncounter);
 
     function connect(onSocket?: (socket: WebSocket) => void) {
       const client = createEncounterRealtimeClient({
@@ -180,8 +181,8 @@ test("Android encounter notes synchronize across peers and the private draft sur
     });
     const localNote = mobile.doc.getXmlFragment("default");
     const peerNote = peer.doc.getXmlFragment("default");
-    appendNoteBlock(localNote, "Evolução inicial", "paragraph");
-    await eventually(() => expect(noteText(peerNote).trim()).toBe("Evolução inicial"));
+    appendNoteBlock(localNote, scenario.sync.initial, "paragraph");
+    await eventually(() => expect(noteText(peerNote).trim()).toBe(scenario.sync.initial));
 
     const original = mobileSocket;
     if (!original) throw new Error("Android socket was not started");
@@ -189,7 +190,7 @@ test("Android encounter notes synchronize across peers and the private draft sur
     cleanup.add(
       mobile.onConnectionStateChange((state) => {
         if (state !== "reconnecting") return;
-        appendNoteBlock(localNote, "Edição durante desconexão", "paragraph");
+        appendNoteBlock(localNote, scenario.sync.offline, "paragraph");
         dropped.resolve();
       }),
     );
@@ -198,10 +199,10 @@ test("Android encounter notes synchronize across peers and the private draft sur
     await eventually(() => {
       expect(mobile.getConnectionState()).toBe("connected");
       expect(mobileSocket).not.toBe(original);
-      expect(noteText(peerNote)).toContain("Edição durante desconexão");
+      expect(noteText(peerNote)).toContain(scenario.sync.offline);
     });
-    appendNoteBlock(peerNote, "Resposta do segundo cliente", "paragraph");
-    await eventually(() => expect(noteText(localNote)).toContain("Resposta do segundo cliente"));
+    appendNoteBlock(peerNote, scenario.sync.peer, "paragraph");
+    await eventually(() => expect(noteText(localNote)).toContain(scenario.sync.peer));
     expect((await hub.consultations.getEncounterDraft(consultation.id)).draft).toEqual(draft);
     const block = new XmlElement("paragraph");
     const before = new XmlText();

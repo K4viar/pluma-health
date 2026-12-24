@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       release_tag: ${{ steps.source.outputs.release_tag }}
+      source_sha: ${{ steps.source.outputs.source_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -38,6 +39,7 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
           echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
           echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
       - name: Verify version and install Android SDK
         run: |
@@ -112,6 +114,7 @@ jobs:
           PLUMA_ANDROID_KEYSTORE_B64: ${{ secrets.PLUMA_ANDROID_KEYSTORE_B64 }}
           PLUMA_ANDROID_STORE_PASSWORD: ${{ secrets.PLUMA_ANDROID_STORE_PASSWORD }}
           RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
         run: |
           set -euo pipefail
           if [[ -z "$PLUMA_ANDROID_KEYSTORE_B64" || -z "$PLUMA_ANDROID_STORE_PASSWORD" || ! "$PLUMA_ANDROID_CERT_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
@@ -141,6 +144,7 @@ jobs:
           grep -E "^native-code: .*'arm64-v8a'" "$keydir/badging.txt"
           rm -f "$apk.idsig"
           (cd signed && sha256sum -- "$(basename "$apk")" > SHA256SUMS-android.txt)
+          printf '%s\n%s\n' "$RELEASE_TAG" "$SOURCE_SHA" > signed/source.txt
           echo "apk_sha256=$(awk '{print $1}' signed/SHA256SUMS-android.txt)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -148,43 +152,26 @@ jobs:
           path: signed/
           if-no-files-found: error
 
-  publish:
-    if: github.repository == 'K4viar/pluma-health' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+  verify-publication:
     needs: [build, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: android-signed-${{ needs.build.outputs.release_tag }}
           path: signed
-      - name: Attach signed APK to GitHub Release
-        working-directory: signed
+      - name: Check immutable published APK or retain candidate for promotion
         env:
-          APK_SHA256: ${{ needs.sign.outputs.apk_sha256 }}
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+          APK_SHA256: ${{ needs.sign.outputs.apk_sha256 }}
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha(\.[0-9]+)?$ ]]
           [[ "$APK_SHA256" =~ ^[a-f0-9]{64}$ ]]
-          apk="Pluma-Health-${RELEASE_TAG#v}-android.apk"
-          printf '%s  %s\n' "$APK_SHA256" "$apk" > "$RUNNER_TEMP/expected.sha256"
-          cmp -s "$RUNNER_TEMP/expected.sha256" SHA256SUMS-android.txt
-          sha256sum -c "$RUNNER_TEMP/expected.sha256"
-          if view_err="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" 2>&1 >/dev/null)"; then
-            gh release upload "$RELEASE_TAG" "$apk" SHA256SUMS-android.txt --repo "$GITHUB_REPOSITORY" --clobber
-          elif grep -qi 'release not found' <<<"$view_err"; then
-            gh release create "$RELEASE_TAG" "$apk" SHA256SUMS-android.txt \
-              --repo "$GITHUB_REPOSITORY" \
-              --verify-tag \
-              --draft \
-              --prerelease \
-              --title "Pluma Health ${RELEASE_TAG#v}" \
-              --generate-notes
-          else
-            printf '%s\n' "$view_err" >&2
-            exit 1
-          fi
+          echo "$APK_SHA256  Pluma-Health-${RELEASE_TAG#v}-android.apk" | (cd signed && sha256sum -c -)
+          python3 -B tooling/release_candidate.py check-android "$RELEASE_TAG" "$SOURCE_SHA" signed

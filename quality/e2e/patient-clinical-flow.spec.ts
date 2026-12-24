@@ -1,4 +1,7 @@
+import { Schema } from "effect";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import { expect, test } from "@playwright/test";
+import { manualFollowup as scenario } from "../seed/fixtures/manual-followup";
 import type { Dialog } from "@playwright/test";
 import { click as measureVisualClick } from "../performance/interactions";
 import {
@@ -561,4 +564,84 @@ test("switching cached charts discards the old form and retrying Omni records on
   expect(await readings.json()).toMatchObject({
     vitalSigns: [{ heartRateBpm: 85, oxygenSaturationPercent: 98.5 }],
   });
+});
+
+test("manual follow-up: Web keeps three distinct lines through review, rejects the allergy, and issues only the corrected prescription", async ({
+  page,
+}) => {
+  test.setTimeout(95_000);
+  await signInAsAdmin(page);
+  const created = await page.request.post(apiBaseUrl + "/api/patients", {
+    headers: { Origin: new URL(page.url()).origin },
+    data: { requestId: crypto.randomUUID(), demographics: scenario.patient },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(await created.json());
+  const patientId = patient.id;
+  await page.goto("/patients/" + patientId);
+  await expect(page.getByRole("heading", { name: scenario.patient.fullName })).toBeVisible();
+  await page.getByRole("button", { name: "Adicionar segurança" }).click();
+  await page.getByLabel("Nome do item de segurança").fill(scenario.allergy.label);
+  await page.getByLabel("Detalhes do item de segurança").fill(scenario.allergy.details);
+  await page
+    .getByRole("dialog", { name: "Adicionar segurança" })
+    .getByRole("button", { name: "Salvar", exact: true })
+    .click();
+  await expect(page.getByText("Alergias: Dipirona")).toBeVisible();
+  await page.getByRole("tab", { name: "Consulta", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar atendimento", exact: true }).click();
+  await page.getByText("Uso de IA · Escolha não registrada", { exact: true }).click();
+  await page
+    .getByLabel("Escolha sobre IA neste atendimento")
+    .selectOption(scenario.consultation.aiPreference);
+  await expect(
+    page.getByText("Uso de IA · Paciente recusou o uso de IA", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Iniciar gravação" })).toHaveCount(0);
+  await page.getByLabel("Motivo do atendimento").fill(scenario.consultation.reasonForEncounter);
+  await page.getByLabel("Avaliação", { exact: true }).fill(scenario.consultation.assessment);
+  await page.getByLabel("Conduta", { exact: true }).fill(scenario.consultation.plan);
+  const tools = page.getByRole("complementary", { name: "Ferramentas do atendimento" });
+  await tools.getByRole("button", { name: "Receitas", exact: true }).click();
+  const fillLine = async (number: number, line: (typeof scenario.medications)[number]) => {
+    const row = tools.getByRole("group", { name: "Medicamento " + number, exact: true });
+    await row
+      .getByLabel(number === 1 ? "Medicamento" : "Medicamento " + number, { exact: true })
+      .fill(line.medicationName);
+    await row.getByLabel("Dose", { exact: true }).fill(line.dosage);
+    await row.getByLabel("Via", { exact: true }).fill(line.route);
+    await row.getByLabel("Frequência", { exact: true }).fill(line.frequency);
+    await row.getByLabel("Duração", { exact: true }).fill(line.duration);
+    await row.getByLabel("Quantidade", { exact: true }).fill(line.quantity);
+    await row.getByLabel("Orientações do medicamento " + number).fill(line.instructions);
+  };
+  const add = tools.getByRole("button", { name: "Adicionar medicamento" });
+  const [first, contraindicated, third] = scenario.medications;
+  await fillLine(1, first);
+  await add.click();
+  await fillLine(2, contraindicated);
+  await add.click();
+  await fillLine(3, third);
+  const review = tools.getByRole("button", { name: "Revisar receita" });
+  await review.click();
+  const dialog = page.getByRole("dialog", { name: "Revisar e emitir receita" });
+  await expect(dialog.getByText(/Alergia ativa a Dipirona/u)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Confirmar emissão" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  const list = async () => {
+    const result = await page.request.get(apiBaseUrl + "/api/prescriptions?patientId=" + patientId);
+    expect(result.status()).toBe(200);
+    return (await result.json()).prescriptions;
+  };
+  expect(await list()).toEqual([]);
+  await fillLine(2, scenario.replacement);
+  await review.click();
+  await dialog.getByRole("button", { name: "Confirmar emissão" }).click();
+  await expect(page.getByText("1 receitas", { exact: true })).toBeVisible();
+  expect(await list()).toEqual([
+    expect.objectContaining({
+      patientId,
+      medications: [first, scenario.replacement, third],
+    }),
+  ]);
 });
