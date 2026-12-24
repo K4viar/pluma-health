@@ -379,7 +379,15 @@ export function PatientDocumentsPanel({
                 <SignedPdfActions
                   documentId={document.id}
                   sha256={document.signedPdf.sha256}
+                  patientId={document.patientId}
+                  sourceHead={document.signedPdf.sourceHead}
+                  historical={
+                    document.signedPdf.sourceOrigin === "external_reviewed" ||
+                    (document.signedPdf.sourceKind !== "consultation" &&
+                      !document.signedPdf.issueReviewDigest)
+                  }
                   detachedSignatureDocumentId={document.signedPdf.detachedSignatureDocumentId}
+                  detachedSignature={document.signedPdf.detachedSignature}
                 />
               ) : (
                 <a

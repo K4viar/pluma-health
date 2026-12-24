@@ -1,14 +1,12 @@
-import type { CreatePatientInput, UpdatePatientInput } from "@pluma/contracts/patient";
-import {
-  patientListOutputSchema,
-  patientOutputSchema,
-  createPatientInputSchema,
-} from "@pluma/contracts/patient";
+import type { CreatePatientInput, UpdatePatientInput, Patient } from "@pluma/contracts/patient";
+import { patientListOutputSchema, createPatientInputSchema } from "@pluma/contracts/patient";
 import { Schema } from "effect";
-import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
+import { NativePatientOutputSchema, type NativeRevision } from "@pluma/contracts/native-patient";
 import { TransportError } from "@pluma/contracts/errors";
 import type { RpcBaseUrl, RpcClientNode } from "../rpc/protocol";
 import { captureOperationAccess, type AccessEpoch } from "../authorization/request-access";
+
+type PatientDetailOutput = { patient: Patient & { revision: NativeRevision } };
 
 interface PatientOperationOptions {
   readonly baseUrl: RpcBaseUrl;
@@ -32,19 +30,22 @@ export function createPatientOperations(
     return Schema.decodeUnknownSync(patientListOutputSchema)(response);
   }
 
-  async function createPatient(input: CreatePatientInput) {
+  async function createPatient(input: CreatePatientInput): Promise<PatientDetailOutput> {
     const response = await api.api.patients.$post({
       json: { requestId: newRequestId(), demographics: input },
     });
-    return Schema.decodeUnknownSync(patientOutputSchema)(response);
+    return Schema.decodeUnknownSync(NativePatientOutputSchema)(response);
   }
 
-  async function getPatient(patientId: string) {
+  async function getPatient(patientId: string): Promise<PatientDetailOutput> {
     const response = await api.api.patients[":id"].$get({ param: { id: patientId } });
-    return Schema.decodeUnknownSync(patientOutputSchema)(response);
+    return Schema.decodeUnknownSync(NativePatientOutputSchema)(response);
   }
 
-  async function updatePatient(patientId: string, input: UpdatePatientInput) {
+  async function updatePatient(
+    patientId: string,
+    input: UpdatePatientInput,
+  ): Promise<PatientDetailOutput> {
     const scope = captureOperationAccess(baseUrl, accessEpoch);
     const current = await scope.run(
       async () =>
@@ -69,7 +70,7 @@ export function createPatientOperations(
       reason: "Atualização cadastral conferida pelo profissional",
     };
     return scope.run(async () =>
-      Schema.decodeUnknownSync(patientOutputSchema)(
+      Schema.decodeUnknownSync(NativePatientOutputSchema)(
         await api.api.patients[":id"].$patch({ param: { id: patientId }, json }),
       ),
     );

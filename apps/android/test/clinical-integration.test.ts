@@ -344,8 +344,23 @@ test("Android cannot issue a prescription that the real hub blocks for an allerg
     expect(proposal.alerts.map(({ code }) => code)).toContain("safety_reconciliation");
     expect(proposal.alerts.map(({ severity }) => severity)).toContain("blocking");
     expect(rxReviewAvailability(proposal, true)).toEqual({ blocked: true, canReview: false });
+    const currentEncounter = (await hub.consultations.getConsultation(consultation.id))
+      .consultation;
     await expect(
-      hub.clinical.approveRx(consultation.id, { proposalId: proposal.proposalId }),
+      hub.clinical.prepareRxReview(consultation.id, {
+        proposalId: proposal.proposalId,
+        quantities: proposal.medications.length
+          ? proposal.medications.map(() => "quantidade sintética")
+          : ["quantidade sintética"],
+        editorScope: {
+          kind: "active",
+          patientId: patient.id,
+          consultationId: consultation.id,
+          expectedEncounterUpdatedAt: currentEncounter.updatedAt,
+          expectedDraftRevision: null,
+        },
+        mode: "clinical_record",
+      }),
     ).rejects.toBeInstanceOf(PrescriptionSafetyBlockedError);
     expect((await hub.prescriptions.listPrescriptions(patient.id)).prescriptions).toEqual([]);
     const chart = await hub.records.listPatientSafetyEntries(patient.id);

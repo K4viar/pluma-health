@@ -1,3 +1,11 @@
+import {
+  documentReviewResultSchema,
+  confirmDocumentReviewResultSchema,
+  type PrepareDocumentReview,
+  type ConfirmDocumentReview,
+  type DocumentOutputInput,
+  documentOutputSchema,
+} from "@pluma/contracts/clinical/document-review";
 import { Schema } from "effect";
 import type {
   CreateMedicalCertificateInput,
@@ -26,6 +34,29 @@ import {
 import type { RpcClientNode } from "../rpc/protocol";
 
 export function createDocumentOperations(api: RpcClientNode) {
+  async function getDocumentOutput(input: DocumentOutputInput) {
+    const result = Schema.decodeUnknownSync(documentOutputSchema)(
+      await api.api["document-output"].$post({ json: input }),
+    );
+    if (
+      result.kind !== input.kind ||
+      result.patientId !== input.patientId ||
+      result.sourceId !== input.sourceId ||
+      result.sourceHead !== input.expectedSourceHead
+    )
+      throw new Error("A revisão recebida não corresponde ao documento selecionado.");
+    return result;
+  }
+  async function prepareDocumentReview(input: PrepareDocumentReview) {
+    return Schema.decodeUnknownSync(documentReviewResultSchema)(
+      await api.api["document-reviews"].prepare.$post({ json: input }),
+    );
+  }
+  async function confirmDocumentReview(input: ConfirmDocumentReview) {
+    return Schema.decodeUnknownSync(confirmDocumentReviewResultSchema)(
+      await api.api["document-reviews"].confirm.$post({ json: input }),
+    );
+  }
   async function listExamRequests(patientId: string) {
     const response = await api.api["exam-requests"].$get({ query: { patientId } });
     return Schema.decodeUnknownSync(examRequestListOutputSchema)(response);
@@ -99,6 +130,9 @@ export function createDocumentOperations(api: RpcClientNode) {
   }
 
   return {
+    getDocumentOutput,
+    prepareDocumentReview,
+    confirmDocumentReview,
     listExamRequests,
     createExamRequest,
     getExamRequest,
@@ -121,13 +155,16 @@ export function activeSignedDocument(
   patientId: string,
   kind: SigningSourceKind,
   sourceId: string,
-  updatedAt: string,
+  sourceHead: string | undefined,
 ) {
+  if (!sourceHead) return undefined;
   return documents.find(
     (entry) =>
       entry.patientId === patientId &&
       entry.signedPdf?.sourceKind === kind &&
       entry.signedPdf.sourceId === sourceId &&
-      entry.signedPdf.sourceUpdatedAt === updatedAt,
+      entry.signedPdf.sourceHead === sourceHead &&
+      entry.signedPdf.sourceOrigin !== "external_reviewed" &&
+      (kind === "consultation" || entry.signedPdf.issueReviewDigest !== undefined),
   );
 }

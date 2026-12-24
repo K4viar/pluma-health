@@ -31,7 +31,6 @@ import type { Context as EffectContext } from "effect";
 import { readExternalPrescriptionProvidersConfig } from "@pluma/server-runtime/external-prescription-http";
 import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
 import type { GoogleCalendarOptions } from "@pluma/server-runtime/google-calendar";
-import type { ExternalPrescriptionTrustResolver } from "./native-external-rx-routes";
 import type { GoogleLoginConfig, GoogleLoginDependencies } from "./native-google-auth";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { NativeBackupService } from "@pluma/server-runtime/native-backup";
@@ -70,7 +69,6 @@ export interface NativeServerOptions {
   externalPrescriptionProviders?: readonly EffectContext.Service.Shape<
     typeof ExternalPrescriptionProviderPort
   >[];
-  externalPrescriptionTrust?: ExternalPrescriptionTrustResolver;
 }
 
 async function createManagedResources(
@@ -414,9 +412,6 @@ export async function startNativeApplication(options: NativeServerOptions) {
       ...(options.desktopShell ? { desktopShell: true } : {}),
       ...(managedResources && { managedResources }),
       ...(options.googleLogin ? { googleLogin: options.googleLogin } : {}),
-      ...(options.externalPrescriptionTrust
-        ? { externalPrescriptionTrust: options.externalPrescriptionTrust }
-        : {}),
     });
     await registerStaticSite(app, [baseUrl, ...extraOrigins]);
     readyApp.value = app;

@@ -596,6 +596,17 @@ function Collection({
                     ) : null}
                   </View>
                   <Message muted>{row.text}</Message>
+                  {row.template?.purposeTemplate && (
+                    <Message muted>
+                      Modelo de finalidade fixa · v{row.template.purposeTemplate.version}. Use o
+                      formulário específico do atendimento.
+                    </Message>
+                  )}
+                  {row.template &&
+                    !row.template.purposeTemplate &&
+                    row.category === "Documento" && (
+                      <Message muted>Modelo de texto para registro interno.</Message>
+                    )}
                   {row.description ? <Message muted>{row.description}</Message> : null}
                   {row.reference ? <Message muted>{row.reference}</Message> : null}
                   <ActionRow>

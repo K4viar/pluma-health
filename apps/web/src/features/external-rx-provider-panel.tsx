@@ -2,17 +2,15 @@ import { requestJson, type RpcMethod, type RpcRequestInput } from "@pluma/client
 import { TransportError } from "@pluma/contracts/errors";
 import {
   ExternalPrescriptionDraftOutput,
-  ExternalPrescriptionFetchSignedOutput,
   ExternalPrescriptionProviderListOutput,
   ExternalPrescriptionStatusOutput,
   type ExternalPrescriptionStatus,
 } from "@pluma/contracts/rx/provider";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useId, useState } from "react";
-import { Badge, Button, Field, Input, Select } from "../components/ui/primitives";
+import { Badge, Button, Field, Select } from "../components/ui/primitives";
 import { clientRuntime } from "../connection/runtime";
-import { queryKeys } from "../lib/api";
 import { getActiveApiBaseUrl } from "../lib/api/client";
 
 async function requestExternalRx<S extends Schema.Decoder<unknown>>(
@@ -41,7 +39,7 @@ async function requestExternalRx<S extends Schema.Decoder<unknown>>(
 const statusLabels: Record<ExternalPrescriptionStatus, string> = {
   draft: "Rascunho criado no provedor",
   pending: "Aguardando assinatura no provedor",
-  signed: "Assinada no provedor",
+  signed: "Provedor informa assinatura (não validada no Pluma)",
   unavailable: "Indisponível no provedor",
 };
 
@@ -64,30 +62,26 @@ export function ExternalPrescriptionProviderPanel({
   prescriptionId,
   patientId,
   revision,
-  requiresCpf,
-  onSigned,
+  expectedSourceHead,
 }: {
   readonly prescriptionId: string;
   readonly patientId: string;
   readonly revision: string;
-  readonly requiresCpf: boolean;
-  readonly onSigned: (result: { documentId: string; sha256: string }) => void;
+  readonly expectedSourceHead: string;
 }) {
   const consentId = useId();
-  const queryClient = useQueryClient();
   const providersQuery = useExternalPrescriptionProviders(true);
   const providers = providersQuery.data?.providers ?? [];
 
   const [selectedId, setSelectedId] = useState("");
   const [confirmed, setConfirmed] = useState(false);
-  const [cpf, setCpf] = useState("");
   const [draftId, setDraftId] = useState<string | null>(null);
   const [remoteStatus, setRemoteStatus] = useState<ExternalPrescriptionStatus | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const active = providers.find((item) => item.providerId === selectedId) ?? providers[0];
 
-  const baseInput = { confirmed: true as const, patientId, revision };
+  const baseInput = { confirmed: true as const, patientId, revision, expectedSourceHead };
   const routePrefix = active
     ? `api/prescriptions/${encodeURIComponent(prescriptionId)}/external/${encodeURIComponent(active.providerId)}`
     : "";
@@ -97,6 +91,9 @@ export function ExternalPrescriptionProviderPanel({
       requestExternalRx(ExternalPrescriptionDraftOutput, `${routePrefix}/draft`, "$post", {
         json: baseInput,
       }),
+    onMutate: () => {
+      setConfirmed(false);
+    },
     onSuccess: (result) => {
       setDraftId(result.draftId);
       setRemoteStatus("draft");
@@ -109,61 +106,30 @@ export function ExternalPrescriptionProviderPanel({
       requestExternalRx(ExternalPrescriptionStatusOutput, `${routePrefix}/status`, "$post", {
         json: baseInput,
       }),
+    onMutate: () => {
+      setConfirmed(false);
+    },
     onSuccess: ({ status }) => {
       setRemoteStatus(status);
       setNotice(null);
     },
   });
 
-  const fetchSigned = useMutation({
-    mutationFn: () => {
-      const digits = cpf.replace(/\D/gu, "");
-      return requestExternalRx(
-        ExternalPrescriptionFetchSignedOutput,
-        `${routePrefix}/fetch-signed`,
-        "$post",
-        {
-          json: {
-            ...baseInput,
-            ...(digits.length === 11 ? { cpf: digits } : {}),
-          },
-        },
-      );
-    },
-    onSuccess: async (result) => {
-      if (result.status === "pending") {
-        setRemoteStatus("pending");
-        setNotice("O provedor ainda não disponibilizou o PDF assinado.");
-        return;
-      }
-      setRemoteStatus("signed");
-      setNotice("PDF assinado verificado e arquivado no prontuário.");
-      await queryClient.invalidateQueries({ queryKey: queryKeys.patientDocuments(patientId) });
-      onSigned({ documentId: result.documentId, sha256: result.sha256 });
-    },
-  });
-
   if (!active) return null;
 
-  const busy = sendDraft.isPending || checkStatus.isPending || fetchSigned.isPending;
-  const error = sendDraft.error ?? checkStatus.error ?? fetchSigned.error;
-  const digits = cpf.replace(/\D/gu, "");
-  const canFetch =
-    confirmed && active.supportsDigitalSignature && (!requiresCpf || digits.length === 11);
+  const busy = sendDraft.isPending || checkStatus.isPending;
+  const error = sendDraft.error ?? checkStatus.error;
 
   return (
     <div className="mt-2 grid gap-2.5 border-t border-clinical-border pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-semibold text-clinical-text">Provedor externo de receita</h4>
-        {remoteStatus ? (
-          <Badge tone={remoteStatus === "signed" ? "green" : "slate"}>
-            {statusLabels[remoteStatus]}
-          </Badge>
-        ) : null}
+        {remoteStatus ? <Badge tone="slate">{statusLabels[remoteStatus]}</Badge> : null}
       </div>
       <p className="text-xs text-clinical-muted">
-        Cada envio exige confirmação explícita e registra auditoria antes da transmissão. O PDF
-        assinado só é arquivado após verificação independente da assinatura ICP-Brasil.
+        Cada envio exige confirmação explícita e registra auditoria antes da transmissão. A
+        assinatura no provedor não confirma equivalência com esta versão; a importação automática
+        está indisponível.
       </p>
       {providers.length > 1 ? (
         <Field label="Provedor externo">
@@ -172,6 +138,7 @@ export function ExternalPrescriptionProviderPanel({
             disabled={busy}
             onChange={(event) => {
               setSelectedId(event.target.value);
+              setConfirmed(false);
               setDraftId(null);
               setRemoteStatus(null);
               setNotice(null);
@@ -190,18 +157,6 @@ export function ExternalPrescriptionProviderPanel({
           {draftId ? ` · Rascunho ${draftId}` : ""}
         </p>
       )}
-      {requiresCpf ? (
-        <Field label="CPF do médico para validação ICP-Brasil">
-          <Input
-            value={cpf}
-            disabled={busy}
-            inputMode="numeric"
-            maxLength={14}
-            placeholder="Somente números"
-            onChange={(event) => setCpf(event.target.value)}
-          />
-        </Field>
-      ) : null}
       <label
         htmlFor={consentId}
         className="flex cursor-pointer items-start gap-2 text-xs text-clinical-text"
@@ -238,16 +193,6 @@ export function ExternalPrescriptionProviderPanel({
         >
           {checkStatus.isPending ? "Consultando…" : "Consultar status"}
         </Button>
-        {active.supportsDigitalSignature ? (
-          <Button
-            type="button"
-            size="sm"
-            disabled={!canFetch || busy}
-            onClick={() => fetchSigned.mutate()}
-          >
-            {fetchSigned.isPending ? "Verificando PDF…" : "Importar PDF assinado"}
-          </Button>
-        ) : null}
       </div>
       {notice ? <output className="block text-xs text-clinical-muted">{notice}</output> : null}
       {error ? (

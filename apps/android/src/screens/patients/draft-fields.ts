@@ -1,5 +1,11 @@
 import { Schema } from "effect";
+import { medicationDraftFields } from "@pluma/client-runtime/rx-editor";
 import { idSchema, isoDateTimeSchema } from "@pluma/contracts/shared";
+import {
+  certificatePurposeDraftSchema,
+  certificateTypeSchema,
+  examRequestPurposeSchema,
+} from "@pluma/contracts/clinical/document-purpose-fields";
 const nullableId = Schema.NullOr(idSchema);
 const editing = {
   editingId: Schema.optional(nullableId),
@@ -13,22 +19,15 @@ export const prescriptionDraftFields = Schema.Struct({
     consultationId: nullableId,
     outsideEncounterReason: Schema.NullOr(Schema.String),
     notes: Schema.String,
-    medications: Schema.Array(
-      Schema.Struct({
-        medicationName: Schema.String,
-        dosage: Schema.String,
-        route: Schema.String,
-        frequency: Schema.String,
-        duration: Schema.String,
-        quantity: Schema.String,
-        instructions: Schema.String,
-        draftId: Schema.optional(Schema.String),
-      }),
-    ).pipe(Schema.mutable),
+    medications: Schema.Array(medicationDraftFields)
+      .pipe(Schema.mutable)
+      .check(Schema.isMinLength(1)),
   }),
 });
 export const examDraftFields = Schema.Struct({
   ...editing,
+  editingSourceHead: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  purpose: Schema.optionalKey(examRequestPurposeSchema),
   requestId: idSchema,
   recordConsultationId: nullableId,
   exams: Schema.String,
@@ -38,12 +37,14 @@ export const examDraftFields = Schema.Struct({
 });
 export const certificateDraftFields = Schema.Struct({
   ...editing,
+  editingSourceHead: Schema.optionalKey(Schema.NullOr(Schema.String)),
   form: Schema.Struct({
     requestId: idSchema,
     patientId: idSchema,
     consultationId: nullableId,
     outsideEncounterReason: Schema.NullOr(Schema.String),
-    certificateType: Schema.Literals(["attendance", "medical_leave", "fitness", "other"]),
+    certificateType: certificateTypeSchema,
+    purpose: Schema.optionalKey(certificatePurposeDraftSchema),
     body: Schema.String,
     startDate: Schema.NullOr(Schema.String),
     durationDays: Schema.NullOr(Schema.Finite),

@@ -1,7 +1,10 @@
+import { documentIssueSnapshotSchema } from "./document-issue";
+import { documentHeadSchema } from "./document-identity";
 import { unsignedDocumentFooter } from "../settings";
 import { Schema, Struct } from "effect";
 import { withFieldDefault } from "../schema";
 import { idSchema, isoDateTimeSchema, jsonValueSchema } from "../shared";
+import { richDocumentPurposeSchema } from "./document-purpose-fields";
 
 export const encounterModalitySchema = Schema.Literals(["in_person", "telemedicine"]);
 
@@ -16,7 +19,7 @@ export const encounterDocumentKindSchema = Schema.Literals([
   "custom",
 ]);
 
-const richTextNodeSchema = Schema.StructWithRest(
+export const richTextNodeSchema = Schema.StructWithRest(
   Schema.Struct({
     type: Schema.String,
     content: Schema.optional(Schema.Array(jsonValueSchema).pipe(Schema.mutable)),
@@ -26,11 +29,14 @@ const richTextNodeSchema = Schema.StructWithRest(
 
 const documentRevisionReason = Schema.Trim.check(Schema.isMinLength(5), Schema.isMaxLength(500));
 export const encounterDocumentSchema = Schema.Struct({
+  issue: Schema.optionalKey(documentIssueSnapshotSchema),
+  sourceHead: Schema.optionalKey(documentHeadSchema),
   id: idSchema,
   patientId: idSchema,
   consultationId: idSchema,
   title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
   kind: encounterDocumentKindSchema,
+  purpose: Schema.optionalKey(richDocumentPurposeSchema),
   templateId: Schema.NullOr(idSchema),
   contentJson: richTextNodeSchema,
   renderedHtml: Schema.String,
@@ -54,12 +60,14 @@ export const createEncounterDocumentInputSchema = Schema.Struct({
   kind: withFieldDefault(encounterDocumentKindSchema, () => "custom" as const),
   templateId: withFieldDefault(Schema.NullOr(idSchema), () => null),
   contentJson: Schema.optional(richTextNodeSchema),
+  purpose: Schema.optionalKey(richDocumentPurposeSchema),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const updateEncounterDocumentInputSchema = Schema.Struct({
   title: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
   kind: Schema.optional(encounterDocumentKindSchema),
   contentJson: Schema.optional(richTextNodeSchema),
+  purpose: Schema.optionalKey(richDocumentPurposeSchema),
   expectedUpdatedAt: isoDateTimeSchema,
   approval: Schema.optionalKey(
     Schema.Struct({

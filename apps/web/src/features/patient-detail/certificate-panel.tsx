@@ -4,39 +4,56 @@ import {
   type CreateMedicalCertificateInput,
 } from "@pluma/contracts/certificate";
 import { Schema } from "effect";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  certificatePurposeDraftSchema,
+  certificatePurposeIncomplete,
+  emptyCertificatePurpose,
+  renewCertificatePurpose,
+  type CertificatePurpose,
+  type CertificateDocumentContent,
+} from "@pluma/contracts/clinical/document-purpose";
+import { initialReviewOptions, reviewOptionsError } from "@pluma/client-runtime/document-review-ui";
+import type { DocumentTarget } from "@pluma/contracts/clinical/document-review";
+import { CanonicalDocumentReview, DocumentReviewOptions } from "./document-review-ui";
+import {
+  CertificatePurposeFields,
+  certificatePurposeLabels,
+  chooseCertificatePurpose,
+} from "./document-purpose-fields";
+import { usePurposeReview } from "./use-purpose-review";
 import { FilePenLine, FilePlus2 } from "lucide-react";
 import { useRef, useState } from "react";
 import {
   Button,
   Field,
-  Input,
   Panel,
   Select,
   SectionHeader,
   Textarea,
 } from "../../components/ui/primitives";
 import type { listCertificates } from "../../lib/api";
-import { createCertificate, updateCertificate, queryKeys } from "../../lib/api";
+import { queryKeys } from "../../lib/api";
 import { amendmentTargetError, requireAmendmentTarget } from "./amendment-target";
 import { EmissionReviewDialog } from "./emission-review-dialog";
-import {
-  certificateLabel,
-  createEmptyCertificateForm,
-  formatDate,
-  formatDateTime,
-} from "./helpers";
+import { certificateLabel, createEmptyCertificateForm, formatDateTime } from "./helpers";
 import { RecordList } from "./record-list";
 import { focusClinicalSection, SectionJump } from "./section-anchor";
 import type { Patient } from "./types";
 import { clinicalFormDraftLabel, useClinicalFormDraft } from "./use-clinical-form-draft";
 
 type Certificates = Awaited<ReturnType<typeof listCertificates>>["medicalCertificates"];
-const readCertificateType = Schema.decodeUnknownSync(
-  medicalCertificateSchema.fields.certificateType,
-);
 const isCertificateType = Schema.is(medicalCertificateSchema.fields.certificateType);
+const isCertificatePurpose = Schema.is(certificatePurposeDraftSchema);
 const isCertificateRecord = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
+
+type CertificateForm = CreateMedicalCertificateInput & { purpose: CertificatePurpose };
+function emptyForm(patientId: string, consultationId: string | null): CertificateForm {
+  return {
+    ...createEmptyCertificateForm(patientId, consultationId),
+    purpose: emptyCertificatePurpose("attendance"),
+  };
+}
 
 export function CertificatePanel({
   canWrite,
@@ -56,13 +73,11 @@ export function CertificatePanel({
   const { toast } = useToast();
   const client = useQueryClient();
   const editorHeading = useRef<HTMLDivElement>(null);
-  const [form, setForm] = useState<CreateMedicalCertificateInput>(() =>
-    createEmptyCertificateForm(patient.id, consultationId),
-  );
+  const [form, setForm] = useState<CertificateForm>(() => emptyForm(patient.id, consultationId));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingUpdatedAt, setEditingUpdatedAt] = useState<string | null>(null);
-  const [reviewOpen, setReviewOpen] = useState(false);
-  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [editingSourceHead, setEditingSourceHead] = useState<string | null>(null);
+  const [options, setOptions] = useState(initialReviewOptions);
   const amendmentError = amendmentTargetError(
     certificates,
     patient.id,
@@ -72,7 +87,7 @@ export function CertificatePanel({
   const formDraft = useClinicalFormDraft({
     consultationId: canWrite ? consultationId : null,
     formType: "medicalCertificate",
-    value: { form, editingId, editingUpdatedAt },
+    value: { form, editingId, editingUpdatedAt, editingSourceHead },
     onRestore: (payload) => {
       const target = certificates.find(
         (item) =>
@@ -81,6 +96,7 @@ export function CertificatePanel({
           item.updatedAt === payload.editingUpdatedAt,
       );
       const restored = restoreCertificateForm(payload.form, patient.id, consultationId);
+      if (!restored) throw new Error("Não foi possível reconhecer o rascunho de atestado.");
       if (restored) {
         setForm(
           target
@@ -96,6 +112,10 @@ export function CertificatePanel({
         typeof payload.editingUpdatedAt === "string" ? payload.editingUpdatedAt : null,
       );
       setEditingId(typeof payload.editingId === "string" ? payload.editingId : null);
+      setEditingSourceHead(
+        typeof payload.editingSourceHead === "string" ? payload.editingSourceHead : null,
+      );
+      setOptions(initialReviewOptions());
     },
   });
   const editorScope = { patientId: patient.id, consultationId };
@@ -113,66 +133,91 @@ export function CertificatePanel({
       updatedAt,
     );
   };
-  const openReview = () => {
-    try {
-      if (editingId) verifyAmendment(editingId, editingUpdatedAt);
-      else formDraft.assertCurrent(form);
-      setReviewError(null);
-      setReviewOpen(true);
-    } catch (cause) {
-      setReviewError(cause instanceof Error ? cause.message : "Revise o contexto do documento.");
-    }
+  const target: DocumentTarget | null = editingId
+    ? editingUpdatedAt && editingSourceHead
+      ? {
+          operation: "amend",
+          id: editingId,
+          expectedUpdatedAt: editingUpdatedAt,
+          expectedSourceHead: editingSourceHead,
+        }
+      : null
+    : { operation: "create" };
+  const subject = {
+    name: patient.fullName,
+    cpf: patient.documentId,
+    sourceHead: patient.revision.head,
   };
-  const mutation = useMutation({
-    mutationFn: async ({
-      editingId: targetId,
-      editingUpdatedAt: targetUpdatedAt,
-    }: {
-      editingId: string | null;
-      editingUpdatedAt: string | null;
-    }) => {
-      if (!targetId)
-        return createCertificate({
-          ...form,
-          expectedDraftRevision: await formDraft.revisionForSave(form),
-        });
-      verifyAmendment(targetId, targetUpdatedAt);
-      await formDraft.revisionForSave(editorScope);
-      const expectedUpdatedAt = verifyAmendment(targetId, targetUpdatedAt);
-      return updateCertificate(targetId, {
-        expectedUpdatedAt,
-        certificateType: form.certificateType,
-        body: form.body,
-        startDate: form.startDate ?? null,
-        durationDays: form.durationDays ?? null,
-      });
+  const content: CertificateDocumentContent = {
+    kind: "medicalCertificate",
+    purpose: form.purpose,
+    certificateType: form.certificateType,
+    body: form.purpose.kind === "internal_legacy" ? form.body : "",
+    startDate: null,
+    durationDays: null,
+    outsideEncounterReason: form.outsideEncounterReason,
+  };
+  const review = usePurposeReview({
+    draft: formDraft,
+    editor: editorScope,
+    target,
+    content,
+    options,
+    subject,
+    needsCompanion: form.purpose.kind === "accompaniment",
+    verifyTarget: () => {
+      if (editingId) {
+        verifyAmendment(editingId, editingUpdatedAt);
+        const latest = client
+          .getQueryData<Awaited<ReturnType<typeof listCertificates>>>(
+            queryKeys.certificates(patient.id),
+          )
+          ?.medicalCertificates.find((item) => item.id === editingId);
+        if (!editingSourceHead || latest?.sourceHead !== editingSourceHead)
+          throw new Error("A revisão do atestado mudou, reabra o registro para revisar.");
+      } else formDraft.assertCurrent(form);
     },
-    onSuccess: async (_record, edited) => {
-      toast({
-        title: edited.editingId ? "Atestado atualizado." : "Atestado emitido.",
-        tone: "success",
-      });
-      const nextForm = createEmptyCertificateForm(patient.id, consultationId);
-      setForm(nextForm);
-      setEditingId(null);
-      setEditingUpdatedAt(null);
-      setReviewOpen(false);
-      await formDraft.clear({ form: nextForm, editingId: null, editingUpdatedAt: null });
+    onConfirmed: async (token, revision) => {
+      const nextForm = emptyForm(patient.id, consultationId);
+      if (
+        formDraft.consumeReviewed(
+          { form: nextForm, editingId: null, editingUpdatedAt: null, editingSourceHead: null },
+          token,
+          revision,
+        )
+      ) {
+        setForm(nextForm);
+        setEditingId(null);
+        setEditingUpdatedAt(null);
+        setEditingSourceHead(null);
+        setOptions(initialReviewOptions());
+        toast({
+          title: editingId ? "Atestado atualizado." : "Atestado registrado.",
+          tone: "success",
+        });
+      }
       await onSaved();
     },
   });
-  const missingLeavePeriod =
-    form.certificateType === "medical_leave" && (!form.startDate || !form.durationDays);
+  const reviewError = reviewOptionsError(options, subject, form.purpose.kind === "accompaniment");
+  const currentPeriodRequired =
+    form.purpose.kind === "medical_leave" &&
+    (!form.purpose.startDate || !form.purpose.durationDays);
 
   const beginEditing = (certificate: Certificates[number]) => {
     setEditingId(certificate.id);
     setEditingUpdatedAt(certificate.updatedAt);
+    setEditingSourceHead(certificate.sourceHead ?? null);
+    setOptions(initialReviewOptions());
     setForm({
       requestId: crypto.randomUUID(),
       patientId: patient.id,
       consultationId: certificate.consultationId,
       outsideEncounterReason: certificate.outsideEncounterReason,
       certificateType: certificate.certificateType,
+      purpose: certificate.purpose
+        ? renewCertificatePurpose(certificate.purpose)
+        : { kind: "internal_legacy" },
       body: certificate.body,
       startDate: certificate.startDate,
       durationDays: certificate.durationDays,
@@ -264,58 +309,57 @@ export function CertificatePanel({
             <div className="grid gap-3">
               <Field label="Tipo">
                 <Select
-                  value={form.certificateType}
-                  onChange={(event) =>
+                  value={form.purpose.kind}
+                  disabled={Boolean(editingId) || review.pending}
+                  onChange={(event) => {
+                    const purpose = chooseCertificatePurpose(event.target.value);
+                    if (purpose.kind === "internal_legacy") return;
                     setForm({
                       ...form,
-                      certificateType: readCertificateType(event.target.value),
-                    })
-                  }
+                      purpose,
+                      certificateType: purpose.kind,
+                      body: "",
+                      startDate: null,
+                      durationDays: null,
+                    });
+                    setOptions(initialReviewOptions());
+                  }}
                 >
-                  <option value="attendance">Comparecimento</option>
-                  <option value="medical_leave">Afastamento</option>
-                  <option value="fitness">Aptidão</option>
-                  <option value="other">Outro</option>
+                  {certificatePurposeLabels.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                  {form.purpose.kind === "internal_legacy" && (
+                    <option value="internal_legacy">Atestado legado (interno)</option>
+                  )}
                 </Select>
               </Field>
-              <Field label="Texto">
-                <Textarea
-                  value={form.body}
-                  required
-                  onChange={(event) => setForm({ ...form, body: event.target.value })}
-                />
-              </Field>
-              <div className="grid min-w-0 gap-3 grid-cols-2">
-                <Field label="Data inicial">
-                  <Input
-                    value={form.startDate ?? ""}
-                    type="date"
-                    required={form.certificateType === "medical_leave"}
-                    onChange={(event) =>
-                      setForm({ ...form, startDate: event.target.value || null })
-                    }
+              <CertificatePurposeFields
+                purpose={form.purpose}
+                onChange={(purpose) => setForm({ ...form, purpose })}
+              />
+              {form.purpose.kind === "internal_legacy" && (
+                <Field label="Texto do registro interno">
+                  <Textarea
+                    value={form.body}
+                    onChange={(event) => setForm({ ...form, body: event.target.value })}
                   />
                 </Field>
-                <Field label="Dias">
-                  <Input
-                    value={form.durationDays ?? ""}
-                    type="number"
-                    min={1}
-                    required={form.certificateType === "medical_leave"}
-                    onChange={(event) =>
-                      setForm({
-                        ...form,
-                        durationDays: event.target.value ? Number(event.target.value) : null,
-                      })
-                    }
-                  />
-                </Field>
-              </div>
-              {missingLeavePeriod ? (
+              )}
+              <DocumentReviewOptions
+                options={options}
+                subject={subject}
+                onChange={setOptions}
+                needsCompanion={form.purpose.kind === "accompaniment"}
+                amendment={!!editingId}
+                disabled={review.pending}
+              />
+              {currentPeriodRequired && (
                 <p className="text-sm text-clinical-warning-ink">
                   Afastamento exige data inicial e período.
                 </p>
-              ) : null}
+              )}
               {!form.consultationId ? (
                 <Field label="Motivo da emissão fora de atendimento">
                   <Textarea
@@ -327,20 +371,22 @@ export function CertificatePanel({
                   />
                 </Field>
               ) : null}
-              {amendmentError || reviewError ? (
+              {amendmentError || reviewError || review.error ? (
                 <p role="alert" className="text-sm text-clinical-danger-ink">
-                  {amendmentError ?? reviewError}
+                  {amendmentError ?? reviewError ?? review.error?.message}
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-2">
                 <Button
                   disabled={
-                    Boolean(amendmentError) ||
-                    !form.body.trim() ||
-                    missingLeavePeriod ||
+                    Boolean(amendmentError || reviewError) ||
+                    !target ||
+                    review.pending ||
+                    (form.purpose.kind === "internal_legacy" && !form.body.trim()) ||
+                    certificatePurposeIncomplete(form.purpose) ||
                     (!form.consultationId && (form.outsideEncounterReason?.trim().length ?? 0) < 5)
                   }
-                  onClick={openReview}
+                  onClick={review.prepare}
                 >
                   <FilePlus2 size={16} /> Revisar atestado
                 </Button>
@@ -350,7 +396,9 @@ export function CertificatePanel({
                     onClick={() => {
                       setEditingId(null);
                       setEditingUpdatedAt(null);
-                      setForm(createEmptyCertificateForm(patient.id, consultationId));
+                      setEditingSourceHead(null);
+                      setOptions(initialReviewOptions());
+                      setForm(emptyForm(patient.id, consultationId));
                     }}
                   >
                     Cancelar edição
@@ -359,13 +407,11 @@ export function CertificatePanel({
               </div>
             </div>
             <div className="rounded-md border border-clinical-border bg-clinical-surface-subtle p-4 text-sm text-clinical-text">
-              <h3 className="mb-3 font-semibold">Prévia do conteúdo</h3>
+              <h3 className="mb-3 font-semibold">Conferência de conteúdo</h3>
               <p>
-                <strong>Tipo:</strong> {certificateLabel(form.certificateType)}
+                A versão completa, com tipo, período, identidade e texto, será preparada pelo
+                servidor para revisão antes de confirmar.
               </p>
-              <p className="mt-2 whitespace-pre-wrap">{form.body || "Texto do atestado..."}</p>
-              {form.startDate ? <p className="mt-3">Início: {formatDate(form.startDate)}</p> : null}
-              {form.durationDays ? <p>Período: {form.durationDays} dia(s)</p> : null}
             </div>
           </div>
         </>
@@ -404,40 +450,24 @@ export function CertificatePanel({
           }))}
         />
       ) : null}
-      {canWrite && reviewOpen ? (
+      {canWrite && review.prepared ? (
         <EmissionReviewDialog
           title={editingId ? "Revisar alteração do atestado" : "Revisar e emitir atestado"}
           patient={patient}
-          pending={mutation.isPending}
-          blocked={!!amendmentError}
-          error={amendmentError ? new Error(amendmentError) : mutation.error}
+          pending={review.pending}
+          blocked={review.blocked}
+          error={review.error}
+          warnings={review.warnings}
+          decisionLocked={review.decisionLocked}
+          acknowledged={review.warningAck}
+          acknowledgementReason={review.warningReason}
+          onAcknowledged={review.setWarningAck}
+          onAcknowledgementReason={review.setWarningReason}
           confirmLabel={editingId ? "Confirmar alteração" : "Confirmar emissão"}
-          onCancel={() => setReviewOpen(false)}
-          onConfirm={() => mutation.mutate({ editingId, editingUpdatedAt })}
+          onCancel={review.cancel}
+          onConfirm={review.confirm}
         >
-          <p>
-            <strong>Tipo:</strong> {certificateLabel(form.certificateType)}
-          </p>
-          <p className="whitespace-pre-wrap">{form.body}</p>
-          {form.startDate ? (
-            <p>
-              <strong>Data inicial:</strong> {formatDate(form.startDate)}
-            </p>
-          ) : null}
-          {form.durationDays ? (
-            <p>
-              <strong>Período:</strong> {form.durationDays} dia(s)
-            </p>
-          ) : null}
-          <p>
-            <strong>Atendimento:</strong>{" "}
-            {form.consultationId ? "vinculado ao atendimento" : "fora de atendimento"}
-          </p>
-          {form.outsideEncounterReason ? (
-            <p>
-              <strong>Motivo fora de atendimento:</strong> {form.outsideEncounterReason}
-            </p>
-          ) : null}
+          <CanonicalDocumentReview review={review.prepared.review} />
         </EmissionReviewDialog>
       ) : null}
     </Panel>
@@ -448,11 +478,13 @@ function restoreCertificateForm(
   value: unknown,
   patientId: string,
   consultationId: string | null,
-): CreateMedicalCertificateInput | null {
+): CertificateForm | null {
   if (!isCertificateRecord(value)) {
     return null;
   }
   const record = value;
+  if (record.purpose !== undefined && !isCertificatePurpose(record.purpose))
+    throw new Error("Este rascunho contém uma finalidade não reconhecida.");
   if (!isCertificateType(record.certificateType) || typeof record.body !== "string") {
     return null;
   }
@@ -469,6 +501,7 @@ function restoreCertificateForm(
         ? record.outsideEncounterReason
         : null,
     certificateType: record.certificateType,
+    purpose: isCertificatePurpose(record.purpose) ? record.purpose : { kind: "internal_legacy" },
     body: record.body,
     startDate: typeof record.startDate === "string" ? record.startDate : null,
     durationDays: typeof record.durationDays === "number" ? record.durationDays : null,

@@ -1,3 +1,15 @@
+import {
+  prepareSyntheticDocument,
+  requireReviewableDocument,
+  confirmSyntheticDocument,
+  confirmSyntheticDocumentResponse,
+  readActiveSyntheticEditorScope,
+  syntheticPrescriptionContent,
+  syntheticExamRequestContent,
+  syntheticCertificateContent,
+  syntheticReviewWarnings,
+} from "../../../quality/fixtures/document-review";
+import type { PrepareDocumentReview } from "@pluma/contracts/clinical/document-review";
 import { manualFollowup } from "../../../quality/seed/fixtures/manual-followup";
 import { patientSafetyListOutputSchema } from "@pluma/contracts/patient-safety";
 import { userListOutputSchema } from "@pluma/contracts/auth";
@@ -15,14 +27,9 @@ import {
   VersionedEncounterLabResult,
   PatientLongitudinalContext,
 } from "@pluma/contracts/realtime/encounter-api";
-import {
-  prescriptionOutputSchema,
-  prescriptionPreviewOutputSchema,
-} from "@pluma/contracts/prescription";
+import { prescriptionOutputSchema } from "@pluma/contracts/prescription";
 import { clinicalSummaryOutputSchema } from "@pluma/contracts/clinical-summary";
 import { dashboardOutputSchema } from "@pluma/contracts/dashboard";
-import { examRequestOutputSchema } from "@pluma/contracts/exam-request";
-import { medicalCertificateOutputSchema } from "@pluma/contracts/certificate";
 import {
   patientDocumentOutputSchema,
   patientDocumentReceiptOutputSchema,
@@ -317,39 +324,66 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
       })
     ).status,
   ).toBe(201);
-  const prescription = {
-    expectedDraftRevision: draft.revision,
-    requestId: crypto.randomUUID(),
-    patientId: patient.id,
-    consultationId: encounter.id,
-    medications: [medication],
-  };
-  expect((await api.send("/api/prescriptions", "POST", prescription)).status).toBe(409);
-  const preview = await api.send("/api/prescriptions/preview", "POST", prescription);
-  expect(preview.status).toBe(200);
-  const { interactionWarnings } = Schema.decodeUnknownSync(prescriptionPreviewOutputSchema)(
-    await preview.json(),
+  const editorScope = await readActiveSyntheticEditorScope(
+    api.send,
+    patient.id,
+    encounter.id,
+    "prescription",
   );
+  expect(editorScope.expectedDraftRevision).toBe(draft.revision);
+  const prescriptionContent = syntheticPrescriptionContent({ medications: [medication] });
+  const prescriptionReview: PrepareDocumentReview = {
+    target: { operation: "create" },
+    editorScope,
+    mode: "clinical_record",
+    content: prescriptionContent,
+  };
+  // Legacy direct writes cannot bypass canonical review.
+  expect(
+    (
+      await api.send("/api/prescriptions", "POST", {
+        patientId: patient.id,
+        consultationId: encounter.id,
+        medications: [medication],
+      })
+    ).status,
+  ).toBe(409);
+  const initial = requireReviewableDocument(
+    await prepareSyntheticDocument(api.send, prescriptionReview),
+  );
+  const reviewedWarnings = syntheticReviewWarnings(initial);
+  expect(reviewedWarnings.length).toBeGreaterThan(0);
   const warningOverride = {
-    acknowledged: true,
-    reviewedWarnings: interactionWarnings,
+    acknowledged: true as const,
+    reviewedWarnings,
     reason: "Revisão clínica sintética documentada",
   };
+  expect(
+    (
+      await confirmSyntheticDocumentResponse(api.send, initial, {
+        requestId: crypto.randomUUID(),
+      })
+    ).status,
+  ).toBe(409);
   const extraAllergy = await api.send("/api/patient-safety", "POST", {
     patientId: patient.id,
     category: "allergy",
     label: "Advil",
   });
   expect(extraAllergy.status).toBe(201);
-  const allergicPreview = await api.send("/api/prescriptions/preview", "POST", prescription);
-  expect(await allergicPreview.json()).toMatchObject({
-    blocked: true,
-    alerts: expect.arrayContaining([
-      expect.objectContaining({ code: "allergy", severity: "blocking" }),
-    ]),
-  });
+  const allergic = await prepareSyntheticDocument(api.send, prescriptionReview);
+  expect(allergic.status).toBe("blocked");
+  expect(allergic.issues).toEqual(
+    expect.arrayContaining([expect.objectContaining({ code: "allergy", severity: "blocking" })]),
+  );
+  // Approval of the pre-allergy snapshot cannot be reused against a newer chart.
   expect(
-    (await api.send("/api/prescriptions", "POST", { ...prescription, warningOverride })).status,
+    (
+      await confirmSyntheticDocumentResponse(api.send, initial, {
+        requestId: crypto.randomUUID(),
+        warningOverride,
+      })
+    ).status,
   ).toBe(409);
   const { entry: allergy } = await extraAllergy.json();
   expect(
@@ -362,17 +396,19 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
       })
     ).status,
   ).toBe(200);
-  const issued = await api.send("/api/prescriptions", "POST", {
-    ...prescription,
-    warningOverride,
+  const fresh = requireReviewableDocument(
+    await prepareSyntheticDocument(api.send, prescriptionReview),
+  );
+  const freshWarnings = syntheticReviewWarnings(fresh);
+  const issued = await confirmSyntheticDocument(api.send, fresh, {
+    requestId: crypto.randomUUID(),
+    warningOverride: { ...warningOverride, reviewedWarnings: freshWarnings },
   });
-  expect(issued.status).toBe(201);
-  const reviewed = Schema.decodeUnknownSync(prescriptionOutputSchema)(
-    await issued.json(),
-  ).prescription;
-  expect(reviewed.interactionWarnings).toHaveLength(1);
-  expect(reviewed.signatureDigital).toContain("simbólica");
-  expect(reviewed.signatureDigital).toContain("sem validade ICP-Brasil");
+  if (issued.kind !== "prescription") throw new Error("Expected prescription.");
+  const reviewed = issued.entity;
+  expect(reviewed.issue?.mode).toBe("clinical_record");
+  expect(reviewed.interactionWarnings.length).toBeGreaterThan(0);
+  expect(reviewed.signatureDigital).toContain("não é assinatura digital ICP-Brasil");
   expect(
     (
       await (
@@ -380,72 +416,180 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
       ).json()
     ).draft,
   ).toBe(null);
+
   const prescriptionPath = "/api/prescriptions/" + reviewed.id;
+  const amendScope = await readActiveSyntheticEditorScope(
+    api.send,
+    patient.id,
+    encounter.id,
+    "prescription",
+  );
+  const amendInput: PrepareDocumentReview = {
+    target: {
+      operation: "amend",
+      id: reviewed.id,
+      expectedUpdatedAt: reviewed.updatedAt,
+      expectedSourceHead: issued.sourceHead,
+    },
+    editorScope: amendScope,
+    mode: "clinical_record",
+    content: { ...prescriptionContent, notes: "Revisão sintética" },
+  };
   expect(
     (await api.send(prescriptionPath, "PATCH", { expectedUpdatedAt: reviewed.updatedAt })).status,
-  ).toBe(400);
-  const update = await api.send(prescriptionPath, "PATCH", {
-    expectedUpdatedAt: reviewed.updatedAt,
+  ).toBe(409);
+  const amendReview = requireReviewableDocument(
+    await prepareSyntheticDocument(api.send, amendInput),
+  );
+  const staleAmendReview = requireReviewableDocument(
+    await prepareSyntheticDocument(api.send, amendInput),
+  );
+  const updated = await confirmSyntheticDocument(api.send, amendReview, {
+    requestId: crypto.randomUUID(),
+    amendmentReason: "Revisão sintética",
+    warningOverride: { ...warningOverride, reviewedWarnings: syntheticReviewWarnings(amendReview) },
+  });
+  if (updated.kind !== "prescription") throw new Error("Expected prescription amendment.");
+  expect(updated.entity.notes).toBe("Revisão sintética");
+  expect(
+    (
+      await confirmSyntheticDocumentResponse(api.send, staleAmendReview, {
+        requestId: crypto.randomUUID(),
+        amendmentReason: "Alteração obsoleta",
+        warningOverride: {
+          ...warningOverride,
+          reviewedWarnings: syntheticReviewWarnings(staleAmendReview),
+        },
+      })
+    ).status,
+  ).toBe(409);
+  expect((await (await api.send(prescriptionPath)).json()).prescription).toMatchObject({
+    id: reviewed.id,
     notes: "Revisão sintética",
-    warningOverride,
   });
-  expect(update.status).toBe(200);
-  const stale = await api.send(prescriptionPath, "PATCH", {
-    expectedUpdatedAt: reviewed.updatedAt,
-    notes: "Alteração obsoleta",
-  });
-  expect(stale.status).toBe(409);
-  expect(await stale.json()).toMatchObject({
-    error: "A receita foi alterada em outra aba. Recarregue antes de salvar.",
-  });
-  const examResponse = await api.send("/api/exam-requests", "POST", {
-    patientId: patient.id,
-    consultationId: encounter.id,
+
+  const examContent = syntheticExamRequestContent({
     requestedExams: ["Exame sintético"],
     clinicalIndication: "Indicação sintética",
   });
-  expect(examResponse.status).toBe(201);
-  const { examRequest } = Schema.decodeUnknownSync(examRequestOutputSchema)(
-    await examResponse.json(),
+  const exam = await confirmSyntheticDocument(
+    api.send,
+    requireReviewableDocument(
+      await prepareSyntheticDocument(api.send, {
+        target: { operation: "create" },
+        editorScope: await readActiveSyntheticEditorScope(
+          api.send,
+          patient.id,
+          encounter.id,
+          "examRequest",
+        ),
+        mode: "clinical_record",
+        content: examContent,
+      }),
+    ),
+    { requestId: crypto.randomUUID() },
   );
+  if (exam.kind !== "examRequest") throw new Error("Expected exam request.");
+  const examRequest = exam.entity;
   expect(examRequest.consultationId).toBe(encounter.id);
-  const certificateResponse = await api.send("/api/certificates", "POST", {
-    patientId: patient.id,
-    consultationId: encounter.id,
+
+  const certificateContent = syntheticCertificateContent({
+    purpose: {
+      kind: "medical_leave",
+      startDate: "2026-11-01",
+      durationDays: 1,
+      diagnosisDisclosure: { kind: "absent" },
+    },
     certificateType: "medical_leave",
-    body: "SYNTHETIC_CERTIFICATE_BODY",
+    body: "",
     startDate: "2026-11-01",
     durationDays: 1,
+    outsideEncounterReason: null,
   });
-  expect(certificateResponse.status).toBe(201);
-  const { medicalCertificate } = Schema.decodeUnknownSync(medicalCertificateOutputSchema)(
-    await certificateResponse.json(),
+  const certificate = await confirmSyntheticDocument(
+    api.send,
+    requireReviewableDocument(
+      await prepareSyntheticDocument(api.send, {
+        target: { operation: "create" },
+        editorScope: await readActiveSyntheticEditorScope(
+          api.send,
+          patient.id,
+          encounter.id,
+          "medicalCertificate",
+        ),
+        mode: "clinical_record",
+        content: certificateContent,
+      }),
+    ),
+    { requestId: crypto.randomUUID() },
   );
+  if (certificate.kind !== "medicalCertificate") throw new Error("Expected certificate.");
+  const medicalCertificate = certificate.entity;
   expect(medicalCertificate.durationDays).toBe(1);
   const documentEdits = [
-    [
-      "/api/exam-requests/" + examRequest.id,
-      examRequest.updatedAt,
-      { requestedExams: ["Exame A", "Exame B"] },
-      { requestedExams: ["Exame A"], notes: "Nota desatualizada" },
-    ],
-    [
-      "/api/certificates/" + medicalCertificate.id,
-      medicalCertificate.updatedAt,
-      { body: "Texto corrigido" },
-      { body: medicalCertificate.body, durationDays: 3 },
-    ],
-  ] as const;
+    {
+      path: "/api/exam-requests/" + examRequest.id,
+      id: examRequest.id,
+      updatedAt: examRequest.updatedAt,
+      sourceHead: exam.sourceHead,
+      formType: "examRequest" as const,
+      content: { ...examContent, requestedExams: ["Exame A", "Exame B"] },
+    },
+    {
+      path: "/api/certificates/" + medicalCertificate.id,
+      id: medicalCertificate.id,
+      updatedAt: medicalCertificate.updatedAt,
+      sourceHead: certificate.sourceHead,
+      formType: "medicalCertificate" as const,
+      content: syntheticCertificateContent({
+        ...certificateContent,
+        purpose: {
+          kind: "medical_leave",
+          startDate: "2026-11-01",
+          durationDays: 2,
+          diagnosisDisclosure: { kind: "absent" },
+        },
+        durationDays: 2,
+      }),
+    },
+  ];
   await Promise.all(
-    documentEdits.map(async ([path, timestamp, change, staleChange]) => {
-      expect((await api.send(path, "PATCH", change)).status).toBe(400);
-      expect((await api.send(path, "PATCH", { expectedUpdatedAt: timestamp })).status).toBe(400);
-      const changed = await api.send(path, "PATCH", { ...change, expectedUpdatedAt: timestamp });
-      expect(changed.status).toBe(200);
+    documentEdits.map(async (entry) => {
       expect(
-        (await api.send(path, "PATCH", { ...staleChange, expectedUpdatedAt: timestamp })).status,
+        (await api.send(entry.path, "PATCH", { expectedUpdatedAt: entry.updatedAt })).status,
       ).toBe(409);
-      expect(await (await api.send(path)).json()).toEqual(await changed.json());
+      const input: PrepareDocumentReview = {
+        target: {
+          operation: "amend",
+          id: entry.id,
+          expectedUpdatedAt: entry.updatedAt,
+          expectedSourceHead: entry.sourceHead,
+        },
+        editorScope: await readActiveSyntheticEditorScope(
+          api.send,
+          patient.id,
+          encounter.id,
+          entry.formType,
+        ),
+        mode: "clinical_record",
+        content: entry.content,
+      };
+      const review = requireReviewableDocument(await prepareSyntheticDocument(api.send, input));
+      const concurrent = requireReviewableDocument(await prepareSyntheticDocument(api.send, input));
+      const changed = await confirmSyntheticDocument(api.send, review, {
+        requestId: crypto.randomUUID(),
+        amendmentReason: "Retificação sintética revisada",
+      });
+      expect(
+        (
+          await confirmSyntheticDocumentResponse(api.send, concurrent, {
+            requestId: crypto.randomUUID(),
+            amendmentReason: "Retificação obsoleta",
+          })
+        ).status,
+      ).toBe(409);
+      const response = await (await api.send(entry.path)).json();
+      expect(response[entry.formType]).toMatchObject(changed.entity);
     }),
   );
   const saved = await api.send("/api/consultations/" + encounter.id, "PATCH", {
@@ -579,6 +723,10 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
         notes: "x".repeat(70000),
       })
     ).status,
+  ).toBe(413);
+  expect(
+    (await api.send("/api/document-reviews/prepare", "POST", { oversized: "x".repeat(70000) }))
+      .status,
   ).toBe(413);
 
   const unlinkedRes = await api.send("/api/appointments", "POST", {
@@ -729,7 +877,7 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
     for (const sentinel of [
       nativeSyntheticPassphrase,
       "SYNTHETIC_ASSESSMENT_çã",
-      "SYNTHETIC_CERTIFICATE_BODY",
+      medicalCertificate.body,
       "SYNTHETIC_ATTACHMENT_PAYLOAD",
       patient.fullName,
     ]) {
@@ -799,52 +947,79 @@ test("native clinical HTTP enforces cross-patient linkage, rejects invalid input
   const encounter = Schema.decodeUnknownSync(consultationOutputSchema)(
     await (await api.send("/api/consultations/start", "POST", { patientId: foreign.id })).json(),
   ).consultation;
-  const cases: [string, unknown][] = [
-    [
-      "/api/prescriptions",
-      { patientId: patient.id, consultationId: encounter.id, medications: [medication] },
-    ],
-    [
-      "/api/exam-requests",
-      {
-        patientId: patient.id,
-        consultationId: encounter.id,
-        requestedExams: ["Teste"],
-        clinicalIndication: "Teste",
-      },
-    ],
-    [
-      "/api/certificates",
-      {
-        patientId: patient.id,
-        consultationId: encounter.id,
-        certificateType: "attendance",
-        body: "Teste",
-      },
-    ],
-    ["/api/vital-signs", { patientId: patient.id, consultationId: encounter.id, notes: "Teste" }],
+  const foreignScope = {
+    kind: "active" as const,
+    patientId: patient.id,
+    consultationId: encounter.id,
+    expectedEncounterUpdatedAt: encounter.updatedAt,
+    expectedDraftRevision: null,
+  };
+  const contents = [
+    syntheticPrescriptionContent({ medications: [medication] }),
+    syntheticExamRequestContent({ requestedExams: ["Teste"], clinicalIndication: "Teste" }),
+    syntheticCertificateContent({
+      certificateType: "attendance",
+      body: "",
+      startDate: null,
+      durationDays: null,
+      outsideEncounterReason: null,
+      purpose: { kind: "attendance", attendanceDate: "2026-11-01", startTime: null, endTime: null },
+    }),
   ];
-  const responses = await Promise.all(cases.map(([path, body]) => api.send(path, "POST", body)));
-  expect(responses.map((response) => response.status)).toEqual([409, 409, 409, 409]);
+  const responses = await Promise.all(
+    contents.map((content) =>
+      api.send("/api/document-reviews/prepare", "POST", {
+        target: { operation: "create" },
+        editorScope: foreignScope,
+        mode: "clinical_record",
+        content,
+      }),
+    ),
+  );
+  expect(responses.map((response) => response.status)).toEqual([409, 409, 409]);
   expect(
     (
-      await api.send("/api/exam-requests", "POST", {
+      await api.send("/api/vital-signs", "POST", {
         patientId: patient.id,
-        requestedExams: ["Teste"],
-        clinicalIndication: "Teste",
+        consultationId: encounter.id,
+        notes: "Teste",
+      })
+    ).status,
+  ).toBe(409);
+  const outsideScope = { kind: "outside" as const, patientId: patient.id, consultationId: null };
+  expect(
+    (
+      await api.send("/api/document-reviews/prepare", "POST", {
+        target: { operation: "create" },
+        editorScope: outsideScope,
+        mode: "clinical_record",
+        content: syntheticExamRequestContent({
+          requestedExams: ["Teste"],
+          clinicalIndication: "Teste",
+        }),
       })
     ).status,
   ).toBe(400);
-  expect(
-    (
-      await api.send("/api/certificates", "POST", {
-        patientId: patient.id,
-        outsideEncounterReason: "Motivo sintético",
-        certificateType: "medical_leave",
-        body: "Teste",
-      })
-    ).status,
-  ).toBe(400);
+  const incompleteCertificate = await prepareSyntheticDocument(api.send, {
+    target: { operation: "create" },
+    editorScope: outsideScope,
+    mode: "clinical_record",
+    content: syntheticCertificateContent({
+      certificateType: "medical_leave",
+      body: "",
+      startDate: null,
+      durationDays: null,
+      outsideEncounterReason: "Motivo sintético",
+      purpose: {
+        kind: "medical_leave",
+        startDate: null,
+        durationDays: null,
+        diagnosisDisclosure: { kind: "absent" },
+      },
+    }),
+  });
+  expect(incompleteCertificate.status).toBe("blocked");
+  expect(incompleteCertificate.reviewId).toBeNull();
   expect((await api.send("/api/appointments?limit=1&limit=2")).status).toBe(400);
   expect(
     (
@@ -1014,19 +1189,44 @@ test("native clinical HTTP enforces cross-patient linkage, rejects invalid input
 test("preview and issuance enforce blocking interactions after medication reconciliation changes", async () => {
   const api = await ready();
   const patient = await api.patient();
-  const prescription = {
-    requestId: crypto.randomUUID(),
-    patientId: patient.id,
-    outsideEncounterReason: "Revisão fora do atendimento",
-    medications: [{ ...medication, medicationName: "tadalafila" }],
+  const input: PrepareDocumentReview = {
+    target: { operation: "create" },
+    editorScope: { kind: "outside", patientId: patient.id, consultationId: null },
+    mode: "clinical_record",
+    content: syntheticPrescriptionContent({
+      outsideEncounterReason: "Revisão fora do atendimento",
+      medications: [{ ...medication, medicationName: "tadalafila" }],
+    }),
   };
-  const initial = await api.send("/api/prescriptions/preview", "POST", prescription);
-  expect(initial.status).toBe(200);
-  expect(await initial.json()).toMatchObject({ blocked: false });
-  const original = await api.send("/api/prescriptions", "POST", prescription);
-  expect(original.status).toBe(201);
-  const { prescription: issued } = Schema.decodeUnknownSync(prescriptionOutputSchema)(
-    await original.json(),
+  const initial = requireReviewableDocument(await prepareSyntheticDocument(api.send, input));
+  const ack = (review: typeof initial) => ({
+    acknowledged: true as const,
+    reviewedWarnings: syntheticReviewWarnings(review),
+    reason: "Justificativa sintética",
+  });
+  const original = await confirmSyntheticDocument(api.send, initial, {
+    requestId: crypto.randomUUID(),
+    warningOverride: ack(initial),
+  });
+  if (original.kind !== "prescription") throw new Error("Expected prescription.");
+  const issued = original.entity;
+  const stale = requireReviewableDocument(await prepareSyntheticDocument(api.send, input));
+  const amendInput: PrepareDocumentReview = {
+    ...input,
+    target: {
+      operation: "amend",
+      id: issued.id,
+      expectedUpdatedAt: issued.updatedAt,
+      expectedSourceHead: original.sourceHead,
+    },
+    content: syntheticPrescriptionContent({
+      outsideEncounterReason: "Revisão fora do atendimento",
+      medications: [{ ...medication, medicationName: "tadalafila" }],
+      notes: "Nova revisão",
+    }),
+  };
+  const staleAmend = requireReviewableDocument(
+    await prepareSyntheticDocument(api.send, amendInput),
   );
   expect(
     (
@@ -1037,38 +1237,30 @@ test("preview and issuance enforce blocking interactions after medication reconc
       })
     ).status,
   ).toBe(201);
-  const preview = await api.send("/api/prescriptions/preview", "POST", prescription);
-  expect(preview.status).toBe(200);
-  expect(await preview.json()).toMatchObject({
-    blocked: true,
-    alerts: [
-      expect.objectContaining({
-        code: "nitrate_pde5",
-        severity: "blocking",
-        reference: expect.any(String),
-      }),
-    ],
-  });
-  const warningOverride = {
-    acknowledged: true,
-    reviewedWarnings: [],
-    reason: "Justificativa sintética",
-  };
+  const preview = await prepareSyntheticDocument(api.send, input);
+  expect(preview.status).toBe("blocked");
+  expect(preview.issues).toContainEqual(
+    expect.objectContaining({
+      code: "nitrate_pde5",
+      severity: "blocking",
+      reference: expect.any(String),
+    }),
+  );
+  expect((await prepareSyntheticDocument(api.send, amendInput)).status).toBe("blocked");
   expect(
     (
-      await api.send("/api/prescriptions", "POST", {
-        ...prescription,
+      await confirmSyntheticDocumentResponse(api.send, stale, {
         requestId: crypto.randomUUID(),
-        warningOverride,
+        warningOverride: ack(stale),
       })
     ).status,
   ).toBe(409);
   expect(
     (
-      await api.send("/api/prescriptions/" + issued.id, "PATCH", {
-        expectedUpdatedAt: issued.updatedAt,
-        notes: "Nova revisão",
-        warningOverride,
+      await confirmSyntheticDocumentResponse(api.send, staleAmend, {
+        requestId: crypto.randomUUID(),
+        warningOverride: ack(staleAmend),
+        amendmentReason: "Revisão sintética",
       })
     ).status,
   ).toBe(409);
@@ -1099,38 +1291,65 @@ test("a narrative is not an allergy; explicit reconciliation binds exactly the c
     });
     expect(result.status).toBe(200);
   };
-  const rx = {
-    patientId: id,
-    outsideEncounterReason: "Atendimento sintético",
-    medications: manualFollowup.medications,
+  const input: PrepareDocumentReview = {
+    target: { operation: "create" },
+    editorScope: { kind: "outside", patientId: id, consultationId: null },
+    mode: "clinical_record",
+    content: syntheticPrescriptionContent({
+      outsideEncounterReason: "Atendimento sintético",
+      medications: manualFollowup.medications,
+    }),
   };
-  const preview = async () =>
-    Schema.decodeUnknownSync(prescriptionPreviewOutputSchema)(
-      await (await api.send("/api/prescriptions/preview", "POST", rx)).json(),
-    );
+  const preview = () => prepareSyntheticDocument(api.send, input);
   expect((await allergy()).state).toBe("unknown");
-  expect((await preview()).blocked).toBe(false);
-  const issued = await api.send("/api/prescriptions", "POST", rx);
-  expect(issued.status).toBe(201);
-  const { prescription } = Schema.decodeUnknownSync(prescriptionOutputSchema)(await issued.json());
+  const initial = requireReviewableDocument(await preview());
+  const original = await confirmSyntheticDocument(api.send, initial, {
+    requestId: crypto.randomUUID(),
+    warningOverride: {
+      acknowledged: true,
+      reviewedWarnings: syntheticReviewWarnings(initial),
+      reason: "Conferência sintética da situação desconhecida",
+    },
+  });
+  if (original.kind !== "prescription") throw new Error("Expected prescription.");
+  const prescription = original.entity;
+  const stale = requireReviewableDocument(await preview());
   await saveText({ allergies: manualFollowup.narrativeOnly });
   const before = await allergy();
   expect(before.state).toBe("needs_review");
   const blocked = await preview();
-  expect(blocked.blocked).toBe(true);
-  expect(blocked.alerts).toContainEqual(
+  expect(blocked.status).toBe("blocked");
+  expect(blocked.issues).toContainEqual(
     expect.objectContaining({ code: "safety_reconciliation", severity: "blocking" }),
   );
-  expect(blocked.alerts).not.toContainEqual(expect.objectContaining({ code: "allergy" }));
-  expect((await api.send("/api/prescriptions", "POST", rx)).status).toBe(409);
+  expect(blocked.issues).not.toContainEqual(expect.objectContaining({ code: "allergy" }));
   expect(
     (
-      await api.send("/api/prescriptions/" + prescription.id, "PATCH", {
-        expectedUpdatedAt: prescription.updatedAt,
-        notes: "Novo texto sintético",
+      await confirmSyntheticDocumentResponse(api.send, stale, {
+        requestId: crypto.randomUUID(),
+        warningOverride: {
+          acknowledged: true,
+          reviewedWarnings: syntheticReviewWarnings(stale),
+          reason: "Conferência sintética da situação anterior",
+        },
       })
     ).status,
   ).toBe(409);
+  const amendment = await prepareSyntheticDocument(api.send, {
+    ...input,
+    target: {
+      operation: "amend",
+      id: prescription.id,
+      expectedUpdatedAt: prescription.updatedAt,
+      expectedSourceHead: original.sourceHead,
+    },
+    content: syntheticPrescriptionContent({
+      outsideEncounterReason: "Atendimento sintético",
+      medications: manualFollowup.medications,
+      notes: "Novo texto sintético",
+    }),
+  });
+  expect(amendment.status).toBe("blocked");
   const confirm = (expectedRevision: string, requestId: string, disposition = "none_known") =>
     api.send(patient + "/safety/review", "POST", {
       category: "allergy",
@@ -1156,7 +1375,7 @@ test("a narrative is not an allergy; explicit reconciliation binds exactly the c
   );
   await saveText({ importantNotes: "Nota não altera as listas." });
   expect((await allergy()).state).toBe("none_known");
-  expect((await preview()).blocked).toBe(false);
+  expect((await preview()).status).toBe("reviewable");
   await saveText({ allergies: manualFollowup.narrativeOnly });
   await saveText({ allergies: manualFollowup.negatedNarrative });
   expect((await allergy()).state).toBe("needs_review");
@@ -1171,14 +1390,14 @@ test("a narrative is not an allergy; explicit reconciliation binds exactly the c
   expect((await confirm(updated.revision, crypto.randomUUID(), "active_list")).status).toBe(200);
   expect((await allergy()).state).toBe("active_list");
   const after = await preview();
-  expect(after.alerts).toContainEqual(
+  expect(after.issues).toContainEqual(
     expect.objectContaining({ code: "allergy", severity: "blocking" }),
   );
-  expect(after.alerts).not.toContainEqual(
+  expect(after.issues).not.toContainEqual(
     expect.objectContaining({ code: "safety_reconciliation" }),
   );
-  const original = await api.send("/api/prescriptions/" + prescription.id);
+  const originalRecord = await api.send("/api/prescriptions/" + prescription.id);
   expect(
-    Schema.decodeUnknownSync(prescriptionOutputSchema)(await original.json()).prescription,
+    Schema.decodeUnknownSync(prescriptionOutputSchema)(await originalRecord.json()).prescription,
   ).toEqual(prescription);
 }, 30000);

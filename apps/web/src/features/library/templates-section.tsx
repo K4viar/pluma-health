@@ -212,6 +212,17 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
               {item.description ? (
                 <p className="text-sm text-clinical-muted">{item.description}</p>
               ) : null}
+              {item.purposeTemplate && (
+                <p className="text-xs text-clinical-info-ink">
+                  Modelo de finalidade fixa · v{item.purposeTemplate.version}. Use o formulário
+                  específico do atendimento.
+                </p>
+              )}
+              {!item.purposeTemplate && item.category === "Documento" && (
+                <p className="text-xs text-clinical-muted">
+                  Modelo de texto para registro interno; não estabelece finalidade de emissão.
+                </p>
+              )}
               {item.isDefault && !trashed ? (
                 <p className="text-xs font-semibold text-clinical-primary">Modelo padrão</p>
               ) : null}
@@ -231,12 +242,12 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                     <Button variant="ghost" onClick={() => setEditor({ item, preview: true })}>
                       Visualizar
                     </Button>
-                    {manage ? (
+                    {manage && !item.purposeTemplate ? (
                       <Button variant="ghost" onClick={() => setEditor({ item })}>
                         Editar
                       </Button>
                     ) : null}
-                    {canWrite ? (
+                    {canWrite && !item.purposeTemplate ? (
                       <Button
                         variant="ghost"
                         disabled={write.isPending}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Linking, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -15,18 +15,27 @@ import {
 } from "@pluma/contracts/patient-document";
 import {
   ExternalPrescriptionDraftOutput,
-  ExternalPrescriptionFetchSignedOutput,
   ExternalPrescriptionProviderListOutput,
   ExternalPrescriptionStatusOutput,
   type ExternalPrescriptionStatus,
 } from "@pluma/contracts/rx/provider";
 import { encodeQrMatrix } from "@pluma/shared/qr-svg";
-import { choosePatientFile, savePatientFile, saveArchivedSignedPdf } from "../../patient-files";
+import {
+  choosePatientFile,
+  saveSigningPreview,
+  saveArchivedSignedPdf,
+  cancelPatientFiles,
+} from "../../patient-files";
 import { Action, ActionRow, Field, Message, Section, SelectField, SwitchRow } from "../../ui";
 import type { Hub } from "../../hub";
 
 const base = "/api/vidaas";
-type Attempt = { id: string; reviewedFile: boolean; authorization?: ClinicalSigningAuthorization };
+type Attempt = {
+  id: string;
+  previewSha256: string;
+  reviewedFile: boolean;
+  authorization?: ClinicalSigningAuthorization;
+};
 function Qr({ payload }: { payload: string }) {
   const matrix = encodeQrMatrix(payload),
     module = Math.max(2, Math.floor(240 / (matrix.length + 8)));
@@ -54,25 +63,57 @@ function Qr({ payload }: { payload: string }) {
     </View>
   );
 }
-export function ClinicalSigning({
-  hub,
-  kind,
-  id,
-  updatedAt,
-  patientId,
-}: {
+type SigningProps = {
   hub: Hub;
   kind: SigningSourceKind;
   id: string;
   updatedAt: string;
   patientId: string;
-}) {
+  sourceHead?: string | undefined;
+};
+export function ClinicalSigning(props: SigningProps) {
+  const epoch = props.hub.http.accessEpoch();
+  if (!props.sourceHead || epoch === null)
+    return <Message muted>Revise a versão atual antes de assinar.</Message>;
+  return (
+    <ClinicalSigningAttempt
+      key={JSON.stringify([epoch, props.patientId, props.kind, props.id, props.sourceHead])}
+      {...props}
+      sourceHead={props.sourceHead}
+    />
+  );
+}
+const cancelSigningAttempt = (hub: Hub, attemptId: string) =>
+  hub.request(base + "/attempts/" + attemptId, Schema.Struct({ cancelled: Schema.Boolean }), {
+    method: "DELETE",
+  });
+function ClinicalSigningAttempt({
+  hub,
+  kind,
+  id,
+  updatedAt,
+  patientId,
+  sourceHead,
+}: SigningProps & { sourceHead: string }) {
   const client = useQueryClient();
   const [cpf, setCpf] = useState("");
   const [aiDisclosed, setAiDisclosed] = useState(false);
   const [credential, setCredential] = useState("");
   const [attempt, setAttempt] = useState<Attempt | null>(null);
-  const [result, setResult] = useState<{ documentId: string; sha256: string } | null>(null);
+  const [result, setResult] = useState<typeof clinicalSigningCompleted.Type | null>(null);
+  const [confirmBinding, setConfirmBinding] = useState(false);
+  const attemptRef = useRef<string | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      cancelPatientFiles();
+      const pending = attemptRef.current;
+      attemptRef.current = null;
+      if (pending) void cancelSigningAttempt(hub, pending).catch(() => undefined);
+    };
+  }, [hub]);
   const status = useQuery({
     queryKey: ["remote-signing-status", id],
     queryFn: () => hub.request(base + "/status", clinicalSigningStatus),
@@ -117,9 +158,7 @@ export function ClinicalSigning({
         : 2500,
   });
   const task = useMutation({
-    mutationFn: async (
-      action: "prepare" | "review" | "begin" | "finish" | "cancel" | "save" | "import",
-    ) => {
+    mutationFn: async (action: "prepare" | "review" | "begin" | "finish" | "save" | "import") => {
       if (action === "prepare") {
         const data = await hub.request(base + "/prepare", clinicalSigningPrepared, {
           method: "POST",
@@ -128,12 +167,20 @@ export function ClinicalSigning({
             kind,
             sourceId: id,
             expectedUpdatedAt: updatedAt,
-            ...(aiDisclosed ? { aiAssistanceDisclosed: true } : {}),
+            expectedSourceHead: sourceHead,
+            patientId,
+            ...(!status.data?.bound && confirmBinding ? { confirmIdentityBinding: true } : {}),
+            ...(kind === "consultation" && aiDisclosed ? { aiAssistanceDisclosed: true } : {}),
             ...(requiresCpf ? { cpf: cpf.replace(/\D/gu, "") } : {}),
           },
         });
+        if (!mounted.current || data.sourceHead !== sourceHead) {
+          void cancelSigningAttempt(hub, data.attemptId).catch(() => undefined);
+          throw new Error("A revisão selecionada mudou.");
+        }
+        attemptRef.current = data.attemptId;
         setChosen(provider);
-        setAttempt({ id: data.attemptId, reviewedFile: false });
+        setAttempt({ id: data.attemptId, reviewedFile: false, previewSha256: data.previewSha256 });
         return;
       }
       if (action === "save" && result) {
@@ -141,31 +188,17 @@ export function ClinicalSigning({
         return;
       }
       if (!attempt) throw new Error("Operação indisponível.");
-      if (action === "cancel") {
-        try {
-          await hub.request(path, Schema.Struct({ cancelled: Schema.Boolean }), {
-            method: "DELETE",
-          });
-        } catch (error) {
-          if (!(error instanceof TransportError && error.status === 404)) throw error;
-        }
-        setAttempt(null);
-        return;
-      }
+      const activeAttempt = () => {
+        if (!mounted.current || attemptRef.current !== attempt.id)
+          throw new Error("A autorização foi cancelada ou o documento mudou.");
+      };
+      activeAttempt();
       if (action === "review") {
         const epoch = hub.http.accessEpoch();
         const data = await hub.request(path + "/preview-json", clinicalSigningPreview);
-        const saved = await savePatientFile(
-          hub,
-          {
-            fileName: "revisar.pdf",
-            mimeType: "application/pdf",
-            content: data.pdfBase64,
-            base64: true,
-            openWhenSaved: true,
-          },
-          epoch,
-        );
+        activeAttempt();
+        const saved = await saveSigningPreview(hub, data, attempt.previewSha256, epoch);
+        activeAttempt();
         if (saved) setAttempt({ ...attempt, reviewedFile: true });
         return;
       }
@@ -176,9 +209,16 @@ export function ClinicalSigning({
           throw new Error("Selecione o PDF original assinado no contexto de acesso atual.");
         const signed = await hub.request(path + "/import-signed", clinicalSigningCompleted, {
           method: "POST",
-          body: { reviewed: true, pdfBase64: file.contentBase64 },
+          body: {
+            reviewed: true,
+            previewSha256: attempt.previewSha256,
+            pdfBase64: file.contentBase64,
+          },
         });
-        setResult({ documentId: signed.documentId, sha256: signed.sha256 });
+        activeAttempt();
+        if (signed.sourceHead !== sourceHead) throw new Error("O PDF pertence a outra revisão.");
+        attemptRef.current = null;
+        setResult(signed);
         setAttempt(null);
         await client.invalidateQueries();
         return;
@@ -188,8 +228,10 @@ export function ClinicalSigning({
           method: "POST",
           body: {
             reviewed: true,
+            previewSha256: attempt.previewSha256,
           },
         });
+        activeAttempt();
         setAttempt({ ...attempt, authorization });
         return;
       }
@@ -199,7 +241,10 @@ export function ClinicalSigning({
           body:
             attempt.authorization.kind !== "redirect" ? {} : { credentialId: credential.trim() },
         });
-        setResult({ documentId: signed.documentId, sha256: signed.sha256 });
+        activeAttempt();
+        if (signed.sourceHead !== sourceHead) throw new Error("O PDF pertence a outra revisão.");
+        attemptRef.current = null;
+        setResult(signed);
         setAttempt(null);
         await client.invalidateQueries();
         return;
@@ -207,8 +252,29 @@ export function ClinicalSigning({
       throw new Error("Operação indisponível.");
     },
     onSettled: () => {
+      if (!mounted.current) return;
       setCredential("");
       void status.refetch();
+      void client.invalidateQueries({ queryKey: ["chart", patientId, "documents"] });
+    },
+  });
+  const cancel = useMutation({
+    mutationFn: async () => {
+      const pendingId = attemptRef.current;
+      if (!pendingId) return;
+      cancelPatientFiles();
+      try {
+        await cancelSigningAttempt(hub, pendingId);
+      } catch (error) {
+        if (!(error instanceof TransportError && error.status === 404)) throw error;
+      }
+      if (attemptRef.current === pendingId) attemptRef.current = null;
+    },
+    onSuccess: () => {
+      if (!mounted.current) return;
+      setAttempt(null);
+      setCredential("");
+      void client.invalidateQueries({ queryKey: ["chart", patientId, "documents"] });
     },
   });
   const hasStandard = Boolean(
@@ -236,7 +302,7 @@ export function ClinicalSigning({
       { id: "safeid", label: "SafeID", available: status.data?.safeid },
     ] as const
   ).filter((item) => item.available);
-  const busy = task.isPending;
+  const busy = task.isPending || cancel.isPending;
   return (
     <Section title="Assinatura digital · ICP-Brasil">
       {!attempt && !result && hasStandard && (
@@ -266,15 +332,31 @@ export function ClinicalSigning({
               maxLength={14}
             />
           )}
-          <Action
-            secondary
-            label={aiDisclosed ? "Auxílio de IA revisado: sim" : "Informar auxílio de IA revisado"}
-            disabled={busy}
-            onPress={() => setAiDisclosed(!aiDisclosed)}
-          />
+          {kind === "consultation" && (
+            <Action
+              secondary
+              label={
+                aiDisclosed ? "Auxílio de IA revisado: sim" : "Informar auxílio de IA revisado"
+              }
+              disabled={busy}
+              onPress={() => setAiDisclosed(!aiDisclosed)}
+            />
+          )}
+          {!status.data?.bound && (
+            <SwitchRow
+              label="Conferi titular, CPF e CRM e autorizo vincular o certificado ao meu perfil."
+              value={confirmBinding}
+              onValueChange={setConfirmBinding}
+              disabled={busy}
+            />
+          )}
           <Action
             label="Preparar assinatura"
-            disabled={busy || Boolean(requiresCpf && cpf.replace(/\D/gu, "").length !== 11)}
+            disabled={
+              busy ||
+              (!status.data?.bound && !confirmBinding) ||
+              Boolean(requiresCpf && cpf.replace(/\D/gu, "").length !== 11)
+            }
             onPress={() => task.mutate("prepare")}
           />
         </>
@@ -358,7 +440,12 @@ export function ClinicalSigning({
         </>
       )}
       {attempt && (
-        <Action secondary label="Cancelar" disabled={busy} onPress={() => task.mutate("cancel")} />
+        <Action
+          secondary
+          label="Cancelar"
+          disabled={cancel.isPending}
+          onPress={() => cancel.mutate()}
+        />
       )}
       {result && (
         <>
@@ -366,6 +453,7 @@ export function ClinicalSigning({
           <Action label="Salvar PDF assinado" disabled={busy} onPress={() => task.mutate("save")} />
         </>
       )}
+      {cancel.error && <Message error>{cancel.error.message}</Message>}
       {task.error && (
         <>
           <Message error>{task.error.message}</Message>
@@ -374,7 +462,7 @@ export function ClinicalSigning({
             label="Reiniciar"
             disabled={busy}
             onPress={() => {
-              if (attempt) task.mutate("cancel");
+              if (attempt) cancel.mutate();
               else task.reset();
             }}
           />
@@ -382,16 +470,13 @@ export function ClinicalSigning({
       )}
       {!attempt && !result && kind === "prescription" && externalProviders.length > 0 && (
         <AndroidExternalRxSection
+          key={sourceHead}
+          expectedSourceHead={sourceHead}
           hub={hub}
           prescriptionId={id}
           patientId={patientId}
           revision={updatedAt}
-          requiresCpf={!status.data?.bound}
           providers={externalProviders}
-          onSigned={async (signed) => {
-            setResult(signed);
-            await client.invalidateQueries({ queryKey: ["chart", patientId] });
-          }}
         />
       )}
     </Section>
@@ -401,7 +486,7 @@ export function ClinicalSigning({
 const externalRxStatusLabels: Record<ExternalPrescriptionStatus, string> = {
   draft: "Rascunho criado no provedor",
   pending: "Aguardando assinatura no provedor",
-  signed: "Assinada no provedor",
+  signed: "Provedor informa assinatura (não validada no Pluma)",
   unavailable: "Indisponível no provedor",
 };
 
@@ -410,30 +495,28 @@ function AndroidExternalRxSection({
   prescriptionId,
   patientId,
   revision,
-  requiresCpf,
+  expectedSourceHead,
   providers,
-  onSigned,
 }: {
   hub: Hub;
   prescriptionId: string;
   patientId: string;
   revision: string;
-  requiresCpf: boolean;
+  expectedSourceHead: string;
   providers: (typeof ExternalPrescriptionProviderListOutput.Type)["providers"];
-  onSigned: (result: { documentId: string; sha256: string }) => Promise<void>;
 }) {
   const [selectedId, setSelectedId] = useState("");
   const [confirmed, setConfirmed] = useState(false);
-  const [cpf, setCpf] = useState("");
   const [remoteStatus, setRemoteStatus] = useState<ExternalPrescriptionStatus | null>(null);
   const [notice, setNotice] = useState("");
   const active = providers.find((item) => item.providerId === selectedId) ?? providers[0];
   const prefix = active
     ? `/api/prescriptions/${encodeURIComponent(prescriptionId)}/external/${encodeURIComponent(active.providerId)}`
     : "";
-  const baseBody = { confirmed: true as const, patientId, revision };
+  const baseBody = { confirmed: true as const, patientId, revision, expectedSourceHead };
   const action = useMutation({
-    mutationFn: async (op: "draft" | "status" | "fetch") => {
+    mutationFn: async (op: "draft" | "status") => {
+      setConfirmed(false);
       if (op === "draft") {
         const res = await hub.request(prefix + "/draft", ExternalPrescriptionDraftOutput, {
           method: "POST",
@@ -452,51 +535,32 @@ function AndroidExternalRxSection({
         setNotice("");
         return;
       }
-      const digits = cpf.replace(/\D/gu, "");
-      const res = await hub.request(
-        prefix + "/fetch-signed",
-        ExternalPrescriptionFetchSignedOutput,
-        {
-          method: "POST",
-          body: { ...baseBody, ...(digits.length === 11 ? { cpf: digits } : {}) },
-        },
-      );
-      if (res.status === "pending") {
-        setRemoteStatus("pending");
-        setNotice("O provedor ainda não disponibilizou o PDF assinado.");
-        return;
-      }
-      setRemoteStatus("signed");
-      await onSigned({ documentId: res.documentId, sha256: res.sha256 });
     },
   });
   if (!active) return null;
-  const digits = cpf.replace(/\D/gu, "");
   return (
     <Section subtle title="Provedor externo de receita">
       <Message muted>
-        Cada envio exige confirmação explícita e registra auditoria antes da transmissão.
+        Cada envio exige confirmação explícita e registra auditoria antes da transmissão. A
+        importação automática de PDFs externos não confirma equivalência com a revisão e está
+        indisponível.
       </Message>
       {providers.length > 1 ? (
         <SelectField
           label="Provedor"
           value={active.providerId}
           options={providers.map((item) => [item.providerId, item.displayName] as const)}
-          onChange={setSelectedId}
+          onChange={(next) => {
+            setSelectedId(next);
+            setConfirmed(false);
+            setRemoteStatus(null);
+            setNotice("");
+          }}
         />
       ) : (
         <Message>{`Provedor: ${active.displayName}`}</Message>
       )}
       {remoteStatus ? <Message>{externalRxStatusLabels[remoteStatus]}</Message> : null}
-      {requiresCpf ? (
-        <Field
-          label="Seu CPF"
-          value={cpf}
-          onChangeText={setCpf}
-          keyboardType="numeric"
-          maxLength={14}
-        />
-      ) : null}
       <SwitchRow
         label={`Autorizo enviar esta revisão a ${active.displayName}`}
         value={confirmed}
@@ -518,13 +582,6 @@ function AndroidExternalRxSection({
           onPress={() => action.mutate("status")}
         />
       </ActionRow>
-      {active.supportsDigitalSignature ? (
-        <Action
-          label="Importar PDF assinado"
-          disabled={!confirmed || action.isPending || (requiresCpf && digits.length !== 11)}
-          onPress={() => action.mutate("fetch")}
-        />
-      ) : null}
       {notice ? <Message>{notice}</Message> : null}
       {action.error ? <Message error>{action.error.message}</Message> : null}
     </Section>

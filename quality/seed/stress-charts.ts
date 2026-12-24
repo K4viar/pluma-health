@@ -1,3 +1,12 @@
+import {
+  requireReviewableDocument,
+  syntheticPrescriptionContent,
+  syntheticExamRequestContent,
+  syntheticCertificateContent,
+  syntheticReviewWarnings,
+} from "../fixtures/document-review";
+import type { PrepareDocumentReview } from "@pluma/contracts/clinical/document-review";
+import { LocalSymbolicPrescriptionProvider } from "../../packages/server-runtime/src/services/prescription-provider";
 import { ClinicalContext } from "../../packages/server-runtime/src/native-clinical/context";
 import { NativeClinicalRepository } from "../../packages/server-runtime/src/services/native-clinical";
 import type { Vault } from "../../packages/vault-store/src";
@@ -83,28 +92,67 @@ const medicationExamples = [
   { medicationName: "Creme emoliente", route: "tópica" },
   { medicationName: "Lubrificante ocular", route: "oftálmica" },
 ];
+function issueReviewedDocument(
+  repo: NativeClinicalRepository,
+  patientId: string,
+  consultationId: string,
+  content: PrepareDocumentReview["content"],
+) {
+  const encounter = repo.encounters.get(consultationId);
+  if (encounter.status !== "in_progress" || encounter.patientId !== patientId)
+    throw new Error("Atendimento sintético inválido para a revisão.");
+  const review = requireReviewableDocument(
+    repo.documentReviews.prepare({
+      target: { operation: "create" },
+      editorScope: {
+        kind: "active",
+        patientId,
+        consultationId,
+        expectedEncounterUpdatedAt: encounter.updatedAt,
+        expectedDraftRevision: null,
+      },
+      mode: "clinical_record",
+      content,
+    }),
+  );
+  const warnings = syntheticReviewWarnings(review);
+  repo.documentReviews.confirm({
+    kind: review.snapshot.kind,
+    reviewId: review.reviewId,
+    requestId: crypto.randomUUID(),
+    approved: true,
+    ...(warnings.length && {
+      warningOverride: {
+        acknowledged: true,
+        reviewedWarnings: warnings,
+        reason: "Conferência do prontuário inteiramente sintético da carga",
+      },
+    }),
+  });
+}
+
 function issuePrescription(
   repo: NativeClinicalRepository,
   patientId: string,
   consultationId: string,
   variant: number,
 ) {
-  const input = {
+  issueReviewedDocument(
+    repo,
     patientId,
     consultationId,
-    medications: Array.from({ length: 1 + (variant % medicationExamples.length) }, (_, i) => ({
-      ...medicationExamples[(variant + i) % medicationExamples.length]!,
-      dosage: "Dose simulada",
-      frequency: "Frequência simulada",
-      duration: "Período simulado",
-      quantity: "Uma unidade simulada",
-    })),
-    notes: "Revisão e emissão simuladas pelo perfil clínico da carga.",
-  };
-  const { blocked, interactionWarnings } = repo.documents.previewPrescription(input);
-  if (blocked || interactionWarnings.length)
-    throw new Error("Receita sintética requer revisão de segurança.");
-  repo.documents.createPrescription(input);
+    syntheticPrescriptionContent({
+      medications: Array.from({ length: 1 + (variant % medicationExamples.length) }, (_, i) => ({
+        ...medicationExamples[(variant + i) % medicationExamples.length]!,
+        dosage: "Dose simulada",
+        frequency: "Frequência simulada",
+        duration: "Período simulado",
+        quantity: "Uma unidade simulada",
+        instructions: "",
+      })),
+      notes: "Revisão e emissão simuladas pelo perfil clínico da carga.",
+    }),
+  );
 }
 function issueDocuments(
   repo: NativeClinicalRepository,
@@ -112,24 +160,35 @@ function issueDocuments(
   consultationId: string,
   date: string,
 ) {
-  const link = { patientId, consultationId };
-  repo.documents.createExam({
-    ...link,
-    requestedExams: ["Hemoglobina", "Creatinina sérica"],
-    clinicalIndication: "Controle longitudinal da série sintética.",
-  });
-  repo.documents.createCertificate({
-    ...link,
-    certificateType: "attendance",
-    body: "Comparecimento registrado na consulta simulada.",
-    startDate: date,
-  });
+  issueReviewedDocument(
+    repo,
+    patientId,
+    consultationId,
+    syntheticExamRequestContent({
+      requestedExams: ["Hemoglobina", "Creatinina sérica"],
+      clinicalIndication: "Controle longitudinal da série sintética.",
+    }),
+  );
+  issueReviewedDocument(
+    repo,
+    patientId,
+    consultationId,
+    syntheticCertificateContent({
+      certificateType: "attendance",
+      purpose: { kind: "attendance", attendanceDate: date, startTime: null, endTime: null },
+      body: "",
+      startDate: null,
+      durationDays: null,
+      outsideEncounterReason: null,
+    }),
+  );
 }
 
 export function seedStressChart(
   vault: Vault,
   manifest: ChaoticClinicManifest,
   index: number,
+  clinicianSessions: ReadonlyMap<string, string>,
 ): void {
   const patient = manifest.patients[index]!;
   const clinician = manifest.accounts.clinicians[index % manifest.accounts.clinicians.length]!;
@@ -138,7 +197,9 @@ export function seedStressChart(
     name: clinician.name,
     role: "clinician",
   });
-  const repo = new NativeClinicalRepository(context);
+  const sessionId = clinicianSessions.get(clinician.id);
+  if (!sessionId) throw new Error("Sessão sintética do profissional ausente.");
+  const repo = new NativeClinicalRepository(context, LocalSymbolicPrescriptionProvider, sessionId);
   background(repo, patient, index);
   const previousActive = patient.encounterIds.active[0];
   if (previousActive) {

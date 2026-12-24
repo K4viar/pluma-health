@@ -1,13 +1,19 @@
+import { documentIssueSnapshotSchema } from "./document-issue";
+import { documentHeadSchema } from "./document-identity";
 import { hasUpdateFields } from "../schema";
 import { withFieldDefault } from "../schema";
 import { Struct, Schema } from "effect";
 import { idSchema, isoDateTimeSchema } from "../shared";
+import { examRequestPurposeSchema } from "./document-purpose-fields";
 
 export const examRequestSchema = Schema.Struct({
+  issue: Schema.optionalKey(documentIssueSnapshotSchema),
+  sourceHead: Schema.optionalKey(documentHeadSchema),
   id: idSchema,
   patientId: idSchema,
   consultationId: Schema.NullOr(idSchema),
   outsideEncounterReason: Schema.NullOr(Schema.String),
+  purpose: Schema.optionalKey(examRequestPurposeSchema),
   requestedExams: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)))
     .pipe(Schema.mutable)
     .check(Schema.isMinLength(1)),

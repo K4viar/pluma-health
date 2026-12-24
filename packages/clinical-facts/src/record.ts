@@ -571,6 +571,21 @@ function validateDocumentApproval(
   reason: string,
   tombstone: boolean,
 ): void {
+  if ("sourceHead" in entity && entity.sourceHead !== undefined)
+    throw new ClinicalFactError("invalid-fact");
+  if ("issue" in entity && entity.issue) {
+    const issue = entity.issue;
+    if (
+      issue.reviewedByUserId !== actor.id ||
+      issue.issuedAt !== entity.updatedAt ||
+      issue.previousSourceHead !== previous?.revision.head ||
+      (issue.identity.subject.kind === "patient" &&
+        issue.identity.subject.patientId !== entity.patientId) ||
+      (previous ? issue.operation === "create" : issue.operation !== "create")
+    )
+      throw new ClinicalFactError("invalid-fact");
+  } else if (previous && "issue" in previous.entity && previous.entity.issue)
+    throw new ClinicalFactError("invalid-fact");
   if (!type.startsWith("EncounterDocument")) return;
   const next = Schema.decodeUnknownSync(encounterDocumentSchema)(entity);
   const original = previous
@@ -599,6 +614,8 @@ function validateDocumentApproval(
           renderedHtml: next.renderedHtml,
           updatedAt: next.updatedAt,
           certification: approval,
+          ...(next.issue && { issue: next.issue }),
+          ...(next.purpose && { purpose: next.purpose }),
         },
         next,
       )

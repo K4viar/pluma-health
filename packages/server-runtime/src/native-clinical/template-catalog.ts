@@ -1,7 +1,9 @@
 import type { DocumentTemplate } from "@pluma/contracts/clinical/library";
+import type { PurposeTemplateKind } from "@pluma/contracts/clinical/document-purpose-fields";
 
 const catalog: ReadonlyArray<{
   key: number;
+  purpose?: PurposeTemplateKind;
   id?: string;
   title: string;
   category: string;
@@ -394,10 +396,108 @@ const catalog: ReadonlyArray<{
       "Plano acordado e acompanhamento",
     ],
   },
+  {
+    key: 101,
+    purpose: "attendance",
+    title: "Comparecimento médico",
+    category: "Documento estruturado",
+    specialty: "Geral",
+    description:
+      "Seleção explícita da finalidade; o formulário estruturado exige conferência, revisão e validação antes da emissão.",
+    headings: ["Data de comparecimento", "Entrada e saída opcionais", "Identificação conferida"],
+  },
+  {
+    key: 102,
+    purpose: "medical_leave",
+    title: "Afastamento médico",
+    category: "Documento estruturado",
+    specialty: "Geral",
+    description:
+      "Seleção explícita da finalidade; o formulário estruturado exige conferência, revisão e validação antes da emissão.",
+    headings: ["Data inicial", "Dias de afastamento", "Diagnóstico somente com base declarada"],
+  },
+  {
+    key: 103,
+    purpose: "accompaniment",
+    title: "Acompanhamento médico",
+    category: "Documento estruturado",
+    specialty: "Geral",
+    description:
+      "Seleção explícita da finalidade; o formulário estruturado exige conferência, revisão e validação antes da emissão.",
+    headings: ["Data e dias de acompanhamento", "Identificação distinta do acompanhante"],
+  },
+  {
+    key: 104,
+    purpose: "health_statement",
+    title: "Atestado de saúde (não ocupacional)",
+    category: "Documento estruturado",
+    specialty: "Geral",
+    description:
+      "Seleção explícita da finalidade; o formulário estruturado exige conferência, revisão e validação antes da emissão.",
+    headings: ["Data de avaliação", "Finalidade concreta", "Condição avaliada pelo médico"],
+  },
+  {
+    key: 105,
+    purpose: "exam_request",
+    title: "Solicitação de exames",
+    category: "Documento estruturado",
+    specialty: "Geral",
+    description:
+      "Seleção explícita da finalidade; o formulário estruturado exige conferência, revisão e validação antes da emissão.",
+    headings: ["Exames", "Indicação clínica", "Notas pertinentes"],
+  },
+  {
+    key: 106,
+    purpose: "referral",
+    title: "Encaminhamento médico estruturado",
+    category: "Documento estruturado",
+    specialty: "Geral",
+    description:
+      "Seleção explícita da finalidade; o formulário estruturado exige conferência, revisão e validação antes da emissão.",
+    headings: ["Destino", "Pergunta clínica", "Resumo e prioridade"],
+  },
+  {
+    key: 107,
+    purpose: "circumstantial_report",
+    title: "Relatório circunstanciado estruturado",
+    category: "Documento estruturado",
+    specialty: "Geral",
+    description:
+      "Seleção explícita da finalidade; o formulário estruturado exige conferência, revisão e validação antes da emissão.",
+    headings: [
+      "Destinatário e finalidade",
+      "Início do acompanhamento",
+      "Evolução, terapêutica e prognóstico",
+    ],
+  },
+  {
+    key: 108,
+    purpose: "specialized_report",
+    title: "Relatório especializado estruturado",
+    category: "Documento estruturado",
+    specialty: "Geral",
+    description:
+      "Seleção explícita da finalidade; o formulário estruturado exige conferência, revisão e validação antes da emissão.",
+    headings: [
+      "Destinatário e finalidade",
+      "Acompanhamento e diagnóstico autorizado",
+      "Exames, discussão, referências, legislação e conclusão",
+    ],
+  },
+  {
+    key: 109,
+    purpose: "guidance",
+    title: "Orientações ao paciente estruturadas",
+    category: "Documento estruturado",
+    specialty: "Geral",
+    description:
+      "Seleção explícita da finalidade; o formulário estruturado exige conferência, revisão e validação antes da emissão.",
+    headings: ["Orientações", "Retorno e sinais de alerta"],
+  },
 ];
 
 export function builtinDocumentTemplates(createdAt: string): DocumentTemplate[] {
-  return catalog.map(({ key, id, headings, title, category, specialty, description }) => ({
+  return catalog.map(({ key, id, headings, title, category, specialty, description, purpose }) => ({
     title,
     category,
     specialty,
@@ -405,6 +505,7 @@ export function builtinDocumentTemplates(createdAt: string): DocumentTemplate[] 
     id: id ?? `6c1a1000-0000-4000-8000-${String(key).padStart(12, "0")}`,
     scope: "organization",
     isBuiltin: true,
+    ...(purpose && { purposeTemplate: { kind: purpose, version: 1 as const } }),
     isFavorite: false,
     isDefault: false,
     usageCount: 0,

@@ -8,6 +8,7 @@ import { getClinicalRecord } from "@pluma/projections/record";
 import { validateNativeVaultOnOpen } from "@pluma/projections/integrity";
 import { nativeSystemAuditReducer } from "@pluma/projections/system-audit";
 import { newId } from "@pluma/shared/ids";
+import { clearDocumentReviews } from "../native-clinical/document-review";
 import { recoverVaultCreation } from "../vault/creation";
 import { acquireVaultLease, openVault, readCheckpoint } from "@pluma/vault-store";
 import type { Vault } from "@pluma/vault-store";
@@ -139,6 +140,7 @@ export function makeVaultLifecycleLayer(path: string, options: VaultLifecycleOpt
       const close = () => {
         manager.lock((held) => {
           generations.get(held)?.abort();
+          clearDocumentReviews(held);
           recordEvent(held, { type: "VaultLocked.v1", actor: null, data: {} });
         });
       };

@@ -19,7 +19,13 @@ import { listEncounterTranscriptTurns } from "@pluma/projections/longitudinal";
 import { Effect, Stream } from "effect";
 import { recognizeNemotronFrames } from "../src/services/nemotron-transcription";
 import { RecordingTranscripts } from "../src/services/recording-transcripts";
-import { readLocalAuthState, syncVaultMetaIntoSystemState } from "../src/auth/local-auth";
+import {
+  createInitialLocalAdmin,
+  readLocalAuthState,
+  signInWithPassword,
+  syncVaultMetaIntoSystemState,
+} from "../src/auth/local-auth";
+import type { PrepareDocumentReview } from "@pluma/contracts/clinical/document-review";
 import {
   readAudioReviewTelemetry,
   refreshAudioReviewTelemetry,
@@ -62,7 +68,29 @@ async function fixture() {
 }
 
 test("encounter and manual prescription contexts preserve renal cutoffs and read only relevant chart projections", async () => {
-  const { vault, perform, patientId } = await fixture();
+  const { vault, patientId } = await fixture();
+  const password = "SYNTHETIC_DOCUMENT_REVIEW_PASSWORD_73a1";
+  const admin = await createInitialLocalAdmin(vault, {
+    name: "Profissional sintético para revisão",
+    email: "clinical-review@example.invalid",
+    password,
+  });
+  const signed = await signInWithPassword(vault, { userId: admin.id, password });
+  const authenticated: NativeActor = {
+    id: signed.user.id,
+    name: signed.user.name,
+    role: signed.user.role,
+  };
+  const perform = <A>(work: (repo: NativeClinicalRepository) => A): A =>
+    vault.transaction(() =>
+      work(
+        new NativeClinicalRepository(
+          new ClinicalContext(vault, authenticated),
+          undefined,
+          signed.sessionId,
+        ),
+      ),
+    );
   perform((repo) => {
     const encounter = repo.encounters.start({ patientId });
     const lab = (analyte: string, value: number, unit: string, measuredAt: string) => {
@@ -122,9 +150,48 @@ test("encounter and manual prescription contexts preserve renal cutoffs and read
           },
         ],
       });
+    const input = (medicationName: string): PrepareDocumentReview => ({
+      target: { operation: "create" },
+      editorScope: {
+        kind: "active",
+        patientId,
+        consultationId: encounter.id,
+        expectedEncounterUpdatedAt: encounter.updatedAt,
+        expectedDraftRevision: null,
+      },
+      mode: "clinical_record",
+      content: {
+        kind: "prescription",
+        purpose: { kind: "prescription" },
+        medications: [
+          {
+            medicationName,
+            dosage: "simulada",
+            route: "oral",
+            frequency: "simulada",
+            duration: "simulada",
+            quantity: "1",
+            instructions: "",
+          },
+        ],
+        notes: "",
+        outsideEncounterReason: null,
+      },
+    });
+    const unauthenticated = new NativeClinicalRepository(new ClinicalContext(vault, authenticated));
+    expect(() => unauthenticated.documentReviews.prepare(input("metformina"))).toThrow(
+      "Autenticação",
+    );
     expect(preview()).toMatchObject({
       blocked: true,
       alerts: expect.arrayContaining([
+        expect.objectContaining({ code: "metformin_egfr", severity: "blocking" }),
+      ]),
+    });
+    expect(repo.documentReviews.prepare(input("metformina"))).toMatchObject({
+      status: "blocked",
+      reviewId: null,
+      issues: expect.arrayContaining([
         expect.objectContaining({ code: "metformin_egfr", severity: "blocking" }),
       ]),
     });
@@ -135,8 +202,60 @@ test("encounter and manual prescription contexts preserve renal cutoffs and read
         expect.objectContaining({ code: "renal_data_missing", severity: "blocking" }),
       ]),
     });
+    expect(repo.documentReviews.prepare(input("metformina"))).toMatchObject({
+      status: "blocked",
+      reviewId: null,
+      issues: expect.arrayContaining([
+        expect.objectContaining({ code: "renal_data_missing", severity: "blocking" }),
+      ]),
+    });
+    expect(repo.documents.prescriptions(patientId)).toHaveLength(0);
+    const ordinaryInput = input("paracetamol");
+    const ordinaryContent = ordinaryInput.content;
+    if (ordinaryContent.kind !== "prescription") throw new Error("Unexpected document kind.");
+    expect(() =>
+      repo.documents.createPrescription({
+        patientId,
+        consultationId: encounter.id,
+        medications: ordinaryContent.medications,
+      }),
+    ).toThrow("Revise e confirme");
+    const review = repo.documentReviews.prepare(ordinaryInput);
+    expect(review.status).toBe("reviewable");
+    if (review.status !== "reviewable") throw new Error("Synthetic ordinary review blocked.");
+    const warningMessages = [
+      ...new Set(
+        review.issues.filter((issue) => issue.severity === "warning").map((issue) => issue.message),
+      ),
+    ];
+    const command = {
+      kind: "prescription",
+      reviewId: review.reviewId,
+      requestId: crypto.randomUUID(),
+      approved: true,
+      ...(warningMessages.length
+        ? {
+            warningOverride: {
+              acknowledged: true,
+              reviewedWarnings: warningMessages,
+              reason: "Revisão clínica sintética documentada",
+            },
+          }
+        : {}),
+    };
+    const issued = repo.documentReviews.confirm(command);
+    expect(issued.kind).toBe("prescription");
+    if (issued.kind !== "prescription") throw new Error("Unexpected document kind.");
+    expect(issued.entity.issue).toMatchObject({
+      mode: "clinical_record",
+      reviewedByUserId: authenticated.id,
+      regimeAssessment: { kind: "single", regime: "ordinary" },
+    });
+    expect(repo.documentReviews.confirm(command)).toEqual(issued);
+    expect(repo.documents.prescriptions(patientId)).toHaveLength(1);
+    expect(getClinicalRecord(vault, "prescription", issued.entity.id)?.revision.version).toBe(1);
   });
-});
+}, 15000);
 
 function appointment(patientId: string | null) {
   return {

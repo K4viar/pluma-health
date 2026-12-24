@@ -5,6 +5,7 @@ let saveCalls = 0;
 const { choosePatientFile, chooseKnowledgeFile, savePatientFile } =
   await import("../src/patient-files");
 const output = { fileName: "sintetico.txt", mimeType: "text/plain", content: "Dados sintéticos" };
+const sha = (bytes: string) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 const selection = {
   fileName: "sintetico.txt",
   mimeType: "text/plain",
@@ -161,7 +162,7 @@ test("small archive export still checks the patient, document, size and access e
 });
 
 test("a signed archive must still match the selected digest before passing original bytes and consent to SAF", async () => {
-  const sha256 = "a".repeat(64);
+  const sha256 = new Bun.CryptoHasher("sha256").update("%PDF").digest("hex");
   const signature = {
     provider: "a1",
     policyOid: "2.16.76.1.7.1.1.2.3",
@@ -196,7 +197,7 @@ test("a signed archive must still match the selected digest before passing origi
     },
   };
   const writes: unknown[][] = [];
-  patientFilePicker.save = async (...args) => {
+  patientFilePicker.saveVerified = async (...args) => {
     writes.push(args);
     return true;
   };
@@ -207,6 +208,103 @@ test("a signed archive must still match the selected digest before passing origi
   digest = sha256;
   expect(await saveSelectedPatientDocument(hub, signed.patientId, signed, true)).toBe(true);
   expect(writes).toEqual([
-    [signed.fileName, signed.mimeType, signed.contentBase64, true, true, deadline],
+    [
+      signed.fileName,
+      signed.mimeType,
+      signed.contentBase64,
+      sha256,
+      signed.sizeBytes,
+      true,
+      deadline,
+    ],
   ]);
+});
+
+test("a detached original verifies both bytes before SAF, and a cancelled second chooser reports an incomplete pair", async () => {
+  const pdfBytes = "%PDF";
+  const p7sBytes = "synthetic-cms";
+  const signature = {
+    ...archive,
+    id: "p7s",
+    fileName: "original.p7s",
+    mimeType: "application/pkcs7-signature" as const,
+    sizeBytes: p7sBytes.length,
+    contentBase64: Buffer.from(p7sBytes).toString("base64"),
+  };
+  const document = {
+    ...archive,
+    id: "pdf",
+    fileName: "original.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: pdfBytes.length,
+    contentBase64: Buffer.from(pdfBytes).toString("base64"),
+    signedPdf: {
+      provider: "serpro",
+      policyOid: "2.16.76.1.7.1.1.2.3",
+      sourceKind: "prescription",
+      sourceId: "synthetic-source",
+      sourceHead: "A".repeat(43),
+      patientHead: "B".repeat(43),
+      sha256: sha(pdfBytes),
+      contentSha256: sha(pdfBytes),
+      certificateSha256: "c".repeat(64),
+      evidenceDocumentId: "evidence",
+      signerUserId: "tester",
+      verifiedAt: archive.createdAt,
+      detachedSignatureDocumentId: signature.id,
+      detachedSignature: {
+        id: signature.id,
+        sizeBytes: signature.sizeBytes,
+        sha256: sha(p7sBytes),
+        mimeType: signature.mimeType,
+      },
+    } as const,
+  };
+  let epoch = 1;
+  let current = signature;
+  const hub = {
+    ...noTimeout,
+    http: { accessEpoch: () => epoch },
+    documents: {
+      getPatientDocument: async (id: string) => ({
+        patientDocument: id === document.id ? document : current,
+      }),
+    },
+  };
+  const writes: unknown[][] = [];
+  let cancelSecond = true;
+  patientFilePicker.saveVerified = async (...args) => {
+    writes.push(args);
+    return args[0] === document.fileName || !cancelSecond;
+  };
+  current = { ...signature, contentBase64: Buffer.alloc(signature.sizeBytes).toString("base64") };
+  await expect(
+    saveSelectedPatientDocument(hub, document.patientId, document, true),
+  ).rejects.toThrow("original arquivado");
+  expect(writes).toEqual([]);
+  current = { ...signature, patientId: "wrong" };
+  await expect(
+    saveSelectedPatientDocument(hub, document.patientId, document, true),
+  ).rejects.toThrow();
+  expect(writes).toEqual([]);
+  current = signature;
+  const partial = await saveSelectedPatientDocument(hub, document.patientId, document, true);
+  expect(partial).toMatchObject({ status: "pdf_only", documentId: document.id, epoch });
+  expect(writes.map((args) => [args[0], args[2], args[3], args[5]])).toEqual([
+    [document.fileName, document.contentBase64, sha(pdfBytes), false],
+    [signature.fileName, signature.contentBase64, sha(p7sBytes), false],
+  ]);
+  if (typeof partial !== "object") throw new Error("Expected partial save");
+  cancelSecond = false;
+  writes.length = 0;
+  expect(await saveSelectedPatientDocument(hub, document.patientId, document, true, partial)).toBe(
+    true,
+  );
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.[0]).toBe(signature.fileName);
+  epoch++;
+  await expect(
+    saveSelectedPatientDocument(hub, document.patientId, document, true, partial),
+  ).rejects.toThrow("par selecionado mudou");
+  expect(writes).toHaveLength(1);
 });

@@ -1,3 +1,4 @@
+import type { EditorScope } from "@pluma/contracts/clinical/document-review";
 import type { ClinicalFormDraftType } from "@pluma/contracts/consultation";
 import { jsonValueSchema } from "@pluma/contracts/shared";
 import { stableJsonStringify } from "@pluma/shared/json";
@@ -79,20 +80,68 @@ export function usePrivateForm<A>(
       throw new Error("O contexto do formulário mudou.");
     return handle;
   };
+  const current = () => {
+    const payload = assertCurrent().snapshot().payload;
+    return payload === null ? null : Schema.decodeUnknownSync(schema)(payload);
+  };
+  const updateCurrent = (transform: (value: A | null) => A | null) => {
+    const value = current();
+    const next = transform(value);
+    if (next !== null && next !== value)
+      assertCurrent().edit(Schema.decodeUnknownSync(payloadSchema)(next));
+  };
   const token = stableJsonStringify(state?.payload ?? null);
-  const confirmed = async (reviewedToken: string = token) => {
+  const assertVersion = (reviewedToken: string) => {
     const entry = assertCurrent();
     if (
       incompatible ||
-      !state?.payload ||
+      !entry.snapshot().payload ||
       stableJsonStringify(entry.snapshot().payload) !== reviewedToken
     )
       throw new Error("Revise a versão atual do formulário.");
+    return entry;
+  };
+  const confirmed = async (reviewedToken: string = token) => {
+    const entry = assertVersion(reviewedToken);
+    if (!entry.snapshot().payload) throw new Error("Revise a versão atual do formulário.");
     const expectedRevision = await entry.flush();
     assertCurrent();
     if (stableJsonStringify(entry.snapshot().payload) !== reviewedToken)
       throw new Error("Revise a versão atual do formulário.");
     return expectedRevision;
+  };
+  const currentReviewScope = (): EditorScope => {
+    const entry = assertCurrent();
+    if (!encounterContext) throw new Error("O contexto do formulário mudou.");
+    if (encounterContext.kind === "outside")
+      return { kind: "outside", patientId: patient.id, consultationId: null };
+    return {
+      kind: "active",
+      patientId: patient.id,
+      consultationId: encounterContext.encounter.id,
+      expectedEncounterUpdatedAt: encounterContext.revision,
+      expectedDraftRevision: entry.confirmedRevision(),
+    };
+  };
+  const assertPreparedReview = (reviewedToken: string, scope: EditorScope) => {
+    const entry = assertVersion(reviewedToken);
+    if (
+      (scope.kind === "active" && entry.hasUnconfirmed()) ||
+      stableJsonStringify(currentReviewScope()) !== stableJsonStringify(scope)
+    )
+      throw new Error("O contexto ou a revisão do rascunho mudou. Revise novamente.");
+  };
+  const scopeForReview = async (reviewedToken: string): Promise<EditorScope> => {
+    await confirmed(reviewedToken);
+    assertVersion(reviewedToken);
+    return currentReviewScope();
+  };
+  const consumed = (reviewedToken: string = token) => {
+    const entry = assertCurrent();
+    const payload = entry.snapshot().payload;
+    if (stableJsonStringify(payload) !== reviewedToken) return false;
+    entry.consumed(payload);
+    return true;
   };
   return {
     value: decoded?._tag === "Some" ? decoded.value : null,
@@ -103,9 +152,14 @@ export function usePrivateForm<A>(
       (state.phase === "ready" || state.phase === "pending" || state.phase === "saving"),
     edit: (value: A) => assertCurrent().edit(Schema.decodeUnknownSync(payloadSchema)(value)),
     token,
+    current,
+    updateCurrent,
     confirmed,
+    assertVersion,
+    assertPreparedReview,
+    scopeForReview,
     clear: () => assertCurrent().discard(state?.payload ?? null),
-    consumed: () => assertCurrent().consumed(state?.payload ?? null),
+    consumed,
     assertCurrent,
     notice:
       handle && state ? (

@@ -12,6 +12,7 @@ import {
 
 const patient: Patient = {
   id: "3c76142e-1d61-4d20-9619-b7148fd26db6",
+  revision: { factId: "3c76142e-1d61-4d20-9619-b7148fd26db6", head: "A".repeat(43), version: 1 },
   fullName: "Joana da Silva",
   dateOfBirth: "1990-03-20",
   sexGender: "female",

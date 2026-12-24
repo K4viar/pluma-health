@@ -1,3 +1,4 @@
+import type { ConfirmDocumentReview } from "@pluma/contracts/clinical/document-review";
 import {
   extractProtocolDraftOptions,
   filterRxCatalog,
@@ -14,11 +15,26 @@ import type { RxProtocol } from "@pluma/contracts/rx/protocol";
 import type { JsonValue } from "@pluma/contracts/shared";
 import { EmbeddedScoreCard } from "@pluma/medcalc-ui/embedded-score-card.tsx";
 import { DotCircle, DotSquare, keyedJsonItems, NoiseRings, RxProposalCard } from "@pluma/ui";
-import { PrescriptionSafetyBlockedError } from "@pluma/client-runtime";
+import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
+import type { DocumentReviewResult } from "@pluma/contracts/clinical/document-review";
+import {
+  initialReviewOptions,
+  assertPreparedRxReview,
+  assertConfirmedRxReview,
+  exactRxConfirmCommand,
+  reviewLayoutRequest,
+  reviewIdentityCheck,
+  reviewOptionsError,
+} from "@pluma/client-runtime/document-review-ui";
+import { CanonicalDocumentReview, DocumentReviewOptions } from "./document-review-ui";
+import { EmissionReviewDialog } from "./emission-review-dialog";
+import { useChartCommitGuard } from "./chart-commit-guard";
+import { getAccessEpoch } from "../../lib/access-scope";
+import { stableJsonStringify } from "@pluma/shared/json";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { BookOpen, FilePlus2, Plus, Search, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   Badge,
   Button,
@@ -32,7 +48,9 @@ import {
   clinicalApi,
   getAiSettings,
   listRxCatalog,
-  previewPrescription,
+  getPatient,
+  getConsultation,
+  confirmDocumentReview,
   queryKeys,
 } from "../../lib/api";
 import { useAbortableRequest } from "../../lib/use-abortable-request";
@@ -55,6 +73,7 @@ const emptyMessages: Record<ProposalKind, string> = {
 
 export function EncounterAiSidebar({
   encounterId,
+  aiChoiceAt,
   audioReview,
   liveProposals,
   receiveProposal,
@@ -71,6 +90,7 @@ export function EncounterAiSidebar({
   onApplyRxDraft,
 }: {
   encounterId: string;
+  aiChoiceAt: string | null;
   audioReview: EncounterAudioReview;
   liveProposals: Readonly<Record<string, EncounterProposalEvent>>;
   receiveProposal: (event: EncounterProposalEvent) => void;
@@ -351,6 +371,7 @@ export function EncounterAiSidebar({
                     key={current.proposal.proposalId}
                     proposal={current.proposal}
                     encounterId={encounterId}
+                    aiChoiceAt={aiChoiceAt}
                     canPrescribe={canPrescribe}
                     onApproved={onPrescriptionApproved}
                     review={audioReview}
@@ -742,30 +763,40 @@ function RxReview({
   proposal,
   review,
   encounterId,
+  aiChoiceAt,
   canPrescribe,
   onApproved,
 }: {
   proposal: PrescriptionProposal;
   review: EncounterAudioReview;
   encounterId: string;
+  aiChoiceAt: string | null;
   canPrescribe: boolean;
   onApproved: () => Promise<void>;
 }) {
+  const guard = useChartCommitGuard();
+  const patientQuery = useQuery({
+    queryKey: queryKeys.patient(proposal.patientId),
+    queryFn: () => getPatient(proposal.patientId),
+  });
+  const patient = patientQuery.data?.patient;
+  const subject =
+    patient?.id === proposal.patientId
+      ? { name: patient.fullName, cpf: patient.documentId, sourceHead: patient.revision.head }
+      : null;
+  const [options, setOptions] = useState(initialReviewOptions);
+  const confirmation = useRef<ConfirmDocumentReview | null>(null);
   const [selection, setSelection] = useState(() =>
     proposal.medications.map((item) => ({ selected: !item.conditional, quantity: "" })),
   );
-  const [chartWarnings, setChartWarnings] = useState<string[]>([]);
+  const [prepared, setPrepared] = useState<{
+    result: DocumentReviewResult;
+    requestId: string;
+    intent: string;
+    warnings: string[];
+  } | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const [reason, setReason] = useState("");
-  const reviewedWarnings = [
-    ...new Set([
-      ...chartWarnings,
-      ...proposal.alerts
-        .filter(({ severity }) => severity === "warning")
-        .map(({ message }) => message),
-    ]),
-  ];
-  const requiresOverride = reviewedWarnings.length > 0;
   const selected = proposal.medications.flatMap((item, index) => {
     const entry = selection[index];
     return entry?.selected ? [{ item, quantity: entry.quantity.trim() }] : [];
@@ -774,64 +805,149 @@ function RxReview({
     selected.length > 0 &&
     new Set(selected.map(({ item }) => item.dcb)).size === selected.length &&
     selected.every(({ quantity }) => quantity.length > 0);
-  const ready =
-    selectionValid && (!requiresOverride || (acknowledged && reason.trim().length >= 5));
+  const optionsError = subject
+    ? reviewOptionsError(options, subject)
+    : "Aguarde a identificação do paciente.";
   const blocked =
     proposal.blocked || proposal.alerts.some(({ severity }) => severity === "blocking");
-  const approve = useMutation({
-    mutationFn: async () => {
-      if (blocked || !canPrescribe || !ready)
-        throw new Error("Revise os medicamentos e alertas antes de aprovar.");
-      const {
-        interactionWarnings,
-        alerts,
-        blocked: previewBlocked,
-      } = await previewPrescription({
+  const epoch = getAccessEpoch();
+  const intent = stableJsonStringify([
+    epoch,
+    proposal.proposalId,
+    aiChoiceAt,
+    selection,
+    options,
+    subject?.sourceHead,
+    canPrescribe,
+  ]);
+  const live = useRef<string | null>(intent);
+  useLayoutEffect(() => {
+    live.current = intent;
+    return () => {
+      live.current = null;
+    };
+  }, [intent, live]);
+  const currentReview = prepared?.intent === intent ? prepared : null;
+  const assertIntent = (reviewedIntent: string) => {
+    if (
+      !canPrescribe ||
+      blocked ||
+      proposal.pendingReview?.length ||
+      live.current !== reviewedIntent ||
+      epoch === null ||
+      getAccessEpoch() !== epoch
+    )
+      throw new Error("O contexto ou a seleção mudou. Revise novamente.");
+    guard({ patientId: proposal.patientId, consultationId: encounterId });
+  };
+  const getVerifiedEncounter = async (reviewedIntent: string) => {
+    assertIntent(reviewedIntent);
+    const { consultation } = await getConsultation(encounterId);
+    assertIntent(reviewedIntent);
+    if (
+      consultation.patientId !== proposal.patientId ||
+      !matchesConsultationAiGrant(consultation, aiChoiceAt)
+    )
+      throw new Error("A escolha de IA ou o atendimento mudou.");
+    return consultation;
+  };
+  const prepare = useMutation({
+    mutationFn: async (reviewedIntent: string) => {
+      if (!subject || !selectionValid)
+        throw new Error("Confira os medicamentos e a identificação.");
+      const encounter = await getVerifiedEncounter(reviewedIntent);
+      const identityCheck = reviewIdentityCheck(options, subject);
+      const editorScope = {
+        kind: "active" as const,
         patientId: proposal.patientId,
         consultationId: encounterId,
-        outsideEncounterReason: null,
-        notes: "",
-        medications: selected.map(({ item, quantity }) => ({
-          medicationName: item.dcb,
-          dosage: `${item.dose.value} ${item.dose.unit}`,
-          route: item.route,
-          frequency: item.frequency,
-          duration: item.duration,
-          quantity,
-          instructions: item.instructions ?? "",
-        })),
-      });
-      if (previewBlocked)
-        throw new Error(
-          alerts
-            .filter(({ severity }) => severity === "blocking")
-            .map(({ message }) => message)
-            .join(" "),
-        );
-      if (
-        interactionWarnings.length !== chartWarnings.length ||
-        interactionWarnings.some((warning) => !chartWarnings.includes(warning))
-      ) {
-        setChartWarnings(interactionWarnings);
-        setAcknowledged(false);
-        setReason("");
-        throw new Error("Revise os alertas do prontuário antes de aprovar.");
-      }
-      await clinicalApi.approveRx(encounterId, {
+        expectedEncounterUpdatedAt: encounter.updatedAt,
+        expectedDraftRevision: null,
+      };
+      const result = await clinicalApi.prepareRxReview(encounterId, {
         proposalId: proposal.proposalId,
         selectedMedications: selected.map(({ item }) => item.dcb),
         quantities: selected.map(({ quantity }) => quantity),
-        ...(requiresOverride && {
-          warningOverride: { acknowledged: true, reviewedWarnings, reason: reason.trim() },
-        }),
+        editorScope,
+        mode: options.mode,
+        ...(identityCheck && { identityCheck }),
+        ...reviewLayoutRequest(options),
       });
+      assertPreparedRxReview(result, {
+        subject,
+        identityCheck,
+        editorScope,
+        target: { operation: "create" },
+        mode: options.mode,
+        layout: options.layout,
+        proposal: {
+          proposalId: proposal.proposalId,
+          protocolId: proposal.protocolId,
+          medications: selected.map(({ item, quantity }) => ({
+            medicationName: item.dcb,
+            quantity,
+          })),
+        },
+      });
+      const current = await getVerifiedEncounter(reviewedIntent);
+      if (current.updatedAt !== encounter.updatedAt)
+        throw new Error("O atendimento mudou. Revise novamente.");
+      return {
+        result,
+        requestId: crypto.randomUUID(),
+        intent: reviewedIntent,
+        warnings: [
+          ...new Set(
+            result.issues.filter((item) => item.severity === "warning").map((item) => item.message),
+          ),
+        ],
+      };
     },
-    onSuccess: onApproved,
+    onSuccess: (result) => {
+      if (live.current !== result.intent) return;
+      setPrepared(result);
+      setAcknowledged(false);
+      setReason("");
+    },
   });
+  const approve = useMutation({
+    mutationFn: async (reviewed: NonNullable<typeof prepared>) => {
+      const encounter = await getVerifiedEncounter(reviewed.intent);
+      const scope = reviewed.result.snapshot.editorScope;
+      if (
+        reviewed.result.status !== "reviewable" ||
+        scope.kind !== "active" ||
+        scope.expectedEncounterUpdatedAt !== encounter.updatedAt
+      )
+        throw new Error("A revisão mudou ou está bloqueada.");
+      const command = exactRxConfirmCommand(
+        confirmation.current,
+        reviewed.result,
+        reviewed.requestId,
+        acknowledged,
+        reason,
+      );
+      confirmation.current = command;
+      const result = await confirmDocumentReview(command);
+      assertConfirmedRxReview(result, reviewed.result);
+      return result;
+    },
+    onSuccess: async (_result, reviewed) => {
+      if (live.current !== reviewed.intent) return;
+      setPrepared(null);
+      await onApproved();
+    },
+  });
+  const busy = prepare.isPending || approve.isPending;
+  const resetReview = () => {
+    setPrepared(null);
+    setAcknowledged(false);
+    setReason("");
+  };
   return (
     <div className="grid gap-2">
       {!blocked && canPrescribe && !approve.isSuccess ? (
-        <fieldset className="grid gap-2" disabled={approve.isPending}>
+        <fieldset className="grid gap-2" disabled={busy}>
           <legend className="text-sm font-medium">Medicamentos e quantidades para emissão</legend>
           {keyedJsonItems(proposal.medications).map(({ item, key }, index) => (
             <div className="grid gap-2" key={key}>
@@ -845,9 +961,7 @@ function RxReview({
                         i === index ? { ...entry, selected: event.target.checked } : entry,
                       ),
                     );
-                    setChartWarnings([]);
-                    setAcknowledged(false);
-                    setReason("");
+                    resetReview();
                     approve.reset();
                   }}
                 />
@@ -859,43 +973,30 @@ function RxReview({
                   <Input
                     value={selection[index]?.quantity ?? ""}
                     maxLength={120}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      const quantity = event.target.value;
                       setSelection((current) =>
-                        current.map((entry, i) =>
-                          i === index ? { ...entry, quantity: event.target.value } : entry,
-                        ),
-                      )
-                    }
+                        current.map((entry, i) => (i === index ? { ...entry, quantity } : entry)),
+                      );
+                      resetReview();
+                    }}
                   />
                 </Field>
               ) : null}
             </div>
           ))}
-          {requiresOverride ? (
-            <div className="grid gap-2 rounded-md border border-clinical-warning p-3">
-              {chartWarnings.map((warning) => (
-                <p className="text-sm" key={warning}>
-                  {warning}
-                </p>
-              ))}
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={acknowledged}
-                  onChange={(event) => setAcknowledged(event.target.checked)}
-                />
-                Revisei os alertas e confirmo a decisão de prescrever.
-              </label>
-              <Field label="Motivo da decisão clínica">
-                <Input
-                  minLength={5}
-                  maxLength={1000}
-                  value={reason}
-                  onChange={(event) => setReason(event.target.value)}
-                />
-              </Field>
-            </div>
-          ) : null}
+          {subject && (
+            <DocumentReviewOptions
+              options={options}
+              subject={subject}
+              disabled={busy}
+              onChange={(value) => {
+                setOptions(value);
+                resetReview();
+              }}
+            />
+          )}
+          {optionsError && <p className="text-sm text-clinical-muted">{optionsError}</p>}
         </fieldset>
       ) : null}
       <RxProposalCard
@@ -905,18 +1006,37 @@ function RxReview({
             ?.filter((item) => item.targetPath === path)
             .map((item) => <ReviewLink key={item.uncertaintyId} item={item} review={review} />)
         }
-        approving={approve.isPending}
+        approving={busy}
+        approvalLabel="Revisar emissão proposta"
         approved={approve.isSuccess}
         {...(canPrescribe &&
           !proposal.pendingReview?.length &&
           !blocked &&
-          ready && { onApprove: () => approve.mutate() })}
-        errorMessage={
-          approve.error instanceof PrescriptionSafetyBlockedError
-            ? `Prescrição bloqueada por segurança. ${approve.error.message}`
-            : (approve.error?.message ?? null)
-        }
+          selectionValid &&
+          !optionsError && { onApprove: () => prepare.mutate(intent) })}
+        errorMessage={prepare.error?.message ?? approve.error?.message ?? null}
       />
+      {currentReview && patient && (
+        <EmissionReviewDialog
+          title="Conferir emissão proposta"
+          patient={patient}
+          warnings={currentReview.warnings}
+          alerts={currentReview.result.snapshot.prescriptionSafety?.alerts ?? []}
+          blocked={currentReview.result.status === "blocked"}
+          acknowledged={acknowledged}
+          acknowledgementReason={reason}
+          pending={approve.isPending}
+          decisionLocked={approve.variables?.requestId === currentReview.requestId}
+          error={approve.error}
+          confirmLabel="Confirmar emissão"
+          onAcknowledged={setAcknowledged}
+          onAcknowledgementReason={setReason}
+          onCancel={resetReview}
+          onConfirm={() => approve.mutate(currentReview)}
+        >
+          <CanonicalDocumentReview review={currentReview.result} />
+        </EmissionReviewDialog>
+      )}
     </div>
   );
 }

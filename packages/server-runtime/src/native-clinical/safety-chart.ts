@@ -1,5 +1,6 @@
 import type { ReviewCategory, SafetyReviewState } from "@pluma/contracts/patient-safety";
 import type { ClinicalContext } from "./context";
+import { enrichPrescribingContext } from "@pluma/clinical-domain/prescription-assessment";
 export function safetyChart(context: ClinicalContext, patientId: string) {
   const summary = context.find("clinicalSummary", patientId)?.entity;
   const records = context.list("patientSafety", patientId);
@@ -39,7 +40,7 @@ export function safetyChart(context: ClinicalContext, patientId: string) {
 }
 export function prescribingLists(chart: ReturnType<typeof safetyChart>) {
   const active = chart.entries.filter((e) => e.status === "active");
-  return {
+  return enrichPrescribingContext({
     activeAllergies: active
       .filter((e) => e.category === "allergy")
       .map(({ label }) => ({ substance: label })),
@@ -47,5 +48,5 @@ export function prescribingLists(chart: ReturnType<typeof safetyChart>) {
       .filter((e) => e.category === "medication")
       .map(({ label }) => ({ name: label })),
     requiresSafetyReview: chart.reviews.some((r) => r.state === "needs_review"),
-  };
+  });
 }

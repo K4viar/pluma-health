@@ -1,13 +1,16 @@
 import { activeSignedDocument } from "@pluma/client-runtime/operations";
+import type {
+  DocumentOutput,
+  DocumentOutputInput,
+} from "@pluma/contracts/clinical/document-review";
+import type { Letterhead } from "@pluma/contracts/clinical/encounter-documents";
 import { SignedPdfActions } from "./signed-pdf-actions";
 import { VidaasSigningPanel } from "./vidaas-signing-panel";
-import type { Letterhead } from "@pluma/contracts/clinical/encounter-documents";
-import { useLocation } from "@tanstack/react-router";
-import { getLetterhead } from "../lib/api/encounter-documents";
-import { PlumaMark } from "@pluma/ui";
-import { useQuery } from "@tanstack/react-query";
-import { Printer, Share2 } from "lucide-react";
-import { useState } from "react";
+import { keyedJsonItems, PlumaMark } from "@pluma/ui";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Printer } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   getAppSettings,
   getCertificate,
@@ -15,266 +18,310 @@ import {
   getExamRequest,
   getPatient,
   getPrescription,
+  getDocumentOutput,
   listPatientSafetyEntries,
   listPatientDocuments,
   queryKeys,
 } from "../lib/api";
 import { Button, EmptyState, LoadingNotice, Panel } from "../components/ui/primitives";
-import {
-  buildSignedEncounterDocuments,
-  ShareSignedDocumentsDialog,
-} from "./encounters/patient-document-share";
+import { useAccessScope } from "../lib/access-scope";
+import { clientRuntime } from "../connection/runtime";
 
 type PrintKind = "prescription" | "examRequest" | "certificate" | "chartSummary";
+type FormalKind = Exclude<PrintKind, "chartSummary">;
+type ApprovedOutput = Exclude<DocumentOutput, { status: "blocked" }>;
 
 export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
-  const [sharing, setSharing] = useState(false);
-  const search = useLocation({ select: (location) => location.searchStr });
-  const letterheadId = new URLSearchParams(search).get("letterheadId");
-  const custom = useQuery({
-    queryKey: [...queryKeys.letterheads, letterheadId ?? ""],
-    queryFn: () => getLetterhead(letterheadId ?? ""),
-    enabled: Boolean(letterheadId),
+  const { epoch, blocked } = useAccessScope();
+  if (blocked || clientRuntime.http.accessEpoch() !== epoch)
+    return <EmptyState>Acesso indisponível.</EmptyState>;
+  return kind === "chartSummary" ? (
+    <ChartSummaryPage key={id + epoch} id={id} />
+  ) : (
+    <FormalPrintPage key={JSON.stringify([kind, id, epoch])} kind={kind} id={id} epoch={epoch} />
+  );
+}
+
+async function readSource(kind: FormalKind, id: string) {
+  if (kind === "prescription") return (await getPrescription(id)).prescription;
+  if (kind === "examRequest") return (await getExamRequest(id)).examRequest;
+  return (await getCertificate(id)).medicalCertificate;
+}
+
+function OutputDocument({ output, paper }: { output: ApprovedOutput; paper: boolean }) {
+  return (
+    <div style={output.marginMm ? { padding: `${output.marginMm}mm` } : undefined}>
+      {output.logoDataUrl && (
+        <img
+          src={output.logoDataUrl}
+          alt="Logomarca do timbrado revisado"
+          className="max-h-20 max-w-32 object-contain mb-4"
+        />
+      )}
+      <h1 className="font-serif text-xl font-semibold text-clinical-text">{output.title}</h1>
+      <p className="mt-4 whitespace-pre-wrap break-words text-sm">{output.text}</p>
+      {paper ? (
+        <footer className="mt-8 break-inside-avoid border-t border-clinical-border pt-3 text-xs">
+          Documento em papel sem assinatura digital. É necessária a assinatura manuscrita do
+          profissional identificado.
+        </footer>
+      ) : (
+        <p className="mt-4 font-semibold text-sm">
+          Prévia sem validade digital. Não entregar ou dispensar.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function printWithGrant(output: ApprovedOutput, setGrant: (grant: ApprovedOutput | null) => void) {
+  flushSync(() => setGrant(output));
+  try {
+    window.print();
+  } finally {
+    flushSync(() => setGrant(null));
+  }
+}
+
+function FormalPrintPage({ kind, id, epoch }: { kind: FormalKind; id: string; epoch: number }) {
+  const sourceKind = kind === "certificate" ? "medicalCertificate" : kind;
+  const sourceQuery = useQuery({
+    queryKey: queryKeys.print(kind, id),
+    queryFn: () => readSource(kind, id),
+    refetchOnMount: "always",
   });
-  const letterhead = custom.data?.letterhead;
-  const settings = useQuery({ queryKey: queryKeys.appSettings, queryFn: getAppSettings });
-  const prescription = useQuery({
-    queryKey: queryKeys.print("prescription", id),
-    queryFn: () => getPrescription(id),
-    enabled: kind === "prescription",
-  });
-  const examRequest = useQuery({
-    queryKey: queryKeys.print("exam-request", id),
-    queryFn: () => getExamRequest(id),
-    enabled: kind === "examRequest",
-  });
-  const certificate = useQuery({
-    queryKey: queryKeys.print("certificate", id),
-    queryFn: () => getCertificate(id),
-    enabled: kind === "certificate",
-  });
-  const patientId =
-    kind === "chartSummary"
-      ? id
-      : (prescription.data?.prescription.patientId ??
-        examRequest.data?.examRequest.patientId ??
-        certificate.data?.medicalCertificate.patientId ??
-        "");
-  const patient = useQuery({
-    queryKey: queryKeys.print("patient", patientId),
-    queryFn: () => getPatient(patientId),
-    enabled: Boolean(patientId),
+  const source = sourceQuery.data;
+  const patientId = source?.patientId ?? "";
+  const input: DocumentOutputInput | undefined = source?.sourceHead
+    ? { kind: sourceKind, sourceId: id, patientId, expectedSourceHead: source.sourceHead }
+    : undefined;
+  const output = useQuery({
+    queryKey: [...queryKeys.print("document-output", id), input?.expectedSourceHead ?? ""],
+    enabled: !!input,
+    queryFn: () => getDocumentOutput(input!),
+    refetchOnMount: "always",
+    retry: false,
   });
   const archives = useQuery({
     queryKey: queryKeys.patientDocuments(patientId),
     queryFn: () => listPatientDocuments(patientId),
-    enabled: Boolean(patientId) && kind !== "chartSummary",
+    enabled: !!patientId,
     refetchOnMount: "always",
+    retry: false,
   });
-  const summary = useQuery({
-    queryKey: queryKeys.print("summary", patientId),
-    queryFn: () => getClinicalSummary(patientId),
-    enabled: kind === "chartSummary" && Boolean(patientId),
-  });
-  const safety = useQuery({
-    queryKey: queryKeys.print("safety", patientId),
-    queryFn: () => listPatientSafetyEntries(patientId),
-    enabled: kind === "chartSummary" && Boolean(patientId),
-  });
-
-  const appSettings = settings.data;
-  const patientData = patient.data?.patient;
-  const loading =
-    archives.isLoading ||
-    custom.isLoading ||
-    settings.isLoading ||
-    patient.isLoading ||
-    prescription.isLoading ||
-    examRequest.isLoading ||
-    certificate.isLoading ||
-    summary.isLoading ||
-    safety.isLoading;
-  const failed =
-    archives.isError ||
-    custom.isError ||
-    settings.isError ||
-    patient.isError ||
-    (kind === "prescription" && prescription.isError) ||
-    (kind === "examRequest" && examRequest.isError) ||
-    (kind === "certificate" && certificate.isError) ||
-    (kind === "chartSummary" && (summary.isError || safety.isError));
-
-  if (loading) {
-    return (
-      <LoadingNotice kind="read" size={22} className="py-4 text-sm text-clinical-muted">
-        Preparando impressão...
-      </LoadingNotice>
-    );
-  }
-
-  if (failed) {
-    return (
-      <EmptyState>
-        <p role="alert">
-          Não foi possível carregar todos os dados do documento. A impressão foi bloqueada para não
-          omitir informações clínicas.
-        </p>
-        <Button className="mt-3" variant="secondary" onClick={() => window.location.reload()}>
-          Tentar novamente
-        </Button>
-      </EmptyState>
-    );
-  }
-
-  if (!appSettings || !patientData) {
-    return <EmptyState>Documento não encontrado para impressão.</EmptyState>;
-  }
-
-  const source =
-    prescription.data?.prescription ??
-    examRequest.data?.examRequest ??
-    certificate.data?.medicalCertificate;
-  const signed =
-    source && kind !== "chartSummary"
-      ? activeSignedDocument(
-          archives.data?.patientDocuments ?? [],
-          patientId,
-          kind === "certificate" ? "medicalCertificate" : kind,
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [grant, setGrant] = useState<ApprovedOutput | null>(null);
+  const print = useMutation({
+    mutationFn: async (selection: ApprovedOutput) => {
+      if (selection.status !== "paper" || !input)
+        throw new Error("Esta modalidade não autoriza impressão.");
+      const original = await listPatientDocuments(selection.patientId);
+      if (
+        activeSignedDocument(
+          original.patientDocuments,
+          selection.patientId,
+          sourceKind,
           id,
-          source.updatedAt,
+          selection.sourceHead,
         )
-      : undefined;
-  const shareableDocs = buildSignedEncounterDocuments({
-    patient: patientData,
-    prescriptions: prescription.data ? [prescription.data.prescription] : [],
-    examRequests: examRequest.data ? [examRequest.data.examRequest] : [],
-    certificates: certificate.data ? [certificate.data.medicalCertificate] : [],
-    settings: appSettings,
+      ) {
+        void archives.refetch();
+        throw new Error("Há um original assinado. Utilize o arquivo arquivado.");
+      }
+      const fresh = await getDocumentOutput(input);
+      if (
+        fresh.status !== "paper" ||
+        JSON.stringify(fresh) !== JSON.stringify(selection) ||
+        !mounted.current ||
+        clientRuntime.http.accessEpoch() !== epoch
+      ) {
+        void sourceQuery.refetch();
+        void output.refetch();
+        throw new Error("A revisão ou o acesso mudou. Confira novamente antes de imprimir.");
+      }
+      printWithGrant(fresh, setGrant);
+    },
   });
 
-  const hasSigningTools = kind !== "chartSummary";
+  const outputReady =
+    sourceQuery.isSuccess &&
+    !sourceQuery.isFetching &&
+    (!input || (output.isSuccess && !output.isFetching));
+  const ready = outputReady && archives.isSuccess && !archives.isFetching;
+  const selected = outputReady ? output.data : undefined;
+  const archived =
+    archives.isSuccess && !archives.isFetching
+      ? archives.data.patientDocuments.filter(
+          (doc) =>
+            doc.patientId === patientId &&
+            doc.signedPdf?.sourceKind === sourceKind &&
+            doc.signedPdf.sourceId === id,
+        )
+      : [];
+  const current = source?.sourceHead
+    ? activeSignedDocument(
+        archives.data?.patientDocuments ?? [],
+        patientId,
+        sourceKind,
+        id,
+        source.sourceHead,
+      )
+    : undefined;
 
   return (
-    <div
-      className={
-        hasSigningTools
-          ? "mx-auto grid max-w-6xl items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] print:block print:max-w-none"
-          : "mx-auto max-w-3xl print:max-w-none"
-      }
-    >
-      <Panel className="print-surface bg-white shadow-none">
-        {!hasSigningTools && (
-          <div className="no-print mb-4 flex flex-wrap justify-end gap-2">
-            <Button onClick={() => window.print()}>
-              <Printer size={16} />
-              Imprimir cópia em papel (sem validade digital)
-            </Button>
-          </div>
-        )}
-        <p className="hidden print:block text-xs">
-          Cópia em papel sem validade digital ICP-Brasil.
-        </p>
-        <div style={letterhead && { padding: `${letterhead.marginMm}mm` }}>
-          <PrintLetterhead letterhead={letterhead} fallback={appSettings} />
-          <PrintPatientHeader patient={patientData} />
-          {kind === "prescription" && prescription.data ? (
-            <PrescriptionPrint prescription={prescription.data.prescription} />
-          ) : null}
-          {kind === "examRequest" && examRequest.data ? (
-            <ExamRequestPrint examRequest={examRequest.data.examRequest} />
-          ) : null}
-          {kind === "certificate" && certificate.data ? (
-            <CertificatePrint certificate={certificate.data.medicalCertificate} />
-          ) : null}
-          {kind === "chartSummary" && summary.data ? (
-            <ChartSummaryPrint
-              summary={summary.data.clinicalSummary}
-              safetyEntries={safety.data?.entries ?? []}
-            />
-          ) : null}
-          <PrintSignature footer={letterhead?.footerText ?? appSettings.documentFooter} />
-        </div>
-      </Panel>
-      {hasSigningTools ? (
-        <aside className="no-print grid gap-3 lg:sticky lg:top-14">
-          <Panel className="grid gap-3">
-            <div className="flex flex-wrap gap-2">
-              {signed?.signedPdf ? (
-                <SignedPdfActions
-                  documentId={signed.id}
-                  sha256={signed.signedPdf.sha256}
-                  detachedSignatureDocumentId={signed.signedPdf.detachedSignatureDocumentId}
-                />
-              ) : shareableDocs.length > 0 ? (
-                <Button variant="secondary" onClick={() => setSharing(true)}>
-                  <Share2 size={16} />
-                  Compartilhar documento
-                </Button>
-              ) : null}
-              <Button onClick={() => window.print()}>
-                <Printer size={16} />
-                Imprimir cópia em papel (sem validade digital)
-              </Button>
-            </div>
-            <p className="text-xs text-clinical-muted">
-              A impressão desta prévia não contém assinatura ICP-Brasil. Baixe o PDF assinado na
-              seção de assinatura digital ou no prontuário. Para assinatura externa, salve o PDF,
-              utilize o{" "}
-              <a
-                href="https://assinar-com.vidaas.com.br/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline"
+    <>
+      <div className="no-print mx-auto grid max-w-6xl items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <Panel className="print-surface bg-white shadow-none">
+          {!ready && !sourceQuery.isError && !archives.isError && !output.isError && (
+            <LoadingNotice kind="read" size={22} className="py-4 text-sm">
+              Conferindo a revisão documental…
+            </LoadingNotice>
+          )}
+          {(sourceQuery.isError || archives.isError || output.isError) && (
+            <EmptyState>
+              <p role="alert">
+                Não foi possível conferir todos os dados da revisão. A entrega foi bloqueada.
+              </p>
+              <Button
+                className="mt-3"
+                variant="secondary"
+                onClick={() => {
+                  void sourceQuery.refetch();
+                  if (input) void output.refetch();
+                  if (patientId) void archives.refetch();
+                }}
               >
-                portal oficial VIDaaS
-              </a>{" "}
-              e confira o resultado antes de anexá-lo ao prontuário.
-            </p>
-          </Panel>
-          {!signed && kind === "prescription" && prescription.data && (
-            <VidaasSigningPanel
-              key={prescription.data.prescription.updatedAt}
-              kind="prescription"
-              sourceId={id}
-              updatedAt={prescription.data.prescription.updatedAt}
-              patientId={patientId}
-              letterheadId={letterheadId ?? undefined}
-            />
+                Tentar novamente
+              </Button>
+            </EmptyState>
           )}
-          {!signed && kind === "examRequest" && examRequest.data && (
-            <VidaasSigningPanel
-              key={examRequest.data.examRequest.updatedAt}
-              kind="examRequest"
-              sourceId={id}
-              updatedAt={examRequest.data.examRequest.updatedAt}
-              patientId={patientId}
-              letterheadId={letterheadId ?? undefined}
-            />
+          {ready && (!input || selected?.status === "blocked") && (
+            <section>
+              <h1 className="font-serif text-xl font-semibold">
+                Registro clínico — não dispensável
+              </h1>
+              <p role="alert" className="mt-3 text-sm">
+                {selected?.status === "blocked"
+                  ? selected.reason
+                  : "Autoria ou revisão documental não confirmada. Consulte o prontuário."}
+              </p>
+            </section>
           )}
-          {!signed && kind === "certificate" && certificate.data && (
-            <VidaasSigningPanel
-              key={certificate.data.medicalCertificate.updatedAt}
-              kind="medicalCertificate"
-              sourceId={id}
-              updatedAt={certificate.data.medicalCertificate.updatedAt}
-              patientId={patientId}
-              letterheadId={letterheadId ?? undefined}
-            />
+          {selected && selected.status !== "blocked" && (
+            <OutputDocument output={selected} paper={selected.status === "paper"} />
+          )}
+        </Panel>
+        <aside className="grid gap-3 lg:sticky lg:top-14">
+          {ready && selected?.status === "paper" && !current && (
+            <Panel className="grid gap-3">
+              <Button disabled={print.isPending} onClick={() => print.mutate(selected)}>
+                <Printer size={16} /> Imprimir cópia em papel (sem validade digital)
+              </Button>
+              <p className="text-sm text-clinical-muted">
+                Confira a versão e obtenha a assinatura manuscrita do profissional identificado. A
+                impressão não constitui assinatura digital.
+              </p>
+              {print.error && <p role="alert">{print.error.message}</p>}
+            </Panel>
+          )}
+          {archived.map(
+            (document) =>
+              document.signedPdf && (
+                <Panel key={document.id} className="grid gap-2">
+                  <h2 className="font-semibold">
+                    {document.id === current?.id && selected?.status === "electronic_candidate"
+                      ? "Original assinado"
+                      : "Original histórico"}
+                  </h2>
+                  <SignedPdfActions
+                    documentId={document.id}
+                    sha256={document.signedPdf.sha256}
+                    patientId={document.patientId}
+                    sourceHead={document.signedPdf.sourceHead}
+                    detachedSignatureDocumentId={document.signedPdf.detachedSignatureDocumentId}
+                    detachedSignature={document.signedPdf.detachedSignature}
+                    historical={
+                      document.id !== current?.id || selected?.status !== "electronic_candidate"
+                    }
+                  />
+                </Panel>
+              ),
+          )}
+          {!archives.isError &&
+            selected?.status === "electronic_candidate" &&
+            selected.signingEligible &&
+            !current &&
+            source && (
+              <VidaasSigningPanel
+                kind={sourceKind}
+                sourceId={id}
+                sourceHead={selected.sourceHead}
+                updatedAt={selected.sourceUpdatedAt}
+                patientId={patientId}
+              />
+            )}
+          {selected?.status === "electronic_candidate" && !selected.signingEligible && !current && (
+            <Panel>
+              <p className="text-sm">
+                A emissão eletrônica precisa ser assinada pelo autor autorizado desta revisão.
+                Confira o perfil e a revisão antes de assinar.
+              </p>
+            </Panel>
           )}
         </aside>
-      ) : null}
-      {sharing && shareableDocs.length > 0 ? (
-        <ShareSignedDocumentsDialog
-          patientName={patientData.fullName}
-          documents={shareableDocs}
-          onClose={() => setSharing(false)}
-          onPrint={() => {
-            setSharing(false);
-            window.print();
-          }}
-        />
-      ) : null}
-    </div>
+      </div>
+      <div className="hidden print:block">
+        {grant ? (
+          <OutputDocument output={grant} paper />
+        ) : (
+          <p>Documento não autorizado para esta impressão.</p>
+        )}
+      </div>
+    </>
+  );
+}
+
+function ChartSummaryPage({ id }: { id: string }) {
+  const settings = useQuery({ queryKey: queryKeys.appSettings, queryFn: getAppSettings });
+  const patient = useQuery({
+    queryKey: queryKeys.print("patient", id),
+    queryFn: () => getPatient(id),
+  });
+  const summary = useQuery({
+    queryKey: queryKeys.print("summary", id),
+    queryFn: () => getClinicalSummary(id),
+  });
+  const safety = useQuery({
+    queryKey: queryKeys.print("safety", id),
+    queryFn: () => listPatientSafetyEntries(id),
+  });
+  if (settings.isError || patient.isError || summary.isError || safety.isError)
+    return <EmptyState>Não foi possível carregar o resumo do prontuário.</EmptyState>;
+  if (!settings.data || !patient.data || !summary.data || !safety.data)
+    return (
+      <LoadingNotice kind="read" size={22}>
+        Preparando resumo…
+      </LoadingNotice>
+    );
+  return (
+    <Panel className="print-surface mx-auto max-w-3xl">
+      <Button className="no-print mb-3" onClick={() => window.print()}>
+        <Printer size={16} /> Imprimir cópia interna do prontuário
+      </Button>
+      <p className="text-xs">Registro clínico interno. Não constitui documento para dispensação.</p>
+      <PrintLetterhead letterhead={undefined} fallback={settings.data} />
+      <PrintPatientHeader patient={patient.data.patient} />
+      <ChartSummaryPrint
+        summary={summary.data.clinicalSummary}
+        safetyEntries={safety.data.entries}
+      />
+    </Panel>
   );
 }
 
@@ -378,8 +425,8 @@ export function PrescriptionPrint({
         Receita
       </h1>
       <div className="mt-4 grid gap-3">
-        {prescription.medications.map((medication) => (
-          <div key={`${medication.medicationName}-${medication.dosage}`}>
+        {keyedJsonItems(prescription.medications).map(({ item: medication, key }) => (
+          <div key={key}>
             <div className="font-medium text-clinical-text">
               {medication.medicationName} {medication.dosage}
             </div>

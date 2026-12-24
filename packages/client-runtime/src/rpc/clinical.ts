@@ -1,4 +1,8 @@
 import {
+  prepareAiPrescriptionReviewSchema,
+  documentReviewResultSchema,
+} from "@pluma/contracts/clinical/document-review";
+import {
   ApproveLabExtractionInput,
   LabExtractionInput,
   LabExtractionProposal,
@@ -262,6 +266,26 @@ export function createClinicalHttpClient(baseUrl: RpcBaseUrl, options: ClientHtt
       json: typeof EncounterProposalInput.Encoded = {},
       signal?: AbortSignal,
     ) => propose(encounterId, "rx", prescriptions, json, signal),
+    prepareRxReview: (
+      encounterId: string,
+      json: typeof prepareAiPrescriptionReviewSchema.Encoded,
+    ) =>
+      request(
+        encounter("rx/preview"),
+        documentReviewResultSchema,
+        "$post",
+        {
+          param: { encounterId },
+          json,
+        },
+        (status, body) =>
+          status === 409 && blocked(body)
+            ? new PrescriptionSafetyBlockedError({
+                proposalId: ProposalId.make(json.proposalId),
+                message: body.error,
+              })
+            : undefined,
+      ),
     approveRx: (encounterId: string, json: typeof ApprovePrescriptionInput.Encoded) =>
       request(
         encounter("rx/approve"),

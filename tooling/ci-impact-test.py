@@ -59,8 +59,11 @@ class ImpactTests(unittest.TestCase):
         cases = {
             "patient-detail/overview-trends.tsx": {"clinical-trends"},
             "patient-detail/patient-overview.tsx": {"patient-overview-density"},
-            "patient-detail/encounter-workspace.tsx": {"encounter-form-ergonomics", "patient-clinical-flow", "connect-delta-handover"},
-            "encounters/patient-document-share.tsx": {"connect-delta-handover"},
+            "patient-detail/encounter-workspace.tsx": {"encounter-form-ergonomics", "patient-clinical-flow", "connect-delta-handover", "document-revision-history"},
+            "encounters/patient-document-share.tsx": {"connect-delta-handover", "signed-original-share"},
+            "patient-detail/prescription-panel.tsx": {"rx-editor-review"},
+            "patient-detail/certificate-panel.tsx": {"document-purpose-flow"},
+            "settings/profile-security.tsx": {"document-profile"},
             "patients/registration-drawer.tsx": {"clinical-agenda-labs-flow"},
             "vidaas-signing-panel.tsx": {"signing-diagnostics"},
             "settings/signing-diagnostics-panel.tsx": {"signing-diagnostics"},

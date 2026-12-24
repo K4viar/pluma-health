@@ -175,9 +175,11 @@ function DocumentDownload({
   const [acknowledged, setAcknowledged] = useState(false);
   const [openWhenSaved, setOpenWhenSaved] = useState(false);
   const download = useMutation({
-    mutationFn: () => saveSelectedPatientDocument(hub, patient.id, document, openWhenSaved),
+    mutationFn: (
+      resume: Extract<import("../../patient-files").OriginalExportResult, object> | undefined,
+    ) => saveSelectedPatientDocument(hub, patient.id, document, openWhenSaved, resume),
     onSuccess: (saved) => {
-      if (saved) setAcknowledged(false);
+      if (saved === true) setAcknowledged(false);
     },
   });
   return (
@@ -189,10 +191,18 @@ function DocumentDownload({
       }}
     >
       <Message>{`${document.title}\n${document.fileName} · ${fileSize(document.sizeBytes)}`}</Message>
+      {document.signedPdf &&
+        (document.signedPdf.sourceOrigin === "external_reviewed" ||
+          (document.signedPdf.sourceKind !== "consultation" &&
+            !document.signedPdf.issueReviewDigest)) && (
+          <Message muted>Arquivo histórico. Não utilize como nova emissão revisada.</Message>
+        )}
       {document.signedPdf && (
         <Message>
           {document.signedPdf.detachedSignatureDocumentId
-            ? "Assinatura destacada: entregue também o arquivo P7S em Documentos."
+            ? document.signedPdf.detachedSignature
+              ? "Assinatura destacada: salve os dois arquivos originais PDF e P7S juntos."
+              : "Par histórico sem vínculo criptográfico confirmado. Consulte os arquivos no navegador."
             : "Envie o PDF original para preservar a assinatura digital. Imprimir gera uma cópia em papel sem validade digital."}
         </Message>
       )}
@@ -207,27 +217,41 @@ function DocumentDownload({
         disabled={download.isPending}
         onValueChange={setAcknowledged}
       />
-      <SwitchRow
-        label="Abrir depois de salvar"
-        description="O Android perguntará qual aplicativo usar."
-        value={openWhenSaved}
-        disabled={download.isPending}
-        onValueChange={setOpenWhenSaved}
-      />
+      {!document.signedPdf?.detachedSignatureDocumentId && (
+        <SwitchRow
+          label="Abrir depois de salvar"
+          description="O Android perguntará qual aplicativo usar."
+          value={openWhenSaved}
+          disabled={download.isPending}
+          onValueChange={setOpenWhenSaved}
+        />
+      )}
       {download.error && <Message error>{download.error.message}</Message>}
       {download.isSuccess && (
         <Message>
-          {download.data
+          {download.data === true
             ? "Cópia salva no destino escolhido."
-            : "Seleção cancelada. Nenhuma cópia foi salva."}
+            : typeof download.data === "object"
+              ? "PDF salvo, P7S não salvo. O par está incompleto; não o entregue como documento assinado."
+              : "Seleção cancelada. Nenhuma cópia foi salva."}
         </Message>
       )}
       <Action
-        label={document.signedPdf ? "Salvar PDF original" : "Escolher destino e salvar cópia"}
+        label={
+          typeof download.data === "object"
+            ? "Salvar P7S faltante"
+            : document.signedPdf?.detachedSignature
+              ? "Salvar PDF e P7S"
+              : document.signedPdf
+                ? "Salvar PDF original"
+                : "Escolher destino e salvar cópia"
+        }
         loading={download.isPending}
         activity="download"
         disabled={!acknowledged || download.isPending}
-        onPress={() => download.mutate()}
+        onPress={() =>
+          download.mutate(typeof download.data === "object" ? download.data : undefined)
+        }
       />
       <Action secondary label="Fechar" disabled={download.isPending} onPress={close} />
     </Dialog>

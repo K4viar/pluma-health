@@ -1195,10 +1195,12 @@ export function ClinicalTemplatePicker({
     queryFn: () => listLibraryTemplates(),
   });
   const [insertAtCursor, setInsertAtCursor] = useState(false);
-  const orderedTemplates = templates.data?.toSorted(
-    (a, b) =>
-      Number(b.isDefault) - Number(a.isDefault) || Number(b.isFavorite) - Number(a.isFavorite),
-  );
+  const orderedTemplates = templates.data
+    ?.filter((item) => !item.purposeTemplate)
+    .toSorted(
+      (a, b) =>
+        Number(b.isDefault) - Number(a.isDefault) || Number(b.isFavorite) - Number(a.isFavorite),
+    );
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -1209,7 +1211,7 @@ export function ClinicalTemplatePicker({
         value=""
         onChange={async (event) => {
           const template = templates.data?.find(({ id }) => id === event.target.value);
-          if (!template || !editor || editor.isDestroyed) return;
+          if (!template || template.purposeTemplate || !editor || editor.isDestroyed) return;
           if (
             !insertAtCursor &&
             !editor.isEmpty &&

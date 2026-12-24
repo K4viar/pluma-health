@@ -1,3 +1,4 @@
+import { RevisionEntries } from "./revision-history";
 import { invalidatePatientDirectory } from "../../directory-query";
 import {
   assertChartSnapshotCurrent,
@@ -6,13 +7,7 @@ import {
 } from "@pluma/client-runtime/chart-encounter";
 import { androidChartConsultations, ChartEncounterForms } from "./chart-encounter";
 import type { Consultation } from "@pluma/contracts/consultation";
-import {
-  formatAge,
-  formatCpf,
-  formatDate,
-  formatDateTime,
-  nextReturnStartAt,
-} from "@pluma/shared/patient-display";
+import { formatAge, formatCpf, formatDate, nextReturnStartAt } from "@pluma/shared/patient-display";
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import type { RevisionEntityType } from "@pluma/contracts/revision";
@@ -252,7 +247,6 @@ function RevisionsPanel({
     id: patient.id,
     label: "Cadastro",
   });
-  const [expanded, setExpanded] = useState<string>();
   const extra = useQuery({
     queryKey: ["chart", patient.id, "revision-targets"],
     queryFn: async () => {
@@ -325,33 +319,15 @@ function RevisionsPanel({
             active={item.id === target.id && item.type === target.type}
             onPress={() => {
               setTarget(item);
-              setExpanded(undefined);
             }}
           />
         ))}
       </ActionRow>
       {history.isPending && <Message activity="load">Carregando revisões…</Message>}
       {history.error && <Message error>{history.error.message}</Message>}
-      {history.data?.revisions.length === 0 && <Message>Nenhuma revisão disponível.</Message>}
-      {history.data?.revisions.map((item) => (
-        <Section key={item.id}>
-          <Message>
-            {`${formatDateTime(item.createdAt)} · ${item.reason}`}
-            {item.conflictStatus === "pending-review" ? " · Aguardando conferência" : null}
-          </Message>
-          <Action
-            label={expanded === item.id ? "Ocultar revisão" : "Ver antes e depois"}
-            secondary
-            onPress={() => setExpanded(expanded === item.id ? undefined : item.id)}
-          />
-          {expanded === item.id && (
-            <>
-              <Message>{`Antes\n${JSON.stringify(item.previousSnapshot, null, 2)}`}</Message>
-              <Message>{`Depois\n${JSON.stringify(item.nextSnapshot, null, 2)}`}</Message>
-            </>
-          )}
-        </Section>
-      ))}
+      {history.data && (
+        <RevisionEntries key={target.type + ":" + target.id} revisions={history.data.revisions} />
+      )}
     </Section>
   );
 }

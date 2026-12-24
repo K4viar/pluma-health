@@ -1,3 +1,4 @@
+import { NativeDocumentReviews } from "../native-clinical/document-review";
 import { hasVaultSession } from "../auth/local-auth";
 import { AppError } from "@pluma/shared/errors";
 import { ExternalPrescriptionProviderPort } from "@pluma/contracts/rx/provider";
@@ -47,11 +48,13 @@ export class NativeClinicalRepository {
   readonly schedule: NativeScheduleConfig;
   readonly structured: NativeStructuredRecords;
   readonly workspaceOps: NativeWorkspaceOps;
+  readonly documentReviews: NativeDocumentReviews;
   constructor(
     readonly context: ClinicalContext,
     provider: Context.Service.Shape<
       typeof ExternalPrescriptionProviderPort
     > = LocalSymbolicPrescriptionProvider,
+    sessionId?: string,
   ) {
     this.agenda = new NativeAgenda(context);
     this.encounters = new NativeEncounters(context);
@@ -61,6 +64,12 @@ export class NativeClinicalRepository {
     this.schedule = new NativeScheduleConfig(context);
     this.structured = new NativeStructuredRecords(context, this.encounters);
     this.documents = new NativeDocuments(context, this.encounters, provider);
+    this.documentReviews = new NativeDocumentReviews(
+      context,
+      this.encounters,
+      this.documents,
+      sessionId,
+    );
     this.administration = new NativeAdministration(context);
     this.workspaceOps = new NativeWorkspaceOps(context);
   }
@@ -105,6 +114,7 @@ export class NativeClinicalRepository {
             : decodeClinicalRecord(next.value).reason;
       const result = Schema.decodeUnknownSync(clinicalRevisionSchema)({
         id: fact.header.factId,
+        sourceHead: fact.contentHash,
         entityType,
         entityId,
         patientId:
@@ -156,10 +166,15 @@ export class NativeClinicalRepository {
       vitalSigns = this.structured.vitals(patientId),
       safety = this.structured.safety(patientId);
     const encounterIds = new Set(consultations.map(({ id }) => id));
+    const encounterDocuments = this.context
+      .list("encounterDocument", patientId)
+      .filter((record) => encounterIds.has(record.entity.consultationId))
+      .map((record) => ({ ...record.entity, sourceHead: record.revision.head }));
     const revisions = [
       ...this.history("patient", patientId),
       ...this.history("clinicalSummary", patientId),
       ...consultations.flatMap((row) => this.history("consultation", row.id)),
+      ...encounterDocuments.flatMap((row) => this.history("encounterDocument", row.id)),
       ...prescriptions.flatMap((row) => this.history("prescription", row.id)),
       ...examRequests.flatMap((row) => this.history("examRequest", row.id)),
       ...medicalCertificates.flatMap((row) => this.history("medicalCertificate", row.id)),
@@ -173,10 +188,7 @@ export class NativeClinicalRepository {
       clinicalSummary: this.structured.summary(patientId),
       vitalSigns,
       consultations,
-      encounterDocuments: this.context
-        .list("encounterDocument", patientId)
-        .map(({ entity }) => entity)
-        .filter((document) => encounterIds.has(document.consultationId)),
+      encounterDocuments,
       prescriptions,
       examRequests,
       patientDocuments: this.documents
@@ -223,7 +235,7 @@ export const NativeClinicalLive = Layer.effect(
             const value = yield* Effect.try({
               try: () =>
                 vault.transaction(() => {
-                  const result = work(new NativeClinicalRepository(context, provider));
+                  const result = work(new NativeClinicalRepository(context, provider, sessionId));
                   if (access)
                     vault.appendSystem(
                       prepareSystemAudit(

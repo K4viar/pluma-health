@@ -2,6 +2,7 @@ import { useToast } from "@pluma/ui";
 import { type ClinicalFormTarget, useChartCommitGuard } from "./chart-commit-guard";
 import { useConfirmDialog } from "../../components/confirm-dialog";
 import { clientRuntime } from "../../connection/runtime";
+import type { EditorScope } from "@pluma/contracts/clinical/document-review";
 import type { ClinicalFormDraftType } from "@pluma/contracts/consultation";
 import { jsonValueSchema, type JsonValue } from "@pluma/contracts/shared";
 import { Schema } from "effect";
@@ -11,6 +12,7 @@ import { useCallback, useEffect, useRef, useState, useLayoutEffect, useMemo } fr
 import {
   deleteClinicalFormDraft,
   getClinicalFormDraft,
+  type listConsultations,
   queryKeys,
   saveClinicalFormDraft,
 } from "../../lib/api";
@@ -129,10 +131,22 @@ export function useClinicalFormDraft({
         setError(contextError);
         return;
       }
+      if (draft) {
+        try {
+          onRestoreRef.current(draft.payload);
+        } catch (cause) {
+          hydratedRef.current = false;
+          setReady(false);
+          setStatus("error");
+          setError(
+            cause instanceof Error ? cause.message : "Não foi possível interpretar o rascunho.",
+          );
+          return;
+        }
+      }
       revisionRef.current = draft?.revision ?? null;
       savedRef.current = draft ? stableJsonStringify(draft.payload) : latestRef.current.serialized;
       setSavedSerialized(savedRef.current);
-      if (draft) onRestoreRef.current(draft.payload);
       hydratedRef.current = true;
       setReady(true);
       setStatus(draft ? "recovered" : "saved");
@@ -269,7 +283,95 @@ export function useClinicalFormDraft({
     if (result.isSuccess) hydrate(result.data.draft);
     return result;
   };
+  const assertVersion = (target: ClinicalFormTarget, reviewedToken: string) => {
+    guard(target);
+    if ((enabled && !hydratedRef.current) || latestRef.current.serialized !== reviewedToken)
+      throw new Error("O formulário mudou. Confira os dados novamente.");
+  };
+  const currentReviewScope = (target: {
+    patientId: string;
+    consultationId: string | null;
+  }): EditorScope => {
+    if (target.consultationId === null) return { kind: "outside", ...target, consultationId: null };
+    const cached = queryClient.getQueryState<Awaited<ReturnType<typeof listConsultations>>>(
+      queryKeys.consultations(target.patientId),
+    );
+    const encounter =
+      cached?.status === "success" && !cached.isInvalidated
+        ? cached.data?.consultations.find(
+            (item) =>
+              item.id === target.consultationId &&
+              item.patientId === target.patientId &&
+              item.status === "in_progress",
+          )
+        : undefined;
+    if (!encounter) throw new Error("O atendimento atual não foi confirmado.");
+    return {
+      kind: "active",
+      patientId: target.patientId,
+      consultationId: encounter.id,
+      expectedEncounterUpdatedAt: encounter.updatedAt,
+      expectedDraftRevision: revisionRef.current,
+    };
+  };
+  const assertPreparedReview = (
+    target: { patientId: string; consultationId: string | null },
+    reviewedToken: string,
+    scope: EditorScope,
+  ) => {
+    assertVersion(target, reviewedToken);
+    if (
+      (enabled && savedRef.current !== reviewedToken) ||
+      stableJsonStringify(currentReviewScope(target)) !== stableJsonStringify(scope)
+    )
+      throw new Error("O contexto ou a revisão do rascunho mudou. Revise novamente.");
+  };
+  const scopeForReview = async (
+    target: { patientId: string; consultationId: string | null },
+    reviewedToken: string,
+  ): Promise<EditorScope> => {
+    assertVersion(target, reviewedToken);
+    await persist();
+    assertVersion(target, reviewedToken);
+    if (enabled && savedRef.current !== reviewedToken)
+      throw new Error("O rascunho não foi confirmado.");
+    return currentReviewScope(target);
+  };
+  const consumeReviewed = (
+    nextValue: unknown,
+    reviewedToken: string,
+    expectedRevision: string | null,
+  ) => {
+    guard();
+    if (
+      latestRef.current.serialized !== reviewedToken ||
+      revisionRef.current !== expectedRevision ||
+      pendingRef.current !== null ||
+      pendingClearRef.current !== null
+    )
+      return false;
+    const nextPayload = toJsonObject(nextValue);
+    const nextSerialized = stableJsonStringify(nextPayload);
+    ++generationRef.current;
+    revisionRef.current = null;
+    latestRef.current = { payload: nextPayload, serialized: nextSerialized };
+    savedRef.current = nextSerialized;
+    setSavedSerialized(nextSerialized);
+    setStatus("saved");
+    setError(null);
+    if (enabled) persistence.cacheDraft(null);
+    else {
+      approvedDiscardRef.current = reviewedToken;
+      setOutsideBaseline(nextSerialized);
+    }
+    return true;
+  };
   return {
+    token: serialized,
+    assertVersion,
+    assertPreparedReview,
+    scopeForReview,
+    consumeReviewed,
     discardDialog,
     ready: !enabled || (draftQuery.isSuccess && ready),
     status: visibleStatus,

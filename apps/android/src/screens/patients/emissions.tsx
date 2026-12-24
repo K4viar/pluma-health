@@ -1,27 +1,67 @@
+import type { ConfirmDocumentReview } from "@pluma/contracts/clinical/document-review";
 import { usePrivateForm } from "./private-form";
 import { prescriptionDraftFields, examDraftFields, certificateDraftFields } from "./draft-fields";
+import type { CatalogSelection } from "@pluma/contracts/rx/prescription-safety";
 import { prescriptionDispensationNotice } from "@pluma/contracts/prescription";
+import type { MedicalCertificate } from "@pluma/contracts/certificate";
+import type { ExamRequest } from "@pluma/contracts/exam-request";
 import {
-  createMedicalCertificateInputSchema,
-  type MedicalCertificate,
-} from "@pluma/contracts/certificate";
-import { createExamRequestInputSchema, type ExamRequest } from "@pluma/contracts/exam-request";
+  emptyCertificatePurpose,
+  certificatePurposeIncomplete,
+  emptyExamRequestPurpose,
+  renewCertificatePurpose,
+  type CertificatePurpose,
+  type CertificateDocumentContent,
+  type ExamRequestDocumentContent,
+} from "@pluma/contracts/clinical/document-purpose";
+import {
+  CertificatePurposeFields,
+  DiagnosisDisclosureFields,
+  MinimumNecessary,
+} from "./purpose-fields";
+import { usePurposeReview } from "./purpose-review";
 import {
   createPrescriptionInputSchema,
   type CreatePrescriptionInput,
   type Prescription,
-  type PrescriptionMedication,
-  type PrescriptionPreviewInput,
-  type PrescriptionPreviewOutput,
 } from "@pluma/contracts/prescription";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatUserError } from "@pluma/shared/errors";
-import { formatDate } from "@pluma/shared/patient-display";
 import { Schema } from "effect";
-import { useState } from "react";
-import { useClinicalAlert } from "../../clinical-alert";
+import { useLayoutEffect, useRef, useState } from "react";
+import type {
+  DocumentReviewResult,
+  DocumentTarget,
+} from "@pluma/contracts/clinical/document-review";
+import {
+  initialReviewOptions,
+  assertPreparedRxReview,
+  assertConfirmedRxReview,
+  exactRxConfirmCommand,
+  reviewLayoutRequest,
+  reviewIdentityCheck,
+  reviewOptionsError,
+} from "@pluma/client-runtime/document-review-ui";
+import { CanonicalDocumentReview, DocumentReviewOptions } from "./document-review-ui";
+import { stableJsonStringify } from "@pluma/shared/json";
+import {
+  type DraftMedication,
+  type MedicationSelection,
+  type ReferenceTicket,
+  emptyMedication,
+  withMedicationId,
+  restoreMedicationRows,
+  prescriptionMedications,
+  editMedicationRows,
+  invalidateMedicationSelection,
+  selectMedication,
+  referenceTicket,
+  sameReferenceTicket,
+  applyMedicationReference,
+  canApplyObservedMedicationEdit,
+  legacyMedicationDraftLineage,
+} from "@pluma/client-runtime/rx-editor";
 import { Action, ActionRow, Field, Message, Section } from "../../ui";
-import { keyedContent } from "../../list-content";
 import { RxLibrary } from "./rx-library";
 import type { PatientPanelProps } from "./types";
 
@@ -34,47 +74,19 @@ const medicationFields = [
   ["quantity", "Quantidade"],
   ["instructions", "Instruções"],
 ] as const;
-const blankMedication: PrescriptionMedication = {
-  medicationName: "",
-  dosage: "",
-  route: "",
-  frequency: "",
-  duration: "",
-  quantity: "",
-  instructions: "",
-};
-type MedicationDraft = PrescriptionMedication & { draftId: string };
 type PrescriptionDraft = Omit<CreatePrescriptionInput, "medications"> & {
-  medications: MedicationDraft[];
+  medications: DraftMedication[];
 };
-
-function medicationDraft(medication: PrescriptionMedication, draftId: string): MedicationDraft {
-  return { ...medication, draftId };
-}
 
 function prescriptionInput(draft: PrescriptionDraft): CreatePrescriptionInput {
-  const medications = draft.medications.map(({ draftId, ...medication }) => medication);
-  return { ...draft, medications };
+  return { ...draft, medications: prescriptionMedications(draft.medications) };
 }
 const certificateTypes = [
   ["attendance", "Comparecimento"],
   ["medical_leave", "Afastamento"],
-  ["fitness", "Aptidão"],
-  ["other", "Outro"],
+  ["accompaniment", "Acompanhamento"],
+  ["health_statement", "Atestado de saúde"],
 ] as const;
-
-function reviewedIssue(
-  alert: ReturnType<typeof useClinicalAlert>,
-  item: string,
-  content: string,
-  issue: () => void,
-  editing: boolean,
-) {
-  alert(editing ? `Revisar alteração de ${item}` : `Revisar ${item}`, content, [
-    { text: "Voltar", style: "cancel" },
-    { text: editing ? "Confirmar alteração" : "Confirmar emissão", onPress: issue },
-  ]);
-}
 
 export function PrescriptionsPanel(props: PatientPanelProps) {
   const { hub, patient, encounter, canWrite, open } = props;
@@ -91,15 +103,32 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
   });
   const draft = usePrivateForm(props, "prescription", prescriptionDraftFields);
   const data = draft.value;
-  const form: PrescriptionDraft | null = data
-    ? {
-        ...data.form,
-        medications: data.form.medications.map((row, i) =>
-          medicationDraft(row, row.draftId ?? data.form.requestId + "/" + i),
-        ),
-        warningOverride: null,
-      }
-    : null;
+  const rows = data ? restoreMedicationRows(data.form.medications, data.form.requestId) : null;
+  const form: PrescriptionDraft | null =
+    data && rows
+      ? {
+          ...data.form,
+          medications: rows,
+          warningOverride: null,
+        }
+      : null;
+  const [selection, setSelection] = useState<MedicationSelection>({ rowId: null, generation: 0 });
+  const selectionRef = useRef(selection);
+  const focusMedication = (id: string | null) => {
+    const next = selectMedication(selectionRef.current, id);
+    selectionRef.current = next;
+    setSelection(next);
+  };
+  const resetSelection = () => {
+    const next = invalidateMedicationSelection({ ...selectionRef.current, rowId: null });
+    selectionRef.current = next;
+    setSelection(next);
+  };
+  const invalidateSearch = () => {
+    const next = invalidateMedicationSelection(selectionRef.current);
+    selectionRef.current = next;
+    setSelection(next);
+  };
   const editing = data?.editingId
     ? records.data?.prescriptions.find((r) => r.id === data.editingId)
     : undefined;
@@ -109,7 +138,34 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       (data.editingId
         ? !editing || editing.updatedAt !== data.editingUpdatedAt
         : data.form.consultationId !== (encounter?.id ?? null)));
-  const setForm = (next: PrescriptionDraft, target = editing) =>
+  const [rowEditNotice, setRowEditNotice] = useState<string | null>(null);
+  const change = (transform: (current: PrescriptionDraft) => PrescriptionDraft) => {
+    try {
+      draft.updateCurrent((current) => {
+        if (!current || !data || !canApplyObservedMedicationEdit(data, current)) {
+          setRowEditNotice("O rascunho mudou. Confira as linhas atuais e repita a edição.");
+          return current;
+        }
+        const medications = restoreMedicationRows(current.form.medications, current.form.requestId);
+        if (!medications)
+          throw new Error("Formato de medicamentos não reconhecido; rascunho preservado.");
+        const next = transform({ ...current.form, medications, warningOverride: null });
+        setRowEditNotice(null);
+        return {
+          ...current,
+          form: {
+            ...current.form,
+            medications: next.medications,
+            notes: next.notes,
+            outsideEncounterReason: next.outsideEncounterReason ?? null,
+          },
+        };
+      });
+    } catch (cause) {
+      setRowEditNotice(formatUserError(cause, "Confira as linhas atuais e repita a edição."));
+    }
+  };
+  const setForm = (next: PrescriptionDraft, target?: Prescription) =>
     draft.edit({
       editingId: target?.id ?? null,
       editingUpdatedAt: target?.updatedAt ?? null,
@@ -122,21 +178,68 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
         notes: next.notes,
       },
     });
-  const [review, setReview] = useState<
-    PrescriptionPreviewOutput & { input: CreatePrescriptionInput; source: string }
-  >();
+  const [review, setReview] = useState<{
+    result: DocumentReviewResult;
+    source: string;
+    intent: string;
+    requestId: string;
+    warnings: string[];
+    amendmentReason: string;
+  }>();
+  const [options, setOptions] = useState(initialReviewOptions);
+  const confirmation = useRef<ConfirmDocumentReview | null>(null);
   const [reason, setReason] = useState("");
+  const subject = {
+    name: patient.fullName,
+    cpf: patient.documentId,
+    sourceHead: patient.revision.head,
+  };
+  const optionsError = reviewOptionsError(options, subject);
+  const intent = stableJsonStringify([draft.token, options, subject.sourceHead]);
+  const liveIntent = useRef(intent);
+  useLayoutEffect(() => {
+    liveIntent.current = intent;
+  }, [intent, liveIntent]);
+  const assertIntent = (reviewed: string) => {
+    if (liveIntent.current !== reviewed)
+      throw new Error("O formulário ou a modalidade mudou. Revise novamente.");
+  };
+  const currentReview = review?.intent === intent ? review : undefined;
+  const targetForReview = (): DocumentTarget => {
+    draft.assertCurrent();
+    const target = draft.current();
+    if (!target) throw new Error("O rascunho não está disponível.");
+    if (!target.editingId) return { operation: "create" };
+    const observed =
+      queries.getQueryState<Awaited<ReturnType<typeof hub.prescriptions.listPrescriptions>>>(key);
+    const doc =
+      observed?.status === "success" && !observed.isInvalidated
+        ? observed.data?.prescriptions.find(
+            (r) => r.id === target.editingId && r.patientId === patient.id,
+          )
+        : undefined;
+    if (!doc?.sourceHead || doc.updatedAt !== target.editingUpdatedAt)
+      throw new Error("A revisão do documento mudou. Recarregue o histórico.");
+    return {
+      operation: "amend",
+      id: doc.id,
+      expectedUpdatedAt: doc.updatedAt,
+      expectedSourceHead: doc.sourceHead,
+    };
+  };
   const start = (previous?: Prescription, duplicate = false) => {
     setReview(undefined);
     setReason("");
+    resetSelection();
+    setOptions(initialReviewOptions());
     setForm(
       {
         requestId: hub.newRequestId(),
         patientId: patient.id,
         consultationId: !duplicate && previous ? previous.consultationId : (encounter?.id ?? null),
         outsideEncounterReason: !duplicate && previous ? previous.outsideEncounterReason : null,
-        medications: (previous?.medications ?? [blankMedication]).map((medication) =>
-          medicationDraft(medication, hub.newRequestId()),
+        medications: (previous?.medications ?? [emptyMedication]).map((medication) =>
+          withMedicationId(medication, hub.newRequestId()),
         ),
         notes: previous?.notes ?? "",
         warningOverride: null,
@@ -145,82 +248,147 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
     );
   };
   const preview = useMutation({
-    mutationFn: async (candidate: PrescriptionDraft) => {
-      draft.assertCurrent();
+    mutationFn: async ({
+      candidate,
+      source,
+      requestedIntent,
+    }: {
+      candidate: PrescriptionDraft;
+      source: string;
+      requestedIntent: string;
+    }) => {
+      assertIntent(requestedIntent);
+      const target = targetForReview();
       const decoded = Schema.decodeUnknownResult(createPrescriptionInputSchema)(
         prescriptionInput(candidate),
       );
-      if (decoded._tag === "Failure") {
+      if (decoded._tag === "Failure")
         throw new Error(
           formatUserError(decoded.failure, "Confira os campos obrigatórios da receita."),
         );
-      }
       const input = decoded.success;
-      const reviewInput: PrescriptionPreviewInput = {
-        patientId: input.patientId,
-        consultationId: input.consultationId,
-        outsideEncounterReason: input.outsideEncounterReason,
-        medications: input.medications,
-        notes: input.notes,
-      };
-      const result = editing
-        ? await hub.prescriptions.previewPrescriptionAmendment(editing.id, {
-            expectedUpdatedAt: editing.updatedAt,
-            medications: input.medications,
-            notes: input.notes,
-          })
-        : await hub.prescriptions.previewPrescription(reviewInput);
-      draft.assertCurrent();
-      return { input, source: draft.token, ...result };
-    },
-    onSuccess: setReview,
-  });
-  const issue = useMutation({
-    mutationFn: async ({
-      input,
-      interactionWarnings: warnings,
-      priorAcknowledgementReason,
-      source,
-    }: NonNullable<typeof review>) => {
-      if (stale || source !== draft.token) throw new Error("Revise a versão atual do formulário.");
-      const expectedDraftRevision = await draft.confirmed(source);
-      draft.assertCurrent();
-      const warningOverride =
-        !priorAcknowledgementReason && warnings.length
-          ? { acknowledged: true as const, reviewedWarnings: warnings, reason: reason.trim() }
-          : null;
-      if (editing)
-        await hub.prescriptions.updatePrescription(editing.id, {
+      const scope = await draft.scopeForReview(source);
+      assertIntent(requestedIntent);
+      const identityCheck = reviewIdentityCheck(options, subject);
+      const result = await hub.documents.prepareDocumentReview({
+        target,
+        editorScope: scope,
+        mode: options.mode,
+        content: {
+          kind: "prescription",
+          purpose: { kind: "prescription" },
           medications: input.medications,
           notes: input.notes,
-          warningOverride,
-          expectedUpdatedAt: editing.updatedAt,
-        });
-      else
-        await hub.prescriptions.createPrescription({
-          ...input,
-          warningOverride,
-          expectedDraftRevision,
-        });
-      if (editing) await draft.clear();
-      else draft.consumed();
+          outsideEncounterReason: input.outsideEncounterReason,
+        },
+        ...(identityCheck && { identityCheck }),
+        ...reviewLayoutRequest(options),
+      });
+      assertPreparedRxReview(result, {
+        subject,
+        identityCheck,
+        editorScope: scope,
+        target,
+        mode: options.mode,
+        layout: options.layout,
+      });
+      assertIntent(requestedIntent);
+      draft.assertPreparedReview(source, scope);
+      if (stableJsonStringify(targetForReview()) !== stableJsonStringify(target))
+        throw new Error("A revisão do documento mudou.");
+      return {
+        result,
+        source,
+        intent: requestedIntent,
+        requestId: hub.newRequestId(),
+        warnings: [
+          ...new Set(
+            result.issues.filter((item) => item.severity === "warning").map((item) => item.message),
+          ),
+        ],
+        amendmentReason: options.amendmentReason.trim(),
+      };
+    },
+    onSuccess: (result) => {
+      if (liveIntent.current === result.intent) {
+        setReview(result);
+        setReason("");
+      }
+    },
+  });
+  const issue = useMutation({
+    mutationFn: async (reviewed: NonNullable<typeof review>) => {
+      assertIntent(reviewed.intent);
+      draft.assertPreparedReview(reviewed.source, reviewed.result.snapshot.editorScope);
+      if (reviewed.result.status !== "reviewable") throw new Error("Emissão bloqueada.");
+      if (
+        stableJsonStringify(targetForReview()) !==
+        stableJsonStringify(reviewed.result.snapshot.target)
+      )
+        throw new Error("A revisão mudou.");
+      const command = exactRxConfirmCommand(
+        confirmation.current,
+        reviewed.result,
+        reviewed.requestId,
+        true,
+        reason,
+        reviewed.amendmentReason,
+      );
+      confirmation.current = command;
+      const result = await hub.documents.confirmDocumentReview(command);
+      assertConfirmedRxReview(result, reviewed.result);
+      draft.consumed(reviewed.source);
     },
     onSuccess: async () => {
       setReview(undefined);
       await queries.invalidateQueries({ queryKey: key });
     },
   });
+  const scope = JSON.stringify([
+    hub.http.accessEpoch(),
+    patient.id,
+    encounter?.id ?? null,
+    form?.requestId,
+    legacyMedicationDraftLineage(data),
+  ]);
+  const ticket = referenceTicket(scope, selection, form?.medications ?? []);
   const refs = useQuery({
-    queryKey: ["medication-reference", form?.medications.at(-1)?.medicationName],
-    enabled:
-      canWrite && !review && (form?.medications.at(-1)?.medicationName.trim().length ?? 0) >= 2,
-    queryFn: () =>
-      hub.records.searchMedicationReferences(form?.medications.at(-1)?.medicationName ?? ""),
+    queryKey: ["medication-reference", ticket],
+    enabled: canWrite && !currentReview && ticket !== null,
+    queryFn: async ({ signal }) => {
+      if (!ticket) throw new Error("Selecione um medicamento.");
+      return { ticket, result: await hub.records.searchMedicationReferences(ticket.term, signal) };
+    },
+    gcTime: 15_000,
   });
+  const applyReference = (
+    reference: { name: string } & CatalogSelection,
+    reviewed: ReferenceTicket,
+  ) => {
+    const currentSelection = selectionRef.current;
+    if (
+      !sameReferenceTicket(reviewed, ticket) ||
+      currentSelection.rowId !== reviewed.rowId ||
+      currentSelection.generation !== reviewed.generation
+    )
+      return;
+    invalidateSearch();
+    change((current) => ({
+      ...current,
+      medications: applyMedicationReference(
+        current.medications,
+        scope,
+        currentSelection,
+        reviewed,
+        reference,
+      ),
+    }));
+  };
   const busy = !draft.ready || stale || preview.isPending || issue.isPending;
   return (
     <Section title="Receitas">
       {draft.notice}
+      {rowEditNotice && <Message error>{rowEditNotice}</Message>}
       {stale && (
         <Message error>
           O documento ou o contexto mudou. Este rascunho não pode ser emitido.
@@ -264,7 +432,7 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
           />
         </>
       )}
-      {form && (!review || review.source !== draft.token) && (
+      {form && !currentReview && (
         <>
           {form.medications.map((medication, index) => (
             <Section key={medication.draftId} title={`Medicamento ${index + 1}`}>
@@ -274,14 +442,18 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
                   label={label}
                   value={medication[field]}
                   editable={!busy}
-                  onChangeText={(value) =>
-                    setForm({
-                      ...form,
-                      medications: form.medications.map((row, i) =>
-                        i === index ? { ...row, [field]: value } : row,
-                      ),
-                    })
-                  }
+                  onFocus={() => focusMedication(medication.draftId)}
+                  onChangeText={(value) => {
+                    if (field === "medicationName") invalidateSearch();
+                    change((current) => ({
+                      ...current,
+                      medications: editMedicationRows(current.medications, {
+                        kind: "patch",
+                        id: medication.draftId,
+                        patch: { [field]: value },
+                      }),
+                    }));
+                  }}
                 />
               ))}
               {form.medications.length > 1 && (
@@ -289,54 +461,72 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
                   label="Remover medicamento"
                   secondary
                   disabled={busy}
-                  onPress={() =>
-                    setForm({
-                      ...form,
-                      medications: form.medications.filter((_, i) => i !== index),
-                    })
-                  }
+                  onPress={() => {
+                    if (selectionRef.current.rowId === medication.draftId) resetSelection();
+                    change((current) => ({
+                      ...current,
+                      medications: editMedicationRows(current.medications, {
+                        kind: "remove",
+                        id: medication.draftId,
+                      }),
+                    }));
+                  }}
                 />
               )}
+              {medication.catalogSelection && (
+                <>
+                  <Message muted>
+                    Apresentação selecionada no catálogo. Revise a via e os demais campos.
+                  </Message>
+                  <Action
+                    label="Usar nome manual sem apresentação"
+                    secondary
+                    disabled={busy}
+                    onPress={() =>
+                      change((current) => ({
+                        ...current,
+                        medications: editMedicationRows(current.medications, {
+                          kind: "clear-catalog",
+                          id: medication.draftId,
+                        }),
+                      }))
+                    }
+                  />
+                </>
+              )}
+              {ticket?.rowId === medication.draftId &&
+                refs.data &&
+                sameReferenceTicket(ticket, refs.data.ticket) &&
+                refs.data.result.items.map((reference) => (
+                  <Action
+                    key={reference.name}
+                    label={reference.name}
+                    secondary
+                    disabled={busy}
+                    onPress={() => applyReference(reference, refs.data.ticket)}
+                  />
+                ))}
             </Section>
-          ))}
-          {refs.data?.items.map((reference) => (
-            <Action
-              key={reference.name}
-              label={reference.name}
-              secondary
-              disabled={busy}
-              onPress={() =>
-                setForm({
-                  ...form,
-                  medications: form.medications.map((row, index) =>
-                    index === form.medications.length - 1
-                      ? { ...row, medicationName: reference.name }
-                      : row,
-                  ),
-                })
-              }
-            />
           ))}
           <Action
             label="Adicionar medicamento"
             secondary
             disabled={busy}
-            onPress={() =>
-              setForm({
-                ...form,
-                medications: [
-                  ...form.medications,
-                  medicationDraft(blankMedication, hub.newRequestId()),
-                ],
-              })
-            }
+            onPress={() => {
+              const row = withMedicationId(emptyMedication, hub.newRequestId());
+              change((current) => ({
+                ...current,
+                medications: editMedicationRows(current.medications, { kind: "append", row }),
+              }));
+              focusMedication(row.draftId);
+            }}
           />
           <Field
             label="Observações"
             multiline
             value={form.notes}
             editable={!busy}
-            onChangeText={(notes) => setForm({ ...form, notes })}
+            onChangeText={(notes) => change((current) => ({ ...current, notes }))}
           />
           {!form.consultationId && (
             <Field
@@ -345,77 +535,72 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
               value={form.outsideEncounterReason ?? ""}
               editable={!editing && !busy}
               onChangeText={(outsideEncounterReason) =>
-                setForm({ ...form, outsideEncounterReason })
+                change((current) => ({ ...current, outsideEncounterReason }))
               }
             />
           )}
+          <DocumentReviewOptions
+            hub={hub}
+            options={options}
+            subject={subject}
+            onChange={setOptions}
+            amendment={!!editing}
+            disabled={busy}
+          />
+          {optionsError && <Message>{optionsError}</Message>}
           <Action
             label="Revisar receita"
             disabled={
               busy ||
+              Boolean(optionsError) ||
+              (!!editing && options.amendmentReason.trim().length < 5) ||
               !safety.isSuccess ||
               (!form.consultationId && (form.outsideEncounterReason?.trim().length ?? 0) < 5)
             }
-            onPress={() => preview.mutate(form)}
+            onPress={() =>
+              preview.mutate({ candidate: form, source: draft.token, requestedIntent: intent })
+            }
           />
           <Action
             label="Cancelar"
             secondary
             disabled={preview.isPending || issue.isPending}
             onPress={() => {
+              resetSelection();
               void draft.clear().catch(() => undefined);
             }}
           />
           {preview.error && <Message error>{preview.error.message}</Message>}
         </>
       )}
-      {review && review.source === draft.token && (
+      {currentReview && (
         <Section title="Conferir receita">
-          <Message>{patient.fullName}</Message>
-          {keyedContent(review.input.medications).map(
-            ({ key: medicationKey, value: medication }) => (
-              <Message key={medicationKey}>
-                {`${medication.medicationName} · ${medication.dosage} · ${medication.route} · ${medication.frequency} · ${medication.duration} · Quantidade ${medication.quantity}`}
-              </Message>
-            ),
+          <CanonicalDocumentReview review={currentReview.result} />
+          {currentReview.result.status === "reviewable" && currentReview.warnings.length > 0 && (
+            <Field
+              label="Justificativa clínica após revisar os alertas"
+              multiline
+              value={reason}
+              editable={!busy && issue.variables?.requestId !== currentReview.requestId}
+              onChangeText={setReason}
+            />
           )}
-          {review.alerts.map((alert) => (
-            <Message error key={`${alert.code}:${alert.message}`}>
-              {`${alert.severity === "blocking" ? "Emissão bloqueada. " : ""}${alert.message}${alert.reference ? ` · ${alert.reference}` : ""}`}
-            </Message>
-          ))}
-          {review.priorAcknowledgementReason && (
-            <Message>{`Decisão clínica já registrada: ${review.priorAcknowledgementReason}`}</Message>
-          )}
-          {!review.blocked &&
-            !review.priorAcknowledgementReason &&
-            review.interactionWarnings.length > 0 && (
-              <Field
-                label="Justificativa clínica após revisar os alertas"
-                multiline
-                value={reason}
-                editable={!busy}
-                onChangeText={setReason}
-              />
-            )}
           {issue.error && <Message error>{issue.error.message}</Message>}
-          {!review.blocked ? (
+          {currentReview.result.status === "reviewable" && (
             <Action
               label={editing ? "Confirmar alteração" : "Confirmar emissão"}
               disabled={
                 busy ||
                 !safety.isSuccess ||
-                (!review.priorAcknowledgementReason &&
-                  review.interactionWarnings.length > 0 &&
-                  reason.trim().length < 5)
+                (currentReview.warnings.length > 0 && reason.trim().length < 5)
               }
-              onPress={() => issue.mutate(review)}
+              onPress={() => issue.mutate(currentReview)}
             />
-          ) : null}
+          )}
           <Action
             label="Voltar e corrigir"
             secondary
-            disabled={busy}
+            disabled={preview.isPending || issue.isPending}
             onPress={() => {
               setReview(undefined);
               setReason("");
@@ -429,7 +614,6 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
 
 export function ExamsPanel(props: PatientPanelProps) {
   const { hub, patient, encounter, canWrite, open } = props;
-  const alert = useClinicalAlert();
   const queries = useQueryClient();
   const key = ["chart", patient.id, "exams"];
   const list = useQuery({
@@ -444,17 +628,25 @@ export function ExamsPanel(props: PatientPanelProps) {
   const stale =
     !!data &&
     (data.editingId
-      ? !editing || editing.updatedAt !== data.editingUpdatedAt
+      ? !editing ||
+        editing.updatedAt !== data.editingUpdatedAt ||
+        !data.editingSourceHead ||
+        editing.sourceHead !== data.editingSourceHead
       : data.recordConsultationId !== (encounter?.id ?? null));
-  const requestId = data?.requestId;
   const exams = data?.exams ?? "";
   const indication = data?.clinicalIndication ?? "";
   const notes = data?.notes ?? "";
   const outsideReason = data?.outsideEncounterReason ?? "";
   const change = (fields: Partial<typeof examDraftFields.Type>) => {
-    if (data) draft.edit({ ...data, ...fields });
+    draft.updateCurrent((current) => (current ? { ...current, ...fields } : null));
   };
-  const [error, setError] = useState("");
+  const [options, setOptions] = useState(initialReviewOptions);
+  const purpose = data?.purpose ?? emptyExamRequestPurpose;
+  const subject = {
+    name: patient.fullName,
+    cpf: patient.documentId,
+    sourceHead: patient.revision.head,
+  };
   const start = (record: ExamRequest | null, duplicate = false) => {
     const edit = !duplicate ? record : null;
     draft.edit({
@@ -466,35 +658,80 @@ export function ExamsPanel(props: PatientPanelProps) {
       outsideEncounterReason: edit?.outsideEncounterReason ?? "",
       editingId: edit?.id ?? null,
       editingUpdatedAt: edit?.updatedAt ?? null,
+      editingSourceHead: edit?.sourceHead ?? null,
+      purpose: emptyExamRequestPurpose,
     });
-    setError("");
+    setOptions(initialReviewOptions());
   };
-  const issue = useMutation({
-    mutationFn: async ({
-      input,
-      source,
-    }: {
-      input: typeof createExamRequestInputSchema.Type;
-      source: string;
-    }) => {
-      if (stale) throw new Error("O documento mudou.");
-      const expectedDraftRevision = await draft.confirmed(source);
-      draft.assertCurrent();
-      await (editing
-        ? hub.documents.updateExamRequest(editing.id, {
-            expectedUpdatedAt: editing.updatedAt,
-            requestedExams: input.requestedExams,
-            clinicalIndication: input.clinicalIndication,
-            notes: input.notes,
-          })
-        : hub.documents.createExamRequest({ ...input, expectedDraftRevision }));
-      if (editing) await draft.clear();
-      else draft.consumed();
-    },
-    onSuccess: async () => {
+  const target: DocumentTarget | null = data?.editingId
+    ? data.editingUpdatedAt && data.editingSourceHead
+      ? {
+          operation: "amend",
+          id: data.editingId,
+          expectedUpdatedAt: data.editingUpdatedAt,
+          expectedSourceHead: data.editingSourceHead,
+        }
+      : null
+    : { operation: "create" };
+  const content: ExamRequestDocumentContent | null = data
+    ? {
+        kind: "examRequest",
+        purpose,
+        requestedExams: exams
+          .split(/[,\n]/u)
+          .map((line) => line.trim())
+          .filter(Boolean),
+        clinicalIndication: indication,
+        notes,
+        outsideEncounterReason: editing
+          ? editing.outsideEncounterReason
+          : outsideReason.trim() || null,
+      }
+    : null;
+  const verifyTarget = () => {
+    if (stale) throw new Error("O documento mudou.");
+    if (data?.editingId) {
+      const latest = queries.getQueryState<NonNullable<typeof list.data>>(key);
+      const record =
+        latest?.status === "success" && !latest.isInvalidated
+          ? latest.data?.examRequests.find((item) => item.id === data.editingId)
+          : undefined;
+      if (
+        !record ||
+        record.patientId !== patient.id ||
+        record.updatedAt !== data.editingUpdatedAt ||
+        record.sourceHead !== data.editingSourceHead
+      )
+        throw new Error("A revisão da solicitação mudou.");
+    }
+  };
+  const review = usePurposeReview({
+    props,
+    draft,
+    target,
+    content,
+    options,
+    verifyTarget,
+    onSaved: async () => {
+      setOptions(initialReviewOptions());
       await queries.invalidateQueries({ queryKey: key });
     },
   });
+  const optionsError = reviewOptionsError(options, subject);
+  const editable = draft.ready && !stale && !review.pending;
+  const changeText = (patch: Partial<typeof examDraftFields.Type>) =>
+    draft.updateCurrent((current) =>
+      current
+        ? {
+            ...current,
+            ...patch,
+            purpose: {
+              ...(current.purpose ?? emptyExamRequestPurpose),
+              minimumNecessaryConfirmed: false,
+            },
+          }
+        : null,
+    );
   return (
     <>
       <Section title="Solicitações de exames">
@@ -529,79 +766,78 @@ export function ExamsPanel(props: PatientPanelProps) {
         )}
         {data && (
           <>
+            {review.dialog}
             <Field
               label="Exames, separados por vírgula ou por linha"
               multiline
               value={exams}
-              editable={draft.ready && !stale && !issue.isPending}
-              onChangeText={(value) => change({ exams: value.replace(/\n/gu, ", ") })}
+              editable={editable}
+              onChangeText={(value) => changeText({ exams: value.replace(/\n/gu, ", ") })}
             />
             <Field
               label="Indicação clínica"
               multiline
               value={indication}
-              editable={draft.ready && !stale && !issue.isPending}
-              onChangeText={(clinicalIndication) => change({ clinicalIndication })}
+              editable={editable}
+              onChangeText={(clinicalIndication) => changeText({ clinicalIndication })}
             />
             <Field
               label="Observações"
               multiline
               value={notes}
-              editable={draft.ready && !stale && !issue.isPending}
-              onChangeText={(value) => change({ notes: value })}
+              editable={editable}
+              onChangeText={(value) => changeText({ notes: value })}
+            />
+            <DiagnosisDisclosureFields
+              value={purpose.diagnosisDisclosure}
+              disabled={!editable}
+              onChange={(diagnosisDisclosure) =>
+                change({
+                  purpose: { ...purpose, diagnosisDisclosure, minimumNecessaryConfirmed: false },
+                })
+              }
+            />
+            <MinimumNecessary
+              value={purpose.minimumNecessaryConfirmed}
+              disabled={!editable}
+              onChange={(minimumNecessaryConfirmed) =>
+                change({ purpose: { ...purpose, minimumNecessaryConfirmed } })
+              }
+            />
+            <DocumentReviewOptions
+              hub={hub}
+              options={options}
+              subject={subject}
+              onChange={setOptions}
+              amendment={!!editing}
+              disabled={!editable}
             />
             {!editing && !encounter && (
               <Field
                 label="Motivo fora de atendimento"
                 value={outsideReason}
-                editable={draft.ready && !stale && !issue.isPending}
+                editable={editable}
                 onChangeText={(outsideEncounterReason) => change({ outsideEncounterReason })}
               />
             )}
-            {error && <Message error>{error}</Message>}
-            {issue.error && formatUserError(issue.error) !== error && (
-              <Message error>{formatUserError(issue.error)}</Message>
-            )}
+            {optionsError && <Message error>{optionsError}</Message>}
+            {review.error && <Message error>{review.error}</Message>}
             <Action
               label="Revisar solicitação"
               disabled={
-                !draft.ready || stale || issue.isPending || !exams.trim() || !indication.trim()
+                !editable ||
+                !target ||
+                !!optionsError ||
+                !exams.trim() ||
+                !indication.trim() ||
+                (!editing && !encounter && outsideReason.trim().length < 5)
               }
-              onPress={() => {
-                const result = Schema.decodeUnknownResult(createExamRequestInputSchema)({
-                  requestId,
-                  patientId: patient.id,
-                  consultationId: data?.recordConsultationId ?? null,
-                  outsideEncounterReason:
-                    editing?.outsideEncounterReason ?? (outsideReason.trim() || null),
-                  requestedExams: exams
-                    .split(/[,\n]/u)
-                    .map((line) => line.trim())
-                    .filter(Boolean),
-                  clinicalIndication: indication.trim(),
-                  notes,
-                });
-                if (
-                  result._tag === "Failure" ||
-                  (!editing && !encounter && outsideReason.trim().length < 5)
-                ) {
-                  setError("Confira os exames, a indicação e o motivo fora de atendimento.");
-                  return;
-                }
-                setError("");
-                reviewedIssue(
-                  alert,
-                  "solicitação",
-                  `${patient.fullName}\n${result.success.requestedExams.join("\n")}\n${indication}`,
-                  () => issue.mutate({ input: result.success, source: draft.token }),
-                  Boolean(editing),
-                );
-              }}
+              onPress={review.prepare}
             />
             <Action
               label="Cancelar"
               secondary
-              disabled={issue.isPending}
+              disabled={review.pending}
               onPress={() => {
                 void draft.clear().catch(() => undefined);
               }}
@@ -615,7 +851,6 @@ export function ExamsPanel(props: PatientPanelProps) {
 
 export function CertificatesPanel(props: PatientPanelProps) {
   const { hub, patient, encounter, canWrite, open } = props;
-  const alert = useClinicalAlert();
   const queries = useQueryClient();
   const key = ["chart", patient.id, "certificates"];
   const list = useQuery({
@@ -631,62 +866,127 @@ export function CertificatesPanel(props: PatientPanelProps) {
     !!data &&
     (data.form.patientId !== patient.id ||
       (data.editingId
-        ? !editing || editing.updatedAt !== data.editingUpdatedAt
+        ? !editing ||
+          editing.updatedAt !== data.editingUpdatedAt ||
+          !data.editingSourceHead ||
+          editing.sourceHead !== data.editingSourceHead
         : data.form.consultationId !== (encounter?.id ?? null)));
-  const requestId = data?.form.requestId;
-  const type = data?.form.certificateType ?? "attendance";
+  const purpose: CertificatePurpose = data?.form.purpose ?? { kind: "internal_legacy" };
   const text = data?.form.body ?? "";
-  const date = data?.form.startDate ?? "";
-  const days = data?.form.daysText ?? data?.form.durationDays?.toString() ?? "";
+  const days =
+    data?.form.daysText ??
+    (purpose.kind === "medical_leave" || purpose.kind === "accompaniment"
+      ? purpose.durationDays?.toString()
+      : undefined) ??
+    "";
   const reason = data?.form.outsideEncounterReason ?? "";
-  const change = (fields: Partial<typeof certificateDraftFields.Type.form>) => {
-    if (data) draft.edit({ ...data, form: { ...data.form, ...fields } });
+  const change = (fields: Partial<typeof certificateDraftFields.Type.form>) =>
+    draft.updateCurrent((current) =>
+      current ? { ...current, form: { ...current.form, ...fields } } : null,
+    );
+  const [options, setOptions] = useState(initialReviewOptions);
+  const subject = {
+    name: patient.fullName,
+    cpf: patient.documentId,
+    sourceHead: patient.revision.head,
   };
-  const [error, setError] = useState("");
   const start = (item: MedicalCertificate | null) => {
     draft.edit({
       editingId: item?.id ?? null,
       editingUpdatedAt: item?.updatedAt ?? null,
+      editingSourceHead: item?.sourceHead ?? null,
       form: {
         requestId: hub.newRequestId(),
         patientId: patient.id,
         consultationId: item ? item.consultationId : (encounter?.id ?? null),
         outsideEncounterReason: item?.outsideEncounterReason ?? null,
         certificateType: item?.certificateType ?? "attendance",
+        purpose: item
+          ? item.purpose
+            ? renewCertificatePurpose(item.purpose)
+            : { kind: "internal_legacy" }
+          : emptyCertificatePurpose("attendance"),
         body: item?.body ?? "",
         startDate: item?.startDate ?? null,
         durationDays: item?.durationDays ?? null,
       },
     });
-    setError("");
+    setOptions(initialReviewOptions());
   };
-  const issue = useMutation({
-    mutationFn: async ({
-      input,
-      source,
-    }: {
-      input: typeof createMedicalCertificateInputSchema.Type;
-      source: string;
-    }) => {
-      if (stale) throw new Error("O documento mudou.");
-      const expectedDraftRevision = await draft.confirmed(source);
-      draft.assertCurrent();
-      await (editing
-        ? hub.documents.updateCertificate(editing.id, {
-            expectedUpdatedAt: editing.updatedAt,
-            certificateType: input.certificateType,
-            body: input.body,
-            startDate: input.startDate,
-            durationDays: input.durationDays,
-          })
-        : hub.documents.createCertificate({ ...input, expectedDraftRevision }));
-      if (editing) await draft.clear();
-      else draft.consumed();
-    },
-    onSuccess: async () => {
+  const target: DocumentTarget | null = data?.editingId
+    ? data.editingUpdatedAt && data.editingSourceHead
+      ? {
+          operation: "amend",
+          id: data.editingId,
+          expectedUpdatedAt: data.editingUpdatedAt,
+          expectedSourceHead: data.editingSourceHead,
+        }
+      : null
+    : { operation: "create" };
+  const content: CertificateDocumentContent | null = data
+    ? {
+        kind: "medicalCertificate",
+        purpose,
+        certificateType: data.form.certificateType,
+        body: purpose.kind === "internal_legacy" ? text : "",
+        startDate: null,
+        durationDays: null,
+        outsideEncounterReason: editing ? editing.outsideEncounterReason : reason.trim() || null,
+      }
+    : null;
+  const verifyTarget = () => {
+    if (stale) throw new Error("O documento mudou.");
+    if (data?.editingId) {
+      const latest = queries.getQueryState<NonNullable<typeof list.data>>(key);
+      const record =
+        latest?.status === "success" && !latest.isInvalidated
+          ? latest.data?.medicalCertificates.find((item) => item.id === data.editingId)
+          : undefined;
+      if (
+        !record ||
+        record.patientId !== patient.id ||
+        record.updatedAt !== data.editingUpdatedAt ||
+        record.sourceHead !== data.editingSourceHead
+      )
+        throw new Error("A revisão do atestado mudou.");
+    }
+  };
+  const review = usePurposeReview({
+    props,
+    draft,
+    target,
+    content,
+    options,
+    needsCompanion: purpose.kind === "accompaniment",
+    verifyTarget,
+    onSaved: async () => {
+      setOptions(initialReviewOptions());
       await queries.invalidateQueries({ queryKey: key });
     },
   });
+  const optionsError = reviewOptionsError(options, subject, purpose.kind === "accompaniment");
+  const editable = draft.ready && !stale && !review.pending;
+  const onDays = (value: string) =>
+    draft.updateCurrent((current) => {
+      const prior = current?.form.purpose;
+      if (!current || !prior || (prior.kind !== "medical_leave" && prior.kind !== "accompaniment"))
+        return null;
+      const parsed = Number(value);
+      return {
+        ...current,
+        form: {
+          ...current.form,
+          daysText: value,
+          purpose: {
+            ...prior,
+            durationDays:
+              /^\d+$/u.test(value) && Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 3650
+                ? parsed
+                : null,
+          },
+        },
+      };
+    });
   return (
     <Section title="Atestados">
       {draft.notice}
@@ -710,97 +1010,80 @@ export function CertificatesPanel(props: PatientPanelProps) {
       )}
       {data && (
         <>
+          {review.dialog}
           <ActionRow>
             {certificateTypes.map(([value, label]) => (
               <Action
                 key={value}
                 size="sm"
                 label={label}
-                secondary={value !== type}
-                disabled={!draft.ready || stale || issue.isPending}
-                onPress={() => change({ certificateType: value })}
+                secondary={value !== purpose.kind}
+                disabled={!editable || !!editing}
+                onPress={() => {
+                  change({
+                    certificateType: value,
+                    purpose: emptyCertificatePurpose(value),
+                    body: "",
+                    startDate: null,
+                    durationDays: null,
+                    daysText: "",
+                  });
+                  setOptions(initialReviewOptions());
+                }}
               />
             ))}
           </ActionRow>
-          <Field
-            label="Texto do atestado"
-            multiline
-            value={text}
-            editable={draft.ready && !stale && !issue.isPending}
-            onChangeText={(body) => change({ body })}
+          <CertificatePurposeFields
+            purpose={purpose}
+            onChange={(value) => change({ purpose: value })}
+            daysText={days}
+            onDays={onDays}
+            disabled={!editable}
           />
-          {type === "medical_leave" && (
-            <>
-              <Field
-                label="Início (AAAA-MM-DD)"
-                value={date}
-                editable={draft.ready && !stale && !issue.isPending}
-                onChangeText={(startDate) => change({ startDate })}
-              />
-              <Field
-                label="Dias de afastamento"
-                keyboardType="number-pad"
-                value={days}
-                editable={draft.ready && !stale && !issue.isPending}
-                onChangeText={(value) =>
-                  change({
-                    daysText: value,
-                    durationDays:
-                      /^\d+$/u.test(value) && Number.isSafeInteger(Number(value))
-                        ? Number(value)
-                        : null,
-                  })
-                }
-              />
-            </>
+          {purpose.kind === "internal_legacy" && (
+            <Field
+              label="Texto do registro interno"
+              multiline
+              value={text}
+              editable={editable}
+              onChangeText={(body) => change({ body })}
+            />
           )}
+          <DocumentReviewOptions
+            hub={hub}
+            options={options}
+            subject={subject}
+            onChange={setOptions}
+            needsCompanion={purpose.kind === "accompaniment"}
+            amendment={!!editing}
+            disabled={!editable}
+          />
           {!encounter && !editing && (
             <Field
               label="Motivo fora de atendimento"
               value={reason}
-              editable={draft.ready && !stale && !issue.isPending}
+              editable={editable}
               onChangeText={(outsideEncounterReason) => change({ outsideEncounterReason })}
             />
           )}
-          {error && <Message error>{error}</Message>}
-          {issue.error && formatUserError(issue.error) !== error && (
-            <Message error>{formatUserError(issue.error)}</Message>
-          )}
+          {optionsError && <Message error>{optionsError}</Message>}
+          {review.error && <Message error>{review.error}</Message>}
           <Action
             label="Revisar atestado"
-            disabled={!draft.ready || stale || issue.isPending || !text.trim()}
-            onPress={() => {
-              const result = Schema.decodeUnknownResult(createMedicalCertificateInputSchema)({
-                requestId,
-                patientId: patient.id,
-                consultationId: data?.form.consultationId ?? null,
-                outsideEncounterReason: editing?.outsideEncounterReason ?? (reason.trim() || null),
-                certificateType: type,
-                body: text,
-                startDate: type === "medical_leave" ? date : null,
-                durationDays: type === "medical_leave" ? Number(days) : null,
-              });
-              if (
-                result._tag === "Failure" ||
-                (!editing && !encounter && reason.trim().length < 5)
-              ) {
-                setError("Confira o texto, as datas e o motivo fora de atendimento.");
-                return;
-              }
-              setError("");
-              reviewedIssue(
-                alert,
-                "atestado",
-                `${patient.fullName}\n${text}${type === "medical_leave" ? `\n${formatDate(date)} · ${days} dias` : ""}`,
-                () => issue.mutate({ input: result.success, source: draft.token }),
-                Boolean(editing),
-              );
-            }}
+            disabled={
+              !editable ||
+              !target ||
+              !!optionsError ||
+              (!editing && !encounter && reason.trim().length < 5) ||
+              certificatePurposeIncomplete(purpose) ||
+              (purpose.kind === "internal_legacy" && !text.trim())
+            }
+            onPress={review.prepare}
           />
           <Action
             label="Cancelar"
             secondary
-            disabled={issue.isPending}
+            disabled={review.pending}
             onPress={() => {
               void draft.clear().catch(() => undefined);
             }}

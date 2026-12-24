@@ -1,3 +1,11 @@
+import { configureSigningProfessional } from "./signing-review-helpers";
+import {
+  requireReviewableDocument,
+  prepareSyntheticDocument,
+  confirmSyntheticDocument,
+  attestSyntheticPatient,
+  readActiveSyntheticEditorScope,
+} from "../../../quality/fixtures/document-review";
 // Manual emulator fixture. Never import this module into production bundles.
 import { createPrivateKey, privateEncrypt, constants } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -79,20 +87,46 @@ const api = await createNativeHttpFixture(
   },
 );
 try {
+  await configureSigningProfessional(api.send);
   const patient = await api.patient();
   const encounter = (
     await (await api.send("/api/consultations/start", "POST", { patientId: patient.id })).json()
   ).consultation;
-  const result = await api.send("/api/certificates", "POST", {
-    patientId: patient.id,
-    consultationId: encounter.id,
-    certificateType: "medical_leave",
-    body: "SYNTHETIC_ANDROID_SIGNING",
-    startDate: "2026-12-08",
-    durationDays: 1,
+  const review = requireReviewableDocument(
+    await prepareSyntheticDocument(api.send, {
+      mode: "electronic_candidate",
+      target: { operation: "create" },
+      editorScope: await readActiveSyntheticEditorScope(
+        api.send,
+        patient.id,
+        encounter.id,
+        "medicalCertificate",
+      ),
+      identityCheck: await attestSyntheticPatient(api.send, patient.id),
+      content: {
+        kind: "medicalCertificate",
+        certificateType: "health_statement",
+        body: "",
+        purpose: {
+          kind: "health_statement",
+          evaluationDate: encounter.consultationDate,
+          finality: "SYNTHETIC_ANDROID_SIGNING",
+          assessment: "Avaliação sintética",
+          diagnosisDisclosure: { kind: "absent" },
+          minimumNecessaryConfirmed: true,
+          ordinaryHealthStatementConfirmed: true,
+        },
+        startDate: null,
+        durationDays: null,
+        outsideEncounterReason: null,
+      },
+    }),
+  );
+  const result = await confirmSyntheticDocument(api.send, review, {
+    requestId: crypto.randomUUID(),
   });
-  if (result.status !== 201) throw new Error("Certificate creation failed: " + result.status);
-  const certificateId = (await result.json()).medicalCertificate.id;
+  if (result.kind !== "medicalCertificate") throw new Error("Certificate creation failed");
+  const certificateId = result.entity.id;
   writeFileSync(
     join(dir, "hub.json"),
     JSON.stringify({ origin: api.origin, patientId: patient.id, certificateId }),

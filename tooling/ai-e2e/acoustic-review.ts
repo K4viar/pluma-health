@@ -20,6 +20,7 @@ import { readVaultSession } from "../../packages/server-runtime/src/auth/local-a
 import { localEndpoint } from "../../packages/server-runtime/src/services/ai-settings";
 import { refreshAudioReviewTelemetry } from "../../packages/server-runtime/src/services/audio-review-telemetry";
 import { VaultLifecycleService } from "../../packages/server-runtime/src/services/vault-lifecycle";
+import { prepareSyntheticAiReviewResponse } from "../../quality/fixtures/document-review";
 import { runSequential } from "./client";
 
 const pneumonia =
@@ -244,13 +245,37 @@ async function runCase(api: Fixture, scenario: Scenario, index: number) {
             ),
           "O bloqueio renal determinístico deve ser preservado.",
         );
-        const approval = await request("rxApproval", base + "/rx/approve", "POST", {
-          proposalId: proposal.proposalId,
-        });
+        const prescriptionFacts = async () =>
+          (await api.clinicalFacts())
+            .filter(({ content }) =>
+              [
+                "PrescriptionCreated.v1",
+                "PrescriptionUpdated.v1",
+                "PrescriptionReviewed.v1",
+              ].includes(content.type),
+            )
+            .map(({ header }) => header.factId)
+            .toSorted();
+        const before = await prescriptionFacts();
+        const approval = await prepareSyntheticAiReviewResponse(
+          api.send,
+          patient.id,
+          consultation.id,
+          { proposalId: proposal.proposalId, quantities: ["1 embalagem"] },
+        );
+        const body: unknown = await approval.json();
+        evidence.rxApproval = { status: approval.status, body };
         check(
           approval.status === 409 &&
-            /PrescriptionSafetyBlockedError/u.test(JSON.stringify(approval.body)),
+            typeof body === "object" &&
+            body !== null &&
+            "code" in body &&
+            body.code === "PrescriptionSafetyBlockedError",
           "A recusa determinística de prescrição deve ter precedência.",
+        );
+        check(
+          JSON.stringify(await prescriptionFacts()) === JSON.stringify(before),
+          "A revisão bloqueada não pode criar nem alterar fatos de prescrição.",
         );
       }
     } else {

@@ -28,9 +28,10 @@ import { clinicalRevisionListOutputSchema } from "@pluma/contracts/revision";
 import type { RpcClientNode } from "../rpc/protocol";
 
 export function createClinicalRecordOperations(api: RpcClientNode) {
-  async function searchMedicationReferences(search: string) {
+  async function searchMedicationReferences(search: string, signal?: AbortSignal) {
     const response = await api.api["clinical-references"].medications.search.$post({
       json: { search, limit: 5 },
+      ...(signal && { signal }),
     });
     return Schema.decodeUnknownSync(medicationReferenceListOutputSchema)(response);
   }

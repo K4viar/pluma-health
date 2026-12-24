@@ -105,7 +105,7 @@ export class NativeLibrary {
       : this.context.find("documentTemplate", overrideId);
     if (!override) return { item: base, deleted };
     const { isFavorite, isDefault, usageCount, updatedAt } = override.entity;
-    const content = base.isBuiltin ? override.entity : base;
+    const content = base.isBuiltin && !base.purposeTemplate ? override.entity : base;
     return {
       item: {
         ...content,
@@ -113,7 +113,7 @@ export class NativeLibrary {
         ownerUserId: base.ownerUserId,
         scope: base.scope,
         isFavorite,
-        isDefault,
+        isDefault: base.purposeTemplate ? false : isDefault,
         usageCount,
         updatedAt: updatedAt > base.updatedAt ? updatedAt : base.updatedAt,
       },
@@ -203,7 +203,9 @@ export class NativeLibrary {
   }
 
   createTemplate(input: unknown): DocumentTemplate {
-    const data = Schema.decodeUnknownSync(createDocumentTemplateInputSchema)(input);
+    const data = Schema.decodeUnknownSync(createDocumentTemplateInputSchema, {
+      onExcessProperty: "error",
+    })(input);
     const contentJson = this.normalizeTemplateContent(data.contentJson);
     const item = { ...data, contentJson, ...this.identity(), isBuiltin: false, usageCount: 0 };
     return this.context.vault.transaction(() => {
@@ -226,12 +228,18 @@ export class NativeLibrary {
   updateTemplate(id: string, input: unknown): DocumentTemplate {
     const { isDefault, isFavorite, usageCount, ...content } = Schema.decodeUnknownSync(
       updateDocumentTemplateInputSchema,
+      { onExcessProperty: "error" },
     )(input);
     const item = this.template(id);
     const contentJson = content.contentJson
       ? this.normalizeTemplateContent(content.contentJson)
       : undefined;
     const editsContent = Object.values(content).some((value) => value !== undefined);
+    if (item.purposeTemplate && (isDefault || editsContent))
+      throw new AppError(
+        "Modelo de finalidade estruturada é fixo e não pode ser usado como evolução padrão.",
+        400,
+      );
     if (item.isBuiltin && content.scope !== undefined && content.scope !== item.scope)
       throw new AppError("Crie um modelo personalizado para alterar o compartilhamento.", 400);
     if (!item.isBuiltin && editsContent) this.requireOwner(item);

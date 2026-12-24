@@ -1,29 +1,14 @@
 import { createHash } from "node:crypto";
+import { documentView } from "./document-review";
 import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
 import { Context, Effect, Schema } from "effect";
-import {
-  createPrescriptionInputSchema,
-  prescriptionPreviewInputSchema,
-} from "@pluma/contracts/prescription";
-import {
-  createExamRequestInputSchema,
-  updateExamRequestInputSchema,
-} from "@pluma/contracts/exam-request";
-import {
-  createMedicalCertificateInputSchema,
-  updateMedicalCertificateInputSchema,
-} from "@pluma/contracts/certificate";
+import { prescriptionPreviewInputSchema } from "@pluma/contracts/prescription";
 import {
   AudioArchiveGovernanceInput,
   createPatientDocumentInputSchema,
 } from "@pluma/contracts/patient-document";
 import type { PatientDocument } from "@pluma/contracts/patient-document";
-import {
-  renalMeasurements,
-  listPatientLabTimeline,
-  listPatientVitals,
-} from "@pluma/projections/longitudinal";
-import { evaluateManualPrescriptionSafety } from "@pluma/clinical-domain/medication-safety";
+import { listPatientVitals } from "@pluma/projections/longitudinal";
 import type {
   ExternalPrescriptionProviderPort,
   PrescriptionProviderDraft,
@@ -37,15 +22,13 @@ import type {
 } from "@pluma/contracts/prescription";
 import { newId } from "@pluma/shared/ids";
 import { AppError } from "@pluma/shared/errors";
-import { makeSymbolicSignature } from "../services/clinical-signature";
 import { expectEncounterContext, validateDocumentPayload } from "@pluma/clinical-domain/payload";
-import { warningMessages, requireWarningOverride } from "../services/prescription-review";
 import type { ClinicalContext } from "./context";
 import type { NativeEncounters } from "./encounters";
 import { listProtocols, pediatricCheck } from "@pluma/rx-protocols";
 import { PediatricWeightInput } from "@pluma/contracts/rx/protocol";
 
-import { safetyChart, prescribingLists } from "./safety-chart";
+import { resolvePrescriptionSafety } from "./prescription-safety";
 export class NativeDocuments {
   constructor(
     private readonly context: ClinicalContext,
@@ -54,7 +37,7 @@ export class NativeDocuments {
       typeof ExternalPrescriptionProviderPort
     >,
   ) {}
-  private signPrescription(prescription: PrescriptionProviderDraft["prescription"]) {
+  reviewedPrescription(prescription: PrescriptionProviderDraft["prescription"]) {
     if (
       this.prescriptionProvider.providerId !== "local-symbolic" ||
       this.prescriptionProvider.requiresCloudTransmission ||
@@ -68,7 +51,10 @@ export class NativeDocuments {
       }),
     );
     if (!symbolicSignature) throw new AppError("Assinatura simbólica indisponível.", 500);
-    return { ...prescription, signatureDigital: symbolicSignature };
+    return {
+      ...prescription,
+      signatureDigital: "Revisão clínica registrada; não é assinatura digital ICP-Brasil.",
+    };
   }
   catalog() {
     return { protocols: listProtocols() };
@@ -95,28 +81,15 @@ export class NativeDocuments {
     consultationId?: string | null,
     verifiedRenalEstimate = false,
   ) {
-    const safety = prescribingLists(safetyChart(this.context, patientId));
-    const now = Date.parse(this.context.now());
-    const timeline = listPatientLabTimeline(this.context.vault, patientId).filter(
-      ({ lab, latest }) =>
-        latest <= now && (lab.analyte === "egfr" || lab.analyte === "creatinine"),
-    );
-    const { egfrMlMin173m2 } = renalMeasurements(timeline.map(({ lab }) => lab));
-    const encounterCutoff =
-      verifiedRenalEstimate && consultationId
-        ? clinicDayBoundary(this.encounters.get(consultationId).consultationDate, "end")
-        : -Infinity;
-    const egfrNeedsReview =
-      egfrMlMin173m2 == null && timeline.some(({ latest }) => latest > encounterCutoff);
-    return evaluateManualPrescriptionSafety(
-      medications.map(({ medicationName, route }) => ({ name: medicationName, route })),
-      {
-        ...safety,
-        ...(egfrMlMin173m2 != null && { egfrMlMin173m2 }),
-        egfrNeedsReview,
-      },
-    );
+    return resolvePrescriptionSafety(
+      this.context,
+      patientId,
+      medications,
+      consultationId,
+      verifiedRenalEstimate,
+    ).alerts;
   }
+
   previewPrescription(input: unknown) {
     this.context.writePermission();
     const data = Schema.decodeUnknownSync(prescriptionPreviewInputSchema)(input);
@@ -136,68 +109,17 @@ export class NativeDocuments {
   prescriptions(patientId: string) {
     return this.context
       .list("prescription", patientId)
-      .map((record) => record.entity)
+      .map(documentView)
       .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   prescription(id: string) {
-    return this.context.require("prescription", id).entity;
+    return documentView(this.context.require("prescription", id));
   }
   createPrescription(
-    input: unknown,
-    protocol?: Pick<PrescriptionProposal, "protocolId" | "alerts">,
-  ) {
-    const { expectedDraftRevision, ...data } = Schema.decodeUnknownSync(
-      createPrescriptionInputSchema,
-    )(input);
-    const replay = this.context.replay("prescription", data.requestId, data);
-    if (replay) return replay.entity;
-    this.encounters.linkFormSubmission(
-      data.patientId,
-      data.consultationId,
-      "prescription",
-      expectedDraftRevision,
-    );
-    expectEncounterContext(data.consultationId, data.outsideEncounterReason);
-    const warnings = [
-      ...new Set([
-        ...warningMessages(
-          this.alerts(
-            data.patientId,
-            data.medications,
-            data.consultationId,
-            protocol?.alerts.some(({ code }) => code === "renal_estimate"),
-          ),
-        ),
-        ...warningMessages(protocol?.alerts ?? []),
-      ]),
-    ];
-    const override = requireWarningOverride(warnings, data.warningOverride);
-    const id = newId(),
-      now = this.context.now();
-    return this.context.save(
-      "prescription",
-      id,
-      this.signPrescription({
-        id,
-        patientId: data.patientId,
-        consultationId: data.consultationId ?? null,
-        outsideEncounterReason: data.outsideEncounterReason,
-        medications: data.medications,
-        notes: data.notes,
-        protocolId: protocol?.protocolId ?? null,
-        interactionWarnings: warnings,
-        warningAcknowledgementReason: override?.reason ?? null,
-        warningAcknowledgedAt: override ? now : null,
-        createdByUserId: this.context.actor.id,
-        createdAt: now,
-        updatedAt: now,
-      }),
-      data,
-      {
-        reason: override?.reason ?? "Receita criada após revisão clínica",
-        ...(data.requestId ? { requestId: data.requestId } : {}),
-      },
-    );
+    _input: unknown,
+    _protocol?: Pick<PrescriptionProposal, "protocolId" | "alerts">,
+  ): Prescription {
+    throw new AppError("Revise e confirme o documento antes de registrar.", 409);
   }
   amendmentReview(
     current: Prescription,
@@ -238,176 +160,44 @@ export class NativeDocuments {
     };
   }
   updatePrescription(
-    current: Prescription,
-    data: UpdatePrescriptionInput,
-    protocol: PrescriptionProposal | null,
-  ) {
-    const review = this.amendmentReview(current, data, protocol?.alerts ?? []);
-    if (review.blocked) warningMessages(review.alerts);
-    const keepReason = review.priorAcknowledgementReason && !data.warningOverride;
-    const override = keepReason
-      ? null
-      : requireWarningOverride(review.interactionWarnings, data.warningOverride);
-    const now = this.context.now(current.updatedAt);
-    return this.context.save(
-      "prescription",
-      current.id,
-      this.signPrescription({
-        ...current,
-        ...(current.protocolId !== undefined && { protocolId: protocol?.protocolId ?? null }),
-        medications: data.medications ?? current.medications,
-        notes: data.notes ?? current.notes,
-        interactionWarnings: review.interactionWarnings,
-        warningAcknowledgementReason: keepReason
-          ? current.warningAcknowledgementReason
-          : (override?.reason ?? null),
-        warningAcknowledgedAt: keepReason ? current.warningAcknowledgedAt : override ? now : null,
-        updatedAt: now,
-      }),
-      data,
-      { reason: override?.reason ?? "Atualização de receita", type: "PrescriptionUpdated.v1" },
-    );
+    _current: Prescription,
+    _data: UpdatePrescriptionInput,
+    _protocol: PrescriptionProposal | null,
+  ): Prescription {
+    throw new AppError("Revise e confirme o documento antes de registrar.", 409);
   }
   exams(patientId: string) {
     return this.context
       .list("examRequest", patientId)
-      .map((record) => record.entity)
+      .map(documentView)
       .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   exam(id: string) {
-    return this.context.require("examRequest", id).entity;
+    return documentView(this.context.require("examRequest", id));
   }
-  createExam(input: unknown) {
-    const { expectedDraftRevision, ...data } = Schema.decodeUnknownSync(
-      createExamRequestInputSchema,
-    )(input);
-    const replay = this.context.replay("examRequest", data.requestId, data);
-    if (replay) return replay.entity;
-    this.encounters.linkFormSubmission(
-      data.patientId,
-      data.consultationId,
-      "examRequest",
-      expectedDraftRevision,
-    );
-    expectEncounterContext(data.consultationId, data.outsideEncounterReason);
-    const id = newId(),
-      now = this.context.now();
-    return this.context.save(
-      "examRequest",
-      id,
-      {
-        id,
-        patientId: data.patientId,
-        consultationId: data.consultationId ?? null,
-        outsideEncounterReason: data.outsideEncounterReason,
-        requestedExams: data.requestedExams,
-        clinicalIndication: data.clinicalIndication,
-        notes: data.notes,
-        signatureDigital: makeSymbolicSignature(this.context.actor, now),
-        createdByUserId: this.context.actor.id,
-        createdAt: now,
-        updatedAt: now,
-      },
-      data,
-      {
-        reason: "Solicitação de exames registrada",
-        ...(data.requestId ? { requestId: data.requestId } : {}),
-      },
-    );
+  createExam(_input: unknown): import("@pluma/contracts/exam-request").ExamRequest {
+    throw new AppError("Revise e confirme o documento antes de registrar.", 409);
   }
-  updateExam(id: string, input: unknown) {
-    const data = Schema.decodeUnknownSync(updateExamRequestInputSchema)(input),
-      current = this.exam(id);
-    this.context.expected(current.updatedAt, data.expectedUpdatedAt);
-    const now = this.context.now(current.updatedAt);
-    return this.context.save(
-      "examRequest",
-      id,
-      {
-        ...current,
-        requestedExams: data.requestedExams ?? current.requestedExams,
-        clinicalIndication: data.clinicalIndication ?? current.clinicalIndication,
-        notes: data.notes ?? current.notes,
-        signatureDigital: makeSymbolicSignature(this.context.actor, now),
-        updatedAt: now,
-      },
-      data,
-      { reason: "Atualização de solicitação de exames", type: "ExamRequestUpdated.v1" },
-    );
+  updateExam(_id: string, _input: unknown): import("@pluma/contracts/exam-request").ExamRequest {
+    throw new AppError("Revise e confirme o documento antes de registrar.", 409);
   }
   certificates(patientId: string) {
     return this.context
       .list("medicalCertificate", patientId)
-      .map((record) => record.entity)
+      .map(documentView)
       .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   certificate(id: string) {
-    return this.context.require("medicalCertificate", id).entity;
+    return documentView(this.context.require("medicalCertificate", id));
   }
-  createCertificate(input: unknown) {
-    const { expectedDraftRevision, ...data } = Schema.decodeUnknownSync(
-      createMedicalCertificateInputSchema,
-    )(input);
-    const replay = this.context.replay("medicalCertificate", data.requestId, data);
-    if (replay) return replay.entity;
-    this.encounters.linkFormSubmission(
-      data.patientId,
-      data.consultationId,
-      "medicalCertificate",
-      expectedDraftRevision,
-    );
-    expectEncounterContext(data.consultationId, data.outsideEncounterReason);
-    const id = newId(),
-      now = this.context.now();
-    return this.context.save(
-      "medicalCertificate",
-      id,
-      {
-        id,
-        patientId: data.patientId,
-        consultationId: data.consultationId ?? null,
-        outsideEncounterReason: data.outsideEncounterReason,
-        certificateType: data.certificateType,
-        body: data.body,
-        startDate: data.startDate ?? null,
-        durationDays: data.durationDays ?? null,
-        signatureDigital: makeSymbolicSignature(this.context.actor, now),
-        createdByUserId: this.context.actor.id,
-        createdAt: now,
-        updatedAt: now,
-      },
-      data,
-      {
-        reason: "Atestado registrado após revisão clínica",
-        ...(data.requestId ? { requestId: data.requestId } : {}),
-      },
-    );
+  createCertificate(_input: unknown): import("@pluma/contracts/certificate").MedicalCertificate {
+    throw new AppError("Revise e confirme o documento antes de registrar.", 409);
   }
-  updateCertificate(id: string, input: unknown) {
-    const data = Schema.decodeUnknownSync(updateMedicalCertificateInputSchema)(input),
-      current = this.certificate(id);
-    this.context.expected(current.updatedAt, data.expectedUpdatedAt);
-    const certificateType = data.certificateType ?? current.certificateType,
-      startDate = data.startDate === undefined ? current.startDate : data.startDate,
-      durationDays = data.durationDays === undefined ? current.durationDays : data.durationDays;
-    if (certificateType === "medical_leave" && (!startDate || !durationDays))
-      throw new AppError("Afastamento exige data inicial e período.", 400);
-    const now = this.context.now(current.updatedAt);
-    return this.context.save(
-      "medicalCertificate",
-      id,
-      {
-        ...current,
-        certificateType,
-        startDate,
-        durationDays,
-        body: data.body ?? current.body,
-        signatureDigital: makeSymbolicSignature(this.context.actor, now),
-        updatedAt: now,
-      },
-      data,
-      { reason: "Atualização de atestado", type: "MedicalCertificateUpdated.v1" },
-    );
+  updateCertificate(
+    _id: string,
+    _input: unknown,
+  ): import("@pluma/contracts/certificate").MedicalCertificate {
+    throw new AppError("Revise e confirme o documento antes de registrar.", 409);
   }
   archives(patientId: string) {
     return this.context
@@ -436,14 +226,44 @@ export class NativeDocuments {
   archive(id: string) {
     return this.hydrate(this.context.require("patientDocument", id).entity);
   }
-  archiveFile(id: string) {
-    const document = this.context.require("patientDocument", id).entity;
-    return this.withVerifiedArchiveBytes(document, (bytes) => ({
-      file: Buffer.from(bytes),
-      fileName: document.fileName,
-      mimeType: document.mimeType,
-      signedPdf: document.signedPdf,
-    }));
+  archiveFile(id: string, part: "original" | "signature", expected?: string) {
+    const original = this.context.require("patientDocument", id).entity;
+    let document = original;
+    let sha256 = original.signedPdf?.sha256;
+    if (part === "signature") {
+      const signature = original.signedPdf;
+      const detached = signature?.detachedSignature;
+      if (
+        !detached ||
+        signature.provider !== "serpro" ||
+        signature.detachedSignatureDocumentId !== detached.id
+      )
+        throw new AppError("O vínculo criptográfico do par PDF e P7S não está confirmado.", 409);
+      document = this.context.require("patientDocument", detached.id).entity;
+      if (
+        document.id === original.id ||
+        document.patientId !== original.patientId ||
+        document.consultationId !== original.consultationId ||
+        document.signedPdf ||
+        document.mimeType !== detached.mimeType ||
+        document.sizeBytes !== detached.sizeBytes
+      )
+        throw new AppError("A assinatura destacada não corresponde ao PDF arquivado.", 409);
+      this.withVerifiedArchiveBytes(original, () => undefined);
+      sha256 = detached.sha256;
+    }
+    if (expected !== undefined && expected !== sha256)
+      throw new AppError("O arquivo não corresponde ao original assinado solicitado.", 409);
+    return this.withVerifiedArchiveBytes(
+      document,
+      (bytes) => ({
+        file: Buffer.from(bytes),
+        fileName: document.fileName,
+        mimeType: document.mimeType,
+        signedPdf: document.signedPdf,
+      }),
+      sha256,
+    );
   }
   private hydrate(document: PatientDocument): PatientDocument {
     return this.withVerifiedArchiveBytes(document, (bytes) => ({
@@ -451,7 +271,11 @@ export class NativeDocuments {
       contentBase64: bytes.toString("base64"),
     }));
   }
-  private withVerifiedArchiveBytes<A>(document: PatientDocument, project: (bytes: Buffer) => A): A {
+  private withVerifiedArchiveBytes<A>(
+    document: PatientDocument,
+    project: (bytes: Buffer) => A,
+    expectedSha256 = document.signedPdf?.sha256,
+  ): A {
     const info = this.context.vault.blobInfo(document.id);
     if (info.scopeId !== document.patientId || info.bytes !== document.sizeBytes)
       throw new AppError("Integridade do documento inválida.", 500);
@@ -460,11 +284,8 @@ export class NativeDocuments {
       document.documentType === "consultation_audio" ? 240 * 1024 * 1024 : undefined,
     );
     try {
-      if (
-        document.signedPdf &&
-        createHash("sha256").update(bytes).digest("hex") !== document.signedPdf.sha256
-      )
-        throw new AppError("Integridade do PDF assinado inválida.", 500);
+      if (expectedSha256 && createHash("sha256").update(bytes).digest("hex") !== expectedSha256)
+        throw new AppError("Integridade do arquivo assinado inválida.", 500);
       return project(bytes);
     } finally {
       bytes.fill(0);

@@ -144,12 +144,14 @@ export function makeHttpExternalPrescriptionProvider(
     createDraft: (draft) =>
       Effect.tryPromise({
         try: async () => {
+          if (!draft.sourceHead || !/^[A-Za-z0-9_-]{43}$/u.test(draft.sourceHead))
+            throw new Error("Missing reviewed source head");
           const response = await send(`${baseUrl}/drafts`, {
             method: "POST",
             headers: headersFor({
               "Content-Type": "application/json",
               Accept: "application/json",
-              "Idempotency-Key": `${draft.prescription.id}:${draft.prescription.updatedAt}`,
+              "Idempotency-Key": `${draft.prescription.id}:${draft.sourceHead}`,
             }),
             body: JSON.stringify(draft),
             redirect: "error",
@@ -171,7 +173,7 @@ export function makeHttpExternalPrescriptionProvider(
     getStatus: (target) =>
       Effect.tryPromise({
         try: async () => {
-          const url = `${baseUrl}/drafts/${encodeURIComponent(target.prescriptionId)}/status?revision=${encodeURIComponent(target.revision)}`;
+          const url = `${baseUrl}/drafts/${encodeURIComponent(target.prescriptionId)}/status?revision=${encodeURIComponent(target.revision)}&sourceHead=${encodeURIComponent(target.sourceHead)}`;
           const response = await send(url, {
             method: "GET",
             headers: headersFor({ Accept: "application/json" }),
@@ -194,7 +196,7 @@ export function makeHttpExternalPrescriptionProvider(
     fetchSignedArtifact: (target) =>
       Effect.tryPromise({
         try: async () => {
-          const url = `${baseUrl}/drafts/${encodeURIComponent(target.prescriptionId)}/signed-artifact?revision=${encodeURIComponent(target.revision)}`;
+          const url = `${baseUrl}/drafts/${encodeURIComponent(target.prescriptionId)}/signed-artifact?revision=${encodeURIComponent(target.revision)}&sourceHead=${encodeURIComponent(target.sourceHead)}`;
           const response = await send(url, {
             method: "GET",
             headers: headersFor({ Accept: "application/pdf" }),

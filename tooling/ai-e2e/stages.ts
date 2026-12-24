@@ -30,11 +30,12 @@ import {
   MedCalcCalculator,
 } from "@pluma/contracts/medcalc/http";
 import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
+import { prescriptionListOutputSchema } from "@pluma/contracts/prescription";
+import { auditEventListOutputSchema } from "@pluma/contracts/audit";
 import { VaultStatusSchema } from "@pluma/contracts/vault";
 import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import {
   AcceptedEncounterScore,
-  ApprovedPrescription,
   EncounterCaptureSession,
   encounterProposalTimeoutSeconds,
   EncounterTranscript,
@@ -54,6 +55,12 @@ import {
   createEncounterRealtimeClient,
   type EncounterRealtimeClient,
 } from "../../packages/client-runtime/src/realtime/encounter";
+import {
+  prepareSyntheticAiReviewResponse,
+  readSyntheticReviewResponse,
+  confirmSyntheticDocument,
+  syntheticReviewWarnings,
+} from "../../quality/fixtures/document-review";
 import { PlumaApiClient, runSequential, type SyntheticCredentials } from "./client";
 import {
   ensureDatasetFixture,
@@ -1733,6 +1740,36 @@ export async function runCaseStage(input: {
         );
       }
 
+      const sendReview = (path: string, method: "GET" | "POST", payload?: unknown) =>
+        client.fetchWithAuth(new URL(path, client.origin), {
+          method,
+          signal: AbortSignal.timeout(60_000),
+          ...(payload !== undefined && {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }),
+        });
+      const listPrescriptions = () =>
+        client.decodeCall(
+          `/api/prescriptions?patientId=${encodeURIComponent(patient.id)}`,
+          prescriptionListOutputSchema,
+        );
+      const prescriptionFacts = async () => {
+        const batches = await Promise.all(
+          ["PrescriptionCreated.v1", "PrescriptionUpdated.v1", "PrescriptionReviewed.v1"].map(
+            (type) =>
+              client.decodeCall(
+                `/api/audit-events?patientId=${encodeURIComponent(patient.id)}&type=${encodeURIComponent(type)}&limit=100`,
+                auditEventListOutputSchema,
+              ),
+          ),
+        );
+        assert(
+          batches.every(({ auditEvents }) => auditEvents.length < 100),
+          "A trilha sintética excedeu o limite de auditoria necessário para provar ausência de mutação.",
+        );
+        return batches.flatMap(({ auditEvents }) => auditEvents.map(({ id }) => id)).toSorted();
+      };
       const proposedRx = await runSequential(rxProposals, async (proposal) => {
         const alertCodes = proposal.alerts.map((alert) => `${alert.severity}:${alert.code}`);
         const hasBlocking = proposal.alerts.some((alert) => alert.severity === "blocking");
@@ -1751,74 +1788,110 @@ export async function runCaseStage(input: {
               0,
               "Proposta bloqueada não deve expor medicamentos elegíveis.",
             );
-            const rejected = await client.requestRaw(`${encounterPath}/rx/approve`, {
-              method: "POST",
-              body: { proposalId: proposal.proposalId },
-              timeoutMs: 30_000,
-            });
-            const errBody =
-              typeof rejected.body === "object" && rejected.body !== null
-                ? (rejected.body as { readonly code?: string })
-                : undefined;
+            const before = await listPrescriptions();
+            const beforeFacts = await prescriptionFacts();
+            // Valid canonical input still must be rejected by the protocol safety gate.
+            const rejected = await prepareSyntheticAiReviewResponse(
+              sendReview,
+              patient.id,
+              encounterId,
+              { proposalId: proposal.proposalId, quantities: ["1 embalagem"] },
+            );
+            const errBody: unknown = await rejected.json();
             assert(
-              rejected.status === 409 && errBody?.code === "PrescriptionSafetyBlockedError",
-              `Aprovação bloqueada esperada HTTP 409 PrescriptionSafetyBlockedError, recebido ${rejected.status} (${rejected.rawText.slice(0, 200)}).`,
+              rejected.status === 409 &&
+                typeof errBody === "object" &&
+                errBody !== null &&
+                "code" in errBody &&
+                errBody.code === "PrescriptionSafetyBlockedError",
+              `Revisão bloqueada esperada HTTP 409 PrescriptionSafetyBlockedError, recebido ${rejected.status} (${JSON.stringify(errBody).slice(0, 200)}).`,
+            );
+            assert.deepEqual(
+              await listPrescriptions(),
+              before,
+              "Revisão bloqueada não deve registrar receita.",
+            );
+            assert.deepEqual(
+              await prescriptionFacts(),
+              beforeFacts,
+              "Revisão bloqueada não deve gravar fatos de receita.",
             );
             blockedRejected409 = true;
           } else if (proposal.medications.length > 0) {
             const preferred = proposal.medications.filter((med) => !med.conditional);
             const chosen = preferred.length > 0 ? preferred : [proposal.medications[0]!];
             const quantities = chosen.map(() => "1 caixa");
-            const preview = await client.decodeCall(
-              "/api/prescriptions/preview",
-              Schema.Struct({ interactionWarnings: Schema.Array(Schema.String) }),
-              "POST",
-              {
-                patientId: patient.id,
-                consultationId: encounterId,
-                outsideEncounterReason: null,
-                notes: "",
-                medications: chosen.map((med, index) => ({
-                  medicationName: med.dcb,
-                  dosage: `${med.dose.value} ${med.dose.unit}`,
-                  route: med.route,
-                  frequency: med.frequency,
-                  duration: med.duration,
-                  quantity: quantities[index] ?? "1 caixa",
-                  instructions: med.instructions ?? "",
-                })),
-              },
-            );
-            const reviewedWarnings = [
-              ...new Set([
-                ...preview.interactionWarnings,
-                ...proposal.alerts
-                  .filter((alert) => alert.severity === "warning")
-                  .map((alert) => alert.message),
-              ]),
-            ];
-            const issued = await client.decodeCall(
-              `${encounterPath}/rx/approve`,
-              ApprovedPrescription,
-              "POST",
-              {
+            const before = await listPrescriptions();
+            const beforeFacts = await prescriptionFacts();
+            const review = await readSyntheticReviewResponse(
+              await prepareSyntheticAiReviewResponse(sendReview, patient.id, encounterId, {
                 proposalId: proposal.proposalId,
                 selectedMedications: chosen.map((med) => med.dcb),
                 quantities,
-                ...(reviewedWarnings.length > 0
-                  ? {
-                      warningOverride: {
-                        acknowledged: true,
-                        reviewedWarnings,
-                        reason: "Alertas revisados pelo profissional na suíte E2E.",
-                      },
-                    }
-                  : {}),
-              },
-              60_000,
+              }),
             );
-            assert.equal(issued.patientId, patient.id);
-            assert.equal(issued.consultationId, encounterId);
+            assert.equal(review.snapshot.kind, "prescription");
+            assert.equal(review.snapshot.mode, "clinical_record");
+            assert.deepEqual(review.snapshot.provenance, {
+              kind: "ai_proposal",
+              protocolId: proposal.protocolId,
+              proposalId: proposal.proposalId,
+            });
+            const reviewedContent = review.snapshot.content;
+            assert(reviewedContent.kind === "prescription");
+            assert.deepEqual(
+              reviewedContent.medications,
+              chosen.map((med, index) => ({
+                medicationName: med.dcb,
+                dosage: `${med.dose.value} ${med.dose.unit}`,
+                route: med.route,
+                frequency: med.frequency,
+                duration: med.duration,
+                quantity: quantities[index],
+                instructions: med.instructions ?? "",
+              })),
+              "A revisão deve preservar os medicamentos, as doses e as quantidades selecionados.",
+            );
+            assert.deepEqual(
+              await listPrescriptions(),
+              before,
+              "Preparar a revisão não deve registrar receita.",
+            );
+            assert.deepEqual(
+              await prescriptionFacts(),
+              beforeFacts,
+              "Preparar a revisão não deve gravar fatos de receita.",
+            );
+            const reviewedWarnings = syntheticReviewWarnings(review);
+            for (const { message } of proposal.alerts.filter(
+              ({ severity }) => severity === "warning",
+            ))
+              assert(
+                reviewedWarnings.includes(message),
+                "Alerta do protocolo ausente na revisão canônica: " + message,
+              );
+            const issued = await confirmSyntheticDocument(sendReview, review, {
+              requestId: crypto.randomUUID(),
+              ...(reviewedWarnings.length > 0 && {
+                warningOverride: {
+                  acknowledged: true,
+                  reviewedWarnings,
+                  reason: "Alertas revisados pelo profissional na suíte E2E.",
+                },
+              }),
+            });
+            assert(issued.kind === "prescription");
+            assert.equal(issued.entity.patientId, patient.id);
+            assert.equal(issued.entity.consultationId, encounterId);
+            assert.equal(issued.entity.protocolId, proposal.protocolId);
+            const after = await listPrescriptions();
+            assert.equal(after.prescriptions.length, before.prescriptions.length + 1);
+            assert(after.prescriptions.some(({ id }) => id === issued.entity.id));
+            assert.equal(
+              (await prescriptionFacts()).length,
+              beforeFacts.length + 1,
+              "A confirmação deve gravar exatamente um fato de receita.",
+            );
             approved = true;
           }
         } catch (error) {

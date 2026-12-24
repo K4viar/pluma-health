@@ -50,6 +50,7 @@ const clinicalReview = Schema.optional(
   }),
 );
 export const consultationSchema = Schema.Struct({
+  sourceHead: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u))),
   id: idSchema,
   patientId: idSchema,
   appointmentId: Schema.NullOr(idSchema),

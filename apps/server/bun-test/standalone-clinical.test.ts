@@ -1,3 +1,12 @@
+import {
+  attestSyntheticPatient,
+  configureSyntheticProfessional,
+  readActiveSyntheticEditorScope,
+  syntheticExamRequestContent,
+  prepareSyntheticDocument,
+  requireReviewableDocument,
+  confirmSyntheticDocument,
+} from "../../../quality/fixtures/document-review";
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
@@ -338,19 +347,32 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
       ).status,
     ).toBe(200);
     // The signing renderer and its fonts must load on first use with no packages on disk.
-    const exam = await request(
-      "/api/exam-requests",
-      "POST",
-      {
-        patientId: patient.id,
-        consultationId: consultation.id,
-        requestedExams: ["Exame sintético"],
-        clinicalIndication: "Indicação sintética",
-      },
-      cookie,
+    const actorRequest = (path: string, method = "GET", body?: unknown) =>
+      request(path, method, body, cookie);
+    await configureSyntheticProfessional(actorRequest);
+    const review = requireReviewableDocument(
+      await prepareSyntheticDocument(actorRequest, {
+        target: { operation: "create" },
+        editorScope: await readActiveSyntheticEditorScope(
+          actorRequest,
+          patient.id,
+          consultation.id,
+          "examRequest",
+        ),
+        mode: "electronic_candidate",
+        identityCheck: await attestSyntheticPatient(actorRequest, patient.id),
+        content: syntheticExamRequestContent({
+          requestedExams: ["Exame sintético"],
+          clinicalIndication: "Indicação sintética",
+          minimumNecessaryConfirmed: true,
+        }),
+      }),
     );
-    expect(exam.status).toBe(201);
-    const { examRequest } = await exam.json();
+    const issued = await confirmSyntheticDocument(actorRequest, review, {
+      requestId: crypto.randomUUID(),
+    });
+    if (issued.kind !== "examRequest") throw new Error("Expected synthetic exam.");
+    const examRequest = { ...issued.entity, sourceHead: issued.sourceHead };
     const prepared = await request(
       "/api/vidaas/prepare",
       "POST",
@@ -360,6 +382,9 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
         cpf: "12345678909",
         sourceId: examRequest.id,
         expectedUpdatedAt: examRequest.updatedAt,
+        expectedSourceHead: examRequest.sourceHead,
+        patientId: patient.id,
+        confirmIdentityBinding: true,
       },
       cookie,
     );

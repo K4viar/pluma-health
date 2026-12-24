@@ -47,8 +47,8 @@ const anticoagulants = [
 ] satisfies readonly { names: readonly string[]; reference: string }[];
 
 type Medication = MedicationSafetyContext["activeMedications"][number];
-export const valuesFor = ({ name, dcb, drugClass }: Medication) =>
-  [name, dcb ?? "", drugClass ?? ""].map(normalizeDrugName);
+export const valuesFor = ({ name, dcb, drugClass, verifiedIngredients }: Medication) =>
+  [name, dcb ?? "", drugClass ?? "", ...(verifiedIngredients ?? [])].map(normalizeDrugName);
 const nsaid = (values: readonly string[]) =>
   groupMatches(values, "aine") && !matches(values, ["acido acetilsalicilico", "aas", "aspirina"]);
 const raas = (values: readonly string[]) =>
@@ -85,10 +85,13 @@ const isOrganicNitrate = (values: readonly string[]) =>
 const isAmiodarone = (values: readonly string[]) => matches(values, ["amiodarona", "cordarone"]);
 
 function separateIngredients(drug: Medication): readonly Medication[] {
-  const ingredients = drug.name
-    .split("+")
-    .map((part) => part.trim())
-    .filter(Boolean);
+  const ingredients =
+    drug.ingredientsComplete && drug.verifiedIngredients?.length
+      ? drug.verifiedIngredients
+      : drug.name
+          .split("+")
+          .map((part) => part.trim())
+          .filter(Boolean);
   if (ingredients.length <= 1) return [drug];
   const { route } = drug;
   return route

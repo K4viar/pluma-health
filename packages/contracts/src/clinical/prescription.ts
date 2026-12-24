@@ -1,9 +1,13 @@
+import { documentIssueSnapshotSchema } from "./document-issue";
+import { documentHeadSchema } from "./document-identity";
 import { withFieldDefault } from "../schema";
 import { Struct, Schema } from "effect";
 import { SafetyAlert } from "../rx/proposal";
+import { catalogSelectionSchema } from "../rx/prescription-safety";
 import { idSchema, isoDateTimeSchema } from "../shared";
 
-const prescriptionMedicationSchema = Schema.Struct({
+export const prescriptionMedicationSchema = Schema.Struct({
+  catalogSelection: Schema.optionalKey(catalogSelectionSchema),
   medicationName: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
   dosage: Schema.Trim.check(
     Schema.isMinLength(1, { message: "Dose obrigatória" }),
@@ -38,6 +42,8 @@ export const prescriptionWarningOverrideSchema = Schema.Struct({
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const prescriptionSchema = Schema.Struct({
+  issue: Schema.optionalKey(documentIssueSnapshotSchema),
+  sourceHead: Schema.optionalKey(documentHeadSchema),
   id: idSchema,
   patientId: idSchema,
   consultationId: Schema.NullOr(idSchema),

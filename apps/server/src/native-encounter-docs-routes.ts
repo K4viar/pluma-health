@@ -112,9 +112,13 @@ export function registerNativeEncounterDocRoutes(app: Hono, run: NativeClinicalR
     }),
   );
 
-  app.get("/api/letterheads", async (c) =>
-    c.json({ letterheads: await run(c, "records:read", (r) => r.letterheads.list()) }),
-  );
+  app.get("/api/letterheads", async (c) => {
+    if (c.req.query("view") === "review")
+      return c.json({
+        letterheads: await run(c, "records:read", (r) => r.letterheads.listReviewLayouts()),
+      });
+    return c.json({ letterheads: await run(c, "records:read", (r) => r.letterheads.list()) });
+  });
   app.get("/api/letterheads/:id", async (c) =>
     c.json({
       letterhead: await run(c, "records:read", (r) =>

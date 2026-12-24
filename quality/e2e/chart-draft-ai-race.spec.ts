@@ -9,7 +9,7 @@ import { syntheticCpf } from "../../tooling/ai-e2e/scenarios";
 import { manualFollowup as scenario } from "../seed/fixtures/manual-followup";
 import { apiBaseUrl, signInAsAdmin } from "./helpers";
 
-test("a delayed private draft acknowledgment cannot emit after the AI choice changes the reviewed encounter", async ({
+test("a delayed private draft acknowledgment cannot prepare or emit after the AI choice changes the encounter", async ({
   page,
 }) => {
   test.setTimeout(65_000);
@@ -40,11 +40,32 @@ test("a delayed private draft acknowledgment cannot emit after the AI choice cha
   const release = Promise.withResolvers<void>();
   const submissions: string[] = [];
   page.on("request", (request) => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/exam-requests")
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() === "POST" &&
+      [
+        "/api/exam-requests",
+        "/api/document-reviews/prepare",
+        "/api/document-reviews/confirm",
+      ].includes(path)
+    )
       submissions.push(request.url());
   });
   await page.route(draftPath, async (route) => {
     if (route.request().method() !== "PATCH") return route.continue();
+    const body: unknown = route.request().postDataJSON();
+    if (
+      !body ||
+      typeof body !== "object" ||
+      !("payload" in body) ||
+      !body.payload ||
+      typeof body.payload !== "object" ||
+      !("exams" in body.payload) ||
+      !("clinicalIndication" in body.payload) ||
+      body.payload.exams !== "Exame sintético não emitido" ||
+      body.payload.clinicalIndication !== "Indicação sintética"
+    )
+      return route.continue();
     const response = await route.fetch();
     expect(response.ok(), await response.text()).toBe(true);
     patchArrived.resolve();
@@ -58,11 +79,16 @@ test("a delayed private draft acknowledgment cannot emit after the AI choice cha
     await page
       .getByRole("textbox", { name: "Indicação clínica", exact: true })
       .fill("Indicação sintética");
+    await page
+      .getByRole("checkbox", {
+        name: "Revisei o texto e incluí apenas os dados necessários para a finalidade informada.",
+      })
+      .check();
     await page.getByRole("button", { name: "Revisar solicitação" }).click();
     const review = page.getByRole("dialog", { name: "Revisar e emitir solicitação" });
-    await expect(review).toBeVisible();
-    await review.getByRole("button", { name: "Confirmar emissão" }).click();
     await patchArrived.promise;
+    await expect(review).toHaveCount(0);
+    expect(submissions).toEqual([]);
     const listingRefetched = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/consultations" && response.ok(),
     );
@@ -73,9 +99,15 @@ test("a delayed private draft acknowledgment cannot emit after the AI choice cha
     expect(changed.ok(), await changed.text()).toBe(true);
     await listingRefetched;
     release.resolve();
-    await expect(review.getByRole("alert")).toContainText("O contexto do atendimento mudou");
+    await expect(
+      page
+        .getByRole("tabpanel")
+        .getByRole("alert")
+        .filter({ hasText: /contexto do atendimento mudou|formulário.*mudou|revisão.*mudou/u })
+        .first(),
+    ).toBeVisible();
+    await expect(review).toHaveCount(0);
     expect(submissions).toEqual([]);
-    await review.getByRole("button", { name: "Voltar e corrigir" }).click();
     await expect(exams).toHaveValue("Exame sintético não emitido");
     const { draft } = Schema.decodeUnknownSync(clinicalFormDraftOutputSchema)(
       await (await page.request.get(draftPath)).json(),

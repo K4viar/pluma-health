@@ -1,5 +1,21 @@
 import { expect, test } from "@playwright/test";
+import { Schema } from "effect";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { sessionStatusSchema } from "@pluma/contracts/auth";
+import { syntheticCpf } from "../../tooling/ai-e2e/scenarios";
 import {
+  configureSyntheticProfessional,
+  attestSyntheticPatient,
+  readActiveSyntheticEditorScope,
+  prepareSyntheticDocument,
+  requireReviewableDocument,
+  confirmSyntheticDocument,
+  syntheticPrescriptionContent,
+  syntheticReviewWarnings,
+} from "../fixtures/document-review";
+import {
+  apiBaseUrl,
   createManualPairingToken,
   createPatientAndOpen,
   openMainNavigation,
@@ -101,83 +117,209 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
     await page.getByRole("button", { name: "Descartar prévia" }).click();
   });
 
-  test("offers post-signing share with patient and print handover on consultation closing", async ({
+  test("only reviewed paper can print; internal records cannot enter patient handover on consultation closing", async ({
     page,
   }) => {
+    test.setTimeout(120_000);
     await signInAsAdmin(page);
 
-    const patientName = `Paciente Entrega ${Date.now()}`;
-    await createPatientAndOpen(page, {
-      name: patientName,
-      cpf: "52998224725",
-      sex: "female",
-    });
+    const origin = new URL(page.url()).origin;
+    async function send(path: string, method: "GET" | "PATCH" | "POST", body?: unknown) {
+      const response = await page.request.fetch(apiBaseUrl + path, {
+        method,
+        headers: { Origin: origin },
+        ...(body === undefined ? {} : { data: body }),
+      });
+      return new Response(await response.text(), { status: response.status() });
+    }
+    const original = Schema.decodeUnknownSync(sessionStatusSchema)(
+      await (await send("/api/session", "GET")).json(),
+    ).user;
+    if (!original) throw new Error("Synthetic profile unavailable");
+    try {
+      await configureSyntheticProfessional(send);
+      const patientName = `Paciente Entrega ${Date.now()}`;
+      await createPatientAndOpen(page, { name: patientName, cpf: syntheticCpf(), sex: "female" });
+      const patientId = new URL(page.url()).pathname.split("/").at(-1)!;
+      const patientPath = "/api/patients/" + patientId;
+      async function correctAddress(address: string) {
+        const {
+          patient: {
+            id: _id,
+            createdAt: _createdAt,
+            updatedAt: _updatedAt,
+            revision,
+            ...demographics
+          },
+        } = Schema.decodeUnknownSync(NativePatientOutputSchema)(
+          await (await send(patientPath, "GET")).json(),
+        );
+        const corrected = await send(patientPath, "PATCH", {
+          requestId: crypto.randomUUID(),
+          expectedRevision: revision,
+          reason: "Conferência sintética de endereço",
+          demographics: { ...demographics, address },
+        });
+        expect(corrected.ok, await corrected.text()).toBe(true);
+      }
+      await correctAddress("Endereço residencial sintético da revisão");
+      await page.reload();
+      await page.getByRole("tab", { name: "Consulta", exact: true }).click();
+      const [started] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/api/consultations/start" &&
+            response.request().method() === "POST",
+        ),
+        page.getByRole("button", { name: "Iniciar atendimento" }).click(),
+      ]);
+      const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
+        await started.json(),
+      );
+      const qr = page.getByTestId("open-server-connect-qr");
+      const aiChoice = page.getByLabel("Escolha sobre IA neste atendimento");
+      await expect(
+        page.getByText("Uso de IA · Escolha não registrada", { exact: true }),
+      ).toBeVisible();
+      await expect(qr).toHaveCount(0);
+      await page.getByText("Uso de IA · Escolha não registrada", { exact: true }).click();
+      await aiChoice.selectOption("informed");
+      await expect(
+        page.getByText("Uso de IA · Paciente informado sobre o uso de IA", { exact: true }),
+      ).toBeVisible();
+      await expect(qr).toBeVisible();
+      await aiChoice.selectOption("declined");
+      await expect(
+        page.getByText("Uso de IA · Paciente recusou o uso de IA", { exact: true }),
+      ).toBeVisible();
+      await expect(qr).toHaveCount(0);
 
-    await page.getByRole("tab", { name: "Consulta", exact: true }).click();
-    await page.getByRole("button", { name: "Iniciar atendimento" }).click();
-    const qr = page.getByTestId("open-server-connect-qr");
-    const aiChoice = page.getByLabel("Escolha sobre IA neste atendimento");
-    await expect(
-      page.getByText("Uso de IA · Escolha não registrada", { exact: true }),
-    ).toBeVisible();
-    await expect(qr).toHaveCount(0);
-    await page.getByText("Uso de IA · Escolha não registrada", { exact: true }).click();
-    await aiChoice.selectOption("informed");
-    await expect(
-      page.getByText("Uso de IA · Paciente informado sobre o uso de IA", { exact: true }),
-    ).toBeVisible();
-    await expect(qr).toBeVisible();
-    await aiChoice.selectOption("declined");
-    await expect(
-      page.getByText("Uso de IA · Paciente recusou o uso de IA", { exact: true }),
-    ).toBeVisible();
-    await expect(qr).toHaveCount(0);
+      await page.getByLabel("Motivo do atendimento").fill("Cefaleia tensional");
+      await page
+        .getByLabel("Avaliação", { exact: true })
+        .fill("Cefaleia primária sem sinais de alarme");
+      await page.getByLabel("Conduta", { exact: true }).fill("Analgesia sintomática e hidratação");
 
-    await page.getByLabel("Motivo do atendimento").fill("Cefaleia tensional");
-    await page
-      .getByLabel("Avaliação", { exact: true })
-      .fill("Cefaleia primária sem sinais de alarme");
-    await page.getByLabel("Conduta", { exact: true }).fill("Analgesia sintomática e hidratação");
+      const tools = page.getByRole("complementary", { name: "Ferramentas do atendimento" });
+      await tools.getByRole("button", { name: "Condutas rápidas", exact: true }).click();
+      await tools.getByRole("button", { name: "Receitas", exact: true }).click();
+      await page.getByLabel("Medicamento", { exact: true }).fill("Clonazepam 2 mg");
+      await page.getByLabel("Dose", { exact: true }).fill("2 mg");
+      await page.getByLabel("Via", { exact: true }).fill("Oral");
+      await page.getByLabel("Frequência", { exact: true }).fill("Frequência sintética");
+      await page.getByLabel("Duração", { exact: true }).fill("3 dias");
+      await page.getByLabel("Quantidade", { exact: true }).fill("1 caixa");
+      await page.getByRole("button", { name: "Revisar receita" }).click();
+      const rxDialog = page.getByRole("dialog", { name: /Revisar e emitir/u });
+      await rxDialog.getByRole("button", { name: "Confirmar emissão" }).click();
+      await expect(page.getByText("1 receitas", { exact: true })).toBeVisible();
 
-    const tools = page.getByRole("complementary", { name: "Ferramentas do atendimento" });
-    await tools.getByRole("button", { name: "Condutas rápidas", exact: true }).click();
-    await tools.getByRole("button", { name: "Receitas", exact: true }).click();
-    await page.getByLabel("Medicamento", { exact: true }).fill("Dipirona 500 mg");
-    await page.getByLabel("Dose", { exact: true }).fill("500 mg");
-    await page.getByLabel("Via", { exact: true }).fill("Oral");
-    await page.getByLabel("Frequência", { exact: true }).fill("6/6h se dor");
-    await page.getByLabel("Duração", { exact: true }).fill("3 dias");
-    await page.getByLabel("Quantidade", { exact: true }).fill("1 caixa");
-    await page.getByRole("button", { name: "Revisar receita" }).click();
-    const rxDialog = page.getByRole("dialog", { name: /Revisar e emitir/u });
-    await rxDialog.getByRole("button", { name: "Confirmar emissão" }).click();
-    await expect(page.getByText("1 receitas", { exact: true })).toBeVisible();
+      const scope = await readActiveSyntheticEditorScope(
+        send,
+        patientId,
+        consultation.id,
+        "prescription",
+      );
+      const paperReview = requireReviewableDocument(
+        await prepareSyntheticDocument(send, {
+          editorScope: scope,
+          target: { operation: "create" },
+          mode: "paper",
+          identityCheck: await attestSyntheticPatient(send, patientId),
+          content: syntheticPrescriptionContent({
+            medications: [
+              {
+                medicationName: "Paracetamol 500 mg",
+                dosage: "500 mg",
+                route: "Oral",
+                frequency: "Conforme revisão sintética",
+                duration: "1 dia",
+                quantity: "1 caixa",
+                instructions: "MARCADOR PAPEL REVISADO",
+              },
+            ],
+          }),
+        }),
+      );
+      const warnings = syntheticReviewWarnings(paperReview);
+      const paper = await confirmSyntheticDocument(send, paperReview, {
+        requestId: crypto.randomUUID(),
+        ...(warnings.length && {
+          warningOverride: {
+            acknowledged: true,
+            reviewedWarnings: warnings,
+            reason: "Conferência sintética",
+          },
+        }),
+      });
+      expect(paper.entity.issue?.mode).toBe("paper");
+      await expect(page.getByText("2 receitas", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Revisar e concluir" }).first().click();
+      const closeDialog = page.getByRole("dialog", { name: "Concluir atendimento" });
+      await expect(closeDialog).toContainText("1 documento disponível para revisão após concluir");
+      await closeDialog.getByRole("button", { name: "Confirmar conclusão" }).click();
 
-    await page.getByRole("button", { name: "Revisar e concluir" }).first().click();
-    const closeDialog = page.getByRole("dialog", { name: "Concluir atendimento" });
-    await expect(closeDialog).toContainText("1 documento disponível para revisão após concluir");
-    await closeDialog.getByRole("button", { name: "Confirmar conclusão" }).click();
+      const handover = page.getByTestId("signed-documents-handover").first();
+      await expect(handover).toBeVisible();
+      await expect(handover).toContainText("Revisado para assinatura manuscrita");
+      await expect(
+        handover.getByRole("link", { name: "Revisar / imprimir original em papel" }),
+      ).toHaveCount(1);
+      await expect(
+        handover.locator('a[href="/print/prescriptions/' + paper.entity.id + '"]'),
+      ).toBeVisible();
 
-    const handover = page.getByTestId("signed-documents-handover").first();
-    await expect(handover).toBeVisible();
-    await expect(handover).toContainText("Receita 1");
-    await expect(handover).toContainText("Sem assinatura ICP-Brasil");
+      await handover.getByTestId("handover-share-all").click();
+      const shareDialog = page.getByTestId("share-signed-documents-dialog");
+      await expect(shareDialog).toBeVisible();
+      await expect(shareDialog.getByTestId("share-download-button")).toHaveCount(0);
+      await expect(shareDialog.getByTestId("share-copy-button")).toHaveCount(0);
+      await expect(
+        shareDialog.getByRole("link", { name: "Revisar / imprimir original em papel" }),
+      ).toHaveCount(1);
+      await shareDialog.getByRole("button", { name: "Fechar" }).click();
 
-    await handover.getByTestId("handover-share-all").click();
-    const shareDialog = page.getByTestId("share-signed-documents-dialog");
-    await expect(shareDialog).toBeVisible();
-    const downloadShareBtn = shareDialog.getByTestId("share-download-button");
-    await expect(downloadShareBtn).toBeDisabled();
-    await shareDialog.getByTestId("share-plaintext-confirm").check();
-    await expect(downloadShareBtn).toBeEnabled();
-    await downloadShareBtn.click();
-    await expect(shareDialog.getByTestId("share-documents-feedback")).toContainText(
-      "Arquivo pronto",
-    );
-    await shareDialog.getByRole("button", { name: "Fechar" }).click();
-
-    await handover.getByTestId("handover-print-all").click();
-    await expect(page.getByTestId("print-modal-share-patient")).toBeVisible();
-    await page.getByRole("button", { name: "Fechar" }).click();
+      await handover.getByTestId("handover-print-all").click();
+      const modal = page.getByRole("dialog", { name: "Prévia de impressão" });
+      await expect(modal.getByTestId("print-modal-share-patient")).toBeVisible();
+      await expect(modal.getByTestId("print-reviewed-paper")).toBeDisabled();
+      await modal.getByRole("button", { name: "Conferir emissão em papel" }).click();
+      const preview = modal.getByRole("region", { name: "Prévia A4" });
+      await expect(preview).toContainText("MARCADOR PAPEL REVISADO");
+      await expect(preview).toContainText("Endereço residencial sintético da revisão");
+      await expect(preview).toContainText("Endereço profissional exclusivamente sintético");
+      await expect(preview).not.toContainText("Clonazepam");
+      await page.evaluate(() => {
+        window.print = () => {
+          const surface = document.querySelector('[data-authorized-print="true"]');
+          if (surface) document.body.dataset.syntheticPrinted = surface.textContent ?? "";
+        };
+      });
+      await modal.getByTestId("print-reviewed-paper").click();
+      await expect(page.locator("body")).toHaveAttribute(
+        "data-synthetic-printed",
+        /MARCADOR PAPEL REVISADO/u,
+      );
+      await expect(page.locator("body")).not.toHaveAttribute(
+        "data-synthetic-printed",
+        /Clonazepam/u,
+      );
+      // A changed patient head after preview may not reuse the previously authorized bytes.
+      await page.evaluate(() => {
+        delete document.body.dataset.syntheticPrinted;
+      });
+      await correctAddress("Endereço sintético alterado após revisão");
+      await modal.getByTestId("print-reviewed-paper").click();
+      await expect(modal.getByRole("alert")).toContainText("não pode ser impressa");
+      await expect(page.locator("body")).not.toHaveAttribute("data-synthetic-printed", /./u);
+      await expect(modal.getByTestId("print-reviewed-paper")).toBeDisabled();
+      await modal.getByRole("button", { name: "Fechar" }).click();
+    } finally {
+      const restored = await send("/api/auth/profile", "PATCH", {
+        crm: original.crm,
+        professionalDocumentProfile: original.professionalDocumentProfile ?? null,
+      });
+      expect(restored.ok, await restored.text()).toBe(true);
+    }
   });
 });
