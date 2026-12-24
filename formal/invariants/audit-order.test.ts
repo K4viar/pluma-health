@@ -20,15 +20,19 @@ test.each(idOrders)(
         ids.mockImplementation(
           () => `${rank}0000000-0000-4000-8000-${(++serial).toString(16).padStart(12, "0")}`,
         );
+        // Keep the commit clock frozen without overlapping the actual appointment slots.
+        const startsAt = new Date(clock.getTime() + Number(rank) * 60 * 60_000).toISOString();
         const response = await api.send("/api/appointments", "POST", {
           requestId: `f0000000-0000-4000-8000-00000000000${rank}`,
           patientName: `Sintético ${rank}`,
-          startsAt: clock.toISOString(),
+          startsAt,
+          durationMinutes: 30,
         });
         expect(response.status).toBe(201);
         const { appointment } = Schema.decodeUnknownSync(appointmentOutputSchema)(
           await response.json(),
         );
+        expect(appointment.startsAt).toBe(startsAt);
         const previous = committed.get(rank);
         if (previous === undefined) committed.set(rank, appointment.id);
         else expect(appointment.id).toBe(previous);

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { googleCalendarConflictLabel } from "@pluma/client-runtime/google-calendar";
 import type { AppointmentConflictReview } from "@pluma/contracts/appointment";
-import { Button, Field, Input, LoadingNotice } from "../../components/ui/primitives";
+import { ActivityIcon, Button, Field, Input } from "../../components/ui/primitives";
 import { queryKeys } from "../../lib/api";
 import { checkScheduleConflicts, type ScheduleConflictInput } from "../../lib/api/schedule";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
@@ -56,36 +56,60 @@ export function ScheduleReviewField({ review }: { review: ReturnType<typeof useS
         </Button>
       </div>
     );
-  if (!review.warnings)
-    return <LoadingNotice kind="search">Verificando conflitos...</LoadingNotice>;
-  if (!review.warnings.length) return null;
+  const warnings = review.warnings;
+  const hasWarnings = Boolean(warnings?.length);
   return (
-    <div className="grid gap-2 rounded-lg border border-clinical-warning/40 bg-clinical-warning-surface p-3 text-sm text-clinical-warning">
-      <p className="font-semibold">Conflito de agenda</p>
-      <ul>
-        {review.warnings.map((warning) => (
-          <li key={warning.kind + (warning.conflictingId ?? warning.message)}>
-            {warning.kind === "google_calendar" ? googleCalendarConflictLabel + ": " : ""}
-            {warning.message}
-          </li>
-        ))}
-      </ul>
-      <Field label="Motivo do encaixe">
-        <Input
-          value={review.reason}
-          maxLength={1000}
-          onChange={(e) => review.setReason(e.target.value)}
-        />
-      </Field>
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={review.confirmed}
-          disabled={review.reason.trim().length < 3}
-          onChange={(e) => review.setConfirmed(e.target.checked)}
-        />
-        Confirmo o encaixe apesar dos conflitos atuais
-      </label>
+    <div
+      hidden={warnings?.length === 0}
+      className={
+        hasWarnings
+          ? "grid gap-2 rounded-lg border border-clinical-warning/40 bg-clinical-warning-surface p-3 text-sm text-clinical-warning"
+          : undefined
+      }
+    >
+      <output className={hasWarnings ? "grid gap-2" : undefined}>
+        {!warnings ? (
+          <span className="inline-flex items-center gap-2 text-sm text-clinical-muted">
+            <ActivityIcon kind="search" />
+            <span>Verificando conflitos...</span>
+          </span>
+        ) : hasWarnings ? (
+          <>
+            <span className="font-semibold">Conflito de agenda</span>
+            <span>
+              {warnings.map((warning) => (
+                <span
+                  className="block"
+                  key={warning.kind + (warning.conflictingId ?? warning.message)}
+                >
+                  {warning.kind === "google_calendar" ? googleCalendarConflictLabel + ": " : ""}
+                  {warning.message}
+                </span>
+              ))}
+            </span>
+          </>
+        ) : null}
+      </output>
+      {hasWarnings && (
+        <>
+          <Field label="Motivo do encaixe">
+            <Input
+              value={review.reason}
+              maxLength={1000}
+              onChange={(e) => review.setReason(e.target.value)}
+            />
+          </Field>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={review.confirmed}
+              disabled={review.reason.trim().length < 3}
+              onChange={(e) => review.setConfirmed(e.target.checked)}
+            />
+            Confirmo o encaixe apesar dos conflitos atuais
+          </label>
+        </>
+      )}
     </div>
   );
 }

@@ -113,6 +113,7 @@ async function runCase(api: Fixture, scenario: Scenario, index: number) {
     const patient = await api.patient(syntheticDocument(index));
     const started = await request("", "/api/consultations/start", "POST", {
       patientId: patient.id,
+      aiPreference: "informed",
     });
     assert.equal(started.status, 201);
     const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(started.body);

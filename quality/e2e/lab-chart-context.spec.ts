@@ -32,7 +32,7 @@ test("an invalidated outside encounter blocks manual labs, OCR and attachments u
   await labs.getByRole("button", { name: "Creatinina sérica", exact: true }).click();
   await value.fill("1.2");
   const documents = page.locator("#patient-exam-requests");
-  const picker = documents.getByLabel("Arquivo", { exact: true });
+  const picker = documents.getByRole("button", { name: "Arquivo", exact: true });
   await picker.setInputFiles({
     name: "contexto-anexo.txt",
     mimeType: "text/plain",
