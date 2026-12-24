@@ -2,7 +2,7 @@ import type { ConfirmDocumentReview } from "@pluma/contracts/clinical/document-r
 import type { CatalogSelection } from "@pluma/contracts/rx/prescription-safety";
 import { prescriptionDispensationNotice } from "@pluma/contracts/prescription";
 import type { RxSuggestionContext } from "@pluma/client-runtime/rx-library";
-import { useToast } from "@pluma/ui";
+import { keyedJsonItems, useToast } from "@pluma/ui";
 import {
   applyMedicationReference,
   editMedicationRows,
@@ -915,8 +915,8 @@ export function PrescriptionPanel({
             subtitle: formatDateTime(prescription.createdAt),
             body: (
               <div className="grid gap-2">
-                {prescription.medications.map((item) => (
-                  <p key={`${prescription.id}-${item.medicationName}`}>
+                {keyedJsonItems(prescription.medications).map(({ item, key }) => (
+                  <p key={key}>
                     <strong>{item.medicationName}</strong> · {item.dosage} · {item.route} ·{" "}
                     {item.frequency} · {item.duration} · {item.quantity}
                   </p>

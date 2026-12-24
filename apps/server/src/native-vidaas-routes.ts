@@ -8,6 +8,7 @@ import {
   prepareClinicalSigningInput,
   clinicalSigningAuthorization,
   clinicalSigningPoll,
+  clinicalSigningSmokeOutput,
   type SigningSourceKind,
   type ClinicalSigningProvider,
 } from "@pluma/contracts/patient-document";
@@ -118,6 +119,15 @@ function source(
   )
     throw new AppError("O paciente ou a versão do documento mudou.", 409);
   const patient = r.context.patient(entity.patientId);
+  if (
+    kind === "consultation" &&
+    (r.context.vault.readStreamConflict(record.streamId) ||
+      r.context.vault.readStreamConflict(patient.id))
+  )
+    throw new AppError(
+      "Há versões divergentes do atendimento ou da identificação do paciente. Resolva o conflito antes de assinar.",
+      409,
+    );
   const consultation = kind === "consultation" ? r.encounters.signingSnapshot(id) : undefined;
   const approved =
     kind === "consultation"
@@ -1214,9 +1224,14 @@ export function registerNativeVidaasRoutes(
       const signed = await signLocalPades(prepared, cpf, input.method, checkAccess);
       pdf = signed.pdf;
       await checkAccess();
-      return c.json({ pdfBase64: pdf.toString("base64"), sha256: signed.parsed.sha256 }, 200, {
-        "Cache-Control": "no-store",
-      });
+      return c.json(
+        Schema.encodeSync(clinicalSigningSmokeOutput)({
+          pdfBase64: pdf.toString("base64"),
+          sha256: signed.parsed.sha256,
+        }),
+        200,
+        { "Cache-Control": "no-store" },
+      );
     } catch (error) {
       if (error instanceof WindowsSigningError) throw new AppError(error.message, 409);
       if (error instanceof AppError) throw error;

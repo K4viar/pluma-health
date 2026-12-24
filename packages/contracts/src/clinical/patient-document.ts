@@ -247,6 +247,11 @@ export const clinicalSigningPreview = Schema.Struct({
   ),
   pdfBase64: Schema.String.check(Schema.isMaxLength(14 * 1024 * 1024)),
 });
+// The Settings diagnostic returns a fully signed fictitious PDF, not a clinical preview.
+export const clinicalSigningSmokeOutput = Schema.Struct({
+  pdfBase64: clinicalSigningPreview.fields.pdfBase64,
+  sha256: hexDigest,
+});
 export const clinicalSigningCompleted = Schema.Struct({
   documentId: idSchema,
   sha256: hexDigest,

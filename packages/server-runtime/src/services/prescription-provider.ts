@@ -99,7 +99,13 @@ export function makeExternalPrescriptionRegistry(providers: readonly Provider[] 
                     entity,
                     actor: recordAuthor,
                     revision,
+                    streamId,
                   } = context.require("prescription", consent.prescriptionId);
+                  if (vault.readStreamConflict(streamId))
+                    throw new AppError(
+                      "Há versões divergentes da receita aguardando revisão.",
+                      409,
+                    );
                   if (
                     entity.patientId !== consent.patientId ||
                     entity.updatedAt !== consent.revision ||

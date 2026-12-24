@@ -137,9 +137,9 @@ test("purpose changes clear old diagnosis, companion identity stays distinct, an
     .getByRole("checkbox", { name: /Revisei o texto e incluí apenas os dados necessários/u })
     .check();
   const saved = page.waitForResponse(
-    (response) =>
-      response.request().method() === "PATCH" &&
-      /^\/api\/encounters\/[^/]+\/documents\/[^/]+$/u.test(new URL(response.url()).pathname),
+    (draftResponse) =>
+      draftResponse.request().method() === "PATCH" &&
+      /^\/api\/encounters\/[^/]+\/documents\/[^/]+$/u.test(new URL(draftResponse.url()).pathname),
   );
   await page.getByRole("button", { name: "Salvar rascunho" }).click();
   const savedResponse = await saved;

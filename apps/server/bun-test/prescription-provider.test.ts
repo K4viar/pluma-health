@@ -5,7 +5,17 @@ import { join } from "node:path";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { patientDocumentListOutputSchema } from "@pluma/contracts/patient-document";
 import { NativePatientOutputSchema, type NativeActor } from "@pluma/contracts/native-patient";
-import type { Prescription } from "@pluma/contracts/prescription";
+import { prescriptionOutputSchema, type Prescription } from "@pluma/contracts/prescription";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { getClinicalRecord } from "@pluma/projections/record";
+import { validateDeltaGraph } from "@pluma/projections/integrity";
+import {
+  applyDelta,
+  exportDelta,
+  inspectDelta,
+  publishSnapshot,
+  type Vault,
+} from "@pluma/vault-store";
 import type { ExternalPrescriptionProviderPort } from "@pluma/contracts/rx/provider";
 import {
   makeHttpExternalPrescriptionProvider,
@@ -24,7 +34,7 @@ import {
   syntheticPrescriptionContent,
   syntheticReviewWarnings,
 } from "../../../quality/fixtures/document-review";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
 
 type Fixture = Awaited<ReturnType<typeof createNativeHttpFixture>>;
 async function setupProviderPatient(api: Fixture) {
@@ -481,3 +491,134 @@ test("HTTP external adapter preserves consent and HTTPS transport but cannot fur
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("external provider refuses a prescription with pending peer amendments even when the projected ancestor matches consent", async () => {
+  let calls = 0;
+  const provider = {
+    providerId: "synthetic-conflict-provider",
+    displayName: "Synthetic data-consistency provider",
+    requiresCloudTransmission: true,
+    supportsDigitalSignature: true,
+    createDraft: ({ prescription }) =>
+      Effect.sync(() => {
+        calls++;
+        return { draftId: prescription.id };
+      }),
+    getStatus: () =>
+      Effect.sync(() => {
+        calls++;
+        return "pending" as const;
+      }),
+    fetchSignedArtifact: () =>
+      Effect.sync(() => {
+        calls++;
+        return null;
+      }),
+  } satisfies typeof ExternalPrescriptionProviderPort.Service;
+  const api = await createNativeHttpFixture({ externalPrescriptionProviders: [provider] });
+  let peer: Fixture | undefined;
+  function inVault<A>(fixture: Fixture, work: (vault: Vault) => A | Promise<A>) {
+    return fixture.runtime.runPromise(
+      Effect.flatMap(VaultLifecycleService, (lifecycle) =>
+        lifecycle.withVault((vault) => Effect.promise(async () => work(vault))),
+      ),
+    );
+  }
+  try {
+    const patient = await setupProviderPatient(api);
+    const original = await reviewedRx(api, patient.id, "Paracetamol");
+    const snapshot = await inVault(api, (vault) =>
+      publishSnapshot(vault, api.directory, api.directory),
+    );
+    peer = await createNativeHttpFixture(undefined, {
+      snapshot: snapshot.path,
+      passphrase: nativeSyntheticPassphrase,
+    });
+    const amend = async (fixture: Fixture, notes: string) => {
+      const review = requireReviewableDocument(
+        await prepareSyntheticDocument(fixture.send, {
+          target: {
+            operation: "amend",
+            id: original.id,
+            expectedUpdatedAt: original.updatedAt,
+            expectedSourceHead: original.sourceHead,
+          },
+          editorScope: { kind: "outside", patientId: patient.id, consultationId: null },
+          mode: "electronic_candidate",
+          identityCheck: await attestSyntheticPatient(fixture.send, patient.id),
+          content: syntheticPrescriptionContent({
+            medications: original.medications,
+            notes,
+            outsideEncounterReason: original.outsideEncounterReason,
+          }),
+        }),
+      );
+      const warnings = syntheticReviewWarnings(review);
+      return confirmSyntheticDocument(fixture.send, review, {
+        requestId: crypto.randomUUID(),
+        amendmentReason: "Alteração independente exclusivamente sintética",
+        ...(warnings.length && {
+          warningOverride: {
+            acknowledged: true as const,
+            reviewedWarnings: warnings,
+            reason: "Revisão clínica sintética",
+          },
+        }),
+      });
+    };
+    const left = await amend(api, "Alteração sintética do primeiro dispositivo");
+    const right = await amend(peer, "Alteração sintética do segundo dispositivo");
+    expect(left.sourceHead).not.toBe(right.sourceHead);
+    const delta = await inVault(peer, (vault) =>
+      exportDelta(vault, { directory: peer!.directory }),
+    );
+    await inVault(api, async (vault) => {
+      const reducers = { projection: nativeVaultReducer, validate: validateDeltaGraph };
+      const inspection = inspectDelta(vault, delta.path, reducers);
+      await applyDelta(vault, delta.path, reducers, {
+        ...inspection,
+        confirmation: "APLICAR",
+        safetyDirectory: api.directory,
+      });
+      const projected = getClinicalRecord(vault, "prescription", original.id);
+      if (!projected) throw new Error("Expected common clinical ancestor.");
+      expect(vault.readStreamConflict(projected.streamId)?.alternatives).toHaveLength(2);
+    });
+    const current = await api.send("/api/prescriptions/" + original.id);
+    expect(current.status).toBe(200);
+    expect(
+      Schema.decodeUnknownSync(prescriptionOutputSchema)(await current.json()).prescription,
+    ).toMatchObject({
+      sourceHead: original.sourceHead,
+      updatedAt: original.updatedAt,
+    });
+    const before = (await api.clinicalFacts()).filter(
+      ({ content }) => content.type === "ExternalPrescriptionTransmissionAuthorized.v1",
+    ).length;
+    for (const operation of ["draft", "status"] as const) {
+      const response = await api.send(
+        `/api/prescriptions/${original.id}/external/${provider.providerId}/${operation}`,
+        "POST",
+        {
+          confirmed: true,
+          patientId: patient.id,
+          revision: original.updatedAt,
+          expectedSourceHead: original.sourceHead,
+        },
+      );
+      expect(response.status, await response.clone().text()).toBe(409);
+      expect(await response.json()).toMatchObject({
+        error: "Há versões divergentes da receita aguardando revisão.",
+      });
+    }
+    expect(calls).toBe(0);
+    expect(
+      (await api.clinicalFacts()).filter(
+        ({ content }) => content.type === "ExternalPrescriptionTransmissionAuthorized.v1",
+      ),
+    ).toHaveLength(before);
+  } finally {
+    await peer?.close();
+    await api.close();
+  }
+}, 60_000);

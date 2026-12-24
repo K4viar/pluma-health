@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { Schema } from "effect";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   clinicalSigningStatus,
   clinicalSigningCertificates,
-  clinicalSigningPreview,
+  clinicalSigningSmokeOutput,
   localSigningResponseTimeoutSeconds,
 } from "@pluma/contracts/patient-document";
 import { requestSigning } from "../vidaas-signing-panel";
@@ -65,7 +64,7 @@ export function SigningDiagnosticsPanel() {
               }
             : { provider: selected, reviewed: true, password };
       const result = await requestSigning(
-        Schema.Struct({ ...clinicalSigningPreview.fields, sha256: Schema.String }),
+        clinicalSigningSmokeOutput,
         "api/vidaas/smoke-local",
         "$post",
         {

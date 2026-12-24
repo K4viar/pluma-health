@@ -1,6 +1,11 @@
 import type { Locator } from "@playwright/test";
 import { Schema } from "effect";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import {
+  documentReviewResultSchema,
+  confirmDocumentReviewResultSchema,
+} from "@pluma/contracts/clinical/document-review";
+import { requireReviewableDocument, syntheticReviewWarnings } from "../fixtures/document-review";
 import { startClinicalAiFixture } from "./clinical-ai-fixture";
 import {
   createPatientAndOpen,
@@ -409,7 +414,9 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     await expect(aiSidebar.getByTestId("rx-blocked-banner")).toContainText(
       "Confirme TFG absoluta em mL/min atual para amoxicilina.",
     );
-    await expect(aiSidebar.getByRole("button", { name: "Aprovar prescrição" })).toHaveCount(0);
+    await expect(
+      aiSidebar.getByRole("button", { name: "Revisar emissão proposta", exact: true }),
+    ).toHaveCount(0);
 
     await encounterTools.getByRole("button", { name: "Condutas rápidas", exact: true }).click();
     await encounterTools.getByRole("button", { name: "Labs", exact: true }).click();
@@ -434,7 +441,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     await encounterTools.getByRole("button", { name: "Propostas IA", exact: true }).click();
     await suggest.click();
     const readyProposal = aiSidebar.getByRole("article").filter({
-      has: page.getByRole("button", { name: "Aprovar prescrição" }),
+      has: page.getByRole("button", { name: "Revisar emissão proposta", exact: true }),
     });
     await expect(readyProposal.getByRole("heading", { name: /pneumonia/iu })).toBeVisible();
     await expect(
@@ -447,11 +454,72 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     await expect(aiSidebar.getByLabel("Quantidade · azitromicina")).toHaveCount(0);
     await expect(aiSidebar.getByRole("checkbox", { name: "Incluir amoxicilina" })).toBeChecked();
     await aiSidebar.getByLabel("Quantidade · amoxicilina").fill("15 cápsulas");
-    await aiSidebar.getByRole("checkbox", { name: /Revisei os alertas/u }).check();
-    await aiSidebar
-      .getByLabel("Motivo da decisão clínica")
-      .fill("Função renal revisada no caso sintético E2E.");
-    await readyProposal.getByRole("button", { name: "Aprovar prescrição" }).click();
+    const [prepared] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === `/api/encounters/${consultation.id}/rx/preview`,
+      ),
+      readyProposal.getByRole("button", { name: "Revisar emissão proposta", exact: true }).click(),
+    ]);
+    expect(prepared.ok(), await prepared.text()).toBe(true);
+    expect(prepared.request().postDataJSON()).toMatchObject({
+      selectedMedications: ["amoxicilina"],
+      quantities: ["15 cápsulas"],
+    });
+    const review = requireReviewableDocument(
+      Schema.decodeUnknownSync(documentReviewResultSchema)(await prepared.json()),
+    );
+    expect(review.snapshot).toMatchObject({
+      kind: "prescription",
+      target: { operation: "create" },
+      editorScope: { kind: "active", consultationId: consultation.id },
+      provenance: { kind: "ai_proposal" },
+      content: {
+        kind: "prescription",
+        medications: [{ medicationName: "amoxicilina", quantity: "15 cápsulas" }],
+      },
+    });
+    expect(
+      review.snapshot.content.kind === "prescription" && review.snapshot.content.medications,
+    ).toHaveLength(1);
+    const warnings = syntheticReviewWarnings(review);
+    expect(warnings.length).toBeGreaterThan(0);
+    const dialog = page.getByRole("dialog", { name: "Conferir emissão proposta", exact: true });
+    await expect(dialog).toContainText("15 cápsulas");
+    const confirm = dialog.getByRole("button", { name: "Confirmar emissão", exact: true });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole("checkbox", { name: /Revisei os alertas/u }).check();
+    const decision = "Função renal revisada no caso sintético E2E.";
+    await dialog.getByLabel("Motivo da decisão clínica").fill(decision);
+    const [confirmed] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/document-reviews/confirm",
+      ),
+      confirm.click(),
+    ]);
+    expect(confirmed.ok(), await confirmed.text()).toBe(true);
+    expect(confirmed.request().postDataJSON()).toEqual({
+      kind: "prescription",
+      reviewId: review.reviewId,
+      requestId: expect.any(String),
+      approved: true,
+      warningOverride: { acknowledged: true, reviewedWarnings: warnings, reason: decision },
+    });
+    const result = Schema.decodeUnknownSync(confirmDocumentReviewResultSchema)(
+      await confirmed.json(),
+    );
+    expect(result).toMatchObject({
+      kind: "prescription",
+      entity: {
+        consultationId: consultation.id,
+        medications: [{ medicationName: "amoxicilina", quantity: "15 cápsulas" }],
+        warningAcknowledgementReason: decision,
+      },
+    });
+    await expect(dialog).toBeHidden();
 
     const count = page.getByText("1 receitas", { exact: true });
     await expect(count).toBeVisible();

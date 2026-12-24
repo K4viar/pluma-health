@@ -245,7 +245,15 @@ export function readCurrentDocumentRevision(context: ClinicalContext, input: Doc
   context.patient(input.patientId);
   assertPatientRecord(context, record, input.patientId);
   context.expected(record.revision.head, input.expectedSourceHead);
-  return approvedModel(context, record);
+  const approved = approvedModel(context, record);
+  conflict(context, input.patientId);
+  if (approved.issue.layout) {
+    const layout = context.require("letterhead", approved.issue.layout.letterheadId);
+    conflict(context, layout.streamId);
+    if (layout.revision.head !== approved.issue.layout.sourceHead)
+      throw new AppError("O timbrado aprovado mudou. Revise novamente a emissão.", 409);
+  }
+  return approved;
 }
 export function readApprovedDocument(context: ClinicalContext, input: DocumentOutputInput) {
   const approved = readCurrentDocumentRevision(context, input);

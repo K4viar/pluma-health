@@ -6,7 +6,7 @@ import type {
 import type { Letterhead } from "@pluma/contracts/clinical/encounter-documents";
 import { SignedPdfActions } from "./signed-pdf-actions";
 import { VidaasSigningPanel } from "./vidaas-signing-panel";
-import { PlumaMark } from "@pluma/ui";
+import { keyedJsonItems, PlumaMark } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Printer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -425,8 +425,8 @@ export function PrescriptionPrint({
         Receita
       </h1>
       <div className="mt-4 grid gap-3">
-        {prescription.medications.map((medication) => (
-          <div key={`${medication.medicationName}-${medication.dosage}`}>
+        {keyedJsonItems(prescription.medications).map(({ item: medication, key }) => (
+          <div key={key}>
             <div className="font-medium text-clinical-text">
               {medication.medicationName} {medication.dosage}
             </div>

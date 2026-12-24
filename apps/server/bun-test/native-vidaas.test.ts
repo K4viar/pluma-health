@@ -14,7 +14,19 @@ import { tmpdir } from "node:os";
 import { NativeBackupService } from "@pluma/server-runtime/native-backup";
 import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
 import { NativeActorSchema } from "@pluma/contracts/native-patient";
-import { verifyClinicalArchive } from "@pluma/vault-store";
+import { clinicalSigningSmokeOutput } from "@pluma/contracts/patient-document";
+import {
+  applyDelta,
+  exportDelta,
+  inspectDelta,
+  openVault,
+  verifyClinicalArchive,
+  type Vault,
+} from "@pluma/vault-store";
+import { prepareClinicalRecord } from "@pluma/clinical-facts/record";
+import { preparePatientCorrection } from "@pluma/clinical-facts/patient";
+import { getClinicalRecord } from "@pluma/projections/record";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { validateNativeGraph } from "@pluma/projections/integrity";
 import { readLocalAuthState } from "@pluma/server-runtime/native-auth";
@@ -1023,6 +1035,188 @@ test("completed consultation signing binds the revision, retains the prior PDF a
   }
 }, 30000);
 
+test.each(["consultation", "patient"] as const)(
+  "completed consultation signing refuses unresolved %s peer conflicts without rewriting its prior original",
+  async (conflicted) => {
+    const certificate = Buffer.from(fixture.leaf, "base64");
+    const fingerprint = createHash("sha256").update(certificate).digest("hex");
+    const key = createPrivateKey({
+      key: Buffer.from(fixture.testPrivateKey, "base64"),
+      format: "der",
+      type: "pkcs8",
+    });
+    const trust = {
+      roots: [Buffer.from(fixture.root, "base64")],
+      intermediates: [],
+      crls: [Buffer.from(fixture.fresh, "base64")],
+    };
+    let signatureCalls = 0;
+    const api = await createNativeHttpFixture(undefined, undefined, {
+      configuration: () => null,
+      crm: "CRM-SP 12345",
+      localSigningAdapter: {
+        available: () => true,
+        list: async () => [
+          {
+            fingerprint,
+            subject: "Synthetic",
+            expiresAt: new X509Certificate(certificate).validTo,
+            certificate,
+          },
+        ],
+        sign: async (_id, attributes) => {
+          signatureCalls++;
+          return sign("sha256", attributes, key);
+        },
+        trust: async () => trust,
+      },
+    });
+    const usingVault = <T>(work: (vault: Vault) => T | Promise<T>) =>
+      api.runtime.runPromise(
+        Effect.flatMap(VaultLifecycleService, (service) =>
+          service.withVault((vault) => Effect.promise(async () => work(vault))),
+        ),
+      );
+    try {
+      const patient = await api.patient();
+      const actor = Schema.decodeUnknownSync(NativeActorSchema)(
+        (await (await api.send("/api/session")).json()).user,
+      );
+      let { consultation } = await (
+        await api.send("/api/consultations/start", "POST", { patientId: patient.id })
+      ).json();
+      const endpoint = "/api/consultations/" + consultation.id;
+      const complete = async (assessment: string) => {
+        const updated = await api.send(endpoint, "PATCH", {
+          expectedUpdatedAt: consultation.updatedAt,
+          reasonForEncounter: "Queixa sintética",
+          assessment,
+          plan: "Conduta sintética",
+        });
+        expect(updated.status).toBe(200);
+        ({ consultation } = await updated.json());
+        const completed = await api.send(endpoint + "/complete", "POST", {
+          expectedUpdatedAt: consultation.updatedAt,
+        });
+        expect(completed.status).toBe(200);
+        ({ consultation } = await completed.json());
+      };
+      const prepare = () =>
+        api.send("/api/vidaas/prepare", "POST", {
+          provider: "windows",
+          cpf: "12345678909",
+          kind: "consultation",
+          sourceId: consultation.id,
+          expectedUpdatedAt: consultation.updatedAt,
+          expectedSourceHead: consultation.sourceHead,
+          patientId: patient.id,
+          confirmIdentityBinding: true,
+          padesProfile: "pades-etsi",
+        });
+      const finish = (attempt: Awaited<ReturnType<typeof prepareSigningAttempt>>) =>
+        api.send(attempt.path + "/finish-local", "POST", {
+          provider: "windows",
+          ...attempt.reviewed,
+          fingerprint,
+        });
+      await complete("Avaliação inicial");
+      const first = await finish(await prepareSigningAttempt(api.send, await prepare()));
+      expect(first.status).toBe(201);
+      const archived = await first.json();
+      const filePath =
+        "/api/patient-documents/" + archived.documentId + "/file?sha256=" + archived.sha256;
+      const original = Buffer.from(await (await api.send(filePath)).arrayBuffer());
+      const reopened = await api.send(endpoint + "/reopen", "POST", {
+        expectedUpdatedAt: consultation.updatedAt,
+        reason: "Preparar adendo sintético",
+      });
+      expect(reopened.status).toBe(200);
+      ({ consultation } = await reopened.json());
+      await complete("Adendo sintético");
+      const pending = await prepareSigningAttempt(api.send, await prepare());
+
+      const copy = await usingVault((vault) => vault.createVerifiedCopy(api.directory));
+      const peer = await openVault(copy.path, nativeSyntheticPassphrase);
+      try {
+        peer.enrollNewDevice();
+        const branch = (vault: Vault, suffix: string) => {
+          if (conflicted === "patient") {
+            vault.append(
+              preparePatientCorrection(actor, patient.id, {
+                requestId: crypto.randomUUID(),
+                expectedRevision: patient.revision,
+                reason: "Correção sintética em " + suffix,
+                demographics: {
+                  fullName: "Paciente sintético " + suffix,
+                  documentId: patient.documentId,
+                  dateOfBirth: patient.dateOfBirth,
+                  sexGender: patient.sexGender,
+                },
+              }),
+              nativeVaultReducer,
+            );
+            return patient.id;
+          }
+          const previous = getClinicalRecord(vault, "consultation", consultation.id)!;
+          expect(previous.revision.head).toBe(consultation.sourceHead);
+          vault.append(
+            prepareClinicalRecord(actor, {
+              kind: "consultation",
+              entityId: consultation.id,
+              previous,
+              entity: {
+                ...previous.entity,
+                status: "in_progress",
+                completedAt: null,
+                updatedAt: new Date(Date.parse(previous.entity.updatedAt) + 1).toISOString(),
+              },
+              requestId: crypto.randomUUID(),
+              reason: "Reabertura sintética em " + suffix,
+              intent: null,
+              type: "ConsultationReopened.v1",
+            }),
+            nativeVaultReducer,
+          );
+          return previous.streamId;
+        };
+        branch(peer, "peer");
+        await usingVault(async (vault) => {
+          const streamId = branch(vault, "origem");
+          const path = exportDelta(peer, { directory: api.directory }).path;
+          await applyDelta(
+            vault,
+            path,
+            { projection: nativeVaultReducer },
+            {
+              ...inspectDelta(vault, path, { projection: nativeVaultReducer }),
+              confirmation: "APLICAR",
+              safetyDirectory: api.directory,
+            },
+          );
+          expect(vault.readStreamConflict(streamId)?.alternatives).toHaveLength(2);
+          const ancestor = getClinicalRecord(vault, "consultation", consultation.id)!;
+          expect(ancestor.revision.head).toBe(consultation.sourceHead);
+          expect(ancestor.entity.status).toBe("completed");
+        });
+      } finally {
+        peer.close();
+      }
+
+      // The current projection deliberately returns the same approved common ancestor. Neither
+      // deferred finish nor fresh prepare may mistake that projection for reconciled state.
+      expect((await finish(pending)).status).toBe(409);
+      expect((await prepare()).status).toBe(409);
+      expect(signatureCalls).toBe(1);
+      const saved = await api.send(filePath);
+      expect(saved.status).toBe(200);
+      expect(Buffer.from(await saved.arrayBuffer())).toEqual(original);
+    } finally {
+      await api.close();
+    }
+  },
+  30000,
+);
+
 test("Settings local signing test verifies a fictitious PDF without writing vault facts or binding identities", async () => {
   const certificate = Buffer.from(fixture.leaf, "base64");
   const fingerprint = createHash("sha256").update(certificate).digest("hex");
@@ -1077,7 +1271,9 @@ test("Settings local signing test verifies a fictitious PDF without writing vaul
       method: { provider: "windows", reviewed: true, fingerprint },
     });
     expect(response.status).toBe(200);
-    const result = await response.json();
+    const result = Schema.decodeUnknownSync(clinicalSigningSmokeOutput, {
+      onExcessProperty: "error",
+    })(await response.json());
     const pdf = Buffer.from(result.pdfBase64, "base64");
     const parsed = await extractClinicalPdfSignature(pdf);
     expect(parsed.sha256).toBe(result.sha256);

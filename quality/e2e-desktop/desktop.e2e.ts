@@ -23,6 +23,7 @@ import {
   signInAsAdmin,
   vaultRecoveryPassphrase,
 } from "../e2e/helpers";
+import { configureSyntheticProfessional } from "../fixtures/document-review";
 
 const root = resolve(import.meta.dir, "../..");
 const desktop = join(root, "apps/desktop");
@@ -233,6 +234,14 @@ async function openEncounterAndPrint(
   file: string,
 ) {
   await page.goto(origin);
+  await configureSyntheticProfessional(async (path, method, body) => {
+    const response = await page.request.fetch(origin + path, {
+      method,
+      headers: { Origin: origin },
+      ...(body !== undefined && { data: body }),
+    });
+    return new Response(await response.text(), { status: response.status() });
+  });
   await createPatientAndOpen(page, { name: patientName, cpf: "529.982.247-25", sex: "male" });
   await page.getByRole("tab", { name: "Consulta", exact: true }).click();
   const [started] = await Promise.all([
@@ -249,14 +258,35 @@ async function openEncounterAndPrint(
   await page.getByLabel("Indicação clínica").fill("Solicitação sintética para teste.");
   const outsideReason = page.getByLabel("Motivo da emissão fora de atendimento");
   if (await outsideReason.isVisible()) await outsideReason.fill("Emissão sintética para teste.");
+  await page
+    .getByRole("combobox", { name: "Destino do documento", exact: true })
+    .selectOption("paper");
+  await page
+    .getByRole("checkbox", { name: /Conferi o documento oficial com foto e o CPF deste paciente/u })
+    .check();
+  await page
+    .getByRole("checkbox", { name: /Revisei o texto e incluí apenas os dados necessários/u })
+    .check();
   await page.getByRole("button", { name: "Revisar solicitação" }).click();
-  await page.getByRole("button", { name: "Confirmar emissão", exact: true }).click();
+  const review = page.getByRole("dialog", { name: "Revisar e emitir solicitação" });
+  await review.getByRole("button", { name: "Confirmar emissão", exact: true }).click();
+  await expect(review).toBeHidden();
   const [print] = await Promise.all([
     app.waitForEvent("window"),
     page.getByRole("link", { name: "Abrir documento e opções de entrega" }).first().click(),
   ]);
   await print.waitForURL("**/print/exam-requests/*");
-  await expect(print.getByText(patientName, { exact: true })).toBeVisible();
+  await expect(
+    print.getByRole("heading", { name: "Solicitação de exames", exact: true }),
+  ).toBeVisible();
+  const document = print.getByText("Paciente: " + patientName, { exact: false });
+  await expect(document).toBeVisible();
+  await expect(document).toContainText("CPF: 52998224725");
+  await expect(document).toContainText("Solicitação sintética para teste.");
+  await expect(print.getByText(/Documento em papel sem assinatura digital/u)).toBeVisible();
+  await expect(
+    print.getByRole("button", { name: "Imprimir cópia em papel (sem validade digital)" }),
+  ).toBeEnabled();
   await expectIsolatedWindow(app, print, origin);
   await checkNavigation(app, print, origin, file);
   await print.close();
