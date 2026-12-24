@@ -1,11 +1,28 @@
+import {
+  assertChartSnapshotCurrent,
+  chartEncounterKey,
+  resolveChartEncounter,
+  requirePatientChartList,
+} from "@pluma/client-runtime/chart-encounter";
+import { getAccessEpoch, useAccessScope } from "../../lib/access-scope";
+import { ChartCommitGuard, type ClinicalFormTarget } from "./chart-commit-guard";
 import { Skeleton } from "@pluma/ui";
+import { consultationAllowsAi } from "@pluma/contracts/consultation";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { ActivityIcon, Panel } from "../../components/ui/primitives";
 import { LazySection } from "../../components/lazy-section";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { lazy, useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   clinicalApi,
   getSession,
@@ -89,7 +106,39 @@ const patientTabs: Array<{ id: Tab; label: string }> = [
   { id: "cadastro", label: "Cadastro" },
 ];
 
+const subscribeOnline = (notify: () => void) => onlineManager.subscribe(notify);
+const isOnline = () => onlineManager.isOnline();
+
 export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: Tab }) {
+  const access = useAccessScope();
+  const online = useSyncExternalStore(subscribeOnline, isOnline, isOnline);
+  if (access.blocked) return null;
+  return (
+    <ScopedPatientDetail
+      key={JSON.stringify([access.epoch, patientId, online])}
+      patientId={patientId}
+      tab={tab}
+      accessEpoch={online ? access.epoch : null}
+    />
+  );
+}
+
+function ScopedPatientDetail({
+  patientId,
+  tab,
+  accessEpoch,
+}: {
+  patientId: string;
+  tab: Tab;
+  accessEpoch: number | null;
+}) {
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const search = useLocation({ select: (location) => location.searchStr });
@@ -166,10 +215,34 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
     queryFn: () => listVitalSigns(patientId),
     enabled: tab === "resumo" || timelineVisible || encounterVisible,
   });
+  const consultationsKey = queryKeys.consultations(patientId);
   const consultationsQuery = useQuery({
-    queryKey: queryKeys.consultations(patientId),
-    queryFn: () => listConsultations(patientId),
+    queryKey: consultationsKey,
+    refetchOnMount: "always",
+    queryFn: async () => requirePatientChartList(patientId, await listConsultations(patientId)),
   });
+  const context = resolveChartEncounter(patientId, accessEpoch, consultationsQuery);
+  const contextReady = context.kind !== "unresolved";
+  const contextKey = contextReady ? chartEncounterKey(context) : undefined;
+  const activeEncounter = context.kind === "active" ? context.encounter : null;
+  const assertEncounterCurrent = (target?: ClinicalFormTarget) => {
+    if (
+      target &&
+      (context.kind === "unresolved" ||
+        target.patientId !== patientId ||
+        (target.consultationId ?? null) !==
+          (context.kind === "active" ? context.encounter.id : null) ||
+        (target.authorUserId !== undefined && target.authorUserId !== session.data?.user?.id))
+    ) {
+      throw new Error("O registro não pertence ao paciente, atendimento e profissional atuais.");
+    }
+    assertChartSnapshotCurrent(
+      context,
+      patientId,
+      mounted.current && isOnline() ? getAccessEpoch() : null,
+      queryClient.getQueryState<Awaited<ReturnType<typeof listConsultations>>>(consultationsKey),
+    );
+  };
   const prescriptionsQuery = useQuery({
     queryKey: queryKeys.prescriptions(patientId),
     queryFn: () => listPrescriptions(patientId),
@@ -210,16 +283,22 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
     async () => queryClient.invalidateQueries({ queryKey: queryKeys.patient(patientId) }),
     [patientId, queryClient],
   );
-  const refreshSummary = useCallback(
-    async () => queryClient.invalidateQueries({ queryKey: queryKeys.clinicalSummary(patientId) }),
-    [patientId, queryClient],
-  );
+  const refreshSummary = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.clinicalSummary(patientId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.patientSafety(patientId) }),
+    ]);
+  }, [patientId, queryClient]);
   const refreshSafety = useCallback(
     async () => queryClient.invalidateQueries({ queryKey: queryKeys.patientSafety(patientId) }),
     [patientId, queryClient],
   );
   const refreshVitals = useCallback(
-    async () => queryClient.invalidateQueries({ queryKey: queryKeys.vitalSigns(patientId) }),
+    async () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.vitalSigns(patientId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.patientLongitudinal(patientId) }),
+      ]).then(() => undefined),
     [patientId, queryClient],
   );
   const refreshConsultations = useCallback(
@@ -272,10 +351,22 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
     [patientId, queryClient],
   );
   const startEncounterMutation = useMutation({
-    mutationFn: () => startConsultation({ patientId, appointmentId: null }),
-    onSuccess: ({ consultation }) => {
+    mutationFn: () => {
+      assertEncounterCurrent();
+      return startConsultation({ patientId, appointmentId: null });
+    },
+    onSuccess: async ({ consultation }) => {
+      if (
+        !mounted.current ||
+        getAccessEpoch() !== accessEpoch ||
+        consultation.patientId !== patientId
+      )
+        return;
+      // A list fetched before starting must not overwrite the newly opened encounter.
+      await queryClient.cancelQueries({ queryKey: consultationsKey, exact: true });
+      if (!mounted.current || getAccessEpoch() !== accessEpoch) return;
       queryClient.setQueryData<Awaited<ReturnType<typeof listConsultations>>>(
-        queryKeys.consultations(patientId),
+        consultationsKey,
         (current) => ({
           consultations: [
             consultation,
@@ -300,11 +391,21 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.shiftKey) return;
-      if (canWrite && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+      if (
+        canWrite &&
+        contextReady &&
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === "s"
+      ) {
         event.preventDefault();
         document.dispatchEvent(new CustomEvent("pluma-save-consultation"));
       }
-      if (canWrite && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      if (
+        canWrite &&
+        contextReady &&
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === "k"
+      ) {
         event.preventDefault();
         setOmniOpen(true);
       }
@@ -319,7 +420,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [canWrite, selectTab]);
+  }, [canWrite, contextReady, selectTab]);
 
   if (patientQuery.isPending) {
     return (
@@ -334,7 +435,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
     );
   }
 
-  if (patientQuery.isError || !patient) {
+  if (patientQuery.isError || !patient || patient.id !== patientId) {
     const notFound = getErrorStatus(patientQuery.error) === 404;
     return (
       <DataState
@@ -373,10 +474,26 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
     : supportingQueries.some((query) => query.isPending)
       ? "loading"
       : "ready";
-  const activeEncounter =
-    consultations.find((consultation) => consultation.status === "in_progress") ?? null;
+  const unavailable = !contextReady && (
+    <DataState
+      kind={
+        context.reason === "loading" ||
+        (context.reason === "stale" && consultationsQuery.isFetching)
+          ? "loading"
+          : "error"
+      }
+      message={
+        context.reason === "loading"
+          ? "Carregando contexto do atendimento…"
+          : context.reason === "error"
+            ? "Não foi possível confirmar o atendimento deste paciente."
+            : "Aguardando confirmação atual do atendimento."
+      }
+      onRetry={() => consultationsQuery.refetch()}
+    />
+  );
 
-  return (
+  const chart = (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <PatientHeader
         canWrite={canWrite}
@@ -386,6 +503,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
         compactSafety={tab === "resumo"}
         safetyState={safetyState}
         onAttend={() => startEncounterMutation.mutate()}
+        encounterContextReady={contextReady}
         attendPending={startEncounterMutation.isPending}
         hasActiveEncounter={Boolean(activeEncounter)}
         attending={
@@ -393,7 +511,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
           Boolean(activeEncounter) &&
           (!encounterId || encounterId === activeEncounter?.id)
         }
-        canScheduleFirstConsultation={consultationsQuery.isSuccess && !consultations.length}
+        canScheduleFirstConsultation={contextReady && !consultations.length}
         onSafetySaved={refreshSafety}
         onOpenOmni={() => setOmniOpen(true)}
         onPreloadOmni={preloadOmniDialog}
@@ -445,6 +563,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
               key={patientId}
               patient={patient}
               canWrite={canWrite}
+              encounterContext={context}
               summary={clinicalSummaryQuery}
               safety={patientSafetyQuery}
               vitals={vitalSignsQuery}
@@ -487,14 +606,8 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
             )
           ) : null}
           {tab === "consulta" ? (
-            consultationsQuery.isError ? (
-              <DataState
-                kind="error"
-                message="Não foi possível carregar os atendimentos deste paciente."
-                onRetry={() => consultationsQuery.refetch()}
-              />
-            ) : consultationsQuery.isPending ? (
-              <DataState kind="loading" message="Carregando atendimento..." />
+            !contextReady ? (
+              unavailable
             ) : (
               <EncounterWorkspace
                 calculatorActionsRef={calculatorActions}
@@ -530,7 +643,9 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
             )
           ) : null}
           {tab === "receitas" ? (
-            prescriptionsQuery.isError || (canWrite && patientSafetyQuery.isError) ? (
+            !contextReady ? (
+              unavailable
+            ) : prescriptionsQuery.isError || (canWrite && patientSafetyQuery.isError) ? (
               <DataState
                 kind="error"
                 message="Receitas bloqueadas: histórico ou segurança clínica indisponível."
@@ -540,6 +655,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
               <DataState kind="loading" message="Carregando receitas e alertas..." />
             ) : (
               <PrescriptionPanel
+                key={contextKey}
                 canWrite={canWrite}
                 patient={patient}
                 consultationId={activeEncounter?.id ?? null}
@@ -556,61 +672,69 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
             )
           ) : null}
           {tab === "exames" ? (
-            <div className="grid min-w-0 gap-3">
-              <nav
-                aria-label="Seções de exames"
-                className="no-print flex flex-wrap items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1"
-              >
-                <SectionJump id="patient-lab-results">Resultados laboratoriais</SectionJump>
-                {examsQuery.isSuccess && documentsQuery.isSuccess ? (
-                  <>
-                    <SectionJump id="patient-exam-requests">Solicitar exames</SectionJump>
-                    <SectionJump id="exam-requests-history">
-                      Solicitações anteriores ({examRequests.length})
-                    </SectionJump>
-                    <SectionJump id="patient-documents-history">
-                      Arquivos ({patientDocuments.length})
-                    </SectionJump>
-                  </>
-                ) : null}
-              </nav>
-              <SectionAnchor id="patient-lab-results">
-                <LabsPanel
-                  patientId={patientId}
-                  consultationId={activeEncounter?.id ?? null}
-                  allowOcr={!consultationsQuery.isPending}
-                  canWrite={canWrite}
-                  showTrends
-                  {...(consultationsQuery.data?.consultations
-                    ? { consultations: consultationsQuery.data.consultations }
-                    : {})}
-                  onSaved={refreshLongitudinal}
-                />
-              </SectionAnchor>
-              {examsQuery.isError || documentsQuery.isError ? (
-                <DataState
-                  kind="error"
-                  message="Não foi possível carregar exames ou documentos."
-                  onRetry={() => refreshExamsAndDocuments()}
-                />
-              ) : examsQuery.isPending || documentsQuery.isPending ? (
-                <DataState kind="loading" message="Carregando exames e documentos..." />
-              ) : (
-                <SectionAnchor id="patient-exam-requests">
-                  <ExamRequestPanel
-                    canWrite={canWrite}
-                    patient={patient}
+            !contextReady ? (
+              unavailable
+            ) : (
+              <div key={contextKey} className="grid min-w-0 gap-3">
+                <nav
+                  aria-label="Seções de exames"
+                  className="no-print flex flex-wrap items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1"
+                >
+                  <SectionJump id="patient-lab-results">Resultados laboratoriais</SectionJump>
+                  {examsQuery.isSuccess && documentsQuery.isSuccess ? (
+                    <>
+                      <SectionJump id="patient-exam-requests">Solicitar exames</SectionJump>
+                      <SectionJump id="exam-requests-history">
+                        Solicitações anteriores ({examRequests.length})
+                      </SectionJump>
+                      <SectionJump id="patient-documents-history">
+                        Arquivos ({patientDocuments.length})
+                      </SectionJump>
+                    </>
+                  ) : null}
+                </nav>
+                <SectionAnchor id="patient-lab-results">
+                  <LabsPanel
+                    patientId={patientId}
                     consultationId={activeEncounter?.id ?? null}
-                    examRequests={examRequests}
-                    patientDocuments={patientDocuments}
-                    onSaved={refreshExamsAndDocuments}
+                    allowOcr={
+                      !activeEncounter || consultationAllowsAi(activeEncounter.aiPreference)
+                    }
+                    canWrite={canWrite}
+                    showTrends
+                    {...(consultationsQuery.data?.consultations
+                      ? { consultations: consultationsQuery.data.consultations }
+                      : {})}
+                    onSaved={refreshLongitudinal}
                   />
                 </SectionAnchor>
-              )}
-            </div>
+                {examsQuery.isError || documentsQuery.isError ? (
+                  <DataState
+                    kind="error"
+                    message="Não foi possível carregar exames ou documentos."
+                    onRetry={() => refreshExamsAndDocuments()}
+                  />
+                ) : examsQuery.isPending || documentsQuery.isPending ? (
+                  <DataState kind="loading" message="Carregando exames e documentos..." />
+                ) : (
+                  <SectionAnchor id="patient-exam-requests">
+                    <ExamRequestPanel
+                      canWrite={canWrite}
+                      patient={patient}
+                      consultationId={activeEncounter?.id ?? null}
+                      examRequests={examRequests}
+                      patientDocuments={patientDocuments}
+                      onSaved={refreshExamsAndDocuments}
+                    />
+                  </SectionAnchor>
+                )}
+              </div>
+            )
           ) : null}
           {tab === "atestados" ? (
-            certificatesQuery.isError ? (
+            !contextReady ? (
+              unavailable
+            ) : certificatesQuery.isError ? (
               <DataState
                 kind="error"
                 message="Não foi possível carregar os atestados."
@@ -620,6 +744,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
               <DataState kind="loading" message="Carregando atestados..." />
             ) : (
               <CertificatePanel
+                key={contextKey}
                 canWrite={canWrite}
                 patient={patient}
                 consultationId={activeEncounter?.id ?? null}
@@ -655,6 +780,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
               <PatientRevisionPanel
                 key={encounterSearch.get("record") ?? patientId}
                 initialRecord={encounterSearch.get("record") ?? undefined}
+                vitals={longitudinalQuery.data?.vitals ?? []}
                 patientId={patientId}
                 consultations={consultations}
                 prescriptions={prescriptions}
@@ -673,10 +799,10 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
           ) : null}
         </LazySection>
       </div>
-      {canWrite && omniOpen ? (
+      {canWrite && omniOpen && contextReady ? (
         <LazySection resetKey="omni" modal onClose={() => setOmniOpen(false)} fallback={null}>
           <OmniDialog
-            key={activeEncounter?.id ?? "outside-encounter"}
+            key={contextKey}
             patient={patient}
             consultationId={activeEncounter?.id ?? null}
             {...(tab === "consulta" &&
@@ -694,6 +820,7 @@ export function PatientDetailPage({ patientId, tab }: { patientId: string; tab: 
       ) : null}
     </div>
   );
+  return <ChartCommitGuard value={assertEncounterCurrent}>{chart}</ChartCommitGuard>;
 }
 
 function DataState({

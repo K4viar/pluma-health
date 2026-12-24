@@ -1,3 +1,4 @@
+import { useChartCommitGuard } from "./chart-commit-guard";
 import { useMutation } from "@tanstack/react-query";
 import {
   type CreatePatientDocumentInput,
@@ -196,12 +197,17 @@ export function PatientDocumentsPanel({
       ? `Máximo de ${formatFileSize(maxPatientDocumentBytes)}.`
       : "";
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const guard = useChartCommitGuard();
   const mutation = useMutation({
     mutationFn: async () => {
       if (!form.file) {
         throw new Error("Selecione um arquivo.");
       }
 
+      const target = { patientId, consultationId };
+      guard(target);
+      const contentBase64 = await fileToBase64(form.file);
+      guard(target);
       return uploadPatientDocument({
         requestId,
         patientId,
@@ -211,7 +217,7 @@ export function PatientDocumentsPanel({
         fileName: form.file.name,
         mimeType: form.file.type || "application/octet-stream",
         sizeBytes: form.file.size,
-        contentBase64: await fileToBase64(form.file),
+        contentBase64,
         resultText: form.resultText,
         notes: form.notes,
       });

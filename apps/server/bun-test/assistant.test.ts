@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MockLanguageModelV4 } from "ai/test";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
+import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
+import { EncounterCaptureSession } from "@pluma/contracts/realtime/encounter-api";
 import { assistantThreadSchema, patientOverviewSummarySchema } from "@pluma/contracts/ai/assistant";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { userListOutputSchema } from "@pluma/contracts/auth";
@@ -162,7 +164,10 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
         ).status,
       ).toBe(201);
     }
-    const started = await api.send("/api/consultations/start", "POST", { patientId: first.id });
+    const started = await api.send("/api/consultations/start", "POST", {
+      aiPreference: "informed",
+      patientId: first.id,
+    });
     expect(started.status).toBe(201);
     const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
       await started.json(),
@@ -424,3 +429,275 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
     await api.close();
   }
 }, 30000);
+
+const nextAssistantGate = () => ({
+  entered: Promise.withResolvers<void>(),
+  finish: Promise.withResolvers<void>(),
+});
+const readConsultation = async (r: Response) =>
+  Schema.decodeUnknownSync(consultationOutputSchema)(await r.json()).consultation;
+
+test("linked assistant publishes no late turn after a changed AI choice or revoked login", async () => {
+  const late = "SYNTHETIC_LATE_RESPONSE";
+  let gate = nextAssistantGate();
+  let calls = 0;
+  const model = new MockLanguageModelV4({
+    doGenerate: async () => {
+      const stage = gate;
+      calls++;
+      stage.entered.resolve();
+      await stage.finish.promise;
+      return { content: [{ type: "text", text: late }], finishReason, usage, warnings: [] };
+    },
+    doStream: async () => {
+      const stage = gate;
+      calls++;
+      return {
+        stream: new ReadableStream({
+          async start(controller) {
+            controller.enqueue({ type: "stream-start", warnings: [] });
+            controller.enqueue({ type: "text-start", id: "turn" });
+            stage.entered.resolve();
+            await stage.finish.promise;
+            controller.enqueue({ type: "text-delta", id: "turn", delta: late });
+            controller.enqueue({ type: "text-end", id: "turn" });
+            controller.enqueue({ type: "finish", finishReason, usage });
+            controller.close();
+          },
+        }),
+      };
+    },
+  });
+  const api = await createNativeHttpFixture({ models: { models: { scribe: model } } });
+  try {
+    const patient = await api.patient();
+    let encounter = await readConsultation(
+      await api.send("/api/consultations/start", "POST", { patientId: patient.id }),
+    );
+    const setChoice = async (aiPreference: "informed" | "declined") => {
+      encounter = await readConsultation(
+        await api.send("/api/consultations/" + encounter.id, "PATCH", {
+          aiPreference,
+          expectedUpdatedAt: encounter.updatedAt,
+        }),
+      );
+    };
+    const thread = decodeThread(
+      await (
+        await api.send(threads, "POST", {
+          title: "Conversa sintética",
+          consultationId: encounter.id,
+        })
+      ).json(),
+    );
+    const path = threads + "/" + thread.id;
+    const input = { content: "Solicitação sintética" };
+    expect((await api.send(path + "/messages", "POST", input)).status).toBe(409);
+    expect(calls).toBe(0);
+    await setChoice("informed");
+    const streaming = fetch(api.origin + path + "/messages", {
+      method: "POST",
+      headers: {
+        Cookie: api.cookie,
+        Origin: api.origin,
+        Accept: "text/event-stream",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(input),
+    });
+    await gate.entered.promise;
+    await setChoice("declined");
+    await setChoice("informed");
+    gate.finish.resolve();
+    const frames = await (await streaming).text();
+    expect(frames).toContain("event: error");
+    expect(frames).not.toContain(late);
+    expect(decodeThread(await (await api.send(path)).json()).messages).toHaveLength(0);
+
+    gate = nextAssistantGate();
+    const pending = api.send(path + "/messages", "POST", input);
+    await gate.entered.promise;
+    expect((await api.send("/api/auth/sign-out", "POST", {})).ok).toBe(true);
+    const relogin = await api.send("/api/auth/sign-in/password", "POST", {
+      email: api.admin.email,
+      password: api.admin.password,
+    });
+    expect(relogin.ok).toBe(true);
+    const cookie = relogin.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    gate.finish.resolve();
+    expect((await pending).status).toBe(401);
+    expect(
+      decodeThread(await (await api.send(path, "GET", undefined, cookie)).json()).messages,
+    ).toHaveLength(0);
+    expect(calls).toBe(2);
+  } finally {
+    gate.finish.resolve();
+    await api.close();
+  }
+});
+
+test("closing and reopening cannot revive linked assistant requests or paired QR grants", async () => {
+  const late = "SYNTHETIC_LATE_CLOSED_CHART";
+  let gate = nextAssistantGate();
+  let calls = 0;
+  const model = new MockLanguageModelV4({
+    doGenerate: async () => {
+      const stage = gate;
+      calls++;
+      stage.entered.resolve();
+      await stage.finish.promise;
+      return { content: [{ type: "text", text: late }], finishReason, usage, warnings: [] };
+    },
+    doStream: async () => {
+      const stage = gate;
+      calls++;
+      return {
+        stream: new ReadableStream({
+          async start(controller) {
+            controller.enqueue({ type: "stream-start", warnings: [] });
+            controller.enqueue({ type: "text-start", id: "turn" });
+            stage.entered.resolve();
+            await stage.finish.promise;
+            controller.enqueue({ type: "text-delta", id: "turn", delta: late });
+            controller.enqueue({ type: "text-end", id: "turn" });
+            controller.enqueue({ type: "finish", finishReason, usage });
+            controller.close();
+          },
+        }),
+      };
+    },
+  });
+  const api = await createNativeHttpFixture({ models: { models: { scribe: model } } });
+  try {
+    const patient = await api.patient();
+    let encounter = await readConsultation(
+      await api.send("/api/consultations/start", "POST", {
+        patientId: patient.id,
+        aiPreference: "informed",
+      }),
+    );
+    const encounterPath = "/api/consultations/" + encounter.id;
+    encounter = await readConsultation(
+      await api.send(encounterPath, "PATCH", {
+        expectedUpdatedAt: encounter.updatedAt,
+        reasonForEncounter: "Motivo sintético",
+        assessment: "Avaliação sintética",
+        plan: "Conduta sintética",
+        aiDecisionSupportNote: "Registro anterior permanece no histórico",
+      }),
+    );
+    const capturePath = "/api/encounters/" + encounter.id + "/capture-session";
+    const capture = async () =>
+      Schema.decodeUnknownSync(EncounterCaptureSession)(
+        await (await api.send(capturePath, "POST", {})).json(),
+      );
+    const identity = (token: string) =>
+      api.runtime.runPromise(
+        Effect.flatMap(EncounterCollaboration, (service) =>
+          service.captureIdentity(token, encounter.id),
+        ),
+      );
+    const initialGrant = await capture();
+    const initialChoice = encounter.aiPreferenceRecordedAt;
+    expect((await identity(initialGrant.token)).scope.aiChoiceAt).toBe(initialChoice);
+    const thread = decodeThread(
+      await (
+        await api.send(threads, "POST", {
+          title: "Conversa sintética de conclusão",
+          consultationId: encounter.id,
+        })
+      ).json(),
+    );
+    const path = threads + "/" + thread.id;
+    const input = { content: "Solicitação sintética" };
+    const complete = async () => {
+      encounter = await readConsultation(
+        await api.send(encounterPath + "/complete", "POST", {
+          expectedUpdatedAt: encounter.updatedAt,
+        }),
+      );
+      expect(encounter.status).toBe("completed");
+    };
+    const reopen = async () => {
+      const oldChoice = encounter.aiPreferenceRecordedAt;
+      encounter = await readConsultation(
+        await api.send(encounterPath + "/reopen", "POST", {
+          expectedUpdatedAt: encounter.updatedAt,
+          reason: "Revisão manual sintética",
+        }),
+      );
+      expect(encounter.status).toBe("in_progress");
+      expect(encounter.aiPreference).toBeUndefined();
+      expect(encounter.aiPreferenceRecordedAt).toBeUndefined();
+      expect(encounter.aiPreferenceRecordedByUserId).toBeUndefined();
+      expect(encounter.aiDecisionSupportNote).toBe("Registro anterior permanece no histórico");
+      expect((await api.send(capturePath, "POST", {})).status).toBe(409);
+      encounter = await readConsultation(
+        await api.send(encounterPath, "PATCH", {
+          expectedUpdatedAt: encounter.updatedAt,
+          aiPreference: "informed",
+        }),
+      );
+      expect(encounter.aiPreferenceRecordedAt).not.toBe(oldChoice);
+      expect(encounter.aiPreferenceRecordedByUserId).toBe(encounter.createdByUserId);
+    };
+
+    const json = api.send(path + "/messages", "POST", input);
+    await gate.entered.promise;
+    await complete();
+    await expect(identity(initialGrant.token)).rejects.toThrow();
+    gate.finish.resolve();
+    expect((await json).status).toBe(409);
+    expect((await api.send(path + "/messages", "POST", input)).status).toBe(409);
+    expect(
+      (
+        await api.send("/api/assistant/improve-document", "POST", {
+          consultationId: encounter.id,
+          documentTitle: "Documento sintético",
+          currentText: "Texto sintético",
+          instruction: "Revisar",
+        })
+      ).status,
+    ).toBe(409);
+    const history = decodeThread(await (await api.send(path)).json());
+    expect(history.messages).toHaveLength(0);
+    expect(calls).toBe(1);
+    await reopen();
+    await expect(identity(initialGrant.token)).rejects.toThrow();
+
+    const secondGrant = await capture();
+    expect((await identity(secondGrant.token)).scope.aiChoiceAt).toBe(
+      encounter.aiPreferenceRecordedAt,
+    );
+    gate = nextAssistantGate();
+    const streaming = fetch(api.origin + path + "/messages", {
+      method: "POST",
+      headers: {
+        Origin: api.origin,
+        Cookie: api.cookie,
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify(input),
+    });
+    await gate.entered.promise;
+    await complete();
+    await reopen();
+    gate.finish.resolve();
+    const frames = await (await streaming).text();
+    expect(frames).toContain("event: error");
+    expect(frames).not.toContain(late);
+    expect(decodeThread(await (await api.send(path)).json()).messages).toHaveLength(0);
+    expect(calls).toBe(2);
+    await expect(identity(secondGrant.token)).rejects.toThrow();
+    expect((await identity((await capture()).token)).scope.aiChoiceAt).toBe(
+      encounter.aiPreferenceRecordedAt,
+    );
+  } finally {
+    gate.finish.resolve();
+    await api.close();
+  }
+}, 30_000);

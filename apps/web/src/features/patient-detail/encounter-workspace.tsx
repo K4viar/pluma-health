@@ -1,3 +1,4 @@
+import { ClosedPrivateDrafts } from "./closed-private-drafts";
 import { Link } from "@tanstack/react-router";
 import { SignedPdfActions } from "../signed-pdf-actions";
 import { VidaasSigningPanel } from "../vidaas-signing-panel";
@@ -12,6 +13,7 @@ import {
 import { fillClinicalTemplateField } from "@pluma/client-runtime/template-sections";
 import { listLibraryTemplates } from "../../lib/api/library";
 import {
+  matchesConsultationAiGrant,
   consultationAiPreferenceOptions,
   consultationAllowsAi,
   type Consultation,
@@ -38,6 +40,7 @@ import {
   useRef,
   useState,
   useImperativeHandle,
+  useLayoutEffect,
   type Ref,
   type ComponentProps,
 } from "react";
@@ -64,6 +67,7 @@ import type {
 } from "../../lib/api";
 import {
   clinicalApi,
+  getConsultation,
   getEncounterDraft,
   getSession,
   queryKeys,
@@ -307,7 +311,7 @@ function ActiveEncounterWorkspace({
   | "onRetryRecords"
   | "refreshers"
 > & { active: Consultation }) {
-  const live = useEncounterLive(active.id, patient.id);
+  const live = useEncounterLive(active.id, patient.id, active.aiPreferenceRecordedAt ?? null);
   const [desktopRecording, setDesktopRecording] = useState(false);
   const recording = desktopRecording || live.recording;
   useReportActiveEncounter(
@@ -871,6 +875,7 @@ function ActiveEncounterWorkspace({
                 key={canWrite ? document.id : document.updatedAt}
                 consultationId={active.id}
                 aiAllowed={aiAllowed}
+                aiChoiceAt={active.aiPreferenceRecordedAt ?? null}
                 consultationDate={active.consultationDate}
                 patient={patient}
                 safetyEntries={safetyEntries}
@@ -1021,6 +1026,7 @@ function ActiveEncounterWorkspace({
             <div hidden={visibleDock !== "ai"}>
               <EncounterAudioReviewControl review={audioReview} />
               <EncounterAiSidebar
+                key={active.aiPreferenceRecordedAt ?? "initial"}
                 audioReview={audioReview}
                 encounterId={active.id}
                 liveProposals={live.proposals}
@@ -1035,7 +1041,16 @@ function ActiveEncounterWorkspace({
                 }}
                 onApplyScribe={async (proposal) => {
                   if (!(await allowTabChange())) return null;
-                  const applied = noteActions.current?.applyScribe(proposal) ?? false;
+                  const note = noteActions.current;
+                  const current = await getConsultation(active.id).catch(() => undefined);
+                  if (
+                    !current ||
+                    current.consultation.patientId !== patient.id ||
+                    !matchesConsultationAiGrant(current.consultation, proposal.aiChoiceAt) ||
+                    note !== noteActions.current
+                  )
+                    return false;
+                  const applied = note?.applyScribe(proposal) ?? false;
                   if (applied) {
                     setDocumentDirty(false);
                     setTab({ kind: "evolution" });
@@ -1271,6 +1286,7 @@ function docFromPlainText(text: string): EncounterDocument["contentJson"] {
 function AdditionalDocument({
   consultationId,
   aiAllowed,
+  aiChoiceAt,
   consultationDate,
   patient,
   safetyEntries,
@@ -1285,6 +1301,7 @@ function AdditionalDocument({
 }: {
   consultationId: string;
   aiAllowed: boolean;
+  aiChoiceAt: string | null;
   consultationDate: string;
   patient: Patient;
   safetyEntries: readonly PatientSafetyEntry[];
@@ -1322,14 +1339,17 @@ function AdditionalDocument({
     mutationFn: async ({
       source,
       field,
+      choiceAt,
     }: {
       source: EncounterDocument["contentJson"];
+      choiceAt: string | null;
       field?: typeof selectedField;
     }) => {
       if (!aiAllowed) throw new Error("Este atendimento está no modo sem IA.");
       await prepareContext?.();
       return improveDocumentWithAssistant({
         consultationId,
+        expectedAiChoiceAt: choiceAt,
         documentTitle: title.trim() || snapshot.title,
         currentText: richTextToPlainText(source),
         instruction: field ? field.instruction : assistInstruction.trim(),
@@ -1345,9 +1365,27 @@ function AdditionalDocument({
     },
   });
   const proposal =
-    assist.variables?.source === content && assist.variables?.field?.id === selectedField?.id
+    aiAllowed &&
+    assist.variables?.choiceAt === aiChoiceAt &&
+    assist.variables.source === content &&
+    assist.variables.field?.id === selectedField?.id
       ? assist.data
       : undefined;
+  const applyEpoch = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    applyEpoch.current = {
+      content,
+      fieldId,
+      aiAllowed,
+      aiChoiceAt,
+      proposal,
+      snapshot,
+      revision: document.updatedAt,
+    };
+    return () => {
+      applyEpoch.current = null;
+    };
+  }, [content, fieldId, aiAllowed, aiChoiceAt, proposal, snapshot, document.updatedAt]);
   const save = useMutation({
     mutationFn: ({
       action,
@@ -1652,6 +1690,7 @@ function AdditionalDocument({
               }
               onClick={() =>
                 assist.mutate({
+                  choiceAt: aiChoiceAt,
                   source: flushClinicalEditor(editor) ?? content,
                   ...(selectedField && { field: selectedField }),
                 })
@@ -1695,8 +1734,27 @@ function AdditionalDocument({
                 <Button
                   type="button"
                   disabled={Boolean(selectedField && proposal.fieldStatus !== "filled")}
-                  onClick={() => {
+                  onClick={async () => {
                     if (selectedField && proposal.fieldStatus !== "filled") return;
+                    const epoch = applyEpoch.current;
+                    const current = await getConsultation(consultationId).catch(() => undefined);
+                    if (
+                      !current ||
+                      current.consultation.patientId !== patient.id ||
+                      !matchesConsultationAiGrant(
+                        current.consultation,
+                        assist.variables?.choiceAt,
+                      ) ||
+                      epoch !== applyEpoch.current ||
+                      flushClinicalEditor(editor)
+                    ) {
+                      toast({
+                        title:
+                          "Não foi possível confirmar a proposta para este atendimento. Gere uma nova proposta.",
+                        tone: "warning",
+                      });
+                      return;
+                    }
                     const updated = selectedField
                       ? fillClinicalTemplateField(content, selectedField.id, proposal.proposedText)
                       : docFromPlainText(proposal.proposedText);
@@ -1795,6 +1853,7 @@ function CompletedEncounterPreview({
         }
       />
 
+      {canWrite && <ClosedPrivateDrafts key={encounter.id} encounter={encounter} />}
       {consultationPdfs.map(
         (document) =>
           document.signedPdf && (
@@ -1839,7 +1898,13 @@ function CompletedEncounterPreview({
         </div>
       ))}
       {documents.error && <p role="alert">{documents.error.message}</p>}
-      {canWrite && <ReopenEncounterControls id={encounter.id} onSaved={onReopened} />}
+      {canWrite && (
+        <ReopenEncounterControls
+          id={encounter.id}
+          updatedAt={encounter.updatedAt}
+          onSaved={onReopened}
+        />
+      )}
       {printing && (
         <PrintPreviewModal patient={patient} items={items} close={() => setPrinting(false)} />
       )}
@@ -2068,7 +2133,13 @@ function ClosedEncounterWorkspace({
                   >
                     Abrir registro do atendimento
                   </Link>
-                  {canWrite && <ReopenEncounterControls id={consultation.id} onSaved={onSaved} />}
+                  {canWrite && (
+                    <ReopenEncounterControls
+                      id={consultation.id}
+                      updatedAt={consultation.updatedAt}
+                      onSaved={onSaved}
+                    />
+                  )}
                 </div>
               </div>
             ),
@@ -2094,20 +2165,34 @@ function ClosedEncounterWorkspace({
   );
 }
 
-function ReopenEncounterControls({ id, onSaved }: { id: string; onSaved: () => Promise<void> }) {
-  const [open, setOpen] = useState(false);
+function ReopenEncounterControls({
+  id,
+  updatedAt,
+  onSaved,
+}: {
+  id: string;
+  updatedAt: string;
+  onSaved: () => Promise<void>;
+}) {
+  const [reviewed, setReviewed] = useState<{ id: string; updatedAt: string } | null>(null);
   const [reason, setReason] = useState("");
+  const reviewCurrent = reviewed !== null && reviewed.id === id && reviewed.updatedAt === updatedAt;
   const reopen = useMutation({
-    mutationFn: () => reopenConsultation(id, { reason: reason.trim() }),
+    mutationFn: (input: { id: string; expectedUpdatedAt: string; reason: string }) =>
+      reopenConsultation(input.id, {
+        expectedUpdatedAt: input.expectedUpdatedAt,
+        reason: input.reason,
+      }),
+    onError: () => onSaved(),
     onSuccess: async () => {
-      setOpen(false);
+      setReviewed(null);
       setReason("");
       await onSaved();
     },
   });
-  if (!open)
+  if (reviewed === null)
     return (
-      <Button variant="secondary" onClick={() => setOpen(true)}>
+      <Button variant="secondary" onClick={() => setReviewed({ id, updatedAt })}>
         <RotateCcw size={16} /> Reabrir com auditoria
       </Button>
     );
@@ -2117,7 +2202,12 @@ function ReopenEncounterControls({ id, onSaved }: { id: string; onSaved: () => P
       className="grid gap-2 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3"
       onSubmit={(event) => {
         event.preventDefault();
-        reopen.mutate();
+        if (reviewCurrent && reason.trim().length >= 3)
+          reopen.mutate({
+            id: reviewed.id,
+            expectedUpdatedAt: reviewed.updatedAt,
+            reason: reason.trim(),
+          });
       }}
     >
       <Field label="Motivo da reabertura">
@@ -2129,13 +2219,21 @@ function ReopenEncounterControls({ id, onSaved }: { id: string; onSaved: () => P
           onChange={(event) => setReason(event.target.value)}
         />
       </Field>
+      {!reviewCurrent && (
+        <p className="text-sm text-clinical-danger-ink" role="alert">
+          O atendimento mudou. Cancele e revise o registro atualizado antes de reabrir.
+        </p>
+      )}
       {reopen.error && (
         <p className="text-sm text-clinical-danger-ink" role="alert">
           {reopen.error.message}
         </p>
       )}
       <div className="flex gap-2">
-        <Button type="submit" disabled={reason.trim().length < 3 || reopen.isPending}>
+        <Button
+          type="submit"
+          disabled={!reviewCurrent || reason.trim().length < 3 || reopen.isPending}
+        >
           Reabrir
         </Button>
         <Button
@@ -2143,7 +2241,8 @@ function ReopenEncounterControls({ id, onSaved }: { id: string; onSaved: () => P
           variant="secondary"
           disabled={reopen.isPending}
           onClick={() => {
-            setOpen(false);
+            setReviewed(null);
+            setReason("");
             reopen.reset();
           }}
         >

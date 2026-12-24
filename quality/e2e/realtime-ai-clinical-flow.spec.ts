@@ -97,6 +97,11 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
       await startResponse.json(),
     );
     const { id: encounterId, patientId } = consultation;
+    await desktop.getByText("Uso de IA · Escolha não registrada", { exact: true }).click();
+    await desktop.getByLabel("Escolha sobre IA neste atendimento").selectOption("informed");
+    await expect(
+      desktop.getByText("Uso de IA · Paciente informado sobre o uso de IA", { exact: true }),
+    ).toBeVisible();
     const encounterApi = api(`/api/encounters/${encounterId}`);
     const startRecording = desktop.getByRole("button", { name: "Iniciar gravação", exact: true });
     await expect(startRecording).toBeEnabled();

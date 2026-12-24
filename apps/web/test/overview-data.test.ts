@@ -6,6 +6,7 @@ import {
   labTrends,
   vitalTrends,
   latestVitalValues,
+  vitalSummarySourceVersion,
 } from "../src/features/patient-detail/overview-data";
 
 const vital = (id: string, takenAt: string, values: Partial<VitalSigns>): VitalSigns => ({
@@ -130,4 +131,16 @@ test("large trends retain original values and separate units and calendar dates"
     ["PAD", [80, 85]],
     ["Peso", [70, 71]],
   ]);
+});
+
+test("summary freshness follows vital corrections, including a hub without exposed revisions", () => {
+  const original = vital("same", "2026-12-01T12:00:00Z", { bloodPressure: "180/110" });
+  const corrected = { ...original, bloodPressure: "120/80" };
+  expect(vitalSummarySourceVersion([{ ...corrected, revision: 2 }])).not.toEqual(
+    vitalSummarySourceVersion([{ ...original, revision: 1 }]),
+  );
+  expect(vitalSummarySourceVersion([corrected])).not.toEqual(vitalSummarySourceVersion([original]));
+  expect(vitalSummarySourceVersion([{ ...corrected }])).toEqual(
+    vitalSummarySourceVersion([corrected]),
+  );
 });

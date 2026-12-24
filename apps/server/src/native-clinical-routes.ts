@@ -164,6 +164,14 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
   app.get("/api/patients/:id/vital-signs", async (c) =>
     c.json({ vitalSigns: await run(c, "records:read", (r) => r.structured.vitals(id(c))) }),
   );
+  app.patch("/api/patients/:id/vital-signs/:vitalId", async (c) => {
+    const body: unknown = await c.req.json();
+    return c.json({
+      vitalSigns: await run(c, "clinical:write", (r) =>
+        r.structured.correctVitals(id(c), id(c, "vitalId"), body),
+      ),
+    });
+  });
   app.post("/api/vital-signs", async (c) => {
     const body: unknown = await c.req.json();
     return c.json(
@@ -172,8 +180,16 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
     );
   });
   app.get("/api/patients/:id/safety", async (c) =>
-    c.json({ entries: await run(c, "records:read", (r) => r.structured.safety(id(c))) }),
+    c.json(await run(c, "records:read", (r) => r.structured.safetyChart(id(c)))),
   );
+  app.post("/api/patients/:id/safety/review", async (c) => {
+    const body: unknown = await c.req.json();
+    return c.json({
+      clinicalSummary: await run(c, "clinical:write", (r) =>
+        r.structured.reviewSafety(id(c), body),
+      ),
+    });
+  });
   app.post("/api/patient-safety", async (c) => {
     const body: unknown = await c.req.json();
     return c.json(

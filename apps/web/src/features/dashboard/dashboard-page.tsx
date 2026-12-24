@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../components/ui/primitives";
 import { getDashboardQueue, getSession, queryKeys } from "../../lib/api";
 import { useAppointmentActions } from "../agenda/appointment-actions";
-import { appointmentDayWindow } from "../agenda/appointment-editor";
+import { appointmentDayWindow, localDateTimeInput } from "../agenda/appointment-editor";
 import { AppointmentForm } from "./appointment-form";
 import { LocalResourceOnboarding } from "./local-resource-onboarding";
 import { TodayQueue } from "./today-queue";
@@ -23,7 +23,7 @@ export function DashboardPage() {
   const user = session.data?.user;
   const role = user?.role ?? "viewer";
   const canWrite = roleHasPermission(role, "clinical:write");
-  const dayWindow = appointmentDayWindow(new Date(now));
+  const dayWindow = appointmentDayWindow(localDateTimeInput(new Date(now)).slice(0, 10));
   const dashboard = useQuery({
     queryKey: [...queryKeys.dashboard, dayWindow.startsFrom],
     queryFn: ({ signal }) => getDashboardQueue(dayWindow, signal),

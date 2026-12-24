@@ -164,7 +164,7 @@ test("active encounter focus, presence, and remote mic commands sync across plat
     const consultRes = await api.send(
       "/api/consultations/start",
       "POST",
-      { patientId: patient.id, appointmentId: null, title },
+      { patientId: patient.id, appointmentId: null, title, aiPreference: "informed" },
       cookieA,
     );
     expect(consultRes.status).toBe(201);

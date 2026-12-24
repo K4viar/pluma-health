@@ -256,13 +256,18 @@ function Access({
     if (!identity) return undefined;
     let cancelled = false;
     let stop: (() => void) | undefined;
-    const access = watchWorkspaceAccess(hub, (reason) => {
+    const access = watchWorkspaceAccess(hub, (reason, unconfirmed) => {
       if (current.current.kind !== "ready") return;
       ++latest.current;
       current.current =
         reason === "denied"
           ? { kind: "checking" }
-          : { kind: "offline", message: "A conexão com o hub foi interrompida." };
+          : {
+              kind: "offline",
+              message: unconfirmed
+                ? "Conexão interrompida com alterações não confirmadas. A cópia temporária foi apagada por segurança. Ao reconectar, confira a última versão no cofre."
+                : "A conexão com o hub foi interrompida.",
+            };
       setConnected(false);
       setGate(current.current);
       if (reason === "denied") void refresh();

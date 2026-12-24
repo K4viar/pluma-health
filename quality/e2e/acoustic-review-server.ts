@@ -44,7 +44,7 @@ try {
     "/api/consultations/start",
     consultationOutputSchema,
     "POST",
-    { patientId: patient.id },
+    { aiPreference: "informed", patientId: patient.id },
   );
   await client.call("/api/consultations/" + consultation.id, "PATCH", {
     expectedUpdatedAt: consultation.updatedAt,

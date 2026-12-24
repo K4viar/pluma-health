@@ -116,8 +116,20 @@ export async function verifyLiveApproval(
     const patient = await api.patient();
     const { consultation } = await read(
       consultationOutputSchema,
-      await api.send("/api/consultations/start", "POST", { patientId: patient.id }, clinician),
+      await api.send(
+        "/api/consultations/start",
+        "POST",
+        { patientId: patient.id, aiPreference: "informed" },
+        clinician,
+      ),
       201,
+    );
+    check.require(
+      consultation.aiPreference === "informed" &&
+        consultation.aiPreferenceRecordedByUserId === author.id &&
+        consultation.aiPreferenceRecordedAt === consultation.updatedAt,
+      { preference: consultation.aiPreference },
+      "Synthetic clinician did not record the encounter AI choice",
     );
     const note = `/api/consultations/${consultation.id}`;
     const encounter = `/api/encounters/${consultation.id}`;

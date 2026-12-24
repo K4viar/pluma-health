@@ -1,3 +1,4 @@
+import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -81,6 +82,9 @@ test("native OCR launches lazily, leases a CPU slot, and disposes its loopback c
   }
 });
 
+const readConsultation = async (response: Response) =>
+  Schema.decodeUnknownSync(consultationOutputSchema)(await response.json()).consultation;
+
 test("batch lab approval rejects mixed rows atomically and deduplicates concurrent retries", async () => {
   const fixture = createOcrSidecarFixture();
   const api = await createNativeHttpFixture({ localAi: fixture.localAi });
@@ -95,6 +99,69 @@ test("batch lab approval rejects mixed rows atomically and deduplicates concurre
     });
     expect(refused.status).toBe(400);
     expect(await (await api.send(labs)).json()).toEqual([]);
+    const start = await readConsultation(
+      await api.send("/api/consultations/start", "POST", {
+        patientId: patient.id,
+        aiPreference: "informed",
+      }),
+    );
+    const scoped = Schema.decodeUnknownSync(LabExtractionProposal)(
+      await (
+        await api.send(labs + "/extract-from-file", "POST", {
+          ...original,
+          consultationId: start.id,
+        })
+      ).json(),
+    );
+    const encounterPath = "/api/consultations/" + start.id;
+    const declined = await readConsultation(
+      await api.send(encounterPath, "PATCH", {
+        expectedUpdatedAt: start.updatedAt,
+        aiPreference: "declined",
+      }),
+    );
+    expect(
+      (
+        await api.send(encounterPath, "PATCH", {
+          expectedUpdatedAt: declined.updatedAt,
+          aiPreference: "informed",
+        })
+      ).ok,
+    ).toBe(true);
+    const deviceRequest = {
+      mediaType: "image/png",
+      contentBase64:
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/qV0AAAAASUVORK5CYII=",
+      consultationId: start.id,
+      deviceOcrReport: scoped.report,
+    };
+    for (const request of [
+      deviceRequest,
+      { ...deviceRequest, expectedAiChoiceAt: start.aiPreferenceRecordedAt },
+    ])
+      expect((await api.send(labs + "/extract-from-file", "POST", request)).status).toBe(409);
+    const fresh = await readConsultation(await api.send(encounterPath));
+    expect(
+      (
+        await api.send(labs + "/extract-from-file", "POST", {
+          ...deviceRequest,
+          expectedAiChoiceAt: fresh.aiPreferenceRecordedAt,
+        })
+      ).status,
+    ).toBe(200);
+    const stale = await api.send(labs + "/proposals/" + scoped.proposalId + "/approve", "POST", {
+      approved: true,
+      expectedRevision: scoped.revision,
+      rows: scoped.rows.map(({ id, value, unit, collectionDate }) => ({
+        id,
+        value,
+        unit,
+        collectionDate,
+      })),
+    });
+    expect(stale.status).toBe(409);
+    expect(await (await api.send(labs)).json()).toEqual([]);
+    expect((await (await api.send(documents)).json()).patientDocuments).toEqual([]);
     const summary = await api.send(labs + "/extract-from-file", "POST", original);
     expect(summary.status).toBe(200);
     expect((await (await api.send(documents)).json()).patientDocuments).toEqual([]);

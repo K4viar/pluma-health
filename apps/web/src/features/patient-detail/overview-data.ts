@@ -1,5 +1,5 @@
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
-import type { VitalSigns } from "@pluma/contracts/clinical-summary";
+import type { VitalSigns, vitalSignsViewSchema } from "@pluma/contracts/clinical-summary";
 import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
 
 type Lab = PatientLongitudinalContext["labs"][number];
@@ -71,6 +71,12 @@ export function latestVitalValues(records: readonly VitalSigns[]) {
     );
     return [{ label, values: [...values], takenAt: latest.takenAt }];
   });
+}
+
+// Retifications preserve the identity and usually the timestamp. Older hubs may
+// omit the revision, so retain the actual values in that case rather than guess.
+export function vitalSummarySourceVersion(records: readonly (typeof vitalSignsViewSchema.Type)[]) {
+  return records.map((record) => [record.id, record.takenAt, record.revision ?? record]);
 }
 
 export { labTrends, vitalTrends } from "@pluma/client-runtime/clinical-trends";

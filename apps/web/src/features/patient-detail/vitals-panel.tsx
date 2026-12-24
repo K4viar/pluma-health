@@ -13,6 +13,8 @@ import {
 } from "../../components/ui/primitives";
 import { createVitalSigns } from "../../lib/api";
 import { formatDateTime, numberOrNull } from "./helpers";
+import { hasVitalRevision } from "@pluma/contracts/clinical-summary";
+import { VitalCorrection } from "./vital-correction";
 import { RecordList } from "./record-list";
 import { clinicalFormDraftLabel, useClinicalFormDraft } from "./use-clinical-form-draft";
 
@@ -71,7 +73,7 @@ export function VitalsPanel({
   const mutation = useMutation({
     mutationFn: async () =>
       createVitalSigns({
-        expectedDraftRevision: await formDraft.revisionForSave(),
+        expectedDraftRevision: await formDraft.revisionForSave({ patientId, consultationId }),
         requestId,
         patientId,
         consultationId,
@@ -128,6 +130,12 @@ export function VitalsPanel({
 
   return (
     <Panel>
+      {formDraft.discardDialog}
+      {canWrite && !consultationId && (
+        <p className="print:hidden text-xs text-clinical-muted">
+          Fora de atendimento: o formulário só fica salvo após a confirmação do registro.
+        </p>
+      )}
       <SectionHeader
         title="Sinais vitais"
         {...(canWrite && { description: "Registre dados rápidos antes ou durante o atendimento." })}
@@ -263,7 +271,20 @@ export function VitalsPanel({
             id: item.id,
             title: `${formatDateTime(item.takenAt)} · PA ${item.bloodPressure || "-"} · IMC ${item.bmi ?? "-"}`,
             subtitle: `FC ${item.heartRateBpm ?? "-"} · FR ${item.respiratoryRateBpm ?? "-"} irpm · Peso ${item.weightKg ?? "-"} kg · SpO2 ${item.oxygenSaturationPercent ?? "-"}`,
-            body: <p>{item.notes}</p>,
+            body: (
+              <>
+                <p>{item.notes}</p>
+                {item.revision !== undefined && item.revision > 1 && (
+                  <p>Retificada · versão {item.revision}</p>
+                )}
+                {canWrite &&
+                  (hasVitalRevision(item) ? (
+                    <VitalCorrection measurement={item} onSaved={onSaved} />
+                  ) : (
+                    <p>Atualize o servidor para retificar esta aferição.</p>
+                  ))}
+              </>
+            ),
           }))}
         />
       ) : null}

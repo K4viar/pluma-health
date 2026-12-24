@@ -12,6 +12,7 @@ export interface DeviceDelegationOwner {
   readonly sessionId: string;
   readonly actorId: string;
   readonly encounterId: string;
+  readonly choiceAt: string | null;
 }
 type Task = {
   id: string;
@@ -30,7 +31,10 @@ type Job = {
 const unavailable = () =>
   new AiPipelineError({ message: "Execução de IA no dispositivo indisponível." });
 const sameOwner = (a: DeviceDelegationOwner, b: DeviceDelegationOwner) =>
-  a.sessionId === b.sessionId && a.actorId === b.actorId && a.encounterId === b.encounterId;
+  a.sessionId === b.sessionId &&
+  a.actorId === b.actorId &&
+  a.encounterId === b.encounterId &&
+  a.choiceAt === b.choiceAt;
 const decodeRequest = Schema.decodeUnknownSync(DeviceDelegatedRequest, {
   onExcessProperty: "error",
 });

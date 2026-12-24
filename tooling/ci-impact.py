@@ -25,17 +25,19 @@ IMPLICIT = {
 # reverse graph; propagate them once, after the real dependency closure.
 FEATURES = {
     "agenda": ["clinical-agenda-labs-flow", "google-calendar", "responsive-keyboard"],
-    "assistant": ["realtime-ai-clinical-flow", "patient-clinical-flow"],
+    "assistant": ["realtime-ai-clinical-flow", "patient-clinical-flow", "linked-ai-choice"],
     "dashboard": ["smoke", "patient-clinical-flow"],
     "encounters": ["patient-clinical-flow", "remote-microphone", "realtime-ai-clinical-flow", "acoustic-review", "documents-print-flow", "connect-delta-handover"],
     "library": ["library-pdf-import", "semantic-template-editor", "rx-library"],
     "medcalc": ["medcalc-hub-and-clinical-workflows", "clinical-agenda-labs-flow"],
-    "mobile-capture": ["remote-microphone", "realtime-ai-clinical-flow", "connect-delta-handover"],
+    "mobile-capture": ["remote-microphone", "realtime-ai-clinical-flow", "connect-delta-handover", "linked-ai-choice"],
     "patient-detail": [
         "patient-clinical-flow", "clinical-agenda-labs-flow", "realtime-ai-clinical-flow", "remote-microphone",
         "acoustic-review", "documents-print-flow", "medcalc-hub-and-clinical-workflows", "ocr-lab-extraction",
         "rx-library", "semantic-template-editor", "responsive-keyboard", "clinical-trends",
         "patient-overview-density", "encounter-form-ergonomics", "connect-delta-handover",
+        "vital-correction", "chart-draft-ai-race", "lab-chart-context",
+        "omni-chart-context", "chart-amendment-guard", "linked-ai-choice", "private-draft-context-loss",
     ],
     "patients": ["patient-clinical-flow", "responsive-keyboard", "clinical-agenda-labs-flow"],
     "print-page.tsx": ["documents-print-flow"],
@@ -48,7 +50,7 @@ SERVER_JOURNEYS = {
     "native-schedule-routes.ts": ["clinical-agenda-labs-flow", "google-calendar", "responsive-keyboard"],
     "native-google-calendar-routes.ts": ["google-calendar", "clinical-agenda-labs-flow"],
     "native-library-routes.ts": ["library-pdf-import", "semantic-template-editor", "rx-library", "patient-clinical-flow", "realtime-ai-clinical-flow"],
-    "native-ocr-routes.ts": ["ocr-lab-extraction", "clinical-agenda-labs-flow", "library-pdf-import"],
+    "native-ocr-routes.ts": ["ocr-lab-extraction", "clinical-agenda-labs-flow", "library-pdf-import", "lab-chart-context"],
     "native-vidaas-routes.ts": ["documents-print-flow", "patient-clinical-flow"],
 }
 DOC_ROOTS = {"README.md", "CONTRIBUTING.md", "AGENTS.md", "LICENSE", "SECURITY.md", "THIRD_PARTY_NOTICES.md"}

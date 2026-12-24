@@ -1,3 +1,4 @@
+import { scheduleConflictSchema } from "@pluma/contracts/clinical/schedule";
 import { Effect, Schema } from "effect";
 import { userListOutputSchema } from "@pluma/contracts/auth";
 import { appointmentOutputSchema } from "@pluma/contracts/appointment";
@@ -202,28 +203,35 @@ async function encounters(send: Send, patients: Patient[], sentinels: string[]) 
 
 async function appointments(send: Send, patients: Patient[], staffId: string) {
   const date = "2025-10-21";
-  await Promise.all(
-    patients.slice(0, 16).map(async (patient, i) => {
-      const startsAt = new Date(Date.parse(date + "T12:00:00Z") + i * 900_000).toISOString();
-      const appointment = Schema.decodeUnknownSync(appointmentOutputSchema)(
-        await (
-          await send("/api/appointments", "POST", {
-            patientId: patient.id,
-            patientName: patient.fullName,
-            clinicianUserId: staffId,
-            startsAt,
-            durationMinutes: 30,
-            reason: "Retorno programado sintético",
-          })
-        ).json(),
-      ).appointment;
-      if (i >= 12)
-        await send("/api/appointments/" + appointment.id, "PATCH", {
-          status: i % 2 ? "no_show" : "cancelled",
-          statusReason: "Ocorrência sintética",
-        });
-    }),
-  );
+  // The scenario intentionally includes overlapping appointments. Review each
+  // against the current committed schedule; parallel previews become stale.
+  for (const [i, patient] of patients.slice(0, 16).entries()) {
+    const startsAt = new Date(Date.parse(date + "T12:00:00Z") + i * 900_000).toISOString();
+    const candidate = { clinicianUserId: staffId, startsAt, durationMinutes: 30 };
+    // eslint-disable-next-line no-await-in-loop -- Each review observes the previous committed booking.
+    const preview = await send("/api/schedule/conflicts", "POST", candidate);
+    const warnings = Schema.decodeUnknownSync(Schema.Array(scheduleConflictSchema))(
+      // eslint-disable-next-line no-await-in-loop -- Decode the matching live preview.
+      await preview.json(),
+    );
+    const reviewKey = warnings[0]?.reviewKey;
+    // eslint-disable-next-line no-await-in-loop -- The acknowledgment belongs to the latest conflict set.
+    const created = await send("/api/appointments", "POST", {
+      ...candidate,
+      ...(reviewKey && { conflictReview: { reviewKey, reason: "Encaixe do cenário sintético" } }),
+      patientId: patient.id,
+      patientName: patient.fullName,
+      reason: "Retorno programado sintético",
+    });
+    // eslint-disable-next-line no-await-in-loop -- Decode this committed appointment before the next booking.
+    const { appointment } = Schema.decodeUnknownSync(appointmentOutputSchema)(await created.json());
+    if (i >= 12)
+      // eslint-disable-next-line no-await-in-loop -- Exclude cancelled/missed appointments from the next live preview.
+      await send("/api/appointments/" + appointment.id, "PATCH", {
+        status: i % 2 ? "no_show" : "cancelled",
+        statusReason: "Ocorrência sintética",
+      });
+  }
   await send("/api/schedule/blocks", "POST", {
     clinicianUserId: staffId,
     kind: "full_period",

@@ -9,7 +9,6 @@ import {
   type PatientExtendedProfile,
   type UpsertPatientExtendedProfileInput,
 } from "@pluma/contracts/clinical/workspace-ops";
-import { civilDate, localCalendarDay } from "@pluma/shared/agenda-calendar";
 import { formatUserError } from "@pluma/shared/errors";
 import { formatDate } from "@pluma/shared/patient-display";
 import { Action, ActionRow, Banner, Dialog, Field, Message, Section, SelectField } from "../../ui";
@@ -107,7 +106,9 @@ function profileInput(draft: ProfileDraft): UpsertPatientExtendedProfileInput {
 function validDate(value: string | null) {
   return (
     value === null ||
-    (/^\d{4}-\d{2}-\d{2}$/u.test(value) && localCalendarDay(civilDate(value)) === value)
+    (/^\d{4}-\d{2}-\d{2}$/u.test(value) &&
+      Number.isFinite(Date.parse(value + "T12:00:00Z")) &&
+      new Date(value + "T12:00:00Z").toISOString().slice(0, 10) === value)
   );
 }
 

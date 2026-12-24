@@ -1,4 +1,5 @@
 import { settleAssistantDetail } from "@pluma/client-runtime/assistant";
+import { useConsultationAiChoice } from "../../lib/use-consultation-ai-choice";
 import { useLocalDictation } from "../../lib/use-local-dictation";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
 import { DotCircle, keyedJsonItems, NoiseRings, useToast } from "@pluma/ui";
@@ -202,7 +203,15 @@ export function AssistantChatPanel({
   const [attachmentTools, setAttachmentTools] = useState(false);
   const [notice, setNotice] = useState("");
   const [live, setLive] = useState<{ sent: string; response: string }>();
-  const dictation = useLocalDictation();
+  const linkedId = threadId
+    ? details.isSuccess
+      ? thread?.consultationId
+      : undefined
+    : (scope?.consultationId ?? null);
+  const linkedPatient = threadId ? thread?.patientId : scope?.patientId;
+  const aiChoice = useConsultationAiChoice(linkedId, linkedPatient);
+  const permission = aiChoice.permission;
+  const dictation = useLocalDictation(permission);
   const listening = dictation.state === "listening";
   const pending = useRef<PendingSend | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -220,12 +229,10 @@ export function AssistantChatPanel({
     ...attachments,
   ];
 
-  useEffect(
-    () => () => {
-      pending.current?.controller.abort();
-    },
-    [],
-  );
+  useEffect(() => {
+    if (!permission) return undefined;
+    return () => pending.current?.controller.abort();
+  }, [permission]);
   useEffect(() => {
     const element = scroll.current;
     if (element && (live || thread?.messages.length)) element.scrollTop = element.scrollHeight;
@@ -234,7 +241,8 @@ export function AssistantChatPanel({
   async function submit(event: FormEvent) {
     event.preventDefault();
     const content = text.trim();
-    if (missingProvider || pending.current || !content || (threadId && !thread)) return;
+    if (!permission || missingProvider || pending.current || !content || (threadId && !thread))
+      return;
     const operation: PendingSend = {
       controller: new AbortController(),
       threadId,
@@ -260,8 +268,10 @@ export function AssistantChatPanel({
             setCreatedId(created.id);
             void client.invalidateQueries({ queryKey: assistantThreadKeys(epoch) });
           },
-          (delta) =>
-            setLive((current) => current && { ...current, response: current.response + delta }),
+          (delta) => {
+            if (!operation.controller.signal.aborted)
+              setLive((current) => current && { ...current, response: current.response + delta });
+          },
         )
           .then(async (saved) => {
             const currentAccess = () => getAccessEpoch() === epoch;
@@ -473,6 +483,7 @@ export function AssistantChatPanel({
                     " border border-clinical-border aria-pressed:border-clinical-accent aria-pressed:bg-clinical-accent-surface"
                   }
                   aria-pressed={action === key}
+                  disabled={!permission}
                   onClick={() => {
                     setAction(action === key ? "general" : key);
                     composer.current?.focus();
@@ -490,7 +501,7 @@ export function AssistantChatPanel({
             {thread?.messages.map((message) => (
               <Message key={message.id} message={message} />
             ))}
-            {live && (
+            {permission && live && (
               <>
                 <p className="ml-auto max-w-[90%] whitespace-pre-wrap break-words rounded-2xl bg-clinical-accent-surface px-4 py-3 text-sm">
                   {live.sent}
@@ -556,7 +567,16 @@ export function AssistantChatPanel({
             Prompt salvo indisponível.
           </output>
         )}
-        <div className="rounded-2xl border border-clinical-border bg-clinical-surface-elevated p-2 focus-within:border-clinical-accent">
+        {!permission && (
+          <output className="block mb-2 rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
+            Assistente sem autorização neste atendimento. A consulta deve estar ativa com escolha de
+            IA registrada; o histórico continua disponível.
+          </output>
+        )}
+        <fieldset
+          disabled={!permission}
+          className="min-w-0 rounded-2xl border border-clinical-border bg-clinical-surface-elevated p-2 focus-within:border-clinical-accent"
+        >
           {attachments.length > 0 && (
             <ul className="flex flex-wrap gap-2 px-1 py-2 text-xs">
               {attachments.map((attachment) => (
@@ -611,13 +631,14 @@ export function AssistantChatPanel({
               aria-label={listening ? "Parar ditado" : "Ditado por voz"}
               disabled={dictation.state === "checking" || (!!live && !listening)}
               aria-pressed={listening}
-              onClick={() =>
-                void dictation.toggle((words) =>
+              onClick={async () => {
+                if (!listening && !(await aiChoice.confirm())) return;
+                await dictation.toggle((words) =>
                   setDraft((previous) =>
                     [previous ?? text, words].filter(Boolean).join(" ").slice(0, 20000),
                   ),
-                )
-              }
+                );
+              }}
             >
               {listening ? (
                 <NoiseRings
@@ -712,7 +733,7 @@ export function AssistantChatPanel({
               </div>
             </div>
           )}
-        </div>
+        </fieldset>
       </form>
     </section>
   );

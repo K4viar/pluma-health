@@ -22,6 +22,7 @@ export type TrendPoint = {
   readonly value: number;
   readonly referenceText?: string | null;
   readonly consultationId?: string | null;
+  readonly correctedRevision?: number;
 };
 
 export type TrendSeries = {
@@ -91,6 +92,9 @@ const dayOf = (value: string) => (value.length === 10 ? value : localCalendarDay
 export const trendDayTime = (day: string) => Date.parse(day + "T00:00:00Z");
 
 const isDateOnly = (value: string) => value.length === 10;
+function compareMeasurementTimes(a: string, b: string) {
+  return isDateOnly(a) || isDateOnly(b) ? a.localeCompare(b) : Date.parse(a) - Date.parse(b);
+}
 
 export function formatTrendNumber(value: number, maximumFractionDigits = 2): string {
   return value.toLocaleString("pt-BR", { maximumFractionDigits });
@@ -229,7 +233,11 @@ function addTrendPoint(
   recordId: string,
   date: string,
   value: number | null | undefined,
-  extra?: { referenceText?: string | null; consultationId?: string | null },
+  extra?: {
+    referenceText?: string | null;
+    consultationId?: string | null;
+    correctedRevision?: number;
+  },
 ) {
   if (!chartableValue(value) || !Number.isFinite(Date.parse(date))) return;
   let entry = series.get(id);
@@ -243,6 +251,7 @@ function addTrendPoint(
     date,
     day: dayOf(date),
     value,
+    ...(extra?.correctedRevision !== undefined && { correctedRevision: extra.correctedRevision }),
     ...(extra?.referenceText !== undefined ? { referenceText: extra.referenceText } : {}),
     ...(extra?.consultationId !== undefined ? { consultationId: extra.consultationId } : {}),
   });
@@ -256,7 +265,9 @@ function availableTrends(
     .map((entry) => {
       const points = entry.points.toSorted(
         (a, b) =>
-          a.day.localeCompare(b.day) || a.date.localeCompare(b.date) || a.id.localeCompare(b.id),
+          a.day.localeCompare(b.day) ||
+          compareMeasurementTimes(a.date, b.date) ||
+          a.id.localeCompare(b.id),
       );
       const references = points
         .map((point) => point.referenceText?.trim() ?? "")
@@ -320,7 +331,9 @@ function vitalTrendFields(
   ];
 }
 
-export function vitalTrends(records: readonly VitalSigns[]): TrendSeries[] {
+type VitalView = VitalSigns & { readonly revision?: number };
+
+export function vitalTrends(records: readonly VitalView[]): TrendSeries[] {
   const series = new Map<
     string,
     { id: string; label: string; unit: string | null; points: TrendPoint[] }
@@ -329,6 +342,8 @@ export function vitalTrends(records: readonly VitalSigns[]): TrendSeries[] {
     for (const [label, unit, value] of vitalTrendFields(vital)) {
       addTrendPoint(series, label, label, unit, vital.id, vital.takenAt, value, {
         consultationId: vital.consultationId,
+        ...(vital.revision !== undefined &&
+          vital.revision > 1 && { correctedRevision: vital.revision }),
       });
     }
   }
@@ -350,7 +365,7 @@ const vitalMeta: Readonly<
 };
 
 export function buildVitalChartGroups(
-  records: readonly VitalSigns[],
+  records: readonly VitalView[],
   options?: { readonly birthDate?: string | null; readonly referenceDate?: Date },
 ): TrendChartGroup[] {
   const adult = isAdultAt(options?.birthDate, options?.referenceDate);
@@ -574,7 +589,7 @@ export function buildTrendSlots(group: TrendChartGroup, limit?: number): TrendSl
     .toSorted(
       (a, b) =>
         a.day.localeCompare(b.day) ||
-        a.date.localeCompare(b.date) ||
+        compareMeasurementTimes(a.date, b.date) ||
         a.recordId.localeCompare(b.recordId),
     )
     .map((slot) => ({
@@ -585,6 +600,13 @@ export function buildTrendSlots(group: TrendChartGroup, limit?: number): TrendSl
 }
 
 export function formatSlotValueSummary(group: TrendChartGroup, slot: TrendSlot): string {
+  const revision = Object.values(slot.values).find(
+    (point) => point.correctedRevision,
+  )?.correctedRevision;
+  const summary = slotValueSummary(group, slot);
+  return revision ? summary + " · retificado (v" + revision + ")" : summary;
+}
+function slotValueSummary(group: TrendChartGroup, slot: TrendSlot): string {
   if (group.pairedRange) {
     const pas = slot.values["PAS"]?.value;
     const pad = slot.values["PAD"]?.value;

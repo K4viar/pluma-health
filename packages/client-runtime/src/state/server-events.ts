@@ -146,6 +146,7 @@ function keysForChangedRecord(
       ];
     case "consultation":
       return [
+        keys.consultationAiChoice(event.entityId),
         keys.globalEncounters,
         keys.activeEncounter,
         trash,
@@ -187,9 +188,15 @@ function keysForChangedRecord(
     case "patientSafetyEntry":
       return [patient, keys.patientSafety(patientId), timeline];
     case "clinicalSummary":
-      return [patient, keys.clinicalSummary(patientId)];
+      return [patient, keys.clinicalSummary(patientId), keys.patientSafety(patientId)];
     case "vitalSigns":
-      return [patient, keys.vitalSigns(patientId), timeline];
+      return [
+        patient,
+        keys.vitalSigns(patientId),
+        keys.patientLongitudinal(patientId),
+        keys.revisions("vitalSigns", event.entityId),
+        timeline,
+      ];
     case "labResult":
       return [patient, keys.patientLabs(patientId), keys.patientLongitudinal(patientId), timeline];
     case "acceptedScore":

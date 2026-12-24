@@ -14,7 +14,7 @@ import { Dialog, WaveBars } from "@pluma/ui";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mic, QrCode, Smartphone } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   Badge,
   Button,
@@ -45,13 +45,14 @@ import { formatDateTime } from "./helpers";
 
 export type { EncounterProposalEvent };
 
-export function useEncounterLive(encounterId: string, patientId: string) {
+export function useEncounterLive(encounterId: string, patientId: string, choiceAt: string | null) {
   const access = useAccessScope();
   const authorizedEpoch = access.identity && !access.blocked ? access.epoch : null;
   const encounter = useMemo(
     () => makeEncounterState({ encounterId, patientId, registry: clientRuntime.atoms }),
     [encounterId, patientId],
   );
+  useLayoutEffect(() => encounter.resetAiChoice(choiceAt), [encounter, choiceAt]);
   const snapshot = useAtomValue(encounter.live);
   useEffect(() => {
     if (authorizedEpoch === null || getAccessEpoch() !== authorizedEpoch) return undefined;
@@ -68,7 +69,7 @@ export function useEncounterLive(encounterId: string, patientId: string) {
   return {
     ...snapshot,
     interimsAtom: encounter.interims,
-    receiveProposal: encounter.receiveProposal,
+    receiveProposal: (event: EncounterProposalEvent) => encounter.receiveProposal(event, choiceAt),
   };
 }
 

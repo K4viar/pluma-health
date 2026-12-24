@@ -4,7 +4,7 @@ import {
   type CreateMedicalCertificateInput,
 } from "@pluma/contracts/certificate";
 import { Schema } from "effect";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FilePenLine, FilePlus2 } from "lucide-react";
 import { useRef, useState } from "react";
 import {
@@ -17,7 +17,8 @@ import {
   Textarea,
 } from "../../components/ui/primitives";
 import type { listCertificates } from "../../lib/api";
-import { createCertificate, updateCertificate } from "../../lib/api";
+import { createCertificate, updateCertificate, queryKeys } from "../../lib/api";
+import { amendmentTargetError, requireAmendmentTarget } from "./amendment-target";
 import { EmissionReviewDialog } from "./emission-review-dialog";
 import {
   certificateLabel,
@@ -53,6 +54,7 @@ export function CertificatePanel({
   showHistory?: boolean;
 }) {
   const { toast } = useToast();
+  const client = useQueryClient();
   const editorHeading = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<CreateMedicalCertificateInput>(() =>
     createEmptyCertificateForm(patient.id, consultationId),
@@ -60,14 +62,35 @@ export function CertificatePanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingUpdatedAt, setEditingUpdatedAt] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const amendmentError = amendmentTargetError(
+    certificates,
+    patient.id,
+    editingId,
+    editingUpdatedAt,
+  );
   const formDraft = useClinicalFormDraft({
     consultationId: canWrite ? consultationId : null,
     formType: "medicalCertificate",
     value: { form, editingId, editingUpdatedAt },
     onRestore: (payload) => {
+      const target = certificates.find(
+        (item) =>
+          item.patientId === patient.id &&
+          item.id === payload.editingId &&
+          item.updatedAt === payload.editingUpdatedAt,
+      );
       const restored = restoreCertificateForm(payload.form, patient.id, consultationId);
       if (restored) {
-        setForm(restored);
+        setForm(
+          target
+            ? {
+                ...restored,
+                consultationId: target.consultationId,
+                outsideEncounterReason: target.outsideEncounterReason,
+              }
+            : restored,
+        );
       }
       setEditingUpdatedAt(
         typeof payload.editingUpdatedAt === "string" ? payload.editingUpdatedAt : null,
@@ -75,6 +98,31 @@ export function CertificatePanel({
       setEditingId(typeof payload.editingId === "string" ? payload.editingId : null);
     },
   });
+  const editorScope = { patientId: patient.id, consultationId };
+  const verifyAmendment = (id: string, updatedAt: string | null) => {
+    formDraft.assertCurrent(editorScope);
+    const latest = client.getQueryState<Awaited<ReturnType<typeof listCertificates>>>(
+      queryKeys.certificates(patient.id),
+    );
+    return requireAmendmentTarget(
+      latest?.status === "success" && !latest.isInvalidated
+        ? latest.data?.medicalCertificates
+        : undefined,
+      patient.id,
+      id,
+      updatedAt,
+    );
+  };
+  const openReview = () => {
+    try {
+      if (editingId) verifyAmendment(editingId, editingUpdatedAt);
+      else formDraft.assertCurrent(form);
+      setReviewError(null);
+      setReviewOpen(true);
+    } catch (cause) {
+      setReviewError(cause instanceof Error ? cause.message : "Revise o contexto do documento.");
+    }
+  };
   const mutation = useMutation({
     mutationFn: async ({
       editingId: targetId,
@@ -86,11 +134,13 @@ export function CertificatePanel({
       if (!targetId)
         return createCertificate({
           ...form,
-          expectedDraftRevision: await formDraft.revisionForSave(),
+          expectedDraftRevision: await formDraft.revisionForSave(form),
         });
-      if (!targetUpdatedAt) throw new Error("Reabra o atestado para revisar a versão atual.");
+      verifyAmendment(targetId, targetUpdatedAt);
+      await formDraft.revisionForSave(editorScope);
+      const expectedUpdatedAt = verifyAmendment(targetId, targetUpdatedAt);
       return updateCertificate(targetId, {
-        expectedUpdatedAt: targetUpdatedAt,
+        expectedUpdatedAt,
         certificateType: form.certificateType,
         body: form.body,
         startDate: form.startDate ?? null,
@@ -156,6 +206,12 @@ export function CertificatePanel({
 
   return (
     <Panel>
+      {formDraft.discardDialog}
+      {canWrite && !consultationId && (
+        <p className="print:hidden text-xs text-clinical-muted">
+          Fora de atendimento: o formulário só fica salvo após a confirmação do registro.
+        </p>
+      )}
       <div
         ref={editorHeading}
         tabIndex={-1}
@@ -271,14 +327,20 @@ export function CertificatePanel({
                   />
                 </Field>
               ) : null}
+              {amendmentError || reviewError ? (
+                <p role="alert" className="text-sm text-clinical-danger-ink">
+                  {amendmentError ?? reviewError}
+                </p>
+              ) : null}
               <div className="flex flex-wrap gap-2">
                 <Button
                   disabled={
+                    Boolean(amendmentError) ||
                     !form.body.trim() ||
                     missingLeavePeriod ||
                     (!form.consultationId && (form.outsideEncounterReason?.trim().length ?? 0) < 5)
                   }
-                  onClick={() => setReviewOpen(true)}
+                  onClick={openReview}
                 >
                   <FilePlus2 size={16} /> Revisar atestado
                 </Button>
@@ -347,7 +409,8 @@ export function CertificatePanel({
           title={editingId ? "Revisar alteração do atestado" : "Revisar e emitir atestado"}
           patient={patient}
           pending={mutation.isPending}
-          error={mutation.error}
+          blocked={!!amendmentError}
+          error={amendmentError ? new Error(amendmentError) : mutation.error}
           confirmLabel={editingId ? "Confirmar alteração" : "Confirmar emissão"}
           onCancel={() => setReviewOpen(false)}
           onConfirm={() => mutation.mutate({ editingId, editingUpdatedAt })}

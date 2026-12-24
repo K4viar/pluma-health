@@ -329,7 +329,7 @@ test("an active encounter sends new measurements to Cloud ZDR without patient id
         });
         registeredPatientId = patient.id;
         const encounter = yield* clinical.perform(actor, (repo) => {
-          const opened = repo.encounters.start({ patientId: patient.id });
+          const opened = repo.encounters.start({ patientId: patient.id, aiPreference: "informed" });
           return repo.encounters.update(opened.id, {
             expectedUpdatedAt: opened.updatedAt,
             clinicalReview: {

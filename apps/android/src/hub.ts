@@ -1,3 +1,4 @@
+import { privateFormStore } from "./private-form-store";
 import { useSyncExternalStore } from "react";
 import { NativeModules } from "react-native";
 import { Schema } from "effect";
@@ -234,6 +235,9 @@ export function makeHub(
   const http = { ...runtime.http, accessEpoch };
   const rpc = createRpcClient(origin, http);
   const clinical = createClinicalHttpClient(origin, http);
+  const consultations = createConsultationOperations(rpc);
+  const formDrafts = privateFormStore(consultations, accessEpoch);
+  privateState.add(formDrafts.clear);
 
   async function request<A>(path: string, schema: Schema.Decoder<A>, options: HttpOptions = {}) {
     const start = epoch;
@@ -329,7 +333,8 @@ export function makeHub(
     session: createSessionOperations(rpc),
     patients: createPatientOperations(rpc, { baseUrl: origin, accessEpoch, newRequestId }),
     agenda: createAgendaOperations(rpc, { baseUrl: origin, accessEpoch }),
-    consultations: createConsultationOperations(rpc),
+    consultations,
+    formDrafts,
     records: createClinicalRecordOperations(rpc),
     documents: createDocumentOperations(rpc),
     prescriptions: createPrescriptionOperations(rpc),

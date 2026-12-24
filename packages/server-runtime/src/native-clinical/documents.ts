@@ -45,6 +45,7 @@ import type { NativeEncounters } from "./encounters";
 import { listProtocols, pediatricCheck } from "@pluma/rx-protocols";
 import { PediatricWeightInput } from "@pluma/contracts/rx/protocol";
 
+import { safetyChart, prescribingLists } from "./safety-chart";
 export class NativeDocuments {
   constructor(
     private readonly context: ClinicalContext,
@@ -94,10 +95,7 @@ export class NativeDocuments {
     consultationId?: string | null,
     verifiedRenalEstimate = false,
   ) {
-    const safety = this.context
-      .list("patientSafety", patientId)
-      .map(({ entity }) => entity)
-      .filter(({ status }) => status === "active");
+    const safety = prescribingLists(safetyChart(this.context, patientId));
     const now = Date.parse(this.context.now());
     const timeline = listPatientLabTimeline(this.context.vault, patientId).filter(
       ({ lab, latest }) =>
@@ -113,12 +111,7 @@ export class NativeDocuments {
     return evaluateManualPrescriptionSafety(
       medications.map(({ medicationName, route }) => ({ name: medicationName, route })),
       {
-        activeAllergies: safety
-          .filter(({ category }) => category === "allergy")
-          .map(({ label }) => ({ substance: label })),
-        activeMedications: safety
-          .filter(({ category }) => category === "medication")
-          .map(({ label }) => ({ name: label })),
+        ...safety,
         ...(egfrMlMin173m2 != null && { egfrMlMin173m2 }),
         egfrNeedsReview,
       },
@@ -158,9 +151,12 @@ export class NativeDocuments {
     )(input);
     const replay = this.context.replay("prescription", data.requestId, data);
     if (replay) return replay.entity;
-    if (data.consultationId && expectedDraftRevision !== undefined)
-      this.encounters.removeFormDraft(data.consultationId, "prescription", expectedDraftRevision);
-    this.context.link(data.patientId, data.consultationId);
+    this.encounters.linkFormSubmission(
+      data.patientId,
+      data.consultationId,
+      "prescription",
+      expectedDraftRevision,
+    );
     expectEncounterContext(data.consultationId, data.outsideEncounterReason);
     const warnings = [
       ...new Set([
@@ -287,9 +283,12 @@ export class NativeDocuments {
     )(input);
     const replay = this.context.replay("examRequest", data.requestId, data);
     if (replay) return replay.entity;
-    if (data.consultationId && expectedDraftRevision !== undefined)
-      this.encounters.removeFormDraft(data.consultationId, "examRequest", expectedDraftRevision);
-    this.context.link(data.patientId, data.consultationId);
+    this.encounters.linkFormSubmission(
+      data.patientId,
+      data.consultationId,
+      "examRequest",
+      expectedDraftRevision,
+    );
     expectEncounterContext(data.consultationId, data.outsideEncounterReason);
     const id = newId(),
       now = this.context.now();
@@ -351,13 +350,12 @@ export class NativeDocuments {
     )(input);
     const replay = this.context.replay("medicalCertificate", data.requestId, data);
     if (replay) return replay.entity;
-    if (data.consultationId && expectedDraftRevision !== undefined)
-      this.encounters.removeFormDraft(
-        data.consultationId,
-        "medicalCertificate",
-        expectedDraftRevision,
-      );
-    this.context.link(data.patientId, data.consultationId);
+    this.encounters.linkFormSubmission(
+      data.patientId,
+      data.consultationId,
+      "medicalCertificate",
+      expectedDraftRevision,
+    );
     expectEncounterContext(data.consultationId, data.outsideEncounterReason);
     const id = newId(),
       now = this.context.now();

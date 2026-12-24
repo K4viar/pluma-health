@@ -1,3 +1,5 @@
+import { hasVaultSession } from "../auth/local-auth";
+import { AppError } from "@pluma/shared/errors";
 import { ExternalPrescriptionProviderPort } from "@pluma/contracts/rx/provider";
 import { LocalSymbolicPrescriptionProvider } from "./prescription-provider";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -29,6 +31,12 @@ import { DeltaResolutionFactSchema } from "@pluma/contracts/vault-delta";
 import { NativeAdministration } from "../native-clinical/administration";
 import { chartExportSchema } from "@pluma/contracts/chart-export";
 import { roleHasPermission } from "@pluma/contracts/permissions";
+
+// HTTP model requests and their deferred work retain the originating login, not just a user ID.
+export const ClinicalRequestSession = Context.Reference<string | undefined>(
+  "@pluma/ClinicalRequestSession",
+  { defaultValue: () => undefined },
+);
 
 export class NativeClinicalRepository {
   readonly agenda: NativeAgenda;
@@ -145,6 +153,7 @@ export class NativeClinicalRepository {
       prescriptions = this.documents.prescriptions(patientId),
       examRequests = this.documents.exams(patientId),
       medicalCertificates = this.documents.certificates(patientId),
+      vitalSigns = this.structured.vitals(patientId),
       safety = this.structured.safety(patientId);
     const encounterIds = new Set(consultations.map(({ id }) => id));
     const revisions = [
@@ -155,13 +164,14 @@ export class NativeClinicalRepository {
       ...examRequests.flatMap((row) => this.history("examRequest", row.id)),
       ...medicalCertificates.flatMap((row) => this.history("medicalCertificate", row.id)),
       ...safety.flatMap((row) => this.history("patientSafetyEntry", row.id)),
+      ...vitalSigns.flatMap((row) => this.history("vitalSigns", row.id)),
       ...this.structured.labs(patientId).flatMap((row) => this.history("labResult", row.id)),
     ];
     return Schema.decodeUnknownSync(chartExportSchema)({
       exportedAt: new Date().toISOString(),
       patient,
       clinicalSummary: this.structured.summary(patientId),
-      vitalSigns: this.structured.vitals(patientId),
+      vitalSigns,
       consultations,
       encounterDocuments: this.context
         .list("encounterDocument", patientId)
@@ -206,6 +216,9 @@ export const NativeClinicalLive = Layer.effect(
       ) =>
         lifecycle.withVault((vault) =>
           Effect.gen(function* () {
+            const sessionId = yield* ClinicalRequestSession;
+            if (sessionId !== undefined && !hasVaultSession(vault, sessionId, actor.id))
+              return yield* Effect.fail(new AppError("Sessão encerrada.", 401));
             const context = new ClinicalContext(vault, actor);
             const value = yield* Effect.try({
               try: () =>

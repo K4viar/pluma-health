@@ -1,5 +1,5 @@
 import { hasUpdateFields } from "../schema";
-import { UuidString, withFieldDefault } from "../schema";
+import { ActorIdString, UuidString, withFieldDefault } from "../schema";
 import { Struct, Schema } from "effect";
 import { idSchema, isoDateTimeSchema, jsonValueSchema, calendarDateSchema } from "../shared";
 
@@ -17,7 +17,19 @@ export const consultationAiPreferenceSchema = Schema.Literals(["manual", "declin
 export type ConsultationAiPreference = typeof consultationAiPreferenceSchema.Type;
 
 export function consultationAllowsAi(preference?: ConsultationAiPreference) {
-  return preference !== "manual" && preference !== "declined";
+  return preference === "informed";
+}
+
+export function matchesConsultationAiGrant(
+  encounter: Pick<Consultation, "status" | "aiPreference" | "aiPreferenceRecordedAt">,
+  choiceAt: string | null | undefined,
+) {
+  return (
+    choiceAt !== undefined &&
+    encounter.status === "in_progress" &&
+    consultationAllowsAi(encounter.aiPreference) &&
+    (encounter.aiPreferenceRecordedAt ?? null) === choiceAt
+  );
 }
 
 export const consultationAiPreferenceOptions = [
@@ -47,6 +59,7 @@ export const consultationSchema = Schema.Struct({
   clinicalReview,
   aiPreference: Schema.optional(consultationAiPreferenceSchema),
   aiPreferenceRecordedAt: Schema.optional(isoDateTimeSchema),
+  aiPreferenceRecordedByUserId: Schema.optional(ActorIdString),
   aiDecisionSupportNote: Schema.optional(aiDecisionSupportNote),
   reasonForEncounter: Schema.String,
   assessment: Schema.String,
@@ -178,6 +191,7 @@ export const updateConsultationInputSchema = consultationUpdate.check(
 );
 
 export const startConsultationInputSchema = Schema.Struct({
+  aiPreference: Schema.optional(consultationAiPreferenceSchema),
   patientId: idSchema,
   appointmentId: withFieldDefault(Schema.NullOr(idSchema), () => null),
   title: Schema.optional(Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200))),
@@ -191,6 +205,7 @@ export const completeConsultationInputSchema = Schema.Struct({
 });
 
 export const reopenConsultationInputSchema = Schema.Struct({
+  expectedUpdatedAt: isoDateTimeSchema,
   reason: Schema.Trim.check(Schema.isMinLength(3), Schema.isMaxLength(500)),
 }).mapFields(Struct.map(Schema.mutableKey));
 

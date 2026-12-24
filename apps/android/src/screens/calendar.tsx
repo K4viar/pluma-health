@@ -23,6 +23,7 @@ import {
   civilDate,
   layoutDayAppointments,
   localCalendarDay,
+  clinicLocalDateTime,
   minuteOfDay,
   minutesOfTime,
   timelineEnd,
@@ -32,7 +33,7 @@ import {
 } from "@pluma/shared/agenda-calendar";
 import { useTheme } from "../theme";
 import { Icon } from "../icons";
-import { timeOfDay } from "./controls";
+const timeOfDay = (instant: string) => clinicLocalDateTime(new Date(instant)).slice(11, 16);
 
 const weekdays: readonly Weekday[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const weekdayLabel = new Intl.DateTimeFormat("pt-BR", { weekday: "short" });

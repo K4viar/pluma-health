@@ -1,3 +1,6 @@
+import { manualFollowup } from "../../../quality/seed/fixtures/manual-followup";
+import { patientSafetyListOutputSchema } from "@pluma/contracts/patient-safety";
+import { userListOutputSchema } from "@pluma/contracts/auth";
 import { afterEach, expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { readFileSync, readdirSync } from "node:fs";
@@ -61,7 +64,45 @@ test("encounter AI choice is encrypted, revisioned and does not stop manual care
   const endpoint = "/api/consultations/" + initial.id;
   const patch = async (expectedUpdatedAt: string, body: Record<string, unknown>) =>
     api.send(endpoint, "PATCH", { expectedUpdatedAt, ...body });
-  const informed = await patch(initial.updatedAt, {
+  async function expectNoEncounterAi() {
+    const encounter = "/api/encounters/" + initial.id;
+    for (const path of ["capture-session", "scribe/propose", "scores/propose", "rx/propose"]) {
+      // eslint-disable-next-line no-await-in-loop -- Routes share the same isolated saved encounter.
+      const result = await api.send(encounter + "/" + path, "POST", {});
+      expect(result.status).toBe(409);
+      // eslint-disable-next-line no-await-in-loop -- Check the guard, not an unrelated provider or validation failure.
+      expect(await result.text()).toContain("Este atendimento está no modo sem IA.");
+    }
+    const assistant = await api.send("/api/assistant/improve-document", "POST", {
+      consultationId: initial.id,
+      documentTitle: "Teste",
+      currentText: "Texto fictício",
+      instruction: "Revisar",
+    });
+    expect(assistant.status).toBe(409);
+    expect(await assistant.text()).toContain("Este atendimento está no modo sem IA.");
+    const ocr = await api.send("/api/patients/" + patient.id + "/labs/extract-from-file", "POST", {
+      consultationId: initial.id,
+      contentBase64: "JVBERg==",
+      mediaType: "application/pdf",
+    });
+    expect(ocr.status).toBe(409);
+    expect(await ocr.text()).toContain("Este atendimento está no modo sem IA.");
+  }
+  expect(initial.aiPreference).toBeUndefined();
+  expect(initial.aiPreferenceRecordedAt).toBeUndefined();
+  await expectNoEncounterAi();
+  const resumed = await readConsultation(
+    await api.send("/api/consultations/start", "POST", {
+      patientId: patient.id,
+      aiPreference: "informed",
+    }),
+  );
+  expect(resumed).toEqual(initial);
+  const manual = await readConsultation(await patch(initial.updatedAt, { aiPreference: "manual" }));
+  expect(manual.aiPreferenceRecordedByUserId).toBe(initial.createdByUserId);
+  await expectNoEncounterAi();
+  const informed = await patch(manual.updatedAt, {
     aiPreference: "informed",
     aiDecisionSupportNote: "SYNTHETIC_AI_SUPPORT_NOTE",
   });
@@ -76,31 +117,10 @@ test("encounter AI choice is encrypted, revisioned and does not stop manual care
   );
   expect(declinedRecord.aiPreference).toBe("declined");
   expect(declinedRecord.aiPreferenceRecordedAt).toBe(declinedRecord.updatedAt);
+  expect(declinedRecord.aiPreferenceRecordedByUserId).toBe(initial.createdByUserId);
   expect(declinedRecord.aiDecisionSupportNote).toBe("SYNTHETIC_AI_SUPPORT_NOTE");
   expect((await patch(informedRecord.updatedAt, { aiPreference: "informed" })).status).toBe(409);
-  const encounter = "/api/encounters/" + initial.id;
-  for (const path of ["capture-session", "scribe/propose", "scores/propose", "rx/propose"]) {
-    // eslint-disable-next-line no-await-in-loop -- Routes share the same isolated saved encounter.
-    const result = await api.send(encounter + "/" + path, "POST", {});
-    expect(result.status).toBe(409);
-    // eslint-disable-next-line no-await-in-loop -- Check the guard, not an unrelated provider or validation failure.
-    expect(await result.text()).toContain("Este atendimento está no modo sem IA.");
-  }
-  const assistant = await api.send("/api/assistant/improve-document", "POST", {
-    consultationId: initial.id,
-    documentTitle: "Teste",
-    currentText: "Texto fictício",
-    instruction: "Revisar",
-  });
-  expect(assistant.status).toBe(409);
-  expect(await assistant.text()).toContain("Este atendimento está no modo sem IA.");
-  const ocr = await api.send("/api/patients/" + patient.id + "/labs/extract-from-file", "POST", {
-    consultationId: initial.id,
-    contentBase64: "JVBERg==",
-    mediaType: "application/pdf",
-  });
-  expect(ocr.status).toBe(409);
-  expect(await ocr.text()).toContain("Este atendimento está no modo sem IA.");
+  await expectNoEncounterAi();
   const saved = await patch(declinedRecord.updatedAt, {
     reasonForEncounter: "Motivo fictício",
     assessment: "Avaliação manual",
@@ -121,10 +141,69 @@ test("encounter AI choice is encrypted, revisioned and does not stop manual care
     aiPreference: "declined",
     aiDecisionSupportNote: "SYNTHETIC_AI_SUPPORT_NOTE",
   });
+  const reopenInput = {
+    reason: "Revisão manual sintética",
+    expectedUpdatedAt: persisted.updatedAt,
+  };
+  expect(
+    (await api.send(endpoint + "/reopen", "POST", { reason: reopenInput.reason })).status,
+  ).toBe(400);
+  const reopened = await readConsultation(
+    await api.send(endpoint + "/reopen", "POST", reopenInput),
+  );
+  expect(reopened.status).toBe("in_progress");
+  expect(reopened.aiPreference).toBe("declined");
+  expect(reopened.aiPreferenceRecordedAt).toBe(declinedRecord.aiPreferenceRecordedAt);
+  expect(reopened.aiPreferenceRecordedByUserId).toBe(declinedRecord.aiPreferenceRecordedByUserId);
+  await expectNoEncounterAi();
+  expect((await api.send(endpoint + "/reopen", "POST", reopenInput)).status).toBe(409);
+  const secondClinician = {
+    name: "Clínico sintético de revisão",
+    email: "reopen-review@example.invalid",
+    password: "SYNTHETIC_REOPEN_REVIEW_PASSWORD",
+    role: "clinician",
+  };
+  expect((await api.send("/api/users", "POST", secondClinician)).status).toBe(201);
+  const login = await api.send(
+    "/api/auth/sign-in/password",
+    "POST",
+    {
+      email: secondClinician.email,
+      password: secondClinician.password,
+    },
+    "",
+  );
+  expect(login.ok).toBe(true);
+  const otherSession = login.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+  const recompleted = await readConsultation(
+    await api.send(
+      endpoint + "/complete",
+      "POST",
+      { expectedUpdatedAt: reopened.updatedAt },
+      otherSession,
+    ),
+  );
+  expect(recompleted.status).toBe("completed");
+  const revisionsPath = "/api/revisions?entityType=consultation&entityId=" + initial.id;
+  const historyBeforeRetry = await (await api.send(revisionsPath)).json();
+  expect((await api.send(endpoint + "/reopen", "POST", reopenInput)).status).toBe(409);
+  expect(await readConsultation(await api.send(endpoint))).toEqual(recompleted);
+  expect(await (await api.send(revisionsPath)).json()).toEqual(historyBeforeRetry);
+  const freshlyReopened = await readConsultation(
+    await api.send(endpoint + "/reopen", "POST", {
+      ...reopenInput,
+      expectedUpdatedAt: recompleted.updatedAt,
+    }),
+  );
+  expect(freshlyReopened.status).toBe("in_progress");
+  expect(freshlyReopened.aiPreference).toBe("declined");
   expect(
     readFileSync(join(api.directory, "clinic.plumavault")).includes("SYNTHETIC_AI_SUPPORT_NOTE"),
   ).toBe(false);
-});
+}, 30_000);
 
 test("archive receipt preserves validation, authorization and cross-representation idempotency", async () => {
   const api = await ready();
@@ -276,6 +355,8 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
   expect(
     (
       await api.send("/api/patient-safety/" + allergy.id, "PATCH", {
+        expectedUpdatedAt: allergy.updatedAt,
+        requestId: crypto.randomUUID(),
         status: "resolved",
         statusChangeReason: "Correção sintética do registro",
       })
@@ -431,11 +512,16 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
   });
   expect(renamed.status).toBe(200);
   const reopened = await api.send(consultationPath + "/reopen", "POST", {
+    expectedUpdatedAt: (await readConsultation(renamed)).updatedAt,
     reason: "Correção clínica sintética",
   });
-  const reopenedEncounter = Schema.decodeUnknownSync(consultationOutputSchema)(
-    await reopened.json(),
-  ).consultation;
+  const reopenedBody = await reopened.json();
+  expect(reopened.status).toBe(200);
+  const reopenedEncounter =
+    Schema.decodeUnknownSync(consultationOutputSchema)(reopenedBody).consultation;
+  expect(reopenedEncounter.aiPreference).toBeUndefined();
+  expect(reopenedEncounter.aiPreferenceRecordedAt).toBeUndefined();
+  expect(reopenedEncounter.aiPreferenceRecordedByUserId).toBeUndefined();
   const amended = await api.send(consultationPath, "PATCH", {
     assessment: "Avaliação corrigida",
     expectedUpdatedAt: reopenedEncounter.updatedAt,
@@ -506,6 +592,18 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
   const unlinked = Schema.decodeUnknownSync(appointmentOutputSchema)(
     await unlinkedRes.json(),
   ).appointment;
+  const email = "agenda-filter-professional@example.invalid";
+  const professionalResponse = await api.send("/api/users", "POST", {
+    name: "Outro profissional sintético",
+    email,
+    password: "SYNTHETIC_AGENDA_FILTER_PASSWORD_71",
+    role: "clinician",
+  });
+  expect(professionalResponse.status).toBe(201);
+  const professional = Schema.decodeUnknownSync(userListOutputSchema)(
+    await professionalResponse.json(),
+  ).users.find((user) => user.email === email);
+  if (!professional) throw new Error("Profissional sintético ausente.");
   expect(
     (
       await api.send("/api/appointments", "POST", {
@@ -513,7 +611,7 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
         patientId: patient.id,
         patientName: patient.fullName,
         startsAt: "2026-11-12T15:00:00.000Z",
-        clinicianUserId: "outro-profissional",
+        clinicianUserId: professional.id,
         reason: "Retorno intermediário",
       })
     ).status,
@@ -539,7 +637,9 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
     "2026-11-12T15:00:00.000Z",
   ]);
   const clinicianPage = Schema.decodeUnknownSync(appointmentListOutputSchema)(
-    await (await api.send("/api/appointments?clinicianUserId=outro-profissional&limit=1")).json(),
+    await (
+      await api.send("/api/appointments?clinicianUserId=" + professional.id + "&limit=1")
+    ).json(),
   );
   expect(clinicianPage.total).toBe(1);
   expect(clinicianPage.appointments.map(({ startsAt }) => startsAt)).toEqual([
@@ -644,18 +744,18 @@ test("starting or reopening respects the active appointment and returns the rend
   const patient = await api.patient();
   const start = (appointmentId?: string) =>
     api.send("/api/consultations/start", "POST", { patientId: patient.id, appointmentId });
-  const appointment = async () =>
-    Schema.decodeUnknownSync(appointmentOutputSchema)(
-      await (
-        await api.send("/api/appointments", "POST", {
-          patientId: patient.id,
-          patientName: patient.fullName,
-          startsAt: new Date().toISOString(),
-        })
-      ).json(),
-    ).appointment;
-  const a = await appointment();
-  const b = await appointment();
+  const appointment = async (startsAt: string) => {
+    const response = await api.send("/api/appointments", "POST", {
+      patientId: patient.id,
+      patientName: patient.fullName,
+      startsAt,
+    });
+    expect(response.status).toBe(201);
+    return Schema.decodeUnknownSync(appointmentOutputSchema)(await response.json()).appointment;
+  };
+  const now = Date.now();
+  const a = await appointment(new Date(now).toISOString());
+  const b = await appointment(new Date(now + 2 * 60 * 60 * 1000).toISOString());
   const first = await readConsultation(await start(a.id));
   const endpoint = "/api/consultations/" + first.id;
   const updated = await readConsultation(
@@ -677,13 +777,18 @@ test("starting or reopening respects the active appointment and returns the rend
     expect(existing.renderedHtml).toContain("Evolução sintética");
   }
   expect((await start(b.id)).status).toBe(409);
-  expect(
-    (await api.send(endpoint + "/complete", "POST", { expectedUpdatedAt: updated.updatedAt }))
-      .status,
-  ).toBe(200);
+  const completed = await readConsultation(
+    await api.send(endpoint + "/complete", "POST", { expectedUpdatedAt: updated.updatedAt }),
+  );
+  expect(completed.status).toBe("completed");
   expect((await start(b.id)).status).toBe(201);
   expect(
-    (await api.send(endpoint + "/reopen", "POST", { reason: "Reavaliação sintética" })).status,
+    (
+      await api.send(endpoint + "/reopen", "POST", {
+        expectedUpdatedAt: completed.updatedAt,
+        reason: "Reavaliação sintética",
+      })
+    ).status,
   ).toBe(409);
 });
 
@@ -970,3 +1075,110 @@ test("preview and issuance enforce blocking interactions after medication reconc
   const stored = await api.send("/api/prescriptions/" + issued.id);
   expect(await stored.json()).toMatchObject({ prescription: { updatedAt: issued.updatedAt } });
 });
+
+test("a narrative is not an allergy; explicit reconciliation binds exactly the clinical inputs viewed, including after ABA edits", async () => {
+  const api = await ready();
+  const { id } = await api.patient();
+  const patient = "/api/patients/" + id;
+  const snapshot = async () =>
+    Schema.decodeUnknownSync(patientSafetyListOutputSchema)(
+      await (await api.send(patient + "/safety")).json(),
+    );
+  const allergy = async () => {
+    const review = (await snapshot()).reviews.find((item) => item.category === "allergy");
+    if (!review) throw Error("Missing allergy state");
+    return review;
+  };
+  const saveText = async (fields: Record<string, string>) => {
+    const { clinicalSummary } = Schema.decodeUnknownSync(clinicalSummaryOutputSchema)(
+      await (await api.send(patient + "/clinical-summary")).json(),
+    );
+    const result = await api.send(patient + "/clinical-summary", "PATCH", {
+      expectedUpdatedAt: clinicalSummary.updatedAt,
+      ...fields,
+    });
+    expect(result.status).toBe(200);
+  };
+  const rx = {
+    patientId: id,
+    outsideEncounterReason: "Atendimento sintético",
+    medications: manualFollowup.medications,
+  };
+  const preview = async () =>
+    Schema.decodeUnknownSync(prescriptionPreviewOutputSchema)(
+      await (await api.send("/api/prescriptions/preview", "POST", rx)).json(),
+    );
+  expect((await allergy()).state).toBe("unknown");
+  expect((await preview()).blocked).toBe(false);
+  const issued = await api.send("/api/prescriptions", "POST", rx);
+  expect(issued.status).toBe(201);
+  const { prescription } = Schema.decodeUnknownSync(prescriptionOutputSchema)(await issued.json());
+  await saveText({ allergies: manualFollowup.narrativeOnly });
+  const before = await allergy();
+  expect(before.state).toBe("needs_review");
+  const blocked = await preview();
+  expect(blocked.blocked).toBe(true);
+  expect(blocked.alerts).toContainEqual(
+    expect.objectContaining({ code: "safety_reconciliation", severity: "blocking" }),
+  );
+  expect(blocked.alerts).not.toContainEqual(expect.objectContaining({ code: "allergy" }));
+  expect((await api.send("/api/prescriptions", "POST", rx)).status).toBe(409);
+  expect(
+    (
+      await api.send("/api/prescriptions/" + prescription.id, "PATCH", {
+        expectedUpdatedAt: prescription.updatedAt,
+        notes: "Novo texto sintético",
+      })
+    ).status,
+  ).toBe(409);
+  const confirm = (expectedRevision: string, requestId: string, disposition = "none_known") =>
+    api.send(patient + "/safety/review", "POST", {
+      category: "allergy",
+      expectedRevision,
+      requestId,
+      disposition,
+    });
+  await saveText({ allergies: manualFollowup.negatedNarrative });
+  expect((await confirm(before.revision, crypto.randomUUID())).status).toBe(409);
+  const negated = await allergy();
+  expect(negated.state).toBe("needs_review");
+  expect(negated.hasActive).toBe(false);
+  expect((await snapshot()).entries).toEqual([]);
+  const key = crypto.randomUUID();
+  const reviewed = await confirm(negated.revision, key);
+  expect(reviewed.status).toBe(200);
+  const repeated = await confirm(negated.revision, key);
+  expect(await repeated.json()).toEqual(await reviewed.json());
+  expect((await confirm(negated.revision, key, "active_list")).status).toBe(409);
+  expect((await allergy()).state).toBe("none_known");
+  expect((await snapshot()).reviews.find((r) => r.category === "medication")?.state).toBe(
+    "unknown",
+  );
+  await saveText({ importantNotes: "Nota não altera as listas." });
+  expect((await allergy()).state).toBe("none_known");
+  expect((await preview()).blocked).toBe(false);
+  await saveText({ allergies: manualFollowup.narrativeOnly });
+  await saveText({ allergies: manualFollowup.negatedNarrative });
+  expect((await allergy()).state).toBe("needs_review");
+  expect((await confirm(negated.revision, crypto.randomUUID())).status).toBe(409);
+  const active = await api.send("/api/patient-safety", "POST", {
+    ...manualFollowup.allergy,
+    patientId: id,
+  });
+  expect(active.status).toBe(201);
+  const updated = await allergy();
+  expect((await confirm(updated.revision, crypto.randomUUID())).status).toBe(409);
+  expect((await confirm(updated.revision, crypto.randomUUID(), "active_list")).status).toBe(200);
+  expect((await allergy()).state).toBe("active_list");
+  const after = await preview();
+  expect(after.alerts).toContainEqual(
+    expect.objectContaining({ code: "allergy", severity: "blocking" }),
+  );
+  expect(after.alerts).not.toContainEqual(
+    expect.objectContaining({ code: "safety_reconciliation" }),
+  );
+  const original = await api.send("/api/prescriptions/" + prescription.id);
+  expect(
+    Schema.decodeUnknownSync(prescriptionOutputSchema)(await original.json()).prescription,
+  ).toEqual(prescription);
+}, 30000);

@@ -1,3 +1,4 @@
+import { useChartCommitGuard } from "./chart-commit-guard";
 import { buildLabChartGroups } from "@pluma/client-runtime/clinical-trends";
 import {
   absoluteRenalAnalytes,
@@ -191,9 +192,12 @@ export function LabsPanel({
     setCorrection((current) => (current ? { ...current, ...patch } : current));
   };
 
+  const guard = useChartCommitGuard();
   const save = useMutation({
-    mutationFn: (input: Parameters<typeof clinicalApi.createLabResult>[1]) =>
-      clinicalApi.createLabResult(patientId, input),
+    mutationFn: (input: Parameters<typeof clinicalApi.createLabResult>[1]) => {
+      guard({ patientId, consultationId: input.consultationId });
+      return clinicalApi.createLabResult(patientId, input);
+    },
     onSuccess: async () => {
       setRequestId(crypto.randomUUID());
       setForm(initialForm());
@@ -208,7 +212,10 @@ export function LabsPanel({
     }: {
       labId: string;
       input: Parameters<typeof clinicalApi.correctLabResult>[2];
-    }) => clinicalApi.correctLabResult(patientId, labId, input),
+    }) => {
+      guard();
+      return clinicalApi.correctLabResult(patientId, labId, input);
+    },
     onError: () => context.refetch(),
     onSuccess: async (_result, { labId, input }) => {
       setCorrection((current) => (current?.requestId === input.requestId ? null : current));

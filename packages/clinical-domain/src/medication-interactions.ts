@@ -101,6 +101,13 @@ export function evaluatePrescriptionInteractions(
   patient: MedicationSafetyContext,
 ): readonly SafetyAlert[] {
   const alerts: SafetyAlert[] = [];
+  if (patient.requiresSafetyReview)
+    alerts.push({
+      code: "safety_reconciliation",
+      severity: "blocking",
+      message:
+        "Concilie o relato e a lista de alergias ou medicações em Segurança clínica antes de prescrever.",
+    });
   const hasProposed = (values: readonly string[]) =>
     proposed.some((drug) => matches(valuesFor(drug), values));
   if (

@@ -1,3 +1,4 @@
+import { scheduleConflictSchema } from "@pluma/contracts/clinical/schedule";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -329,12 +330,32 @@ test("applies every page atomically, recovers from 410, synchronizes owned mirro
     expect((await triggerSync(api)).status).toBe(429);
     await Bun.sleep(900);
 
+    async function moveWithReview(startsAt: string) {
+      const endpoint = "/api/appointments/" + created.appointment.id;
+      expect((await api.send(endpoint, "PATCH", { startsAt })).status).toBe(409);
+      const response = await api.send("/api/schedule/conflicts", "POST", {
+        clinicianUserId: clinician,
+        startsAt,
+        durationMinutes: 30,
+        appointmentId: created.appointment.id,
+      });
+      expect(response.ok).toBe(true);
+      const reviewed = Schema.decodeUnknownSync(Schema.Array(scheduleConflictSchema))(
+        await response.json(),
+      );
+      expect(reviewed.some(({ kind }) => kind === "google_calendar")).toBe(true);
+      await json(
+        await api.send(endpoint, "PATCH", {
+          startsAt,
+          conflictReview: {
+            reviewKey: reviewed[0]!.reviewKey,
+            reason: "Encaixe sintético confirmado",
+          },
+        }),
+      );
+    }
     phase = "updated";
-    await json(
-      await api.send("/api/appointments/" + created.appointment.id, "PATCH", {
-        startsAt: date + "T17:30:00Z",
-      }),
-    );
+    await moveWithReview(date + "T17:30:00Z");
     expect((await sync(api)).status).toBe("connected");
     const changedBlocks = await blocks(api);
     expect(changedBlocks).toHaveLength(1);
@@ -347,11 +368,7 @@ test("applies every page atomically, recovers from 410, synchronizes owned mirro
     const unrelated = { ...owned, extendedProperties: undefined };
     fake.mirrors.set(remoteId, unrelated);
     phase = "ownership-lost";
-    await json(
-      await api.send("/api/appointments/" + created.appointment.id, "PATCH", {
-        startsAt: date + "T18:30:00Z",
-      }),
-    );
+    await moveWithReview(date + "T18:30:00Z");
     expect((await sync(api)).status).toBe("error");
     expect(fake.mirrors.get(remoteId)).toEqual(unrelated);
     expect(fake.requests.filter(({ method }) => method === "PUT")).toHaveLength(1);

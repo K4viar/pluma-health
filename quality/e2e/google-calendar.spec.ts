@@ -79,9 +79,20 @@ test("authorizes in a browser popup and displays read-only busy blocks in the ag
   });
   await item.getByRole("button", { name: "Remarcar", exact: true }).press("Enter");
   await item.getByLabel("Duração (min)", { exact: true }).fill("35");
-  await expect(
-    item.getByRole("status").filter({ hasText: "Conflito com o Google Agenda" }),
-  ).toBeVisible();
+  const warning = item.getByRole("status").filter({ hasText: "Conflito com o Google Agenda" });
+  await expect(warning).toBeVisible();
+  await expect(warning.getByRole("checkbox")).toHaveCount(0);
+  const save = item.getByRole("button", { name: "Salvar alteração", exact: true });
+  const confirm = item.getByRole("checkbox", {
+    name: "Confirmo o encaixe apesar dos conflitos atuais",
+  });
+  await expect(save).toBeDisabled();
+  await expect(confirm).toBeDisabled();
+  await item.getByLabel("Motivo do encaixe").fill("Encaixe sintético autorizado");
+  await expect(confirm).toBeEnabled();
+  await expect(save).toBeDisabled();
+  await confirm.check();
+  await expect(save).toBeEnabled();
   await item.getByRole("button", { name: "Cancelar", exact: true }).last().press("Enter");
   await expect(page.getByText("SYNTHETIC_PRIVATE_GOOGLE_SUMMARY")).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 900 });

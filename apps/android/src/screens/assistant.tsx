@@ -11,6 +11,7 @@ import {
   type AssistantQuickAction,
 } from "@pluma/contracts/ai/assistant";
 import { savedPromptSchema } from "@pluma/contracts/clinical/library";
+import { consultationAllowsAi } from "@pluma/contracts/consultation";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useTheme } from "../theme";
 import {
@@ -160,6 +161,45 @@ export function Assistant({
     queryFn: ({ signal }) =>
       hub.request(threads + "/" + selected + "?revision=1", assistantSnapshotSchema, { signal }),
   });
+  const linkedId = thread.data?.consultationId;
+  const linkedChoice = useQuery({
+    queryKey: ["assistantEncounterChoice", hub.http.accessEpoch(), linkedId],
+    enabled: canWrite && !!linkedId,
+    queryFn: () => hub.consultations.getConsultation(linkedId ?? ""),
+    refetchOnMount: "always",
+    refetchInterval: 5000,
+    refetchIntervalInBackground: false,
+  });
+  const consultation = linkedChoice.data?.consultation;
+  const permission =
+    thread.isSuccess &&
+    (linkedId === null ||
+      (linkedId &&
+        linkedChoice.isSuccess &&
+        linkedChoice.isFetchedAfterMount &&
+        consultation?.id === linkedId &&
+        consultation.patientId === thread.data?.patientId &&
+        consultation.status === "in_progress" &&
+        consultationAllowsAi(consultation.aiPreference) &&
+        JSON.stringify([linkedId, consultation.aiPreferenceRecordedAt ?? null])));
+  useEffect(() => {
+    if (!linkedId) return undefined;
+    return hub.observeChanges((event) => {
+      if (
+        event.type === "record.changed" &&
+        event.entityType === "consultation" &&
+        event.entityId === linkedId &&
+        !event.draft
+      )
+        void cache.invalidateQueries({
+          queryKey: ["assistantEncounterChoice", hub.http.accessEpoch(), linkedId],
+        });
+    });
+  }, [hub, cache, linkedId]);
+  useEffect(() => {
+    if (!permission) return undefined;
+    return () => controller.current?.controller.abort();
+  }, [permission]);
   const send = useMutation({
     mutationFn: ({ request, body }: { request: AssistantRequest; body: AssistantMessageInput }) =>
       sendAssistantMessage(hub, request, body, controller, (delta) => {
@@ -345,7 +385,7 @@ export function Assistant({
                     );
                   })
                 )}
-                {live?.threadId === selected ? (
+                {permission && live?.threadId === selected ? (
                   <>
                     <View
                       style={[
@@ -378,13 +418,18 @@ export function Assistant({
               </View>
 
               <Section title="Nova mensagem" icon="sparkles">
+                {!permission && (
+                  <Banner>
+                    Assistente sem autorização neste atendimento. O histórico continua disponível.
+                  </Banner>
+                )}
                 {saved ? (
                   <Action
                     size="sm"
                     variant="soft"
                     icon="sparkles"
                     label={"Usar prompt: " + saved.name}
-                    disabled={send.isPending}
+                    disabled={!permission || send.isPending}
                     onPress={() => setQuestion(saved.body)}
                   />
                 ) : null}
@@ -409,7 +454,7 @@ export function Assistant({
                   label="Mensagem"
                   placeholder="Descreva o caso, dúvida clínica ou documento…"
                   multiline
-                  editable={!send.isPending}
+                  editable={!!permission && !send.isPending}
                   value={question}
                   onChangeText={setQuestion}
                 />
@@ -421,9 +466,9 @@ export function Assistant({
                     label={send.isPending ? "Gerando resposta…" : "Enviar"}
                     loading={send.isPending}
                     activity="respond"
-                    disabled={!question.trim() || send.isPending}
+                    disabled={!permission || !question.trim() || send.isPending}
                     onPress={() => {
-                      if (!selected || controller.current) return;
+                      if (!permission || !selected || controller.current) return;
                       const request: AssistantRequest = {
                         id: hub.newRequestId(),
                         threadId: selected,

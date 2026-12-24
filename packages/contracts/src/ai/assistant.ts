@@ -122,6 +122,7 @@ export const sendAssistantMessageInputSchema = Schema.Struct({
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const assistantDocumentAssistInputSchema = Schema.Struct({
+  expectedAiChoiceAt: Schema.optional(Schema.NullOr(isoDateTimeSchema)),
   consultationId: idSchema,
   documentTitle: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
   templateField: Schema.optional(

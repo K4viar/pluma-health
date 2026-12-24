@@ -13,7 +13,7 @@ import {
 } from "../../components/ui/primitives";
 import { createAppointment, queryKeys } from "../../lib/api";
 import * as schedule from "../../lib/api/schedule";
-import { useDebouncedValue } from "../../lib/use-debounced-value";
+import { ScheduleReviewField, useScheduleReview } from "./schedule-review";
 import {
   formatAppointmentTime,
   localDateTimeInput,
@@ -102,17 +102,10 @@ export function NewAppointment({
     ...selection,
     startsAt: startsAt ?? "",
   };
-  const debounceKey = JSON.stringify(conflictInput);
-  const debouncedConflict = useDebouncedValue(debounceKey, 250);
-  const conflicts = useQuery({
-    queryKey: [...queryKeys.appointmentsRoot, "schedule-conflicts", debounceKey],
-    queryFn: () => schedule.checkScheduleConflicts(conflictInput),
-    enabled:
-      Boolean(startsAt) &&
-      validDuration &&
-      Boolean(form.clinicianUserId) &&
-      debounceKey === debouncedConflict,
-  });
+  const review = useScheduleReview(
+    conflictInput,
+    Boolean(startsAt && validDuration && form.clinicianUserId),
+  );
   const slotQuery = { ...selection, fromDate: slotDate, toDate: slotDate };
   const slots = useQuery({
     queryKey: [...queryKeys.appointmentsRoot, "schedule-slots", slotQuery, form.modality],
@@ -123,7 +116,9 @@ export function NewAppointment({
   const visibleSlots = slots.data?.filter(
     ({ locationId }) => !locationId || locations.some(({ id }) => id === locationId),
   );
-  const canBook = Boolean(patient && form.clinicianUserId && startsAt && validDuration);
+  const canBook = Boolean(
+    patient && form.clinicianUserId && startsAt && validDuration && review.ready,
+  );
   const markBooked = useMutation({
     mutationFn: (id: string) => schedule.updateWaitlistEntry(id, { status: "booked" }),
     onSettled: () =>
@@ -134,6 +129,7 @@ export function NewAppointment({
     mutationFn: (chosen: PatientChoice) =>
       createAppointment({
         ...form,
+        ...(review.conflictReview && { conflictReview: review.conflictReview }),
         startsAt: conflictInput.startsAt,
         patientId: chosen.id,
         patientName: chosen.fullName,
@@ -141,6 +137,9 @@ export function NewAppointment({
         serviceId: form.serviceId || null,
         locationId: form.locationId || null,
       }),
+    onError: () => {
+      void review.refresh();
+    },
     onSuccess: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.dashboard }),
@@ -361,23 +360,7 @@ export function NewAppointment({
             Horário selecionado: {formatAppointmentTime(time.startsAt)}
           </output>
         ) : null}
-        {conflicts.data?.length && debounceKey === debouncedConflict ? (
-          <output className="block rounded-lg border border-clinical-warning/40 bg-clinical-warning-surface p-3 text-sm text-clinical-warning">
-            <strong className="block">Conflito de agenda</strong>
-            <span className="mt-1 block space-y-1">
-              {conflicts.data.map(({ kind, conflictingId, message }) => (
-                <span className="block" key={kind + (conflictingId ?? message)}>
-                  {message}
-                </span>
-              ))}
-            </span>
-          </output>
-        ) : null}
-        {conflicts.isError ? (
-          <p role="alert" className="text-sm text-clinical-danger">
-            Não foi possível verificar conflitos.
-          </p>
-        ) : null}
+        <ScheduleReviewField review={review} />
         <Field label="Motivo">
           <Input
             maxLength={300}

@@ -15,7 +15,8 @@ import { Action, ActionRow, Message, Screen, Section } from "../../ui";
 import { printColors } from "@pluma/design-tokens";
 import { nativeCapturePrint } from "./capture";
 import { ClinicalSigning } from "./signing";
-import { categoryLabels, summaryFields } from "./overview";
+import { categoryLabels } from "./overview";
+import { summaryFields } from "@pluma/client-runtime/summary-draft";
 
 type Kind = Extract<Route, { name: "print" }>["kind"];
 const titles = {

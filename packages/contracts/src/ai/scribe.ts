@@ -19,6 +19,7 @@ export type SourceConflict = Schema.Schema.Type<typeof SourceConflict>;
 export const ScribeDraftProposal = Schema.Struct({
   ...acousticProposalReviewFields,
   proposalId: ProposalId,
+  aiChoiceAt: Schema.optional(Schema.NullOr(isoDateTimeSchema)),
   encounterId: EncounterId,
   patientId: PatientId,
   generation: Schema.Literals(["sources", "model"]),

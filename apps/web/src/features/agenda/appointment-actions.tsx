@@ -2,7 +2,7 @@ import type { Appointment, AppointmentStatus } from "@pluma/contracts/appointmen
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CalendarClock, Link2, Play, RotateCcw, UserX, XCircle } from "lucide-react";
-import { useState, type ComponentProps } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import { Badge, Button, Field, Input } from "../../components/ui/primitives";
 import {
   getPatient,
@@ -12,6 +12,15 @@ import {
   updateAppointment,
 } from "../../lib/api";
 import { AppointmentEditor } from "./appointment-editor";
+import { getAccessEpoch, useAccessScope } from "../../lib/access-scope";
+import {
+  type AppointmentUpdateCommand,
+  executeAppointmentUpdate,
+  isAppointmentUpdateCurrent,
+  prepareAppointmentUpdate,
+  retryUnconfirmedAppointmentUpdate,
+  schedulingConflict,
+} from "./appointment-update-intent";
 
 export const appointmentStatuses = {
   scheduled: { label: "Agendado", tone: "slate" },
@@ -38,11 +47,12 @@ const statusActions = {
 
 type StatusAction = keyof typeof statusActions;
 type AppointmentInteraction =
-  | { kind: "edit"; appointmentId: string; focus: "patient" | "datetime" }
+  | { kind: "edit"; appointmentId: string; focus: "patient" | "datetime"; reactivate?: boolean }
   | { kind: "status"; appointmentId: string; status: StatusAction; reason: string };
 
 export function useAppointmentActions() {
   const queryClient = useQueryClient();
+  const access = useAccessScope();
   const navigate = useNavigate();
   const [interaction, setInteraction] = useState<AppointmentInteraction | null>(null);
   const close = (appointmentId: string) => {
@@ -82,26 +92,58 @@ export function useAppointmentActions() {
     },
   });
 
+  const lastStatusCommand = useRef<AppointmentUpdateCommand | null>(null);
   const updateStatus = useMutation({
-    mutationFn: ({
-      appointmentId,
-      status,
-      reason,
-    }: {
-      appointmentId: string;
-      status: StatusAction | "scheduled";
-      reason: string;
-    }) => updateAppointment(appointmentId, { status, statusReason: reason }),
+    mutationFn: (command: AppointmentUpdateCommand) =>
+      executeAppointmentUpdate(command, getAccessEpoch, updateAppointment),
+    retry: retryUnconfirmedAppointmentUpdate,
+    onError: (error, submitted) => {
+      if (!isAppointmentUpdateCurrent(submitted, getAccessEpoch())) return;
+      if (submitted.patch.status === "scheduled" && schedulingConflict(error))
+        setInteraction({
+          kind: "edit",
+          appointmentId: submitted.appointmentId,
+          focus: "datetime",
+          reactivate: true,
+        });
+    },
     onSuccess: async (_, submitted) => {
-      setInteraction((current) => (current === submitted ? null : current));
+      if (!isAppointmentUpdateCurrent(submitted, getAccessEpoch())) return;
+      if (lastStatusCommand.current === submitted) lastStatusCommand.current = null;
+      setInteraction((current) =>
+        current?.kind === "status" &&
+        current.appointmentId === submitted.appointmentId &&
+        current.status === submitted.patch.status &&
+        current.reason === submitted.patch.statusReason
+          ? null
+          : current,
+      );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
         queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsRoot }),
       ]);
     },
   });
+  const submitStatus = (input: {
+    appointmentId: string;
+    status: StatusAction | "scheduled";
+    reason: string;
+  }) => {
+    if (!access.identity || access.blocked || access.epoch !== getAccessEpoch()) return;
+    const command = prepareAppointmentUpdate(
+      lastStatusCommand.current,
+      input.appointmentId,
+      {
+        status: input.status,
+        statusReason: input.reason,
+      },
+      access.epoch,
+    );
+    lastStatusCommand.current = command;
+    updateStatus.mutate(command);
+  };
 
-  return { interaction, setInteraction, close, start, updateStatus };
+  return { interaction, setInteraction, close, start, updateStatus, submitStatus };
 }
 
 export function AppointmentActions({
@@ -194,7 +236,7 @@ export function AppointmentActions({
               className="h-8"
               disabled={actions.updateStatus.isPending}
               onClick={() =>
-                actions.updateStatus.mutate({
+                actions.submitStatus({
                   appointmentId,
                   status: "scheduled",
                   reason: "Status reaberto pelo usuário",
@@ -211,7 +253,7 @@ export function AppointmentActions({
             className="grid w-full gap-2 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink p-2 md:w-80"
             onSubmit={(event) => {
               event.preventDefault();
-              actions.updateStatus.mutate(interaction);
+              actions.submitStatus(interaction);
             }}
           >
             <Field label={statusActions[interaction.status].reasonLabel}>
@@ -241,6 +283,7 @@ export function AppointmentActions({
         <AppointmentEditor
           appointment={appointment}
           initialFocus={interaction.focus}
+          reactivate={interaction.reactivate === true}
           onCancel={close}
           onSaved={close}
         />

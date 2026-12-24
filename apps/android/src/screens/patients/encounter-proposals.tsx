@@ -5,6 +5,7 @@ import {
 } from "@pluma/client-runtime/acoustic-review";
 import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
 import { clinicalSectionLabel } from "@pluma/shared/rich-text";
+import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import type { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import type { PendingReviewItem } from "@pluma/contracts/realtime/audio-stream";
@@ -31,6 +32,7 @@ export function EncounterProposals({
   props,
   client,
   encounterId,
+  choiceAt,
   manualSections,
   editable,
   recording,
@@ -39,6 +41,7 @@ export function EncounterProposals({
   props: PatientPanelProps;
   client: EncounterRealtimeClient;
   encounterId: string;
+  choiceAt: string | null;
   manualSections: Readonly<Record<string, string>>;
   editable: boolean;
   recording: boolean;
@@ -48,7 +51,8 @@ export function EncounterProposals({
   const discovery = useCalculatorDiscovery(hub, user.id, editable);
   const alert = useClinicalAlert();
   const queries = useQueryClient();
-  const [sourceDraft, setDraft] = useState<ScribeDraftProposal>();
+  const [receivedDraft, setDraft] = useState<ScribeDraftProposal>();
+  const sourceDraft = receivedDraft?.aiChoiceAt === choiceAt ? receivedDraft : undefined;
   const [calculatorId, setCalculatorId] = useState("");
   const [cards, setCards] = useState<readonly ScoreProposalCard[]>([]);
   const [prescriptions, setPrescriptions] = useState<readonly PrescriptionProposal[]>();
@@ -364,8 +368,21 @@ export function EncounterProposals({
                   disabled={
                     !editable || !!draft.pendingReview?.some((item) => item.targetPath === heading)
                   }
-                  onPress={() => {
-                    if (client.getConnectionState() !== "connected") return;
+                  onPress={async () => {
+                    const current = await hub.consultations
+                      .getConsultation(encounterId)
+                      .catch(() => undefined);
+                    if (
+                      !current ||
+                      current.consultation.patientId !== patient.id ||
+                      !matchesConsultationAiGrant(current.consultation, draft.aiChoiceAt) ||
+                      client.getConnectionState() !== "connected"
+                    ) {
+                      setRefreshError(
+                        "Não foi possível confirmar a proposta para este atendimento. Gere uma nova proposta.",
+                      );
+                      return;
+                    }
                     const [addition] = scribeSectionBlocks(
                       { conflicts: draft.conflicts, sections: { [heading]: text } },
                       {

@@ -121,6 +121,14 @@ describe("omni input parser", () => {
     });
   });
 
+  it("uses a civil clinic day for return visits and rejects overflowing dates", () => {
+    expect(parseOmniInput("retorno em 1 dia", new Date("2026-11-25T02:00:00Z"))).toMatchObject({
+      ok: true,
+      command: { type: "returnVisit", input: { startsAt: "2026-11-25T12:00:00.000Z" } },
+    });
+    expect(parseOmniInput("retorno em " + "9".repeat(320) + " dias", now).ok).toBe(false);
+  });
+
   it("rejects ambiguous text instead of creating a record", () => {
     expect(parseOmniInput("dor no peito talvez pedir algo", now)).toMatchObject({
       ok: false,

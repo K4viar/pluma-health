@@ -1,22 +1,30 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import {
   upsertClinicalSummaryInputSchema,
   createVitalSignsInputSchema,
+  correctVitalSignsInputSchema,
 } from "@pluma/contracts/clinical-summary";
 import {
   createPatientSafetyEntryInputSchema,
   updatePatientSafetyEntryInputSchema,
+  reviewPatientSafetyInputSchema,
 } from "@pluma/contracts/patient-safety";
 import {
   CorrectLabResultInput,
   CreateLabResultInput,
 } from "@pluma/contracts/realtime/encounter-api";
-import { listPatientLabTimeline, versionedLabResult } from "@pluma/projections/longitudinal";
+import { clinicDate } from "@pluma/clinical-domain/clinic-calendar";
+import {
+  versionedVitalSigns,
+  listPatientLabTimeline,
+  versionedLabResult,
+} from "@pluma/projections/longitudinal";
 import { newId } from "@pluma/shared/ids";
 import { AppError } from "@pluma/shared/errors";
 import { calculateBmi } from "@pluma/clinical-domain/payload";
 import type { ClinicalContext } from "./context";
 import type { NativeEncounters } from "./encounters";
+import { safetyChart } from "./safety-chart";
 export class NativeStructuredRecords {
   constructor(
     private readonly context: ClinicalContext,
@@ -42,10 +50,19 @@ export class NativeStructuredRecords {
     )(input);
     const current = this.summary(patientId);
     this.context.expected(current.updatedAt, expectedUpdatedAt);
+    const updatedAt = this.context.now(current.updatedAt);
+    const revisions = { ...current.safetyNarrativeRevisions };
+    if (fields.allergies !== undefined && fields.allergies !== current.allergies)
+      revisions.allergy = updatedAt;
+    if (
+      fields.currentMedications !== undefined &&
+      fields.currentMedications !== current.currentMedications
+    )
+      revisions.medication = updatedAt;
     return this.context.save(
       "clinicalSummary",
       patientId,
-      { ...current, ...fields, updatedAt: this.context.now(current.updatedAt) },
+      { ...current, ...fields, safetyNarrativeRevisions: revisions, updatedAt },
       fields,
       { reason: "Atualização de resumo clínico" },
     );
@@ -53,7 +70,7 @@ export class NativeStructuredRecords {
   vitals(patientId: string) {
     return this.context
       .list("vitalSigns", patientId)
-      .map((record) => record.entity)
+      .map(versionedVitalSigns)
       .toSorted(
         (a, b) => Date.parse(b.takenAt) - Date.parse(a.takenAt) || a.id.localeCompare(b.id),
       );
@@ -65,13 +82,16 @@ export class NativeStructuredRecords {
     const { respiratoryRateBpm, ...legacyIntent } = data;
     const intent = respiratoryRateBpm === null ? legacyIntent : data;
     const replay = this.context.replay("vitalSigns", data.requestId, intent);
-    if (replay) return replay.entity;
-    if (data.consultationId && expectedDraftRevision !== undefined)
-      this.encounters.removeFormDraft(data.consultationId, "vitals", expectedDraftRevision);
-    this.context.link(data.patientId, data.consultationId);
+    if (replay) return { ...replay.entity, revision: replay.version };
+    this.encounters.linkFormSubmission(
+      data.patientId,
+      data.consultationId,
+      "vitals",
+      expectedDraftRevision,
+    );
     const id = newId(),
       now = this.context.now();
-    return this.context.save(
+    this.context.save(
       "vitalSigns",
       id,
       {
@@ -96,6 +116,60 @@ export class NativeStructuredRecords {
         ...(data.requestId ? { requestId: data.requestId } : {}),
       },
     );
+    return versionedVitalSigns(this.context.require("vitalSigns", id));
+  }
+  correctVitals(patientId: string, id: string, input: unknown) {
+    const { expectedRevision, requestId, reason, ...patch } = Schema.decodeUnknownSync(
+      correctVitalSignsInputSchema,
+      { onExcessProperty: "error" },
+    )(input);
+    const intent = { patientId, id, expectedRevision, reason, patch };
+    const replay = this.context.replay("vitalSigns", requestId, intent);
+    if (replay) return { ...replay.entity, revision: replay.version };
+    const patient = this.context.patient(patientId);
+    const { entity: current, revision } = this.context.require("vitalSigns", id);
+    if (current.patientId !== patientId)
+      throw new AppError("A aferição não pertence ao paciente informado.", 409);
+    this.context.expected(revision.version, expectedRevision);
+    if (
+      patch.takenAt &&
+      (Date.parse(patch.takenAt) > Date.now() || clinicDate(patch.takenAt) < patient.dateOfBirth)
+    )
+      throw new AppError("A data da aferição não pode ser futura nem anterior ao nascimento.");
+    const changed = Struct.keys(patch).some((field) =>
+      field === "takenAt"
+        ? Date.parse(patch.takenAt!) !== Date.parse(current.takenAt)
+        : patch[field] !== (current[field] ?? null),
+    );
+    if (!changed) throw new AppError("A aferição já contém os valores informados.");
+    const next = { ...current, ...patch };
+    if (
+      !next.bloodPressure.trim() &&
+      !next.notes.trim() &&
+      [
+        next.weightKg,
+        next.heightCm,
+        next.temperatureC,
+        next.heartRateBpm,
+        next.respiratoryRateBpm,
+        next.oxygenSaturationPercent,
+      ].every((v) => v == null)
+    )
+      throw new AppError("Uma aferição não pode ficar vazia.");
+    this.context.save(
+      "vitalSigns",
+      id,
+      {
+        ...next,
+        bmi:
+          next.weightKg === current.weightKg && next.heightCm === current.heightCm
+            ? current.bmi
+            : calculateBmi(next.weightKg, next.heightCm),
+      },
+      intent,
+      { reason, requestId, type: "VitalSignsCorrected.v1" },
+    );
+    return versionedVitalSigns(this.context.require("vitalSigns", id));
   }
   labTimeline(patientId: string) {
     this.context.patient(patientId);
@@ -179,6 +253,47 @@ export class NativeStructuredRecords {
       .map((record) => record.entity)
       .toSorted((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label));
   }
+  safetyChart(patientId: string) {
+    return safetyChart(this.context, patientId);
+  }
+  reviewSafety(patientId: string, input: unknown) {
+    const { requestId, ...data } = Schema.decodeUnknownSync(reviewPatientSafetyInputSchema, {
+      onExcessProperty: "error",
+    })(input);
+    const intent = { patientId, operation: "reviewSafety", ...data };
+    const replay = this.context.replay("clinicalSummary", requestId, intent);
+    if (replay) return replay.entity;
+    const review = this.safetyChart(patientId).reviews.find((r) => r.category === data.category);
+    if (!review) throw new AppError("Categoria de conciliação desconhecida.");
+    this.context.expected(review.revision, data.expectedRevision);
+    if ((data.disposition === "active_list") !== review.hasActive)
+      throw new AppError("A confirmação não corresponde aos itens ativos desta categoria.", 409);
+    const current = this.summary(patientId);
+    const reviewedAt = this.context.now(current.updatedAt);
+    const record = {
+      revision: review.revision,
+      disposition: data.disposition,
+      reviewedAt,
+      reviewedBy: this.context.actor.id,
+    };
+    const name = data.category === "allergy" ? "Alergias" : "Medicações";
+    return this.context.save(
+      "clinicalSummary",
+      patientId,
+      {
+        ...current,
+        updatedAt: reviewedAt,
+        safetyReviews: { ...current.safetyReviews, [data.category]: record },
+      },
+      intent,
+      {
+        requestId,
+        reason:
+          name +
+          (review.hasActive ? ": lista ativa conciliada" : ": ausência conhecida confirmada"),
+      },
+    );
+  }
   createSafety(input: unknown) {
     const data = Schema.decodeUnknownSync(createPatientSafetyEntryInputSchema)(input);
     const replay = this.context.replay("patientSafety", data.requestId, data);
@@ -211,8 +326,15 @@ export class NativeStructuredRecords {
     );
   }
   updateSafety(id: string, input: unknown) {
-    const data = Schema.decodeUnknownSync(updatePatientSafetyEntryInputSchema)(input);
+    const { requestId, expectedUpdatedAt, ...data } = Schema.decodeUnknownSync(
+      updatePatientSafetyEntryInputSchema,
+      { onExcessProperty: "error" },
+    )(input);
+    const intent = { operation: "updateSafety", id, expectedUpdatedAt, ...data };
+    const replay = this.context.replay("patientSafety", requestId, intent);
+    if (replay) return replay.entity;
     const current = this.context.require("patientSafety", id).entity;
+    this.context.expected(current.updatedAt, expectedUpdatedAt);
     const changed = data.status !== undefined && data.status !== current.status;
     if (changed && (!data.statusChangeReason || data.statusChangeReason.trim().length < 5))
       throw new AppError("Informe o motivo para alterar o estado de segurança.", 400);
@@ -223,6 +345,11 @@ export class NativeStructuredRecords {
       id,
       {
         ...current,
+        ...(data.category &&
+          data.category !== current.category &&
+          (current.category === "allergy" || current.category === "medication") && {
+            exitedSafetyCategories: { ...current.exitedSafetyCategories, [current.category]: now },
+          }),
         category: data.category ?? current.category,
         label: data.label ?? current.label,
         details: data.details ?? current.details,
@@ -232,8 +359,9 @@ export class NativeStructuredRecords {
         updatedByUserId: this.context.actor.id,
         updatedAt: now,
       },
-      data,
+      intent,
       {
+        requestId,
         reason: changed
           ? data.statusChangeReason!
           : "Atualização de lista de segurança do paciente",

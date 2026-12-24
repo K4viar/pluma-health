@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
-import { renderRichTextToHtml, validateDocumentPayload } from "../src/payload";
+import { calculateBmi, renderRichTextToHtml, validateDocumentPayload } from "../src/payload";
 
+test("BMI uses the supplied centimeters and rounds half-up without rewriting old records", () => {
+  expect(calculateBmi(48, 160)).toBe(18.8);
+  expect(calculateBmi(50, 160)).toBe(19.5);
+  expect(calculateBmi(null, 160)).toBeNull();
+});
 test("renders rules, inline code, table headers and task lists", () => {
   expect(
     renderRichTextToHtml({

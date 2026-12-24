@@ -12,6 +12,7 @@ import {
 } from "../../components/ui/primitives";
 import { createAppointment, queryKeys } from "../../lib/api";
 import { localDateTimeInput, parseAppointmentStart } from "../agenda/appointment-editor";
+import { ScheduleReviewField, useScheduleReview } from "../agenda/schedule-review";
 import { PatientPicker, type PatientChoice } from "../agenda/schedule-controls";
 
 function newAppointmentForm() {
@@ -29,8 +30,15 @@ export function AppointmentForm({ canRegisterPatient }: { canRegisterPatient: bo
   const [patient, setPatient] = useState<PatientChoice | null>(null);
   const [form, setForm] = useState(newAppointmentForm);
   const startsAt = parseAppointmentStart(form.startsAt);
+  const review = useScheduleReview(
+    { startsAt: startsAt?.toISOString() ?? "", durationMinutes: form.durationMinutes },
+    startsAt !== null && patient !== null,
+  );
   const save = useMutation({
     mutationFn: createAppointment,
+    onError: () => {
+      void review.refresh();
+    },
     onSuccess: async () => {
       setPatient(null);
       setForm(newAppointmentForm());
@@ -48,9 +56,10 @@ export function AppointmentForm({ canRegisterPatient }: { canRegisterPatient: bo
         className="grid gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!patient || !startsAt || save.isPending) return;
+          if (!patient || !startsAt || !review.ready || save.isPending) return;
           save.mutate({
             ...form,
+            ...(review.conflictReview && { conflictReview: review.conflictReview }),
             patientId: patient.id,
             patientName: patient.fullName,
             startsAt: startsAt.toISOString(),
@@ -88,7 +97,8 @@ export function AppointmentForm({ canRegisterPatient }: { canRegisterPatient: bo
             onChange={(event) => setForm({ ...form, notes: event.target.value })}
           />
         </Field>
-        <Button type="submit" disabled={!patient || !startsAt || save.isPending}>
+        <ScheduleReviewField review={review} />
+        <Button type="submit" disabled={!patient || !startsAt || !review.ready || save.isPending}>
           <CalendarPlus size={16} />
           Agendar
         </Button>

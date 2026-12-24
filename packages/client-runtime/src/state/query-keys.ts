@@ -63,6 +63,7 @@ export function createQueryKeys(getAccessScope: () => AccessScope) {
     patientLabs: (id: string) => privateKey("patientLabs", id),
     patientLongitudinal: (id: string) => privateKey("patientLongitudinal", id),
     consultations: (id: string) => privateKey("consultations", id),
+    consultationAiChoice: (id: string) => privateKey("consultationAiChoice", id),
     encounterDraft: (id: string) => privateKey("encounterDraft", id),
     clinicalFormDraft: (id: string, formType: string) =>
       privateKey("clinicalFormDraft", id, formType),

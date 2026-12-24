@@ -1,3 +1,7 @@
+import { useToast } from "@pluma/ui";
+import { type ClinicalFormTarget, useChartCommitGuard } from "./chart-commit-guard";
+import { useConfirmDialog } from "../../components/confirm-dialog";
+import { clientRuntime } from "../../connection/runtime";
 import type { ClinicalFormDraftType } from "@pluma/contracts/consultation";
 import { jsonValueSchema, type JsonValue } from "@pluma/contracts/shared";
 import { Schema } from "effect";
@@ -21,6 +25,20 @@ import {
   type PendingDraftClear,
 } from "./clinical-form-persistence";
 
+function draftContextError(
+  verify: ReturnType<typeof useChartCommitGuard>,
+  draft: Awaited<ReturnType<typeof getClinicalFormDraft>>["draft"],
+  formType: ClinicalFormDraftType,
+): string | null {
+  if (draft && draft.formType !== formType) return "O rascunho pertence a outro formulário.";
+  try {
+    verify(draft ?? undefined);
+    return null;
+  } catch (cause) {
+    return cause instanceof Error ? cause.message : "Confira o contexto do rascunho.";
+  }
+}
+
 export function useClinicalFormDraft({
   consultationId,
   formType,
@@ -32,6 +50,21 @@ export function useClinicalFormDraft({
   value: unknown;
   onRestore: (payload: Record<string, JsonValue>) => void;
 }) {
+  const assertCurrent = useChartCommitGuard();
+  const live = useRef(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const guard = useCallback(
+    (target?: ClinicalFormTarget) => {
+      if (!live.current) throw new Error("O formulário foi fechado.");
+      assertCurrent(target);
+    },
+    [assertCurrent],
+  );
   const enabled = Boolean(consultationId);
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<DraftStatus>(enabled ? "loading" : "saved");
@@ -40,6 +73,12 @@ export function useClinicalFormDraft({
   const [savedSerialized, setSavedSerialized] = useState("");
   const payload = toJsonObject(value);
   const serialized = stableJsonStringify(payload);
+  const [outsideBaseline, setOutsideBaseline] = useState(serialized);
+  const outsideBaselineRef = useRef(outsideBaseline);
+  const approvedDiscardRef = useRef<string | null>(null);
+  const { toast } = useToast();
+  const scopeEpoch = getAccessEpoch();
+  const { confirm, dialog: discardDialog } = useConfirmDialog();
   const hydratedRef = useRef(!enabled);
   const revisionRef = useRef<string | null>(null);
   const savedRef = useRef("");
@@ -52,7 +91,30 @@ export function useClinicalFormDraft({
   useLayoutEffect(() => {
     latestRef.current = { payload, serialized };
     onRestoreRef.current = onRestore;
-  }, [payload, serialized, onRestore]);
+    outsideBaselineRef.current = outsideBaseline;
+  }, [payload, serialized, onRestore, outsideBaseline]);
+  useEffect(
+    () => () => {
+      if (scopeEpoch === null || scopeEpoch !== getAccessEpoch()) return;
+      const unconfirmed = enabled
+        ? hydratedRef.current &&
+          (latestRef.current.serialized !== savedRef.current ||
+            pendingRef.current !== null ||
+            pendingClearRef.current !== null)
+        : latestRef.current.serialized !== outsideBaselineRef.current &&
+          latestRef.current.serialized !== approvedDiscardRef.current;
+      if (unconfirmed)
+        toast({
+          title: "Edição interrompida sem confirmação",
+          description: enabled
+            ? "A versão mais recente pode não estar no cofre. Confira seus rascunhos confirmados antes de registrar novamente."
+            : "A edição fora de atendimento não teve confirmação. Confira antes de registrar novamente.",
+          tone: "warning",
+          action: { label: "Entendi", onClick: () => undefined },
+        });
+    },
+    [enabled, scopeEpoch, toast],
+  );
   const draftQuery = useQuery({
     queryKey: queryKeys.clinicalFormDraft(consultationId ?? "none", formType),
     queryFn: () => getClinicalFormDraft(consultationId ?? "", formType),
@@ -60,6 +122,13 @@ export function useClinicalFormDraft({
   });
   const hydrate = useCallback(
     (draft: Awaited<ReturnType<typeof getClinicalFormDraft>>["draft"]) => {
+      const contextError = draftContextError(guard, draft, formType);
+      if (contextError) {
+        setReady(false);
+        setStatus("error");
+        setError(contextError);
+        return;
+      }
       revisionRef.current = draft?.revision ?? null;
       savedRef.current = draft ? stableJsonStringify(draft.payload) : latestRef.current.serialized;
       setSavedSerialized(savedRef.current);
@@ -69,7 +138,7 @@ export function useClinicalFormDraft({
       setStatus(draft ? "recovered" : "saved");
       setError(null);
     },
-    [],
+    [guard, formType],
   );
   useEffect(() => {
     if (!enabled || !consultationId) return undefined;
@@ -106,15 +175,26 @@ export function useClinicalFormDraft({
       setStatus,
       setError,
       setSavedSerialized,
-      saveDraft: saveClinicalFormDraft,
-      deleteDraft: deleteClinicalFormDraft,
+      saveDraft: async (...args) => {
+        guard();
+        const result = await saveClinicalFormDraft(...args);
+        const mismatch = draftContextError(guard, result.draft, formType);
+        if (mismatch) throw new Error(mismatch);
+        return result;
+      },
+      deleteDraft: async (...args) => {
+        guard();
+        const result = await deleteClinicalFormDraft(...args);
+        guard();
+        return result;
+      },
       cacheDraft: (draft) => {
         if (getAccessEpoch() !== key[1]) return;
         void queryClient.cancelQueries({ queryKey: key, exact: true });
         queryClient.setQueryData(key, { draft });
       },
     };
-  }, [consultationId, enabled, formType, queryClient]);
+  }, [consultationId, enabled, formType, guard, queryClient]);
   const persist = useCallback(() => persistClinicalFormDraft(persistence), [persistence]);
   const dirty = enabled && ready && serialized !== savedSerialized;
   const visibleStatus: DraftStatus =
@@ -127,9 +207,34 @@ export function useClinicalFormDraft({
   const hasUnsavedChanges = () =>
     enabled &&
     hydratedRef.current &&
-    (latestRef.current.serialized !== savedRef.current || pendingClearRef.current !== null);
+    (latestRef.current.serialized !== savedRef.current ||
+      pendingRef.current !== null ||
+      pendingClearRef.current !== null);
   useBlocker({
-    shouldBlockFn: async () => {
+    shouldBlockFn: async ({ current, next }) => {
+      if (next.pathname === "/login" || clientRuntime.authorization.getAccessScope().blocked)
+        return false;
+      if (
+        current.pathname === next.pathname &&
+        JSON.stringify(current.search) === JSON.stringify(next.search)
+      )
+        return false;
+      if (!enabled && latestRef.current.serialized !== outsideBaseline) {
+        const reviewed = latestRef.current.serialized;
+        const discard = await confirm({
+          title: "Descartar edição fora de atendimento?",
+          description:
+            "Este formulário ainda não foi emitido nem salvo no cofre. Sair descarta o que você digitou.",
+          confirmLabel: "Descartar e sair",
+          cancelLabel: "Continuar editando",
+          tone: "danger",
+        });
+        if (discard && reviewed === latestRef.current.serialized) {
+          approvedDiscardRef.current = reviewed;
+          return false;
+        }
+        return true;
+      }
       if (!hasUnsavedChanges()) return false;
       try {
         await persist();
@@ -138,17 +243,23 @@ export function useClinicalFormDraft({
         return true;
       }
     },
-    enableBeforeUnload: hasUnsavedChanges,
+    enableBeforeUnload: () =>
+      hasUnsavedChanges() || (!enabled && latestRef.current.serialized !== outsideBaseline),
   });
   const clear = useCallback(
     (nextValue: unknown) => {
       const nextPayload = toJsonObject(nextValue);
+      guard();
+      if (!enabled) {
+        approvedDiscardRef.current = latestRef.current.serialized;
+        setOutsideBaseline(stableJsonStringify(nextPayload));
+      }
       return clearClinicalFormDraft(persistence, {
         payload: nextPayload,
         serialized: stableJsonStringify(nextPayload),
       });
     },
-    [persistence],
+    [enabled, guard, persistence],
   );
   const reload = async () => {
     setReady(false);
@@ -159,6 +270,7 @@ export function useClinicalFormDraft({
     return result;
   };
   return {
+    discardDialog,
     ready: !enabled || (draftQuery.isSuccess && ready),
     status: visibleStatus,
     error: draftQuery.isError
@@ -170,8 +282,16 @@ export function useClinicalFormDraft({
       return hydratedRef.current ? persist() : reload();
     },
     reload,
-    revisionForSave: async () => {
+    assertCurrent: guard,
+    revisionForSave: async (target: ClinicalFormTarget) => {
+      guard(target);
+      if (enabled && !hydratedRef.current)
+        throw new Error("Aguarde a recuperação do rascunho antes de registrar.");
+      const reviewed = latestRef.current.serialized;
       await persist();
+      guard(target);
+      if (latestRef.current.serialized !== reviewed || (enabled && savedRef.current !== reviewed))
+        throw new Error("O formulário mudou durante a gravação. Confira os dados novamente.");
       return revisionRef.current;
     },
     persist,

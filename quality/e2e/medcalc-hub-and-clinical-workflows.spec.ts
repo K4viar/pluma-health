@@ -307,6 +307,11 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     page.getByRole("button", { name: "Iniciar atendimento", exact: true }).click(),
   ]);
   expect(started.status()).toBe(201);
+  await page.getByText("Uso de IA · Escolha não registrada", { exact: true }).click();
+  await page.getByLabel("Escolha sobre IA neste atendimento").selectOption("informed");
+  await expect(
+    page.getByText("Uso de IA · Paciente informado sobre o uso de IA", { exact: true }),
+  ).toBeVisible();
   const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await started.json());
   const encounterUrl = page.url();
   await page.getByLabel("Motivo do atendimento").fill("Pneumonia adquirida na comunidade.");

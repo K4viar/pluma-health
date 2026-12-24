@@ -8,7 +8,7 @@ import type {
   CreatePrescriptionInput,
   PrescriptionMedication,
 } from "@pluma/contracts/prescription";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FilePenLine, FilePlus2, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -29,6 +29,7 @@ import {
   searchMedicationReferences,
   updatePrescription,
 } from "../../lib/api";
+import { amendmentTargetError, requireAmendmentTarget } from "./amendment-target";
 import { EmissionReviewDialog } from "./emission-review-dialog";
 import { createEmptyPrescriptionForm, findLocalAllergyWarnings, formatDateTime } from "./helpers";
 import { RecordList } from "./record-list";
@@ -45,6 +46,8 @@ type PrescriptionReview = {
   acknowledged: boolean;
   reason: string;
   priorReason?: string;
+  targetId: string | null;
+  targetUpdatedAt: string | null;
 };
 
 export type IncomingRxDraft = RxDraftApplication & {
@@ -73,6 +76,7 @@ export function PrescriptionPanel({
   incomingDraft?: IncomingRxDraft | null;
 }) {
   const { toast } = useToast();
+  const client = useQueryClient();
   const editorHeading = useRef<HTMLDivElement>(null);
   const pendingMedicationFocus = useRef<string | null>(null);
   const [form, setForm] = useState<CreatePrescriptionInput>(() =>
@@ -86,15 +90,40 @@ export function PrescriptionPanel({
   const [draftSource, setDraftSource] = useState<string | null>(null);
   const [review, setReview] = useState<PrescriptionReview | null>(null);
   const lastDraftNonce = useRef<number>(0);
-  const currentReview = review?.form === form ? review : null;
+  const currentReview =
+    review?.form === form &&
+    review.targetId === editingId &&
+    review.targetUpdatedAt === editingUpdatedAt
+      ? review
+      : null;
+  const amendmentError = amendmentTargetError(
+    prescriptions,
+    patient.id,
+    editingId,
+    editingUpdatedAt,
+  );
   const formDraft = useClinicalFormDraft({
     consultationId: canWrite ? consultationId : null,
     formType: "prescription",
     value: { form, activeMedicationIndex, editingId, editingUpdatedAt, copiedFrom },
     onRestore: (payload) => {
+      const target = prescriptions.find(
+        (item) =>
+          item.patientId === patient.id &&
+          item.id === payload.editingId &&
+          item.updatedAt === payload.editingUpdatedAt,
+      );
       const restored = restorePrescriptionForm(payload.form, patient.id, consultationId);
       if (restored) {
-        setForm(restored);
+        setForm(
+          target
+            ? {
+                ...restored,
+                consultationId: target.consultationId,
+                outsideEncounterReason: target.outsideEncounterReason,
+              }
+            : restored,
+        );
         setMedicationKeys(createMedicationKeys(restored.medications.length));
       }
       if (typeof payload.activeMedicationIndex === "number") {
@@ -114,27 +143,58 @@ export function PrescriptionPanel({
     queryFn: () => searchMedicationReferences(medicationSearch),
     enabled: canWrite && medicationSearch.trim().length >= 2,
   });
+  const editorScope = { patientId: patient.id, consultationId };
+  const verifyAmendment = (id: string, updatedAt: string | null) => {
+    formDraft.assertCurrent(editorScope);
+    const latest = client.getQueryState<Awaited<ReturnType<typeof listPrescriptions>>>(
+      queryKeys.prescriptions(patient.id),
+    );
+    return requireAmendmentTarget(
+      latest?.status === "success" && !latest.isInvalidated
+        ? latest.data?.prescriptions
+        : undefined,
+      patient.id,
+      id,
+      updatedAt,
+    );
+  };
   const previewMutation = useMutation({
-    mutationFn: (formLocal: CreatePrescriptionInput) => {
-      if (editingId) {
-        if (!editingUpdatedAt) throw new Error("Reabra a receita para editar a revisão atual.");
-        return previewPrescriptionAmendment(editingId, {
-          expectedUpdatedAt: editingUpdatedAt,
-          medications: formLocal.medications,
-          notes: formLocal.notes,
-        });
-      }
-      return previewPrescription({
-        patientId: patient.id,
-        consultationId: formLocal.consultationId ?? null,
-        outsideEncounterReason: formLocal.outsideEncounterReason,
-        medications: formLocal.medications,
-        notes: formLocal.notes,
-      });
+    mutationFn: async (formLocal: CreatePrescriptionInput) => {
+      formDraft.assertCurrent(editingId ? editorScope : formLocal);
+      const targetId = editingId;
+      const targetUpdatedAt = editingUpdatedAt;
+      const result = targetId
+        ? await previewPrescriptionAmendment(targetId, {
+            expectedUpdatedAt: verifyAmendment(targetId, targetUpdatedAt),
+            medications: formLocal.medications,
+            notes: formLocal.notes,
+          })
+        : await previewPrescription({
+            patientId: patient.id,
+            consultationId: formLocal.consultationId ?? null,
+            outsideEncounterReason: formLocal.outsideEncounterReason,
+            medications: formLocal.medications,
+            notes: formLocal.notes,
+          });
+      if (targetId) verifyAmendment(targetId, targetUpdatedAt);
+      else formDraft.assertCurrent(formLocal);
+      return { ...result, targetId, targetUpdatedAt };
     },
-    onSuccess: ({ interactionWarnings, alerts, blocked, priorAcknowledgementReason }, formLocal2) =>
+    onSuccess: (
+      {
+        interactionWarnings,
+        alerts,
+        blocked,
+        priorAcknowledgementReason,
+        targetId,
+        targetUpdatedAt,
+      },
+      formLocal2,
+    ) =>
       setReview({
         form: formLocal2,
+        targetId,
+        targetUpdatedAt,
         warnings: interactionWarnings,
         alerts,
         blocked,
@@ -161,14 +221,16 @@ export function PrescriptionPanel({
         return createPrescription({
           ...formLocal3,
           warningOverride,
-          expectedDraftRevision: await formDraft.revisionForSave(),
+          expectedDraftRevision: await formDraft.revisionForSave(formLocal3),
         });
-      if (!targetUpdatedAt) throw new Error("Reabra a receita para editar a revisão atual.");
+      verifyAmendment(targetId, targetUpdatedAt);
+      await formDraft.revisionForSave(editorScope);
+      const expectedUpdatedAt = verifyAmendment(targetId, targetUpdatedAt);
       return updatePrescription(targetId, {
         medications: formLocal3.medications,
         notes: formLocal3.notes,
         warningOverride,
-        expectedUpdatedAt: targetUpdatedAt,
+        expectedUpdatedAt,
       });
     },
     onSuccess: async (_record, edited) => {
@@ -322,6 +384,12 @@ export function PrescriptionPanel({
 
   return (
     <Panel className="print:border-0 print:shadow-none print:[background:var(--clinical-print-bg)] print:[color:var(--clinical-print-text)] print:[color-scheme:light]">
+      {formDraft.discardDialog}
+      {canWrite && !consultationId && (
+        <p className="print:hidden text-xs text-clinical-muted">
+          Fora de atendimento: o formulário só fica salvo após a confirmação do registro.
+        </p>
+      )}
       <div
         ref={editorHeading}
         tabIndex={-1}
@@ -600,10 +668,9 @@ export function PrescriptionPanel({
                 </p>
               </div>
             ) : null}
-            {editingId && !editingUpdatedAt ? (
+            {amendmentError ? (
               <p className="text-sm text-clinical-warning-ink" role="alert">
-                Este rascunho não tem a revisão original. Reabra a receita para editar a revisão
-                atual.
+                {amendmentError}
               </p>
             ) : null}
             {previewMutation.error ? (
@@ -614,7 +681,7 @@ export function PrescriptionPanel({
             <div className="flex flex-wrap gap-2">
               <Button
                 disabled={
-                  (Boolean(editingId) && !editingUpdatedAt) ||
+                  Boolean(amendmentError) ||
                   !formComplete ||
                   (!form.consultationId && (form.outsideEncounterReason?.trim().length ?? 0) < 5)
                 }
@@ -708,11 +775,11 @@ export function PrescriptionPanel({
           patient={patient}
           warnings={currentReview.priorReason ? [] : currentReview.warnings}
           alerts={currentReview.alerts}
-          blocked={currentReview.blocked}
+          blocked={currentReview.blocked || !!amendmentError}
           acknowledged={currentReview.acknowledged}
           acknowledgementReason={currentReview.reason}
           pending={emissionMutation.isPending}
-          error={emissionMutation.error}
+          error={amendmentError ? new Error(amendmentError) : emissionMutation.error}
           confirmLabel={editingId ? "Confirmar alteração" : "Confirmar emissão"}
           onAcknowledged={(acknowledged) => setReview({ ...currentReview, acknowledged })}
           onAcknowledgementReason={(reason) => setReview({ ...currentReview, reason })}

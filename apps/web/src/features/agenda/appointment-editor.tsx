@@ -1,4 +1,9 @@
-import { googleCalendarConflictLabel } from "@pluma/client-runtime/google-calendar";
+import {
+  calendarDayWindow,
+  clinicLocalDateTime,
+  clinicTimeZone,
+  parseClinicDateTime,
+} from "@pluma/shared/agenda-calendar";
 import type { Appointment, UpdateAppointmentInput } from "@pluma/contracts/appointment";
 import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
 import { formatDate } from "@pluma/shared/patient-display";
@@ -6,21 +11,33 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Field, Input, LoadingNotice, Textarea } from "../../components/ui/primitives";
 import { listPatients, queryKeys, updateAppointment } from "../../lib/api";
-import { checkScheduleConflicts } from "../../lib/api/schedule";
+import { ScheduleReviewField, useScheduleReview } from "./schedule-review";
+import {
+  type AppointmentUpdateCommand,
+  executeAppointmentUpdate,
+  isAppointmentUpdateCurrent,
+  prepareAppointmentUpdate,
+  retryUnconfirmedAppointmentUpdate,
+  schedulingConflict,
+} from "./appointment-update-intent";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
+import { getAccessEpoch, useAccessScope } from "../../lib/access-scope";
 
 export function AppointmentEditor({
   appointment,
   initialFocus = "datetime",
+  reactivate = false,
   onCancel,
   onSaved,
 }: {
   appointment: Appointment;
   initialFocus?: "patient" | "datetime";
+  reactivate?: boolean;
   onCancel: () => void;
   onSaved: () => void;
 }) {
   const queryClient = useQueryClient();
+  const access = useAccessScope();
   const patientInput = useRef<HTMLInputElement>(null);
   const dateInput = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -46,66 +63,91 @@ export function AppointmentEditor({
     queryKey: queryKeys.patients(debouncedSearch),
     queryFn: ({ signal }) => listPatients(debouncedSearch, {}, signal),
     enabled: shouldSearchPatients,
-    placeholderData: (previous) => previous,
   });
 
-  const parsedStart = parseAppointmentStart(startsAt);
+  const parsedStart =
+    startsAt === localDateTimeInput(new Date(appointment.startsAt))
+      ? new Date(appointment.startsAt)
+      : parseAppointmentStart(startsAt);
   const validDuration =
     Number.isInteger(durationMinutes) && durationMinutes >= 5 && durationMinutes <= 480;
-  const canSubmit = parsedStart !== null && validDuration;
+  const canSubmit =
+    parsedStart !== null &&
+    validDuration &&
+    (selectedPatient !== null ||
+      (!appointment.patientId && patientSearch === appointment.patientName));
   const timeInput = {
     startsAt: parsedStart?.toISOString() ?? "",
     durationMinutes,
-    clinicianUserId: appointment.clinicianUserId ?? "",
+    ...(appointment.clinicianUserId ? { clinicianUserId: appointment.clinicianUserId } : {}),
     locationId: appointment.locationId ?? null,
     serviceId: appointment.serviceId ?? null,
     appointmentId: appointment.id,
+    status:
+      appointment.status === "in_progress" || appointment.status === "completed"
+        ? appointment.status
+        : ("scheduled" as const),
   };
-  const conflictKey = JSON.stringify(timeInput);
-  const debouncedConflict = useDebouncedValue(conflictKey, 250);
   const rescheduling =
     canSubmit &&
-    !!timeInput.clinicianUserId &&
-    (Date.parse(appointment.startsAt) !== parsedStart?.getTime() ||
-      appointment.durationMinutes !== durationMinutes);
-  const conflicts = useQuery({
-    queryKey: [...queryKeys.appointmentsRoot, "schedule-conflicts", conflictKey],
-    queryFn: () => checkScheduleConflicts(timeInput),
-    enabled: rescheduling && conflictKey === debouncedConflict,
-  });
-  const overlapsGoogle =
-    rescheduling && conflicts.data?.some(({ kind }) => kind === "google_calendar");
+    (reactivate ||
+      (appointment.status !== "cancelled" &&
+        appointment.status !== "no_show" &&
+        (Date.parse(appointment.startsAt) !== parsedStart?.getTime() ||
+          appointment.durationMinutes !== durationMinutes)));
+  const review = useScheduleReview(timeInput, rescheduling);
 
+  const lastCommand = useRef<AppointmentUpdateCommand | null>(null);
   const saveMutation = useMutation({
-    mutationFn: () => {
-      const patch: UpdateAppointmentInput = {
-        startsAt: timeInput.startsAt,
-        durationMinutes,
-        reason: reason.trim(),
-        notes: notes.trim(),
-      };
-      if (selectedPatient && selectedPatient.id !== appointment.patientId) {
-        patch.patientId = selectedPatient.id;
-        patch.patientName = selectedPatient.fullName;
-      }
-      return updateAppointment(appointment.id, patch);
+    mutationFn: (command: AppointmentUpdateCommand) =>
+      executeAppointmentUpdate(command, getAccessEpoch, updateAppointment),
+    retry: retryUnconfirmedAppointmentUpdate,
+    onError: (error, submitted) => {
+      if (!isAppointmentUpdateCurrent(submitted, getAccessEpoch())) return;
+      if (rescheduling && schedulingConflict(error)) void review.refresh();
     },
-    onSuccess: async () => {
+    onSuccess: async (_, submitted) => {
+      if (!isAppointmentUpdateCurrent(submitted, getAccessEpoch())) return;
+      if (lastCommand.current === submitted) lastCommand.current = null;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
         queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsRoot }),
       ]);
-      onSaved();
+      if (isAppointmentUpdateCurrent(submitted, getAccessEpoch())) onSaved();
     },
   });
+
+  function submit() {
+    if (!access.identity || access.blocked || access.epoch !== getAccessEpoch()) return;
+    const patch: UpdateAppointmentInput = {
+      ...(reactivate && { status: "scheduled", statusReason: "Status reaberto pelo usuário" }),
+      ...(review.conflictReview && { conflictReview: review.conflictReview }),
+      startsAt: timeInput.startsAt,
+      durationMinutes,
+      reason: reason.trim(),
+      notes: notes.trim(),
+    };
+    if (selectedPatient && selectedPatient.id !== appointment.patientId) {
+      patch.patientId = selectedPatient.id;
+      patch.patientName = selectedPatient.fullName;
+    }
+    const command = prepareAppointmentUpdate(
+      lastCommand.current,
+      appointment.id,
+      patch,
+      access.epoch,
+    );
+    lastCommand.current = command;
+    saveMutation.mutate(command);
+  }
 
   return (
     <form
       className="mt-3 grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-3 md:col-span-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (canSubmit && !saveMutation.isPending) {
-          saveMutation.mutate();
+        if (canSubmit && review.ready && !saveMutation.isPending) {
+          submit();
         }
       }}
     >
@@ -124,7 +166,9 @@ export function AppointmentEditor({
               }}
             />
           </Field>
-          {shouldSearchPatients && patientsQuery.data?.patients.length ? (
+          {shouldSearchPatients &&
+          patientSearch.trim() === debouncedSearch.trim() &&
+          patientsQuery.data?.patients.length ? (
             <div className="soft-shadow grid gap-1 rounded-md border border-clinical-border bg-clinical-surface-elevated p-1">
               {patientsQuery.data.patients.slice(0, 6).map((patient) => (
                 <button
@@ -202,23 +246,14 @@ export function AppointmentEditor({
           </Field>
         </div>
       </div>
-      {overlapsGoogle && (
-        <output className="block rounded-lg border border-clinical-warning/40 bg-clinical-warning-surface p-3 text-sm text-clinical-warning">
-          {googleCalendarConflictLabel}
-        </output>
-      )}
-      {rescheduling && conflicts.isError && (
-        <p role="alert" className="text-sm text-clinical-danger">
-          Não foi possível verificar conflitos.
-        </p>
-      )}
+      <ScheduleReviewField review={review} />
       {saveMutation.error ? (
         <p className="text-sm text-clinical-danger-ink" role="alert">
           {saveMutation.error.message}
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={!canSubmit || saveMutation.isPending}>
+        <Button type="submit" disabled={!canSubmit || !review.ready || saveMutation.isPending}>
           {saveMutation.isPending ? "Salvando..." : "Salvar alteração"}
         </Button>
         <Button
@@ -236,6 +271,7 @@ export function AppointmentEditor({
 
 export function formatAppointmentDate(value: string): string {
   return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: clinicTimeZone,
     weekday: "short",
     day: "2-digit",
     month: "2-digit",
@@ -244,31 +280,23 @@ export function formatAppointmentDate(value: string): string {
 }
 
 export function formatAppointmentTime(value: string): string {
-  return new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" }).format(
-    new Date(value),
-  );
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: clinicTimeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
 }
 
 export function localDateTimeInput(date: Date): string {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
+  return clinicLocalDateTime(date).slice(0, 16);
 }
 
 export function parseAppointmentStart(value: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(value)) return null;
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date : null;
+  return parseClinicDateTime(value);
 }
 
 export function todayLocalDate(): string {
   return localDateTimeInput(new Date()).slice(0, 10);
 }
 
-export function appointmentDayWindow(day: Date) {
-  const start = new Date(day);
-  start.setHours(0, 0, 0, 0);
-  const nextDay = new Date(start);
-  nextDay.setDate(nextDay.getDate() + 1);
-  nextDay.setHours(0, 0, 0, 0);
-  return { startsFrom: start.toISOString(), startsBefore: nextDay.toISOString() };
-}
+export const appointmentDayWindow = calendarDayWindow;

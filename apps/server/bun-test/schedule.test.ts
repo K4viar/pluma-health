@@ -180,6 +180,8 @@ test("persists agenda configuration and waitlist, applies authority and computes
           startsAt: start,
           durationMinutes: 30,
           clinicianUserId: staff.id,
+          locationId: location.id,
+          serviceId: service.id,
         })
       ).status,
     ).toBe(201);

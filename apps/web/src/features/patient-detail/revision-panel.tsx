@@ -22,8 +22,10 @@ const revisionGroupLabels: Partial<Record<RevisionEntityType, string>> = {
   medicalCertificate: "Atestados",
   patientSafetyEntry: "Segurança clínica",
   labResult: "Resultados laboratoriais",
+  vitalSigns: "Sinais vitais",
 };
 
+const noVitals: PatientLongitudinalContext["vitals"] = [];
 const noLabs: PatientLongitudinalContext["labs"] = [];
 
 const recordKey = (option: { entityType: RevisionEntityType; entityId: string }) =>
@@ -37,6 +39,7 @@ export function PatientRevisionPanel({
   certificates,
   safetyEntries,
   labs = noLabs,
+  vitals = noVitals,
   initialRecord,
 }: {
   patientId: string;
@@ -45,6 +48,7 @@ export function PatientRevisionPanel({
   examRequests: Awaited<ReturnType<typeof listExamRequests>>["examRequests"];
   certificates: Awaited<ReturnType<typeof listCertificates>>["medicalCertificates"];
   safetyEntries: PatientSafetyEntry[];
+  vitals?: PatientLongitudinalContext["vitals"];
   labs?: PatientLongitudinalContext["labs"];
   initialRecord?: string | undefined;
 }) {
@@ -61,6 +65,13 @@ export function PatientRevisionPanel({
   const options: Array<{ entityType: RevisionEntityType; entityId: string; label: string }> = [
     patientOption,
     summaryOption,
+    ...vitals.map((row) => ({
+      entityType: "vitalSigns" as const,
+      entityId: row.id,
+      label:
+        "Aferição: " +
+        new Date(row.takenAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }),
+    })),
     ...consultations.map((item) => ({
       entityType: "consultation" as const,
       entityId: item.id,

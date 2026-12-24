@@ -1051,6 +1051,7 @@ export async function runCaseStage(input: {
     {
       patientId: patient.id,
       appointmentId,
+      aiPreference: "informed",
     },
   );
   const encounterId = started.consultation.id;
@@ -1950,7 +1951,10 @@ export async function runCaseStage(input: {
         `/api/consultations/${encounterId}/reopen`,
         consultationOutputSchema,
         "POST",
-        { reason: "Revisão complementar automatizada pela suíte DX." },
+        {
+          expectedUpdatedAt: completed.consultation.updatedAt,
+          reason: "Revisão complementar automatizada pela suíte DX.",
+        },
       );
       assert.equal(reopened.consultation.status, "in_progress");
 
@@ -2138,7 +2142,7 @@ export async function runBrowserStage(input: {
       "/api/consultations/start",
       consultationOutputSchema,
       "POST",
-      { patientId: patient.id, appointmentId: null },
+      { patientId: patient.id, appointmentId: null, aiPreference: "informed" },
     );
     encounterId = started.consultation.id;
     await input.client.call(`/api/consultations/${encounterId}/draft`, "PATCH", {

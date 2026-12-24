@@ -97,8 +97,13 @@ export function registerNativeOcrRoutes(
     const input = decodeNativeRequest(LabExtractionInput, await c.req.json());
     const headers = c.req.raw.headers;
     const consultationId = input.consultationId ?? null;
+    if (consultationId && input.deviceOcrReport && input.expectedAiChoiceAt === undefined)
+      throw new AppError(
+        "Confirme a escolha de IA antes de ler o documento neste dispositivo.",
+        409,
+      );
     const before = await run(c, "clinical:write", (repo) =>
-      labReviewScope(repo.context, headers, patientId, consultationId),
+      labReviewScope(repo.context, headers, patientId, consultationId, input.expectedAiChoiceAt),
     );
     const report = await extract(c, input, input.deviceOcrReport);
     if (c.req.raw.signal.aborted) throw new AppError("Leitura cancelada.");

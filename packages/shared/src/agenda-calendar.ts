@@ -1,5 +1,43 @@
 export type CalendarPeriod = "day" | "week" | "month";
 
+export const clinicTimeZone = "America/Sao_Paulo";
+const clinicClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: clinicTimeZone,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+export function clinicLocalDateTime(date: Date) {
+  return clinicClock.format(date).replace(" ", "T");
+}
+
+// Detect both DST gaps and overlaps instead of silently changing a booking.
+function clinicInstants(wall: string) {
+  const nominal = Date.parse(wall + ":00Z");
+  if (!Number.isFinite(nominal)) return [];
+  const offsets = new Set(
+    [-36, 0, 36].map((hours) => {
+      const sample = nominal + hours * 3_600_000;
+      return Date.parse(clinicLocalDateTime(new Date(sample)) + "Z") - sample;
+    }),
+  );
+  return [...offsets]
+    .map((offset) => nominal - offset)
+    .filter((instant) => clinicLocalDateTime(new Date(instant)).slice(0, 16) === wall)
+    .toSorted((a, b) => a - b);
+}
+
+export function parseClinicDateTime(wall: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(wall)) return null;
+  const instants = clinicInstants(wall);
+  return instants.length === 1 ? new Date(instants[0]!) : null;
+}
+
 export const calendarHours = Array.from({ length: 13 }, (_, index) => index + 7);
 export const timelineStart = 7 * 60;
 export const timelineEnd = 20 * 60;
@@ -9,11 +47,7 @@ export function civilDate(day: string) {
 }
 
 export function localCalendarDay(date: Date) {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
+  return clinicLocalDateTime(date).slice(0, 10);
 }
 
 // A month can have 42 tiles. Parse each start once using the view's local date rules;
@@ -32,9 +66,9 @@ export function bucketCalendarAppointments<T extends { readonly startsAt: string
 }
 
 export function shiftCalendarDays(day: string, amount: number) {
-  const date = civilDate(day);
-  date.setDate(date.getDate() + amount);
-  return localCalendarDay(date);
+  const date = new Date(day + "T12:00:00Z");
+  date.setUTCDate(date.getUTCDate() + amount);
+  return date.toISOString().slice(0, 10);
 }
 
 function monday(day: string) {
@@ -61,16 +95,26 @@ export function calendarDays(period: CalendarPeriod, day: string): string[] {
 
 export function moveCalendarPeriod(period: CalendarPeriod, day: string, direction: number) {
   if (period !== "month") return shiftCalendarDays(day, direction * (period === "week" ? 7 : 1));
-  const next = civilDate(day.slice(0, 7) + "-01");
-  next.setMonth(next.getMonth() + direction);
-  return localCalendarDay(next);
+  const next = new Date(day.slice(0, 7) + "-01T12:00:00Z");
+  next.setUTCMonth(next.getUTCMonth() + direction);
+  return next.toISOString().slice(0, 10);
 }
 
+function beginning(date: string) {
+  for (let minute = 0; minute < 24 * 60; minute++) {
+    const wall =
+      date +
+      "T" +
+      String(Math.floor(minute / 60)).padStart(2, "0") +
+      ":" +
+      String(minute % 60).padStart(2, "0");
+    const instant = clinicInstants(wall)[0];
+    if (instant !== undefined) return new Date(instant).toISOString();
+  }
+  throw new Error("Data inválida no fuso da clínica.");
+}
 export function calendarDayWindow(day: string) {
-  const start = new Date(day + "T00:00:00");
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  return { startsFrom: start.toISOString(), startsBefore: end.toISOString() };
+  return { startsFrom: beginning(day), startsBefore: beginning(shiftCalendarDays(day, 1)) };
 }
 
 export function minutesOfTime(time: string) {
@@ -78,7 +122,7 @@ export function minutesOfTime(time: string) {
 }
 
 export function minuteOfDay(date: Date) {
-  return date.getHours() * 60 + date.getMinutes();
+  return minutesOfTime(clinicLocalDateTime(date).slice(11, 16));
 }
 
 export function timelineFraction(minutes: number) {

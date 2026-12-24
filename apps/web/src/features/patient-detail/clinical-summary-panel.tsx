@@ -1,3 +1,10 @@
+import {
+  summaryFields,
+  editSummaryField,
+  rebaseSummary,
+  summaryConflicts,
+  type SummaryDraft,
+} from "@pluma/client-runtime/summary-draft";
 import { useToast } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { getClinicalSummary } from "../../lib/api";
@@ -28,20 +35,11 @@ function ClinicalSummaryForm({
   onSaved: () => Promise<void>;
 }) {
   const { toast } = useToast();
-  type Summary = typeof summary;
-  type Fields = Omit<Summary, "patientId" | "updatedAt">;
-  const [draft, setDraft] = useState<{ base: Summary; fields: Partial<Fields> } | null>(null);
+  const [draft, setDraft] = useState<SummaryDraft | null>(null);
   const form = draft ? { ...draft.base, ...draft.fields } : summary;
   const stale = draft !== null && draft.base.updatedAt !== summary.updatedAt;
-  const setField = (field: keyof Fields, value: string) => {
-    setDraft((current) => {
-      const base = current?.base ?? summary;
-      const fields = { ...current?.fields };
-      if (value === base[field]) delete fields[field];
-      else fields[field] = value;
-      return Object.keys(fields).length ? { base, fields } : null;
-    });
-  };
+  const setField = (key: (typeof summaryFields)[number][0], value: string) =>
+    setDraft((old) => editSummaryField(old, summary, key, value));
   const [cidSearch, setCidSearch] = useState("");
   const debouncedCidSearch = useDebouncedValue(cidSearch);
   const cidQuery = useQuery({
@@ -163,6 +161,18 @@ function ClinicalSummaryForm({
           <p className="text-sm text-clinical-danger-ink" role="alert">
             Outra sessão alterou o resumo clínico. Revise suas alterações antes de recarregar.
           </p>
+          {summaryConflicts(draft, summary).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+          <Button
+            variant="secondary"
+            onClick={() => {
+              mutation.reset();
+              setDraft(rebaseSummary(draft, summary));
+            }}
+          >
+            Comparar e manter minhas alterações
+          </Button>
           <Button
             variant="secondary"
             onClick={() => {

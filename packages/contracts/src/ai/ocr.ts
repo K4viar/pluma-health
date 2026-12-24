@@ -153,5 +153,6 @@ export const LabExtractionInput = OcrUploadInput.pipe(
     consultationId: Schema.optional(UuidString),
     refineLabels: Schema.optional(Schema.Boolean),
     deviceOcrReport: Schema.optional(OcrExtractionResult),
+    expectedAiChoiceAt: Schema.optional(Schema.NullOr(isoDateTimeSchema)),
   }),
 );

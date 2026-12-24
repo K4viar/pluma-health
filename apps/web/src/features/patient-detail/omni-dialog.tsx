@@ -1,7 +1,9 @@
+import { clinicTimeZone } from "@pluma/shared/agenda-calendar";
+import { ScheduleReviewField, useScheduleReview } from "../agenda/schedule-review";
 import { scoreFieldLabel } from "@pluma/medcalc-ui/score-card-fields.tsx";
 import type { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import { useMutation } from "@tanstack/react-query";
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
   ActivityIcon,
@@ -18,6 +20,14 @@ import type { OmniCommand } from "../../lib/omni-input";
 import type { Patient } from "./types";
 import { formatCpf, formatDate } from "./helpers";
 import { CalculatorChoices } from "./encounter-calculators";
+import { useChartCommitGuard } from "./chart-commit-guard";
+import { getAccessEpoch } from "../../lib/access-scope";
+
+class OmniContextChanged extends Error {
+  constructor() {
+    super("O contexto do atendimento mudou. Confira o prontuário e abra o Omni novamente.");
+  }
+}
 
 export function OmniDialog({
   patient,
@@ -34,22 +44,50 @@ export function OmniDialog({
     | ((calculatorId: string, signal: AbortSignal) => Promise<readonly ScoreProposalCard[]>)
     | undefined;
 }) {
+  const assertChart = useChartCommitGuard();
+  const [reviewedChart] = useState(() => assertChart);
+  const accessEpoch = getAccessEpoch();
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const live = () => mounted.current && accessEpoch !== null && accessEpoch === getAccessEpoch();
+  const assertCurrent = () => {
+    if (!live()) throw new OmniContextChanged();
+    try {
+      reviewedChart({ patientId: patient.id, consultationId });
+    } catch {
+      throw new OmniContextChanged();
+    }
+  };
   const [text, setText] = useState("");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const parsed = useMemo(() => parseOmniInput(text), [text]);
+  const booking = parsed.ok && parsed.command.type === "returnVisit" ? parsed.command.input : null;
+  const review = useScheduleReview(
+    { startsAt: booking?.startsAt ?? "", durationMinutes: booking?.durationMinutes ?? 30 },
+    booking !== null,
+  );
   const calculatorTerm = /^calcular(?:\s+(.*))?$/iu.exec(text.trim());
   const request = useAbortableRequest();
   const [cancelled, setCancelled] = useState(false);
   const calculation = useMutation({
     mutationFn: async ({ calculatorId, signal }: { calculatorId: string; signal: AbortSignal }) => {
+      assertCurrent();
       if (!onCalculate) throw new Error("Abra a consulta ativa para calcular.");
-      return onCalculate(calculatorId, signal);
+      const proposals = await onCalculate(calculatorId, signal);
+      assertCurrent();
+      return proposals;
     },
   });
   const lastSubmission = useRef<{ intent: string; requestId: string } | null>(null);
   const commitMutation = useMutation({
     mutationFn: async ({ command, requestId }: { command: OmniCommand; requestId: string }) => {
+      assertCurrent();
       if (command.type === "vitals") {
         await createVitalSigns({
           ...command.input,
@@ -74,9 +112,19 @@ export function OmniDialog({
         patientName: patient.fullName,
       });
     },
+    onError: () => {
+      if (!booking || !live()) return;
+      try {
+        assertCurrent();
+      } catch {
+        return;
+      }
+      void review.refresh();
+    },
     onSuccess: async () => {
+      if (!live()) return;
       await onCommitted();
-      onClose();
+      if (live()) onClose();
     },
   });
   useDialogFocus(dialogRef, onClose, !commitMutation.isPending && !calculation.isPending);
@@ -205,6 +253,7 @@ export function OmniDialog({
           <div>
             <div className="text-sm font-semibold text-clinical-text">{parsed.command.label}</div>
             <OmniPreview command={parsed.command} />
+            <ScheduleReviewField review={review} />
           </div>
         ) : (
           <p className="text-sm text-clinical-muted">{parsed.message}</p>
@@ -212,7 +261,9 @@ export function OmniDialog({
       </div>
       {commitMutation.error ? (
         <p className="mt-3 text-sm text-clinical-danger-ink" role="alert">
-          Não foi possível criar o registro. Os dados foram mantidos para nova tentativa.
+          {commitMutation.error instanceof OmniContextChanged
+            ? commitMutation.error.message
+            : "Não foi possível criar o registro. Os dados foram mantidos para nova tentativa."}
         </p>
       ) : null}
       <div className="mt-4 flex justify-end gap-2">
@@ -229,10 +280,16 @@ export function OmniDialog({
           </Button>
         ) : (
           <Button
-            disabled={!parsed.ok || commitMutation.isPending}
+            disabled={!parsed.ok || !review.ready || commitMutation.isPending}
             onClick={() => {
               if (parsed.ok) {
-                const command = parsed.command;
+                const command =
+                  parsed.command.type === "returnVisit" && review.conflictReview
+                    ? {
+                        ...parsed.command,
+                        input: { ...parsed.command.input, conflictReview: review.conflictReview },
+                      }
+                    : parsed.command;
                 const intent = JSON.stringify([
                   patient.id,
                   consultationId,
@@ -280,7 +337,12 @@ function OmniPreview({ command }: { command: OmniCommand }) {
             ["Situação", command.input.status === "active" ? "Ativo" : "Resolvido"],
           ]
         : [
-            ["Data e hora", new Date(command.input.startsAt).toLocaleString("pt-BR")],
+            [
+              "Data e hora",
+              new Date(command.input.startsAt).toLocaleString("pt-BR", {
+                timeZone: clinicTimeZone,
+              }),
+            ],
             ["Duração", `${command.input.durationMinutes} minutos`],
             ["Motivo", command.input.reason],
           ];

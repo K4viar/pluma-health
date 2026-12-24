@@ -335,25 +335,99 @@ async function checkConcurrentEdit(
   field: string,
   reviewLabel: string,
 ) {
-  await page.getByRole("button", { name: "Editar com revisão" }).click();
+  const edit = page.getByRole("button", { name: "Editar com revisão" });
+  const cancel = page.getByRole("button", { name: "Cancelar edição" });
   const input = page.getByRole("textbox", { name: field, exact: true });
-  await input.fill("Minha alteração em andamento");
-  const peer = await page.request.patch(path, {
-    headers: { Origin: new URL(page.url()).origin },
-    data: peerUpdate,
-  });
-  expect(peer.status()).toBe(200);
   const review = page.getByRole("button", { name: reviewLabel });
-  await review.focus();
-  await review.press("Enter");
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
-  await dialog.getByRole("button", { name: "Confirmar alteração" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("alterado em outra sessão");
-  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await dialog.getByRole("button", { name: "Voltar e corrigir" }).click();
-  await expect(input).toHaveValue("Minha alteração em andamento");
-  await page.getByRole("button", { name: "Cancelar edição" }).click();
+  const headers = { Origin: new URL(page.url()).origin };
+  const pathname = new URL(path).pathname;
+  const localText = "Minha alteração em andamento";
+  const staleMessage = "O documento ou a revisão não pertence ao histórico atual deste paciente.";
+  const browserWrites: string[] = [];
+  const observe = (request: import("@playwright/test").Request) => {
+    if (request.method() === "PATCH" && new URL(request.url()).pathname === pathname)
+      browserWrites.push(request.url());
+  };
+  page.on("request", observe);
+  try {
+    await edit.click();
+    await input.fill(localText);
+    const peer = await page.request.patch(path, { headers, data: peerUpdate });
+    expect(peer.status()).toBe(200);
+    const peerRecord: unknown = await peer.json();
+
+    // A reconciled history must block the stale form before opening a review.
+    await expect(page.getByRole("alert").filter({ hasText: staleMessage })).toBeVisible();
+    await expect(review).toBeDisabled();
+    await review.focus();
+    await expect(review).not.toBeFocused(); // disabled button is not a keyboard target
+    await expect(dialog).toHaveCount(0);
+    expect(browserWrites).toEqual([]);
+    await expect(input).toHaveValue(localText);
+    expect(await (await page.request.get(path)).json()).toEqual(peerRecord);
+
+    // Explicitly reopen the current revision and test real keyboard focus.
+    await cancel.click();
+    await edit.click();
+    await input.fill(localText);
+    await expect(review).toBeEnabled();
+    await review.focus();
+    await expect(review).toBeFocused();
+    await review.press("Enter");
+    await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
+
+    // A peer may also commit after preflight/confirmation but before our PATCH
+    // reaches the hub. Preserve the actual server CAS regression in that race.
+    const latestUpdatedAt = pathname.startsWith("/api/exam-requests/")
+      ? Schema.decodeUnknownSync(examRequestOutputSchema)(peerRecord).examRequest.updatedAt
+      : Schema.decodeUnknownSync(medicalCertificateOutputSchema)(peerRecord).medicalCertificate
+          .updatedAt;
+    let racedPeer: Awaited<ReturnType<typeof page.request.patch>> | undefined;
+    const intercept = async (route: import("@playwright/test").Route) => {
+      if (route.request().method() === "PATCH")
+        racedPeer = await page.request.patch(path, {
+          headers,
+          data: {
+            ...peerUpdate,
+            expectedUpdatedAt: latestUpdatedAt,
+            ...(pathname.startsWith("/api/exam-requests/")
+              ? { requestedExams: ["Revisão concorrente sintética"] }
+              : { body: "Segunda revisão concorrente sintética" }),
+          },
+        });
+      await route.continue();
+    };
+    await page.route(path, intercept);
+    try {
+      const rejected = page.waitForResponse(
+        (response) =>
+          response.request().method() === "PATCH" && new URL(response.url()).pathname === pathname,
+      );
+      await dialog.getByRole("button", { name: "Confirmar alteração" }).click();
+      const result = await rejected;
+      expect(racedPeer?.status()).toBe(200);
+      expect(result.status()).toBe(409);
+      expect(await result.text()).toContain("alterado em outra sessão");
+      await expect(
+        dialog.getByRole("alert").filter({
+          hasText: /alterado em outra sessão|não pertence ao histórico atual deste paciente/u,
+        }),
+      ).toBeVisible();
+      expect(browserWrites).toEqual([path]);
+      expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+      );
+      expect(await (await page.request.get(path)).json()).toEqual(await racedPeer?.json());
+    } finally {
+      await page.unroute(path, intercept);
+    }
+    await dialog.getByRole("button", { name: "Voltar e corrigir" }).click();
+    await expect(input).toHaveValue(localText);
+    await cancel.click();
+  } finally {
+    page.off("request", observe);
+  }
 }
 
 async function expectPrintPreview(page: Page, title: string, name: string) {

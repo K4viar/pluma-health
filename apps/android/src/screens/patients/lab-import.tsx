@@ -17,6 +17,7 @@ type Scope = {
   hub: Hub;
   patientId: string;
   consultationId: string | undefined;
+  assertEncounterCurrent: () => void;
   onSaved: () => Promise<void>;
 };
 
@@ -34,6 +35,7 @@ function LabImportDialog({
   hub,
   patientId,
   consultationId,
+  assertEncounterCurrent,
   onSaved,
   close,
 }: Scope & { close: () => void }) {
@@ -47,8 +49,10 @@ function LabImportDialog({
   const stacked = useWindowDimensions().width < 640;
   const approval = proposal ? labApproval(rows, proposal.revision) : null;
   const save = useMutation({
-    mutationFn: ({ id, input }: { id: string; input: NonNullable<typeof approval> }) =>
-      hub.clinical.approveExtractedLabs(patientId, id, input),
+    mutationFn: ({ id, input }: { id: string; input: NonNullable<typeof approval> }) => {
+      assertEncounterCurrent();
+      return hub.clinical.approveExtractedLabs(patientId, id, input);
+    },
     onSuccess: async () => {
       await onSaved();
       close();
@@ -68,13 +72,16 @@ function LabImportDialog({
     setError("");
     save.reset();
     const work = async () => {
+      assertEncounterCurrent();
       const file = await chooseLabReport(hub);
       if (!file || signal.aborted) return;
+      assertEncounterCurrent();
       if (proposal?.rows.length) await discard(proposal.proposalId);
       if (signal.aborted) return;
       setProposal(undefined);
       setRows([]);
       setOpenPage(undefined);
+      assertEncounterCurrent();
       const result = await hub.clinical.extractLabs(
         patientId,
         {
@@ -87,6 +94,12 @@ function LabImportDialog({
       if (signal.aborted) {
         if (result.rows.length) void discard(result.proposalId);
         return;
+      }
+      try {
+        assertEncounterCurrent();
+      } catch (cause) {
+        if (result.rows.length) void discard(result.proposalId);
+        throw cause;
       }
       setProposal(result);
       setRows(reviewRows(result));

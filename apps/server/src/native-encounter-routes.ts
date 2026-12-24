@@ -21,7 +21,10 @@ import {
   updatePrescriptionInputSchema,
 } from "@pluma/contracts/prescription";
 import { withPrescriptionAmendment } from "@pluma/server-runtime/prescription-amendment";
-import { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
+import {
+  ClinicalRequestSession,
+  NativeClinicalService,
+} from "@pluma/server-runtime/native-clinical";
 import {
   encounterAudioReviewTelemetry,
   encounterUncertaintyWave,
@@ -78,12 +81,31 @@ export function registerNativeEncounterRoutes(
     const session = await input.session(c.req.raw.headers);
     if (!session || session.user.id !== actor.id)
       throw new AppError("Autenticação necessária.", 401);
-    return { sessionId: session.sessionId, actorId: actor.id, encounterId: id(c) };
+    const encounterId = id(c);
+    const result = await input.runtime.runPromiseExit(
+      Effect.flatMap(EncounterCollaboration, (service) =>
+        service.check(actor, encounterId, true, true),
+      ).pipe(Effect.provideService(ClinicalRequestSession, session.sessionId)),
+    );
+    if (Exit.isFailure(result)) throw Cause.squash(result.cause);
+    return {
+      sessionId: session.sessionId,
+      actorId: actor.id,
+      encounterId,
+      choiceAt: result.value.aiChoiceAt ?? null,
+    };
   };
   app.get("/api/encounters/:encounterId/device-delegation/:delegationId", async (c) => {
     const actor = await input.actor(c, "clinical:write");
     c.header("Cache-Control", "no-store");
-    return c.json(await delegation.poll(delegationId(c), await owner(c, actor), c.req.raw.signal));
+    const grant = await owner(c, actor);
+    const task = await delegation.poll(delegationId(c), grant, c.req.raw.signal);
+    if (task) {
+      const current = await owner(c, actor);
+      if (current.sessionId !== grant.sessionId || current.choiceAt !== grant.choiceAt)
+        throw new AppError("Sessão de dispositivo encerrada.", 409);
+    }
+    return c.json(task);
   });
   app.post("/api/encounters/:encounterId/device-delegation/:delegationId", async (c) => {
     const actor = await input.actor(c, "clinical:write");
@@ -104,6 +126,8 @@ export function registerNativeEncounterRoutes(
     | NativeClinicalService
   >;
   const execute = async <A, E>(c: Context, work: EncounterWork<A, E>) => {
+    const session = await input.session(c.req.raw.headers);
+    if (!session) throw new AppError("Autenticação necessária.", 401);
     const requested = c.req.query("deviceRequest");
     const isProposal =
       c.req.method === "POST" &&
@@ -119,7 +143,11 @@ export function registerNativeEncounterRoutes(
     if (job) c.header("X-Pluma-Device-Delegation", "attached");
     try {
       const result = await input.runtime.runPromiseExit(
-        job ? Effect.provideService(work, DeviceModelOverrides, job.overrides) : work,
+        Effect.provideService(
+          job ? Effect.provideService(work, DeviceModelOverrides, job.overrides) : work,
+          ClinicalRequestSession,
+          session.sessionId,
+        ),
         { signal: c.req.raw.signal },
       );
       if (Exit.isFailure(result)) throw Cause.squash(result.cause);

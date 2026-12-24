@@ -115,7 +115,23 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
 
     await page.getByRole("tab", { name: "Consulta", exact: true }).click();
     await page.getByRole("button", { name: "Iniciar atendimento" }).click();
-    await expect(page.getByTestId("open-server-connect-qr")).toBeVisible();
+    const qr = page.getByTestId("open-server-connect-qr");
+    const aiChoice = page.getByLabel("Escolha sobre IA neste atendimento");
+    await expect(
+      page.getByText("Uso de IA · Escolha não registrada", { exact: true }),
+    ).toBeVisible();
+    await expect(qr).toHaveCount(0);
+    await page.getByText("Uso de IA · Escolha não registrada", { exact: true }).click();
+    await aiChoice.selectOption("informed");
+    await expect(
+      page.getByText("Uso de IA · Paciente informado sobre o uso de IA", { exact: true }),
+    ).toBeVisible();
+    await expect(qr).toBeVisible();
+    await aiChoice.selectOption("declined");
+    await expect(
+      page.getByText("Uso de IA · Paciente recusou o uso de IA", { exact: true }),
+    ).toBeVisible();
+    await expect(qr).toHaveCount(0);
 
     await page.getByLabel("Motivo do atendimento").fill("Cefaleia tensional");
     await page

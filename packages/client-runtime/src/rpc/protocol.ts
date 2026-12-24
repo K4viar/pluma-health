@@ -63,8 +63,8 @@ interface ApiRpcNode extends RpcEndpoint {
     readonly search: RpcEndpoint;
     readonly ":id": RpcEndpoint & {
       readonly "clinical-summary": RpcEndpoint;
-      readonly safety: RpcEndpoint;
-      readonly "vital-signs": RpcEndpoint;
+      readonly safety: RpcEndpoint & { readonly review: RpcEndpoint };
+      readonly "vital-signs": RpcEndpoint & { readonly ":vitalId": RpcEndpoint };
     };
   };
   readonly "pairing-tokens": RpcEndpoint & {

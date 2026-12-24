@@ -1,6 +1,5 @@
 import type { AppointmentStatus } from "@pluma/contracts/appointment";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { civilDate } from "@pluma/shared/agenda-calendar";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, ListPlus, Settings2 } from "lucide-react";
@@ -76,13 +75,13 @@ export function AgendaPage({
     ...(view === "Lista"
       ? dayFilter
         ? {
-            startsFrom: appointmentDayWindow(civilDate(dayFilter)).startsFrom,
-            startsBefore: appointmentDayWindow(civilDate(dayFilter)).startsBefore,
+            startsFrom: appointmentDayWindow(dayFilter).startsFrom,
+            startsBefore: appointmentDayWindow(dayFilter).startsBefore,
           }
-        : { startsFrom: appointmentDayWindow(new Date()).startsFrom }
+        : { startsFrom: appointmentDayWindow(todayLocalDate()).startsFrom }
       : {
-          startsFrom: appointmentDayWindow(civilDate(start)).startsFrom,
-          startsBefore: appointmentDayWindow(civilDate(end)).startsBefore,
+          startsFrom: appointmentDayWindow(start).startsFrom,
+          startsBefore: appointmentDayWindow(end).startsBefore,
         }),
     ...(status ? { status } : {}),
     ...(clinician ? { clinicianUserId: clinician } : {}),

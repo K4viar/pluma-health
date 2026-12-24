@@ -1,8 +1,23 @@
 import { hasUpdateFields, withFieldDefault } from "../schema";
 import { Struct, Schema } from "effect";
+import { NativeRevisionSchema } from "../native-patient";
 import { idSchema, isoDateTimeSchema } from "../shared";
 
+import { recordedReviewSchema } from "./safety";
+
 export const clinicalSummarySchema = Schema.Struct({
+  safetyNarrativeRevisions: Schema.optionalKey(
+    Schema.Struct({
+      allergy: Schema.optionalKey(isoDateTimeSchema),
+      medication: Schema.optionalKey(isoDateTimeSchema),
+    }),
+  ),
+  safetyReviews: Schema.optionalKey(
+    Schema.Struct({
+      allergy: Schema.optionalKey(recordedReviewSchema),
+      medication: Schema.optionalKey(recordedReviewSchema),
+    }),
+  ),
   patientId: idSchema,
   activeProblems: Schema.String,
   allergies: Schema.String,
@@ -89,12 +104,54 @@ export const createVitalSignsInputSchema = Schema.Struct({
   notes: withFieldDefault(Schema.String.check(Schema.isMaxLength(1000)), () => ""),
 }).mapFields(Struct.map(Schema.mutableKey));
 
+export const correctVitalSignsInputSchema = Schema.Struct({
+  requestId: idSchema,
+  expectedRevision: NativeRevisionSchema.fields.version,
+  reason: Schema.Trim.check(Schema.isMinLength(5), Schema.isMaxLength(500)),
+  takenAt: Schema.optionalKey(isoDateTimeSchema),
+  bloodPressure: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+  heartRateBpm: Schema.optionalKey(vitalSignsSchema.fields.heartRateBpm),
+  respiratoryRateBpm: Schema.optionalKey(respiratoryRateBpm),
+  weightKg: Schema.optionalKey(vitalSignsSchema.fields.weightKg),
+  heightCm: Schema.optionalKey(vitalSignsSchema.fields.heightCm),
+  temperatureC: Schema.optionalKey(vitalSignsSchema.fields.temperatureC),
+  oxygenSaturationPercent: Schema.optionalKey(vitalSignsSchema.fields.oxygenSaturationPercent),
+  notes: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1000))),
+}).check(
+  Schema.makeFilter(
+    ({ requestId: _id, expectedRevision: _rev, reason: _why, ...fields }) =>
+      Object.keys(fields).length > 0,
+    { message: "Informe ao menos uma alteração na aferição." },
+  ),
+);
+
+export type CorrectVitalSignsInput = typeof correctVitalSignsInputSchema.Type;
+export const versionedVitalSignsSchema = vitalSignsSchema.pipe(
+  Schema.fieldsAssign({ revision: NativeRevisionSchema.fields.version }),
+);
+export type VersionedVitalSigns = typeof versionedVitalSignsSchema.Type;
+// Older hubs and chart exports do not expose a clinical revision. Show their
+// values, but never guess revision 1 or allow an unversioned correction.
+export const vitalSignsViewSchema = vitalSignsSchema.pipe(
+  Schema.fieldsAssign({ revision: Schema.optionalKey(NativeRevisionSchema.fields.version) }),
+);
+
+export function hasVitalRevision(
+  measurement: typeof vitalSignsViewSchema.Type,
+): measurement is VersionedVitalSigns {
+  return typeof measurement.revision === "number";
+}
+
 export const vitalSignsListOutputSchema = Schema.Struct({
-  vitalSigns: Schema.Array(vitalSignsSchema).pipe(Schema.mutable),
+  vitalSigns: Schema.Array(vitalSignsViewSchema).pipe(Schema.mutable),
 }).mapFields(Struct.map(Schema.mutableKey));
 
-export const vitalSignsOutputSchema = Schema.Struct({
-  vitalSigns: vitalSignsSchema,
+export const vitalSignsOutputSchema = Schema.Struct({ vitalSigns: vitalSignsViewSchema }).mapFields(
+  Struct.map(Schema.mutableKey),
+);
+
+export const correctedVitalSignsOutputSchema = Schema.Struct({
+  vitalSigns: versionedVitalSignsSchema,
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const consultationTemplateSchema = Schema.Struct({
