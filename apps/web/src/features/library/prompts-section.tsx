@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Ellipsis } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import type { LibraryScope, SavedPrompt } from "@pluma/contracts/clinical/library";
 import {
@@ -48,6 +50,7 @@ const starters = [
 ];
 
 export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps) {
+  const navigate = useNavigate();
   const { canWrite, canManage } = useLibraryAccess();
   const key = useLibraryKey();
   const write = useLibraryWrite();
@@ -111,7 +114,14 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
       {rows.data?.length === 0 ? <EmptyState>Nenhum prompt encontrado.</EmptyState> : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.data?.map((item) => (
-          <LibraryCard key={item.id}>
+          <LibraryCard
+            key={item.id}
+            onOpen={
+              canWrite && !trashed
+                ? () => void navigate({ to: "/chat", search: { promptId: item.id } })
+                : undefined
+            }
+          >
             <p className="text-xs text-clinical-muted">
               {item.scope === "organization" ? "Clínica" : "Pessoal"}
             </p>
@@ -120,7 +130,9 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
               <p className="text-sm text-clinical-muted">{item.description}</p>
             ) : null}
             <details className="text-sm">
-              <summary className="cursor-pointer text-clinical-muted">Ver texto do prompt</summary>
+              <summary className="flex min-h-10 cursor-pointer items-center text-clinical-muted">
+                Ver texto do prompt
+              </summary>
               <p className="mt-2 whitespace-pre-wrap break-words">{item.body}</p>
             </details>
             <div className="flex flex-wrap items-center gap-2">
@@ -146,27 +158,31 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
                     </Link>
                   ) : null}
                   {canManage(item) ? (
-                    <Button variant="ghost" onClick={() => setEditor({ item })}>
-                      Editar
-                    </Button>
-                  ) : null}
-                  {canManage(item) && item.scope === "personal" ? (
-                    <Button
-                      variant="ghost"
-                      disabled={write.isPending}
-                      onClick={() =>
-                        write.mutate({
-                          run: () => updateLibraryPrompt(item.id, { scope: "organization" }),
-                        })
-                      }
+                    <DropdownMenu
+                      label={`Mais ações do prompt ${item.name}`}
+                      align="end"
+                      trigger={<Ellipsis size={19} aria-hidden="true" />}
+                      triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
                     >
-                      Tornar da organização
-                    </Button>
-                  ) : null}
-                  {canManage(item) ? (
-                    <Button variant="ghost" onClick={() => setRemove(item)}>
-                      Enviar para lixeira
-                    </Button>
+                      <DropdownMenuItem onClick={() => setEditor({ item })}>
+                        Editar
+                      </DropdownMenuItem>
+                      {item.scope === "personal" ? (
+                        <DropdownMenuItem
+                          disabled={write.isPending}
+                          onClick={() =>
+                            write.mutate({
+                              run: () => updateLibraryPrompt(item.id, { scope: "organization" }),
+                            })
+                          }
+                        >
+                          Tornar da organização
+                        </DropdownMenuItem>
+                      ) : null}
+                      <DropdownMenuItem onClick={() => setRemove(item)}>
+                        Enviar para lixeira
+                      </DropdownMenuItem>
+                    </DropdownMenu>
                   ) : null}
                 </>
               )}
@@ -218,6 +234,12 @@ function PromptEditor({
       title={item ? "Editar prompt" : "Criar prompt"}
       onClose={onClose}
       busy={write.isPending}
+      dirty={
+        name !== (item?.name ?? starter?.name ?? "") ||
+        description !== (item?.description ?? "") ||
+        body !== (item?.body ?? starter?.body ?? "") ||
+        scope !== (item?.scope ?? "personal")
+      }
     >
       <form
         className="grid gap-4"

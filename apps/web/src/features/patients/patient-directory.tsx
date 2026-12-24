@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { Button, EmptyState, LoadingNotice } from "../../components/ui/primitives";
+import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
 import { formatAge } from "../patient-detail/helpers";
 import { GroupBadge } from "./patient-groups";
 import { patientPageSize as pageSize, type usePatientDirectory } from "./use-patient-directory";
@@ -95,10 +96,11 @@ export function PatientDirectory({
                 {patients.map((patient) => (
                   <tr
                     key={patient.id}
-                    className="transition-colors duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle"
+                    className={clickableRowClass}
+                    onClick={rowActivationHandler(() => void openPatient(patient.id))}
                   >
                     {canWrite && (
-                      <td className="pl-4">
+                      <td className="pl-4" data-row-action>
                         <input
                           type="checkbox"
                           aria-label={`Selecionar ${patient.fullName}`}
@@ -147,11 +149,11 @@ export function PatientDirectory({
                         ))}
                       </div>
                     </td>
-                    <td className="p-3">
+                    <td className="p-3" data-row-action>
                       <DropdownMenu
                         label={`Ações de ${patient.fullName}`}
                         align="end"
-                        triggerClassName="grid size-9 place-items-center hover:bg-clinical-surface-elevated"
+                        triggerClassName="grid size-10 place-items-center hover:bg-clinical-surface-elevated lg:size-9"
                         trigger={<Ellipsis size={19} />}
                       >
                         <DropdownMenuItem onClick={() => void openPatient(patient.id)}>

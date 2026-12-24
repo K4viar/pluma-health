@@ -544,15 +544,26 @@ function Collection({
           <Load query={results}>
             {(r) =>
               r.hits.length ? (
-                r.hits.map((h, index) => (
-                  <Row
-                    key={h.documentId}
-                    icon="book-open"
-                    title={h.title}
-                    detail={h.excerpt}
-                    last={index === r.hits.length - 1}
-                  />
-                ))
+                r.hits.map((h, index) => {
+                  const entry = items.data?.find((item) => item.id === h.documentId);
+                  const editable =
+                    write &&
+                    entry &&
+                    !entry.builtin &&
+                    (entry.owner === user.id ||
+                      (user.role === "admin" && entry.scope === "organization"));
+                  return (
+                    <Row
+                      key={h.documentId}
+                      icon="book-open"
+                      title={h.title}
+                      detail={h.excerpt}
+                      last={index === r.hits.length - 1}
+                      accessibilityLabel={"Abrir documento " + h.title}
+                      onPress={editable && entry ? () => setEdit(entry) : undefined}
+                    />
+                  );
+                })
               ) : (
                 <Message muted>Nenhum trecho encontrado.</Message>
               )

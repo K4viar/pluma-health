@@ -64,7 +64,7 @@ import {
 import type { ClinicalMacro, EditorPreferences } from "../lib/editor-preferences";
 import { readRichText, toEditorContent } from "../lib/rich-text";
 import { useLocalDictation } from "../lib/use-local-dictation";
-import { ClinicalMacrosDialog } from "./clinical-editor-macros-dialog";
+import { ClinicalMacrosDialog, ClinicalMacrosPanel } from "./clinical-editor-macros-dialog";
 import { Button, Field, Input, LoadingNotice, Select } from "./ui/primitives";
 
 const alignments = [
@@ -482,6 +482,7 @@ export function ClinicalEditor({
   const [copyFeedback, setCopyFeedback] = useState("");
   const [panel, setPanel] = useState<EditorPanel | null>(null);
   const [macrosOpen, setMacrosOpen] = useState(false);
+  const [macrosInline, setMacrosInline] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [showTypography, setShowTypography] = useState(false);
   const [dismissedTrigger, setDismissedTrigger] = useState("");
@@ -1297,9 +1298,22 @@ export function ClinicalEditor({
             Copiar
           </Button>
           {copyFeedback ? <output>{copyFeedback}</output> : null}
-          <Button type="button" variant="ghost" size="sm" onClick={() => setMacrosOpen(true)}>
-            Macros (;)
-          </Button>
+          {editable ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={macrosOpen}
+              onClick={() => {
+                // Inside a modal, macros are a panel of that same modal,
+                // never a second dialog stacked on top of it.
+                setMacrosInline(Boolean(wrapperRef.current?.closest("dialog[open]")));
+                setMacrosOpen((open) => !open);
+              }}
+            >
+              Macros (;)
+            </Button>
+          ) : null}
           {preferences.showWordCount ? (
             <span className="tabular-nums">
               {formatting.words} {formatting.words === 1 ? "palavra" : "palavras"} ·{" "}
@@ -1326,7 +1340,13 @@ export function ClinicalEditor({
           </p>
         ) : null}
       </div>
-      <ClinicalMacrosDialog open={macrosOpen} onClose={() => setMacrosOpen(false)} />
+      {macrosInline ? (
+        macrosOpen ? (
+          <ClinicalMacrosPanel onClose={() => setMacrosOpen(false)} />
+        ) : null
+      ) : (
+        <ClinicalMacrosDialog open={macrosOpen} onClose={() => setMacrosOpen(false)} />
+      )}
     </div>
   );
 }

@@ -257,16 +257,21 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
               {feedback}
             </p>
           )}
-          <Button type="submit" disabled={pending || !name.trim() || !selected.length}>
-            {pending ? (
-              <>
-                <ActivityIcon kind="process" size={16} className="text-current" />
-                <span>Gerando...</span>
-              </>
-            ) : (
-              "Gerar chave"
-            )}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" disabled={pending} onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={pending || !name.trim() || !selected.length}>
+              {pending ? (
+                <>
+                  <ActivityIcon kind="process" size={16} className="text-current" />
+                  <span>Gerando...</span>
+                </>
+              ) : (
+                "Gerar chave"
+              )}
+            </Button>
+          </div>
         </form>
       )}
     </Dialog>

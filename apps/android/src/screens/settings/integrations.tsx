@@ -185,11 +185,15 @@ function Servers({ hub }: { hub: Hub }) {
       <Load query={q}>
         {(r) =>
           r.servers.map((s) => (
-            <Section key={s.id} title={s.name}>
+            <Section
+              key={s.id}
+              title={s.name}
+              accessibilityLabel={"Editar servidor " + s.name}
+              onPress={() => setEdit(s)}
+            >
               <Message>
                 {s.url} · {s.active ? "Ativo" : "Inativo"}
               </Message>
-              <Action secondary label="Editar servidor" onPress={() => setEdit(s)} />
               <Save
                 label="Testar conexão"
                 run={() =>

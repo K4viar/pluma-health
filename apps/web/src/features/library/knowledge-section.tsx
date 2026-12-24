@@ -218,6 +218,15 @@ function KnowledgeEditor({ onClose }: { onClose: () => void }) {
       title="Adicionar base de conhecimento"
       onClose={onClose}
       busy={reading || write.isPending}
+      dirty={Boolean(
+        title ||
+        sourceReference ||
+        contentText ||
+        attachment ||
+        scan ||
+        category !== "Protocolo" ||
+        scope !== "organization",
+      )}
     >
       <form
         className="grid gap-4"

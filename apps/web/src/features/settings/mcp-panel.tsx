@@ -294,6 +294,9 @@ function McpDialog({ server, onClose }: { server: PublicMcpServer | null; onClos
           </output>
         )}
         <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="secondary" disabled={save.isPending} onClick={onClose}>
+            Cancelar
+          </Button>
           <Button type="submit" disabled={!name.trim() || !url.trim() || save.isPending}>
             Salvar servidor
           </Button>

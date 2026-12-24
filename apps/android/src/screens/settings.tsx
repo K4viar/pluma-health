@@ -156,7 +156,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
-    minHeight: 38,
+    minHeight: 44,
     borderRadius: 7,
   },
   themePillText: { fontSize: 13 },

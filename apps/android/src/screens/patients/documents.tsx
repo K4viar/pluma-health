@@ -292,7 +292,12 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
       {documents.data?.patientDocuments
         .filter((item) => item.patientId === patient.id)
         .map((item) => (
-          <Section key={item.id} title={item.title}>
+          <Section
+            key={item.id}
+            title={item.title}
+            accessibilityLabel={"Salvar ou abrir uma cópia de " + item.title}
+            onPress={documentExportProblem(item.sizeBytes) ? undefined : () => setSelected(item)}
+          >
             <Message
               muted
             >{`${documentTypes.find(([value]) => value === item.documentType)?.[1] ?? "Documento"} · ${fileSize(item.sizeBytes)} · ${new Date(item.createdAt).toLocaleDateString("pt-BR")}`}</Message>
@@ -308,13 +313,7 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
             {item.notes && <Message muted>{item.notes}</Message>}
             {documentExportProblem(item.sizeBytes) ? (
               <Message>{documentExportProblem(item.sizeBytes)}</Message>
-            ) : (
-              <Action
-                secondary
-                label="Salvar ou abrir uma cópia"
-                onPress={() => setSelected(item)}
-              />
-            )}
+            ) : null}
           </Section>
         ))}
       {adding && canWrite && <DocumentUpload {...props} close={() => setAdding(false)} />}

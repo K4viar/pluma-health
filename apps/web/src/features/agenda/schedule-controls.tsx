@@ -96,10 +96,16 @@ export function PatientPicker({
   selected,
   onSelect,
   canRegister = false,
+  onRegisterRequest,
 }: {
   selected: PatientChoice | null;
   onSelect: (patient: PatientChoice | null) => void;
   canRegister?: boolean | undefined;
+  /**
+   * When the picker already lives inside a modal, the host shows registration
+   * as a step of that same modal instead of a second drawer on top of it.
+   */
+  onRegisterRequest?: ((name: string) => void) | undefined;
 }) {
   const client = useQueryClient();
   const [term, setTerm] = useState("");
@@ -166,7 +172,11 @@ export function PatientPicker({
             <Button
               type="button"
               variant="secondary"
-              onClick={() => setRegistration(/\p{L}/u.test(term) ? term.trim() : "")}
+              onClick={() => {
+                const name = /\p{L}/u.test(term) ? term.trim() : "";
+                if (onRegisterRequest) onRegisterRequest(name);
+                else setRegistration(name);
+              }}
             >
               Cadastrar paciente
             </Button>

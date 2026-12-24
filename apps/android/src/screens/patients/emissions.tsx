@@ -399,13 +399,12 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       {records.isPending && <Message activity="load">Carregando receitas…</Message>}
       {records.error && <Message error>{records.error.message}</Message>}
       {records.data?.prescriptions.map((item) => (
-        <Section key={item.id}>
+        <Section
+          key={item.id}
+          accessibilityLabel="Abrir documento e opções de entrega da receita"
+          onPress={() => open({ name: "print", kind: "prescription", id: item.id })}
+        >
           <Message>{item.medications.map((med) => med.medicationName).join(", ")}</Message>
-          <Action
-            label="Abrir documento e opções de entrega"
-            secondary
-            onPress={() => open({ name: "print", kind: "prescription", id: item.id })}
-          />
           {canWrite && draft.ready && !form && (
             <Action label="Editar com revisão" secondary onPress={() => start(item)} />
           )}
@@ -739,14 +738,13 @@ export function ExamsPanel(props: PatientPanelProps) {
         {stale && <Message error>O documento ou o contexto mudou. Revise a versão atual.</Message>}
         {list.error && <Message error>{list.error.message}</Message>}
         {list.data?.examRequests.map((item) => (
-          <Section key={item.id}>
+          <Section
+            key={item.id}
+            accessibilityLabel="Abrir documento e opções de entrega da solicitação de exames"
+            onPress={() => open({ name: "print", kind: "examRequest", id: item.id })}
+          >
             <Message>{item.requestedExams.join(", ")}</Message>
             <Message>{item.clinicalIndication}</Message>
-            <Action
-              label="Abrir documento e opções de entrega"
-              secondary
-              onPress={() => open({ name: "print", kind: "examRequest", id: item.id })}
-            />
             {canWrite && draft.ready && !data && (
               <Action label="Editar com revisão" secondary onPress={() => start(item)} />
             )}
@@ -993,13 +991,12 @@ export function CertificatesPanel(props: PatientPanelProps) {
       {stale && <Message error>O documento ou o contexto mudou. Revise a versão atual.</Message>}
       {list.error && <Message error>{list.error.message}</Message>}
       {list.data?.medicalCertificates.map((item) => (
-        <Section key={item.id}>
+        <Section
+          key={item.id}
+          accessibilityLabel="Abrir documento e opções de entrega do atestado"
+          onPress={() => open({ name: "print", kind: "certificate", id: item.id })}
+        >
           <Message>{item.body}</Message>
-          <Action
-            label="Abrir documento e opções de entrega"
-            secondary
-            onPress={() => open({ name: "print", kind: "certificate", id: item.id })}
-          />
           {canWrite && draft.ready && !data && (
             <Action label="Editar com revisão" secondary onPress={() => start(item)} />
           )}

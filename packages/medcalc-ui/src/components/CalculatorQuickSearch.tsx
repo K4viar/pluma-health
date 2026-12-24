@@ -79,7 +79,10 @@ export function CalculatorQuickSearch({
           !!target.closest(
             'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
           ));
-      if (!isQuickSearchShortcut(event, editable)) return;
+      // Never stack quick search over an open modal (e.g. NIHSS patient mode).
+      const modalOpen =
+        document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') !== null;
+      if (!isQuickSearchShortcut(event, editable, modalOpen)) return;
       event.preventDefault();
       open();
     };
@@ -127,7 +130,7 @@ export function CalculatorQuickSearch({
         type="button"
         onClick={open}
         aria-keyshortcuts="Control+k Meta+k"
-        className="btn-tactile btn-surface-press inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
+        className="btn-tactile btn-surface-press inline-flex min-h-10 cursor-pointer lg:min-h-8 items-center gap-1.5 rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
       >
         <Search className="size-3.5 text-clinical-muted" aria-hidden="true" /> Buscar
         <kbd

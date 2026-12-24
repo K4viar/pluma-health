@@ -12,6 +12,7 @@ import {
 } from "@pluma/client-runtime/rx-library";
 import type { RxProtocol } from "@pluma/contracts/rx/protocol";
 import { useToast } from "@pluma/ui";
+import { rowActivationHandler } from "../../components/ui/clickable-row";
 import { AlertTriangle, BookOpen, Copy, Search, Star } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -202,7 +203,7 @@ export function RxProtocolsSection() {
               {query || drug || setting || specialty || mode ? (
                 <button
                   type="button"
-                  className="text-clinical-primary underline underline-offset-2"
+                  className="inline-flex min-h-10 items-center text-clinical-primary underline underline-offset-2"
                   onClick={() => {
                     setMode("");
                     setSetting("");
@@ -222,7 +223,8 @@ export function RxProtocolsSection() {
                 return (
                   <div
                     key={protocol.protocolId}
-                    className={`flex items-start gap-2 rounded-lg border p-2.5 transition-colors ${
+                    onClick={rowActivationHandler(() => setSelectedId(protocol.protocolId))}
+                    className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 transition-colors focus-within:ring-2 focus-within:ring-clinical-primary/40 ${
                       active
                         ? "border-clinical-primary bg-clinical-surface-subtle"
                         : "border-clinical-border bg-clinical-surface hover:border-clinical-border-strong"
@@ -252,7 +254,7 @@ export function RxProtocolsSection() {
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-8 w-8 shrink-0 px-0"
+                      className="size-10 shrink-0 px-0 lg:size-8"
                       aria-label={
                         favorite
                           ? `Remover ${protocol.name} dos favoritos`

@@ -244,12 +244,22 @@ function UserManagement({ ownId }: { ownId: string }) {
                   className="rounded-lg border border-clinical-border bg-clinical-surface p-2 text-sm text-clinical-text"
                   value={user.role}
                   disabled={user.id === ownId || update.isPending}
-                  onChange={(event) =>
-                    update.mutate({
-                      id: user.id,
-                      value: Schema.decodeUnknownSync(roleSchema)(event.target.value),
-                    })
-                  }
+                  onChange={async (event) => {
+                    const value = Schema.decodeUnknownSync(roleSchema)(event.target.value);
+                    // Granting administrator is security-sensitive: confirm in
+                    // the same pattern as other irreversible actions. The
+                    // select stays on the current role until confirmed.
+                    if (value === "admin" && user.role !== "admin") {
+                      const confirmed = await confirm({
+                        title: "Tornar administrador?",
+                        description: `${user.name} terá acesso total, incluindo gerenciar usuários, chaves e configurações do cofre.`,
+                        confirmLabel: "Tornar administrador",
+                        tone: "danger",
+                      });
+                      if (!confirmed) return;
+                    }
+                    update.mutate({ id: user.id, value });
+                  }}
                 >
                   {settingsRoles.map((item) => (
                     <option key={item.value} value={item.value}>
@@ -299,7 +309,16 @@ function UserManagement({ ownId }: { ownId: string }) {
                       <Button
                         variant="secondary"
                         disabled={revoke.isPending}
-                        onClick={() => revoke.mutate(session.id)}
+                        onClick={async () => {
+                          const confirmed = await confirm({
+                            title: "Revogar sessão?",
+                            description:
+                              "O dispositivo desta sessão será desconectado e precisará entrar novamente.",
+                            confirmLabel: "Revogar sessão",
+                            tone: "danger",
+                          });
+                          if (confirmed) revoke.mutate(session.id);
+                        }}
                       >
                         Revogar sessão
                       </Button>

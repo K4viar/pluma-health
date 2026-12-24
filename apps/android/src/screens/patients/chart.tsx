@@ -209,21 +209,28 @@ function ClinicalHistory({
         </EmptyState>
       )}
       {filtered.slice(0, limit).map((row) => (
-        <Section key={`${row.kind}:${row.id}`} title={row.kind}>
+        <Section
+          key={`${row.kind}:${row.id}`}
+          title={row.kind}
+          accessibilityLabel={
+            row.consultation
+              ? "Abrir atendimento: " + row.title
+              : row.print
+                ? "Prévia de impressão: " + row.title
+                : undefined
+          }
+          onPress={
+            row.consultation
+              ? () => inspect(row.id)
+              : row.print
+                ? () => {
+                    if (row.print) open({ name: "print", kind: row.print, id: row.id });
+                  }
+                : undefined
+          }
+        >
           <Message>{row.title}</Message>
           <Message>{labCollectionDateLabel(row.date)}</Message>
-          {row.consultation && (
-            <Action label="Abrir atendimento" secondary onPress={() => inspect(row.id)} />
-          )}
-          {row.print && (
-            <Action
-              label="Prévia de impressão"
-              secondary
-              onPress={() => {
-                if (row.print) open({ name: "print", kind: row.print, id: row.id });
-              }}
-            />
-          )}
         </Section>
       ))}
       {limit < filtered.length && (

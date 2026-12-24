@@ -2,7 +2,7 @@ import { CalculatorDateInput } from "@pluma/medcalc-ui/shared/components/calcula
 import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Button,
   Field,
@@ -12,6 +12,7 @@ import {
   Textarea,
 } from "../../components/ui/primitives";
 import { createAppointment, queryKeys } from "../../lib/api";
+import { RegistrationForm } from "../patients/registration-drawer";
 import * as schedule from "../../lib/api/schedule";
 import { ScheduleReviewField, useScheduleReview } from "./schedule-review";
 import {
@@ -71,6 +72,9 @@ export function NewAppointment({
     { kind: "manual" } | { kind: "suggestions" } | { kind: "slot"; startsAt: string }
   >({ kind: "manual" });
   const [slotDate, setSlotDate] = useState(seed.startsAt.slice(0, 10));
+  // Registration is a step of this same drawer, never a second drawer.
+  const [registering, setRegistering] = useState<string | null>(null);
+  const registrationClose = useRef<() => void>(() => undefined);
   const services = (config.services.data ?? []).filter(
     (item) =>
       item.active &&
@@ -184,6 +188,24 @@ export function NewAppointment({
       </ScheduleDialog>
     );
   }
+  if (registering !== null)
+    return (
+      <ScheduleDialog title="Cadastrar paciente" onClose={() => registrationClose.current()} drawer>
+        <RegistrationForm
+          appointmentPatientName={registering}
+          onRegistered={() => void client.invalidateQueries({ queryKey: queryKeys.patientsRoot })}
+          onCreated={(created) => {
+            setPatient(created);
+            setRegistering(null);
+          }}
+          onBack={() => setRegistering(null)}
+          backLabel="Voltar ao agendamento"
+          onCloseRequestReady={(request) => {
+            registrationClose.current = request;
+          }}
+        />
+      </ScheduleDialog>
+    );
   return (
     <ScheduleDialog title="Novo agendamento" onClose={onClose} drawer>
       <form
@@ -193,7 +215,12 @@ export function NewAppointment({
           if (patient && canBook && !create.isPending) create.mutate(patient);
         }}
       >
-        <PatientPicker selected={patient} onSelect={setPatient} canRegister={canRegisterPatient} />
+        <PatientPicker
+          selected={patient}
+          onSelect={setPatient}
+          canRegister={canRegisterPatient}
+          onRegisterRequest={setRegistering}
+        />
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Profissional">
             <Select

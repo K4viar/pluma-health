@@ -323,7 +323,7 @@ export function CommandPalette({
                     id={`${listId}-${index}`}
                     role="option"
                     aria-selected={selected}
-                    className={`flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-md px-3 py-1.5 text-left text-sm transition-[background-color,color] duration-[var(--motion-duration-fast)] md:min-h-9 ${selected ? "bg-clinical-primary/10 text-clinical-primary" : "text-clinical-text hover:bg-clinical-surface-subtle"}`}
+                    className={`flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-md px-3 py-1.5 text-left text-sm transition-[background-color,color] duration-[var(--motion-duration-fast)] lg:min-h-9 ${selected ? "bg-clinical-primary/10 text-clinical-primary" : "text-clinical-text hover:bg-clinical-surface-subtle"}`}
                     onClick={() => execute(command)}
                   >
                     <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center">

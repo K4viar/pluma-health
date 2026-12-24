@@ -28,6 +28,7 @@ import {
   Select,
   Textarea,
 } from "../../components/ui/primitives";
+import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
 import { useAccessScope } from "../../lib/access-scope";
 import {
   getSession,
@@ -80,8 +81,6 @@ function EncountersList() {
   };
   const [renaming, setRenaming] = useState<GlobalEncounter | null>(null);
   const [rename, setRename] = useState("");
-  const [trash, setTrash] = useState<readonly GlobalEncounter[]>([]);
-  const [reason, setReason] = useState("");
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const canWrite = roleHasPermission(session.data?.user?.role ?? "viewer", "clinical:write");
   const debouncedSearch = useDebouncedValue(search, 200);
@@ -111,7 +110,8 @@ function EncountersList() {
       action:
         | { type: "rename"; row: GlobalEncounter; title: string }
         | { type: "restore"; row: GlobalEncounter }
-        | { type: "trash"; rows: readonly GlobalEncounter[]; reason?: string | undefined },
+        | { type: "restoreMany"; rows: readonly GlobalEncounter[] }
+        | { type: "trash"; rows: readonly GlobalEncounter[] },
     ) => {
       if (action.type === "rename")
         await updateConsultation(action.row.id, {
@@ -119,9 +119,16 @@ function EncountersList() {
           expectedUpdatedAt: action.row.updatedAt,
         });
       if (action.type === "restore") await restoreConsultation(action.row.id);
+      if (action.type === "restoreMany") {
+        const results = await Promise.allSettled(
+          action.rows.map(({ id }) => restoreConsultation(id)),
+        );
+        const failure = results.find((result) => result.status === "rejected");
+        if (failure) throw failure.reason;
+      }
       if (action.type === "trash") {
         const results = await Promise.allSettled(
-          action.rows.map(({ id }) => trashConsultation(id, action.reason)),
+          action.rows.map(({ id }) => trashConsultation(id)),
         );
         const failure = results.find((result) => result.status === "rejected");
         if (failure) throw failure.reason;
@@ -129,23 +136,32 @@ function EncountersList() {
     },
     onSuccess: (_data, action) => {
       setRenaming(null);
-      setTrash([]);
       setSelected(new Set());
-      if (action.type === "restore") {
+      if (action.type === "restore" || action.type === "restoreMany") {
         toast({ title: "Atendimento restaurado", tone: "success" });
       }
       if (action.type === "trash") {
+        // Trashing is reversible (Restaurar exists), so it runs directly and
+        // offers Desfazer instead of a confirmation modal. The old reason
+        // field was optional, not an audit requirement.
+        const rows = action.rows;
         toast({
           title:
-            action.rows.length === 1
+            rows.length === 1
               ? "Atendimento enviado para a lixeira"
-              : `${action.rows.length} atendimentos enviados para a lixeira`,
+              : `${rows.length} atendimentos enviados para a lixeira`,
           tone: "success",
+          action: {
+            label: "Desfazer",
+            onClick: () => change.mutate({ type: "restoreMany", rows }),
+          },
         });
       }
     },
     onSettled: (_data, _error, action) =>
-      refresh(action.type === "trash" ? action.rows : [action.row]),
+      refresh(
+        action.type === "trash" || action.type === "restoreMany" ? action.rows : [action.row],
+      ),
   });
   const rows = encounters.data?.encounters ?? [];
   const chosen = rows.filter(({ id }) => selected.has(id));
@@ -286,11 +302,8 @@ function EncountersList() {
             {selecting && chosen.length > 0 && (
               <Button
                 variant="secondary"
-                onClick={() => {
-                  change.reset();
-                  setReason("");
-                  setTrash(chosen);
-                }}
+                disabled={change.isPending}
+                onClick={() => change.mutate({ type: "trash", rows: chosen })}
               >
                 Enviar selecionados para lixeira ({chosen.length})
               </Button>
@@ -320,7 +333,11 @@ function EncountersList() {
       {rows.length > 0 && (
         <ul className="divide-y divide-clinical-border rounded-xl border border-clinical-border bg-clinical-surface">
           {rows.map((row) => (
-            <li key={row.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+            <li
+              key={row.id}
+              className={`flex flex-wrap items-center gap-3 px-4 py-3 ${trashed ? "" : clickableRowClass}`}
+              onClick={trashed ? undefined : rowActivationHandler(() => void open(row))}
+            >
               {selecting && (
                 <input
                   aria-label={`Selecionar ${row.title}, ${row.patientName}`}
@@ -339,7 +356,7 @@ function EncountersList() {
                   <p className="font-semibold">{row.title}</p>
                 ) : (
                   <button
-                    className="rounded text-left font-semibold hover:underline focus-visible:outline-2"
+                    className="inline-flex min-h-10 items-center rounded text-left font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
                     type="button"
                     onClick={() => void open(row)}
                   >
@@ -364,16 +381,13 @@ function EncountersList() {
                       Restaurar
                     </Button>
                   )
-                ) : (
+                ) : canWrite ? (
                   <DropdownMenu
                     label={`Ações de ${row.title}`}
                     align="end"
                     trigger={<MoreHorizontal size={19} aria-hidden="true" />}
                     triggerClassName="flex size-11 items-center justify-center hover:bg-clinical-surface-subtle"
                   >
-                    <DropdownMenuItem onClick={() => void open(row)}>
-                      Abrir atendimento
-                    </DropdownMenuItem>
                     {canWrite && (
                       <DropdownMenuItem
                         onClick={() => {
@@ -385,7 +399,7 @@ function EncountersList() {
                           }
                         }}
                       >
-                        Renomear
+                        {row.status === "in_progress" ? "Editar informações" : "Renomear"}
                       </DropdownMenuItem>
                     )}
                     {canWrite && row.status === "in_progress" && (
@@ -395,23 +409,19 @@ function EncountersList() {
                     )}
                     {canWrite && (
                       <DropdownMenuItem
-                        onClick={() => {
-                          change.reset();
-                          setReason("");
-                          setTrash([row]);
-                        }}
+                        onClick={() => change.mutate({ type: "trash", rows: [row] })}
                       >
                         Enviar para lixeira
                       </DropdownMenuItem>
                     )}
                   </DropdownMenu>
-                )}
+                ) : null}
               </div>
             </li>
           ))}
         </ul>
       )}
-      {change.error && !renaming && !trash.length && <p role="alert">{change.error.message}</p>}
+      {change.error && !renaming && <p role="alert">{change.error.message}</p>}
       {canWrite && (creating || createRequested) && (
         <StartEncounterDialog
           close={closeCreate}
@@ -453,43 +463,6 @@ function EncountersList() {
               </Button>
               <Button type="submit" disabled={change.isPending || rename.trim().length < 2}>
                 Salvar título
-              </Button>
-            </div>
-          </form>
-        </dialog>
-      )}
-      {canWrite && trash.length > 0 && (
-        <dialog
-          ref={showDialog}
-          className={dialogClass}
-          aria-label="Enviar para lixeira"
-          onCancel={() => setTrash([])}
-        >
-          <form
-            className="grid gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              change.mutate({ type: "trash", rows: trash, reason: reason.trim() || undefined });
-            }}
-          >
-            <h2 className="text-lg font-semibold">Enviar para lixeira</h2>
-            <p>
-              {trash.length === 1 ? trash[0]?.title : `${trash.length} atendimentos selecionados`}
-            </p>
-            <Field label="Motivo (opcional)">
-              <Textarea
-                value={reason}
-                maxLength={500}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </Field>
-            {change.error && <p role="alert">{change.error.message}</p>}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => setTrash([])}>
-                Cancelar
-              </Button>
-              <Button type="submit" variant="danger" disabled={change.isPending}>
-                Confirmar envio
               </Button>
             </div>
           </form>

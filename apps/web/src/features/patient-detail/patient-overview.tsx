@@ -152,7 +152,14 @@ function PreviewList({
     <>
       <ul className="divide-y divide-clinical-border">
         {rows.slice(0, visibleLimit).map((row) => (
-          <li key={row.id} className="min-w-0 py-2 first:pt-0 last:pb-0">
+          <li
+            key={row.id}
+            className={`min-w-0 py-2 first:pt-0 last:pb-0 ${
+              row.action
+                ? "relative -mx-2 rounded-md px-2 transition-colors duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle focus-within:bg-clinical-surface-subtle focus-within:ring-2 focus-within:ring-clinical-primary/40"
+                : ""
+            }`}
+          >
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
               <p className="min-w-0 break-words text-sm font-medium text-clinical-text [overflow-wrap:anywhere]">
                 {row.title}
@@ -178,7 +185,11 @@ function PreviewList({
                 {row.detail}
               </p>
             ) : null}
-            {row.action ? <div className="mt-1">{row.action}</div> : null}
+            {row.action ? (
+              <div className="mt-1 [&_a]:after:absolute [&_a]:after:inset-0 [&_a]:after:rounded-md">
+                {row.action}
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>

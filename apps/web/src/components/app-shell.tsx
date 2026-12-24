@@ -491,7 +491,7 @@ function SidebarContents({
                   )}
                 </>
               }
-              triggerClassName={`btn-primary btn-tactile flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md text-[length:var(--font-size-ui)] font-medium md:min-h-8 ${collapsed ? "justify-center" : "px-3"}`}
+              triggerClassName={`btn-primary btn-tactile flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md text-[length:var(--font-size-ui)] font-medium lg:min-h-8 ${collapsed ? "justify-center" : "px-3"}`}
             >
               {items.map((item) => (
                 <DropdownMenuItem
@@ -535,7 +535,7 @@ function SidebarContents({
                     collapsed ? (to === "/" && !native ? "Painel" : labelLocal) : undefined
                   }
                   title={collapsed ? labelLocal : undefined}
-                  className={`flex min-h-9 items-center gap-2 rounded-md border border-transparent text-[length:var(--font-size-ui)] font-medium text-clinical-muted transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle hover:text-clinical-text active:scale-[0.985] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary md:min-h-8 [&.active]:border-clinical-border [&.active]:bg-clinical-surface [&.active]:text-clinical-primary [&.active]:soft-shadow ${collapsed ? "justify-center" : "px-2"}`}
+                  className={`flex min-h-10 items-center gap-2 rounded-md border border-transparent text-[length:var(--font-size-ui)] font-medium text-clinical-muted transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle hover:text-clinical-text active:scale-[0.985] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary lg:min-h-8 [&.active]:border-clinical-border [&.active]:bg-clinical-surface [&.active]:text-clinical-primary [&.active]:soft-shadow ${collapsed ? "justify-center" : "px-2"}`}
                   onClick={onNavigate}
                 >
                   <Icon size={15} aria-hidden="true" className="shrink-0" />

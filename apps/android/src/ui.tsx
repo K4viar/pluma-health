@@ -1,5 +1,6 @@
 import {
   useContext,
+  useId,
   useEffect,
   useRef,
   useState,
@@ -37,6 +38,7 @@ import {
 import { useTheme } from "./theme";
 import { ActivityIcon, type ActivityKind } from "./activity";
 import { ClinicalVisibility } from "./clinical-visibility";
+import { useDialogHost, type DialogConfirmation } from "./dialog-host";
 export { ClinicalVisibility } from "./clinical-visibility";
 
 export type BadgeTone =
@@ -294,25 +296,79 @@ export function Screen({
   );
 }
 
+export function ConfirmationContent({
+  confirmation,
+  onFinish,
+}: {
+  confirmation: DialogConfirmation;
+  onFinish: (button?: DialogConfirmation["buttons"][number]) => void;
+}) {
+  return (
+    <>
+      <Message>{confirmation.message}</Message>
+      {confirmation.buttons.map((button) => (
+        <Action
+          key={button.text}
+          label={button.text ?? "Fechar"}
+          variant={
+            button.style === "cancel"
+              ? "secondary"
+              : button.style === "destructive"
+                ? "danger"
+                : "primary"
+          }
+          onPress={() => onFinish(button)}
+        />
+      ))}
+    </>
+  );
+}
+
+export function ModalConfirmationHost({ backgroundColor }: { backgroundColor?: string }) {
+  const { colors } = useTheme();
+  const hostId = useId();
+  const { confirmation, finish } = useDialogHost(hostId, true);
+  if (!confirmation || !finish) return null;
+  return (
+    <View
+      accessibilityViewIsModal
+      style={[
+        styles.confirmationOverlay,
+        { backgroundColor: backgroundColor ?? colors.surfaceElevated },
+      ]}
+    >
+      <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
+        {confirmation.title}
+      </Text>
+      <ConfirmationContent confirmation={confirmation} onFinish={finish} />
+    </View>
+  );
+}
+
 export function Dialog({
   title,
   subtitle,
   onClose,
   children,
   footer,
+  confirmationHost = true,
 }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  confirmationHost?: boolean;
 }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const visible = useContext(ClinicalVisibility);
+  const hostId = useId();
+  const { confirmation, finish } = useDialogHost(hostId, confirmationHost);
   const close = () => {
     if (!visible) return;
-    if (Keyboard.isVisible()) Keyboard.dismiss();
+    if (confirmation) finish?.();
+    else if (Keyboard.isVisible()) Keyboard.dismiss();
     else onClose();
   };
   return (
@@ -346,23 +402,46 @@ export function Dialog({
           <View style={[styles.dialogHeader, { borderBottomColor: colors.border }]}>
             <View style={styles.dialogHeaderText}>
               <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
-                {title}
+                {confirmation ? confirmation.title : title}
               </Text>
-              {subtitle ? (
+              {subtitle && !confirmation ? (
                 <Text style={[styles.sectionDescription, { color: colors.muted }]}>{subtitle}</Text>
               ) : null}
             </View>
-            <IconButton icon="x" label="Fechar" onPress={onClose} />
+            <IconButton
+              icon="x"
+              label="Fechar"
+              onPress={() => (confirmation ? finish?.() : onClose())}
+            />
           </View>
           <ScrollView
             keyboardShouldPersistTaps="handled"
             style={styles.dialogScroll}
             contentContainerStyle={styles.dialogContent}
           >
-            {children}
+            {confirmation && finish ? (
+              <ConfirmationContent confirmation={confirmation} onFinish={finish} />
+            ) : null}
+            <View
+              accessibilityElementsHidden={Boolean(confirmation)}
+              importantForAccessibility={confirmation ? "no-hide-descendants" : "auto"}
+              style={[styles.dialogBody, confirmation ? styles.hidden : undefined]}
+            >
+              {children}
+            </View>
           </ScrollView>
           {footer ? (
-            <View style={[styles.dialogFooter, { borderTopColor: colors.border }]}>{footer}</View>
+            <View
+              accessibilityElementsHidden={Boolean(confirmation)}
+              importantForAccessibility={confirmation ? "no-hide-descendants" : "auto"}
+              style={[
+                styles.dialogFooter,
+                { borderTopColor: colors.border },
+                confirmation ? styles.hidden : undefined,
+              ]}
+            >
+              {footer}
+            </View>
           ) : null}
         </AnimatedDialogCard>
       </View>
@@ -396,7 +475,7 @@ export function SelectField<T extends string>({
   disabled?: boolean | undefined;
 }) {
   const { colors } = useTheme();
-  const [visible, setVisible] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const selected = options.find(([id]) => id === value)?.[1] ?? "Selecionar";
   return (
     <View style={styles.field}>
@@ -404,37 +483,49 @@ export function SelectField<T extends string>({
       <Pressable
         accessibilityRole="combobox"
         accessibilityLabel={label + ": " + selected}
-        accessibilityState={{ expanded: visible, disabled: Boolean(disabled) }}
+        accessibilityState={{ expanded, disabled: Boolean(disabled) }}
         disabled={disabled}
-        onPress={() => setVisible(true)}
+        onPress={() => setExpanded((current) => !current)}
         style={({ pressed }) => [
           styles.selectInput,
           {
             backgroundColor: pressed ? colors.surfaceSubtle : colors.surface,
-            borderColor: colors.borderStrong,
+            borderColor: expanded ? colors.primary : colors.borderStrong,
             opacity: disabled ? 0.6 : 1,
           },
         ]}
       >
         <Text style={[styles.selectText, { color: colors.text }]}>{selected}</Text>
-        <Icon name="chevron-right" size={16} color={colors.muted} />
+        <View style={expanded ? styles.selectChevronExpanded : undefined}>
+          <Icon name="chevron-right" size={16} color={colors.muted} />
+        </View>
       </Pressable>
-      {visible ? (
-        <Dialog title={label} onClose={() => setVisible(false)}>
+      {expanded ? (
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel={label}
+          style={styles.selectOptions}
+        >
           {options.map(([id, title]) => (
             <Pressable
               key={id}
               accessibilityRole="radio"
+              accessibilityLabel={title}
               accessibilityState={{ checked: value === id }}
               onPress={() => {
                 onChange(id);
-                setVisible(false);
+                setExpanded(false);
               }}
-              style={[
+              style={({ pressed }) => [
                 styles.selectOption,
                 {
-                  backgroundColor: value === id ? colors.primaryTint : colors.surface,
-                  borderColor: colors.border,
+                  backgroundColor:
+                    value === id
+                      ? colors.primaryTint
+                      : pressed
+                        ? colors.surfaceSubtle
+                        : colors.surface,
+                  borderColor: value === id ? colors.primaryBorder : colors.border,
                 },
               ]}
             >
@@ -446,7 +537,7 @@ export function SelectField<T extends string>({
               {value === id && <Icon name="check" size={18} color={colors.primary} />}
             </Pressable>
           ))}
-        </Dialog>
+        </View>
       ) : null}
     </View>
   );
@@ -522,6 +613,8 @@ export function Section({
   action,
   subtle,
   style,
+  onPress,
+  accessibilityLabel,
   children,
 }: {
   title?: string;
@@ -530,24 +623,25 @@ export function Section({
   action?: ReactNode;
   subtle?: boolean;
   style?: StyleProp<ViewStyle>;
+  onPress?: (() => void) | undefined;
+  accessibilityLabel?: string | undefined;
   children: ReactNode;
 }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const stacked = Boolean(action) && (width < 640 || fontScale > 1.2);
-  return (
-    <View
-      style={[
-        subtle ? styles.cardSubtle : styles.card,
-        {
-          backgroundColor: subtle ? colors.surfaceSubtle : colors.surface,
-          borderColor: colors.border,
-          shadowColor: colors.shadowColor,
-          elevation: 0,
-        },
-        style,
-      ]}
-    >
+  const cardStyle = [
+    subtle ? styles.cardSubtle : styles.card,
+    {
+      backgroundColor: subtle ? colors.surfaceSubtle : colors.surface,
+      borderColor: colors.border,
+      shadowColor: colors.shadowColor,
+      elevation: 0,
+    },
+    style,
+  ];
+  const content = (
+    <>
       {title || description || action ? (
         <View style={[styles.sectionHeader, stacked && styles.pageHeaderStacked]}>
           <View style={[styles.sectionHeaderLeft, stacked && { flex: 0 }]}>
@@ -569,7 +663,19 @@ export function Section({
         </View>
       ) : null}
       {children}
-    </View>
+    </>
+  );
+  return onPress ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? title}
+      onPress={onPress}
+      style={({ pressed }) => [...cardStyle, pressed && { backgroundColor: colors.surfaceSubtle }]}
+    >
+      {content}
+    </Pressable>
+  ) : (
+    <View style={cardStyle}>{content}</View>
   );
 }
 
@@ -898,6 +1004,7 @@ export function SearchField({
           accessibilityRole="button"
           accessibilityLabel="Limpar busca"
           onPress={() => onChangeText("")}
+          hitSlop={10}
           style={styles.searchClear}
         >
           <Icon name="x" size={15} color={colors.muted} />
@@ -1458,7 +1565,7 @@ const styles = StyleSheet.create({
   badgeDot: { width: 6, height: 6, borderRadius: 3 },
   badgeText: { fontSize: 11, fontWeight: "500", flexShrink: 1, fontVariant: ["tabular-nums"] },
   selectInput: {
-    minHeight: 40,
+    minHeight: 44,
     borderRadius: radius.lg,
     borderWidth: 1,
     paddingHorizontal: 10,
@@ -1469,7 +1576,7 @@ const styles = StyleSheet.create({
   },
   selectText: { fontSize: 14, flex: 1, minWidth: 0 },
   selectOption: {
-    minHeight: 40,
+    minHeight: 44,
     padding: 10,
     borderRadius: radius.lg,
     borderWidth: 1,
@@ -1497,6 +1604,20 @@ const styles = StyleSheet.create({
   dialogScroll: { flexGrow: 0, flexShrink: 1 },
   dialogContent: { padding: 12, gap: 12 },
   dialogFooter: { padding: 12, borderTopWidth: 1, gap: 6 },
+  dialogBody: { gap: 12 },
+  hidden: { display: "none" },
+  selectOptions: { gap: 6 },
+  selectChevronExpanded: { transform: [{ rotate: "90deg" }] },
+  confirmationOverlay: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    padding: 16,
+    gap: 12,
+    justifyContent: "center",
+  },
   authScroll: {
     flexGrow: 1,
     justifyContent: "center",
@@ -1611,7 +1732,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   searchInput: { flex: 1, minWidth: 0, fontSize: 16, paddingVertical: 8 },
-  searchClear: { padding: 4 },
+  searchClear: {
+    padding: 4,
+    minWidth: 24,
+    minHeight: 24,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   bannerWrap: { alignSelf: "stretch", width: "100%" },
   banner: {
     alignSelf: "stretch",
@@ -1686,7 +1813,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: radius.xl,
     borderWidth: 1,
-    minHeight: 42,
+    minHeight: 44,
   },
   switchCopy: { flex: 1, minWidth: 0, gap: 1 },
   switchLabel: { fontSize: 13, fontWeight: "500" },
@@ -1709,7 +1836,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 5,
     paddingHorizontal: 10,
-    minHeight: 38,
+    minHeight: 44,
     paddingVertical: 8,
     borderBottomWidth: 2,
   },
@@ -1734,7 +1861,7 @@ const styles = StyleSheet.create({
   },
   segmentedItem: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 44,
     borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
@@ -1750,7 +1877,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: 9,
     paddingVertical: 5,
-    minHeight: 32,
+    minHeight: 44,
   },
   chipText: { fontSize: 12, flexShrink: 1 },
   chipCount: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },

@@ -15,6 +15,7 @@ import { consultationAllowsAi } from "@pluma/contracts/consultation";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { ActivityIcon, Panel } from "../../components/ui/primitives";
 import { LazySection } from "../../components/lazy-section";
+import { hasOpenModal, shouldOpenQuickDialog } from "../../components/modal-discard";
 import { onlineManager, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -407,8 +408,8 @@ function ScopedPatientDetail({
       if (
         canWrite &&
         contextReady &&
-        (event.ctrlKey || event.metaKey) &&
-        event.key.toLowerCase() === "k"
+        // Never stack the Omni over another open modal (export, safety add…).
+        shouldOpenQuickDialog(event, hasOpenModal(document))
       ) {
         event.preventDefault();
         setOmniOpen(true);

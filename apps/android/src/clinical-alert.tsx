@@ -1,76 +1,40 @@
+import type { ReactNode } from "react";
 import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import type { AlertButton, AlertOptions } from "react-native";
-import { Action, Dialog, Message } from "./ui";
+  DialogConfirmationProvider,
+  useDialogConfirmation,
+  type ShowDialogConfirmation,
+} from "./dialog-host";
+import { ConfirmationContent, Dialog } from "./ui";
 
-type Confirmation = {
-  title: string;
-  message: string;
-  buttons: readonly AlertButton[];
-  options?: AlertOptions | undefined;
-};
+export function useClinicalAlert(): ShowDialogConfirmation {
+  const context = useDialogConfirmation();
+  if (!context) throw new Error("A confirmação exige uma sessão clínica.");
+  return context.show;
+}
 
-type ShowAlert = (
-  title: string,
-  message: string,
-  buttons: readonly AlertButton[],
-  options?: AlertOptions,
-) => void;
-
-const Alerts = createContext<ShowAlert | null>(null);
-
-export function useClinicalAlert() {
-  const show = useContext(Alerts);
-  if (!show) throw new Error("A confirmação exige uma sessão clínica.");
-  return show;
+function StandaloneConfirmation({ children }: { children: ReactNode }) {
+  const context = useDialogConfirmation();
+  const confirmation = context?.confirmation;
+  return (
+    <>
+      {children}
+      {confirmation && confirmation.targetId === null && context ? (
+        <Dialog
+          confirmationHost={false}
+          title={confirmation.title}
+          onClose={() => context.finish()}
+        >
+          <ConfirmationContent confirmation={confirmation} onFinish={context.finish} />
+        </Dialog>
+      ) : null}
+    </>
+  );
 }
 
 export function ClinicalAlerts({ children }: { children: ReactNode }) {
-  const [confirmation, setConfirmation] = useState<Confirmation>();
-  const pending = useRef<Confirmation | undefined>(undefined);
-  useEffect(() => () => pending.current?.options?.onDismiss?.(), []);
-  const show = useCallback<ShowAlert>((title, message, buttons, options) => {
-    pending.current?.options?.onDismiss?.();
-    const next = { title, message, buttons, options };
-    pending.current = next;
-    setConfirmation(next);
-  }, []);
-  const finish = (button?: AlertButton) => {
-    if (!confirmation || pending.current !== confirmation) return;
-    pending.current = undefined;
-    setConfirmation(undefined);
-    if (button) button.onPress?.();
-    else confirmation.options?.onDismiss?.();
-  };
   return (
-    <Alerts.Provider value={show}>
-      {children}
-      {confirmation && (
-        <Dialog title={confirmation.title} onClose={() => finish()}>
-          <Message>{confirmation.message}</Message>
-          {confirmation.buttons.map((button) => (
-            <Action
-              key={button.text}
-              label={button.text ?? "OK"}
-              variant={
-                button.style === "cancel"
-                  ? "secondary"
-                  : button.style === "destructive"
-                    ? "danger"
-                    : "primary"
-              }
-              onPress={() => finish(button)}
-            />
-          ))}
-        </Dialog>
-      )}
-    </Alerts.Provider>
+    <DialogConfirmationProvider>
+      <StandaloneConfirmation>{children}</StandaloneConfirmation>
+    </DialogConfirmationProvider>
   );
 }

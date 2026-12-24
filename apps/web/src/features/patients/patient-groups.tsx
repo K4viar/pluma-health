@@ -2,7 +2,6 @@ import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
 import { Dialog, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useConfirmDialog } from "../../components/confirm-dialog";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 
@@ -111,8 +110,8 @@ export function GroupEditor({
   onClose: () => void;
   onSaved: (id?: string) => void;
 }) {
-  const { confirm, dialog } = useConfirmDialog();
   const { toast } = useToast();
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const client = useQueryClient();
   const [name, setName] = useState(group?.name ?? "");
   const [description, setDescription] = useState(group?.description ?? "");
@@ -139,14 +138,44 @@ export function GroupEditor({
     },
   });
   return (
-    <>
-      <Dialog
-        open
-        title={group ? "Editar grupo" : "Novo grupo"}
-        onClose={() => {
-          if (!save.isPending) onClose();
-        }}
-      >
+    <Dialog
+      open
+      title={
+        confirmingRemove ? "Remover grupo de pacientes?" : group ? "Editar grupo" : "Novo grupo"
+      }
+      onClose={() => {
+        // Esc/Fechar first leaves the removal question, then closes.
+        if (confirmingRemove) setConfirmingRemove(false);
+        else if (!save.isPending) onClose();
+      }}
+    >
+      {confirmingRemove && group ? (
+        <div className="grid gap-4 p-5">
+          <p className="text-sm text-clinical-muted">
+            O grupo "{group.name}" será removido. Os pacientes continuam cadastrados.
+          </p>
+          {save.error && <p role="alert">{save.error.message}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              autoFocus
+              disabled={save.isPending}
+              onClick={() => setConfirmingRemove(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={save.isPending}
+              onClick={() => save.mutate(true)}
+            >
+              Remover grupo
+            </Button>
+          </div>
+        </div>
+      ) : (
         <form
           className="grid gap-4 p-5"
           onSubmit={(event) => {
@@ -184,15 +213,7 @@ export function GroupEditor({
                 type="button"
                 variant="danger"
                 disabled={save.isPending}
-                onClick={async () => {
-                  const approved = await confirm({
-                    title: "Remover grupo de pacientes?",
-                    description: `O grupo "${group.name}" será removido. Os pacientes continuam cadastrados.`,
-                    confirmLabel: "Remover grupo",
-                    tone: "danger",
-                  });
-                  if (approved) save.mutate(true);
-                }}
+                onClick={() => setConfirmingRemove(true)}
               >
                 Remover grupo
               </Button>
@@ -202,8 +223,7 @@ export function GroupEditor({
             </Button>
           </div>
         </form>
-      </Dialog>
-      {dialog}
-    </>
+      )}
+    </Dialog>
   );
 }

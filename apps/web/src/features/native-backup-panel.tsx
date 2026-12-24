@@ -4,6 +4,7 @@ import type { NativeBackupPolicy, NativeJobSummary } from "@pluma/contracts/vaul
 import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
 import { newId } from "@pluma/shared/ids";
 import { ArcRings } from "@pluma/ui";
+import { useConfirmDialog } from "../components/confirm-dialog";
 import { Button, Field, FileInput, Input, Panel } from "../components/ui/primitives";
 import { nativeBackups } from "../lib/api/native-backups";
 import { queryKeys } from "../lib/api/query-keys";
@@ -18,6 +19,7 @@ type RestoreDraft =
   | { kind: "preflight"; source: PreflightSource; jobId: string; confirmation: string };
 
 export function NativeBackupPanel() {
+  const { confirm, dialog } = useConfirmDialog();
   const client = useQueryClient();
   const policy = useQuery({
     queryKey: queryKeys.backupPolicy,
@@ -140,6 +142,7 @@ export function NativeBackupPanel() {
   );
   return (
     <div className="grid gap-6">
+      {dialog}
       {!managed && (
         <Panel>
           <h2 className="text-lg font-semibold">Histórico dos prontuários</h2>
@@ -197,7 +200,20 @@ export function NativeBackupPanel() {
             Criar cópia completa agora
           </Button>
           {!managed && (
-            <Button variant="secondary" onClick={() => discard.mutate()} disabled={restoreBusy}>
+            <Button
+              variant="secondary"
+              disabled={restoreBusy}
+              onClick={async () => {
+                const confirmed = await confirm({
+                  title: "Descartar prévias pendentes?",
+                  description:
+                    "As cópias que ainda aguardam replicação serão descartadas e não poderão ser recuperadas.",
+                  confirmLabel: "Descartar prévias",
+                  tone: "danger",
+                });
+                if (confirmed) discard.mutate();
+              }}
+            >
               Descartar minhas prévias pendentes
             </Button>
           )}

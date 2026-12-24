@@ -9,7 +9,7 @@ import type { ScheduleBlock } from "@pluma/contracts/clinical/schedule";
 import type { Appointment } from "@pluma/contracts/appointment";
 import { civilDate } from "@pluma/shared/agenda-calendar";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";
 import {
   Button,
@@ -18,6 +18,7 @@ import {
   Panel,
   SectionHeader,
 } from "../../components/ui/primitives";
+import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
 import type { listAppointments } from "../../lib/api";
 import { AppointmentActions, type useAppointmentActions } from "./appointment-actions";
 import { formatAppointmentDate, formatAppointmentTime } from "./appointment-editor";
@@ -49,6 +50,7 @@ export function AgendaList({
   offset: number;
   setOffset: (offset: number) => void;
 }) {
+  const navigate = useNavigate();
   const googleBlocks = blocks.filter(
     (block) =>
       block.external &&
@@ -104,7 +106,18 @@ export function AgendaList({
             <article
               key={appointment.id}
               aria-label={`Agendamento de ${appointment.patientName}`}
-              className="grid gap-3 py-3 md:grid-cols-[160px_1fr_auto] md:items-start"
+              className={`-mx-2 grid gap-3 rounded-md px-2 py-3 md:grid-cols-[160px_1fr_auto] md:items-start ${appointment.patientId ? clickableRowClass : ""}`}
+              onClick={
+                appointment.patientId
+                  ? rowActivationHandler(
+                      () =>
+                        void navigate({
+                          to: "/patients/$patientId",
+                          params: { patientId: appointment.patientId as string },
+                        }),
+                    )
+                  : undefined
+              }
             >
               <div className="font-medium text-clinical-text">
                 <div className="text-xs font-normal text-clinical-muted">

@@ -1,7 +1,8 @@
 import type { Appointment } from "@pluma/contracts/appointment";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";
 import { Badge, EmptyState, Panel, SectionHeader } from "../../components/ui/primitives";
+import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
 import { AppointmentActions, type useAppointmentActions } from "../agenda/appointment-actions";
 import { formatAppointmentTime } from "../agenda/appointment-editor";
 
@@ -33,6 +34,7 @@ export function TodayQueue({
   queueFilter: number;
   setQueueFilter: (value: number) => void;
 }) {
+  const navigate = useNavigate();
   const visibleAppointments = appointments.filter((appointment) =>
     matchesQueue(appointment, queueFilters[queueFilter]?.statuses ?? null),
   );
@@ -44,7 +46,7 @@ export function TodayQueue({
         action={
           <Link
             to="/agenda"
-            className="inline-flex min-h-7 items-center rounded-md border border-clinical-border-strong bg-clinical-surface-elevated px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle"
+            className="inline-flex min-h-10 items-center rounded-md border lg:min-h-7 border-clinical-border-strong bg-clinical-surface-elevated px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle"
           >
             Ver agenda completa
           </Link>
@@ -61,7 +63,7 @@ export function TodayQueue({
               type="button"
               aria-pressed={queueFilter === index}
               onClick={() => setQueueFilter(index)}
-              className={`inline-flex min-h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-xs font-medium transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary md:min-h-7 ${queueFilter === index ? "border-clinical-primary/45 bg-clinical-primary/10 text-clinical-primary" : "border-clinical-border bg-clinical-surface-subtle text-clinical-muted hover:text-clinical-text"}`}
+              className={`inline-flex min-h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-xs font-medium transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary lg:min-h-7 ${queueFilter === index ? "border-clinical-primary/45 bg-clinical-primary/10 text-clinical-primary" : "border-clinical-border bg-clinical-surface-subtle text-clinical-muted hover:text-clinical-text"}`}
             >
               {label}{" "}
               <span className="tabular-nums">
@@ -84,7 +86,18 @@ export function TodayQueue({
                 aria-label={`Agendamento de ${appointment.patientName}`}
                 className={`flex min-w-0 flex-col gap-2 rounded-md border border-clinical-border px-2.5 py-2 ${
                   next ? "border-clinical-primary/30 bg-clinical-primary/5" : ""
-                }`}
+                } ${appointment.patientId ? clickableRowClass : ""}`}
+                onClick={
+                  appointment.patientId
+                    ? rowActivationHandler(
+                        () =>
+                          void navigate({
+                            to: "/patients/$patientId",
+                            params: { patientId: appointment.patientId as string },
+                          }),
+                      )
+                    : undefined
+                }
               >
                 <div className="flex min-w-0 items-start gap-3">
                   <div className="w-20 shrink-0 font-medium text-clinical-text">

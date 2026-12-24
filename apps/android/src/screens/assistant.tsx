@@ -22,6 +22,7 @@ import {
   EmptyState,
   Field,
   IconButton,
+  Message,
   Screen,
   SearchField,
   Section,
@@ -132,6 +133,11 @@ export function Assistant({
   const [notice, setNotice] = useState("");
   const search = useSubmittedSearch();
   const cache = useQueryClient();
+  const restoreThread = useMutation({
+    mutationFn: (id: string) =>
+      hub.request(threads + "/" + id + "/restore", assistantThreadSchema, { method: "POST" }),
+    onSuccess: () => cache.invalidateQueries(),
+  });
   const controller = useRef<AssistantRequest | null>(null);
   useEffect(() => () => controller.current?.controller.abort(), []);
   const canWrite = roleHasPermission(user.role, "clinical:write");
@@ -550,6 +556,7 @@ export function Assistant({
           <Action size="sm" variant="secondary" label="Buscar" onPress={search.submit} />
         </View>
       </Section>
+      {restoreThread.error ? <Message error>{restoreThread.error.message}</Message> : null}
       <Load query={list}>
         {(items) => (
           <Section title={mode === "trash" ? "Lixeira do assistente" : "Conversas recentes"}>
@@ -563,23 +570,23 @@ export function Assistant({
                   <Row
                     icon="message-square"
                     title={t.title}
-                    detail={dateTime(t.updatedAt)}
-                    last={index === items.length - 1 && mode !== "trash"}
-                    onPress={mode === "active" ? () => select(t.id) : undefined}
+                    detail={
+                      mode === "trash"
+                        ? dateTime(t.updatedAt) + " · Toque para restaurar"
+                        : dateTime(t.updatedAt)
+                    }
+                    last={index === items.length - 1}
+                    accessibilityLabel={
+                      mode === "trash" ? "Restaurar conversa " + t.title : t.title
+                    }
+                    onPress={
+                      mode === "active"
+                        ? () => select(t.id)
+                        : restoreThread.isPending
+                          ? undefined
+                          : () => restoreThread.mutate(t.id)
+                    }
                   />
-                  {mode === "trash" ? (
-                    <Save
-                      size="sm"
-                      variant="soft"
-                      icon="rotate-ccw"
-                      label="Restaurar conversa"
-                      run={() =>
-                        hub.request(threads + "/" + t.id + "/restore", assistantThreadSchema, {
-                          method: "POST",
-                        })
-                      }
-                    />
-                  ) : null}
                 </View>
               ))
             )}

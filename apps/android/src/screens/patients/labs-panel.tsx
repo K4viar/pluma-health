@@ -129,14 +129,16 @@ export function LabsPanel({
         )}
       {history.error && <Message error>{history.error.message}</Message>}
       {history.data?.labs.map((lab) => (
-        <Section key={lab.id} title={labAnalyteLabel(lab.analyte)}>
+        <Section
+          key={lab.id}
+          title={labAnalyteLabel(lab.analyte)}
+          accessibilityLabel={"Corrigir resultado de " + labAnalyteLabel(lab.analyte)}
+          onPress={canWrite && editing === undefined ? () => begin(lab) : undefined}
+        >
           <Message>{`${labValueLabel(lab.value, lab.unit)} · ${labCollectionDateLabel(lab.measuredAt)}`}</Message>
           {lab.ocrSource?.referenceRange ? (
             <Message muted>{`Ref.: ${lab.ocrSource.referenceRange}`}</Message>
           ) : null}
-          {canWrite && editing === undefined && (
-            <Action label="Corrigir resultado" secondary onPress={() => begin(lab)} />
-          )}
         </Section>
       ))}
       {canWrite && editing === undefined && (

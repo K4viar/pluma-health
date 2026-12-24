@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Star } from "lucide-react";
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
+import { ArrowDown, ArrowUp, Ellipsis, Star } from "lucide-react";
 import { useCallback, useDeferredValue, useId, useRef, useState } from "react";
 import type { DocumentTemplate } from "@pluma/contracts/clinical/library";
 import type { RichTextContent } from "@pluma/contracts/consultation";
@@ -22,6 +23,7 @@ import {
   updateTemplateSection,
   type TemplateSection as Block,
 } from "@pluma/client-runtime/template-sections";
+import { snapshotIsDirty } from "../../components/modal-discard";
 import {
   ClinicalEditor,
   flushClinicalEditor,
@@ -178,17 +180,33 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
         {rows.data?.map((item) => {
           const manage = canWrite && (item.isBuiltin || canManage(item));
           return (
-            <LibraryCard key={item.id}>
+            <LibraryCard
+              key={item.id}
+              onOpen={trashed ? undefined : () => setEditor({ item, preview: true })}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="text-xs text-clinical-muted">
                     {[item.category, item.specialty].filter(Boolean).join(" · ")}
                   </p>
-                  <h3 className="mt-1 font-semibold">{item.title}</h3>
+                  <h3 className="mt-1 font-semibold">
+                    {trashed ? (
+                      item.title
+                    ) : (
+                      <button
+                        type="button"
+                        className="inline-flex min-h-10 items-center rounded text-left hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                        onClick={() => setEditor({ item, preview: true })}
+                      >
+                        {item.title}
+                      </button>
+                    )}
+                  </h3>
                 </div>
                 {canWrite && !trashed ? (
                   <Button
                     variant="ghost"
+                    size="icon"
                     aria-label={
                       item.isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos"
                     }
@@ -237,19 +255,20 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                       Restaurar
                     </Button>
                   ) : null
-                ) : (
-                  <>
-                    <Button variant="ghost" onClick={() => setEditor({ item, preview: true })}>
-                      Visualizar
-                    </Button>
+                ) : manage || (canWrite && !item.purposeTemplate) ? (
+                  <DropdownMenu
+                    label={`Mais ações do modelo ${item.title}`}
+                    align="end"
+                    trigger={<Ellipsis size={19} aria-hidden="true" />}
+                    triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
+                  >
                     {manage && !item.purposeTemplate ? (
-                      <Button variant="ghost" onClick={() => setEditor({ item })}>
+                      <DropdownMenuItem onClick={() => setEditor({ item })}>
                         Editar
-                      </Button>
+                      </DropdownMenuItem>
                     ) : null}
                     {canWrite && !item.purposeTemplate ? (
-                      <Button
-                        variant="ghost"
+                      <DropdownMenuItem
                         disabled={write.isPending}
                         onClick={() =>
                           write.mutate({
@@ -259,11 +278,10 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                         }
                       >
                         {item.isDefault ? "Remover padrão" : "Definir como padrão"}
-                      </Button>
+                      </DropdownMenuItem>
                     ) : null}
                     {manage && item.scope === "personal" ? (
-                      <Button
-                        variant="ghost"
+                      <DropdownMenuItem
                         disabled={write.isPending}
                         onClick={() =>
                           write.mutate({
@@ -272,15 +290,15 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                         }
                       >
                         Tornar da organização
-                      </Button>
+                      </DropdownMenuItem>
                     ) : null}
                     {manage ? (
-                      <Button variant="ghost" onClick={() => setRemove(item)}>
+                      <DropdownMenuItem onClick={() => setRemove(item)}>
                         Enviar para lixeira
-                      </Button>
+                      </DropdownMenuItem>
                     ) : null}
-                  </>
-                )}
+                  </DropdownMenu>
+                ) : null}
               </div>
             </LibraryCard>
           );
@@ -361,6 +379,7 @@ function TemplateEditor({
   const [fieldLabel, setFieldLabel] = useState("");
   const [fieldKind, setFieldKind] = useState<ClinicalTemplateFieldKind>("narrative");
   const [fieldInstruction, setFieldInstruction] = useState("");
+  const [editorEdited, setEditorEdited] = useState(false);
   const formId = useId();
   const editorRef = useRef<Editor | null>(null);
   const captureEditor = useCallback((editor: Editor | null) => {
@@ -380,6 +399,24 @@ function TemplateEditor({
   const validFields =
     fields.length === countClinicalTemplateFields(contentJson) &&
     new Set(fields.map(({ id }) => id)).size === fields.length;
+  const [initialSnapshot] = useState(() => ({
+    title,
+    category,
+    specialty,
+    description,
+    contentJson,
+  }));
+  const dirty =
+    editorEdited ||
+    fieldLabel !== "" ||
+    fieldInstruction !== "" ||
+    snapshotIsDirty(initialSnapshot, {
+      title,
+      category,
+      specialty,
+      description,
+      contentJson,
+    });
   const canSave = Boolean(
     !write.isPending && title.trim() && category.trim() && hasContent && validFields,
   );
@@ -414,6 +451,7 @@ function TemplateEditor({
       title={item ? "Editar modelo" : "Novo modelo"}
       onClose={onClose}
       busy={write.isPending}
+      dirty={dirty}
     >
       <div className="grid gap-4">
         <form
@@ -625,6 +663,9 @@ function TemplateEditor({
             value={draft.document}
             onChange={(document) => setDraft({ mode: "rich", document })}
             onEdit={() => {
+              // Synchronous dirty flag: onChange is debounced, so Esc right
+              // after typing must still ask before discarding.
+              setEditorEdited(true);
               if (!hasContent) flushClinicalEditor(editorRef.current);
             }}
             onReady={captureEditor}

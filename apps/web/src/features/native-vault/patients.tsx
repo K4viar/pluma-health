@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -116,17 +117,27 @@ export function NativePatientsPage() {
           ) : patients.data?.patients.length ? (
             <ul className="mt-4 divide-y divide-clinical-border">
               {patients.data.patients.map((patient) => (
-                <li key={patient.id} className="py-3">
-                  <Link
-                    to="/vault/patients/$patientId"
-                    params={{ patientId: patient.id }}
-                    className="break-words font-medium text-clinical-primary underline underline-offset-4"
-                  >
-                    {patient.fullName}
-                  </Link>
-                  <p className="mt-1 text-sm text-clinical-muted">
-                    CPF {formatCpf(patient.documentId)}
-                  </p>
+                <li
+                  key={patient.id}
+                  className="relative -mx-2 flex items-center gap-2 rounded-md px-2 py-3 transition-colors duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle focus-within:bg-clinical-surface-subtle focus-within:ring-2 focus-within:ring-clinical-primary/40"
+                >
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      to="/vault/patients/$patientId"
+                      params={{ patientId: patient.id }}
+                      className="break-words font-medium text-clinical-primary underline underline-offset-4 after:absolute after:inset-0 after:rounded-md focus-visible:outline-none"
+                    >
+                      {patient.fullName}
+                    </Link>
+                    <p className="mt-1 text-sm text-clinical-muted">
+                      CPF {formatCpf(patient.documentId)}
+                    </p>
+                  </div>
+                  <ChevronRight
+                    size={18}
+                    aria-hidden="true"
+                    className="shrink-0 text-clinical-muted"
+                  />
                 </li>
               ))}
             </ul>

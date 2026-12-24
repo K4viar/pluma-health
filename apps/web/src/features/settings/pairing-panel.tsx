@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useConfirmDialog } from "../../components/confirm-dialog";
 import { Button, Panel } from "../../components/ui/primitives";
 import { listPairingTokens, queryKeys, revokePairingToken } from "../../lib/api";
 import { ConnectDeviceQrCard } from "./connect-qr-card";
 
 export function PairingPanel() {
+  const { confirm, dialog } = useConfirmDialog();
   const client = useQueryClient();
   const tokens = useQuery({ queryKey: queryKeys.pairingTokens, queryFn: listPairingTokens });
   const revoke = useMutation({
@@ -45,7 +47,16 @@ export function PairingPanel() {
                       variant="secondary"
                       size="sm"
                       disabled={revoke.isPending}
-                      onClick={() => revoke.mutate(entry.id)}
+                      onClick={async () => {
+                        const confirmed = await confirm({
+                          title: "Revogar pareamento?",
+                          description:
+                            "Este código de pareamento deixará de funcionar e um novo precisará ser gerado para conectar o dispositivo.",
+                          confirmLabel: "Revogar pareamento",
+                          tone: "danger",
+                        });
+                        if (confirmed) revoke.mutate(entry.id);
+                      }}
                     >
                       Revogar
                     </Button>
@@ -56,6 +67,7 @@ export function PairingPanel() {
           </div>
         ) : null}
       </div>
+      {dialog}
     </Panel>
   );
 }

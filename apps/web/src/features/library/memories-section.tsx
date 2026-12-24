@@ -1,4 +1,6 @@
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
 import { useQuery } from "@tanstack/react-query";
+import { Ellipsis } from "lucide-react";
 import { useState } from "react";
 import type { AssistantMemory, LibraryScope } from "@pluma/contracts/clinical/library";
 import {
@@ -47,12 +49,27 @@ export function MemoriesSection({ createOpen, closeCreate }: LibrarySectionProps
       {rows.data?.length === 0 ? <EmptyState>Nenhuma instrução cadastrada.</EmptyState> : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.data?.map((item) => (
-          <LibraryCard key={item.id}>
+          <LibraryCard
+            key={item.id}
+            onOpen={canManage(item) ? () => setEditor({ item }) : undefined}
+          >
             <p className="text-xs text-clinical-muted">
               {item.scope === "organization" ? "Clínica" : "Pessoal"} ·{" "}
               {item.active ? "Ativa" : "Inativa"}
             </p>
-            <h3 className="font-semibold">{item.title}</h3>
+            <h3 className="font-semibold">
+              {canManage(item) ? (
+                <button
+                  type="button"
+                  className="inline-flex min-h-10 items-center rounded text-left hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                  onClick={() => setEditor({ item })}
+                >
+                  {item.title}
+                </button>
+              ) : (
+                item.title
+              )}
+            </h3>
             <p className="whitespace-pre-wrap break-words text-sm">{item.instruction}</p>
             {canManage(item) ? (
               <div className="flex flex-wrap gap-2">
@@ -68,12 +85,14 @@ export function MemoriesSection({ createOpen, closeCreate }: LibrarySectionProps
                 >
                   {item.active ? "Desativar" : "Ativar"}
                 </Button>
-                <Button variant="ghost" onClick={() => setEditor({ item })}>
-                  Editar
-                </Button>
-                <Button variant="ghost" onClick={() => setRemove(item)}>
-                  Remover
-                </Button>
+                <DropdownMenu
+                  label={`Mais ações da memória ${item.title}`}
+                  align="end"
+                  trigger={<Ellipsis size={19} aria-hidden="true" />}
+                  triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
+                >
+                  <DropdownMenuItem onClick={() => setRemove(item)}>Remover</DropdownMenuItem>
+                </DropdownMenu>
               </div>
             ) : null}
           </LibraryCard>
@@ -117,6 +136,12 @@ function MemoryEditor({
       title={item ? "Editar memória" : "Nova memória"}
       onClose={onClose}
       busy={write.isPending}
+      dirty={
+        title !== (item?.title ?? "") ||
+        instruction !== (item?.instruction ?? "") ||
+        scope !== (item?.scope ?? "personal") ||
+        active !== (item?.active ?? true)
+      }
     >
       <form
         className="grid gap-4"

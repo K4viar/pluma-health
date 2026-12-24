@@ -154,6 +154,7 @@ export function Row({
   icon,
   badge,
   onPress,
+  accessibilityLabel,
   last,
 }: {
   title: string;
@@ -162,6 +163,7 @@ export function Row({
   icon?: IconName | undefined;
   badge?: ReactNode | undefined;
   onPress?: (() => void) | undefined;
+  accessibilityLabel?: string | undefined;
   last?: boolean | undefined;
 }) {
   const { colors } = useTheme();
@@ -192,6 +194,7 @@ export function Row({
     <ScalePressable
       scaleTo={0.985}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? title}
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,

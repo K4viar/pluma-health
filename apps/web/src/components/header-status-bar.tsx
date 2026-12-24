@@ -20,7 +20,7 @@ import { useAccessScope } from "../lib/access-scope";
 import { Badge, Button } from "./ui/primitives";
 
 const pillBase =
-  "btn-tactile btn-surface-press relative inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 md:min-h-7 md:px-2";
+  "btn-tactile btn-surface-press relative inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 lg:min-h-7 lg:px-2";
 
 function webSocketStatusLabel(status: string): string {
   return (
@@ -200,7 +200,7 @@ function ConnectionStatusSection({
             to="/settings"
             search={{ section: "access" }}
             data-popover-close
-            className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-clinical-primary hover:bg-clinical-surface-subtle focus-visible:outline-2"
+            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 lg:min-h-8 text-xs font-medium text-clinical-primary hover:bg-clinical-surface-subtle focus-visible:outline-2"
           >
             <Settings size={13} aria-hidden="true" />
             Configurações e acesso local
@@ -404,7 +404,7 @@ function StatusDotControl({
       testId="header-status-dot"
       align="end"
       className="w-[min(22rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-11 max-sm:w-auto"
-      triggerClassName="flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-clinical-surface-subtle md:min-h-8"
+      triggerClassName="flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-clinical-surface-subtle lg:min-h-8 lg:min-w-9"
       trigger={
         <span
           className="relative inline-flex items-center gap-2"
@@ -506,7 +506,7 @@ export function HeaderStatusBar({
               aria-pressed={helpOpen}
               title="Ajuda rápida e atalhos"
               onClick={onShowHelp}
-              className={`${pillBase} size-9 px-0 md:size-7 md:px-0 ${
+              className={`${pillBase} size-10 px-0 lg:size-7 lg:px-0 ${
                 helpOpen
                   ? "border-clinical-primary/35 bg-clinical-primary/10 text-clinical-primary"
                   : "border-transparent text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text"

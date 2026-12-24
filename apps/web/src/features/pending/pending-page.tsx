@@ -1,12 +1,13 @@
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import type { PendingItem } from "@pluma/contracts/clinical/workspace-ops";
 import { useToast } from "@pluma/ui";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ListTodo, Plus, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { ListSkeleton } from "../../components/page-skeleton";
 import { Badge, Button, EmptyState, Input, Select } from "../../components/ui/primitives";
+import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
 import { getPatient, getSession, queryKeys } from "../../lib/api";
 import {
   type PendingScope,
@@ -26,6 +27,7 @@ const scopes = [
 const priorityTone = { low: "slate", medium: "amber", high: "red" } as const;
 
 export function PendingPage({ patientId }: { patientId?: string | undefined } = {}) {
+  const navigate = useNavigate();
   const { toast } = useToast();
   const [scope, setScope] = useState<PendingScope>(patientId ? "all" : "mine");
   const [status, setStatus] = useState<PendingItem["status"]>("open");
@@ -72,6 +74,22 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
   });
   const tabQueries = { mine, area, all };
   const list = status === "done" || term ? filtered : tabQueries[scope];
+  const restore = useMutation({
+    mutationFn: (item: PendingItem) => workspaceApi.restore("pendingItem", item.id),
+    onSuccess: () => {
+      toast({ title: "Pendência restaurada.", tone: "success" });
+      return Promise.all([
+        client.invalidateQueries({ queryKey: workspaceKey("pending") }),
+        client.invalidateQueries({ queryKey: workspaceKey("trash") }),
+      ]);
+    },
+    onError: (error) =>
+      toast({
+        title: "Não foi possível restaurar a pendência.",
+        description: error.message,
+        tone: "danger",
+      }),
+  });
   const update = useMutation({
     mutationFn: async ({ item, action }: { item: PendingItem; action: "toggle" | "trash" }) => {
       if (action === "trash")
@@ -82,6 +100,8 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
         });
     },
     onSuccess: (_, { item, action }) => {
+      // Trashing is reversible: execute directly and offer Desfazer in the
+      // toast instead of a confirmation modal.
       toast({
         title:
           action === "trash"
@@ -90,6 +110,14 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
               ? "Pendência concluída."
               : "Pendência reaberta.",
         tone: "success",
+        ...(action === "trash"
+          ? {
+              action: {
+                label: "Desfazer",
+                onClick: () => restore.mutate(item),
+              },
+            }
+          : {}),
       });
       return Promise.all([
         client.invalidateQueries({ queryKey: workspaceKey("pending") }),
@@ -195,7 +223,18 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
         {list.data?.items.map((item) => (
           <li
             key={item.id}
-            className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4"
+            className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4 ${item.patientId ? clickableRowClass : ""}`}
+            onClick={
+              item.patientId
+                ? rowActivationHandler(
+                    () =>
+                      void navigate({
+                        to: "/patients/$patientId",
+                        params: { patientId: item.patientId as string },
+                      }),
+                  )
+                : undefined
+            }
           >
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -215,7 +254,7 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
               )}
               {item.patientId && (
                 <Link
-                  className="mt-1 inline-block text-sm text-clinical-primary underline"
+                  className="mt-1 inline-flex min-h-10 items-center text-sm text-clinical-primary underline"
                   to="/patients/$patientId"
                   params={{ patientId: item.patientId }}
                 >
@@ -224,7 +263,7 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
               )}
             </div>
             {canWrite && (
-              <div className="flex flex-wrap gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 <Button
                   variant="secondary"
                   disabled={update.isPending}
@@ -242,14 +281,17 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
                     </>
                   )}
                 </Button>
+                {/* Kept apart from Concluir so a misclick cannot trash the item. */}
                 <Button
                   variant="ghost"
+                  className="ml-6 text-clinical-danger-ink"
                   aria-label={`Enviar ${item.title} para a lixeira`}
                   title="Enviar para a lixeira"
                   disabled={update.isPending}
                   onClick={() => update.mutate({ item, action: "trash" })}
                 >
                   <Trash2 size={16} />
+                  Lixeira
                 </Button>
               </div>
             )}

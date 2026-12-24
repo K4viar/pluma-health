@@ -419,11 +419,11 @@ immediately along with the rest of the application and shows `Conexão protegida
 | --- | --- | --- | --- |
 | `Ctrl+Shift+F8` | Remote Electron on Windows | Revokes local AI execution and cancels any active job | Handled by Electron independently of the signed-in role. |
 | `Ctrl+L` / `Cmd+L` | Anywhere in clinical `AppShell` | Locks session (`POST /api/auth/lock-session` → `/login`) | Keeps vault unlocked; ignores Alt/Shift combos |
-| `Ctrl+K` / `Cmd+K` | Global clinical shell / `/patients/$patientId` / `/calculators/$calculatorId` | Opens global `CommandPalette` anywhere in the shell, **Omni** on `/patients/$patientId` (`clinical:write`), or MedCalc `CalculatorQuickSearch` on `/calculators/$calculatorId` | Context-specific: patient chart and calculator detail keep their dedicated quick dialogs |
+| `Ctrl+K` / `Cmd+K` | Global clinical shell / `/patients/$patientId` / `/calculators/$calculatorId` | Opens global `CommandPalette` anywhere in the shell, **Omni** on `/patients/$patientId` (`clinical:write`), or MedCalc `CalculatorQuickSearch` on `/calculators/$calculatorId` | Context-specific: patient chart and calculator detail keep their dedicated quick dialogs; ignored while another modal is open, so it never stacks a second modal |
 | `Ctrl+S` / `Cmd+S` | Active consultation or open additional document (`clinical:write`) | Saves the mounted evolution or additional document | The active editor's save conditions apply. |
 | `Alt+N` | `/patients/$patientId` | Switches to `?tab=consulta` | Does not auto-start encounter if none is active |
 | `Alt+P` | `/patients/$patientId` | Switches to `?tab=receitas` | Works across all roles (read-only for `viewer`) |
-| `Esc` | Modals, `OmniDialog`, `SafetyQuickAdd` | Closes open modal/quick-add | Blocked while a commit mutation is pending |
+| `Esc` | Modals, `OmniDialog`, `SafetyQuickAdd` | Closes open modal/quick-add | Blocked while a commit mutation is pending; in a dirty editor it first asks "Descartar alterações?" as a state of the same modal |
 | `ArrowLeft` / `ArrowRight` / `Home` / `End` | Patient detail tablist | Moves between the 8 chart tabs | Updates `?tab=...` and restores tab focus |
 | `;` | Editable `ClinicalEditor` | Opens text macro autocomplete. Defaults are `;id`, `;motivo`, `;ef`, and `;conduta`. | Choose a suggestion or press Space after an exact shortcut to expand it. |
 

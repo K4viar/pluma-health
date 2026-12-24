@@ -160,6 +160,11 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
               <Pressable
                 key={appointment.id}
                 accessibilityRole="button"
+                accessibilityLabel={
+                  appointment.patientId
+                    ? "Abrir prontuário de " + appointment.patientName
+                    : "Abrir agenda"
+                }
                 onPress={() =>
                   open(
                     appointment.patientId
@@ -218,7 +223,9 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                     <Save
                       size="sm"
                       icon="clipboard-list"
-                      label={appointment.status === "scheduled" ? "Atender" : "Retomar"}
+                      label={
+                        appointment.status === "scheduled" ? "Atender consulta" : "Retomar consulta"
+                      }
                       run={() => {
                         if (!appointment.patientId) throw new Error("Vincule um paciente.");
                         return hub.consultations.startConsultation({
@@ -234,15 +241,6 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                           initialTab: "consultation",
                         })
                       }
-                    />
-                    <Action
-                      size="sm"
-                      variant="secondary"
-                      label="Prontuário"
-                      onPress={() => {
-                        if (appointment.patientId)
-                          open({ name: "chart", patientId: appointment.patientId });
-                      }}
                     />
                   </ActionRow>
                 ) : null}

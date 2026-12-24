@@ -77,7 +77,8 @@ test("authorizes in a browser popup and displays read-only busy blocks in the ag
   const item = page.getByRole("article", {
     name: "Agendamento de Agendamento sintético de calendário",
   });
-  await item.getByRole("button", { name: "Remarcar", exact: true }).press("Enter");
+  await item.getByRole("button", { name: /Mais ações do agendamento/u }).press("Enter");
+  await item.getByRole("menuitem", { name: "Remarcar", exact: true }).press("Enter");
   await item.getByLabel("Duração (min)", { exact: true }).fill("35");
   const warning = item.getByRole("status").filter({ hasText: "Conflito com o Google Agenda" });
   await expect(warning).toBeVisible();

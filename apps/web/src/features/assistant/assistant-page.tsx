@@ -2,9 +2,11 @@ import { withAsyncCleanup } from "../../lib/async-cleanup";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, MessageCircle, Plus, Search, Trash2 } from "lucide-react";
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
+import { ArrowLeft, Ellipsis, MessageCircle, Plus, Search, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { LoadingNotice } from "../../components/ui/primitives";
+import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
 import { useAccessScope } from "../../lib/access-scope";
 import {
   deleteAssistantThread,
@@ -167,6 +169,7 @@ export function AssistantHistoryPage() {
 }
 
 function ChatHistory() {
+  const navigate = useNavigate();
   const { epoch } = useAccessScope();
   const client = useQueryClient();
   const [search, setSearch] = useState("");
@@ -279,7 +282,17 @@ function ChatHistory() {
       {Boolean(sorted?.length) && (
         <ul className="divide-y divide-clinical-border rounded-xl border border-clinical-border bg-clinical-surface">
           {sorted?.map((thread) => (
-            <li key={thread.id} className="flex flex-wrap items-center gap-2 p-3">
+            <li
+              key={thread.id}
+              className={`flex flex-wrap items-center gap-2 p-3 ${trashed ? "" : clickableRowClass}`}
+              onClick={
+                trashed
+                  ? undefined
+                  : rowActivationHandler(
+                      () => void navigate({ to: "/chat", search: { threadId: thread.id } }),
+                    )
+              }
+            >
               <div className="mr-auto min-w-36 flex-1">
                 {trashed ? (
                   <p className="break-words text-sm font-semibold">{thread.title}</p>
@@ -315,10 +328,13 @@ function ChatHistory() {
                   Restaurar
                 </button>
               ) : (
-                <>
-                  <button
-                    type="button"
-                    className={control}
+                <DropdownMenu
+                  label={`Mais ações da conversa ${thread.title}`}
+                  align="end"
+                  trigger={<Ellipsis size={19} aria-hidden="true" />}
+                  triggerClassName="grid size-10 place-items-center border border-clinical-border bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
+                >
+                  <DropdownMenuItem
                     disabled={pending}
                     onClick={() => {
                       setEditing({ id: thread.id, title: thread.title });
@@ -326,10 +342,8 @@ function ChatHistory() {
                     }}
                   >
                     Renomear
-                  </button>
-                  <button
-                    type="button"
-                    className={control}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
                     disabled={pending}
                     onClick={() => {
                       setConfirmTrash(thread.id);
@@ -337,11 +351,12 @@ function ChatHistory() {
                     }}
                   >
                     Mover para a lixeira
-                  </button>
-                </>
+                  </DropdownMenuItem>
+                </DropdownMenu>
               )}
               {editing?.id === thread.id && (
                 <form
+                  data-row-action
                   className="flex w-full flex-wrap gap-2"
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -378,7 +393,10 @@ function ChatHistory() {
                 </form>
               )}
               {confirmTrash === thread.id && (
-                <div className="flex w-full flex-wrap items-center gap-2 rounded-lg bg-clinical-warning-surface p-2 text-sm">
+                <div
+                  data-row-action
+                  className="flex w-full flex-wrap items-center gap-2 rounded-lg bg-clinical-warning-surface p-2 text-sm"
+                >
                   <span className="mr-auto">Mover esta conversa para a lixeira?</span>
                   <button
                     type="button"

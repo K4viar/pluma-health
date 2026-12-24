@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { auditTypeLabel } from "@pluma/shared/audit-labels";
@@ -358,6 +358,12 @@ export function Alerts({ hub }: Pick<ScreenProps, "hub">) {
     queryKey: ["notifications"],
     queryFn: () => hub.request("/api/notifications", notifications),
   });
+  const cache = useQueryClient();
+  const markRead = useMutation({
+    mutationFn: (id: string) =>
+      hub.request("/api/notifications/" + id + "/read", alertResult, { method: "POST" }),
+    onSuccess: () => cache.invalidateQueries({ queryKey: ["notifications"] }),
+  });
   return (
     <Load query={list}>
       {({ alerts }) => {
@@ -378,6 +384,7 @@ export function Alerts({ hub }: Pick<ScreenProps, "hub">) {
               ) : undefined
             }
           >
+            {markRead.error ? <Message error>{markRead.error.message}</Message> : null}
             {!alerts.length ? (
               <EmptyState icon="bell" title="Nenhum aviso no momento">
                 Você será notificado sobre pendências, agenda e alertas da clínica.
@@ -387,12 +394,27 @@ export function Alerts({ hub }: Pick<ScreenProps, "hub">) {
                 {alerts.map((a) => {
                   const unread = !a.readAt;
                   return (
-                    <View
+                    <Pressable
                       key={a.id}
-                      style={[
+                      accessibilityRole={unread ? "button" : undefined}
+                      accessibilityLabel={
+                        unread
+                          ? a.title +
+                            (a.body ? ". " + a.body : "") +
+                            ". Toque para marcar como lido."
+                          : undefined
+                      }
+                      accessibilityState={unread ? { disabled: markRead.isPending } : undefined}
+                      disabled={!unread || markRead.isPending}
+                      onPress={() => markRead.mutate(a.id)}
+                      style={({ pressed }) => [
                         styles.alertCard,
                         {
-                          backgroundColor: unread ? colors.primaryTintSubtle : colors.surfaceSubtle,
+                          backgroundColor: pressed
+                            ? colors.surfaceSubtle
+                            : unread
+                              ? colors.primaryTintSubtle
+                              : colors.surfaceSubtle,
                           borderColor: unread ? colors.primaryBorder : colors.border,
                         },
                       ]}
@@ -406,22 +428,8 @@ export function Alerts({ hub }: Pick<ScreenProps, "hub">) {
                         </Text>
                       </View>
                       {a.body ? <Message muted>{a.body}</Message> : null}
-                      {unread ? (
-                        <ActionRow>
-                          <Save
-                            size="sm"
-                            variant="secondary"
-                            icon="check"
-                            label="Marcar como lido"
-                            run={() =>
-                              hub.request("/api/notifications/" + a.id + "/read", alertResult, {
-                                method: "POST",
-                              })
-                            }
-                          />
-                        </ActionRow>
-                      ) : null}
-                    </View>
+                      {unread ? <Message muted>Toque para marcar como lido</Message> : null}
+                    </Pressable>
                   );
                 })}
               </View>

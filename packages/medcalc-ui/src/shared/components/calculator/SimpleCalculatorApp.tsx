@@ -101,6 +101,7 @@ export function SimpleCalculatorApp<TInput>({
   const setForm = formState?.setValues ?? setLocalForm;
   usePatientTransfer(form, fields, (inputs) => setForm((previous) => ({ ...previous, ...inputs })));
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const [hasConfirmedDefaults, setHasConfirmedDefaults] = useState(!requiresDefaultConfirmation);
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -182,11 +183,26 @@ export function SimpleCalculatorApp<TInput>({
     };
   }, [hasMobileResultBar]);
 
+  const hasEntries =
+    JSON.stringify(form) !==
+      JSON.stringify(requiresDefaultConfirmation ? {} : buildInitialState(fields)) ||
+    Object.values(touched).some(Boolean);
+  const clearEntries = () => {
+    setConfirmingClear(false);
+    setForm(requiresDefaultConfirmation ? {} : buildInitialState(fields));
+    setHasConfirmedDefaults(true);
+    setTouched({});
+    cancelTransfer?.();
+    clearTransferReceipt?.();
+    caseState?.clearEdited();
+    focusCalculatorInput(formRef.current);
+  };
   const updateField = (
     name: string,
     value: string | undefined,
     clearNames: readonly string[] = [],
   ) => {
+    setConfirmingClear(false);
     setForm((previous) => changeSelectedFormField(previous, name, value, clearNames));
     if (clearNames.length && form[name] !== value) {
       setTouched((previous) => ({
@@ -439,21 +455,46 @@ export function SimpleCalculatorApp<TInput>({
                 </CalculatorNote>
               ) : null}
 
-              <CalculatorActionButton
-                fullWidth
-                className="print:hidden"
-                onClick={() => {
-                  setForm(requiresDefaultConfirmation ? {} : buildInitialState(fields));
-                  setHasConfirmedDefaults(true);
-                  setTouched({});
-                  cancelTransfer?.();
-                  clearTransferReceipt?.();
-                  caseState?.clearEdited();
-                  focusCalculatorInput(formRef.current);
-                }}
-              >
-                Limpar entradas
-              </CalculatorActionButton>
+              {confirmingClear ? (
+                <div
+                  className="grid gap-2 print:hidden"
+                  role="alertdialog"
+                  aria-label="Limpar entradas"
+                >
+                  <p className="text-sm text-clinical-text">
+                    Limpar todas as entradas? Os valores preenchidos serão perdidos.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <CalculatorActionButton
+                      className="flex-1"
+                      autoFocus
+                      onClick={() => setConfirmingClear(false)}
+                    >
+                      Cancelar
+                    </CalculatorActionButton>
+                    <CalculatorActionButton
+                      className="flex-1"
+                      variant="danger"
+                      onClick={clearEntries}
+                    >
+                      Limpar entradas
+                    </CalculatorActionButton>
+                  </div>
+                </div>
+              ) : (
+                <CalculatorActionButton
+                  fullWidth
+                  className="print:hidden"
+                  onClick={() => {
+                    // Inline confirmation state of the button itself, never a
+                    // modal; an untouched form clears without asking.
+                    if (hasEntries) setConfirmingClear(true);
+                    else clearEntries();
+                  }}
+                >
+                  Limpar entradas
+                </CalculatorActionButton>
+              )}
               <CalculatorActionButton
                 type="submit"
                 fullWidth

@@ -13,6 +13,7 @@ import {
   SectionHeader,
   Select,
 } from "../../components/ui/primitives";
+import { useConfirmDialog } from "../../components/confirm-dialog";
 import { getSession, queryKeys } from "../../lib/api";
 import * as schedule from "../../lib/api/schedule";
 import { todayLocalDate } from "../agenda/appointment-editor";
@@ -237,8 +238,10 @@ function LocationsPanel({
     },
   });
   const remove = useMutation({ mutationFn: schedule.removeClinicLocation, onSuccess: invalidate });
+  const { confirm, dialog } = useConfirmDialog();
   return (
     <Panel>
+      {dialog}
       <SectionHeader
         title="Locais de atendimento"
         action={
@@ -279,7 +282,15 @@ function LocationsPanel({
                 type="button"
                 variant="ghost"
                 disabled={remove.isPending}
-                onClick={() => remove.mutate(location.id)}
+                onClick={async () => {
+                  const confirmed = await confirm({
+                    title: "Remover local?",
+                    description: `O local "${location.name}" será removido e deixará de estar disponível para novos agendamentos.`,
+                    confirmLabel: "Remover local",
+                    tone: "danger",
+                  });
+                  if (confirmed) remove.mutate(location.id);
+                }}
               >
                 <Trash2 size={15} aria-hidden="true" /> Remover local
               </Button>

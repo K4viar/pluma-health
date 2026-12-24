@@ -64,13 +64,15 @@ test("clinician completes one linked encounter from note through clinical docume
   const queueItem = page.getByRole("article", {
     name: "Agendamento de Paciente Atendimento E2E",
   });
-  await queueItem.getByRole("button", { name: "Faltou" }).click();
+  await queueItem.getByRole("button", { name: /Mais ações do agendamento/u }).click();
+  await queueItem.getByRole("menuitem", { name: "Faltou" }).click();
   await queueItem.getByLabel("Motivo da falta").fill("Paciente avisou atraso");
   await queueItem.getByRole("button", { name: "Confirmar" }).click();
   await expect(queueItem.getByText("Faltou", { exact: true })).toBeVisible();
   await queueItem.getByRole("button", { name: "Desfazer status" }).click();
   await expect(queueItem.getByText("Agendado", { exact: true })).toBeVisible();
-  await queueItem.getByRole("button", { name: "Cancelar" }).click();
+  await queueItem.getByRole("button", { name: /Mais ações do agendamento/u }).click();
+  await queueItem.getByRole("menuitem", { name: "Cancelar" }).click();
   await queueItem.getByLabel("Motivo do cancelamento").fill("Reagendamento solicitado");
   await queueItem.getByRole("button", { name: "Confirmar" }).click();
   await expect(queueItem.getByText("Cancelado", { exact: true })).toBeVisible();

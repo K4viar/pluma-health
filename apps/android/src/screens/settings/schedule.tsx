@@ -4,7 +4,7 @@ import {
   googleCalendarReadOnlyLabel,
 } from "@pluma/client-runtime/google-calendar";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
@@ -149,13 +149,17 @@ export function Services({ hub, user }: ScreenProps) {
         {(r) =>
           r.length ? (
             r.map((s) => (
-              <Section key={s.id} title={s.name}>
+              <Section
+                key={s.id}
+                title={s.name}
+                accessibilityLabel={"Editar serviço " + s.name}
+                onPress={write ? () => setEdit(s) : undefined}
+              >
                 <Message>
                   {s.category} · {s.durationMinutes} min · {s.active ? "Ativo" : "Inativo"}
                 </Message>
                 {write && (
                   <>
-                    <Action secondary label="Editar" onPress={() => setEdit(s)} />
                     <Save
                       label={s.active ? "Desativar" : "Ativar"}
                       run={() =>
@@ -255,8 +259,9 @@ function Availability({
                       .filter(([d]) => r.weekdays.includes(d))
                       .map(([, l]) => l)
                       .join(", ")}
+                    accessibilityLabel={"Editar faixa " + r.startTime + " – " + r.endTime}
+                    onPress={() => setEdit({ ...r })}
                   />
-                  <Action secondary label="Editar faixa" onPress={() => setEdit({ ...r })} />
                   <Save
                     label="Remover faixa"
                     confirm="Remover esta faixa de disponibilidade?"
@@ -495,6 +500,21 @@ export function ScheduleSettings({ hub, user }: ScreenProps) {
       ),
   });
   const prefs = holidays.data;
+  const cache = useQueryClient();
+  const toggleHoliday = useMutation({
+    mutationFn: (h: typeof holidayOverrideSchema.Type) =>
+      hub.request(path + "holidays", holidayPreferenceSchema, {
+        method: "PUT",
+        body: {
+          blockNationalHolidaysByDefault: prefs?.blockNationalHolidaysByDefault ?? true,
+          overrides: [
+            ...(prefs?.overrides ?? []).filter((x) => x.date !== h.date),
+            { ...h, blocked: !h.blocked },
+          ],
+        },
+      }),
+    onSuccess: () => cache.invalidateQueries(),
+  });
   return (
     <>
       {write && (
@@ -541,29 +561,23 @@ export function ScheduleSettings({ hub, user }: ScreenProps) {
             </>
           )}
         </Load>
+        {toggleHoliday.error ? <Message error>{toggleHoliday.error.message}</Message> : null}
         <Load query={upcoming}>
           {(r) =>
             r.map((h) => (
               <Section key={h.date}>
-                <Row title={h.name} detail={h.date + " · " + (h.blocked ? "Bloqueado" : "Livre")} />
-                {manage && prefs !== undefined && (
-                  <Save
-                    label={h.blocked ? "Liberar feriado" : "Bloquear feriado"}
-                    run={() =>
-                      hub.request(path + "holidays", holidayPreferenceSchema, {
-                        method: "PUT",
-                        body: {
-                          blockNationalHolidaysByDefault:
-                            prefs?.blockNationalHolidaysByDefault ?? true,
-                          overrides: [
-                            ...(prefs?.overrides ?? []).filter((x) => x.date !== h.date),
-                            { ...h, blocked: !h.blocked },
-                          ],
-                        },
-                      })
-                    }
-                  />
-                )}
+                <Row
+                  title={h.name}
+                  detail={h.date + " · " + (h.blocked ? "Bloqueado" : "Livre")}
+                  accessibilityLabel={
+                    (h.blocked ? "Liberar feriado " : "Bloquear feriado ") + h.name
+                  }
+                  onPress={
+                    manage && prefs !== undefined && !toggleHoliday.isPending
+                      ? () => toggleHoliday.mutate(h)
+                      : undefined
+                  }
+                />
               </Section>
             ))
           }

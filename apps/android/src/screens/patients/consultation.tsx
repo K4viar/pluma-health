@@ -1070,12 +1070,18 @@ function CompletedSignedDocumentsHandover({
         <Message muted>Nenhum documento disponível para entrega neste atendimento.</Message>
       ) : null}
       {items.map((item) => (
-        <Section key={item.id} subtle title={item.title}>
-          <Action
-            label="Abrir documento e opções de entrega"
-            disabled={state.kind !== "ready"}
-            onPress={() => open({ name: "print", kind: item.kind, id: item.id })}
-          />
+        <Section
+          key={item.id}
+          subtle
+          title={item.title}
+          accessibilityLabel={"Abrir documento e opções de entrega: " + item.title}
+          onPress={
+            state.kind === "ready"
+              ? () => open({ name: "print", kind: item.kind, id: item.id })
+              : undefined
+          }
+        >
+          <Message muted>Abrir documento e opções de entrega</Message>
         </Section>
       ))}
     </Section>

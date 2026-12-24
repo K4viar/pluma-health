@@ -191,7 +191,12 @@ function LabImportDialog({
     );
 
   return (
-    <LibraryDialog title="Importar laudo (PDF ou foto)" onClose={close} busy={save.isPending}>
+    <LibraryDialog
+      title="Importar laudo (PDF ou foto)"
+      onClose={close}
+      busy={save.isPending}
+      dirty={Boolean(proposal?.rows.length)}
+    >
       <div className="grid gap-4">
         <label className="grid gap-1.5 text-sm font-medium">
           Local do reconhecimento

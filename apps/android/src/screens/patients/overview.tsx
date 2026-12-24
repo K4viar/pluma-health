@@ -383,7 +383,14 @@ export function SafetyPanel({
       })}
       {reviewMutation.error && <Message error>{reviewMutation.error.message}</Message>}
       {rows.data?.entries.map((entry) => (
-        <Section key={entry.id} title={`${categoryLabels[entry.category]} · ${entry.label}`}>
+        <Section
+          key={entry.id}
+          title={`${categoryLabels[entry.category]} · ${entry.label}`}
+          accessibilityLabel={"Editar " + entry.label}
+          onPress={
+            canWrite && editing === undefined && !statusTarget ? () => begin(entry) : undefined
+          }
+        >
           <Message>
             {entry.status === "active"
               ? "Ativo"
@@ -394,7 +401,6 @@ export function SafetyPanel({
           {entry.details && <Message>{entry.details}</Message>}
           {canWrite && editing === undefined && !statusTarget && (
             <>
-              <Action label="Editar" secondary onPress={() => begin(entry)} />
               <Action
                 label={entry.status === "active" ? "Resolver" : "Reativar"}
                 secondary
