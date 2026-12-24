@@ -53,7 +53,6 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
     <section className="grid gap-4">
       <SectionHeader
         title="Bases de conhecimento"
-        description="Protocolos e referências para consulta no cofre local da clínica."
         action={
           canWrite ? (
             <Button onClick={() => setAdding(true)}>Adicionar base de conhecimento</Button>
@@ -270,7 +269,7 @@ function KnowledgeEditor({ onClose }: { onClose: () => void }) {
         </Field>
         <p className="text-sm text-clinical-muted">
           Extração local de até 2 MB e 500 mil caracteres. PDFs com texto podem ter até 200 páginas.
-          O OCR local reconhece até 10 páginas digitalizadas.
+          O OCR reconhece até 10 páginas digitalizadas, no destino escolhido abaixo.
         </p>
         {reading && (
           <Button
@@ -288,7 +287,7 @@ function KnowledgeEditor({ onClose }: { onClose: () => void }) {
         {scan && !reading && (
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="secondary" onClick={() => void upload(scan, "server")}>
-              Usar OCR local
+              Enviar para OCR no servidor da clínica
             </Button>
             <Button
               type="button"

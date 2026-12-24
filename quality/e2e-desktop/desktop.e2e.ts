@@ -487,7 +487,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
         .fill(vaultRecoveryPassphrase);
       const [unlocked] = await Promise.all([
         reopenedPage.waitForResponse(reopenedOrigin + "/api/vault/unlock"),
-        reopenedPage.getByRole("button", { name: "Abrir cofre", exact: true }).click(),
+        reopenedPage.getByRole("button", { name: "Destrancar cofre", exact: true }).click(),
       ]);
       expect(unlocked.ok()).toBe(true);
       await signInAsAdmin(reopenedPage, reopenedOrigin);

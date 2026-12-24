@@ -262,7 +262,8 @@ export function EncounterProposals({
       {generating && !cancelled && (
         <>
           <Message activity="analyze">
-            Gerando proposta… Cloud ZDR segue a política de proteção configurada e autorizada.
+            Gerando proposta… A nuvem sem retenção (ZDR) segue a política de proteção configurada e
+            autorizada.
           </Message>
           <Action
             secondary

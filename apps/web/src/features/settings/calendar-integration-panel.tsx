@@ -50,9 +50,13 @@ export function CalendarPanel({ canBind }: { canBind: boolean }) {
       {data && (
         <div className="grid gap-3">
           <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-            <Badge tone={data.status === "connected" ? "green" : "slate"}>
-              {googleCalendarStatusLabels[data.status]}
-            </Badge>
+            {data.status === "connected" ? (
+              <span className="text-sm text-clinical-muted">
+                {googleCalendarStatusLabels[data.status]}
+              </span>
+            ) : (
+              <Badge tone="slate">{googleCalendarStatusLabels[data.status]}</Badge>
+            )}
             {data.syncing && (
               <span className="inline-flex items-center gap-1.5 text-sm text-clinical-text">
                 <ActivityIcon kind="sync" size={18} />

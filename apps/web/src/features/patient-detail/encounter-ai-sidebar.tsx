@@ -228,11 +228,6 @@ export function EncounterAiSidebar({
               Sugerir prescrições
             </Button>
           </div>
-          {!discoveryEnabled && (
-            <p className="text-sm text-clinical-muted">
-              A descoberta automática está desativada. Você pode escolher uma calculadora acima.
-            </p>
-          )}
           {discovery.change.error && (
             <p role="alert" className="text-sm text-clinical-danger-ink">
               {discovery.change.error.message}
@@ -270,9 +265,6 @@ export function EncounterAiSidebar({
                       : propose.variables?.kind === "score"
                         ? "Analisando critérios e escores…"
                         : "Avaliando protocolos de prescrição…"}
-                  </span>
-                  <span className="text-xs text-clinical-muted">
-                    Cloud ZDR segue a política de proteção configurada e autorizada.
                   </span>
                 </output>
               </div>
@@ -443,7 +435,9 @@ function ReferenceRxSuggestions({
           </p>
         </div>
         {contextual.length > 0 && !manualQuery.trim() ? (
-          <Badge tone="blue">{contextual.length}</Badge>
+          <span className="text-xs text-clinical-muted">
+            {contextual.length} {contextual.length === 1 ? "sugestão" : "sugestões"}
+          </span>
         ) : null}
       </div>
 
@@ -456,7 +450,7 @@ function ReferenceRxSuggestions({
         <Input
           aria-label="Buscar nos protocolos de referência"
           className="pl-8 text-xs"
-          placeholder="Buscar nos 132 protocolos (ex.: gota, herpes, cólica)..."
+          placeholder="Buscar nos protocolos (ex.: gota, herpes, cólica)..."
           value={manualQuery}
           onChange={(event) => setManualQuery(event.target.value)}
         />
@@ -495,7 +489,9 @@ function ReferenceRxSuggestions({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="font-semibold text-clinical-text">{protocol.name}</span>
-                    <Badge tone="slate">{rxSettingLabel(protocol.careSetting)}</Badge>
+                    <span className="text-[11px] text-clinical-muted">
+                      {rxSettingLabel(protocol.careSetting)}
+                    </span>
                   </div>
                   {matchedTerms.length > 0 ? (
                     <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-clinical-muted">

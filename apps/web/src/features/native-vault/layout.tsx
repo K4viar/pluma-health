@@ -16,6 +16,7 @@ import { AppShell } from "../../components/app-shell";
 import { Button, Field, Input, LoadingNotice } from "../../components/ui/primitives";
 import { nativeVault, NativeVaultHttpError } from "../../lib/api/native-vault";
 import { clearNativePrivateQueries, nativeKeys } from "../../lib/native-private-state";
+import { resolveLoadState } from "../../lib/load-state";
 import { useLoginProfile } from "../use-login-profile";
 import { Gate, RecoveryKeyReceiptPanel, VaultAccessForm } from "./access-form";
 
@@ -199,7 +200,7 @@ export function NativeVaultLayout() {
 
   if (lock.isPending || signingOut)
     return (
-      <Gate title={signingOut ? "Encerrando sessão" : "Bloqueando cofre"}>
+      <Gate title={signingOut ? "Encerrando sessão" : "Trancando cofre"}>
         <LoadingNotice kind="assemble" size={26}>
           {signingOut
             ? "Aguarde a confirmação do servidor."
@@ -347,7 +348,7 @@ function InitialAdminForm() {
             onChange={(event) => setSpecialty(event.target.value)}
           />
         </Field>
-        <Field label="Senha">
+        <Field label="Senha do perfil">
           <Input
             type="password"
             autoComplete="new-password"
@@ -420,6 +421,11 @@ function NativeLoginForm() {
   });
 
   const signingIn = pinMutation.isPending || passwordMutation.isPending;
+  const profilesState = resolveLoadState({
+    isError: profilesQuery.isError,
+    isPending: profilesQuery.isPending,
+    isEmpty: login.kind === "select" && login.profiles.length === 0,
+  });
 
   return (
     <Gate
@@ -433,7 +439,16 @@ function NativeLoginForm() {
     >
       <GoogleSignIn />
       <div className="grid gap-4">
-        {profilesQuery.isPending ? (
+        {profilesState === "error" ? (
+          <div className="grid gap-3">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              Não foi possível carregar os perfis.
+            </p>
+            <Button type="button" variant="secondary" onClick={() => void profilesQuery.refetch()}>
+              Tentar novamente
+            </Button>
+          </div>
+        ) : profilesState === "loading" ? (
           <LoadingNotice kind="load">Carregando perfis...</LoadingNotice>
         ) : login.kind === "identifier" ? (
           <form
@@ -455,7 +470,7 @@ function NativeLoginForm() {
                 onChange={(event) => setIdentifier(event.target.value)}
               />
             </Field>
-            <Field label="Senha">
+            <Field label="Senha do perfil">
               <Input
                 type="password"
                 autoComplete="current-password"
@@ -522,7 +537,7 @@ function NativeLoginForm() {
                     {pinMutation.error.message}
                   </p>
                 ) : null}
-                <Button disabled={signingIn || pin.length < 4}>Desbloquear</Button>
+                <Button disabled={signingIn || pin.length < 4}>Entrar</Button>
                 <button
                   type="button"
                   className="text-left text-sm font-medium text-clinical-primary hover:underline"
@@ -541,7 +556,7 @@ function NativeLoginForm() {
                   passwordMutation.mutate({ userId: login.profile.id });
                 }}
               >
-                <Field label="Senha">
+                <Field label="Senha do perfil">
                   <Input
                     type="password"
                     autoComplete="current-password"
@@ -568,7 +583,7 @@ function NativeLoginForm() {
                 ) : null}
               </form>
             ) : (
-              <LoadingNotice kind="load">Carregando perfis...</LoadingNotice>
+              <p className="text-sm text-clinical-muted">Nenhum perfil local cadastrado.</p>
             )}
           </>
         )}

@@ -228,23 +228,28 @@ function PageHeader({
   subtitle,
   icon,
   action,
+  hideTitle,
 }: {
   title: string;
   subtitle?: string | undefined;
   icon?: IconName | undefined;
   action?: ReactNode;
+  hideTitle?: boolean | undefined;
 }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const stacked = Boolean(action) && (width < 640 || fontScale > 1.2);
+  if (hideTitle && !subtitle && !action) return null;
   return (
     <View style={[styles.pageHeader, stacked && styles.pageHeaderStacked]}>
       <View style={[styles.pageHeaderLead, stacked && { flex: 0 }]}>
-        {icon ? <Icon name={icon} size={22} color={colors.muted} /> : null}
+        {icon && !hideTitle ? <Icon name={icon} size={22} color={colors.muted} /> : null}
         <View style={styles.pageHeaderCopy}>
-          <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
-            {title}
-          </Text>
+          {!hideTitle ? (
+            <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
+              {title}
+            </Text>
+          ) : null}
           {subtitle ? (
             <Text style={[styles.pageSubtitle, { color: colors.muted }]}>{subtitle}</Text>
           ) : null}
@@ -265,14 +270,16 @@ export function Screen({
   icon,
   action,
   hideHeader,
+  hideTitle,
   scrollRef,
   children,
 }: {
   title: string;
-  subtitle?: string;
+  subtitle?: string | undefined;
   icon?: IconName;
   action?: ReactNode;
   hideHeader?: boolean;
+  hideTitle?: boolean;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
   children: ReactNode;
 }) {
@@ -287,7 +294,13 @@ export function Screen({
       contentContainerStyle={styles.screen}
     >
       {!hideHeader ? (
-        <PageHeader title={title} subtitle={subtitle} icon={icon} action={action} />
+        <PageHeader
+          title={title}
+          subtitle={subtitle}
+          icon={icon}
+          action={action}
+          hideTitle={hideTitle}
+        />
       ) : null}
       {children}
     </ScrollView>
@@ -976,6 +989,7 @@ export function Message({
   mono,
   strong,
   activity,
+  lines,
 }: {
   children: ReactNode;
   error?: boolean | undefined;
@@ -983,12 +997,14 @@ export function Message({
   mono?: boolean | undefined;
   strong?: boolean | undefined;
   activity?: ActivityKind | undefined;
+  lines?: number | undefined;
 }) {
   const { colors } = useTheme();
   if (error) return <Banner tone="danger">{children}</Banner>;
   const text = (
     <Text
       selectable
+      numberOfLines={lines}
       style={[
         styles.message,
         {

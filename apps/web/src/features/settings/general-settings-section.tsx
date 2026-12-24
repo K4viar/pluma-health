@@ -3,7 +3,6 @@ import { SigningDiagnosticsPanel } from "./signing-diagnostics-panel";
 import { VidaasConnectInstall } from "./vidaas-connect-install";
 import type { UserSession } from "@pluma/contracts/auth";
 import ThemeToggle from "@pluma/medcalc-ui/shared/components/ui/ThemeToggle.tsx";
-import { useTheme } from "@pluma/medcalc-ui/shared/contexts/useTheme";
 import { usePerformanceMode } from "@pluma/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
@@ -14,31 +13,20 @@ import { useClinicalMacros, useEditorPreferences } from "../../lib/editor-prefer
 import { NativeBackupPanel } from "../native-backup-panel";
 import { CalendarPanel } from "./calendar-integration-panel";
 import { SecuritySection } from "./security-section";
-import { settingsRoles } from "./users-panel";
 
 function AppearanceSettingsPanel() {
-  const { theme } = useTheme();
   const performance = usePerformanceMode();
   const performanceInputId = useId();
-  const themeDescription = {
-    light: "Modo claro ativo em todo o prontuário e nas calculadoras.",
-    dark: "Modo escuro ativo em todo o prontuário e nas calculadoras.",
-    system: "Acompanha automaticamente a preferência claro/escuro do sistema operacional.",
-  }[theme];
 
   return (
     <Panel>
       <div className="grid gap-2.5" data-testid="appearance-settings-panel">
-        <div>
-          <h2 className="text-sm font-semibold md:text-base">Aparência</h2>
-          <p className="text-xs text-clinical-muted">Tema visual e animações deste dispositivo.</p>
-        </div>
+        <h2 className="text-sm font-semibold md:text-base">Aparência</h2>
 
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-clinical-border bg-clinical-surface-subtle p-2.5">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-clinical-text md:text-sm">Tema da interface</p>
-            <p className="text-[11px] text-clinical-muted">{themeDescription}</p>
-          </div>
+          <p className="min-w-0 text-xs font-medium text-clinical-text md:text-sm">
+            Tema da interface
+          </p>
           <ThemeToggle />
         </div>
 
@@ -99,10 +87,7 @@ function EditorSettingsPanel() {
   return (
     <Panel>
       <div className="grid gap-2.5">
-        <div>
-          <h2 className="text-sm font-semibold md:text-base">Editor clínico</h2>
-          <p className="text-xs text-clinical-muted">Preferências de leitura deste dispositivo.</p>
-        </div>
+        <h2 className="text-sm font-semibold md:text-base">Editor clínico</h2>
         <div className="grid gap-2.5 rounded-md border border-clinical-border p-2.5 sm:grid-cols-3">
           {editorSettingsFields.map(({ key, label, options }) => (
             <Field key={key} label={label}>
@@ -157,50 +142,15 @@ function EditorSettingsPanel() {
 
 export function GeneralSettingsSection({
   canBindCalendar,
-  connected,
   user,
 }: {
   canBindCalendar: boolean;
-  connected: boolean;
   user: UserSession | null | undefined;
 }) {
   return (
     <>
       <AppearanceSettingsPanel />
       <EditorSettingsPanel />
-      <Panel>
-        <h2 className="text-sm font-semibold md:text-base">Sessão ativa</h2>
-        <dl className="mt-2 divide-y divide-clinical-border/60 text-xs">
-          <div className="flex items-baseline justify-between gap-3 py-1.5">
-            <dt className="text-clinical-muted">Profissional</dt>
-            <dd className="text-right font-medium text-clinical-text">{user?.name ?? "—"}</dd>
-          </div>
-          {user?.crm ? (
-            <div className="flex items-baseline justify-between gap-3 py-1.5">
-              <dt className="text-clinical-muted">CRM / UF</dt>
-              <dd className="text-right font-medium text-clinical-text">{user.crm}</dd>
-            </div>
-          ) : null}
-          {user?.specialty ? (
-            <div className="flex items-baseline justify-between gap-3 py-1.5">
-              <dt className="text-clinical-muted">Especialidade</dt>
-              <dd className="text-right font-medium text-clinical-text">{user.specialty}</dd>
-            </div>
-          ) : null}
-          <div className="flex items-baseline justify-between gap-3 py-1.5">
-            <dt className="text-clinical-muted">Perfil de acesso</dt>
-            <dd className="text-right font-medium text-clinical-text">
-              {settingsRoles.find((role) => role.value === user?.role)?.label ?? "—"}
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-3 py-1.5">
-            <dt className="text-clinical-muted">Conexão em tempo real</dt>
-            <dd className="text-right font-medium text-clinical-text">
-              {connected ? "Conectado" : "Reconectando ao servidor"}
-            </dd>
-          </div>
-        </dl>
-      </Panel>
       {user ? <SecuritySection key={user.id} user={user} /> : null}
       <Panel>
         <h2 className="text-sm font-semibold md:text-base">Assinatura digital ICP-Brasil</h2>

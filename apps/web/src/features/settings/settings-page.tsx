@@ -27,7 +27,6 @@ import {
 } from "../../lib/api";
 import { Button, LoadingNotice, Panel } from "../../components/ui/primitives";
 import { LazySection } from "../../components/lazy-section";
-import { useWebSocketStatus } from "../websocket";
 import { lazy } from "react";
 import { nativeVault } from "../../lib/api/native-vault";
 import { useAccessScope } from "../../lib/access-scope";
@@ -211,7 +210,6 @@ export function SettingsPage() {
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const authenticated = Boolean(session.data?.authenticated);
   const access = useAccessScope();
-  const socket = useWebSocketStatus();
   const user = session.data?.user;
   const manage = Boolean(user && roleHasPermission(user.role, "settings:manage"));
   const canManageUsers = Boolean(user && roleHasPermission(user.role, "users:manage"));
@@ -331,11 +329,7 @@ export function SettingsPage() {
               }
             >
               {activeSection === "general" ? (
-                <GeneralSettingsSection
-                  canBindCalendar={canBindCalendar}
-                  connected={socket.status === "connected"}
-                  user={user}
-                />
+                <GeneralSettingsSection canBindCalendar={canBindCalendar} user={user} />
               ) : null}
 
               {activeSection === "access" && (environment.isError || status.isError) ? (
@@ -399,6 +393,19 @@ export function SettingsPage() {
               {activeSection === "documents" ? (
                 settings.data ? (
                   <DocumentSettingsForm initial={settings.data} editable={manage} />
+                ) : settings.isError ? (
+                  <Panel>
+                    <p role="alert" className="mb-2 text-sm text-clinical-danger-ink">
+                      Não foi possível carregar o cabeçalho de documentos.
+                    </p>
+                    <Button
+                      variant="secondary"
+                      disabled={settings.isFetching}
+                      onClick={() => void settings.refetch()}
+                    >
+                      Tentar novamente
+                    </Button>
+                  </Panel>
                 ) : (
                   <Panel>
                     <LoadingNotice kind="load">Carregando cabeçalho de documentos...</LoadingNotice>

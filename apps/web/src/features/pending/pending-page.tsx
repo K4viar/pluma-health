@@ -23,7 +23,16 @@ const scopes = [
   ["area", "Da minha área"],
   ["all", "Todas"],
 ] as const;
-const priorityTone = { low: "slate", medium: "amber", high: "red" } as const;
+function overdueLabel(item: PendingItem): string | null {
+  if (item.status !== "open" || !item.dueAt) return null;
+  const elapsed = Date.now() - new Date(item.dueAt).getTime();
+  if (!(elapsed > 0)) return null;
+  const hours = Math.floor(elapsed / 3_600_000);
+  if (hours < 1) return "Vencida há menos de 1 hora";
+  if (hours < 24) return `Vencida há ${hours} ${hours === 1 ? "hora" : "horas"}`;
+  const days = Math.floor(hours / 24);
+  return `Vencida há ${days} ${days === 1 ? "dia" : "dias"}`;
+}
 
 export function PendingPage({ patientId }: { patientId?: string | undefined } = {}) {
   const { toast } = useToast();
@@ -150,7 +159,9 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
             >
               {label}
               <span className="rounded-full bg-clinical-bg/20 px-1.5 py-0.5 text-xs tabular-nums">
-                {tabQueries[value].data?.items.length ?? "–"}
+                {tabQueries[value].data
+                  ? `${tabQueries[value].data.items.length} em aberto`
+                  : "– em aberto"}
               </span>
             </button>
           ))}
@@ -199,7 +210,14 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
           >
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <Badge tone={priorityTone[item.priority]}>{priorities[item.priority]}</Badge>
+                {item.priority === "high" ? (
+                  <Badge tone="red">Prioridade alta</Badge>
+                ) : (
+                  <span className="text-xs text-clinical-muted">
+                    Prioridade {priorities[item.priority].toLocaleLowerCase("pt-BR")}
+                  </span>
+                )}
+                {overdueLabel(item) ? <Badge tone="red">{overdueLabel(item)}</Badge> : null}
                 <span className="text-xs text-clinical-muted">{areas[item.area]}</span>
               </div>
               <h2 className="break-words font-semibold">{item.title}</h2>
@@ -209,7 +227,9 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
                 </p>
               )}
               {item.dueAt && (
-                <p className="mt-1 text-sm text-clinical-muted">
+                <p
+                  className={`mt-1 text-sm ${overdueLabel(item) ? "font-medium text-clinical-danger-ink" : "text-clinical-muted"}`}
+                >
                   Prazo: {new Date(item.dueAt).toLocaleString("pt-BR")}
                 </p>
               )}

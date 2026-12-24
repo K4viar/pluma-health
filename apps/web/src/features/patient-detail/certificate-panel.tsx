@@ -264,7 +264,6 @@ export function CertificatePanel({
       >
         <SectionHeader
           title="Atestados"
-          description="Revise identidade e conteúdo antes de emitir."
           action={
             showHistory && !consultationId ? (
               <SectionJump id="certificates-history">
@@ -301,11 +300,7 @@ export function CertificatePanel({
               </Button>
             </div>
           ) : null}
-          <div
-            className={
-              consultationId ? "grid min-w-0 gap-3" : "grid min-w-0 gap-3 xl:grid-cols-[1fr_0.9fr]"
-            }
-          >
+          <div className="grid min-w-0 gap-3">
             <div className="grid gap-3">
               <Field label="Tipo">
                 <Select
@@ -405,13 +400,6 @@ export function CertificatePanel({
                   </Button>
                 ) : null}
               </div>
-            </div>
-            <div className="rounded-md border border-clinical-border bg-clinical-surface-subtle p-4 text-sm text-clinical-text">
-              <h3 className="mb-3 font-semibold">Conferência de conteúdo</h3>
-              <p>
-                A versão completa, com tipo, período, identidade e texto, será preparada pelo
-                servidor para revisão antes de confirmar.
-              </p>
             </div>
           </div>
         </>

@@ -22,6 +22,7 @@ import {
   RecoveryKeyReceiptPanel,
   VaultAccessForm,
 } from "../features/native-vault/access-form";
+import { resolveLoadState } from "../lib/load-state";
 import { Button } from "./ui/primitives";
 
 function subscribeOnline(notify: () => void) {
@@ -279,6 +280,23 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       />
     );
   }
+
+  if (
+    resolveLoadState({
+      // 0/401/423 já são tratados pelo listener de falhas acima.
+      isError: session.isError && ![0, 401, 423].includes(errorStatus(session.error) ?? -1),
+      isPending: !ready,
+    }) === "error"
+  )
+    return (
+      <Gate title="Não foi possível verificar o acesso">
+        <p role="alert" className="mb-4 text-sm text-clinical-muted">
+          O servidor não respondeu à verificação da sessão. Você não foi desconectado — tente
+          reconectar.
+        </p>
+        <Button onClick={() => void session.refetch()}>Reconectar</Button>
+      </Gate>
+    );
 
   if (!ready)
     return (

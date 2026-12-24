@@ -131,8 +131,8 @@ export function VaultSecurityPanel() {
         <div>
           <h2 className="text-lg font-semibold">Segurança do cofre local</h2>
           <p className="mt-1 text-sm text-clinical-muted">
-            Controle os envelopes da chave mestra (VMK) em vault.meta.json, o auto-desbloqueio do
-            SO, o tempo de inatividade e o bloqueio completo do banco criptografado.
+            Senha que protege o cofre, abertura automática neste computador, bloqueio por
+            inatividade e trancamento completo.
           </p>
         </div>
         <Button
@@ -154,12 +154,12 @@ export function VaultSecurityPanel() {
           <p className="text-sm text-clinical-muted">
             {unlockedStatus?.methods.osKeyringAvailable
               ? unlockedStatus.methods.osKeyring
-                ? "Ativo: a VMK pode ser destravada automaticamente usando o chaveiro do sistema."
+                ? "Ativo: o cofre abre automaticamente usando o chaveiro seguro deste computador."
                 : "Disponível, mas desativado neste computador."
               : (unlockedStatus?.methods.osKeyringUnavailableReason ??
                 "Indisponível neste sistema operacional.")}
           </p>
-          <Field label="Senha mestra atual do cofre">
+          <Field label="Senha mestra atual do cofre (mínimo 12 caracteres)">
             <Input
               type="password"
               autoComplete="off"
@@ -246,9 +246,9 @@ export function VaultSecurityPanel() {
             Seletor de perfis na rede local ou Tailscale
           </h3>
           <p className="text-sm text-clinical-muted">
-            Por padrão, a lista clicável de perfis fica visível apenas neste computador (127.0.0.1 /
-            ::1). Em outros equipamentos da rede local ou do Tailscale, os profissionais entram com
-            e-mail ou nome cadastrado e senha sem enumerar perfis.
+            Por padrão, a lista clicável de perfis fica visível apenas neste computador. Em outros
+            equipamentos da rede local ou do Tailscale, cada profissional digita e-mail ou nome
+            cadastrado e senha, sem ver a lista de perfis.
           </p>
           <label className="flex items-start gap-3 text-sm">
             <input
@@ -280,10 +280,10 @@ export function VaultSecurityPanel() {
             <span>Gerar nova Chave de Recuperação</span>
           </div>
           <p className="text-sm text-clinical-muted">
-            Invalida a chave de recuperação anterior e gera uma nova chave de 256 bits para a mesma
-            VMK.
+            Invalida a chave de recuperação anterior e gera uma nova para o mesmo cofre. Guarde a
+            nova chave fora deste computador.
           </p>
-          <Field label="Senha mestra atual do cofre">
+          <Field label="Senha mestra atual do cofre (mínimo 12 caracteres)">
             <Input
               type="password"
               autoComplete="off"
@@ -329,11 +329,11 @@ export function VaultSecurityPanel() {
                   }}
                 >
                   {copiedRecovery ? <Check size={14} /> : <Copy size={14} />}
-                  {copiedRecovery ? "Copiada" : "Copiar"}
+                  {copiedRecovery ? "Chave copiada" : "Copiar chave de recuperação"}
                 </Button>
                 <Button type="button" variant="secondary" onClick={() => window.print()}>
                   <Printer size={14} />
-                  Imprimir
+                  Imprimir chave de recuperação
                 </Button>
               </div>
             </div>
@@ -352,10 +352,10 @@ export function VaultSecurityPanel() {
         <div className="md:col-span-3">
           <h3 className="font-medium text-clinical-text">Trocar senha mestra do cofre</h3>
           <p className="mt-1 text-sm text-clinical-muted">
-            Re-encapsula a mesma VMK com a nova senha mestra sem reescrever os prontuários.
+            Troca a senha que protege o cofre sem reescrever os prontuários.
           </p>
         </div>
-        <Field label="Senha mestra atual">
+        <Field label="Senha mestra atual (mínimo 12 caracteres)">
           <Input
             type="password"
             autoComplete="off"
@@ -365,7 +365,7 @@ export function VaultSecurityPanel() {
             onChange={(event) => setMasterCurrent(event.target.value)}
           />
         </Field>
-        <Field label="Nova senha mestra">
+        <Field label="Nova senha mestra (mínimo 12 caracteres)">
           <Input
             type="password"
             autoComplete="new-password"
@@ -397,9 +397,7 @@ export function VaultSecurityPanel() {
             {rotateMasterMutation.isPending ? (
               <ActivityIcon kind="vault" size={16} className="text-current" />
             ) : null}
-            {rotateMasterMutation.isPending
-              ? "Re-encapsulando senha mestra..."
-              : "Trocar senha mestra"}
+            {rotateMasterMutation.isPending ? "Trocando senha mestra..." : "Trocar senha mestra"}
           </Button>
           {rotateMasterMutation.error ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">
@@ -408,7 +406,7 @@ export function VaultSecurityPanel() {
           ) : null}
           {rotateMasterMutation.isSuccess ? (
             <output className="block text-sm text-clinical-primary">
-              Senha mestra atualizada com a mesma VMK.
+              Senha mestra atualizada.
             </output>
           ) : null}
         </div>

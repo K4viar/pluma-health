@@ -83,7 +83,7 @@ export function Save<T>({
   return (
     <View style={styles.saveWrap}>
       <Action
-        label={mutation.isPending ? "Aguarde…" : label}
+        label={label}
         variant={variant}
         size={size}
         icon={icon}
@@ -94,7 +94,7 @@ export function Save<T>({
           if (confirm)
             showAlert(label, confirm, [
               { text: "Cancelar", style: "cancel" },
-              { text: "Confirmar", onPress: submit },
+              { text: label, onPress: submit },
             ]);
           else submit();
         }}

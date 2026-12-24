@@ -151,10 +151,7 @@ export function Plot({ chart }: { chart: InstrumentChartModel }) {
         ))}
       </View>
       <Section title="Pontos de referência" subtle>
-        <Message>
-          Toque na curva para consultar os pontos fornecidos pelo motor. A idade de cada ponto
-          aparece junto do valor.
-        </Message>
+        <Message muted>Toque na curva para consultar os pontos.</Message>
         {chart.series
           .filter((line) => !hidden.includes(line.id))
           .map((line) => {

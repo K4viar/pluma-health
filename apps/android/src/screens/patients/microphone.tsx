@@ -104,11 +104,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
 
   if (!canWrite) {
     return (
-      <Screen
-        title="Função Microfone"
-        icon="mic"
-        subtitle="Use o celular como microfone da consulta aberta."
-      >
+      <Screen title="Microfone" hideTitle icon="mic">
         <Banner tone="warning">
           Somente perfis com permissão de atendimento clínico podem gravar áudio da consulta.
         </Banner>
@@ -180,10 +176,10 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
 
   return (
     <Screen
-      title="Função Microfone"
+      title="Microfone"
+      hideTitle
       hideHeader={inProgress.length > 0 || Boolean(boundEncounter)}
       icon="mic"
-      subtitle="Abra uma consulta no computador para começar a gravar."
     >
       {activeQuery.error ? (
         <Section>
@@ -228,17 +224,24 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
         <>
           <Section title={boundEncounter.patientName} icon="clipboard-list">
             <View style={styles.badgeRow}>
-              <Badge
-                dot
-                activity={link.connection === "connected" ? undefined : "ping"}
-                tone={link.connection === "connected" ? "green" : "amber"}
-              >
-                {link.connection === "connected" ? "Sincronizado" : "Conectando…"}
-              </Badge>
-              <Badge tone={isFollowingFocused ? "green" : "blue"}>{sourceLabel}</Badge>
-              <Badge tone="slate">
-                {boundEncounter.modality === "telemedicine" ? "Telemedicina" : "Presencial"}
-              </Badge>
+              {link.connection === "connected" ? (
+                <Message muted>
+                  {`Sincronizado · ${sourceLabel} · ${
+                    boundEncounter.modality === "telemedicine" ? "Telemedicina" : "Presencial"
+                  }`}
+                </Message>
+              ) : (
+                <>
+                  <Badge dot activity="ping" tone="amber">
+                    Conectando…
+                  </Badge>
+                  <Message muted>
+                    {`${sourceLabel} · ${
+                      boundEncounter.modality === "telemedicine" ? "Telemedicina" : "Presencial"
+                    }`}
+                  </Message>
+                </>
+              )}
             </View>
             {boundEncounter.encounterTitle && boundEncounter.encounterTitle !== "Atendimento" && (
               <Message muted>{boundEncounter.encounterTitle}</Message>
@@ -378,7 +381,6 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
 
           <Section
             title="Últimas falas transcritas"
-            description="Prévia compacta sincronizada com o prontuário."
             icon="file-text"
             action={
               allFinals.length > 3 ? (
@@ -415,7 +417,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
               <Message muted>
                 {voiceState.phase === "recording" || remoteActive
                   ? "Aguardando as primeiras falas da consulta…"
-                  : "As últimas falas transcritas aparecerão aqui em prévia compacta e no prontuário ao mesmo tempo."}
+                  : "As últimas falas transcritas aparecerão aqui e no prontuário."}
               </Message>
             ) : null}
           </Section>
@@ -468,14 +470,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
                 key={item.encounterId}
                 avatar={item.patientName}
                 title={item.patientName}
-                detail={focusHint}
-                badge={
-                  selected ? (
-                    <Badge tone="green">Conectada</Badge>
-                  ) : isFocused ? (
-                    <Badge tone="blue">Aberta</Badge>
-                  ) : undefined
-                }
+                detail={selected ? `${focusHint} · conectada` : focusHint}
                 last={index === inProgress.length - 1}
                 onPress={
                   selected || localBusy ? undefined : () => setPinnedEncounterId(item.encounterId)

@@ -85,11 +85,14 @@ function EncountersList() {
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const canWrite = roleHasPermission(session.data?.user?.role ?? "viewer", "clinical:write");
   const debouncedSearch = useDebouncedValue(search, 200);
+  const searching = debouncedSearch.trim().length > 0;
   const query = {
     search: debouncedSearch || undefined,
-    month: trashed
-      ? undefined
-      : `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`,
+    // Search spans every month; the month filter only applies to browsing.
+    month:
+      trashed || searching
+        ? undefined
+        : `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`,
     sort,
     status: trashed ? undefined : status,
   };
@@ -165,11 +168,13 @@ function EncountersList() {
         <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
           Atendimentos
         </h1>
-        {canWrite && (
+        {session.isPending ? (
+          <Skeleton className="h-10 w-44" />
+        ) : canWrite ? (
           <Button onClick={() => setCreating(true)}>
             <Plus size={17} /> Novo Atendimento
           </Button>
-        )}
+        ) : null}
       </header>
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-3">
         <div className="relative min-w-48 flex-1">
@@ -182,7 +187,7 @@ function EncountersList() {
             aria-label="Buscar atendimento"
             className="pl-9"
             maxLength={160}
-            placeholder="Buscar atendimento..."
+            placeholder="Buscar atendimento em todos os meses..."
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
@@ -190,7 +195,23 @@ function EncountersList() {
             }}
           />
         </div>
-        {!trashed && (
+        {!trashed && searching && (
+          <span className="flex items-center gap-2 text-sm text-clinical-muted">
+            Busca em todos os meses
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearch("");
+                setSelected(new Set());
+              }}
+            >
+              Limpar busca
+            </Button>
+          </span>
+        )}
+        {!trashed && !searching && (
           <>
             <div className="flex items-center gap-1">
               <Button
@@ -307,15 +328,45 @@ function EncountersList() {
         </output>
       )}
       {encounters.error && (
-        <EmptyState>
-          <p role="alert">{encounters.error.message}</p>
+        <div
+          role="alert"
+          className="rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-4 text-sm text-clinical-danger-ink"
+        >
+          <p className="font-medium">Não foi possível carregar os atendimentos.</p>
+          <p className="mt-1">{encounters.error.message}</p>
           <Button variant="secondary" className="mt-2" onClick={() => void encounters.refetch()}>
             Tentar novamente
           </Button>
-        </EmptyState>
+        </div>
       )}
       {encounters.isSuccess && !rows.length && (
-        <EmptyState>Nenhum atendimento encontrado.</EmptyState>
+        <EmptyState>
+          <span className="grid justify-items-center gap-2">
+            <span>
+              {trashed
+                ? searching
+                  ? "Nenhum atendimento na lixeira corresponde a esta busca."
+                  : "A lixeira está vazia."
+                : searching
+                  ? "Nenhum atendimento corresponde a esta busca em nenhum mês."
+                  : status
+                    ? `Nenhum atendimento ${status === "completed" ? "concluído" : "em andamento"} em ${monthLabel}.`
+                    : `Nenhum atendimento em ${monthLabel}.`}
+            </span>
+            {searching && (
+              <Button
+                variant="secondary"
+                className="mt-2"
+                onClick={() => {
+                  setSearch("");
+                  setSelected(new Set());
+                }}
+              >
+                Limpar busca
+              </Button>
+            )}
+          </span>
+        </EmptyState>
       )}
       {rows.length > 0 && (
         <ul className="divide-y divide-clinical-border rounded-xl border border-clinical-border bg-clinical-surface">
@@ -351,9 +402,11 @@ function EncountersList() {
                 </p>
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-2">
-                <Badge tone={row.status === "completed" ? "slate" : "blue"}>
-                  {row.status === "completed" ? "Concluído" : "Em andamento"}
-                </Badge>
+                {row.status === "completed" ? (
+                  <span className="text-sm text-clinical-muted">Concluído</span>
+                ) : (
+                  <Badge tone="blue">Em andamento</Badge>
+                )}
                 {trashed ? (
                   canWrite && (
                     <Button
@@ -616,6 +669,19 @@ function StartEncounterDialog({
             </Select>
           </Field>
         </div>
+        {templates.error && (
+          <p role="alert" className="text-sm text-clinical-danger-ink">
+            Não foi possível carregar os modelos. Você pode iniciar com a evolução em branco ou{" "}
+            <button
+              type="button"
+              className="font-medium underline"
+              onClick={() => void templates.refetch()}
+            >
+              tentar carregar os modelos novamente
+            </button>
+            .
+          </p>
+        )}
         <Field label="Modelo inicial">
           <Select
             value={effectiveTemplateId}

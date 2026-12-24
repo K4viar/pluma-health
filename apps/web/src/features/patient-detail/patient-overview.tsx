@@ -141,10 +141,12 @@ function PreviewList({
   rows,
   empty,
   limit = 4,
+  moreLabel = "registros",
 }: {
   rows: PreviewRow[];
   empty: string;
   limit?: number;
+  moreLabel?: string;
 }) {
   const [visibleLimit, setVisibleLimit] = useState(limit);
   if (!rows.length) return <Muted>{empty}</Muted>;
@@ -189,12 +191,12 @@ function PreviewList({
           className="mt-2"
           onClick={() => setVisibleLimit(visibleLimit + 20)}
         >
-          Mostrar mais ({rows.length - visibleLimit})
+          Mostrar mais {moreLabel} ({rows.length - visibleLimit})
         </Button>
       ) : null}
       {visibleLimit > limit && rows.length > limit ? (
         <Button size="sm" variant="ghost" className="mt-2" onClick={() => setVisibleLimit(limit)}>
-          Mostrar menos
+          Mostrar menos {moreLabel}
         </Button>
       ) : null}
     </>
@@ -444,7 +446,7 @@ export function PatientOverview({
             className="min-w-0 scroll-mt-36 rounded-card focus-visible:outline-2 focus-visible:outline-clinical-primary"
           >
             <Panel>
-              <SectionHeader title="Resumo clínico" description="Registro do profissional" />
+              <SectionHeader title="Resumo clínico" />
               <ResourceContent query={summary}>
                 {({ clinicalSummary: data }) => (
                   <>
@@ -576,6 +578,7 @@ export function PatientOverview({
                         ),
                       }))}
                       empty="Nenhum agendamento a partir de hoje."
+                      moreLabel="agendamentos"
                     />
                     {total > items.length ? <Muted>{total} agendamentos no total.</Muted> : null}
                     {canWrite ? (
@@ -617,6 +620,7 @@ export function PatientOverview({
                           emphasis: item.priority === "high",
                         }))}
                       empty="Nenhuma pendência vinculada."
+                      moreLabel="pendências"
                     />
                   )}
                 </ResourceContent>
@@ -669,6 +673,7 @@ export function PatientOverview({
                           ...(goal.targetDate ? { date: formatDate(goal.targetDate) } : {}),
                         }))}
                       empty="Nenhuma meta ativa."
+                      moreLabel="metas"
                     />
                   )}
                 </ResourceContent>
@@ -756,6 +761,7 @@ export function PatientOverview({
                       >
                         {verified ? (
                           <VitalsPanel
+                            embedded
                             key={contextKey}
                             consultationId={consultationId}
                             canWrite={canWrite}
@@ -832,9 +838,7 @@ export function PatientOverview({
                       ))}
                     </div>
                     <Disclosure
-                      label={
-                        canWrite ? "Gerenciar segurança e histórico" : "Ver histórico de segurança"
-                      }
+                      label={canWrite ? "Editar segurança" : "Ver histórico de segurança"}
                     >
                       <SafetyEntriesPanel
                         canWrite={canWrite}
@@ -857,7 +861,6 @@ export function PatientOverview({
             <Panel>
               <SectionHeader
                 title="Resultados laboratoriais"
-                description="Resultados mais recentes por analito e unidade; histórico completo disponível abaixo."
                 action={tabAction("exames", "Ir para exames", "patient-lab-results")}
               />
               <ResourceContent query={longitudinal}>
@@ -874,6 +877,7 @@ export function PatientOverview({
                     }))}
                     empty="Nenhum resultado registrado."
                     limit={6}
+                    moreLabel="resultados"
                   />
                 )}
               </ResourceContent>
@@ -889,7 +893,7 @@ export function PatientOverview({
                 </Disclosure>
               ) : null}
               <Disclosure
-                label={canWrite ? "Gerenciar exames laboratoriais" : "Ver histórico laboratorial"}
+                label={canWrite ? "Editar exames laboratoriais" : "Ver histórico laboratorial"}
               >
                 {verified ? (
                   <LabsPanel
@@ -927,6 +931,7 @@ export function PatientOverview({
                             date: formatDateTime(score.acceptedAt),
                           }))}
                         empty="Nenhum escore clínico aceito."
+                        moreLabel="escores"
                       />
                     )}
                   </ResourceContent>
@@ -975,6 +980,7 @@ export function PatientOverview({
                       }))}
                     empty="Nenhum atendimento registrado."
                     limit={3}
+                    moreLabel="atendimentos"
                   />
                 )}
               </ResourceContent>
@@ -988,7 +994,7 @@ export function PatientOverview({
             <Panel>
               <SectionHeader
                 title="Documentos e arquivos"
-                description="Registros emitidos e arquivos arquivados; prescrições não confirmam uso atual."
+                description="Prescrições não confirmam uso atual."
               />
               <div className="divide-y divide-clinical-border">
                 <DocumentPreviewGroup

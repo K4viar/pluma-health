@@ -94,7 +94,7 @@ export function AgendaFilters({
               Mostrando apenas {periodLabel("Dia", dateFilter, [dateFilter])}.
             </span>
             <Button type="button" variant="secondary" onClick={() => updateSearch({ date: null })}>
-              Ver próximos
+              Ver próximos horários
             </Button>
           </div>
         ) : null}

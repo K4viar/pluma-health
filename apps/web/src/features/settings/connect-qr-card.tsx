@@ -10,20 +10,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, Copy, QrCode, RefreshCw, Smartphone, Wifi } from "lucide-react";
 import { useMemo, useState } from "react";
-import { ActivityIcon, Badge, Button, Field, Input, Select } from "../../components/ui/primitives";
+import { ActivityIcon, Button, Field, Input, Select } from "../../components/ui/primitives";
 import { createPairingToken, getEnvironment, queryKeys } from "../../lib/api";
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../../lib/qr-svg";
 import { loadRoutePreference, saveRoutePreference } from "../../lib/saved-routes";
 import { copyText } from "./copy-text";
 
-const providerBadgeMeta: Record<
-  ConnectRouteProvider,
-  { label: string; tone: "green" | "blue" | "amber" | "slate" }
-> = {
-  tailscale: { label: "Tailscale", tone: "green" },
-  lan: { label: "Rede local (LAN)", tone: "blue" },
-  manual: { label: "HTTPS / Personalizado", tone: "blue" },
-  loopback: { label: "Somente este computador", tone: "amber" },
+const providerLabels: Record<ConnectRouteProvider, string> = {
+  tailscale: "Tailscale",
+  lan: "Rede local (LAN)",
+  manual: "HTTPS / Personalizado",
+  loopback: "Somente este computador",
 };
 
 function buildConnectQr(input: {
@@ -136,14 +133,21 @@ export function ConnectDeviceQrCard({
           <div className="flex min-w-0 items-start gap-2" aria-label="Caminhos incluídos no QR">
             <Wifi size={14} className="mt-1 shrink-0 text-clinical-muted" aria-hidden="true" />
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
-              {envRoutes.map((route) => {
-                const meta = providerBadgeMeta[route.provider];
-                return (
-                  <Badge key={route.url} tone={meta.tone}>
-                    {route.label ?? meta.label}: {route.url}
-                  </Badge>
-                );
-              })}
+              {envRoutes.map((route) => (
+                <span
+                  key={route.url}
+                  className={`font-mono text-[11px] break-all ${
+                    route.provider === "loopback"
+                      ? "font-medium text-clinical-warning-ink"
+                      : "text-clinical-muted"
+                  }`}
+                >
+                  {route.provider === "loopback"
+                    ? providerLabels.loopback
+                    : (route.label ?? providerLabels[route.provider])}
+                  : {route.url}
+                </span>
+              ))}
             </div>
           </div>
         ) : null}

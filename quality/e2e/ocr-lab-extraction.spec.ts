@@ -272,7 +272,9 @@ test("reviewed local OCR writes labs shared immediately with the deterministic r
     await source.fill("Rascunho anterior.");
     await library.getByLabel("Arquivo local (PDF, TXT, MD ou CSV)").setInputFiles(upload);
     await expect(source).toHaveValue("Rascunho anterior.");
-    const recognize = library.getByRole("button", { name: "Usar OCR local" });
+    const recognize = library.getByRole("button", {
+      name: "Enviar para OCR no servidor da clínica",
+    });
     const extractionRoute = "**/api/ocr/extract";
     await page.route(extractionRoute, (route) =>
       route.request().method() !== "POST"

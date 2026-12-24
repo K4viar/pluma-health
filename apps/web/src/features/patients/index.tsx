@@ -3,7 +3,7 @@ import { roleHasPermission } from "@pluma/contracts/permissions";
 import { Dialog } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { UserRoundPlus, UsersRound } from "lucide-react";
+import { UserRoundPlus } from "lucide-react";
 import { useState } from "react";
 import { ListSkeleton } from "../../components/page-skeleton";
 import { Button, Field, Textarea } from "../../components/ui/primitives";
@@ -28,7 +28,7 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
   const canWrite = roleHasPermission(session.data?.user?.role ?? "viewer", "patients:write");
 
   const directory = usePatientDirectory();
-  const { groups, refreshPatients, setGroupId, setOffset, total } = directory;
+  const { groups, refreshPatients, setGroupId, setOffset } = directory;
 
   const archive = useMutation({
     mutationFn: ({ id }: { id: string; name: string }) =>
@@ -58,19 +58,9 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
   return (
     <div className="grid w-full gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="grid size-12 place-items-center rounded-2xl bg-clinical-accent-surface text-clinical-primary">
-            <UsersRound size={21} />
-          </span>
-          <div>
-            <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
-              Pacientes
-            </h1>
-            <p className="text-sm text-clinical-muted">
-              {total} {total === 1 ? "paciente" : "pacientes"}
-            </p>
-          </div>
-        </div>
+        <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
+          Pacientes
+        </h1>
         {canWrite && (
           <Button onClick={() => setRegister(true)}>
             <UserRoundPlus size={17} />

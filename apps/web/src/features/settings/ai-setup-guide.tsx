@@ -84,24 +84,15 @@ export function AiSetupGuide({
                   </p>
                 )}
               </div>
-              <Badge
-                tone={
-                  item.state === "connected"
-                    ? "green"
-                    : item.state === "disconnected"
-                      ? "amber"
-                      : "slate"
-                }
-              >
-                {
-                  {
-                    connected: "Disponível",
-                    configured: "Configurado",
-                    disconnected: "Indisponível",
-                    unconfigured: "Sem configuração",
-                  }[item.state]
-                }
-              </Badge>
+              {item.state === "disconnected" || item.state === "unconfigured" ? (
+                <Badge tone={item.state === "disconnected" ? "amber" : "slate"}>
+                  {item.state === "disconnected" ? "Indisponível" : "Sem configuração"}
+                </Badge>
+              ) : (
+                <span className="text-xs text-clinical-muted">
+                  {item.state === "connected" ? "Disponível" : "Configurado"}
+                </span>
+              )}
             </li>
           ))}
         </ul>

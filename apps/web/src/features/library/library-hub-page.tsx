@@ -126,19 +126,16 @@ export function LibraryHubPage() {
           <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
             Biblioteca clínica
           </h1>
-          <p className="mt-1 text-sm text-clinical-muted">
-            Modelos, timbrados e referências para o trabalho da clínica.
-          </p>
         </div>
         {canWrite ? (
           <DropdownMenu
-            label="Criar"
+            label="Criar item da biblioteca"
             className="sm:right-0 sm:left-auto"
             triggerClassName="btn-primary flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium"
             trigger={
               <>
                 <Plus size={17} aria-hidden="true" />
-                Criar
+                Criar item da biblioteca
               </>
             }
           >

@@ -6,7 +6,7 @@ type ConfirmDialogProps = {
   open: boolean;
   title: string;
   description?: string;
-  confirmLabel?: string;
+  confirmLabel: string;
   cancelLabel?: string;
   tone?: "danger" | "primary";
   pending?: boolean;
@@ -23,7 +23,7 @@ export function ConfirmDialog({
   open,
   title,
   description,
-  confirmLabel = "Confirmar",
+  confirmLabel,
   cancelLabel = "Cancelar",
   tone = "primary",
   pending = false,
@@ -39,21 +39,10 @@ export function ConfirmDialog({
       className="max-w-md"
     >
       <div className="flex flex-wrap justify-end gap-2 px-5 py-4" aria-busy={pending}>
-        <Button
-          type="button"
-          variant="secondary"
-          data-dialog-initial-focus={tone === "danger" ? "" : undefined}
-          onClick={onCancel}
-        >
+        <Button type="button" variant="secondary" data-dialog-initial-focus="" onClick={onCancel}>
           {cancelLabel}
         </Button>
-        <Button
-          type="button"
-          variant={tone}
-          data-dialog-initial-focus={tone === "primary" ? "" : undefined}
-          disabled={pending}
-          onClick={onConfirm}
-        >
+        <Button type="button" variant={tone} disabled={pending} onClick={onConfirm}>
           {confirmLabel}
         </Button>
       </div>

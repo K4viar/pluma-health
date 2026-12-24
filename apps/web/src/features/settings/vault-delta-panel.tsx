@@ -7,7 +7,7 @@ import type {
 import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
 import { newId } from "@pluma/shared/ids";
 import { formatDate, formatDateTime } from "@pluma/shared/patient-display";
-import { ArcRings, useToast } from "@pluma/ui";
+import { ArcRings } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import {
@@ -115,7 +115,6 @@ function ConflictValue({ value }: { value: JsonValue }) {
 
 export function VaultDeltaPanel() {
   const client = useQueryClient();
-  const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const notifiedApplyJob = useRef<string | null>(null);
 
@@ -179,9 +178,8 @@ export function VaultDeltaPanel() {
   useEffect(() => {
     if (!applyResult || !applyJobId || notifiedApplyJob.current === applyJobId) return;
     notifiedApplyJob.current = applyJobId;
-    toast({ title: "Delta aplicado ao cofre", tone: "success" });
     void client.invalidateQueries({ queryKey: deltaStatusKey });
-  }, [applyJobId, applyResult, client, toast]);
+  }, [applyJobId, applyResult, client]);
 
   const exportMutation = useMutation({
     mutationFn: async () => {
@@ -209,7 +207,6 @@ export function VaultDeltaPanel() {
     },
     onSuccess: (receipt) => {
       setExportedReceipt(receipt);
-      toast({ title: "Arquivo .plumadelta exportado", tone: "success" });
     },
   });
 
@@ -301,15 +298,19 @@ export function VaultDeltaPanel() {
               mesmo cofre (por exemplo, consultório e casa), sem expor prontuários ou credenciais.
             </p>
           </div>
-          {status ? (
-            <Badge tone={conflictIds.length > 0 ? "amber" : "green"}>
-              {conflictIds.length > 0
-                ? `${conflictIds.length} ${conflictIds.length === 1 ? "conflito pendente" : "conflitos pendentes"}`
-                : "Histórico sincronizado"}
+          {status && conflictIds.length > 0 ? (
+            <Badge tone="amber">
+              {conflictIds.length}{" "}
+              {conflictIds.length === 1 ? "conflito pendente" : "conflitos pendentes"}
             </Badge>
           ) : null}
         </div>
 
+        {!status && !statusQuery.isError ? (
+          <div className="mt-4">
+            <LoadingNotice kind="load">Verificando o estado da sincronização…</LoadingNotice>
+          </div>
+        ) : null}
         {status ? (
           <div className="mt-4 grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-4 text-sm">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -380,7 +381,7 @@ export function VaultDeltaPanel() {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              disabled={busy || (status !== undefined && status.latestDeviceSeq === 0)}
+              disabled={busy || !status || status.latestDeviceSeq === 0}
               onClick={() => exportMutation.mutate()}
               data-testid="delta-export-button"
             >
@@ -471,7 +472,7 @@ export function VaultDeltaPanel() {
                 decorative
                 className="text-clinical-primary"
               />
-              <span>Validando assinatura, integridade Merkle e cadeias do delta...</span>
+              <span>Validando assinatura e integridade do arquivo de sincronização...</span>
             </output>
           ) : null}
 
@@ -596,7 +597,26 @@ export function VaultDeltaPanel() {
           aqui qual versão deve prevalecer com justificativa auditável.
         </p>
 
-        {conflictIds.length > 0 ? (
+        {conflictIds.length === 0 && !status && !statusQuery.isError ? (
+          <div className="mt-3">
+            <LoadingNotice kind="load">Verificando conflitos de sincronização…</LoadingNotice>
+          </div>
+        ) : conflictIds.length === 0 && !status && statusQuery.isError ? (
+          <div className="mt-3 grid justify-items-start gap-2">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              Não foi possível verificar os conflitos de sincronização.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={statusQuery.isFetching}
+              onClick={() => void statusQuery.refetch()}
+            >
+              Tentar novamente
+            </Button>
+          </div>
+        ) : conflictIds.length > 0 ? (
           <ul className="mt-4 grid gap-2" data-testid="delta-conflicts-list">
             {conflictIds.map((streamId) => (
               <li

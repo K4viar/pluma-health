@@ -251,7 +251,7 @@ function ContactDialog({
         </Field>
         {save.error && <p role="alert">{save.error.message}</p>}
         <Button type="submit" disabled={save.isPending}>
-          Salvar
+          Salvar {contactLabels[field].toLocaleLowerCase("pt-BR")}
         </Button>
       </form>
     </Dialog>
@@ -318,7 +318,7 @@ function AcquisitionDialog({
         </Field>
         {save.error && <p role="alert">{save.error.message}</p>}
         <Button type="submit" disabled={save.isPending}>
-          Salvar
+          Salvar como conheceu
         </Button>
       </form>
     </Dialog>

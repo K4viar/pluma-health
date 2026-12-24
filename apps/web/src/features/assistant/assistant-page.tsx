@@ -392,7 +392,7 @@ function ChatHistory() {
                       )
                     }
                   >
-                    Confirmar
+                    Mover para a lixeira
                   </button>
                   <button
                     type="button"

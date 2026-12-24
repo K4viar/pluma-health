@@ -62,7 +62,6 @@ export function AgendaList({
         title={
           dayFilter ? `Horários em ${dateHeader.format(civilDate(dayFilter))}` : "Próximos horários"
         }
-        description={`${total} agendamento(s) encontrado(s).`}
       />
 
       {blocksFailed && (
@@ -166,7 +165,7 @@ export function AgendaList({
             disabled={offset === 0 || appointmentsQuery.isFetching}
             onClick={() => setOffset(Math.max(0, offset - pageSize))}
           >
-            Anterior
+            Página anterior
           </Button>
           <span className="text-clinical-muted">
             Mostrando {offset + 1}–{Math.min(offset + pageSize, total)} de {total}
@@ -176,7 +175,7 @@ export function AgendaList({
             disabled={offset + pageSize >= total || appointmentsQuery.isFetching}
             onClick={() => setOffset(offset + pageSize)}
           >
-            Próxima
+            Próxima página
           </Button>
         </div>
       ) : null}

@@ -141,7 +141,11 @@ export function LibraryRemoveDialog({
   const write = useLibraryWrite();
   return (
     <LibraryDialog title={action} onClose={onClose} busy={write.isPending}>
-      <p className="mb-4 text-sm text-clinical-muted">Confirma a remoção de “{name}”?</p>
+      <p className="mb-4 text-sm text-clinical-muted">
+        {action === "Enviar para lixeira"
+          ? `Enviar “${name}” para a lixeira? É possível restaurar depois.`
+          : `${action} “${name}”?`}
+      </p>
       <LibraryError error={write.error} />
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onClose} disabled={write.isPending}>

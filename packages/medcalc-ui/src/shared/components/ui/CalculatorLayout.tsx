@@ -40,7 +40,7 @@ const CalculatorLayout: React.FC<CalculatorLayoutProps> = ({
             className="inline-flex min-h-8 items-center gap-1 rounded-md px-1 -ml-1 text-xs font-medium text-clinical-muted transition-[color,transform] duration-[var(--motion-duration-fast)] hover:text-clinical-text active:translate-y-[0.5px] active:scale-[0.98]"
           >
             <ChevronLeft className="size-4 shrink-0" aria-hidden="true" />
-            Catálogo
+            Voltar ao MedCalc
           </Link>
           <div className="flex items-center gap-1.5">
             {actions}
@@ -88,7 +88,7 @@ const CalculatorLayout: React.FC<CalculatorLayoutProps> = ({
           state={{ hubReturn, hubFocusId, hubAboutSearch: hubReturn?.search }}
           className="inline-block min-h-11 py-3 text-xs underline print:hidden"
         >
-          Sobre e privacidade
+          Sobre o MedCalc
         </Link>
       </footer>
     </div>

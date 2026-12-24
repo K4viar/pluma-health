@@ -209,7 +209,7 @@ export function PatientDirectory({
   });
   if (!canRead)
     return (
-      <Screen title="Pacientes">
+      <Screen title="Pacientes" hideTitle>
         <Message error>Acesso indisponível.</Message>
       </Screen>
     );
@@ -218,11 +218,10 @@ export function PatientDirectory({
   return (
     <Screen
       title="Pacientes"
+      hideTitle
       icon="users"
       subtitle={
-        total === undefined
-          ? "Diretório clínico"
-          : `${total} ${total === 1 ? "paciente" : "pacientes"}`
+        total === undefined ? undefined : `${total} ${total === 1 ? "paciente" : "pacientes"}`
       }
       action={
         canWrite ? (

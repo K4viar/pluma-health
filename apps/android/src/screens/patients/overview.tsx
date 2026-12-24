@@ -203,7 +203,11 @@ function VitalsPanel(props: PatientPanelProps & { consultations?: readonly Consu
   return (
     <Section title="Sinais vitais">
       {draft.notice}
+      {records.isPending && <Message activity="load">Carregando sinais vitais…</Message>}
       {records.error && <Message error>{records.error.message}</Message>}
+      {records.isSuccess && records.data.vitalSigns.length === 0 && (
+        <Message muted>Nenhuma aferição registrada.</Message>
+      )}
       <ClinicalTrends
         title="Evolução dos sinais vitais"
         groups={trendGroups}
@@ -261,7 +265,7 @@ function VitalsPanel(props: PatientPanelProps & { consultations?: readonly Consu
             editable={draft.ready && !save.isPending}
           />
           <Action
-            label="Salvar sinais"
+            label="Salvar sinais vitais"
             disabled={
               !draft.ready ||
               save.isPending ||

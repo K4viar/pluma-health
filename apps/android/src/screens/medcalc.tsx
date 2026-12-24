@@ -16,7 +16,6 @@ import { specializedLimitations } from "@pluma/medcalc-presentation/native-form"
 import type { ScreenProps } from "../navigation";
 import {
   Action,
-  ActionRow,
   Badge,
   EmptyState,
   Banner,
@@ -174,11 +173,7 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
     );
 
   return (
-    <Screen
-      title="MedCalc Hub"
-      icon="calculator"
-      subtitle="Instrumentos clínicos, escores e calculadoras."
-    >
+    <Screen title="Calculadoras" hideTitle icon="calculator">
       <Section>
         <SearchField label="Buscar calculadoras" value={search} onChangeText={setSearch} />
         <SegmentedControl
@@ -332,10 +327,9 @@ function Instrument({
       scrollRef={screenRef}
     >
       <Section>
-        <ActionRow>
-          <Badge tone="primary">{categoryLabel(descriptor.category)}</Badge>
-          <Badge>Versão {descriptor.clinicalVersion}</Badge>
-        </ActionRow>
+        <Message muted>
+          {`${categoryLabel(descriptor.category)} · Versão ${descriptor.clinicalVersion}`}
+        </Message>
         <Action
           secondary
           icon="star"
@@ -764,11 +758,11 @@ function InstrumentForm({
       {panel === "input" && (
         <>
           <Section title="Dados do instrumento">
-            <Banner tone={ready ? "success" : "info"}>
+            <Message muted>
               {ready
                 ? "Dados prontos para avaliação. Campos não informados continuam ausentes."
                 : "Preencha os campos obrigatórios. Nenhuma opção clínica é selecionada automaticamente."}
-            </Banner>
+            </Message>
             {pediatric && !ageGroup && (
               <Message>
                 Informe a idade para mostrar as respostas adequadas ao desenvolvimento.

@@ -208,7 +208,7 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await expect(
     page.getByText("História clínica sintética", { exact: true }).filter({ visible: true }),
   ).toBeVisible();
-  await page.getByText("Gerenciar exames laboratoriais", { exact: true }).click();
+  await page.getByText("Editar exames laboratoriais", { exact: true }).click();
   const labsPanel = page
     .getByRole("heading", { name: "Exames laboratoriais", exact: true })
     .locator("xpath=ancestor::section[1]");
@@ -223,7 +223,7 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await labItem.getByLabel("Motivo da correção").fill("Retificação conforme laudo oficial");
   await labItem.getByRole("button", { name: "Salvar correção" }).click();
   await expect(labsPanel.getByText("1,6 mg/dL")).toBeVisible();
-  await page.getByText("Gerenciar exames laboratoriais", { exact: true }).click();
+  await page.getByText("Editar exames laboratoriais", { exact: true }).click();
   await expect(page.getByRole("button", { name: "Registrar resultado", exact: true })).toBeHidden();
   await expect(
     page.getByText("1,6 mg/dL", { exact: true }).filter({ visible: true }),

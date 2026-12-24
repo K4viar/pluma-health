@@ -62,7 +62,7 @@ async function inspect(model: Model, real: BrowserClinic) {
 }
 
 async function openOmni(real: BrowserClinic, model: Model) {
-  const button = real.page.getByRole("button", { name: "Omni", exact: true });
+  const button = real.page.getByRole("button", { name: "Comando rápido", exact: true });
   await button.click();
   const dialog = real.page.getByRole("dialog", { name: "Omni local" });
   const patient = real.manifest.patients[model.patient!]!;

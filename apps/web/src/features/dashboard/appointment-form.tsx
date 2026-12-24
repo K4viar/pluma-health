@@ -51,7 +51,7 @@ export function AppointmentForm({ canRegisterPatient }: { canRegisterPatient: bo
 
   return (
     <Panel>
-      <SectionHeader title="Novo horário" />
+      <SectionHeader title="Novo agendamento" />
       <form
         className="grid gap-3"
         onSubmit={(event) => {

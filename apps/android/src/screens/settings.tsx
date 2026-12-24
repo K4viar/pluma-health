@@ -115,11 +115,7 @@ export function Settings(props: ScreenProps & { initialPage?: PageId }) {
     );
   }
   return (
-    <Screen
-      title="Configurações"
-      icon="settings"
-      subtitle="Perfil, clínica, segurança e integrações."
-    >
+    <Screen title="Configurações" hideTitle icon="settings">
       <AppearanceSection />
       {groups.map((group) => {
         const items = group.ids.flatMap((id) => allowed.filter(([candidate]) => candidate === id));

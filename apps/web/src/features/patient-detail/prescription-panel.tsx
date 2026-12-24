@@ -531,7 +531,6 @@ export function PrescriptionPanel({
       >
         <SectionHeader
           title="Receitas"
-          description="Preencha todos os medicamentos e revise a emissão antes de confirmar."
           action={
             showHistory && !consultationId ? (
               <SectionJump id="prescriptions-history">

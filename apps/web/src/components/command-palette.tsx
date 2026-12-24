@@ -37,7 +37,7 @@ export const navigationGroups: { label: string; links: readonly NavigationTarget
   {
     label: "Principal",
     links: [
-      { label: "Início", to: "/", icon: House },
+      { label: "Painel", to: "/", icon: House },
       { label: "Agenda", to: "/agenda", icon: CalendarDays },
       { label: "Atendimentos", to: "/encounters", icon: ClipboardList },
       { label: "Pacientes", to: "/patients", icon: Users, permission: "records:read" },
@@ -218,7 +218,7 @@ export function CommandPalette({
         },
         {
           id: "help",
-          label: "Reexibir guias e dicas",
+          label: "Ajuda e atalhos",
           icon: <HelpCircle size={17} />,
           run: onHelp,
         },

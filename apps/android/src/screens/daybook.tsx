@@ -135,10 +135,7 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
   }).format(new Date(nowMs));
 
   return (
-    <Screen
-      title="Painel do dia"
-      subtitle={`Hoje · próximo atendimento e fila do dia · ${formattedToday}`}
-    >
+    <Screen title="Painel do dia" subtitle={formattedToday}>
       <Load query={data}>
         {({ todayAppointments }) => {
           const activeFilter =
@@ -186,13 +183,14 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                       {appointmentTime(appointment.startsAt)}
                     </Text>
                     <Text style={[styles.durationText, { color: colors.muted }]}>
-                      · {appointment.durationMinutes} min
+                      · {appointment.durationMinutes} min · {statusMeta.label}
                     </Text>
                   </View>
                   <View style={styles.badgeCluster}>
-                    {isNext ? <Badge tone="blue">Próximo</Badge> : null}
                     {isLate ? <Badge tone="amber">Atrasado</Badge> : null}
-                    <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+                    {appointment.status === "cancelled" || appointment.status === "no_show" ? (
+                      <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+                    ) : null}
                   </View>
                 </View>
 
@@ -218,7 +216,11 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                     <Save
                       size="sm"
                       icon="clipboard-list"
-                      label={appointment.status === "scheduled" ? "Atender" : "Retomar"}
+                      label={
+                        appointment.status === "scheduled"
+                          ? "Iniciar atendimento"
+                          : "Retomar atendimento"
+                      }
                       run={() => {
                         if (!appointment.patientId) throw new Error("Vincule um paciente.");
                         return hub.consultations.startConsultation({
@@ -254,7 +256,6 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
               {next ? (
                 <Section
                   title="Próximo atendimento"
-                  description="Inicie ou retome a consulta."
                   icon="calendar-clock"
                   action={
                     remainingAppointments.length === 0 ? (
@@ -310,7 +311,6 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
               {remainingAppointments.length > 0 ? (
                 <Section
                   title="Fila do dia"
-                  description="Restante dos atendimentos de hoje."
                   icon="calendar-days"
                   action={
                     <Action
@@ -853,12 +853,14 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
               {period === "day" ? appointmentTime(a.startsAt) : appointmentDateTime(a.startsAt)}
             </Text>
             <Text style={[styles.durationText, { color: colors.muted }]}>
-              · {a.durationMinutes} min
+              · {a.durationMinutes} min · {statusMeta.label}
+              {a.modality === "telemedicine" ? " · Telemedicina" : ""}
             </Text>
           </View>
           <View style={styles.badgeCluster}>
-            {a.modality === "telemedicine" ? <Badge tone="accent">Telemedicina</Badge> : null}
-            <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+            {a.status === "cancelled" || a.status === "no_show" ? (
+              <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+            ) : null}
             {appointmentConflictsWithGoogle(a, visibleBlocks) && (
               <Badge tone="amber">{googleCalendarConflictLabel}</Badge>
             )}
@@ -886,7 +888,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
               <Save
                 size="sm"
                 icon="clipboard-list"
-                label={a.status === "scheduled" ? "Atender" : "Retomar"}
+                label={a.status === "scheduled" ? "Iniciar atendimento" : "Retomar atendimento"}
                 run={() => {
                   if (!a.patientId) throw new Error("Vincule um paciente.");
                   return hub.consultations.startConsultation({
@@ -921,7 +923,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
   return (
     <Screen
       title="Agenda"
-      subtitle="Consultas agendadas, disponibilidade e lista de espera."
+      hideTitle
       action={
         <ActionRow>
           <Action
@@ -1169,11 +1171,16 @@ export function Encounters({ hub, user, open }: ScreenProps) {
   return (
     <Screen
       title="Atendimentos"
-      subtitle="Histórico de consultas em andamento, concluídas e arquivadas."
+      hideTitle
       icon="clipboard-list"
       action={
         canWrite ? (
-          <Action size="sm" icon="plus" label="Novo" onPress={() => open({ name: "patients" })} />
+          <Action
+            size="sm"
+            icon="plus"
+            label="Novo atendimento"
+            onPress={() => open({ name: "patients" })}
+          />
         ) : undefined
       }
     >

@@ -297,6 +297,7 @@ function EncounterTranscripts({
   );
   return (
     <Section title="Transcrição">
+      {transcripts.isPending && <Message activity="load">Carregando transcrição…</Message>}
       {transcripts.error && <Message error>{transcripts.error.message}</Message>}
       {rows.map((item) => (
         <Section key={item.turnId}>
@@ -334,7 +335,7 @@ function EncounterTranscripts({
         .map(([keyLocal, value]) => (
           <Message key={keyLocal}>{value.text}</Message>
         ))}
-      {rows.length === 0 && Object.keys(feed.interims).length === 0 && !transcripts.error && (
+      {transcripts.isSuccess && rows.length === 0 && Object.keys(feed.interims).length === 0 && (
         <Message>Aguardando transcrição.</Message>
       )}
       {update.error && <Message error>{update.error.message}</Message>}
@@ -391,7 +392,7 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back, open }: Cap
   };
   const visible = allowed && connection === "connected";
   return (
-    <Screen title="Captura móvel" icon="mic" subtitle="Áudio e transcrição do atendimento ativo.">
+    <Screen title="Gravar atendimento" hideTitle icon="mic">
       <Action icon="arrow-left" label="Voltar ao atendimento" secondary onPress={back} />
 
       {records.isPending && allowedRole && (
@@ -406,21 +407,17 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back, open }: Cap
       )}
       {allowed && (
         <Section title="Gravação de áudio" icon="mic">
-          <Badge
-            dot
-            activity={
-              connection === "connected" || connection === "auth-error" ? undefined : "ping"
-            }
-            tone={
-              connection === "connected" ? "green" : connection === "auth-error" ? "red" : "amber"
-            }
-          >
-            {connection === "connected"
-              ? "Conectado"
-              : connection === "auth-error"
-                ? "Acesso encerrado"
-                : "Aguardando conexão"}
-          </Badge>
+          {connection === "connected" ? (
+            <Message muted>Conectado</Message>
+          ) : (
+            <Badge
+              dot
+              activity={connection === "auth-error" ? undefined : "ping"}
+              tone={connection === "auth-error" ? "red" : "amber"}
+            >
+              {connection === "auth-error" ? "Acesso encerrado" : "Aguardando conexão"}
+            </Badge>
+          )}
           {error && <Message error>{error}</Message>}
           {state.error && state.error !== error && <Message error>{state.error}</Message>}
           {state.warning && <Message>{state.warning}</Message>}

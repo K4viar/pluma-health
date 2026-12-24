@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { getAccessEpoch, useAccessScope } from "../../lib/access-scope";
-import { getAiSettings, queryKeys } from "../../lib/api";
+import { getAiSettings, getPatient, queryKeys } from "../../lib/api";
 import { Field, FileInput } from "../../components/ui/primitives";
 import { AiSetupLink } from "../settings/ai-setup-link";
 import {
@@ -211,6 +211,17 @@ export function AssistantChatPanel({
   const linkedPatient = threadId ? thread?.patientId : scope?.patientId;
   const aiChoice = useConsultationAiChoice(linkedId, linkedPatient);
   const permission = aiChoice.permission;
+  const contextPatientId = thread?.patientId ?? scope?.patientId;
+  const contextConsultationId = thread?.consultationId ?? scope?.consultationId;
+  const contextPatient = useQuery({
+    queryKey: queryKeys.patient(contextPatientId ?? ""),
+    queryFn: () => getPatient(contextPatientId ?? ""),
+    enabled: Boolean(contextPatientId),
+  });
+  const contextConsultation =
+    contextConsultationId && aiChoice.query.data?.consultation.id === contextConsultationId
+      ? aiChoice.query.data.consultation
+      : undefined;
   const dictation = useLocalDictation(permission);
   const listening = dictation.state === "listening";
   const pending = useRef<PendingSend | null>(null);
@@ -428,6 +439,33 @@ export function AssistantChatPanel({
           Todos os chats
         </Link>
       </header>
+      {contextPatientId || contextConsultationId ? (
+        <p className="border-b border-clinical-border bg-clinical-surface-subtle px-3 py-1.5 text-xs text-clinical-muted sm:px-4">
+          Contexto:{" "}
+          {[
+            contextPatientId
+              ? `Paciente: ${
+                  contextPatient.isSuccess
+                    ? contextPatient.data.patient.fullName
+                    : contextPatient.isError
+                      ? "vinculado (nome indisponível)"
+                      : "carregando…"
+                }`
+              : null,
+            contextConsultationId
+              ? contextConsultation
+                ? `${contextConsultation.status === "in_progress" ? "Consulta em andamento" : "Consulta concluída"}: ${contextConsultation.title}`
+                : "Consulta vinculada"
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      ) : threadId && details.isPending ? (
+        <p className="border-b border-clinical-border bg-clinical-surface-subtle px-3 py-1.5 text-xs text-clinical-muted sm:px-4">
+          Carregando contexto da conversa…
+        </p>
+      ) : null}
       {filesOpen && (
         <aside
           aria-label="Arquivos da conversa"
@@ -469,7 +507,7 @@ export function AssistantChatPanel({
             <div className="mb-4 inline-flex rounded-2xl bg-clinical-accent-surface p-3 text-clinical-accent">
               <MessageCircle size={24} />
             </div>
-            <h2 className="text-xl font-semibold sm:text-2xl">Como posso ajudar?</h2>
+            <h2 className="text-xl font-semibold sm:text-2xl">Assistente Clínico</h2>
             <p className="mt-2 text-sm leading-6 text-clinical-muted">
               Apoio à decisão e redação clínica. Revise sempre antes de aplicar ao prontuário.
             </p>
@@ -567,7 +605,27 @@ export function AssistantChatPanel({
             Prompt salvo indisponível.
           </output>
         )}
-        {!permission && (
+        {!permission && aiChoice.status === "verifying" && !details.isError && (
+          <output className="block mb-2 rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
+            Verificando autorização de IA neste atendimento…
+          </output>
+        )}
+        {!permission && aiChoice.status === "error" && (
+          <div
+            role="alert"
+            className="mb-2 rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm"
+          >
+            <p>Não foi possível verificar a autorização de IA neste atendimento.</p>
+            <button
+              type="button"
+              className="mt-1 font-medium text-clinical-primary underline"
+              onClick={() => void aiChoice.query.refetch()}
+            >
+              Tentar novamente
+            </button>
+          </div>
+        )}
+        {!permission && aiChoice.status === "denied" && (
           <output className="block mb-2 rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
             Assistente sem autorização neste atendimento. A consulta deve estar ativa com escolha de
             IA registrada; o histórico continua disponível.
@@ -663,9 +721,9 @@ export function AssistantChatPanel({
                   if (value === "low" || value === "medium" || value === "high") setEffort(value);
                 }}
               >
-                <option value="low">Baixo</option>
+                <option value="low">Baixo — resposta rápida</option>
                 <option value="medium">Médio</option>
-                <option value="high">Alto</option>
+                <option value="high">Alto — análise profunda, mais demorada</option>
               </select>
             </label>
             {live ? (
@@ -725,7 +783,7 @@ export function AssistantChatPanel({
                           composer.current?.focus();
                         }}
                       >
-                        Preparar mensagem
+                        Inserir prompt
                       </button>
                     </li>
                   ))}

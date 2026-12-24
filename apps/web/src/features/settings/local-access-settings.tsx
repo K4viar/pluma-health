@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { Badge, Button, Field, Input, Panel } from "../../components/ui/primitives";
+import { Button, Field, Input, Panel } from "../../components/ui/primitives";
 import { clientRuntime } from "../../connection/runtime";
 import type { getEnvironment, getSettingsStatus } from "../../lib/api";
 import { ConnectPhoneDialogButton } from "./connect-qr-card";
@@ -198,12 +198,13 @@ function EndpointRow({ label, provider, url }: { label: string; provider: string
   const probe = useMutation({
     mutationFn: () => clientRuntime.probeEndpoint(url),
   });
-  const tone = provider === "tailscale" ? "green" : provider === "lan" ? "blue" : "slate";
   return (
     <div className="rounded-lg border border-clinical-border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-medium">{label}</p>
-        <Badge tone={tone}>{provider === "loopback" ? "Uso local" : "HTTPS"}</Badge>
+        <span className="text-xs text-clinical-muted">
+          {provider === "loopback" ? "Uso local" : "HTTPS"}
+        </span>
       </div>
       <p className="mt-1 break-all text-clinical-muted">{url}</p>
       <div className="mt-2 flex flex-wrap gap-2">

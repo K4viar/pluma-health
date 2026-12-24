@@ -174,6 +174,13 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
       <LibraryError error={rows.error ?? write.error} />
       {rows.isPending ? <LoadingNotice kind="load">Carregando modelos…</LoadingNotice> : null}
       {rows.data?.length === 0 ? <EmptyState>Nenhum modelo encontrado.</EmptyState> : null}
+      {rows.data?.some((item) => item.purposeTemplate || item.category === "Documento") ? (
+        <p className="text-xs text-clinical-muted">
+          Modelos de finalidade fixa devem ser usados pelo formulário específico do atendimento.
+          Modelos de texto da categoria Documento são para registro interno e não estabelecem
+          finalidade de emissão.
+        </p>
+      ) : null}
       <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         {rows.data?.map((item) => {
           const manage = canWrite && (item.isBuiltin || canManage(item));
@@ -214,13 +221,7 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
               ) : null}
               {item.purposeTemplate && (
                 <p className="text-xs text-clinical-info-ink">
-                  Modelo de finalidade fixa · v{item.purposeTemplate.version}. Use o formulário
-                  específico do atendimento.
-                </p>
-              )}
-              {!item.purposeTemplate && item.category === "Documento" && (
-                <p className="text-xs text-clinical-muted">
-                  Modelo de texto para registro interno; não estabelece finalidade de emissão.
+                  Modelo de finalidade fixa · v{item.purposeTemplate.version}
                 </p>
               )}
               {item.isDefault && !trashed ? (
@@ -271,7 +272,7 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                           })
                         }
                       >
-                        Tornar da organização
+                        Tornar da clínica
                       </Button>
                     ) : null}
                     {manage ? (

@@ -201,7 +201,7 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
       await page.getByLabel("Conduta", { exact: true }).fill("Analgesia sintomática e hidratação");
 
       const tools = page.getByRole("complementary", { name: "Ferramentas do atendimento" });
-      await tools.getByRole("button", { name: "Condutas rápidas", exact: true }).click();
+      await tools.getByRole("button", { name: "Condutas", exact: true }).click();
       await tools.getByRole("button", { name: "Receitas", exact: true }).click();
       await page.getByLabel("Medicamento", { exact: true }).fill("Clonazepam 2 mg");
       await page.getByLabel("Dose", { exact: true }).fill("2 mg");

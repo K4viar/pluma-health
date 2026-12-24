@@ -227,7 +227,15 @@ export function Clinic({ hub, user }: ScreenProps) {
         <Load query={status}>
           {(s) => (
             <Message>
-              {s.network.mode} · {s.database.driver} · Banco criptografado
+              {
+                {
+                  localhost: "Somente neste computador",
+                  lan: "Rede local da clínica",
+                  tailscale: "Tailscale",
+                  custom: "Endereço personalizado",
+                }[s.network.mode]
+              }{" "}
+              · Banco criptografado
             </Message>
           )}
         </Load>

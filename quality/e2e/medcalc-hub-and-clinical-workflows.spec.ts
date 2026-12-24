@@ -116,7 +116,7 @@ test("Bhutani keeps the confirmed predischarge serum sample when the trend chang
   await expect(result).toHaveAttribute("data-calculator-result", "incomplete");
 });
 
-test("MedCalc Hub finds and favorites CAGE, evaluates via native Lean API, and disconnects offline", async ({
+test("MedCalc finds and favorites CAGE, evaluates via native Lean API, and disconnects offline", async ({
   page,
   context,
 }) => {
@@ -338,7 +338,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   ]);
   expect(saved.status(), await saved.text()).toBe(200);
   const encounterTools = page.getByRole("complementary", { name: "Ferramentas do atendimento" });
-  await encounterTools.getByRole("button", { name: "Condutas rápidas", exact: true }).click();
+  await encounterTools.getByRole("button", { name: "Condutas", exact: true }).click();
   await page.getByLabel("PA", { exact: true }).fill("120/80");
   await page.getByLabel("FC", { exact: true }).fill("78");
   await page.getByLabel("FR (irpm)", { exact: true }).fill("22");
@@ -418,7 +418,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
       aiSidebar.getByRole("button", { name: "Revisar emissão proposta", exact: true }),
     ).toHaveCount(0);
 
-    await encounterTools.getByRole("button", { name: "Condutas rápidas", exact: true }).click();
+    await encounterTools.getByRole("button", { name: "Condutas", exact: true }).click();
     await encounterTools.getByRole("button", { name: "Labs", exact: true }).click();
     const labs = page
       .locator("section")
@@ -541,7 +541,9 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   await page.getByRole("button", { name: new RegExp(patientName, "u") }).click();
   await page.getByRole("button", { name: "Agendar", exact: true }).click();
   const appointment = page.getByRole("article", { name: `Agendamento de ${patientName}` });
-  await expect(appointment.getByRole("button", { name: "Atender", exact: true })).toBeVisible();
+  await expect(
+    appointment.getByRole("button", { name: "Iniciar consulta", exact: true }),
+  ).toBeVisible();
 
   await openMainNavigation(page, "Configurações");
   await page.getByRole("button", { name: "Equipe e pareamento", exact: true }).click();
@@ -578,8 +580,10 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   await signIn(page, viewer);
   await expect(page.getByText("Somente leitura", { exact: true })).toBeVisible();
   await expect(appointment).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Novo horário" })).toHaveCount(0);
-  await expect(appointment.getByRole("button", { name: "Atender", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Novo agendamento" })).toHaveCount(0);
+  await expect(
+    appointment.getByRole("button", { name: "Iniciar consulta", exact: true }),
+  ).toHaveCount(0);
 
   await openMainNavigation(page, "Pacientes");
   const patient = page.getByRole("link", { name: new RegExp(patientName, "u") });
@@ -587,14 +591,14 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   await expect(page.getByRole("heading", { name: "Cadastrar paciente" })).toHaveCount(0);
   await patient.click();
   await expect(page.getByRole("heading", { name: patientName, exact: true })).toBeVisible();
-  for (const name of ["Atender", "Retomar", "Adicionar segurança"]) {
+  for (const name of ["Iniciar consulta", "Retomar consulta", "Adicionar alergia/alerta"]) {
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
   await page.getByRole("tab", { name: "Receitas", exact: true }).click();
   await expect(page.getByRole("article").filter({ hasText: "amoxicilina" })).toBeVisible();
 
   await openMainNavigation(page, "MedCalc");
-  await expect(page.getByRole("heading", { name: "MedCalc Hub" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "MedCalc", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "CAGE", exact: true }).click();
   await expect(page).toHaveURL(/\/calculators\/cage$/u);
   await expect(page.getByRole("button", { name: "Sim", exact: true })).toHaveCount(4);

@@ -58,7 +58,7 @@ export function ClinicalAlerts({ children }: { children: ReactNode }) {
           {confirmation.buttons.map((button) => (
             <Action
               key={button.text}
-              label={button.text ?? "OK"}
+              label={button.text ?? "Fechar"}
               variant={
                 button.style === "cancel"
                   ? "secondary"

@@ -27,21 +27,21 @@ test("clinician completes one linked encounter from note through clinical docume
     cpf: "123.456.789-09",
   });
 
-  const safetyAction = page.getByRole("button", { name: "Adicionar segurança" });
+  const safetyAction = page.getByRole("button", { name: "Adicionar alergia/alerta" });
   await page.evaluate(() => window.scrollTo(0, 73));
   await safetyAction.click({ trial: true });
   await safetyAction.click();
-  const safetyDialog = page.getByRole("dialog", { name: "Adicionar segurança" });
+  const safetyDialog = page.getByRole("dialog", { name: "Adicionar alergia/alerta" });
   await expect(safetyDialog).toContainText("Paciente Atendimento E2E");
   await expect(safetyDialog).toContainText("123.456.789-09");
-  await expect(safetyDialog.getByLabel("Nome do item de segurança")).toBeFocused();
+  await expect(safetyDialog.getByLabel("Nome")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(safetyDialog).toBeHidden();
   await expect(safetyAction).toBeFocused();
   await safetyAction.click();
-  await page.getByLabel("Nome do item de segurança").fill("Dipirona");
-  await page.getByLabel("Detalhes do item de segurança").fill("rash confirmado");
-  await page.getByRole("button", { name: "Salvar", exact: true }).click();
+  await page.getByLabel("Nome").fill("Dipirona");
+  await page.getByLabel("Detalhes").fill("rash confirmado");
+  await page.getByRole("button", { name: "Adicionar alergia", exact: true }).click();
   await expect(safetyDialog).toBeHidden();
   await expect(page.getByText("Alergias: Dipirona")).toBeVisible();
 
@@ -60,30 +60,31 @@ test("clinician completes one linked encounter from note through clinical docume
     .click();
   await page.getByLabel("Motivo", { exact: true }).fill("Dor e febre");
   await page.getByRole("button", { name: "Agendar", exact: true }).click();
-  await expect(page.getByText("Próximo", { exact: true })).toBeVisible();
   const queueItem = page.getByRole("article", {
     name: "Agendamento de Paciente Atendimento E2E",
   });
   await queueItem.getByRole("button", { name: "Faltou" }).click();
   await queueItem.getByLabel("Motivo da falta").fill("Paciente avisou atraso");
-  await queueItem.getByRole("button", { name: "Confirmar" }).click();
+  await queueItem.getByRole("button", { name: "Confirmar falta" }).click();
   await expect(queueItem.getByText("Faltou", { exact: true })).toBeVisible();
-  await queueItem.getByRole("button", { name: "Desfazer status" }).click();
+  await queueItem.getByRole("button", { name: "Voltar para agendado" }).click();
   await expect(queueItem.getByText("Agendado", { exact: true })).toBeVisible();
   await queueItem.getByRole("button", { name: "Cancelar" }).click();
   await queueItem.getByLabel("Motivo do cancelamento").fill("Reagendamento solicitado");
-  await queueItem.getByRole("button", { name: "Confirmar" }).click();
+  await queueItem.getByRole("button", { name: "Confirmar cancelamento" }).click();
   await expect(queueItem.getByText("Cancelado", { exact: true })).toBeVisible();
-  await queueItem.getByRole("button", { name: "Desfazer status" }).click();
+  await queueItem.getByRole("button", { name: "Voltar para agendado" }).click();
   await expect(queueItem.getByText("Agendado", { exact: true })).toBeVisible();
-  await expect(queueItem.getByRole("button", { name: "Atender", exact: true })).toBeEnabled();
+  await expect(
+    queueItem.getByRole("button", { name: "Iniciar consulta", exact: true }),
+  ).toBeEnabled();
   let explicitPointerClicks = 0;
   const workflowStartedAt = performance.now();
   explicitPointerClicks += 1;
   // Measure real browser feedback rather than Playwright polling and IPC latency.
   const openEncounterMs: number[] = [];
   await measureVisualClick(
-    queueItem.getByRole("button", { name: "Atender", exact: true }),
+    queueItem.getByRole("button", { name: "Iniciar consulta", exact: true }),
     [{ selector: "h1,h2,h3,h4,h5,h6", text: "Registro do atendimento" }],
     openEncounterMs,
   );
@@ -248,7 +249,7 @@ test("clinician completes one linked encounter from note through clinical docume
     let clicks = 0;
     const direct = tools.getByRole("button", { name, exact: true });
     if (!(await direct.isVisible())) {
-      await tools.getByRole("button", { name: "Condutas rápidas", exact: true }).click();
+      await tools.getByRole("button", { name: "Condutas", exact: true }).click();
       clicks++;
     }
     await direct.click();
@@ -541,10 +542,10 @@ test("switching cached charts discards the old form and retrying Omni records on
   const first = "Paciente Origem Omni";
   const second = "Paciente Destino Omni";
   await createPatientAndOpen(page, { name: second, cpf: "777.888.999-41" });
-  await page.getByText("Gerenciar segurança e histórico", { exact: true }).click();
+  await page.getByText("Editar segurança", { exact: true }).click();
   await expect(page.getByLabel("Nome", { exact: true })).toHaveValue("");
   await createPatientAndOpen(page, { name: first, cpf: "390.533.447-05" });
-  await page.getByText("Gerenciar segurança e histórico", { exact: true }).click();
+  await page.getByText("Editar segurança", { exact: true }).click();
   await page.getByLabel("Nome", { exact: true }).fill("Alergia exclusiva do primeiro paciente");
   await page.getByRole("button", { name: "Buscar", exact: true }).press("Enter");
   const search = page.getByRole("combobox", { name: "Buscar páginas, pacientes e ações" });
@@ -552,7 +553,7 @@ test("switching cached charts discards the old form and retrying Omni records on
   await expect(page.getByRole("option", { name: second })).toBeVisible();
   await search.press("Enter");
   await expect(page.getByRole("heading", { name: second })).toBeVisible();
-  await page.getByText("Gerenciar segurança e histórico", { exact: true }).click();
+  await page.getByText("Editar segurança", { exact: true }).click();
   await expect(page.getByLabel("Nome", { exact: true })).toHaveValue("");
   await expect(page.getByRole("button", { name: "Adicionar à segurança" })).toBeDisabled();
   await page.keyboard.press("Control+k");
@@ -610,18 +611,18 @@ test("manual follow-up: Web keeps three distinct lines through review, rejects t
   await page.getByText("Editar resumo e ver revisões", { exact: true }).click();
   await page.getByLabel("Alergias", { exact: true }).fill(scenario.negatedNarrative);
   await page.getByRole("button", { name: "Salvar resumo", exact: true }).click();
-  await page.getByText("Gerenciar segurança e histórico", { exact: true }).click();
+  await page.getByText("Editar segurança", { exact: true }).click();
   const reconcile = page.getByRole("region", { name: "Conciliação: Alergias" });
   await expect(reconcile).toContainText(scenario.negatedNarrative);
   await expect(reconcile).toContainText("conciliação necessária");
   await reconcile.getByRole("button", { name: "Confirmar que não há alergia conhecida" }).click();
   await expect(reconcile).toContainText("Ausência conhecida confirmada");
-  await page.getByRole("button", { name: "Adicionar segurança" }).click();
-  await page.getByLabel("Nome do item de segurança").fill(scenario.allergy.label);
-  await page.getByLabel("Detalhes do item de segurança").fill(scenario.allergy.details);
+  await page.getByRole("button", { name: "Adicionar alergia/alerta" }).click();
+  await page.getByLabel("Nome").fill(scenario.allergy.label);
+  await page.getByLabel("Detalhes").fill(scenario.allergy.details);
   await page
-    .getByRole("dialog", { name: "Adicionar segurança" })
-    .getByRole("button", { name: "Salvar", exact: true })
+    .getByRole("dialog", { name: "Adicionar alergia/alerta" })
+    .getByRole("button", { name: "Adicionar alergia", exact: true })
     .click();
   await expect(page.getByText("Alergias: Dipirona")).toBeVisible();
   await expect(reconcile).toContainText("conciliação necessária");

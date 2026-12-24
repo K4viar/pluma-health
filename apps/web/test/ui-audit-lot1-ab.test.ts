@@ -1,0 +1,43 @@
+import { expect, test } from "bun:test";
+import { lockErrorMessage } from "../src/components/lock-feedback";
+import {
+  onboardingMasterPasswordMaxLength,
+  profilePasswordFromMaster,
+} from "../src/features/native-vault/profile-password";
+import { safetyChipAppearance } from "../src/features/patient-detail/safety-chip";
+import { resolveLoadState } from "../src/lib/load-state";
+
+test("A-01/A-02: erro de carregamento nunca vira loading nem vazio", () => {
+  expect(resolveLoadState({ isError: true, isPending: true, isEmpty: true })).toBe("error");
+  expect(resolveLoadState({ isError: true, isPending: false })).toBe("error");
+  expect(resolveLoadState({ isError: false, isPending: true, isEmpty: true })).toBe("loading");
+  expect(resolveLoadState({ isError: false, isPending: false, isEmpty: true })).toBe("empty");
+  expect(resolveLoadState({ isError: false, isPending: false, isEmpty: false })).toBe("ready");
+});
+
+test("A-03: senha do perfil é a mestra inteira, sem truncagem silenciosa", () => {
+  const atLimit = "a".repeat(onboardingMasterPasswordMaxLength);
+  expect(profilePasswordFromMaster(atLimit)).toBe(atLimit);
+  expect(profilePasswordFromMaster("senha-mestra-sintetica")).toBe("senha-mestra-sintetica");
+  expect(() =>
+    profilePasswordFromMaster("a".repeat(onboardingMasterPasswordMaxLength + 1)),
+  ).toThrow(/também será a senha do seu perfil/u);
+});
+
+test("A-06: falha de lock diz que continua aberto/ativa e pede nova tentativa", () => {
+  expect(lockErrorMessage("vault")).toContain("continua aberto");
+  expect(lockErrorMessage("vault")).toContain("tente novamente");
+  expect(lockErrorMessage("session")).toContain("continua ativa");
+  expect(lockErrorMessage("session")).toContain("tente novamente");
+});
+
+test("B-11: vazio é texto comum; alergia/alerta ativos destacam; resto é neutro", () => {
+  expect(safetyChipAppearance("allergy", 0)).toBe("plain");
+  expect(safetyChipAppearance("alert", 0)).toBe("plain");
+  expect(safetyChipAppearance("problem", 0)).toBe("plain");
+  expect(safetyChipAppearance("medication", 0)).toBe("plain");
+  expect(safetyChipAppearance("allergy", 1)).toBe("alert");
+  expect(safetyChipAppearance("alert", 2)).toBe("alert");
+  expect(safetyChipAppearance("problem", 1)).toBe("neutral");
+  expect(safetyChipAppearance("medication", 3)).toBe("neutral");
+});

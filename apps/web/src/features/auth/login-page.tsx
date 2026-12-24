@@ -13,6 +13,7 @@ import {
   signInWithPassword,
   signInWithPin,
 } from "../../lib/api";
+import { resolveLoadState } from "../../lib/load-state";
 import { useLoginProfile } from "../use-login-profile";
 import { AuthFrame } from "./auth-frame";
 import { authErrorMessage } from "./auth-error";
@@ -93,6 +94,11 @@ export function LoginPage() {
   }
 
   const signingIn = pinMutation.isPending || passwordMutation.isPending;
+  const profilesState = resolveLoadState({
+    isError: setupQuery.isError || profilesQuery.isError,
+    isPending: profilesQuery.isPending,
+    isEmpty: login.kind === "select" && login.profiles.length === 0,
+  });
 
   return (
     <AuthFrame
@@ -107,7 +113,23 @@ export function LoginPage() {
     >
       <GoogleSignIn />
       <div className="grid gap-4">
-        {profilesQuery.isPending ? (
+        {profilesState === "error" ? (
+          <div className="grid gap-3">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              Não foi possível carregar os perfis.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                void setupQuery.refetch();
+                void profilesQuery.refetch();
+              }}
+            >
+              Tentar novamente
+            </Button>
+          </div>
+        ) : profilesState === "loading" ? (
           <LoadingNotice kind="load">Carregando acesso local...</LoadingNotice>
         ) : login.kind === "identifier" ? (
           <form
@@ -210,7 +232,7 @@ export function LoginPage() {
             </div>
           </div>
         ) : (
-          <LoadingNotice kind="load">Carregando perfis locais...</LoadingNotice>
+          <p className="text-sm text-clinical-muted">Nenhum perfil local cadastrado.</p>
         )}
 
         {activeProfile?.pinLocked ? (
@@ -254,7 +276,7 @@ export function LoginPage() {
               </p>
             ) : null}
             <Button type="submit" disabled={signingIn || pin.length < 4}>
-              Desbloquear sessão
+              Entrar
             </Button>
           </form>
         ) : activeProfile ? (

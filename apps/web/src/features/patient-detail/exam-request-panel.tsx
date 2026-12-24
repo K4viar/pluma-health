@@ -312,7 +312,6 @@ export function ExamRequestPanel({
       >
         <SectionHeader
           title="Exames"
-          description="Selecione os exames, registre a indicação e revise antes de emitir."
           action={
             showHistory && !consultationId ? (
               <SectionJump id="exam-requests-history">

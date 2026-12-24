@@ -233,7 +233,7 @@ export function Assistant({
   });
   if (!canWrite)
     return (
-      <Screen title="Assistente Clínico" icon="message-square">
+      <Screen title="Assistente Clínico" hideTitle icon="message-square">
         <EmptyState icon="shield" title="Acesso restrito ao profissional clínico">
           Somente perfis com permissão de escrita clínica podem usar o Assistente.
         </EmptyState>
@@ -346,14 +346,6 @@ export function Assistant({
                               ],
                         ]}
                       >
-                        <View style={styles.bubbleHeader}>
-                          <Badge
-                            tone={isUser ? "accent" : "primary"}
-                            {...(!isUser ? { icon: "sparkles" as const } : {})}
-                          >
-                            {isUser ? "Você" : "Assistente Clínico"}
-                          </Badge>
-                        </View>
                         <Text selectable style={[styles.bubbleText, { color: colors.text }]}>
                           {m.content}
                         </Text>
@@ -394,7 +386,6 @@ export function Assistant({
                         { backgroundColor: colors.accentSurface, borderColor: colors.border },
                       ]}
                     >
-                      <Badge tone="accent">Você</Badge>
                       <Text selectable style={[styles.bubbleText, { color: colors.text }]}>
                         {live.sent}
                       </Text>
@@ -509,13 +500,14 @@ export function Assistant({
   return (
     <Screen
       title="Assistente Clínico"
+      hideTitle
       subtitle="Conversas criptografadas com citações locais e proteção conforme a rota de IA."
       icon="message-square"
       action={
         <Save
           size="sm"
           icon="plus"
-          label="Nova"
+          label="Nova conversa"
           run={() =>
             hub.request(threads, assistantThreadSchema, {
               method: "POST",
@@ -605,7 +597,6 @@ const styles = StyleSheet.create({
   bubble: { borderRadius: 16, borderWidth: 1, padding: 14, gap: 8 },
   userBubble: { alignSelf: "flex-end", width: "92%", borderBottomRightRadius: 4 },
   assistantBubble: { alignSelf: "stretch", borderBottomLeftRadius: 4 },
-  bubbleHeader: { flexDirection: "row", alignItems: "center" },
   bubbleText: { fontSize: 14, lineHeight: 22 },
   citationList: { gap: 6, marginTop: 4 },
   citationCard: { borderRadius: 10, borderWidth: 1, padding: 10, gap: 3 },

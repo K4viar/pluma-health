@@ -10,6 +10,7 @@ import { Button, Field, Input, Panel, Select } from "../../components/ui/primiti
 import { changePassword, queryKeys, removeMyPin, setMyPin, updateMyProfile } from "../../lib/api";
 import { nativeKeys } from "../../lib/native-private-state";
 import { useWebSocketStatus } from "../websocket";
+import { settingsRoles } from "./users-panel";
 
 export function MyProfilePanel({ user }: { user: UserSession }) {
   const client = useQueryClient();
@@ -41,7 +42,8 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
     <Panel>
       <h2 className="text-lg font-semibold">Meu perfil clínico</h2>
       <p className="mt-1 text-sm text-clinical-muted">
-        Dados locais exibidos na seleção de perfil e no cabeçalho do sistema.
+        Perfil de acesso:{" "}
+        {settingsRoles.find((role) => role.value === user.role)?.label ?? user.role}
       </p>
       <form
         className="mt-4 grid gap-4"
@@ -370,7 +372,7 @@ export function MyPasswordPanel() {
             onChange={(event) => setCurrent(event.target.value)}
           />
         </Field>
-        <Field label="Nova senha">
+        <Field label="Nova senha (mínimo 8 caracteres)">
           <Input
             type="password"
             autoComplete="new-password"

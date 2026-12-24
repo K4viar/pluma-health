@@ -423,7 +423,15 @@ function Editor({
       <ActionRow>
         <Save
           icon="check"
-          label="Salvar"
+          label={
+            {
+              templates: "Salvar modelo",
+              letterheads: "Salvar timbrado",
+              prompts: "Salvar prompt",
+              memories: "Salvar memória",
+              knowledge: "Salvar base de conhecimento",
+            }[kind]
+          }
           disabled={
             Boolean(fileImport.busy) ||
             !title.trim() ||
@@ -540,7 +548,7 @@ function Collection({
       ) : null}
 
       {kind === "knowledge" && !!search.search ? (
-        <Section title="Trechos encontrados (BM25)" icon="search">
+        <Section title="Trechos encontrados" icon="search">
           <Load query={results}>
             {(r) =>
               r.hits.length ? (
@@ -578,24 +586,23 @@ function Collection({
               return (
                 <Section key={row.id} title={row.title}>
                   <View style={styles.badgeRow}>
-                    <Badge tone={row.scope === "organization" ? "blue" : "slate"}>
-                      {row.scope === "organization" ? "Clínica" : "Pessoal"}
-                    </Badge>
-                    {row.builtin ? <Badge tone="sage">Integrado</Badge> : null}
-                    {row.default ? <Badge tone="primary">Padrão</Badge> : null}
-                    {row.favorite ? (
-                      <Badge tone="amber" icon="star">
-                        Favorito
-                      </Badge>
-                    ) : null}
-                    {row.category ? <Badge tone="slate">{row.category}</Badge> : null}
-                    {row.active !== undefined ? (
-                      <Badge tone={row.active ? "green" : "slate"}>
-                        {row.active ? "Ativa" : "Inativa"}
-                      </Badge>
-                    ) : null}
+                    <Message muted>
+                      {[
+                        row.scope === "organization" ? "Clínica" : "Pessoal",
+                        row.builtin ? "Integrado" : null,
+                        row.default ? "Padrão" : null,
+                        row.favorite ? "Favorito" : null,
+                        row.category ?? null,
+                        row.active ? "Ativa" : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Message>
+                    {row.active === false ? <Badge tone="slate">Inativa</Badge> : null}
                   </View>
-                  <Message muted>{row.text}</Message>
+                  <Message muted lines={2}>
+                    {row.text}
+                  </Message>
                   {row.template?.purposeTemplate && (
                     <Message muted>
                       Modelo de finalidade fixa · v{row.template.purposeTemplate.version}. Use o
@@ -632,7 +639,7 @@ function Collection({
                           size="sm"
                           variant="soft"
                           icon="rotate-ccw"
-                          label="Restaurar"
+                          label="Restaurar item"
                           run={async () =>
                             kind === "prompts"
                               ? hub.request(url + "/restore", single.prompts, { method: "POST" })
@@ -644,7 +651,7 @@ function Collection({
                           size="sm"
                           variant="danger"
                           icon="trash-2"
-                          label="Excluir"
+                          label="Excluir item"
                           confirm={"Excluir “" + row.title + "”?"}
                           run={() => hub.request(url, ok, { method: "DELETE", body: {} })}
                         />
@@ -679,10 +686,12 @@ export function Library(props: ScreenProps) {
   };
   return (
     <Screen
-      title="Biblioteca clínica"
-      subtitle="Modelos, timbrados e referências para o trabalho da clínica."
+      title="Biblioteca"
+      hideTitle
       action={
-        canWrite ? <Action icon="plus" label="Criar" onPress={() => setMenu(true)} /> : undefined
+        canWrite ? (
+          <Action icon="plus" label="Criar na biblioteca" onPress={() => setMenu(true)} />
+        ) : undefined
       }
     >
       <TabBar

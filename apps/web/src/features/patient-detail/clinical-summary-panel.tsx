@@ -10,15 +10,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import type { getClinicalSummary } from "../../lib/api";
 import { useState } from "react";
 import { Save } from "lucide-react";
-import {
-  Button,
-  Field,
-  Input,
-  LoadingNotice,
-  Panel,
-  SectionHeader,
-  Textarea,
-} from "../../components/ui/primitives";
+import { Button, Field, Input, LoadingNotice, Textarea } from "../../components/ui/primitives";
 import { queryKeys, searchCidReferences, updateClinicalSummary } from "../../lib/api";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
 import { RevisionHistory } from "./revision-history";
@@ -63,11 +55,7 @@ function ClinicalSummaryForm({
   });
 
   return (
-    <Panel>
-      <SectionHeader
-        title="Resumo clínico"
-        description="Informação que precisa estar visível em toda consulta."
-      />
+    <div className="grid gap-3">
       {!canWrite ? <p className="text-sm text-clinical-muted">Modo somente leitura.</p> : null}
       <fieldset className="grid gap-3" disabled={!canWrite || mutation.isPending}>
         {canWrite ? (
@@ -197,7 +185,7 @@ function ClinicalSummaryForm({
         entityId={patientId}
         title="Revisões do resumo"
       />
-    </Panel>
+    </div>
   );
 }
 

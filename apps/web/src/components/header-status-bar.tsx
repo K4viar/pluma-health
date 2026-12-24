@@ -41,12 +41,12 @@ function webSocketStatusLabel(status: string): string {
   );
 }
 
-function originProviderLabel(origin: string): { label: string; tone: "green" | "blue" | "slate" } {
+function originProviderLabel(origin: string): string {
   const provider = classifyOriginProvider(origin);
-  if (provider === "tailscale") return { label: "Tailscale", tone: "green" };
-  if (provider === "lan") return { label: "Rede local (LAN)", tone: "blue" };
-  if (provider === "manual") return { label: "HTTPS remoto", tone: "green" };
-  return { label: "Local neste PC", tone: "slate" };
+  if (provider === "tailscale") return "Tailscale";
+  if (provider === "lan") return "Rede local (LAN)";
+  if (provider === "manual") return "HTTPS remoto";
+  return "Somente este computador";
 }
 
 function currentBrowserOrigin(): string {
@@ -119,7 +119,8 @@ function ConnectionStatusSection({
   const statusLabel = nativeMode ? "Cofre aberto" : webSocketStatusLabel(ws.status);
   const tone = connectionTone(ws.status, nativeMode);
   const origin = currentBrowserOrigin();
-  const routeMeta = origin ? originProviderLabel(origin) : null;
+  const routeLabel = origin ? originProviderLabel(origin) : null;
+  const loopbackOnly = routeLabel === "Somente este computador";
 
   return (
     <div className="grid gap-3 p-3.5 text-sm">
@@ -139,18 +140,20 @@ function ConnectionStatusSection({
           )}
           <div>
             <p className="font-semibold text-clinical-text">Conexão em tempo real</p>
-            <p className="text-xs text-clinical-muted">
-              {tone === "connected"
-                ? "Sincronização ativa com o servidor principal."
-                : tone === "pending"
+            {tone !== "connected" ? (
+              <p className="text-xs text-clinical-muted">
+                {tone === "pending"
                   ? "Estabelecendo canal em tempo real com o servidor..."
                   : "Sem comunicação em tempo real com o servidor."}
-            </p>
+              </p>
+            ) : null}
           </div>
         </div>
-        <Badge tone={tone === "connected" ? "green" : tone === "pending" ? "amber" : "red"}>
-          {statusLabel}
-        </Badge>
+        {tone === "connected" ? (
+          <span className="text-xs text-clinical-muted">{statusLabel}</span>
+        ) : (
+          <Badge tone={tone === "pending" ? "amber" : "red"}>{statusLabel}</Badge>
+        )}
       </div>
 
       <div className="grid gap-1.5 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-2.5 text-xs">
@@ -158,16 +161,24 @@ function ConnectionStatusSection({
           <div className="grid gap-1">
             <div className="flex items-center justify-between gap-2">
               <span className="text-clinical-muted">Servidor</span>
-              {routeMeta ? <Badge tone={routeMeta.tone}>{routeMeta.label}</Badge> : null}
+              {routeLabel ? (
+                <span
+                  className={
+                    loopbackOnly ? "font-medium text-clinical-warning-ink" : "text-clinical-text"
+                  }
+                >
+                  {routeLabel}
+                </span>
+              ) : null}
             </div>
             <p className="truncate font-mono text-[11px] text-clinical-muted">{origin}</p>
           </div>
         ) : null}
         <div className="flex items-center justify-between gap-2 pt-1">
           <span className="text-clinical-muted">Cofre criptografado</span>
-          <span className="inline-flex items-center gap-1 font-medium text-clinical-success-ink">
-            <ShieldCheck size={13} aria-hidden="true" />
-            Desbloqueado
+          <span className="inline-flex items-center gap-1 text-clinical-text">
+            <ShieldCheck size={13} aria-hidden="true" className="text-clinical-muted" />
+            Destrancado
           </span>
         </div>
         {inactivityMinutes ? (
@@ -242,22 +253,20 @@ function MicrophoneStatusSection({
         (mic?.connectedMicrophones ?? 0) > 1
           ? `${mic?.connectedMicrophones} celulares prontos`
           : "Celular conectado",
-      badgeTone: "green" as const,
-      description: `Microfone remoto sincronizado e pronto para gravar${mic ? ` em ${mic.patientName}` : ""}.`,
+      badgeTone: null,
+      description: mic ? `Pronto para gravar em ${mic.patientName}.` : null,
     },
     mode: {
       badgeText: "Modo Microfone aberto",
-      badgeTone: "blue" as const,
+      badgeTone: null,
       description: focused
         ? `Pronto para captar áudio na consulta de ${focused.patientName}.`
         : "Aguardando uma consulta em andamento para sincronizar.",
     },
     idle: {
       badgeText: "Nenhum celular conectado como microfone",
-      badgeTone: "slate" as const,
-      description: focused
-        ? `Nenhum celular conectado. Consulta aberta: ${focused.patientName}.`
-        : "Nenhum celular conectado e nenhuma consulta aberta no momento.",
+      badgeTone: null,
+      description: focused ? `Consulta aberta: ${focused.patientName}.` : null,
     },
   }[visualState];
 
@@ -289,10 +298,16 @@ function MicrophoneStatusSection({
           ) : null}
           Microfone da consulta
         </p>
-        <Badge tone={pillConfig.badgeTone}>{pillConfig.badgeText}</Badge>
+        {pillConfig.badgeTone ? (
+          <Badge tone={pillConfig.badgeTone}>{pillConfig.badgeText}</Badge>
+        ) : (
+          <span className="text-right text-xs text-clinical-muted">{pillConfig.badgeText}</span>
+        )}
       </div>
 
-      <p className="text-xs text-clinical-muted">{pillConfig.description}</p>
+      {pillConfig.description ? (
+        <p className="text-xs text-clinical-muted">{pillConfig.description}</p>
+      ) : null}
 
       {targetEncounter ? (
         <div className="flex items-center justify-between gap-2 rounded-lg border border-clinical-border bg-clinical-surface-subtle px-2.5 py-2 text-xs">

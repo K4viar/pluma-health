@@ -3,7 +3,7 @@ import { Dialog, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useConfirmDialog } from "../../components/confirm-dialog";
-import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
+import { Button, Field, Input, Select } from "../../components/ui/primitives";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 
 const groupTones = {
@@ -115,7 +115,6 @@ export function GroupEditor({
   const { toast } = useToast();
   const client = useQueryClient();
   const [name, setName] = useState(group?.name ?? "");
-  const [description, setDescription] = useState(group?.description ?? "");
   const [color, setColor] = useState(group?.color ?? "sage");
   const save = useMutation({
     mutationFn: async (remove: boolean) => {
@@ -123,7 +122,7 @@ export function GroupEditor({
         await workspaceApi.deleteGroup(group.id);
         return undefined;
       }
-      const input = { name: name.trim(), color, description: description.trim() };
+      const input = { name: name.trim(), color };
       const result = group
         ? await workspaceApi.updateGroup(group.id, input)
         : await workspaceApi.createGroup(input);
@@ -169,13 +168,6 @@ export function GroupEditor({
               <option value="rose">Rosa</option>
               <option value="amber">Âmbar</option>
             </Select>
-          </Field>
-          <Field label="Descrição">
-            <Textarea
-              value={description}
-              maxLength={300}
-              onChange={(event) => setDescription(event.target.value)}
-            />
           </Field>
           {save.error && <p role="alert">{save.error.message}</p>}
           <div className="flex flex-wrap justify-between gap-2">

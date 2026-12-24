@@ -127,7 +127,11 @@ export function LabsPanel({
             onSaved={() => queries.invalidateQueries({ queryKey: ["chart", patient.id] })}
           />
         )}
+      {history.isPending && <Message activity="load">Carregando resultados laboratoriais…</Message>}
       {history.error && <Message error>{history.error.message}</Message>}
+      {history.isSuccess && history.data.labs.length === 0 && (
+        <Message muted>Nenhum resultado laboratorial registrado.</Message>
+      )}
       {history.data?.labs.map((lab) => (
         <Section key={lab.id} title={labAnalyteLabel(lab.analyte)}>
           <Message>{`${labValueLabel(lab.value, lab.unit)} · ${labCollectionDateLabel(lab.measuredAt)}`}</Message>

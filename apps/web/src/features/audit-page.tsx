@@ -9,7 +9,6 @@ import { useState } from "react";
 import { getSession, listAuditEvents, queryKeys } from "../lib/api";
 import { ListSkeleton } from "../components/page-skeleton";
 import {
-  Badge,
   Button,
   EmptyState,
   Field,
@@ -233,10 +232,8 @@ export function AuditPage() {
                       {auditTypeLabel(event.type)}
                     </span>
                     {isReadEvent(event) ? (
-                      <Badge>Leitura</Badge>
-                    ) : (
-                      <Badge tone="blue">Alteração</Badge>
-                    )}
+                      <span className="text-xs text-clinical-muted">Leitura</span>
+                    ) : null}
                   </div>
                   <time
                     dateTime={event.createdAt}

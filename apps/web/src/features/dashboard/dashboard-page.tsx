@@ -61,9 +61,6 @@ export function DashboardPage() {
           <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
             Painel do dia
           </h1>
-          <p className="hidden text-xs text-clinical-muted sm:block">
-            Atendimentos de hoje e o próximo horário.
-          </p>
         </div>
         <Link
           to="/patients"

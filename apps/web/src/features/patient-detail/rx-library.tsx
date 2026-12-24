@@ -20,7 +20,7 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FilePlus2, Sparkles, Star } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Field, Input, LoadingNotice, Select } from "../../components/ui/primitives";
+import { Button, Field, Input, LoadingNotice, Select } from "../../components/ui/primitives";
 import { checkPediatric, getPediatricWeight, listRxCatalog, queryKeys } from "../../lib/api";
 import { useFavoriteRxProtocols } from "../../lib/rx-preferences";
 
@@ -309,12 +309,11 @@ function CatalogDetails({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="font-medium text-clinical-text">{option.medicationName}</div>
-                  <div className="flex flex-wrap gap-1 pt-0.5 text-xs">
-                    {option.dosage ? <Badge tone="green">{option.dosage}</Badge> : null}
-                    {option.route ? <Badge tone="blue">{option.route}</Badge> : null}
-                    {option.frequency ? <Badge tone="slate">{option.frequency}</Badge> : null}
-                    {option.duration ? <Badge tone="slate">{option.duration}</Badge> : null}
-                  </div>
+                  <p className="pt-0.5 text-xs text-clinical-muted">
+                    {[option.dosage, option.route, option.frequency, option.duration]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
                 </div>
                 <Button
                   type="button"

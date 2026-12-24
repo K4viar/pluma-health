@@ -65,21 +65,13 @@ export function McpPanel() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Server size={16} className="text-clinical-muted" />
                     <strong className="break-all">{server.name}</strong>
-                    <Badge
-                      tone={
-                        server.lastTestStatus === "ok"
-                          ? "green"
-                          : server.lastTestStatus === "error"
-                            ? "red"
-                            : "slate"
-                      }
-                    >
-                      {server.lastTestStatus === "ok"
-                        ? "Conexão verificada"
-                        : server.lastTestStatus === "error"
-                          ? "Falha na conexão"
-                          : "Não testado"}
-                    </Badge>
+                    {server.lastTestStatus === "error" ? (
+                      <Badge tone="red">Falha na conexão</Badge>
+                    ) : (
+                      <span className="text-xs text-clinical-muted">
+                        {server.lastTestStatus === "ok" ? "Conexão verificada" : "Não testado"}
+                      </span>
+                    )}
                     {!server.active && <Badge>Inativo</Badge>}
                   </div>
                   <p className="mt-1 break-all text-sm text-clinical-muted">{server.url}</p>

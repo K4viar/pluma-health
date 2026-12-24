@@ -40,7 +40,6 @@ export function TodayQueue({
     <Panel>
       <SectionHeader
         title="Agenda de hoje"
-        description="Iniciar atendimento, concluir e retornar para a agenda."
         action={
           <Link
             to="/agenda"
@@ -110,7 +109,6 @@ export function TodayQueue({
                         <span className="break-words">{appointment.patientName}</span>
                       )}
                       {late ? <Badge tone="amber">Atrasado</Badge> : null}
-                      {next ? <Badge tone="blue">Próximo</Badge> : null}
                     </div>
                     <div className="break-words text-sm text-clinical-muted">
                       {appointment.reason || "Sem motivo informado"}

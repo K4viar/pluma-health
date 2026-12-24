@@ -38,11 +38,21 @@ export function isAppointmentStatus(value: string): value is AppointmentStatus {
 }
 
 const statusActions = {
-  no_show: { label: "Faltou", reasonLabel: "Motivo da falta", Icon: UserX },
-  cancelled: { label: "Cancelar", reasonLabel: "Motivo do cancelamento", Icon: XCircle },
+  no_show: {
+    label: "Faltou",
+    reasonLabel: "Motivo da falta",
+    confirmLabel: "Confirmar falta",
+    Icon: UserX,
+  },
+  cancelled: {
+    label: "Cancelar",
+    reasonLabel: "Motivo do cancelamento",
+    confirmLabel: "Confirmar cancelamento",
+    Icon: XCircle,
+  },
 } satisfies Record<
   "no_show" | "cancelled",
-  { label: string; reasonLabel: string; Icon: typeof UserX }
+  { label: string; reasonLabel: string; confirmLabel: string; Icon: typeof UserX }
 >;
 
 type StatusAction = keyof typeof statusActions;
@@ -169,7 +179,11 @@ export function AppointmentActions({
         className={`grid justify-items-start gap-2 ${align === "end" ? "md:justify-items-end" : ""}`}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={info.tone}>{info.label}</Badge>
+          {status === "scheduled" || status === "completed" ? (
+            <span className="text-xs text-clinical-muted">{info.label}</span>
+          ) : (
+            <Badge tone={info.tone}>{info.label}</Badge>
+          )}
           {canWrite && patientId && (status === "scheduled" || status === "in_progress") ? (
             <Button
               variant="secondary"
@@ -180,7 +194,7 @@ export function AppointmentActions({
               onClick={() => actions.start.mutate({ appointmentId, patientId })}
             >
               <Play size={14} />
-              {status === "in_progress" ? "Retomar" : "Atender"}
+              {status === "in_progress" ? "Retomar consulta" : "Iniciar consulta"}
             </Button>
           ) : null}
           {canWrite && !patientId ? (
@@ -244,7 +258,7 @@ export function AppointmentActions({
               }
             >
               <RotateCcw size={14} />
-              Desfazer status
+              Voltar para agendado
             </Button>
           ) : null}
         </div>
@@ -270,7 +284,7 @@ export function AppointmentActions({
                 type="submit"
                 disabled={interaction.reason.trim().length < 3 || actions.updateStatus.isPending}
               >
-                Confirmar
+                {statusActions[interaction.status].confirmLabel}
               </Button>
               <Button type="button" variant="secondary" onClick={close}>
                 Voltar

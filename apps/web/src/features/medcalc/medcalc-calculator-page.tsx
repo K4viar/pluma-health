@@ -40,12 +40,12 @@ export function MedCalcCalculatorPage() {
   return (
     <EmptyState>
       <h1 className="text-lg font-semibold text-clinical-text">Calculadora não encontrada</h1>
-      <p className="mt-1">Confira o endereço ou escolha uma ferramenta no catálogo.</p>
+      <p className="mt-1">Confira o endereço ou escolha uma ferramenta no MedCalc.</p>
       <Link
         to="/calculators"
         className="mt-3 inline-flex min-h-11 items-center font-semibold text-sage-800 underline dark:text-sage-200"
       >
-        Voltar às calculadoras
+        Voltar ao MedCalc
       </Link>
     </EmptyState>
   );
@@ -59,7 +59,7 @@ function CalculatorPage({ calculatorId }: { calculatorId: CalculatorId }) {
   const tool = meta.tools?.find(({ id }) => id === toolId) ?? meta.tools?.[0];
   const key = catalogKey(meta.id, tool?.id);
   const name = tool?.name ?? meta.name;
-  const { favorites } = useCalculatorPreferences();
+  const { favorites, loaded: preferencesLoaded } = useCalculatorPreferences();
   const App = lazyCalculators[calculatorId];
 
   useEffect(() => {
@@ -88,7 +88,12 @@ function CalculatorPage({ calculatorId }: { calculatorId: CalculatorId }) {
       version={tool?.version ?? meta.version}
       hubReturn={hubReturn}
       actions={
-        <CalculatorFavoriteButton entryKey={key} name={name} favorite={favorites.includes(key)} />
+        <CalculatorFavoriteButton
+          entryKey={key}
+          name={name}
+          favorite={favorites.includes(key)}
+          loading={!preferencesLoaded}
+        />
       }
     >
       <CatchBoundary getResetKey={() => key} errorComponent={CalculatorLoadError}>

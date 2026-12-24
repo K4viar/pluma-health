@@ -16,6 +16,7 @@ import {
 import { nativeVault } from "../../lib/api/native-vault";
 import { queryKeys } from "../../lib/api/query-keys";
 import { nativeKeys } from "../../lib/native-private-state";
+import { onboardingMasterPasswordMaxLength, profilePasswordFromMaster } from "./profile-password";
 
 type LockedStatus = Extract<VaultStatus, { state: "locked" }>;
 type UninitializedStatus = Extract<VaultStatus, { state: "uninitialized" }>;
@@ -134,7 +135,7 @@ export function RecoveryKeyReceiptPanel({
       <div className="grid gap-4">
         <div className="rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface p-4">
           <p className="mb-2 font-mono text-[11px] font-medium tracking-[0.08em] text-clinical-warning-ink uppercase">
-            Chave de Recuperação (256 bits)
+            Chave de Recuperação
           </p>
           <code
             data-testid="vault-recovery-key"
@@ -256,7 +257,7 @@ function VaultOnboardingForm({
           name: name.trim(),
           ...(crm.trim() ? { crm: crm.trim() } : {}),
           ...(specialty.trim() ? { specialty: specialty.trim() } : {}),
-          password: masterPassword.slice(0, 128),
+          password: profilePasswordFromMaster(masterPassword),
           ...(pin.length > 0 ? { pin } : {}),
         },
         enableOsUnlock: status.methods.osKeyringAvailable ? enableOsUnlock : false,
@@ -292,7 +293,7 @@ function VaultOnboardingForm({
   return (
     <Gate
       title="Configurar cofre local"
-      subtitle="Seus prontuários são criptografados localmente com AES-256-GCM e Argon2id antes de qualquer gravação em disco."
+      subtitle="Seus prontuários ficam criptografados neste computador."
     >
       <form
         autoComplete="off"
@@ -340,23 +341,27 @@ function VaultOnboardingForm({
           <p className="text-xs font-semibold uppercase tracking-wide text-clinical-muted">
             2. Senha mestra do cofre
           </p>
-          <Field label="Senha mestra (mínimo 12 caracteres)">
+          <Field label={`Senha mestra (12 a ${onboardingMasterPasswordMaxLength} caracteres)`}>
             <Input
               type="password"
               autoComplete="new-password"
               minLength={12}
-              maxLength={1024}
+              maxLength={onboardingMasterPasswordMaxLength}
               required
               value={masterPassword}
               onChange={(event) => setMasterPassword(event.target.value)}
             />
           </Field>
+          <p className="text-sm text-clinical-muted">
+            Esta também será a senha do seu perfil para entrar no prontuário. Você poderá trocá-la
+            depois em Configurações.
+          </p>
           <Field label="Confirmar senha mestra">
             <Input
               type="password"
               autoComplete="new-password"
               minLength={12}
-              maxLength={1024}
+              maxLength={onboardingMasterPasswordMaxLength}
               required
               aria-invalid={confirmation.length > 0 && !passwordsMatch}
               value={confirmation}
@@ -383,7 +388,7 @@ function VaultOnboardingForm({
               onChange={(event) => setEnableOsUnlock(event.target.checked)}
             />
             <span className="font-medium text-clinical-text">
-              Auto-desbloqueio neste computador (Cofre do SO)
+              Destrancar automaticamente neste computador (Cofre do SO)
               <span className="mt-0.5 block text-xs font-normal text-clinical-muted">
                 {status.methods.osKeyringAvailable
                   ? "Abre o cofre automaticamente usando o chaveiro criptografado do sistema operacional."
@@ -437,6 +442,7 @@ function VaultOnboardingForm({
             createMutation.isPending ||
             name.trim().length < 2 ||
             masterPassword.length < 12 ||
+            masterPassword.length > onboardingMasterPasswordMaxLength ||
             !passwordsMatch ||
             !pinValid
           }
@@ -516,11 +522,11 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
     return (
       <Gate
         title="Cofre indisponível"
-        subtitle="O arquivo de metadados do cofre (vault.meta.json) está ausente ou corrompido."
+        subtitle="O arquivo de controle do cofre está ausente ou corrompido."
       >
         <p role="alert" className="text-sm text-clinical-danger-ink">
-          O acesso foi bloqueado por segurança (fail-closed). Nenhum dado clínico é exibido sem os
-          metadados íntegros do cofre. Restaure uma cópia válida ou inicialize um novo cofre local.
+          O acesso foi bloqueado por segurança. Nenhum dado clínico é exibido sem o arquivo de
+          controle íntegro do cofre. Restaure uma cópia válida ou inicialize um novo cofre local.
         </p>
       </Gate>
     );
@@ -542,11 +548,11 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
 
   return (
     <Gate
-      title={primaryProfile ? `Olá, ${primaryProfile.displayName}` : "Desbloquear cofre"}
+      title={primaryProfile ? `Olá, ${primaryProfile.displayName}` : "Destrancar cofre"}
       subtitle={
         status.publicProfiles.length > 1
           ? `${status.publicProfiles.length} perfis clínicos cadastrados neste cofre local.`
-          : "Cofre local bloqueado. Desbloqueie para acessar os prontuários."
+          : "Cofre local trancado. Destrance para acessar os prontuários."
       }
     >
       {status.methods.osKeyring && status.manuallyLocked ? (
@@ -559,7 +565,7 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
             onClick={() => osMutation.mutate()}
           >
             <ShieldCheck size={16} />
-            Desbloquear com cofre do sistema
+            Destrancar com o cofre do sistema
           </Button>
         </div>
       ) : null}
@@ -590,7 +596,7 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
             </p>
           ) : null}
           <Button type="submit" disabled={masterMutation.isPending || password.length === 0}>
-            Abrir cofre
+            Destrancar cofre
           </Button>
         </form>
       ) : null}

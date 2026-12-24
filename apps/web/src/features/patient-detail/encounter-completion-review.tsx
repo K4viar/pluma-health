@@ -1,6 +1,6 @@
 import { useId, useRef } from "react";
 import { CheckCircle2, CircleAlert, FileCheck2 } from "lucide-react";
-import { Badge, Button } from "../../components/ui/primitives";
+import { Button } from "../../components/ui/primitives";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 
 const noSignedDocuments: readonly { id: string; title: string; signatureLabel: string }[] = [];
@@ -59,7 +59,7 @@ export function EncounterCompletionReview({
                 key={label}
                 className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm ${
                   complete
-                    ? "border-clinical-success/30 bg-clinical-success-surface text-clinical-success-ink"
+                    ? "border-clinical-border bg-clinical-surface text-clinical-text"
                     : "border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink"
                 }`}
               >
@@ -92,7 +92,7 @@ export function EncounterCompletionReview({
                 {signedDocuments.map((doc) => (
                   <li key={doc.id} className="flex items-center justify-between gap-2">
                     <span className="font-medium">{doc.title}</span>
-                    <Badge tone="slate">Registro de emissão</Badge>
+                    <span className="text-clinical-muted">Registro de emissão</span>
                   </li>
                 ))}
               </ul>

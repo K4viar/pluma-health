@@ -160,7 +160,7 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
                         })
                       }
                     >
-                      Tornar da organização
+                      Tornar da clínica
                     </Button>
                   ) : null}
                   {canManage(item) ? (

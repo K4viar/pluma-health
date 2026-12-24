@@ -228,7 +228,7 @@ export function LocalResourcesSection() {
                     command.mutate({ kind: "installAll", ids: failedBatch.map((item) => item.id) })
                   }
                 >
-                  Tentar novamente falhas
+                  Tentar novamente as instalações que falharam
                 </Button>
               )}
             </div>
@@ -439,8 +439,7 @@ function ResourceDetail({
         <p className="text-sm text-clinical-muted">{model}</p>
       </header>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge>{item.installed ? "Instalado" : "Não instalado"}</Badge>
-        {item.installed && <Badge>{label(item)}</Badge>}
+        <span className="text-sm text-clinical-muted">{label(item)}</span>
         {item.update && <Badge>Atualização disponível</Badge>}
       </div>
       <dl className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-x-4 gap-y-1 text-sm">
@@ -525,14 +524,14 @@ function ResourceDetail({
         {item.installed ? (
           <>
             <Button variant="secondary" disabled={wait} onClick={() => run("test")}>
-              Testar
+              Testar recurso
             </Button>
             <Button variant="secondary" disabled={!canChange} onClick={() => run("reinstall")}>
-              Reparar
+              Reparar instalação
             </Button>
             {item.update && (
               <Button disabled={!canChange} onClick={() => run("update")}>
-                Atualizar
+                Atualizar recurso
               </Button>
             )}
             {item.rollback && (
@@ -542,17 +541,18 @@ function ResourceDetail({
             )}
             <Button
               variant="secondary"
-              aria-label="Remover recurso"
+              aria-label={`Remover ${name}`}
               disabled={!canChange}
               onClick={() => setConfirmRemove(true)}
             >
               <Trash2 size={16} aria-hidden="true" />
+              Remover
             </Button>
           </>
         ) : (
           <>
             <Button disabled={wait} onClick={() => run("install")}>
-              Instalar
+              Instalar recurso
             </Button>
             {item.job?.phase === "failed" && (
               <Button variant="secondary" disabled={wait} onClick={() => setConfirmRemove(true)}>

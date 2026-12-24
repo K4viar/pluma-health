@@ -85,7 +85,7 @@ export function SimpleCalculatorApp<TInput>({
   evaluateAsync,
   fields,
   formState,
-  inputSubtitle = "Informe os dados clínicos necessários.",
+  inputSubtitle,
   inputTitle = "Entradas",
   inputActions,
   yesNoPresentation = "buttons",
@@ -111,18 +111,11 @@ export function SimpleCalculatorApp<TInput>({
       activeFieldNames ? fields.filter((field) => activeFieldNames.includes(field.name)) : fields,
     [activeFieldNames, fields],
   );
-  const {
-    parsed,
-    missingRequiredAnswers,
-    checkboxCount,
-    confirmedCheckboxCount,
-    firstDraftField,
-    hasUnconfirmedDefaults,
-    input,
-  } = reviewSimpleForm(activeFields, form, candidate, {
-    requiresDefaultConfirmation,
-    hasConfirmedDefaults,
-  });
+  const { parsed, missingRequiredAnswers, firstDraftField, hasUnconfirmedDefaults, input } =
+    reviewSimpleForm(activeFields, form, candidate, {
+      requiresDefaultConfirmation,
+      hasConfirmedDefaults,
+    });
 
   const {
     evaluation,
@@ -224,15 +217,7 @@ export function SimpleCalculatorApp<TInput>({
     >
       <CalculatorGrid variant="aside-main-balanced">
         <CalculatorStack>
-          <CalculatorPanel
-            title={inputTitle}
-            subtitle={inputSubtitle}
-            badge={
-              checkboxCount > 0
-                ? `${confirmedCheckboxCount} de ${checkboxCount} critérios confirmados`
-                : undefined
-            }
-          >
+          <CalculatorPanel title={inputTitle} subtitle={inputSubtitle}>
             <CalculatorStack space="compact">
               {activeFields.length >= 5 ? (
                 <>
@@ -485,11 +470,15 @@ export function SimpleCalculatorApp<TInput>({
                 result ? (
                   <div className="flex flex-wrap gap-2 print:hidden">
                     <CopyButton
-                      label="Copiar resumo"
+                      label="Copiar resultado resumido"
                       text={shortCopyText}
                       feedbackKey={shortCopyText}
                     />
-                    <CopyButton label="Copiar completo" text={copyText} feedbackKey={copyText} />
+                    <CopyButton
+                      label="Copiar resultado com entradas"
+                      text={copyText}
+                      feedbackKey={copyText}
+                    />
                   </div>
                 ) : null
               }
@@ -591,7 +580,7 @@ export function SimpleCalculatorApp<TInput>({
                 failureReason
               )}
             </CalculatorNote>
-          ) : (
+          ) : activeFields.length >= 5 ? null : (
             <CalculatorNote tone="neutral">
               <output
                 aria-label={

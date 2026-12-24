@@ -47,7 +47,7 @@ export function PairingPanel() {
                       disabled={revoke.isPending}
                       onClick={() => revoke.mutate(entry.id)}
                     >
-                      Revogar
+                      Revogar pareamento
                     </Button>
                   ) : null}
                 </li>

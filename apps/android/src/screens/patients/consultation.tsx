@@ -580,7 +580,11 @@ function EncounterDocuments({
   const formalError = reviewOptionsError(options, subject);
   return (
     <Section title="Documentos do atendimento">
+      {list.isPending && <Message activity="load">Carregando documentos do atendimento…</Message>}
       {list.error && <Message error>{list.error.message}</Message>}
+      {list.isSuccess && list.data.documents.length === 0 && (
+        <Message muted>Nenhum documento neste atendimento.</Message>
+      )}
       {list.data?.documents.map((item) => (
         <Section key={item.id} title={item.title}>
           <Message>

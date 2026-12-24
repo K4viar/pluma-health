@@ -74,29 +74,31 @@ export function RemoteMicSyncCard({
   return (
     <Section subtle title="Microfone sincronizado" icon="mic">
       <View style={styles.row}>
-        <Badge
-          dot
-          activity={
-            recordingActive
+        {recordingActive || needsTranscription ? (
+          <Badge
+            dot
+            activity={
+              recordingActive
+                ? phase === "starting"
+                  ? "wave-ping"
+                  : phase === "stopping"
+                    ? "wave-upload"
+                    : "wave"
+                : undefined
+            }
+            tone={recordingActive ? "red" : "amber"}
+          >
+            {recordingActive
               ? phase === "starting"
-                ? "wave-ping"
+                ? `Preparando no ${deviceLabel}`
                 : phase === "stopping"
-                  ? "wave-upload"
-                  : "wave"
-              : undefined
-          }
-          tone={recordingActive ? "red" : needsTranscription ? "amber" : "green"}
-        >
-          {recordingActive
-            ? phase === "starting"
-              ? `Preparando no ${deviceLabel}`
-              : phase === "stopping"
-                ? `Finalizando no ${deviceLabel}`
-                : `Gravando pelo ${deviceLabel} · ${formatDuration(elapsed)}`
-            : needsTranscription
-              ? "Microfone conectado"
-              : "Microfone conectado e pronto"}
-        </Badge>
+                  ? `Finalizando no ${deviceLabel}`
+                  : `Gravando pelo ${deviceLabel} · ${formatDuration(elapsed)}`
+              : "Microfone conectado · transcrição não configurada"}
+          </Badge>
+        ) : (
+          <Message muted>Microfone conectado e pronto</Message>
+        )}
         {recordingActive && phase === "recording" ? (
           <VoiceLevelMeter compact active level={remoteRecorder?.audioLevel ?? 0} />
         ) : null}

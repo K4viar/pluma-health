@@ -13,16 +13,7 @@ import type {
 } from "@pluma/contracts/patient-safety";
 import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import {
-  Badge,
-  Button,
-  EmptyState,
-  Field,
-  Input,
-  Panel,
-  Select,
-  SectionHeader,
-} from "../../components/ui/primitives";
+import { Badge, Button, EmptyState, Field, Input, Select } from "../../components/ui/primitives";
 import {
   createPatientSafetyEntry,
   updatePatientSafetyEntry,
@@ -124,11 +115,7 @@ export function SafetyEntriesPanel({
   });
 
   return (
-    <Panel>
-      <SectionHeader
-        title="Segurança longitudinal"
-        description="Listas estruturadas para alergias, problemas, medicamentos e alertas."
-      />
+    <div className="grid gap-3">
       {reviews.map((review) => {
         const display = reviewPresentation(review);
         return (
@@ -314,7 +301,7 @@ export function SafetyEntriesPanel({
                           })
                         }
                       >
-                        Resolver
+                        Marcar como resolvido
                       </Button>
                     ) : (
                       <Button
@@ -379,6 +366,6 @@ export function SafetyEntriesPanel({
           <EmptyState>Nenhum item estruturado de segurança.</EmptyState>
         )}
       </div>
-    </Panel>
+    </div>
   );
 }

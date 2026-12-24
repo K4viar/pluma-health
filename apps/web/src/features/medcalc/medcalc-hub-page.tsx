@@ -4,8 +4,6 @@ import {
   NAVIGATION_CATEGORY_LABELS,
   canUseFuzzySearch,
   clearRecentCalculators,
-  formatCalculatorIntent,
-  formatNavigationCategory,
   hubHistoryState,
   hubReturnFocusId,
   parseHubSearch,
@@ -100,6 +98,8 @@ export function MedCalcHubPage() {
   }
 
   const hasFilters = Boolean(query || search.category || search.intent || view !== "all");
+  const searchingSuggestions = wantsFuzzy && !fuzzyReady && results.length === 0;
+  const loadingPreferences = !preferences.loaded && view !== "all" && results.length === 0;
   const aboutState = { hubAboutSearch: search, hubReturn, hubFocusId: focusId };
 
   return (
@@ -113,7 +113,7 @@ export function MedCalcHubPage() {
             id="medcalc-title"
             className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] sm:text-3xl"
           >
-            MedCalc Hub
+            MedCalc
           </h1>
           <p className="mt-1 text-sm text-clinical-muted">
             Calculadoras, escores e conversões para a prática clínica.
@@ -124,7 +124,7 @@ export function MedCalcHubPage() {
           state={aboutState}
           className="inline-flex min-h-10 items-center rounded-md text-sm font-medium text-clinical-primary underline underline-offset-4"
         >
-          Sobre e privacidade
+          Sobre o MedCalc
         </Link>
       </header>
 
@@ -205,7 +205,13 @@ export function MedCalcHubPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <output className="block text-sm text-clinical-muted">
-          {results.length} {results.length === 1 ? "resultado" : "resultados"}
+          {loadingPreferences
+            ? view === "favorites"
+              ? "Carregando favoritas…"
+              : "Carregando recentes…"
+            : searchingSuggestions
+              ? "Buscando…"
+              : `${results.length} ${results.length === 1 ? "resultado" : "resultados"}`}
         </output>
         <div className="flex flex-wrap gap-1">
           {view === "recent" && preferences.recent.length > 0 ? (
@@ -223,11 +229,17 @@ export function MedCalcHubPage() {
 
       {results.length === 0 ? (
         <EmptyState>
-          {candidates.length === 0 && view === "favorites"
-            ? "Marque uma calculadora com a estrela para encontrá-la aqui."
-            : candidates.length === 0 && view === "recent"
-              ? "As calculadoras abertas recentemente aparecerão aqui."
-              : "Nenhuma calculadora corresponde à busca e aos filtros selecionados."}
+          {loadingPreferences
+            ? view === "favorites"
+              ? "Carregando suas calculadoras favoritas…"
+              : "Carregando suas calculadoras recentes…"
+            : searchingSuggestions
+              ? "Buscando calculadoras…"
+              : candidates.length === 0 && view === "favorites"
+                ? "Marque uma calculadora com a estrela para encontrá-la aqui."
+                : candidates.length === 0 && view === "recent"
+                  ? "As calculadoras abertas recentemente aparecerão aqui."
+                  : "Nenhuma calculadora corresponde à busca e aos filtros selecionados."}
         </EmptyState>
       ) : (
         <ul className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
@@ -263,27 +275,10 @@ export function MedCalcHubPage() {
                     entryKey={entry.key}
                     name={entry.name}
                     favorite={favorites.has(entry.key)}
+                    loading={!preferences.loaded}
                   />
                 </div>
                 <p className="text-sm leading-relaxed text-clinical-muted">{entry.description}</p>
-                <div className="mt-auto flex flex-wrap gap-1.5 text-xs font-medium">
-                  {entry.categories.map((category) => (
-                    <span
-                      key={category}
-                      className="rounded-full bg-sage-50 px-2 py-1 text-sage-800 dark:bg-sage-950 dark:text-sage-200"
-                    >
-                      {formatNavigationCategory(category)}
-                    </span>
-                  ))}
-                  {entry.intents.map((intent) => (
-                    <span
-                      key={intent}
-                      className="rounded-full bg-periwinkle-50 px-2 py-1 text-periwinkle-800 dark:bg-periwinkle-950 dark:text-periwinkle-200"
-                    >
-                      {formatCalculatorIntent(intent)}
-                    </span>
-                  ))}
-                </div>
               </li>
             );
           })}

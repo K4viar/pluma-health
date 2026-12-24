@@ -140,10 +140,7 @@ export function TimelinePanel({
 
   return (
     <Panel>
-      <SectionHeader
-        title="Linha do tempo"
-        description="Registros clínicos em ordem cronológica, dos mais recentes aos mais antigos."
-      />
+      <SectionHeader title="Linha do tempo" />
       <div className="mb-4 grid gap-3 sm:grid-cols-[12rem_1fr]">
         <Field label="Tipo de registro">
           <Select

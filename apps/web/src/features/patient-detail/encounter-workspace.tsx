@@ -69,7 +69,6 @@ import {
 } from "react";
 import {
   ActivityIcon,
-  Badge,
   Button,
   Field,
   Input,
@@ -476,7 +475,7 @@ function ActiveEncounterWorkspace({
           purpose !== "specialized_report" &&
           purpose !== "guidance"
         )
-          throw new Error("Use os formulários de atestados e exames nas Condutas rápidas.");
+          throw new Error("Use os formulários de atestados e exames nas Condutas.");
         const kind =
           purpose === "referral" ? "referral" : purpose === "guidance" ? "guidance" : "report";
         return createEncounterDocument(active.id, {
@@ -593,11 +592,8 @@ function ActiveEncounterWorkspace({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <h2 className="break-words text-sm font-semibold md:text-base">{active.title}</h2>
-            <Badge tone="blue">
-              {active.modality === "telemedicine" ? "Telemedicina" : "Presencial"}
-            </Badge>
             <span className="text-xs text-clinical-muted">
-              Em andamento ·{" "}
+              {active.modality === "telemedicine" ? "Telemedicina" : "Presencial"} · Em andamento ·{" "}
               <time dateTime={active.startedAt}>{formatDateTime(active.startedAt)}</time>
             </span>
           </div>
@@ -627,7 +623,7 @@ function ActiveEncounterWorkspace({
             }
             onClick={() => setPrinting(true)}
           >
-            <Printer size={14} /> Assinar e imprimir
+            <Printer size={14} /> Imprimir documentos
           </Button>
         </div>
       </header>
@@ -954,8 +950,13 @@ function ActiveEncounterWorkspace({
                 onTrash={() => documentAction.mutate({ kind: "trash", id: document.id })}
               />
             )}
-            {tab.kind === "document" && !document && (
-              <output className="block">Documento indisponível.</output>
+            {tab.kind === "document" && !document && !documents.error && (
+              <div className="grid justify-items-start gap-2">
+                <output className="block">Documento indisponível.</output>
+                <Button variant="secondary" onClick={() => void documents.refetch()}>
+                  Recarregar documentos
+                </Button>
+              </div>
             )}
             {documents.error && (
               <Panel>
@@ -996,12 +997,16 @@ function ActiveEncounterWorkspace({
               </p>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div aria-label="Registros vinculados" className="flex flex-wrap gap-1">
-                <Badge tone="slate">{linkedVitals.length} sinais</Badge>
-                <Badge tone="slate">{linkedPrescriptions.length} receitas</Badge>
-                <Badge tone="slate">{linkedExamRequests.length} exames</Badge>
-                <Badge tone="slate">{linkedCertificates.length} atestados</Badge>
-              </div>
+              <p aria-label="Registros vinculados" className="text-xs text-clinical-muted">
+                {[
+                  linkedVitals.length ? `${linkedVitals.length} sinais` : null,
+                  linkedPrescriptions.length ? `${linkedPrescriptions.length} receitas` : null,
+                  linkedExamRequests.length ? `${linkedExamRequests.length} exames` : null,
+                  linkedCertificates.length ? `${linkedCertificates.length} atestados` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "Nenhum registro vinculado"}
+              </p>
             </div>
           </div>
         </section>
@@ -1025,7 +1030,7 @@ function ActiveEncounterWorkspace({
                 [
                   { id: "transcript", label: "Transcrição" },
                   { id: "ai", label: "Propostas IA" },
-                  { id: "conduct", label: "Condutas rápidas" },
+                  { id: "conduct", label: "Condutas" },
                 ] as const
               )
                 .filter(({ id }) => aiAllowed || id === "conduct")
@@ -1294,7 +1299,7 @@ function ActiveEncounterWorkspace({
             {adding === "template" && (
               <p className="text-xs text-clinical-muted">
                 Para certificados e solicitações de exame, use os formulários específicos nas
-                Condutas rápidas.
+                Condutas.
               </p>
             )}
             <Field label="Título do documento">

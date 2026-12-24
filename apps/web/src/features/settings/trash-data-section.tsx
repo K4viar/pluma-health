@@ -6,7 +6,6 @@ import { Link } from "@tanstack/react-router";
 import { ArchiveRestore } from "lucide-react";
 import { useState } from "react";
 import {
-  Badge,
   Button,
   EmptyState,
   Input,
@@ -132,8 +131,10 @@ export function TrashDataSection() {
                 className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-clinical-border bg-clinical-surface p-4"
               >
                 <div className="min-w-0 flex-1">
-                  <Badge>{types.find(([key]) => key === item.entityType)?.[1]}</Badge>
-                  <h3 className="mt-2 break-words font-semibold">
+                  <p className="text-xs text-clinical-muted">
+                    {types.find(([key]) => key === item.entityType)?.[1]}
+                  </p>
+                  <h3 className="mt-1 break-words font-semibold">
                     {item.title || "Registro sem título"}
                   </h3>
                   {item.subtitle && (

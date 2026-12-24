@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CheckCircle2, KeyRound, Mic, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ActivityIcon, Badge, Button, Field, Input } from "../../components/ui/primitives";
+import { ActivityIcon, Button, Field, Input } from "../../components/ui/primitives";
 import { consumePairingToken } from "../../lib/api";
 import { androidAppLink } from "../../lib/android-app-link";
 import { loadSavedRoutes, saveConnectRoutes } from "../../lib/saved-routes";
@@ -95,22 +95,23 @@ export function PairingPage() {
                   : "Rotas do servidor salvas neste aparelho"}
               </span>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <ul className="grid gap-1">
               {savedRoutes.map((route) => (
-                <Badge
+                <li
                   key={route.url}
-                  tone={
-                    route.provider === "tailscale"
-                      ? "green"
-                      : route.provider === "lan"
-                        ? "blue"
-                        : "slate"
-                  }
+                  className={`font-mono text-[11px] break-all ${
+                    route.provider === "loopback"
+                      ? "font-medium text-clinical-warning-ink"
+                      : "text-clinical-muted"
+                  }`}
                 >
-                  {route.label ?? route.provider} · {route.url}
-                </Badge>
+                  {route.provider === "loopback"
+                    ? "Somente este computador"
+                    : (route.label ?? route.provider)}{" "}
+                  · {route.url}
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         ) : null}
 

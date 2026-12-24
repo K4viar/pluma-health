@@ -167,9 +167,8 @@ export function PrintPreviewModal({
       </header>
       <div className="no-print grid gap-4 p-4">
         <p>
-          Somente documentos revisados para papel podem ser impressos aqui. Para entrega eletrônica,
-          utilize o original assinado e verificado. Registros internos e legados permanecem no
-          prontuário.
+          Somente documentos revisados para papel podem ser impressos aqui; para entrega eletrônica,
+          utilize o original assinado e verificado.
         </p>
         {papers.length > 0 ? (
           <fieldset className="grid gap-2">

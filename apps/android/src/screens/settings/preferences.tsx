@@ -225,7 +225,7 @@ export function Pairing({ hub }: ScreenProps) {
   return (
     <>
       <Section
-        title="Rotas salvas (failover Tailscale / LAN)"
+        title="Rotas salvas de conexão"
         description="O aplicativo testa as rotas nesta ordem quando a conexão atual cair."
         icon="link-2"
       >
@@ -252,16 +252,12 @@ export function Pairing({ hub }: ScreenProps) {
             <Row
               key={route.url}
               title={savedRouteTitle(route)}
-              detail={route.url}
-              badge={
-                result ? (
-                  <Badge tone={result.reachable ? "green" : "red"}>
-                    {result.reachable ? `${result.latencyMs ?? 1} ms` : "Offline"}
-                  </Badge>
-                ) : route.url === hub.origin ? (
-                  <Badge tone="blue">Ativa</Badge>
-                ) : undefined
+              detail={
+                route.url +
+                (route.url === hub.origin ? " · rota ativa" : "") +
+                (result?.reachable ? ` · ${result.latencyMs ?? 1} ms` : "")
               }
+              badge={result && !result.reachable ? <Badge tone="red">Offline</Badge> : undefined}
               last={index === all.length - 1}
             />
           );
@@ -323,7 +319,7 @@ export function Pairing({ hub }: ScreenProps) {
               <Action
                 size="sm"
                 variant="secondary"
-                label="Ocultar"
+                label="Ocultar código de conexão"
                 onPress={() => {
                   setToken("");
                   setConnectLink("");

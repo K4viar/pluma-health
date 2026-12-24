@@ -1,5 +1,6 @@
 import {
   CATALOG,
+  canUseFuzzySearch,
   isFuzzySearchReady,
   loadFuzzySearch,
   searchCatalog,
@@ -52,6 +53,9 @@ export function CalculatorQuickSearch({
     : query.trim()
       ? searchCatalog(CATALOG, { search: query, category: null })
       : frequentTools(preferences).map((entry) => ({ entry, approximate: false }));
+  const searchingSuggestions =
+    query.trim().length > 0 && results.length === 0 && canUseFuzzySearch(query) && !isFuzzyReady;
+  const loadingPreferences = !query.trim() && !preferences.loaded && results.length === 0;
   useEffect(() => {
     if (isOpen && !isFuzzyReady) {
       void loadFuzzySearch().catch(() => {});
@@ -216,11 +220,15 @@ export function CalculatorQuickSearch({
             className="w-full rounded-lg border border-[var(--clinical-border)] bg-transparent p-3"
           />
           <p aria-live="polite" className="py-2 text-sm text-clinical-muted">
-            {query.trim()
-              ? `${results.length} ${results.length === 1 ? "resultado" : "resultados"}`
-              : results.length
-                ? "Favoritas e recentes"
-                : "Digite o nome de uma ferramenta ou uma sigla."}
+            {searchingSuggestions
+              ? "Buscando…"
+              : loadingPreferences
+                ? "Carregando favoritas e recentes…"
+                : query.trim()
+                  ? `${results.length} ${results.length === 1 ? "resultado" : "resultados"}`
+                  : results.length
+                    ? "Favoritas e recentes"
+                    : "Digite o nome de uma ferramenta ou uma sigla."}
           </p>
         </div>
         {/* oxlint-disable jsx-a11y/prefer-tag-over-role -- Native selects cannot contain calculator links with modified-click behavior. */}
@@ -273,7 +281,7 @@ export function CalculatorQuickSearch({
           ))}
         </div>
         {/* oxlint-enable jsx-a11y/prefer-tag-over-role */}
-        {query.trim() && !results.length ? (
+        {query.trim() && !results.length && !searchingSuggestions ? (
           <button
             type="button"
             className="mx-4 mb-3 min-h-11 self-start rounded-md px-2 text-sm font-semibold text-sage-800 hover:underline dark:text-sage-200"

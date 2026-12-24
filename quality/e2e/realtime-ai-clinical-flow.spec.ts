@@ -51,7 +51,7 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     await desktop
       .getByLabel("Senha mestra do cofre", { exact: true })
       .fill(vaultRecoveryPassphrase);
-    await desktop.getByRole("button", { name: "Abrir cofre", exact: true }).click();
+    await desktop.getByRole("button", { name: "Destrancar cofre", exact: true }).click();
     await expect(desktop.getByRole("heading", { name: "Configurações" })).toBeVisible();
 
     const clinician = {
@@ -83,10 +83,10 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
       cpf: "529.982.247-25",
       dateOfBirth: `${new Date().getUTCFullYear() - 70}-01-01`,
     });
-    await desktop.getByRole("button", { name: "Adicionar segurança" }).click();
-    await desktop.getByLabel("Nome do item de segurança").fill("Penicilina");
-    await desktop.getByLabel("Detalhes do item de segurança").fill("Reação imediata documentada");
-    await desktop.getByRole("button", { name: "Salvar", exact: true }).click();
+    await desktop.getByRole("button", { name: "Adicionar alergia/alerta" }).click();
+    await desktop.getByLabel("Nome").fill("Penicilina");
+    await desktop.getByLabel("Detalhes").fill("Reação imediata documentada");
+    await desktop.getByRole("button", { name: "Adicionar alergia", exact: true }).click();
     await expect(desktop.getByText("Alergias: Penicilina")).toBeVisible();
     const patientUrl = new URL(desktop.url());
     patientUrl.searchParams.set("tab", "consulta");

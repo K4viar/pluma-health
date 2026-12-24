@@ -182,10 +182,10 @@ const routeTitles: Record<Route["name"], string> = {
   encounters: "Atendimentos",
   patients: "Pacientes",
   chart: "Prontuário",
-  capture: "Captura móvel",
+  capture: "Gravar atendimento",
   microphone: "Microfone",
   print: "Impressão",
-  calculators: "MedCalc Hub",
+  calculators: "Calculadoras",
   calculator: "Calculadora",
   assistant: "Assistente Clínico",
   pending: "Pendências",
@@ -325,11 +325,7 @@ function Page({ route, ...props }: ScreenProps & { route: Route }) {
       return <Library {...props} />;
     case "alerts":
       return (
-        <Screen
-          title="Notificações"
-          subtitle="Avisos clínicos e operacionais da clínica."
-          icon="bell"
-        >
+        <Screen title="Notificações" hideTitle icon="bell">
           <Alerts {...props} />
         </Screen>
       );
@@ -368,28 +364,28 @@ function MicrophoneHeaderButton({
       border: colors.dangerBorder,
       iconColor: colors.danger,
       dotColor: colors.danger,
-      label: `Função Microfone · Gravando${mic ? ` (${mic.patientName})` : ""}`,
+      label: `Microfone · Gravando${mic ? ` (${mic.patientName})` : ""}`,
     },
     transitioning: {
       bg: colors.warningSurface,
       border: colors.warningBorder,
       iconColor: colors.warning,
       dotColor: colors.warning,
-      label: "Função Microfone · Preparando ou salvando gravação",
+      label: "Microfone · Preparando ou salvando gravação",
     },
     connected: {
       bg: colors.successSurface,
       border: colors.successBorder,
       iconColor: colors.success,
       dotColor: colors.success,
-      label: `Função Microfone · Celular conectado${mic ? ` (${mic.patientName})` : ""}`,
+      label: `Microfone · Celular conectado${mic ? ` (${mic.patientName})` : ""}`,
     },
     idle: {
       bg: colors.surfaceSubtle,
       border: colors.border,
       iconColor: colors.muted,
       dotColor: null,
-      label: "Função Microfone · Nenhum microfone conectado",
+      label: "Microfone · Nenhum microfone conectado",
     },
   }[state];
 
@@ -1023,7 +1019,7 @@ function ShellBody({
               />
               <Row
                 icon="mic"
-                title="Função Microfone"
+                title="Microfone"
                 detail="Usar este celular como microfone da consulta aberta"
                 onPress={() => open({ name: "microphone" })}
               />

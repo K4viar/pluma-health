@@ -383,12 +383,15 @@ function RegistrationPanel(props: PatientPanelProps) {
         />
       </Section>
       <Section title="Grupos">
+        {groups.isPending && <Message activity="load">Carregando grupos…</Message>}
         {groups.error && <Message error>{groups.error.message}</Message>}
+        {groups.isSuccess && groups.data.groups.length === 0 && (
+          <Message muted>Nenhum grupo cadastrado.</Message>
+        )}
         {groups.data?.groups.map((item) => (
           <SwitchRow
             key={item.id}
             label={item.name}
-            description="Grupo de pacientes"
             value={item.patientIds.includes(patient.id)}
             disabled={!canEdit || assign.isPending}
             onValueChange={() => assign.mutate(item)}
@@ -396,6 +399,7 @@ function RegistrationPanel(props: PatientPanelProps) {
         ))}
         {assign.error && <Message error>{assign.error.message}</Message>}
       </Section>
+      {profile.isPending && <Message activity="load">Carregando perfil ampliado…</Message>}
       {profile.error && <Message error>{profile.error.message}</Message>}
       {profile.data && (
         <ExtendedProfile key={patient.id} props={props} profile={profile.data.profile} />
@@ -473,7 +477,7 @@ function ChartWorkspace({
   });
   if (!canRead || !patient || patient.id !== patientId)
     return (
-      <Screen title="Prontuário">
+      <Screen title="Prontuário" hideTitle>
         {!canRead ? (
           <Message error>Acesso indisponível.</Message>
         ) : patientQuery.error ? (
@@ -533,15 +537,15 @@ function ChartWorkspace({
             <Text style={{ color: colors.muted, fontSize: 13 }}>
               {[
                 formatDate(patient.dateOfBirth),
+                patient.dateOfBirth && Number.isFinite(formatAge(patient.dateOfBirth))
+                  ? `${formatAge(patient.dateOfBirth)} anos`
+                  : null,
                 patient.documentId ? formatCpf(patient.documentId) : "sem CPF",
                 patient.phone || "sem telefone",
               ]
                 .filter(Boolean)
                 .join(" · ")}
             </Text>
-            {patient.dateOfBirth && Number.isFinite(formatAge(patient.dateOfBirth)) ? (
-              <Badge tone="blue">{formatAge(patient.dateOfBirth)} anos</Badge>
-            ) : null}
             {active && (
               <Badge tone="green" dot>
                 Em atendimento
@@ -555,7 +559,7 @@ function ChartWorkspace({
               icon="clipboard-list"
               size="sm"
               secondary
-              label={active ? "Retomar atendimento" : "Atender"}
+              label={active ? "Retomar atendimento" : "Iniciar atendimento"}
               onPress={() => {
                 setSelection(active?.id);
                 setTab("consultation");
@@ -627,11 +631,24 @@ function ChartWorkspace({
                 const emptyText = summaryFallback?.trim()
                   ? "ver resumo (sem item estruturado)"
                   : "sem registro";
-                return (
+                const text = `${label}: ${
+                  entries.length ? entries.map((entry) => entry.label).join(", ") : emptyText
+                }`;
+                return entries.length && (category === "allergy" || category === "alert") ? (
                   <Badge key={category} tone={tone}>
-                    {label}:{" "}
-                    {entries.length ? entries.map((entry) => entry.label).join(", ") : emptyText}
+                    {text}
                   </Badge>
+                ) : (
+                  <Text
+                    key={category}
+                    style={{
+                      color: entries.length ? colors.text : colors.muted,
+                      fontSize: 13,
+                      fontWeight: entries.length ? "600" : "400",
+                    }}
+                  >
+                    {text}
+                  </Text>
                 );
               })}
             </ActionRow>
@@ -640,7 +657,7 @@ function ChartWorkspace({
                 icon="triangle-alert"
                 size="sm"
                 variant="ghost"
-                label="Adicionar segurança"
+                label="Adicionar alergia ou alerta"
                 onPress={() => setHeaderDialog("safety")}
               />
             ) : null}
@@ -667,7 +684,7 @@ function ChartWorkspace({
       )}
       {headerDialog === "safety" && canWrite && safety.isSuccess ? (
         <Dialog
-          title="Adicionar segurança"
+          title="Adicionar alergia ou alerta"
           subtitle={patient.fullName}
           onClose={() => setHeaderDialog(undefined)}
         >

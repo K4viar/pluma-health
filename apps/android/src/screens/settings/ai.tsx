@@ -31,9 +31,9 @@ function Provider({
     ["local", "Local"],
   ];
   if (role === "stt") kinds.push(["nemotron", "NVIDIA Nemotron"]);
-  else if (role === "deidentifier") kinds.push(["openmed_pii", "OpenMed PII"]);
+  else if (role === "deidentifier") kinds.push(["openmed_pii", "Desidentificação local (OpenMed)"]);
   else {
-    kinds.push(["cloud_zdr", "Cloud ZDR"]);
+    kinds.push(["cloud_zdr", "Nuvem sem retenção (ZDR)"]);
     if (role === "rx_selector" || role === "score_router") kinds.push(["d1_2b", "Liquid d1-2B"]);
   }
   const providers =
@@ -114,7 +114,7 @@ function Provider({
           [
             ["providerId", "Provedor"],
             ["apiKeyRef", "Referência da credencial"],
-            ["zdrAllowlistId", "Entrada na lista de ZDR"],
+            ["zdrAllowlistId", "Entrada na lista de provedores sem retenção (ZDR)"],
           ] as const
         ).map(([k, label]) => (
           <Field

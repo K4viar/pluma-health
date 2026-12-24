@@ -149,9 +149,7 @@ export function ServicesSettingsSection() {
             <div className="grid gap-1">
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-semibold">{service.name}</h3>
-                <Badge tone={service.active ? "green" : "slate"}>
-                  {service.active ? "Ativo" : "Inativo"}
-                </Badge>
+                {!service.active ? <Badge tone="slate">Inativo</Badge> : null}
               </div>
               <p className="text-xs text-clinical-muted">
                 {service.category} · {service.durationMinutes} min ·{" "}

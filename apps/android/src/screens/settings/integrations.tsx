@@ -19,6 +19,20 @@ const server = mcpServerConfigSchema
   .pipe(Schema.fieldsAssign({ hasSecret: Schema.Boolean }));
 const serverResult = Schema.Struct({ server });
 const api = "/api/integrations/";
+const scopeLabels: Record<typeof apiKeyScopeSchema.Type, string> = {
+  "patients:read": "Ler pacientes",
+  "patients:write": "Editar pacientes",
+  "appointments:read": "Ler agenda",
+  "appointments:write": "Editar agenda",
+  "encounters:read": "Ler atendimentos",
+  "encounters:write": "Editar atendimentos",
+  "library:read": "Ler biblioteca",
+  "library:write": "Editar biblioteca",
+  "assistant:read": "Ler assistente",
+  "assistant:write": "Usar assistente",
+  "medcalc:evaluate": "Calcular escores",
+  "audit:read": "Ler auditoria",
+};
 function ApiKeys({ hub }: { hub: Hub }) {
   const q = useQuery({
     queryKey: ["api-keys"],
@@ -35,7 +49,7 @@ function ApiKeys({ hub }: { hub: Hub }) {
           r.keys.map((k) => (
             <Section key={k.id} title={k.name}>
               <Message>
-                {k.tokenPrefix} · {k.scopes.join(", ")}
+                {k.tokenPrefix} · {k.scopes.map((scope) => scopeLabels[scope]).join(", ")}
               </Message>
               {k.revokedAt ? (
                 <Message>Revogada</Message>
@@ -65,7 +79,7 @@ function ApiKeys({ hub }: { hub: Hub }) {
         <Action
           key={s}
           secondary
-          label={(scopes.includes(s) ? "✓ " : "") + s}
+          label={(scopes.includes(s) ? "✓ " : "") + scopeLabels[s]}
           onPress={() =>
             setScopes(scopes.includes(s) ? scopes.filter((v) => v !== s) : [...scopes, s])
           }

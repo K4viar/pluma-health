@@ -85,19 +85,7 @@ export function RxProtocolsSection() {
   return (
     <section aria-label="Protocolos e anotações de prescrição" className="grid gap-4">
       <Panel className="grid gap-4">
-        <SectionHeader
-          title="Protocolos e anotações de prescrição"
-          description="Acervo organizado de protocolos de referência e protocolos validados para consulta rápida e suporte à prescrição."
-          action={
-            catalog.isSuccess ? (
-              <div className="flex flex-wrap gap-1.5">
-                <Badge tone="blue">{all.length} protocolos</Badge>
-                <Badge tone="amber">{referenceCount} referência</Badge>
-                <Badge tone="green">{validatedCount} validados</Badge>
-              </div>
-            ) : null
-          }
-        />
+        <SectionHeader title="Protocolos e anotações de prescrição" />
 
         <fieldset className="flex flex-wrap gap-1.5 border-0 p-0">
           <legend className="sr-only">Origem dos protocolos</legend>
@@ -242,9 +230,9 @@ export function RxProtocolsSection() {
                         <span>·</span>
                         <span>{rxSettingLabel(protocol.careSetting)}</span>
                         {protocol.issuanceEligible ? (
-                          <Badge tone="green">Validado</Badge>
+                          <span>Validado</span>
                         ) : (
-                          <Badge tone="slate">Referência</Badge>
+                          <Badge tone="amber">Referência</Badge>
                         )}
                       </span>
                     </button>
@@ -309,26 +297,28 @@ function ProtocolReader({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold text-clinical-text">{protocol.name}</h2>
             {protocol.issuanceEligible ? (
-              <Badge tone="green">Protocolo validado</Badge>
+              <span className="text-sm text-clinical-muted">Protocolo validado</span>
             ) : (
               <Badge tone="amber">Acervo clínico · Revisão obrigatória</Badge>
             )}
           </div>
           <p className="text-sm text-clinical-muted">{protocol.indications}</p>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-clinical-muted">
-            <Badge tone="slate">{rxSettingLabel(protocol.careSetting)}</Badge>
-            {protocol.specialties.map((specialty) => (
-              <Badge key={specialty} tone="blue">
-                {specialty}
-              </Badge>
-            ))}
-            <span>{rxAuditLabel(protocol)}</span>
-          </div>
+          <p className="text-xs text-clinical-muted">
+            {[rxSettingLabel(protocol.careSetting), ...protocol.specialties, rxAuditLabel(protocol)]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={onToggleFavorite}>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-pressed={favorite}
+            onClick={onToggleFavorite}
+          >
             <Star size={14} className={favorite ? "fill-current text-clinical-warning" : ""} />
-            {favorite ? "Favorito" : "Favoritar"}
+            {favorite ? "Remover dos favoritos" : "Favoritar"}
           </Button>
           <Button
             type="button"
@@ -392,12 +382,16 @@ function ProtocolReader({
                     Copiar
                   </Button>
                 </div>
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  {option.dosage ? <Badge tone="green">Dose: {option.dosage}</Badge> : null}
-                  {option.route ? <Badge tone="blue">Via: {option.route}</Badge> : null}
-                  {option.frequency ? <Badge tone="slate">{option.frequency}</Badge> : null}
-                  {option.duration ? <Badge tone="slate">{option.duration}</Badge> : null}
-                </div>
+                <p className="text-xs text-clinical-muted">
+                  {[
+                    option.dosage ? `Dose: ${option.dosage}` : null,
+                    option.route ? `Via: ${option.route}` : null,
+                    option.frequency,
+                    option.duration,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
                 {option.instructions ? (
                   <p className="text-xs text-clinical-text">{option.instructions}</p>
                 ) : null}
@@ -440,13 +434,7 @@ function ProtocolReader({
           <h3 className="text-xs font-semibold uppercase tracking-wide text-clinical-muted">
             Termos que acionam sugestão na consulta
           </h3>
-          <div className="flex flex-wrap gap-1.5">
-            {protocol.keywords.map((keyword) => (
-              <Badge key={keyword} tone="slate">
-                {keyword}
-              </Badge>
-            ))}
-          </div>
+          <p className="text-sm text-clinical-muted">{protocol.keywords.join(", ")}</p>
         </div>
       ) : null}
 

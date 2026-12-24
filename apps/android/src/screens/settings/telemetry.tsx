@@ -40,8 +40,9 @@ export function TelemetrySettings({ hub }: ScreenProps) {
                 onValueChange={(value) => update.mutate({ ...data.preferences, [name]: value })}
               />
             ))}
-            <Message>
-              PostHog: {data.configured ? "configurado" : "não configurado"} · OTLP:{" "}
+            <Message muted>
+              Diagnósticos externos (PostHog): {data.configured ? "configurado" : "não configurado"}{" "}
+              · Exportação de métricas (OTLP):{" "}
               {data.otlpConfigured ? "configurado" : "não configurado"}
             </Message>
             <Action

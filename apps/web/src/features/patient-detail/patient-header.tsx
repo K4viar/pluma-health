@@ -20,7 +20,6 @@ import {
 } from "lucide-react";
 import {
   ActivityIcon,
-  Badge,
   Button,
   Field,
   Input,
@@ -36,6 +35,7 @@ import {
 } from "../../lib/api";
 import { localDateTimeInput, parseAppointmentStart } from "../agenda/appointment-editor";
 import { downloadJson, formatAge, formatCpf, formatDate, nextReturnStartAt } from "./helpers";
+import { safetyChipAppearance } from "./safety-chip";
 import type { Patient } from "./types";
 
 export function PatientHeader({
@@ -158,16 +158,15 @@ export function PatientHeader({
             <h1 className="min-w-0 break-words font-serif text-xl leading-tight font-medium tracking-[-0.02em] text-clinical-text [overflow-wrap:anywhere] md:text-[22px]">
               {patient.fullName}
             </h1>
-            <Badge tone="blue">{formatAge(patient.dateOfBirth)} anos</Badge>
             {safetyState === "ready" && activeAllergies.length > 0 ? (
               <span className="inline-flex text-[11px]">
-                <SafetyChip tone="red" label="Alergias" entries={activeAllergies} />
+                <SafetyChip category="allergy" label="Alergias" entries={activeAllergies} />
               </span>
             ) : null}
           </div>
           <p className="mt-0.5 truncate font-mono text-[11.5px] tabular-nums text-clinical-muted">
-            {formatDate(patient.dateOfBirth)} · {formatCpf(patient.documentId)} ·{" "}
-            {patient.phone || "sem telefone"}
+            {formatAge(patient.dateOfBirth)} anos · {formatDate(patient.dateOfBirth)} ·{" "}
+            {formatCpf(patient.documentId)} · {patient.phone || "sem telefone"}
           </p>
         </div>
         <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
@@ -185,32 +184,38 @@ export function PatientHeader({
                   ) : (
                     <ClipboardList size={14} />
                   )}
-                  {attendPending ? "Abrindo..." : hasActiveEncounter ? "Retomar" : "Atender"}
+                  {attendPending
+                    ? "Abrindo..."
+                    : hasActiveEncounter
+                      ? "Retomar consulta"
+                      : "Iniciar consulta"}
                 </Button>
               )}
               <Button
                 size="sm"
                 variant="secondary"
                 className="shrink-0 whitespace-nowrap"
+                aria-label="Comando rápido"
                 disabled={!encounterContextReady || safetyState !== "ready"}
                 onClick={onOpenOmni}
                 onMouseEnter={onPreloadOmni}
                 onFocus={onPreloadOmni}
               >
                 <Command size={14} />
-                Omni
+                Comando rápido
+                <kbd className="hidden text-[10px] text-clinical-muted lg:inline">Ctrl+K</kbd>
               </Button>
               {safetyState === "ready" && (
                 <Button
                   size="sm"
                   variant="secondary"
-                  aria-label="Adicionar segurança"
+                  aria-label="Adicionar alergia/alerta"
                   aria-haspopup="dialog"
                   onClick={() => setSafetyAddOpen(true)}
                 >
                   <AlertTriangle size={14} />
-                  <span className="hidden sm:inline">Adicionar segurança</span>
-                  <span className="sm:hidden">Segurança</span>
+                  <span className="hidden sm:inline">Adicionar alergia/alerta</span>
+                  <span className="sm:hidden">Alergia/alerta</span>
                 </Button>
               )}
             </>
@@ -296,18 +301,18 @@ export function PatientHeader({
             <>
               <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
                 {activeAllergies.length === 0 ? (
-                  <SafetyChip tone="red" label="Alergias" entries={activeAllergies} />
+                  <SafetyChip category="allergy" label="Alergias" entries={activeAllergies} />
                 ) : null}
-                <SafetyChip tone="amber" label="Alertas" entries={activeAlerts} />
+                <SafetyChip category="alert" label="Alertas" entries={activeAlerts} />
                 <SafetyChip
-                  tone="blue"
+                  category="problem"
                   label="Problemas"
                   entries={activeProblems}
                   compact
                   overviewLink={compactSafety}
                 />
                 <SafetyChip
-                  tone="green"
+                  category="medication"
                   label="Medicamentos"
                   entries={activeMedications}
                   compact
@@ -583,25 +588,32 @@ function ExportPatientDialog({
 }
 
 function SafetyChip({
-  tone,
+  category,
   label,
   entries,
   compact = false,
   overviewLink = false,
 }: {
-  tone: "red" | "amber" | "blue" | "green";
+  category: PatientSafetyEntry["category"];
   label: string;
   entries: PatientSafetyEntry[];
   compact?: boolean;
   overviewLink?: boolean;
 }) {
-  const color = {
-    red: "border-clinical-danger/35 bg-clinical-danger-surface text-clinical-danger-ink",
-    amber: "border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink",
-    blue: "border-clinical-info/35 bg-clinical-info-surface text-clinical-info-ink",
-    green: "border-clinical-success/35 bg-clinical-success-surface text-clinical-success-ink",
-  }[tone];
+  const appearance = safetyChipAppearance(category, entries.length);
+  const color =
+    appearance === "alert"
+      ? category === "allergy"
+        ? "border-clinical-danger/35 bg-clinical-danger-surface text-clinical-danger-ink"
+        : "border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink"
+      : "border-clinical-border bg-clinical-surface-subtle text-clinical-text";
   const text = entries.length ? entries.map((entry) => entry.label).join(", ") : "sem registro";
+  if (appearance === "plain")
+    return (
+      <span className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] px-1.5 py-0.5 text-clinical-muted">
+        <strong>{label}:</strong> {text}
+      </span>
+    );
   if (compact && entries.length > 3 && overviewLink)
     return (
       <a
@@ -672,14 +684,14 @@ function SafetyQuickAdd({
   return (
     <Dialog
       open
-      title="Adicionar segurança"
+      title="Adicionar alergia/alerta"
       description={`${patient.fullName} · ${formatCpf(patient.documentId)}`}
       onClose={() => {
         if (!mutation.isPending) onClose();
       }}
     >
       <fieldset className="grid min-w-0 gap-3 p-5" disabled={mutation.isPending}>
-        <Field label="Tipo de segurança">
+        <Field label="Tipo">
           <Select
             value={category}
             onChange={(event) =>
@@ -696,7 +708,7 @@ function SafetyQuickAdd({
             <option value="alert">Alerta</option>
           </Select>
         </Field>
-        <Field label="Nome do item de segurança">
+        <Field label="Nome">
           <Input
             data-dialog-initial-focus
             value={label}
@@ -704,7 +716,7 @@ function SafetyQuickAdd({
             onChange={(event) => setLabel(event.target.value)}
           />
         </Field>
-        <Field label="Detalhes do item de segurança">
+        <Field label="Detalhes">
           <Input
             value={details}
             placeholder="Reação, dose, observação"
@@ -721,7 +733,9 @@ function SafetyQuickAdd({
             Cancelar
           </Button>
           <Button disabled={!label.trim() || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? "Salvando…" : "Salvar"}
+            {mutation.isPending
+              ? "Adicionando…"
+              : `Adicionar ${{ allergy: "alergia", problem: "problema", medication: "medicamento", alert: "alerta" }[category]}`}
           </Button>
         </div>
       </fieldset>

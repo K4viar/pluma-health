@@ -69,12 +69,10 @@ export function CalculatorResult({
       )}
       {...props}
     >
-      {status === "current" || updateStatus ? (
+      {updateStatus ? (
         <output className="mb-2 flex items-center gap-2 text-xs text-clinical-muted">
-          {updateStatus ? (
-            <DotCircle animation="process" size={16} decorative className="text-clinical-primary" />
-          ) : null}
-          <span>{updateStatus ?? "Atualizado automaticamente com as entradas válidas."}</span>
+          <DotCircle animation="process" size={16} decorative className="text-clinical-primary" />
+          <span>{updateStatus}</span>
         </output>
       ) : null}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">

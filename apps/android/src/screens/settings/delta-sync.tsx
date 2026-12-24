@@ -65,8 +65,8 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
 
   return (
     <Section
-      title="Sincronização entre cofres (arquivo .plumadelta)"
-      description="Exporte ou importe deltas assinados entre computadores do mesmo cofre."
+      title="Sincronização entre cofres"
+      description="Exporte ou importe arquivos assinados entre computadores do mesmo cofre."
       icon="database-backup"
     >
       <Load query={statusQuery}>
@@ -97,7 +97,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
               onChangeText={setThroughSeq}
             />
             <Save
-              label="Exportar arquivo de sincronização (.plumadelta)"
+              label="Exportar arquivo de sincronização"
               disabled={status.latestDeviceSeq === 0}
               run={() => {
                 const from = fromSeq.trim() ? Number(fromSeq.trim()) : undefined;
@@ -114,16 +114,16 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
               done={(sha) => setExportedSha(sha)}
             />
             {exportedSha ? (
-              <Banner tone="success">{`Delta exportado · SHA-256: ${exportedSha}`}</Banner>
+              <Banner tone="success">{`Arquivo exportado · SHA-256: ${exportedSha}`}</Banner>
             ) : null}
           </>
         )}
       </Load>
 
-      <Section subtle title="Importar arquivo de sincronização (.plumadelta)">
+      <Section subtle title="Importar arquivo de sincronização">
         {!preflightJobId ? (
           <Save
-            label="Escolher e validar arquivo de sincronização (.plumadelta)"
+            label="Escolher e validar arquivo de sincronização"
             run={async () => {
               const uploaded = await hub.deltaFiles.upload();
               const job = await hub.delta.preflight({
@@ -142,14 +142,14 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
 
         {preflightJobId && !preflight ? (
           <Message muted activity={preflightJobQuery.data?.job.error ? undefined : "assemble"}>
-            {preflightJobQuery.data?.job.error ?? "Validando integridade e assinatura do delta…"}
+            {preflightJobQuery.data?.job.error ?? "Validando integridade e assinatura do arquivo…"}
           </Message>
         ) : null}
 
         {preflight ? (
           <>
             <Message>
-              {`Origem ${shortId(preflight.sourceDeviceId)} · seq. ${preflight.fromDeviceSeq}..${preflight.throughDeviceSeq}`}
+              {`Origem ${shortId(preflight.sourceDeviceId)} · sequências ${preflight.fromDeviceSeq} a ${preflight.throughDeviceSeq}`}
             </Message>
             <Message>
               {`${preflight.cleanNew} novos limpos · ${preflight.conflictingNew} conflitos · ${preflight.duplicates} duplicados`}
@@ -163,7 +163,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
             />
             <Save
               label="Aplicar sincronização"
-              confirm="Aplicar este arquivo de sincronização (.plumadelta) no cofre do servidor?"
+              confirm="Aplicar este arquivo de sincronização no cofre do servidor?"
               disabled={confirmation !== "APLICAR"}
               run={() =>
                 hub.delta.apply({
@@ -312,7 +312,7 @@ function AndroidConflictResolver({
                 }
                 onPress={() => resolveMutation.mutate(review)}
               />
-              <Action size="sm" variant="secondary" label="Fechar" onPress={onClose} />
+              <Action size="sm" variant="secondary" label="Fechar conflito" onPress={onClose} />
             </ActionRow>
           </>
         )}

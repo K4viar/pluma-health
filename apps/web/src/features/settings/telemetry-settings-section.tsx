@@ -93,8 +93,9 @@ export function TelemetrySettingsSection() {
               </label>
             ))}
             <p className="text-xs text-clinical-muted">
-              PostHog: {data.configured ? "destino configurado" : "nenhum destino configurado"}.
-              OTLP: {data.otlpConfigured ? "configurado" : "não configurado"}.
+              Destino externo de estatísticas (PostHog):{" "}
+              {data.configured ? "configurado" : "não configurado"}. Destino de métricas técnicas
+              (OTLP): {data.otlpConfigured ? "configurado" : "não configurado"}.
             </p>
             <Button
               type="button"

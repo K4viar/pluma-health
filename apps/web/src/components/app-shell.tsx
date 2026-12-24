@@ -11,6 +11,7 @@ import {
   PlumaMark,
   ToastProvider,
   usePerformanceMode,
+  useToast,
 } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
@@ -45,7 +46,9 @@ import {
 import { getSession, lockSession, queryKeys } from "../lib/api";
 import { nativeVault } from "../lib/api/native-vault";
 import { nativeKeys, vaultStatusKey } from "../lib/native-private-state";
+import { resolveLoadState } from "../lib/load-state";
 import { DesktopRemoteBadge, DesktopWindowStrip } from "./desktop-window-chrome";
+import { lockErrorMessage } from "./lock-feedback";
 import { HeaderStatusBar } from "./header-status-bar";
 import { Button } from "./ui/primitives";
 import {
@@ -75,6 +78,26 @@ function SessionLayout() {
   const isMedCalcRoute = pathname === "/calculators" || pathname.startsWith("/calculators/");
   const isPrintRoute = pathname.startsWith("/print/");
   const sessionQuery = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
+
+  if (
+    resolveLoadState({ isError: sessionQuery.isError, isPending: sessionQuery.isLoading }) ===
+    "error"
+  ) {
+    return (
+      <output
+        className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center text-sm text-clinical-muted"
+        aria-live="polite"
+      >
+        <DesktopWindowStrip />
+        <span role="alert">
+          Não foi possível verificar o acesso. Você não foi desconectado — tente reconectar.
+        </span>
+        <Button variant="secondary" onClick={() => void sessionQuery.refetch()}>
+          Reconectar
+        </Button>
+      </output>
+    );
+  }
 
   if (sessionQuery.isLoading) {
     return (
@@ -150,6 +173,7 @@ export function AppShell(props: AppShellProps) {
 function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: AppShellProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { toast } = useToast();
   const ws = useWebSocketStatus();
   const access = useAccessScope();
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -177,6 +201,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       : null;
 
   const { mutate: lockCurrentSession, isPending: lockingSession } = useMutation({
+    onError: () => toast({ title: lockErrorMessage("session"), tone: "danger" }),
     mutationFn: async () => {
       const sessionKey = queryKeys.session;
       flushSync(() => {
@@ -185,13 +210,13 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       await withAsyncCleanup(
         async () => {
           await queryClient.cancelQueries({ queryKey: ["session"] });
+          await clearPrivateClientState(queryClient);
+          await (variant.kind === "native" ? variant.signOut : lockSession)();
           queryClient.setQueryData(sessionKey, { authenticated: false, user: null });
           queryClient.setQueriesData(
             { queryKey: ["session"] },
             { authenticated: false, user: null },
           );
-          await clearPrivateClientState(queryClient);
-          await (variant.kind === "native" ? variant.signOut : lockSession)();
           if (variant.kind !== "native") {
             await navigate({ to: "/login", replace: true });
           }
@@ -213,6 +238,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   });
 
   const lockVaultMutation = useMutation({
+    onError: () => toast({ title: lockErrorMessage("vault"), tone: "danger" }),
     mutationFn: async () => {
       const sessionKey = queryKeys.session;
       flushSync(() => {
@@ -221,9 +247,9 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       await withAsyncCleanup(
         async () => {
           await queryClient.cancelQueries({ queryKey: ["session"] });
-          queryClient.setQueryData(sessionKey, { authenticated: false, user: null });
           await clearPrivateClientState(queryClient);
           await nativeVault.lock();
+          queryClient.setQueryData(sessionKey, { authenticated: false, user: null });
         },
         async () => {
           resumePrivateAccess();
@@ -531,15 +557,13 @@ function SidebarContents({
                   key={to}
                   to={to}
                   activeOptions={{ exact: to === "/", includeSearch: false }}
-                  aria-label={
-                    collapsed ? (to === "/" && !native ? "Painel" : labelLocal) : undefined
-                  }
+                  aria-label={collapsed ? labelLocal : undefined}
                   title={collapsed ? labelLocal : undefined}
                   className={`flex min-h-9 items-center gap-2 rounded-md border border-transparent text-[length:var(--font-size-ui)] font-medium text-clinical-muted transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle hover:text-clinical-text active:scale-[0.985] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary md:min-h-8 [&.active]:border-clinical-border [&.active]:bg-clinical-surface [&.active]:text-clinical-primary [&.active]:soft-shadow ${collapsed ? "justify-center" : "px-2"}`}
                   onClick={onNavigate}
                 >
                   <Icon size={15} aria-hidden="true" className="shrink-0" />
-                  {collapsed ? null : to === "/" && !native ? "Painel" : labelLocal}
+                  {collapsed ? null : labelLocal}
                 </Link>
               ))}
           </div>
@@ -594,14 +618,16 @@ function SidebarContents({
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem disabled={lockingSession} onClick={onLockSession}>
-            <LockKeyhole size={16} aria-hidden="true" /> Bloquear sessão{" "}
+            <LockKeyhole size={16} aria-hidden="true" />{" "}
+            {lockingSession ? "Bloqueando sessão…" : "Bloquear sessão"}{" "}
             {native ? null : (
               <kbd className="ml-auto text-xs text-clinical-muted">{lockShortcut}</kbd>
             )}
           </DropdownMenuItem>
           {onLockVault ? (
             <DropdownMenuItem disabled={lockingVault} onClick={onLockVault}>
-              <KeyRound size={16} aria-hidden="true" /> Trancar cofre
+              <KeyRound size={16} aria-hidden="true" />{" "}
+              {lockingVault ? "Trancando cofre…" : "Trancar cofre"}
             </DropdownMenuItem>
           ) : null}
         </DropdownMenu>
@@ -666,11 +692,8 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
             data-dialog-initial-focus
             tabIndex={-1}
           >
-            Ajuda rápida
+            Ajuda e atalhos
           </h2>
-          <p className="mt-1 text-sm text-clinical-muted">
-            Atalhos, macros e fluxo do atendimento.
-          </p>
         </div>
         <Button variant="ghost" onClick={onClose}>
           Fechar

@@ -398,6 +398,9 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       <RxLibrary hub={hub} patient={patient} encounter={encounter} canWrite={canWrite} />
       {records.isPending && <Message activity="load">Carregando receitas…</Message>}
       {records.error && <Message error>{records.error.message}</Message>}
+      {records.isSuccess && records.data.prescriptions.length === 0 && (
+        <Message muted>Nenhuma receita registrada.</Message>
+      )}
       {records.data?.prescriptions.map((item) => (
         <Section key={item.id}>
           <Message>{item.medications.map((med) => med.medicationName).join(", ")}</Message>
@@ -737,7 +740,11 @@ export function ExamsPanel(props: PatientPanelProps) {
       <Section title="Solicitações de exames">
         {draft.notice}
         {stale && <Message error>O documento ou o contexto mudou. Revise a versão atual.</Message>}
+        {list.isPending && <Message activity="load">Carregando solicitações de exames…</Message>}
         {list.error && <Message error>{list.error.message}</Message>}
+        {list.isSuccess && list.data.examRequests.length === 0 && (
+          <Message muted>Nenhuma solicitação de exames registrada.</Message>
+        )}
         {list.data?.examRequests.map((item) => (
           <Section key={item.id}>
             <Message>{item.requestedExams.join(", ")}</Message>
@@ -991,7 +998,11 @@ export function CertificatesPanel(props: PatientPanelProps) {
     <Section title="Atestados">
       {draft.notice}
       {stale && <Message error>O documento ou o contexto mudou. Revise a versão atual.</Message>}
+      {list.isPending && <Message activity="load">Carregando atestados…</Message>}
       {list.error && <Message error>{list.error.message}</Message>}
+      {list.isSuccess && list.data.medicalCertificates.length === 0 && (
+        <Message muted>Nenhum atestado registrado.</Message>
+      )}
       {list.data?.medicalCertificates.map((item) => (
         <Section key={item.id}>
           <Message>{item.body}</Message>
