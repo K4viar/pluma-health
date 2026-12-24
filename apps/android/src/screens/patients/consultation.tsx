@@ -50,6 +50,8 @@ import { SharedNote, useEncounterLink, useNeedsTranscription } from "./capture";
 import { EncounterProposals } from "./encounter-proposals";
 import { RemoteMicSyncCard, useReportAndroidActiveEncounter } from "./remote-mic-bar";
 import type { PatientPanelProps } from "./types";
+import { FeedbackSlot, useSuccessNotice } from "../../feedback";
+import { Skeleton } from "../../skeleton";
 
 function EncounterEditor({
   props,
@@ -66,6 +68,7 @@ function EncounterEditor({
 }) {
   const { hub, patient, open, canWrite } = props;
   const queries = useQueryClient();
+  const success = useSuccessNotice();
   const [revision, setRevision] = useState(draft?.revision ?? null);
   const alert = useClinicalAlert();
   const [baseline, setBaseline] = useState<Consultation | null>(draft ? null : encounter);
@@ -86,6 +89,7 @@ function EncounterEditor({
         expectedRevision: revision,
       }),
     onSuccess: ({ draft: saved }) => {
+      success.show("Rascunho pessoal protegido");
       setRevision(saved?.revision ?? null);
       queries.setQueryData(["chart", patient.id, "draft", encounter.id], { draft: saved });
     },
@@ -110,6 +114,9 @@ function EncounterEditor({
       if (!client) throw new Error("Aguarde a sincronização da evolução.");
       return saveReviewedEncounter(hub, client, baseline, form, complete, acceptSaved, revision);
     },
+    onSuccess: (_result, complete) => {
+      success.show(complete ? "Atendimento concluído" : "Atendimento salvo");
+    },
     onSettled: async () => {
       await queries.invalidateQueries({ queryKey: ["chart", patient.id, "consultations"] });
       await queries.invalidateQueries({ queryKey: ["encounters"] });
@@ -126,6 +133,7 @@ function EncounterEditor({
         expectedUpdatedAt: encounter.updatedAt,
       }),
     onSuccess: async ({ consultation }) => {
+      success.show("Escolha sobre IA registrada");
       setBaseline((current) =>
         current?.updatedAt === encounter.updatedAt ? consultation : current,
       );
@@ -229,7 +237,8 @@ function EncounterEditor({
                     editable={editable && !preference.isPending}
                   />
                   <Action
-                    label="Registrar apoio da IA"
+                    label={preference.isPending ? "Registrando…" : "Registrar apoio da IA"}
+                    loading={preference.isPending}
                     secondary
                     disabled={!editable || preference.isPending || aiNote === null}
                     onPress={() => preference.mutate({ aiDecisionSupportNote: aiNote ?? "" })}
@@ -312,14 +321,16 @@ function EncounterEditor({
           {canWrite && (
             <>
               <Action
-                label="Proteger rascunho pessoal"
+                label={protect.isPending ? "Protegendo rascunho…" : "Proteger rascunho pessoal"}
+                loading={protect.isPending}
                 secondary
                 disabled={!editable}
                 onPress={() => protect.mutate()}
               />
               {revision !== null && (
                 <Action
-                  label="Descartar rascunho pessoal"
+                  label={discard.isPending ? "Descartando rascunho…" : "Descartar rascunho pessoal"}
+                  loading={discard.isPending}
                   secondary
                   disabled={!editable}
                   onPress={() => {
@@ -331,12 +342,22 @@ function EncounterEditor({
                 />
               )}
               <Action
-                label="Salvar atendimento"
+                label={
+                  save.isPending && save.variables === false
+                    ? "Salvando atendimento…"
+                    : "Salvar atendimento"
+                }
+                loading={save.isPending && save.variables === false}
                 disabled={!editable || !connected || needsReview}
                 onPress={() => save.mutate(false)}
               />
               <Action
-                label="Revisar e concluir"
+                label={
+                  save.isPending && save.variables === true
+                    ? "Concluindo atendimento…"
+                    : "Revisar e concluir"
+                }
+                loading={save.isPending && save.variables === true}
                 secondary
                 disabled={
                   !editable ||
@@ -370,6 +391,16 @@ function EncounterEditor({
                     </Message>
                   ),
               )}
+              {!connected && (
+                <Message muted>
+                  Aguarde a sincronização da evolução para salvar ou concluir.
+                </Message>
+              )}
+              {connected &&
+                ![form.reasonForEncounter, form.assessment, form.plan].every((v) => v.trim()) && (
+                  <Message muted>Para concluir, preencha motivo, avaliação e conduta.</Message>
+                )}
+              <FeedbackSlot success={success.notice} />
             </>
           )}
         </Section>
@@ -377,6 +408,9 @@ function EncounterEditor({
           <SharedNote client={link.client} editable={editable} manual={!aiAllowed} />
         ) : (
           <Section title="Evolução">
+            <Message muted activity="sync">
+              Sincronizando a evolução… O texto atual fica visível abaixo.
+            </Message>
             <Message>
               {richTextToPlainText(encounter.richTextContentJson) || "Sem evolução registrada."}
             </Message>
@@ -691,7 +725,8 @@ function EncounterDocuments({
           {review.error && <Message error>{review.error}</Message>}
           {!editing?.certification && (
             <Action
-              label="Salvar documento"
+              label={save.isPending ? "Salvando documento…" : "Salvar documento"}
+              loading={save.isPending}
               disabled={pending || !title.trim()}
               onPress={() => save.mutate()}
             />
@@ -777,7 +812,8 @@ export function ConsultationPanel({
           <Message>Nenhum atendimento selecionado.</Message>
           {canWrite && (
             <Action
-              label="Iniciar atendimento"
+              label={start.isPending ? "Iniciando atendimento…" : "Iniciar atendimento"}
+              loading={start.isPending}
               disabled={start.isPending}
               onPress={() => start.mutate()}
             />
@@ -786,7 +822,7 @@ export function ConsultationPanel({
         </Section>
       )}
       {selected?.status === "in_progress" && canWrite && draft.isPending && (
-        <Message activity="load">Carregando rascunho pessoal…</Message>
+        <Skeleton format="detail" />
       )}
       {selected?.status === "in_progress" && draft.error && (
         <>
@@ -887,7 +923,8 @@ export function ConsultationPanel({
                       editable={!reopen.isPending}
                     />
                     <Action
-                      label="Reabrir atendimento"
+                      label={reopen.isPending ? "Reabrindo atendimento…" : "Reabrir atendimento"}
+                      loading={reopen.isPending}
                       disabled={!reviewCurrent || reason.trim().length < 3 || reopen.isPending}
                       onPress={() => {
                         if (reviewCurrent)
@@ -949,7 +986,10 @@ function ConsultationCertification({
         <>
           <Message>Consulta assinada · ICP-Brasil (PAdES)</Message>
           <Action
-            label="Salvar PDF assinado para compartilhar"
+            label={
+              save.isPending ? "Salvando PDF assinado…" : "Salvar PDF assinado para compartilhar"
+            }
+            loading={save.isPending}
             disabled={save.isPending}
             onPress={() =>
               alert("Salvar consulta assinada?", "Confira o destino. O PDF sairá do cofre.", [

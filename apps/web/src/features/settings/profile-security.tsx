@@ -10,9 +10,12 @@ import { Button, Field, Input, Panel, Select } from "../../components/ui/primiti
 import { changePassword, queryKeys, removeMyPin, setMyPin, updateMyProfile } from "../../lib/api";
 import { nativeKeys } from "../../lib/native-private-state";
 import { useWebSocketStatus } from "../websocket";
+import { useToast } from "@pluma/ui";
+import { ErrorNotice } from "../ui-feedback";
 
 export function MyProfilePanel({ user }: { user: UserSession }) {
   const client = useQueryClient();
+  const { toast } = useToast();
   const [name, setName] = useState(user.name);
   const [crm, setCrm] = useState(user.crm ?? "");
   const [specialty, setSpecialty] = useState(user.specialty ?? "");
@@ -29,6 +32,7 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
         professionalDocumentProfile: readProfessionalDocumentProfileForm(documentProfile),
       }),
     onSuccess: async () => {
+      toast({ title: "Perfil atualizado.", tone: "success" });
       await Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.session }),
         client.invalidateQueries({ queryKey: queryKeys.authProfiles }),
@@ -185,14 +189,10 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
             </>
           )}
         </fieldset>
-        {mutation.error ? (
-          <p role="alert" className="text-sm text-clinical-danger-ink">
-            {mutation.error.message}
-          </p>
-        ) : null}
-        {mutation.isSuccess ? (
-          <output className="block text-sm text-clinical-primary">Perfil atualizado.</output>
-        ) : null}
+        <ErrorNotice
+          error={mutation.error}
+          message="Não foi possível concluir a alteração. Confira os dados e tente novamente."
+        />
         <div>
           <Button type="submit" disabled={mutation.isPending || name.trim().length < 2}>
             Salvar perfil
@@ -205,6 +205,7 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
 
 export function MyPinPanel({ user }: { user: UserSession }) {
   const client = useQueryClient();
+  const { toast } = useToast();
   const [currentPassword, setCurrentPassword] = useState("");
   const [pin, setPin] = useState("");
   const [removePassword, setRemovePassword] = useState("");
@@ -219,7 +220,10 @@ export function MyPinPanel({ user }: { user: UserSession }) {
   const setMutation = useMutation({
     gcTime: 0,
     mutationFn: () => setMyPin(currentPassword, pin),
-    onSuccess: refresh,
+    onSuccess: async () => {
+      toast({ title: "PIN rápido atualizado.", tone: "success" });
+      await refresh();
+    },
     onSettled: () => {
       setCurrentPassword("");
       setPin("");
@@ -229,7 +233,10 @@ export function MyPinPanel({ user }: { user: UserSession }) {
   const removeMutation = useMutation({
     gcTime: 0,
     mutationFn: () => removeMyPin(removePassword),
-    onSuccess: refresh,
+    onSuccess: async () => {
+      toast({ title: "PIN rápido removido.", tone: "success" });
+      await refresh();
+    },
     onSettled: () => setRemovePassword(""),
   });
 
@@ -316,23 +323,18 @@ export function MyPinPanel({ user }: { user: UserSession }) {
           </Button>
         </form>
       ) : null}
-      {setMutation.error || removeMutation.error ? (
-        <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
-          {(setMutation.error ?? removeMutation.error)?.message}
-        </p>
-      ) : null}
-      {setMutation.isSuccess ? (
-        <output className="block mt-3 text-sm text-clinical-primary">PIN rápido atualizado.</output>
-      ) : null}
-      {removeMutation.isSuccess ? (
-        <output className="block mt-3 text-sm text-clinical-primary">PIN rápido removido.</output>
-      ) : null}
+      <ErrorNotice
+        error={setMutation.error ?? removeMutation.error}
+        message="Não foi possível alterar o PIN rápido. Confira a senha e tente novamente."
+        className="mt-3"
+      />
     </Panel>
   );
 }
 
 export function MyPasswordPanel() {
   const { renewSession } = useWebSocketStatus();
+  const { toast } = useToast();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -340,6 +342,7 @@ export function MyPasswordPanel() {
   const mutation = useMutation({
     gcTime: 0,
     mutationFn: () => renewSession(() => changePassword(current, next)),
+    onSuccess: () => toast({ title: "Senha do perfil alterada.", tone: "success" }),
     onSettled: () => {
       setCurrent("");
       setNext("");
@@ -396,16 +399,10 @@ export function MyPasswordPanel() {
           </Button>
         </div>
       </form>
-      {mutation.error ? (
-        <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
-          {mutation.error.message}
-        </p>
-      ) : null}
-      {mutation.isSuccess ? (
-        <output className="block mt-3 text-sm text-clinical-primary">
-          Senha do perfil alterada.
-        </output>
-      ) : null}
+      <ErrorNotice
+        error={mutation.error}
+        message="Não foi possível concluir a alteração. Confira os dados e tente novamente."
+      />
     </Panel>
   );
 }

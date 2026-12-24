@@ -11,11 +11,11 @@ import {
   EmptyState,
   Field,
   Input,
-  LoadingNotice,
   Panel,
   SectionHeader,
   Select,
 } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
 
@@ -58,15 +58,21 @@ export function ApiKeysPanel() {
           </Button>
         }
       />
-      {(revoke.error || list.error) && (
-        <p role="alert" className="mb-3 text-sm">
-          {revoke.error?.message ?? list.error?.message}
-        </p>
-      )}
+      <ErrorNotice
+        error={list.error}
+        message="Não foi possível carregar as chaves de API."
+        onRetry={() => void list.refetch()}
+        className="mb-3"
+      />
+      <ErrorNotice
+        error={revoke.error}
+        message="Não foi possível revogar a chave. Ela continua ativa."
+        className="mb-3"
+      />
       {!list.error &&
         !list.data?.keys.length &&
         (list.isPending ? (
-          <LoadingNotice kind="load">Carregando chaves...</LoadingNotice>
+          <RowsSkeleton label="Carregando chaves" rows={3} />
         ) : (
           <EmptyState>Nenhuma chave criada.</EmptyState>
         ))}
@@ -145,7 +151,7 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
           toast({ title: "Chave de API criada.", tone: "success" });
           void client.invalidateQueries({ queryKey: workspaceKey("keys") });
         } catch (error) {
-          setFeedback(error instanceof Error ? error.message : "Não foi possível gerar a chave.");
+          setFeedback("Não foi possível gerar a chave. Confira os dados e tente novamente.");
         }
       },
       async () => {

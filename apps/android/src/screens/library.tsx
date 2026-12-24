@@ -692,7 +692,7 @@ export function Library(props: ScreenProps) {
         onChange={select}
       />
       {kind === "overview" ? (
-        <Load query={summary}>
+        <Load query={summary} skeleton="card">
           {(data) => (
             <View style={styles.collection}>
               {sections.map((section) => (

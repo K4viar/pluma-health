@@ -324,36 +324,38 @@ export function ExamRequestPanel({
       </div>
       {canWrite ? (
         <>
-          {editingId ? (
-            <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
-              Editando uma solicitação emitida. A alteração criará uma revisão auditável.
-            </div>
-          ) : null}
-          {copiedFrom ? (
-            <div className="mb-3 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
-              Dados copiados da solicitação de {copiedFrom}. Revise indicação e exames.
-            </div>
-          ) : null}
-          {consultationId ? (
-            <output className="block mb-3 text-xs text-clinical-muted">
-              {clinicalFormDraftLabel(formDraft.status)}
-            </output>
-          ) : null}
-          {formDraft.error ? (
-            <div
-              className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
-              role="alert"
-            >
-              <p>{formDraft.error}</p>
-              <Button
-                className="mt-2"
-                variant="secondary"
-                onClick={() => void formDraft.retry().catch(() => undefined)}
+          <div className="grid min-h-16 content-center">
+            {editingId ? (
+              <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
+                Editando uma solicitação emitida. A alteração criará uma revisão auditável.
+              </div>
+            ) : null}
+            {copiedFrom ? (
+              <div className="mb-3 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
+                Dados copiados da solicitação de {copiedFrom}. Revise indicação e exames.
+              </div>
+            ) : null}
+            {consultationId ? (
+              <output className="block mb-3 text-xs text-clinical-muted">
+                {clinicalFormDraftLabel(formDraft.status)}
+              </output>
+            ) : null}
+            {formDraft.error ? (
+              <div
+                className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
+                role="alert"
               >
-                Tentar proteger novamente
-              </Button>
-            </div>
-          ) : null}
+                <p>{formDraft.error}</p>
+                <Button
+                  className="mt-2"
+                  variant="secondary"
+                  onClick={() => void formDraft.retry().catch(() => undefined)}
+                >
+                  Tentar proteger novamente
+                </Button>
+              </div>
+            ) : null}
+          </div>
           <div className="grid gap-3">
             <div className="grid gap-3">
               <div className="flex flex-wrap gap-2">

@@ -1,4 +1,4 @@
-import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
+import { DropdownMenu, DropdownMenuItem, Skeleton } from "@pluma/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import {
@@ -11,10 +11,11 @@ import {
   ScrollText,
 } from "lucide-react";
 import { lazy, useState } from "react";
-import { Button, LoadingNotice } from "../../components/ui/primitives";
+import { Button } from "../../components/ui/primitives";
 import { LazySection } from "../../components/lazy-section";
 import { listLibrarySummary } from "../../lib/api/library";
 import { LibraryError, useLibraryAccess, useLibraryKey } from "./library-controls";
+import { CardsSkeleton } from "../ui-feedback";
 
 // Sections (templates pull the Tiptap editor, knowledge pulls OCR) load on
 // demand, preloaded on nav/card hover or focus.
@@ -181,10 +182,7 @@ export function LibraryHubPage() {
         ))}
       </nav>
       {Component ? (
-        <LazySection
-          resetKey={active}
-          fallback={<LoadingNotice kind="load">Carregando seção…</LoadingNotice>}
-        >
+        <LazySection resetKey={active} fallback={<CardsSkeleton label="Carregando seção" />}>
           <Component
             createOpen={canWrite && (create === active || fromUrl === active)}
             closeCreate={closeCreate}
@@ -192,10 +190,11 @@ export function LibraryHubPage() {
         </LazySection>
       ) : (
         <section aria-label="Visão geral" className="grid gap-3">
-          <LibraryError error={summary.error} />
-          {summary.isPending ? (
-            <LoadingNotice kind="load">Carregando biblioteca…</LoadingNotice>
-          ) : null}
+          <LibraryError
+            error={summary.error}
+            message="Não foi possível carregar o resumo da biblioteca."
+            onRetry={() => void summary.refetch()}
+          />
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {sections.map(({ id, title, icon: Icon }) => {
               const count =
@@ -237,6 +236,8 @@ export function LibraryHubPage() {
                       <span className="text-sm text-clinical-muted">
                         {`${count} ${count === 1 ? "item" : "itens"}`}
                       </span>
+                    ) : summary.isPending && id !== "protocols" ? (
+                      <Skeleton className="h-4 w-16" />
                     ) : null}
                     {currentDefault ? (
                       <span className="text-sm text-clinical-muted">{currentDefault} · Padrão</span>

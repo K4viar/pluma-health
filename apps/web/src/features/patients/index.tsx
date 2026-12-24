@@ -1,11 +1,11 @@
 import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { Dialog } from "@pluma/ui";
+import { Dialog, Skeleton } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { UserRoundPlus, UsersRound } from "lucide-react";
 import { useState } from "react";
-import { ListSkeleton } from "../../components/page-skeleton";
+import { ListSkeleton, UpdatingNotice } from "../../components/page-skeleton";
 import { Button, Field, Textarea } from "../../components/ui/primitives";
 import { getSession, queryKeys } from "../../lib/api";
 import { workspaceApi } from "../../lib/api/workspace-ops";
@@ -66,8 +66,17 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
             <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
               Pacientes
             </h1>
-            <p className="text-sm text-clinical-muted">
-              {total} {total === 1 ? "paciente" : "pacientes"}
+            <p className="flex min-h-5 items-center gap-2 text-sm text-clinical-muted">
+              {directory.patientsQuery.isPending ? (
+                <Skeleton className="h-4 w-24" />
+              ) : (
+                <span>
+                  {total} {total === 1 ? "paciente" : "pacientes"}
+                </span>
+              )}
+              {directory.patientsQuery.isFetching && !directory.patientsQuery.isPending ? (
+                <UpdatingNotice />
+              ) : null}
             </p>
           </div>
         </div>
@@ -88,19 +97,21 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
           <ListSkeleton rows={6} />
         </section>
       ) : (
-        <PatientDirectory
-          directory={directory}
-          canWrite={canWrite}
-          selected={selected}
-          setSelected={setSelected}
-          setMembership={setMembership}
-          openPatient={openPatient}
-          openArchive={(target) => {
-            setArchiveReason("");
-            archive.reset();
-            setArchiveTarget(target);
-          }}
-        />
+        <div aria-busy={directory.patientsQuery.isFetching || undefined}>
+          <PatientDirectory
+            directory={directory}
+            canWrite={canWrite}
+            selected={selected}
+            setSelected={setSelected}
+            setMembership={setMembership}
+            openPatient={openPatient}
+            openArchive={(target) => {
+              setArchiveReason("");
+              archive.reset();
+              setArchiveTarget(target);
+            }}
+          />
+        </div>
       )}
 
       {canWrite && (register || newPatient) && (

@@ -212,7 +212,16 @@ export function usePurposeReview({
           <Action label="Voltar e corrigir" secondary disabled={pending} onPress={cancel} />
           {!blocked && (
             <Action
-              label={target?.operation === "create" ? "Confirmar emissão" : "Confirmar alteração"}
+              label={
+                pending
+                  ? target?.operation === "create"
+                    ? "Emitindo…"
+                    : "Salvando alteração…"
+                  : target?.operation === "create"
+                    ? "Confirmar emissão"
+                    : "Confirmar alteração"
+              }
+              loading={pending}
               disabled={pending || (warnings.length > 0 && (!ack || reason.trim().length < 5))}
               onPress={() => commit.mutate(prepared)}
             />

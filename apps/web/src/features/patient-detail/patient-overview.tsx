@@ -11,6 +11,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, Download, ArrowRight, Printer } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { PanelSkeleton } from "../../components/page-skeleton";
 import { Button, Panel, SectionHeader } from "../../components/ui/primitives";
 import {
   type clinicalApi,
@@ -91,7 +92,7 @@ function ResourceContent<T>({
       </div>
     );
   }
-  if (query.isPending) return <output className="text-xs text-clinical-muted">Carregando…</output>;
+  if (query.isPending) return <PanelSkeleton rows={3} />;
   return <>{children(query.data)}</>;
 }
 

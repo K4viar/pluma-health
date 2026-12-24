@@ -2,6 +2,7 @@ import type { TelemetryPreferences, TelemetryFeature } from "@pluma/contracts/se
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Panel, SectionHeader } from "../../components/ui/primitives";
 import { getTelemetryStatus, updateTelemetryPreferences } from "../../lib/api/settings";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 
 const key = ["settings", "telemetry"] as const;
 const labels: Record<keyof TelemetryPreferences, readonly [string, string]> = {
@@ -64,11 +65,16 @@ export function TelemetrySettingsSection() {
           do mantenedor ou ao destino configurado pelo administrador. As preferências se aplicam ao
           servidor da clínica.
         </p>
-        {!data && (
-          <output className="text-sm text-clinical-muted">
-            {status.isError ? "Não foi possível carregar os diagnósticos." : "Carregando..."}
-          </output>
-        )}
+        {!data &&
+          (status.isError ? (
+            <ErrorNotice
+              error={status.error}
+              message="Não foi possível carregar os diagnósticos."
+              onRetry={() => void status.refetch()}
+            />
+          ) : (
+            <RowsSkeleton label="Carregando diagnósticos" rows={4} />
+          ))}
         {data && (
           <div className="grid gap-3">
             {preferenceKeys.map((name) => (
@@ -117,9 +123,10 @@ export function TelemetrySettingsSection() {
               Desativar compartilhamento externo
             </Button>
             {update.isError && (
-              <p role="alert" className="text-sm text-clinical-muted">
-                Não foi possível salvar as preferências.
-              </p>
+              <ErrorNotice
+                error={update.error}
+                message="Não foi possível salvar as preferências de diagnósticos. Elas continuam como estavam."
+              />
             )}
           </div>
         )}

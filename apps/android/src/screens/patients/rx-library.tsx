@@ -15,6 +15,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Action, Field, Message, Section, SelectField } from "../../ui";
 import type { PatientPanelProps } from "./types";
+import { Skeleton } from "../../skeleton";
 
 const emptyCatalog: readonly RxProtocol[] = [];
 
@@ -61,7 +62,7 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
           ...rxSpecialties(all).map((name) => [name, name] as const),
         ]}
       />
-      {catalog.isPending ? <Message activity="load">Carregando acervo…</Message> : null}
+      {catalog.isPending ? <Skeleton format="list" rows={2} /> : null}
       {catalog.error ? <Message error>{catalog.error.message}</Message> : null}
       {catalog.isSuccess ? (
         <SelectField

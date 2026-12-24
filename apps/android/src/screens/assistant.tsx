@@ -128,6 +128,7 @@ export function Assistant({
   const [action, setAction] = useState<AssistantQuickAction>("general");
   const [newTitle, setNewTitle] = useState("");
   const [manageOpen, setManageOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [live, setLive] = useState<LiveAssistantMessage | null>(null);
   const [notice, setNotice] = useState("");
   const search = useSubmittedSearch();
@@ -247,9 +248,106 @@ export function Assistant({
     setNotice("");
     send.reset();
   };
+  const actionLabel = quickActions.find(([id]) => id === action)?.[1] ?? "Geral";
+  const effortLabel = { low: "Rápido", medium: "Equilibrado", high: "Profundo" }[effort];
+  // Compositor fixo no rodapé, fora da rolagem: o streaming não empurra
+  // campo, Enviar nem Cancelar geração para fora da tela (F-59/F-62).
+  const composer = thread.data ? (
+    <View style={styles.composer}>
+      {!permission && (
+        <Banner>
+          Assistente sem autorização neste atendimento. O histórico continua disponível.
+        </Banner>
+      )}
+      {saved ? (
+        <Action
+          size="sm"
+          variant="soft"
+          icon="sparkles"
+          label={"Usar prompt: " + saved.name}
+          disabled={!permission || send.isPending}
+          onPress={() => setQuestion(saved.body)}
+        />
+      ) : null}
+      <Action
+        size="sm"
+        variant="ghost"
+        icon="sliders-horizontal"
+        label={`Finalidade: ${actionLabel} · ${effortLabel}`}
+        disabled={!permission || send.isPending}
+        onPress={() => setOptionsOpen(!optionsOpen)}
+      />
+      {optionsOpen ? (
+        <>
+          <Choices label="Finalidade" values={quickActions} value={action} change={setAction} />
+          <Choices
+            label="Esforço"
+            variant="segmented"
+            values={[
+              ["low", "Rápido"],
+              ["medium", "Equilibrado"],
+              ["high", "Profundo"],
+            ]}
+            value={effort}
+            change={setEffort}
+          />
+        </>
+      ) : null}
+      <Field
+        label="Mensagem"
+        placeholder="Descreva o caso, dúvida clínica ou documento…"
+        multiline
+        editable={!!permission && !send.isPending}
+        value={question}
+        onChangeText={setQuestion}
+      />
+      {send.error ? <Banner tone="danger">{send.error.message}</Banner> : null}
+      {notice ? <Banner>{notice}</Banner> : null}
+      <ActionRow>
+        <Action
+          icon="send"
+          label={send.isPending ? "Gerando resposta…" : "Enviar"}
+          loading={send.isPending}
+          activity="respond"
+          disabled={!permission || !question.trim() || send.isPending}
+          onPress={() => {
+            if (!permission || !selected || !thread.data || controller.current) return;
+            const request: AssistantRequest = {
+              id: hub.newRequestId(),
+              threadId: selected,
+              baseThread: thread.data,
+              epoch: hub.http.accessEpoch(),
+              controller: new AbortController(),
+            };
+            controller.current = request;
+            const content = question.trim();
+            setNotice("");
+            setLive({ id: request.id, threadId: selected, sent: content, response: "" });
+            send.mutate({
+              request,
+              body: { content, effort, quickAction: action, promptId: promptId ?? null },
+            });
+          }}
+        />
+        {send.isPending ? (
+          <Save
+            size="sm"
+            variant="danger"
+            icon="square"
+            label="Cancelar geração"
+            run={() => {
+              const request = controller.current;
+              setLive(null);
+              return cancelAssistantMessage(hub, request);
+            }}
+          />
+        ) : null}
+      </ActionRow>
+    </View>
+  ) : undefined;
   if (selected)
     return (
-      <Screen title="Assistente Clínico" hideHeader>
+      <Screen title="Assistente Clínico" hideHeader footer={composer}>
         <View
           style={[
             styles.chatTopBar,
@@ -275,7 +373,7 @@ export function Assistant({
           />
         </View>
 
-        <Load query={thread}>
+        <Load query={thread} skeleton="detail">
           {(t) => (
             <>
               {manageOpen ? (
@@ -407,7 +505,7 @@ export function Assistant({
                       ]}
                     >
                       <Badge tone="primary" icon="sparkles">
-                        Resposta em andamento
+                        Assistente Clínico
                       </Badge>
                       <Text selectable style={[styles.bubbleText, { color: colors.text }]}>
                         {live.response || "Preparando resposta…"}
@@ -416,91 +514,6 @@ export function Assistant({
                   </>
                 ) : null}
               </View>
-
-              <Section title="Nova mensagem" icon="sparkles">
-                {!permission && (
-                  <Banner>
-                    Assistente sem autorização neste atendimento. O histórico continua disponível.
-                  </Banner>
-                )}
-                {saved ? (
-                  <Action
-                    size="sm"
-                    variant="soft"
-                    icon="sparkles"
-                    label={"Usar prompt: " + saved.name}
-                    disabled={!permission || send.isPending}
-                    onPress={() => setQuestion(saved.body)}
-                  />
-                ) : null}
-                <Choices
-                  label="Finalidade"
-                  values={quickActions}
-                  value={action}
-                  change={setAction}
-                />
-                <Choices
-                  label="Esforço"
-                  variant="segmented"
-                  values={[
-                    ["low", "Rápido"],
-                    ["medium", "Equilibrado"],
-                    ["high", "Profundo"],
-                  ]}
-                  value={effort}
-                  change={setEffort}
-                />
-                <Field
-                  label="Mensagem"
-                  placeholder="Descreva o caso, dúvida clínica ou documento…"
-                  multiline
-                  editable={!!permission && !send.isPending}
-                  value={question}
-                  onChangeText={setQuestion}
-                />
-                {send.error ? <Banner tone="danger">{send.error.message}</Banner> : null}
-                {notice ? <Banner>{notice}</Banner> : null}
-                <ActionRow>
-                  <Action
-                    icon="send"
-                    label={send.isPending ? "Gerando resposta…" : "Enviar"}
-                    loading={send.isPending}
-                    activity="respond"
-                    disabled={!permission || !question.trim() || send.isPending}
-                    onPress={() => {
-                      if (!permission || !selected || controller.current) return;
-                      const request: AssistantRequest = {
-                        id: hub.newRequestId(),
-                        threadId: selected,
-                        baseThread: t,
-                        epoch: hub.http.accessEpoch(),
-                        controller: new AbortController(),
-                      };
-                      controller.current = request;
-                      const content = question.trim();
-                      setNotice("");
-                      setLive({ id: request.id, threadId: selected, sent: content, response: "" });
-                      send.mutate({
-                        request,
-                        body: { content, effort, quickAction: action, promptId: promptId ?? null },
-                      });
-                    }}
-                  />
-                  {send.isPending ? (
-                    <Save
-                      size="sm"
-                      variant="danger"
-                      icon="square"
-                      label="Cancelar geração"
-                      run={() => {
-                        const request = controller.current;
-                        setLive(null);
-                        return cancelAssistantMessage(hub, request);
-                      }}
-                    />
-                  ) : null}
-                </ActionRow>
-              </Section>
             </>
           )}
         </Load>
@@ -602,6 +615,7 @@ const styles = StyleSheet.create({
   },
   chatTitle: { flex: 1, fontSize: 15, fontWeight: "700" },
   messageList: { gap: 12 },
+  composer: { gap: 8 },
   bubble: { borderRadius: 16, borderWidth: 1, padding: 14, gap: 8 },
   userBubble: { alignSelf: "flex-end", width: "92%", borderBottomRightRadius: 4 },
   assistantBubble: { alignSelf: "stretch", borderBottomLeftRadius: 4 },

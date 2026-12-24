@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { useConfirmDialog } from "../../components/confirm-dialog";
+import { PanelSkeleton } from "../../components/page-skeleton";
 import {
   Button,
   Field,
@@ -134,11 +135,20 @@ export function PatientExtendedPanel({
           ))}
           <div className="rounded-lg border border-clinical-border p-3">
             <p className="text-sm font-semibold">Como conheceu</p>
-            <p className="mt-1 break-words text-sm text-clinical-muted">
-              {acquisitionLabel || "Não informado"}
-            </p>
-            {canWrite && profile && (
-              <Button variant="ghost" className="mt-1" onClick={() => setAcquisitionOpen(true)}>
+            {profileQuery.isPending ? (
+              <PanelSkeleton rows={1} label="Carregando perfil" />
+            ) : (
+              <p className="mt-1 break-words text-sm text-clinical-muted">
+                {acquisitionLabel || "Não informado"}
+              </p>
+            )}
+            {canWrite && (profile || profileQuery.isPending) && (
+              <Button
+                variant="ghost"
+                className="mt-1"
+                disabled={!profile}
+                onClick={() => setAcquisitionOpen(true)}
+              >
                 Editar como conheceu
               </Button>
             )}
@@ -156,7 +166,11 @@ export function PatientExtendedPanel({
           ))}
           {!assigned.length && (
             <span className="text-sm text-clinical-muted">
-              {groupsQuery.isError ? "Falha ao carregar grupos." : "Nenhum grupo"}
+              {groupsQuery.isError
+                ? "Falha ao carregar grupos."
+                : groupsQuery.isPending
+                  ? "Carregando grupos…"
+                  : "Nenhum grupo"}
             </span>
           )}
           {canWrite && groupsQuery.isSuccess && (
@@ -166,7 +180,13 @@ export function PatientExtendedPanel({
           )}
         </div>
       </Panel>
-      {profile && <ProfileSections profile={profile} canWrite={canWrite} />}
+      {profileQuery.isPending ? (
+        <Panel>
+          <PanelSkeleton rows={4} label="Carregando perfil ampliado" />
+        </Panel>
+      ) : profile ? (
+        <ProfileSections profile={profile} canWrite={canWrite} />
+      ) : null}
       {confirmDialog}
       {contact && (
         <ContactDialog

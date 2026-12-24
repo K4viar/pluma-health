@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
+import { ErrorNotice } from "../ui-feedback";
 
 export const areas = {
   clinical: "Clínico",
@@ -124,7 +125,10 @@ export function NewPending({
               onChange={(event) => setDueAt(event.target.value)}
             />
           </Field>
-          {save.error && <p role="alert">{save.error.message}</p>}
+          <ErrorNotice
+            error={save.error}
+            message="Não foi possível criar a pendência. Confira os campos e tente novamente."
+          />
           <Button type="submit" disabled={!title.trim() || save.isPending}>
             {save.isPending ? "Criando…" : "Criar pendência"}
           </Button>

@@ -152,7 +152,7 @@ export function CalculatorQuickSearch({
           const target = openerRef.current?.isConnected ? openerRef.current : triggerRef.current;
           target?.focus();
         }}
-        className="app-dialog-persistent m-auto max-h-[85dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-hidden rounded-xl border border-[var(--clinical-border)] bg-[var(--clinical-surface)] p-0 text-clinical-text shadow-xl backdrop:bg-clinical-text/50 open:flex open:flex-col"
+        className="app-dialog-persistent mx-auto mt-[8dvh] mb-auto h-[min(34rem,85dvh)] w-[calc(100%_-_2rem)] max-w-lg overflow-hidden rounded-xl border border-[var(--clinical-border)] bg-[var(--clinical-surface)] p-0 text-clinical-text shadow-xl backdrop:bg-clinical-text/50 open:flex open:flex-col"
       >
         <div className="flex shrink-0 flex-col px-4 pt-2">
           <div className="flex items-center justify-between gap-2">
@@ -215,7 +215,10 @@ export function CalculatorQuickSearch({
             }}
             className="w-full rounded-lg border border-[var(--clinical-border)] bg-transparent p-3"
           />
-          <p aria-live="polite" className="py-2 text-sm text-clinical-muted">
+          <p
+            aria-live="polite"
+            className="flex min-h-9 items-center py-2 text-sm text-clinical-muted"
+          >
             {query.trim()
               ? `${results.length} ${results.length === 1 ? "resultado" : "resultados"}`
               : results.length
@@ -229,7 +232,7 @@ export function CalculatorQuickSearch({
           id="quick-search-results"
           role="listbox"
           aria-label="Calculadoras"
-          className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-2"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-2"
         >
           {results.map(({ entry, approximate }, index) => (
             <div
@@ -273,18 +276,20 @@ export function CalculatorQuickSearch({
           ))}
         </div>
         {/* oxlint-enable jsx-a11y/prefer-tag-over-role */}
-        {query.trim() && !results.length ? (
-          <button
-            type="button"
-            className="mx-4 mb-3 min-h-11 self-start rounded-md px-2 text-sm font-semibold text-sage-800 hover:underline dark:text-sage-200"
-            onClick={() => {
-              setSearch("");
-              inputRef.current?.focus();
-            }}
-          >
-            Limpar busca
-          </button>
-        ) : null}
+        <div className="flex h-14 shrink-0 items-center px-4">
+          {query.trim() && !results.length ? (
+            <button
+              type="button"
+              className="min-h-11 rounded-md px-2 text-sm font-semibold text-sage-800 hover:underline dark:text-sage-200"
+              onClick={() => {
+                setSearch("");
+                inputRef.current?.focus();
+              }}
+            >
+              Limpar busca
+            </button>
+          ) : null}
+        </div>
       </dialog>
     </>
   );

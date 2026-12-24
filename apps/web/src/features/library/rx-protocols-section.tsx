@@ -16,6 +16,7 @@ import { AlertTriangle, BookOpen, Copy, Search, Star } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ListSkeleton } from "../../components/page-skeleton";
+import { ErrorNotice } from "../ui-feedback";
 import {
   Badge,
   Button,
@@ -183,14 +184,28 @@ export function RxProtocolsSection() {
           <ListSkeleton rows={6} />
         </Panel>
       ) : catalog.error ? (
-        <Panel>
-          <p role="alert" className="text-sm text-clinical-danger-ink">
-            {catalog.error.message}
-          </p>
-        </Panel>
+        <ErrorNotice
+          error={catalog.error}
+          message="Não foi possível carregar os protocolos de prescrição."
+          onRetry={() => void catalog.refetch()}
+        />
       ) : matches.length === 0 ? (
         <Panel>
-          <EmptyState>Nenhum protocolo corresponde aos filtros selecionados.</EmptyState>
+          <EmptyState>
+            <p>Nenhum protocolo corresponde aos filtros selecionados.</p>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setMode("");
+                setSetting("");
+                setSpecialty("");
+                setQuery("");
+                setDrug("");
+              }}
+            >
+              Limpar filtros
+            </Button>
+          </EmptyState>
         </Panel>
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(280px,0.88fr)_1.4fr]">

@@ -12,7 +12,7 @@ import type { UserSession } from "@pluma/contracts/auth";
 import type { AppSettings } from "@pluma/contracts/settings";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";
-import { Action, Field, Message, Section, SelectField } from "../../ui";
+import { Action, EmptyState, Field, Message, Section, SelectField } from "../../ui";
 import { Load, Row, Save, dateTime } from "../controls";
 
 const roles: ReadonlyArray<readonly [Role, string]> = [
@@ -123,6 +123,7 @@ export function Profile({ hub, user }: ScreenProps) {
         )}
         <Save
           label="Salvar perfil"
+          successLabel="Perfil salvo"
           disabled={name.trim().length < 2}
           run={async () =>
             hub.session.updateMyProfile({
@@ -201,6 +202,7 @@ function ClinicForm({ initial, hub, write }: { initial: AppSettings; hub: Hub; w
       {write && (
         <Save
           label="Salvar dados da clínica"
+          successLabel="Dados da clínica salvos"
           disabled={!clinic.clinicName.trim()}
           run={() => hub.settings.updateAppSettings(clinic)}
         />
@@ -213,7 +215,7 @@ export function Clinic({ hub, user }: ScreenProps) {
   const status = useQuery({ queryKey: ["server-status"], queryFn: hub.settings.getSettingsStatus });
   return (
     <>
-      <Load query={q}>
+      <Load query={q} skeleton="detail">
         {(initial) => (
           <ClinicForm
             initial={initial}
@@ -303,7 +305,11 @@ function TeamMember({
       <Load query={sessions}>
         {(s) => (
           <>
-            {!s.sessions.length && <Message>Nenhuma sessão.</Message>}
+            {!s.sessions.length && (
+              <EmptyState title="Nenhuma sessão ativa">
+                Sessões conectadas aparecerão aqui.
+              </EmptyState>
+            )}
             {s.sessions.map((i) => (
               <View key={i.id}>
                 <Row
@@ -396,13 +402,21 @@ export function VaultSecurity({ hub }: ScreenProps) {
     setRepeat("");
   };
   return (
-    <Load query={q}>
+    <Load query={q} skeleton="detail">
       {(s) =>
         s.managed ? (
           <Section title="Segurança do cofre hospedado">
             <Message>
               O serviço administra o cofre. Bloqueie sua sessão individual para encerrar o acesso.
             </Message>
+          </Section>
+        ) : s.state !== "unlocked" ? (
+          <Section title="Segurança do cofre">
+            <EmptyState title="Cofre bloqueado">
+              Desbloqueie o cofre no computador servidor para alterar a segurança. Nenhuma alteração
+              é possível enquanto ele estiver bloqueado.
+            </EmptyState>
+            <Action secondary label="Verificar novamente" onPress={() => void q.refetch()} />
           </Section>
         ) : (
           s.state === "unlocked" && (

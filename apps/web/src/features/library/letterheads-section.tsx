@@ -10,7 +10,6 @@ import {
   Field,
   FileInput,
   Input,
-  LoadingNotice,
   SectionHeader,
   Textarea,
 } from "../../components/ui/primitives";
@@ -30,6 +29,7 @@ import {
   useLibraryKey,
   useLibraryWrite,
 } from "./library-controls";
+import { CardsSkeleton } from "../ui-feedback";
 
 const emptyLetterhead: CreateLetterheadInput = {
   name: "",
@@ -72,9 +72,20 @@ export function LetterheadsSection({ createOpen, closeCreate }: LibrarySectionPr
           canWrite ? <Button onClick={() => setEditor({})}>Criar timbrado</Button> : undefined
         }
       />
-      <LibraryError error={rows.error ?? write.error} />
-      {rows.isPending ? <LoadingNotice kind="load">Carregando timbrados…</LoadingNotice> : null}
-      {rows.data?.length === 0 ? <EmptyState>Nenhum timbrado cadastrado.</EmptyState> : null}
+      <LibraryError
+        error={rows.error ?? write.error}
+        message={
+          rows.error ? "Não foi possível carregar a lista." : "Não foi possível salvar a alteração."
+        }
+        onRetry={rows.error ? () => void rows.refetch() : undefined}
+      />
+      {rows.isPending ? <CardsSkeleton label="Carregando timbrados" /> : null}
+      {!rows.isPending && rows.data?.length === 0 ? (
+        <EmptyState>
+          <p>Nenhum timbrado cadastrado.</p>
+          {canWrite ? <Button onClick={() => setEditor({})}>Criar timbrado</Button> : null}
+        </EmptyState>
+      ) : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.data?.map((item) => {
           const manage = canManage({

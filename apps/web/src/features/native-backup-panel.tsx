@@ -7,6 +7,7 @@ import { ArcRings } from "@pluma/ui";
 import { Button, Field, FileInput, Input, Panel } from "../components/ui/primitives";
 import { nativeBackups } from "../lib/api/native-backups";
 import { queryKeys } from "../lib/api/query-keys";
+import { ErrorNotice } from "./ui-feedback";
 
 type PreflightSource =
   | { kind: "upload"; uploadId: string }
@@ -110,15 +111,6 @@ export function NativeBackupPanel() {
     (source.kind === "path" && policy.data?.canUseLocalPaths && source.path.trim().length > 0)
       ? source
       : null;
-  const failure =
-    create.error ??
-    archive.error ??
-    upload.error ??
-    preflight.error ??
-    apply.error ??
-    discard.error ??
-    jobs.error ??
-    policy.error;
   const managed = policy.data?.managed === true;
   const history = jobs.data?.jobs ?? [];
   const clinicalVersions = history.filter(
@@ -154,7 +146,7 @@ export function NativeBackupPanel() {
               disabled={archive.isPending || !policy.data?.policy.clinicalArchive}
               onClick={() => archive.mutate()}
             >
-              Registrar versão agora
+              {archive.isPending ? "Registrando versão…" : "Registrar versão agora"}
             </Button>
           </div>
           {!policy.data?.policy.clinicalArchive && (
@@ -162,7 +154,12 @@ export function NativeBackupPanel() {
               Configure o histórico clínico abaixo para começar.
             </p>
           )}
-          <ul className="mt-4 grid gap-3">
+          <ErrorNotice
+            error={archive.error}
+            message="Não foi possível registrar a versão clínica."
+            className="mt-3"
+          />
+          <ul className="mt-4 grid min-h-24 content-start gap-3">
             {clinicalVersions.slice(0, 8).map((job) => (
               <JobRow key={job.id} job={job} restoreBusy={restoreBusy} onRestore={() => {}} />
             ))}
@@ -194,7 +191,7 @@ export function NativeBackupPanel() {
         <div className="mt-4 flex flex-wrap gap-2">
           <Button onClick={() => create.mutate()} disabled={create.isPending}>
             {create.isPending ? <ArcRings animation="transfer" size={16} decorative /> : null}
-            Criar cópia completa agora
+            {create.isPending ? "Criando cópia completa…" : "Criar cópia completa agora"}
           </Button>
           {!managed && (
             <Button variant="secondary" onClick={() => discard.mutate()} disabled={restoreBusy}>
@@ -202,12 +199,21 @@ export function NativeBackupPanel() {
             </Button>
           )}
         </div>
-        {failure ? (
-          <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
-            {failure.message}
-          </p>
-        ) : null}
-        <ul className="mt-4 grid gap-3">
+        <ErrorNotice
+          error={create.error ?? discard.error}
+          message="Não foi possível concluir a operação de cópia. Nenhuma cópia foi alterada."
+          className="mt-3"
+        />
+        <ErrorNotice
+          error={jobs.error ?? policy.error}
+          message="Não foi possível carregar as cópias e a rotina de backup."
+          onRetry={() => {
+            void jobs.refetch();
+            void policy.refetch();
+          }}
+          className="mt-3"
+        />
+        <ul className="mt-4 grid min-h-24 content-start gap-3">
           {recoveryJobs.slice(0, 8).map((job) => (
             <JobRow
               key={job.id}
@@ -263,7 +269,9 @@ export function NativeBackupPanel() {
                   className="text-clinical-primary"
                 />
               ) : null}
-              Enviar arquivo criptografado
+              {upload.isPending
+                ? "Enviando arquivo criptografado…"
+                : "Enviar arquivo criptografado"}
             </Button>
             {source.kind === "upload" ? (
               <output className="block text-sm text-clinical-success-ink">
@@ -315,7 +323,9 @@ export function NativeBackupPanel() {
                 {preflight.isPending || preflightRunning ? (
                   <ArcRings animation="assemble" size={16} decorative />
                 ) : null}
-                Validar cópia antes de restaurar
+                {preflight.isPending || preflightRunning
+                  ? "Validando cópia…"
+                  : "Validar cópia antes de restaurar"}
               </Button>
             ) : null}
             {preflightRunning ? (
@@ -329,6 +339,10 @@ export function NativeBackupPanel() {
                 <span>{selected.progress?.message ?? "Validando arquivo..."}</span>
               </output>
             ) : null}
+            <ErrorNotice
+              error={upload.error ?? preflight.error ?? apply.error}
+              message="Não foi possível concluir esta etapa da restauração. Nenhum registro clínico foi substituído."
+            />
             {selected?.status === "failed" ? (
               <p role="alert" className="text-sm text-clinical-danger-ink">
                 A cópia não pôde ser validada. Confira o arquivo e a senha; nenhum registro clínico
@@ -363,7 +377,7 @@ export function NativeBackupPanel() {
                   onClick={() => apply.mutate(preview.preflightId)}
                 >
                   {apply.isPending ? <ArcRings animation="transfer" size={16} decorative /> : null}
-                  Restaurar cópia validada
+                  {apply.isPending ? "Restaurando cópia validada…" : "Restaurar cópia validada"}
                 </Button>
               </div>
             ) : null}
@@ -456,7 +470,23 @@ function JobRow({
           </div>
         ) : null}
       </div>
-      {job.progress?.message ? (
+      {job.status === "running" || job.status === "queued" ? (
+        <div className="mt-2 grid gap-1">
+          <progress
+            aria-label={job.progress?.message ?? status[job.status]}
+            className="h-2 w-full accent-clinical-primary"
+            {...(job.progress?.total
+              ? { max: job.progress.total, value: job.progress.current ?? 0 }
+              : {})}
+          />
+          <p className="text-xs text-clinical-muted tabular-nums">
+            {job.progress?.message ?? status[job.status]}
+            {job.progress?.total
+              ? ` · ${Math.floor(((job.progress.current ?? 0) / job.progress.total) * 100)}%`
+              : ""}
+          </p>
+        </div>
+      ) : job.progress?.message ? (
         <p className="mt-1 text-clinical-muted">{job.progress.message}</p>
       ) : null}
       {job.error ? (
@@ -1015,11 +1045,10 @@ function BackupPolicyForm({ policy, local }: { policy: NativeBackupPolicy; local
             </div>
           ) : null}
         </fieldset>
-        {mutation.error ? (
-          <p role="alert" className="text-sm text-clinical-danger-ink">
-            {mutation.error.message}
-          </p>
-        ) : null}
+        <ErrorNotice
+          error={mutation.error}
+          message="Não foi possível salvar a rotina de backup. Ela continua como estava."
+        />
         <Button
           type="submit"
           disabled={

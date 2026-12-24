@@ -7,7 +7,6 @@ import {
   EmptyState,
   Field,
   Input,
-  LoadingNotice,
   SectionHeader,
   Select,
   Textarea,
@@ -31,6 +30,7 @@ import {
   useLibraryWrite,
 } from "./library-controls";
 import { MemoriesSection } from "./memories-section";
+import { CardsSkeleton } from "../ui-feedback";
 
 const starters = [
   {
@@ -64,6 +64,8 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
   const rows = useQuery({
     queryKey: [...key, "prompts", filters],
     queryFn: () => listLibraryPrompts(filters),
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === key[1] ? previous : undefined,
   });
   return (
     <section className="grid gap-4">
@@ -106,9 +108,38 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
           Lixeira
         </Button>
       </div>
-      <LibraryError error={rows.error ?? write.error} />
-      {rows.isPending ? <LoadingNotice kind="load">Carregando prompts…</LoadingNotice> : null}
-      {rows.data?.length === 0 ? <EmptyState>Nenhum prompt encontrado.</EmptyState> : null}
+      <LibraryError
+        error={rows.error ?? write.error}
+        message={
+          rows.error
+            ? "Não foi possível carregar os prompts."
+            : "Não foi possível salvar a alteração no prompt."
+        }
+        onRetry={rows.error ? () => void rows.refetch() : undefined}
+      />
+      {rows.isPending && !rows.data ? <CardsSkeleton label="Carregando prompts" /> : null}
+      {rows.isFetching && rows.data ? (
+        <output className="text-xs text-clinical-muted">Atualizando prompts…</output>
+      ) : null}
+      {!rows.isPending && rows.data?.length === 0 ? (
+        <EmptyState>
+          <p>Nenhum prompt encontrado.</p>
+          {deferred || scope !== "all" || trashed ? (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setSearch("");
+                setScope("all");
+                setTrashed(false);
+              }}
+            >
+              Limpar filtros
+            </Button>
+          ) : canWrite ? (
+            <Button onClick={() => setEditor({})}>Criar prompt</Button>
+          ) : null}
+        </EmptyState>
+      ) : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.data?.map((item) => (
           <LibraryCard key={item.id}>
@@ -129,7 +160,12 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
                   <Button
                     variant="secondary"
                     disabled={write.isPending}
-                    onClick={() => write.mutate({ run: () => restoreLibraryPrompt(item.id) })}
+                    onClick={() =>
+                      write.mutate({
+                        run: () => restoreLibraryPrompt(item.id),
+                        success: "Prompt restaurado para a biblioteca.",
+                      })
+                    }
                   >
                     Restaurar
                   </Button>

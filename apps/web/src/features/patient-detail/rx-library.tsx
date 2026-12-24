@@ -20,7 +20,8 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FilePlus2, Sparkles, Star } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Field, Input, LoadingNotice, Select } from "../../components/ui/primitives";
+import { CardSkeleton } from "../../components/page-skeleton";
+import { Badge, Button, Field, Input, Select } from "../../components/ui/primitives";
 import { checkPediatric, getPediatricWeight, listRxCatalog, queryKeys } from "../../lib/api";
 import { useFavoriteRxProtocols } from "../../lib/rx-preferences";
 
@@ -187,7 +188,7 @@ function Catalog({
           ))}
         </div>
       ) : null}
-      {catalog.isPending && <LoadingNotice kind="load">Carregando acervo…</LoadingNotice>}
+      {catalog.isPending && <CardSkeleton cards={2} />}
       {catalog.error && <p role="alert">{catalog.error.message}</p>}
       {catalog.isSuccess ? (
         <Field label="Protocolo">

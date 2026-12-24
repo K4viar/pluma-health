@@ -62,6 +62,7 @@ import { Choices, dateTime, Load, Row, Save, useSubmittedSearch } from "./contro
 import { WaitingList } from "./waitlist";
 import { saveReviewedAppointment } from "./appointment-save";
 import { CalendarGrid } from "./calendar";
+import { Skeleton } from "../skeleton";
 
 function appointmentTime(instant: string) {
   return clinicLocalDateTime(new Date(instant)).slice(11, 16);
@@ -1047,7 +1048,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
                 <>
                   {visual ? (
                     blocks.isPending || holidays.isPending ? (
-                      <Message activity="load">Carregando bloqueios e feriados…</Message>
+                      <Skeleton format="list" rows={2} />
                     ) : blocks.isError || holidays.isError ? (
                       <Section title="Agenda incompleta">
                         <Message error>

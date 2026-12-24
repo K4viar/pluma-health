@@ -13,7 +13,8 @@ import { ChartCommitGuard, type ClinicalFormTarget } from "./chart-commit-guard"
 import { Skeleton } from "@pluma/ui";
 import { consultationAllowsAi } from "@pluma/contracts/consultation";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { ActivityIcon, Panel } from "../../components/ui/primitives";
+import { PanelSkeleton } from "../../components/page-skeleton";
+import { Panel } from "../../components/ui/primitives";
 import { LazySection } from "../../components/lazy-section";
 import { onlineManager, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -845,10 +846,9 @@ function DataState({
 }) {
   if (kind === "loading") {
     return (
-      <output className="flex items-center gap-2.5 rounded-md border border-clinical-border bg-clinical-surface p-4 text-sm text-clinical-muted">
-        <ActivityIcon kind="load" size={22} />
-        <span>{message}</span>
-      </output>
+      <div className="rounded-md border border-clinical-border bg-clinical-surface p-4">
+        <PanelSkeleton rows={4} label={message.replace(/\.+$/u, "")} />
+      </div>
     );
   }
   return (

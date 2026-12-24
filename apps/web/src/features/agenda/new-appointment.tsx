@@ -3,18 +3,13 @@ import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/cal
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus } from "lucide-react";
 import { useState } from "react";
-import {
-  Button,
-  Field,
-  Input,
-  LoadingNotice,
-  Select,
-  Textarea,
-} from "../../components/ui/primitives";
+import { Skeleton, useToast } from "@pluma/ui";
+import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import { createAppointment, queryKeys } from "../../lib/api";
 import * as schedule from "../../lib/api/schedule";
 import { ScheduleReviewField, useScheduleReview } from "./schedule-review";
 import {
+  formatAppointmentDate,
   formatAppointmentTime,
   localDateTimeInput,
   parseAppointmentStart,
@@ -47,6 +42,7 @@ export function NewAppointment({
   onClose: () => void;
 }) {
   const client = useQueryClient();
+  const { toast } = useToast();
   const config = useScheduleCatalog();
   const initialService = config.services.data?.find(
     ({ id, active }) => id === seed.serviceId && active,
@@ -140,7 +136,11 @@ export function NewAppointment({
     onError: () => {
       void review.refresh();
     },
-    onSuccess: async () => {
+    onSuccess: async (_data, chosen) => {
+      toast({
+        title: `Agendamento salvo para ${chosen.fullName}, ${formatAppointmentDate(conflictInput.startsAt)} ${formatAppointmentTime(conflictInput.startsAt)}`,
+        tone: "success",
+      });
       await Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.dashboard }),
         client.invalidateQueries({ queryKey: queryKeys.appointmentsRoot }),
@@ -314,8 +314,13 @@ export function NewAppointment({
             }}
           />
         )}
-        {time.kind !== "manual" && slots.isFetching ? (
-          <LoadingNotice kind="search">Buscando horários...</LoadingNotice>
+        {time.kind !== "manual" && slots.isFetching && !visibleSlots ? (
+          <output aria-label="Buscando horários" className="flex flex-wrap gap-2">
+            <span className="sr-only">Buscando horários...</span>
+            {Array.from({ length: 6 }, (_, index) => (
+              <Skeleton key={index} className="h-9 w-20" />
+            ))}
+          </output>
         ) : null}
         {time.kind !== "manual" && slots.isError ? (
           <p role="alert" className="text-sm text-clinical-danger">

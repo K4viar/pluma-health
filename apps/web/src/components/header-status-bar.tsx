@@ -422,7 +422,9 @@ function StatusDotControl({
             aria-hidden="true"
             className={`relative size-2.5 shrink-0 rounded-full ${dotClass}`}
           />
-          <span className="hidden sm:inline md:hidden lg:inline">{triggerLabel}</span>
+          <span className="hidden w-40 truncate text-left sm:inline md:hidden lg:inline">
+            {triggerLabel}
+          </span>
           {micState === "idle" ? (
             <Wifi size={15} className="sm:hidden" aria-hidden />
           ) : (
@@ -529,7 +531,9 @@ export function HeaderStatusBar({
           className={`${pillBase} min-w-9 border-clinical-border bg-clinical-surface text-clinical-text hover:bg-clinical-surface-subtle md:min-w-7`}
         >
           <LockKeyhole size={14} aria-hidden="true" />
-          <span className="hidden lg:inline">{lockingSession ? "Bloqueando…" : "Bloquear"}</span>
+          <span className="hidden w-[5.5rem] text-left lg:inline">
+            {lockingSession ? "Bloqueando…" : "Bloquear"}
+          </span>
         </button>
       </div>
 

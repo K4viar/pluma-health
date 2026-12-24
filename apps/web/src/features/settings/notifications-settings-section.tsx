@@ -3,14 +3,8 @@ import { Switch } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { getErrorMessage } from "@pluma/shared/errors";
-import {
-  Button,
-  Field,
-  Input,
-  LoadingNotice,
-  Panel,
-  SectionHeader,
-} from "../../components/ui/primitives";
+import { Button, Field, Input, Panel, SectionHeader } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { getSession, queryKeys } from "../../lib/api";
 import {
   workspaceApi,
@@ -47,17 +41,12 @@ export function NotificationsSettingsSection() {
   return (
     <Panel>
       <SectionHeader title="Notificações" />
-      {preferences.error && (
-        <div role="alert" className="text-sm">
-          {preferences.error.message}{" "}
-          <Button variant="ghost" onClick={() => preferences.refetch()}>
-            Tentar novamente
-          </Button>
-        </div>
-      )}
-      {preferences.isPending && (
-        <LoadingNotice kind="load">Carregando preferências...</LoadingNotice>
-      )}
+      <ErrorNotice
+        error={preferences.error}
+        message="Não foi possível carregar as preferências de notificação."
+        onRetry={() => void preferences.refetch()}
+      />
+      {preferences.isPending && <RowsSkeleton label="Carregando preferências" rows={4} />}
       {preferences.data && (
         <NotificationForm initial={preferences.data.preferences} canWrite={canWrite} />
       )}
@@ -246,11 +235,10 @@ function NotificationForm({
           </Field>
         </div>
       </fieldset>
-      {save.error && (
-        <p role="alert" className="text-sm">
-          {save.error.message}
-        </p>
-      )}
+      <ErrorNotice
+        error={save.error}
+        message="Não foi possível salvar as preferências de notificação."
+      />
       {message && <output className="block text-sm">{message}</output>}
       {canWrite && (
         <Button type="submit" className="justify-self-start" disabled={save.isPending}>

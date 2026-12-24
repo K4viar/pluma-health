@@ -8,7 +8,9 @@ import { formatDateTime } from "@pluma/shared/patient-display";
 import { Icon, type IconName } from "../icons";
 import { ScalePressable } from "../motion";
 import { useTheme } from "../theme";
-import { ActivityIcon, type ActivityKind } from "../activity";
+import { type ActivityKind } from "../activity";
+import { FeedbackSlot, useSuccessNotice } from "../feedback";
+import { Skeleton, type SkeletonFormat } from "../skeleton";
 import {
   Action,
   Avatar,
@@ -21,18 +23,21 @@ import {
 
 export function Load<T>({
   query,
+  skeleton = "list",
+  skeletonRows,
   children,
 }: {
   query: UseQueryResult<T>;
+  /** Formato do conteúdo que vai chegar; "none" só quando não há formato conhecido. */
+  skeleton?: SkeletonFormat | "none";
+  skeletonRows?: number;
   children: (value: T) => ReactNode;
 }) {
-  const { colors } = useTheme();
   if (query.isPending)
-    return (
-      <View accessibilityLiveRegion="polite" style={styles.loadingBox}>
-        <ActivityIcon kind="load" size={22} color={colors.primary} />
-        <Text style={[styles.loadingText, { color: colors.muted }]}>Carregando…</Text>
-      </View>
+    return skeleton === "none" ? (
+      <View accessibilityLiveRegion="polite" style={styles.loadingBox} />
+    ) : (
+      <Skeleton format={skeleton} rows={skeletonRows} />
     );
   if (query.isError)
     return (
@@ -60,6 +65,7 @@ export function Save<T>({
   size = "md",
   icon,
   activity = "upload",
+  successLabel,
 }: {
   label: string;
   run: () => Promise<T>;
@@ -70,16 +76,25 @@ export function Save<T>({
   size?: ButtonSize | undefined;
   icon?: IconName | undefined;
   activity?: ActivityKind | undefined;
+  /** Confirmação curta com hora abaixo do botão (ex.: "Alterações salvas"). */
+  successLabel?: string | undefined;
 }) {
   const showAlert = useClinicalAlert();
   const cache = useQueryClient();
+  const success = useSuccessNotice();
   const mutation = useMutation({
     mutationFn: run,
     onSuccess: () => {
       void cache.invalidateQueries();
     },
   });
-  const submit = () => mutation.mutate(undefined, done ? { onSuccess: done } : undefined);
+  const submit = () =>
+    mutation.mutate(undefined, {
+      onSuccess: (result) => {
+        if (successLabel) success.show(successLabel);
+        done?.(result);
+      },
+    });
   return (
     <View style={styles.saveWrap}>
       <Action
@@ -99,7 +114,14 @@ export function Save<T>({
           else submit();
         }}
       />
-      {mutation.error ? <Banner tone="danger">{formatUserError(mutation.error)}</Banner> : null}
+      {successLabel ? (
+        <FeedbackSlot
+          success={success.notice}
+          error={mutation.error ? formatUserError(mutation.error) : null}
+        />
+      ) : mutation.error ? (
+        <Banner tone="danger">{formatUserError(mutation.error)}</Banner>
+      ) : null}
     </View>
   );
 }
@@ -236,7 +258,6 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 20,
   },
-  loadingText: { fontSize: 13 },
   errorBox: { gap: 10 },
   saveWrap: { gap: 8 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

@@ -23,7 +23,8 @@ import {
   listPatientDocuments,
   queryKeys,
 } from "../lib/api";
-import { Button, EmptyState, LoadingNotice, Panel } from "../components/ui/primitives";
+import { Button, EmptyState, Panel } from "../components/ui/primitives";
+import { DocumentSkeleton, ErrorNotice } from "./ui-feedback";
 import { useAccessScope } from "../lib/access-scope";
 import { clientRuntime } from "../connection/runtime";
 
@@ -34,7 +35,18 @@ type ApprovedOutput = Exclude<DocumentOutput, { status: "blocked" }>;
 export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
   const { epoch, blocked } = useAccessScope();
   if (blocked || clientRuntime.http.accessEpoch() !== epoch)
-    return <EmptyState>Acesso indisponível.</EmptyState>;
+    return (
+      <EmptyState>
+        <p role="alert">Acesso indisponível para impressão.</p>
+        <p>
+          A sessão ou o cofre mudou desde que este documento foi aberto. Volte ao prontuário e abra
+          a impressão novamente; nada foi impresso.
+        </p>
+        <Button variant="secondary" onClick={() => window.location.reload()}>
+          Recarregar a página
+        </Button>
+      </EmptyState>
+    );
   return kind === "chartSummary" ? (
     <ChartSummaryPage key={id + epoch} id={id} />
   ) : (
@@ -179,9 +191,7 @@ function FormalPrintPage({ kind, id, epoch }: { kind: FormalKind; id: string; ep
       <div className="no-print mx-auto grid max-w-6xl items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <Panel className="print-surface bg-white shadow-none">
           {!ready && !sourceQuery.isError && !archives.isError && !output.isError && (
-            <LoadingNotice kind="read" size={22} className="py-4 text-sm">
-              Conferindo a revisão documental…
-            </LoadingNotice>
+            <DocumentSkeleton label="Conferindo a revisão documental" />
           )}
           {(sourceQuery.isError || archives.isError || output.isError) && (
             <EmptyState>
@@ -302,12 +312,25 @@ function ChartSummaryPage({ id }: { id: string }) {
     queryFn: () => listPatientSafetyEntries(id),
   });
   if (settings.isError || patient.isError || summary.isError || safety.isError)
-    return <EmptyState>Não foi possível carregar o resumo do prontuário.</EmptyState>;
+    return (
+      <div className="mx-auto max-w-3xl">
+        <ErrorNotice
+          error={settings.error ?? patient.error ?? summary.error ?? safety.error}
+          message="Não foi possível carregar o resumo do prontuário. Nada foi impresso."
+          onRetry={() => {
+            void settings.refetch();
+            void patient.refetch();
+            void summary.refetch();
+            void safety.refetch();
+          }}
+        />
+      </div>
+    );
   if (!settings.data || !patient.data || !summary.data || !safety.data)
     return (
-      <LoadingNotice kind="read" size={22}>
-        Preparando resumo…
-      </LoadingNotice>
+      <Panel className="mx-auto max-w-3xl">
+        <DocumentSkeleton label="Preparando resumo do prontuário" />
+      </Panel>
     );
   return (
     <Panel className="print-surface mx-auto max-w-3xl">

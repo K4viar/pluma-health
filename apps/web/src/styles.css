@@ -148,10 +148,6 @@
     animation: app-surface-enter var(--motion-duration-normal) var(--ease-enter) backwards;
   }
 
-  .app-route-enter {
-    animation: app-route-enter var(--motion-duration-normal) var(--ease-enter);
-  }
-
   .mic-recording-pulse {
     animation: mic-recording-pulse 1.8s var(--ease-standard) infinite;
   }
@@ -236,18 +232,6 @@
   from {
     opacity: 0.01;
     transform: translateY(4px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes app-route-enter {
-  from {
-    opacity: 0.01;
-    transform: translateY(6px);
   }
 
   to {

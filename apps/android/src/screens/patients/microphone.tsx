@@ -13,6 +13,7 @@ import { Row } from "../controls";
 import { useEncounterLink, useNeedsTranscription } from "./capture";
 import { formatDuration, useSyncedDuration } from "./remote-mic-bar";
 import { VoiceLevelMeter } from "./voice-meter";
+import { Skeleton } from "../../skeleton";
 
 export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
   const { colors } = useTheme();
@@ -181,7 +182,6 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
   return (
     <Screen
       title="Função Microfone"
-      hideHeader={inProgress.length > 0 || Boolean(boundEncounter)}
       icon="mic"
       subtitle="Abra uma consulta no computador para começar a gravar."
     >
@@ -218,9 +218,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
 
       {activeQuery.isPending && !boundEncounter ? (
         <Section>
-          <Message muted activity="ping">
-            Verificando consultas abertas…
-          </Message>
+          <Skeleton format="detail" />
         </Section>
       ) : null}
 
@@ -302,11 +300,11 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
                   onPress={() => open({ name: "settings", section: "ai" })}
                 />
               )}
-              {localBusy ? (
-                <Text style={[styles.frameMeta, { color: colors.muted }]}>
-                  {`${voiceState.acked} quadros confirmados · ${voiceState.queued} na fila`}
-                </Text>
-              ) : null}
+              <Text style={[styles.frameMeta, { color: colors.muted }]}>
+                {localBusy
+                  ? `${voiceState.acked} quadros confirmados · ${voiceState.queued} na fila`
+                  : " "}
+              </Text>
               <VoiceLevelMeter
                 active={voiceState.phase === "recording" || remoteActive}
                 level={
@@ -509,7 +507,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  duration: { fontSize: 26, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  duration: {
+    fontSize: 26,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    minWidth: 76,
+    textAlign: "center",
+  },
   statusHeadline: { fontSize: 13, fontWeight: "600", textAlign: "center" },
-  frameMeta: { fontSize: 11, fontVariant: ["tabular-nums"] },
+  frameMeta: { fontSize: 11, fontVariant: ["tabular-nums"], minHeight: 14, textAlign: "center" },
 });

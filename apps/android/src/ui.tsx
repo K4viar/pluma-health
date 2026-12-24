@@ -266,6 +266,7 @@ export function Screen({
   action,
   hideHeader,
   scrollRef,
+  footer,
   children,
 }: {
   title: string;
@@ -274,10 +275,13 @@ export function Screen({
   action?: ReactNode;
   hideHeader?: boolean;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+  /** Fixo no rodapé, fora da rolagem (ex.: compositor do assistente, F-59). */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const { colors } = useTheme();
-  return (
+  const insets = useSafeAreaInsets();
+  const scroll = (
     <ScrollView
       ref={scrollRef}
       contentInsetAdjustmentBehavior="automatic"
@@ -291,6 +295,24 @@ export function Screen({
       ) : null}
       {children}
     </ScrollView>
+  );
+  if (!footer) return scroll;
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      {scroll}
+      <View
+        style={[
+          styles.screenFooter,
+          {
+            backgroundColor: colors.bg,
+            borderTopColor: colors.border,
+            paddingBottom: insets.bottom + spacing * 2,
+          },
+        ]}
+      >
+        {footer}
+      </View>
+    </View>
   );
 }
 
@@ -1015,11 +1037,11 @@ export function Message({
 }
 
 export function EmptyState({
-  icon,
   title,
   children,
   action,
 }: {
+  /** Aceito por compatibilidade; estado vazio é frase + ação, sem tile (F-44). */
   icon?: IconName;
   title?: string;
   children?: ReactNode;
@@ -1032,20 +1054,10 @@ export function EmptyState({
         styles.emptyState,
         {
           backgroundColor: colors.surfaceSubtle,
-          borderColor: colors.borderStrong,
+          borderColor: colors.border,
         },
       ]}
     >
-      {icon ? (
-        <View
-          style={[
-            styles.emptyIconTile,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <Icon name={icon} size={20} color={colors.primary} />
-        </View>
-      ) : null}
       {title ? <Text style={[styles.emptyTitle, { color: colors.text }]}>{title}</Text> : null}
       {typeof children === "string" ? (
         <Text style={[styles.emptyText, { color: colors.muted }]}>{children}</Text>
@@ -1423,6 +1435,14 @@ const styles = StyleSheet.create({
     maxWidth: 1080,
     alignSelf: "center",
   },
+  screenFooter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: layout.pageGutter,
+    paddingTop: spacing * 2,
+    width: "100%",
+    maxWidth: 1080,
+    alignSelf: "center",
+  },
   pageHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -1631,20 +1651,10 @@ const styles = StyleSheet.create({
   emptyState: {
     borderRadius: radius.xl,
     borderWidth: 1,
-    borderStyle: "dashed",
     paddingHorizontal: 14,
     paddingVertical: 16,
     alignItems: "center",
     gap: 6,
-  },
-  emptyIconTile: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 2,
   },
   emptyTitle: { fontSize: 14, fontWeight: "600", textAlign: "center" },
   emptyText: { fontSize: 12, lineHeight: 17, textAlign: "center" },

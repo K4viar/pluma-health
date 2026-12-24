@@ -1,10 +1,10 @@
 import type { AppointmentStatus } from "@pluma/contracts/appointment";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, ListPlus, Settings2 } from "lucide-react";
 import { useState } from "react";
-import { ListSkeleton } from "../../components/page-skeleton";
+import { CalendarSkeleton, ListSkeleton, UpdatingNotice } from "../../components/page-skeleton";
 import { Button, LoadingNotice, Panel } from "../../components/ui/primitives";
 import {
   getPatient,
@@ -92,6 +92,7 @@ export function AgendaPage({
   const loadAll = view !== "Lista";
   const appointmentsQuery = useQuery({
     queryKey: queryKeys.appointments(JSON.stringify([queryInput, loadAll, loadAll ? 0 : offset])),
+    placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       if (!loadAll) return listAppointments({ ...queryInput, limit: pageSize, offset }, signal);
       const appointments = await listCalendarAppointments(queryInput, signal);
@@ -184,10 +185,19 @@ export function AgendaPage({
         setClinician={setClinician}
       />
 
+      {appointmentsQuery.isFetching && !appointmentsQuery.isPending ? (
+        <div className="flex justify-end">
+          <UpdatingNotice />
+        </div>
+      ) : null}
       {appointmentsQuery.isPending ? (
-        <Panel>
-          <ListSkeleton rows={5} />
-        </Panel>
+        view === "Lista" ? (
+          <Panel>
+            <ListSkeleton rows={5} />
+          </Panel>
+        ) : (
+          <CalendarSkeleton columns={view === "Dia" ? 1 : 7} />
+        )
       ) : view === "Lista" ? (
         <AgendaList
           dayFilter={dayFilter}

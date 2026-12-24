@@ -2,8 +2,8 @@ import { withAsyncCleanup } from "../lib/async-cleanup";
 import type { Role } from "@pluma/contracts/permissions";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
+  ArcRings,
   Avatar,
-  DotCircle,
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -83,8 +83,8 @@ function SessionLayout() {
         aria-live="polite"
       >
         <DesktopWindowStrip />
-        <DotCircle animation="load" size={34} decorative className="text-clinical-primary" />
-        <span>Carregando sessão...</span>
+        <ArcRings animation="work" size={28} decorative className="text-clinical-primary" />
+        <span>Abrindo o Pluma Health...</span>
       </output>
     );
   }
@@ -105,8 +105,8 @@ function SessionLayout() {
         aria-live="polite"
       >
         <DesktopWindowStrip />
-        <DotCircle animation="load" size={34} decorative className="text-clinical-primary" />
-        <span>Carregando sessão...</span>
+        <ArcRings animation="work" size={28} decorative className="text-clinical-primary" />
+        <span>Abrindo o Pluma Health...</span>
       </output>
     );
   }

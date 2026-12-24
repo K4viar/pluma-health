@@ -6,7 +6,6 @@ import {
   EmptyState,
   Field,
   Input,
-  LoadingNotice,
   SectionHeader,
   Textarea,
 } from "../../components/ui/primitives";
@@ -27,6 +26,7 @@ import {
   useLibraryKey,
   useLibraryWrite,
 } from "./library-controls";
+import { CardsSkeleton } from "../ui-feedback";
 
 export function MemoriesSection({ createOpen, closeCreate }: LibrarySectionProps) {
   const { canWrite, canManage } = useLibraryAccess();
@@ -42,9 +42,20 @@ export function MemoriesSection({ createOpen, closeCreate }: LibrarySectionProps
         description="Instruções de escrita que o assistente usa enquanto estiverem ativas."
         action={canWrite ? <Button onClick={() => setEditor({})}>Nova memória</Button> : undefined}
       />
-      <LibraryError error={rows.error ?? write.error} />
-      {rows.isPending ? <LoadingNotice kind="load">Carregando memórias…</LoadingNotice> : null}
-      {rows.data?.length === 0 ? <EmptyState>Nenhuma instrução cadastrada.</EmptyState> : null}
+      <LibraryError
+        error={rows.error ?? write.error}
+        message={
+          rows.error ? "Não foi possível carregar a lista." : "Não foi possível salvar a alteração."
+        }
+        onRetry={rows.error ? () => void rows.refetch() : undefined}
+      />
+      {rows.isPending ? <CardsSkeleton label="Carregando memórias" /> : null}
+      {!rows.isPending && rows.data?.length === 0 ? (
+        <EmptyState>
+          <p>Nenhuma instrução cadastrada.</p>
+          {canWrite ? <Button onClick={() => setEditor({})}>Nova memória</Button> : null}
+        </EmptyState>
+      ) : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.data?.map((item) => (
           <LibraryCard key={item.id}>

@@ -1,4 +1,5 @@
 import { GoogleSignIn } from "../auth/google-sign-in";
+import { authErrorMessage } from "../auth/auth-error";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
 import type { NativeUserSession } from "@pluma/contracts/native-auth";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -181,18 +182,21 @@ export function NativeVaultLayout() {
 
   if (transportFailed || !online || status.isError || (open && (setup.isError || session.isError)))
     return (
-      <Gate title="Servidor indisponível">
+      <Gate title={!online ? "Sem conexão de rede" : "Servidor indisponível"}>
         <p className="text-sm text-clinical-muted">
-          Nenhum dado do paciente é mantido nesta tela sem conexão.
+          {!online
+            ? "Este computador está sem conexão de rede. Nenhum dado do paciente é mantido nesta tela; o acesso volta quando a conexão retornar."
+            : "Não foi possível falar com o servidor local. Nenhum dado do paciente é mantido nesta tela sem conexão."}
         </p>
         <Button
           className="mt-4"
+          disabled={!online}
           onClick={() => {
             setTransportFailed(false);
             void client.invalidateQueries({ queryKey: nativeKeys.root });
           }}
         >
-          Tentar novamente
+          {online ? "Tentar novamente" : "Aguardando conexão…"}
         </Button>
       </Gate>
     );
@@ -279,7 +283,7 @@ export function NativeVaultLayout() {
           className="fixed bottom-4 left-4 right-4 rounded-md bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
           role="alert"
         >
-          {lock.error.message}
+          {authErrorMessage(lock.error, "Não foi possível trancar o cofre. Tente novamente.")}
         </p>
       ) : null}
     </NativeSessionContext.Provider>
@@ -369,7 +373,10 @@ function InitialAdminForm() {
         </Field>
         {mutation.error ? (
           <p role="alert" className="text-sm text-clinical-danger-ink">
-            {mutation.error.message}
+            {authErrorMessage(
+              mutation.error,
+              "Não foi possível criar o administrador. Confira os dados e tente novamente.",
+            )}
           </p>
         ) : null}
         <Button disabled={mutation.isPending}>Criar administrador</Button>
@@ -466,7 +473,10 @@ function NativeLoginForm() {
             </Field>
             {passwordMutation.error ? (
               <p role="alert" className="text-sm text-clinical-danger-ink">
-                {passwordMutation.error.message}
+                {authErrorMessage(
+                  passwordMutation.error,
+                  "Não foi possível entrar. Confira a senha e tente novamente.",
+                )}
               </p>
             ) : null}
             <Button disabled={signingIn || identifier.trim().length === 0 || password.length === 0}>
@@ -519,7 +529,10 @@ function NativeLoginForm() {
                 </Field>
                 {pinMutation.error ? (
                   <p role="alert" className="text-sm text-clinical-danger-ink">
-                    {pinMutation.error.message}
+                    {authErrorMessage(
+                      pinMutation.error,
+                      "PIN inválido. Confira e tente novamente.",
+                    )}
                   </p>
                 ) : null}
                 <Button disabled={signingIn || pin.length < 4}>Desbloquear</Button>
@@ -552,7 +565,10 @@ function NativeLoginForm() {
                 </Field>
                 {passwordMutation.error ? (
                   <p role="alert" className="text-sm text-clinical-danger-ink">
-                    {passwordMutation.error.message}
+                    {authErrorMessage(
+                      passwordMutation.error,
+                      "Não foi possível entrar. Confira a senha e tente novamente.",
+                    )}
                   </p>
                 ) : null}
                 <Button disabled={signingIn}>Entrar</Button>

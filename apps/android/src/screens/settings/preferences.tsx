@@ -17,7 +17,8 @@ import { roleHasPermission } from "@pluma/contracts/permissions";
 import { copyText } from "../../clipboard";
 import type { ScreenProps } from "../../navigation";
 import { platform, useSavedRoutesRaw, type Hub } from "../../hub";
-import { Action, ActionRow, Badge, Field, Message, Section, SwitchRow } from "../../ui";
+import { Action, ActionRow, Badge, EmptyState, Field, Message, Section, SwitchRow } from "../../ui";
+import { View } from "react-native";
 import { Load, Row, Save, dateTime } from "../controls";
 const ok = Schema.Struct({ ok: Schema.Literal(true) });
 const preferences = Schema.Struct({ preferences: notificationPreferencesSchema });
@@ -50,7 +51,9 @@ export function Trash({ hub, user }: ScreenProps) {
               </Section>
             ))
           ) : (
-            <Message>A lixeira está vazia.</Message>
+            <EmptyState title="A lixeira está vazia">
+              Itens excluídos aparecerão aqui para restauração.
+            </EmptyState>
           )
         }
       </Load>
@@ -157,6 +160,7 @@ function PreferenceForm({
       {write && (
         <Save
           label="Salvar preferências"
+          successLabel="Preferências salvas"
           run={() =>
             hub.request("/api/notifications/preferences", preferences, {
               method: "PUT",
@@ -308,30 +312,39 @@ export function Pairing({ hub }: ScreenProps) {
             }
           }}
         />
-        {!!token && (
-          <>
-            {connectLink ? <Message>{connectLink}</Message> : null}
-            <Message muted>{`Token: ${token}`}</Message>
-            <ActionRow>
-              {connectLink ? (
+        <View style={{ minHeight: 54, gap: 8 }}>
+          {!!token && (
+            <>
+              {connectLink ? <Message>{connectLink}</Message> : null}
+              <Message muted>{`Token: ${token}`}</Message>
+              <ActionRow>
+                {connectLink ? (
+                  <Action
+                    size="sm"
+                    label={
+                      copy.isPending
+                        ? "Copiando…"
+                        : copy.isSuccess
+                          ? "Copiado"
+                          : "Copiar link de conexão"
+                    }
+                    loading={copy.isPending}
+                    onPress={() => copy.mutate(connectLink)}
+                  />
+                ) : null}
                 <Action
                   size="sm"
-                  label={copy.isSuccess ? "Copiado" : "Copiar link de conexão"}
-                  onPress={() => copy.mutate(connectLink)}
+                  variant="secondary"
+                  label="Ocultar"
+                  onPress={() => {
+                    setToken("");
+                    setConnectLink("");
+                  }}
                 />
-              ) : null}
-              <Action
-                size="sm"
-                variant="secondary"
-                label="Ocultar"
-                onPress={() => {
-                  setToken("");
-                  setConnectLink("");
-                }}
-              />
-            </ActionRow>
-          </>
-        )}
+              </ActionRow>
+            </>
+          )}
+        </View>
         <Load query={q}>
           {(r) =>
             r.pairingTokens.length ? (
@@ -353,7 +366,9 @@ export function Pairing({ hub }: ScreenProps) {
                 </Section>
               ))
             ) : (
-              <Message>Nenhum código cadastrado.</Message>
+              <EmptyState title="Nenhum código cadastrado">
+                Gere um link acima para parear um dispositivo.
+              </EmptyState>
             )
           }
         </Load>

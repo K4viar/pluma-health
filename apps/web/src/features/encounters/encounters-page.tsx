@@ -4,8 +4,8 @@ import type {
   GlobalEncounterListQuery,
 } from "@pluma/contracts/clinical/encounter-documents";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { DropdownMenu, DropdownMenuItem, Skeleton, useToast } from "@pluma/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { DropdownMenu, DropdownMenuItem, useToast } from "@pluma/ui";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   CheckSquare,
@@ -28,6 +28,7 @@ import {
   Select,
   Textarea,
 } from "../../components/ui/primitives";
+import { ListSkeleton, UpdatingNotice } from "../../components/page-skeleton";
 import { useAccessScope } from "../../lib/access-scope";
 import {
   getSession,
@@ -96,6 +97,9 @@ function EncountersList() {
   const encounters = useQuery({
     queryKey: [...baseKey, query, trashed],
     queryFn: () => listGlobalEncounters(query, trashed),
+    // Switching month/search/filter keeps the previous list (labelled as
+    // updating) instead of blanking back to a skeleton.
+    placeholderData: keepPreviousData,
   });
   const refresh = async (items: readonly { patientId: string }[]) => {
     await Promise.all([
@@ -298,13 +302,15 @@ function EncountersList() {
           </div>
         )}
       </div>
+      {encounters.isFetching && !encounters.isPending ? (
+        <div className="flex justify-end">
+          <UpdatingNotice />
+        </div>
+      ) : null}
       {encounters.isPending && (
-        <output className="grid gap-2">
-          <span className="sr-only">Carregando atendimentos...</span>
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-        </output>
+        <div className="rounded-xl border border-clinical-border bg-clinical-surface px-4">
+          <ListSkeleton rows={5} />
+        </div>
       )}
       {encounters.error && (
         <EmptyState>
@@ -314,7 +320,7 @@ function EncountersList() {
           </Button>
         </EmptyState>
       )}
-      {encounters.isSuccess && !rows.length && (
+      {encounters.isSuccess && !encounters.isFetching && !rows.length && (
         <EmptyState>Nenhum atendimento encontrado.</EmptyState>
       )}
       {rows.length > 0 && (

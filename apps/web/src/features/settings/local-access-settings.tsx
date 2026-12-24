@@ -5,6 +5,7 @@ import { clientRuntime } from "../../connection/runtime";
 import type { getEnvironment, getSettingsStatus } from "../../lib/api";
 import { ConnectPhoneDialogButton } from "./connect-qr-card";
 import { copyText } from "./copy-text";
+import { ErrorNotice } from "../ui-feedback";
 
 export function NetworkSettings({
   status,
@@ -184,11 +185,7 @@ function TailscaleSetup({ localOrigin }: { localOrigin: string }) {
       ) : (
         <p role="alert">Informe uma porta entre 1 e 65535.</p>
       )}
-      {copy.error ? (
-        <p role="alert" className="text-clinical-danger-ink">
-          {copy.error.message}
-        </p>
-      ) : null}
+      <ErrorNotice error={copy.error} message="Não foi possível copiar o endereço." />
     </section>
   );
 }

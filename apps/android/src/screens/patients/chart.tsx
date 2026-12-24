@@ -34,6 +34,7 @@ import {
   TabBar,
 } from "../../ui";
 import { useTheme } from "../../theme";
+import { Skeleton } from "../../skeleton";
 import { ConsultationPanel } from "./consultation";
 import { PatientDocumentsPanel } from "./documents";
 import { ExtendedProfile } from "./extended-profile";
@@ -190,7 +191,7 @@ function ClinicalHistory({
           />
         ))}
       </ScrollView>
-      {other.isPending && <Message activity="search">Carregando demais registros…</Message>}
+      {other.isPending && <Skeleton format="list" rows={2} />}
       {other.error && (
         <>
           <Message error>{other.error.message}</Message>
@@ -204,8 +205,26 @@ function ClinicalHistory({
         </>
       )}
       {filtered.length === 0 && other.isSuccess && (
-        <EmptyState icon="file-text" title="Nenhum registro encontrado">
-          Os registros do paciente aparecerão aqui.
+        <EmptyState
+          title="Nenhum registro encontrado"
+          action={
+            search.trim() || kind ? (
+              <Action
+                size="sm"
+                secondary
+                label="Limpar busca e filtro"
+                onPress={() => {
+                  setSearch("");
+                  setKind("");
+                  setLimit(20);
+                }}
+              />
+            ) : undefined
+          }
+        >
+          {search.trim() || kind
+            ? "Nenhum registro corresponde à busca ou ao filtro atual."
+            : "Os registros do paciente aparecerão aqui."}
         </EmptyState>
       )}
       {filtered.slice(0, limit).map((row) => (
@@ -323,7 +342,7 @@ function RevisionsPanel({
           />
         ))}
       </ActionRow>
-      {history.isPending && <Message activity="load">Carregando revisões…</Message>}
+      {history.isPending && <Skeleton format="list" rows={2} />}
       {history.error && <Message error>{history.error.message}</Message>}
       {history.data && (
         <RevisionEntries key={target.type + ":" + target.id} revisions={history.data.revisions} />
@@ -383,6 +402,7 @@ function RegistrationPanel(props: PatientPanelProps) {
         />
       </Section>
       <Section title="Grupos">
+        {groups.isPending && <Skeleton format="list" rows={2} />}
         {groups.error && <Message error>{groups.error.message}</Message>}
         {groups.data?.groups.map((item) => (
           <SwitchRow
@@ -396,6 +416,7 @@ function RegistrationPanel(props: PatientPanelProps) {
         ))}
         {assign.error && <Message error>{assign.error.message}</Message>}
       </Section>
+      {profile.isPending && <Skeleton format="detail" />}
       {profile.error && <Message error>{profile.error.message}</Message>}
       {profile.data && (
         <ExtendedProfile key={patient.id} props={props} profile={profile.data.profile} />
@@ -487,7 +508,7 @@ function ChartWorkspace({
             />
           </>
         ) : (
-          <Message activity="search">Carregando prontuário…</Message>
+          <Skeleton format="detail" />
         )}
       </Screen>
     );
@@ -589,63 +610,65 @@ function ChartWorkspace({
           )}
         </ActionRow>
         {patient.notes ? <Banner tone="warning">{patient.notes}</Banner> : null}
-        {safety.isPending ? (
-          <Message muted activity="load">
-            Carregando informações de segurança…
-          </Message>
-        ) : safety.isError ? (
-          <Banner tone="danger">
-            Segurança clínica indisponível. Não prescreva até recarregar os alertas.
-          </Banner>
-        ) : (
-          <>
-            <ActionRow>
-              {(
-                [
-                  ["allergy", "Alergias", "red", summaryQuery.data?.clinicalSummary.allergies],
-                  ["alert", "Alertas", "amber", undefined],
+        {/* Faixa de segurança com altura reservada: alergias/alertas não
+            empurram abas e conteúdo quando chegam (F-30). */}
+        <View style={{ minHeight: 84, gap: 8 }}>
+          {safety.isPending ? (
+            <Skeleton format="list" rows={1} />
+          ) : safety.isError ? (
+            <Banner tone="danger">
+              Segurança clínica indisponível. Não prescreva até recarregar os alertas.
+            </Banner>
+          ) : (
+            <>
+              <ActionRow>
+                {(
                   [
-                    "problem",
-                    "Problemas",
-                    "blue",
-                    summaryQuery.data?.clinicalSummary.activeProblems,
-                  ],
-                  [
-                    "medication",
-                    "Medicamentos",
-                    "green",
-                    summaryQuery.data?.clinicalSummary.currentMedications,
-                  ],
-                ] as const
-              ).map(([category, label, tone, summaryFallback]) => {
-                const entries = safety.data.entries.filter(
-                  (entry) =>
-                    entry.patientId === patientId &&
-                    entry.status === "active" &&
-                    entry.category === category,
-                );
-                const emptyText = summaryFallback?.trim()
-                  ? "ver resumo (sem item estruturado)"
-                  : "sem registro";
-                return (
-                  <Badge key={category} tone={tone}>
-                    {label}:{" "}
-                    {entries.length ? entries.map((entry) => entry.label).join(", ") : emptyText}
-                  </Badge>
-                );
-              })}
-            </ActionRow>
-            {canWrite ? (
-              <Action
-                icon="triangle-alert"
-                size="sm"
-                variant="ghost"
-                label="Adicionar segurança"
-                onPress={() => setHeaderDialog("safety")}
-              />
-            ) : null}
-          </>
-        )}
+                    ["allergy", "Alergias", "red", summaryQuery.data?.clinicalSummary.allergies],
+                    ["alert", "Alertas", "amber", undefined],
+                    [
+                      "problem",
+                      "Problemas",
+                      "blue",
+                      summaryQuery.data?.clinicalSummary.activeProblems,
+                    ],
+                    [
+                      "medication",
+                      "Medicamentos",
+                      "green",
+                      summaryQuery.data?.clinicalSummary.currentMedications,
+                    ],
+                  ] as const
+                ).map(([category, label, tone, summaryFallback]) => {
+                  const entries = safety.data.entries.filter(
+                    (entry) =>
+                      entry.patientId === patientId &&
+                      entry.status === "active" &&
+                      entry.category === category,
+                  );
+                  const emptyText = summaryFallback?.trim()
+                    ? "ver resumo (sem item estruturado)"
+                    : "sem registro";
+                  return (
+                    <Badge key={category} tone={tone}>
+                      {label}:{" "}
+                      {entries.length ? entries.map((entry) => entry.label).join(", ") : emptyText}
+                    </Badge>
+                  );
+                })}
+              </ActionRow>
+              {canWrite ? (
+                <Action
+                  icon="triangle-alert"
+                  size="sm"
+                  variant="ghost"
+                  label="Adicionar segurança"
+                  onPress={() => setHeaderDialog("safety")}
+                />
+              ) : null}
+            </>
+          )}
+        </View>
       </Section>
       {headerDialog === "return" && canWrite ? (
         <Dialog
@@ -683,7 +706,7 @@ function ChartWorkspace({
       <InterruptedPrivateDraftNotice props={props} />
       {!contextReady &&
         (context.reason === "loading" || (context.reason === "stale" && records.isFetching) ? (
-          <Message activity="load">Carregando contexto do atendimento…</Message>
+          <Skeleton format="detail" />
         ) : (
           <>
             <Message error>Não foi possível confirmar o atendimento deste paciente.</Message>

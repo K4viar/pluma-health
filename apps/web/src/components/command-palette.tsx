@@ -337,23 +337,26 @@ export function CommandPalette({
           ))}
       </div>
       {/* eslint-enable jsx-a11y/prefer-tag-over-role */}
-      {waiting || searchError || !commands.length ? (
-        <output className="flex items-center gap-2.5 px-5 py-3 text-sm text-clinical-muted">
-          {waiting ? (
-            <>
-              <DotCircle
-                animation="search"
-                size={18}
-                decorative
-                className="text-clinical-primary"
-              />
-              <span>Buscando pacientes…</span>
-            </>
-          ) : searchError ? (
-            "Não foi possível buscar pacientes."
-          ) : (
-            "Nenhum resultado encontrado."
-          )}
+      {waiting ? (
+        <output className="sr-only" aria-live="polite">
+          Buscando pacientes…
+        </output>
+      ) : searchError ? (
+        <div className="flex items-center gap-3 px-5 py-3 text-sm text-clinical-muted">
+          <span role="alert">Não foi possível buscar pacientes.</span>
+          <button
+            type="button"
+            className="font-medium text-clinical-primary underline-offset-2 hover:underline"
+            onClick={() => void patients.refetch()}
+          >
+            Tentar novamente
+          </button>
+        </div>
+      ) : !commands.length ? (
+        <output className="block px-5 py-3 text-sm text-clinical-muted">
+          {term.length === 1 && roleHasPermission(role, "records:read")
+            ? "Digite ao menos 2 letras para buscar pacientes."
+            : "Nenhum resultado encontrado."}
         </output>
       ) : null}
       <div className="hidden items-center gap-4 border-t border-clinical-border px-5 py-2 text-xs text-clinical-muted md:flex">

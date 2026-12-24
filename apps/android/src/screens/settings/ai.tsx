@@ -153,6 +153,7 @@ function AiForm({ hub, settings }: { hub: Hub; settings: typeof PublicClinicianA
       )}
       <Save
         label="Salvar provedores de IA"
+        successLabel="Provedores de IA salvos"
         disabled={!Object.keys(edits).length}
         run={async () => hub.settings.updateAiSettings(personalAiSettings(settings, edits))}
         done={() => setEdits({})}
@@ -164,7 +165,9 @@ export function AI({ hub, user }: ScreenProps) {
   const q = useQuery({ queryKey: ["ai-settings"], queryFn: hub.settings.getAiSettings });
   return (
     <>
-      <Load query={q}>{(s) => <AiForm hub={hub} settings={s} />}</Load>
+      <Load query={q} skeleton="detail">
+        {(s) => <AiForm hub={hub} settings={s} />}
+      </Load>
       <CalculatorDiscoverySettings hub={hub} userId={user.id} />
     </>
   );

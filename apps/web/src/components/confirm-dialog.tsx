@@ -35,7 +35,11 @@ export function ConfirmDialog({
       open={open}
       title={title}
       {...(description !== undefined && { description })}
-      onClose={onCancel}
+      onClose={() => {
+        // While the action runs, closing would claim an exit that may not
+        // have happened; Esc/backdrop/cancel wait for it to settle.
+        if (!pending) onCancel();
+      }}
       className="max-w-md"
     >
       <div className="flex flex-wrap justify-end gap-2 px-5 py-4" aria-busy={pending}>
@@ -43,6 +47,7 @@ export function ConfirmDialog({
           type="button"
           variant="secondary"
           data-dialog-initial-focus={tone === "danger" ? "" : undefined}
+          disabled={pending}
           onClick={onCancel}
         >
           {cancelLabel}
@@ -52,9 +57,10 @@ export function ConfirmDialog({
           variant={tone}
           data-dialog-initial-focus={tone === "primary" ? "" : undefined}
           disabled={pending}
+          aria-busy={pending}
           onClick={onConfirm}
         >
-          {confirmLabel}
+          {pending ? "Aguarde…" : confirmLabel}
         </Button>
       </div>
     </Dialog>

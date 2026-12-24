@@ -149,7 +149,7 @@ export function LoginPage() {
               type="submit"
               disabled={signingIn || identifier.trim().length === 0 || password.length === 0}
             >
-              Entrar
+              {signingIn ? "Entrando…" : "Entrar"}
             </Button>
           </form>
         ) : login.profiles.length > 1 ? (
@@ -254,7 +254,7 @@ export function LoginPage() {
               </p>
             ) : null}
             <Button type="submit" disabled={signingIn || pin.length < 4}>
-              Desbloquear sessão
+              {signingIn ? "Desbloqueando…" : "Desbloquear sessão"}
             </Button>
           </form>
         ) : activeProfile ? (
@@ -281,7 +281,7 @@ export function LoginPage() {
               </p>
             ) : null}
             <Button type="submit" disabled={signingIn || password.length === 0}>
-              Entrar
+              {signingIn ? "Entrando…" : "Entrar"}
             </Button>
           </form>
         ) : null}

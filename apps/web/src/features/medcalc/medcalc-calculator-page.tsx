@@ -14,14 +14,35 @@ import {
 } from "@pluma/medcalc-ui";
 import { CatchBoundary, Link, getRouteApi, useLocation } from "@tanstack/react-router";
 import { Suspense, useCallback, useEffect } from "react";
-import { EmptyState, LoadingNotice } from "../../components/ui/primitives";
+import { Skeleton } from "@pluma/ui";
+import { EmptyState } from "../../components/ui/primitives";
+import { Delayed } from "../ui-feedback";
 import { CalculatorFavoriteButton } from "./calculator-favorite-button";
 
 const route = getRouteApi("/calculators/$calculatorId");
+// Shell-shaped skeleton (inputs | result) so the documentation below is not
+// pushed when the calculator chunk arrives. Bars imply no clinical value.
 const calculatorLoading = (
-  <LoadingNotice kind="load" size={24} className="py-4 text-sm text-clinical-muted">
-    Carregando calculadora...
-  </LoadingNotice>
+  <div className="relative" aria-busy="true">
+    <output className="absolute" aria-label="Carregando calculadora">
+      <span className="sr-only">Carregando calculadora…</span>
+    </output>
+    <Delayed className="grid min-h-[28rem] items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="grid content-start gap-3 rounded-2xl border border-clinical-border bg-clinical-surface p-4">
+        <Skeleton className="h-5 w-48 max-w-full" />
+        <Skeleton className="h-11 w-full" />
+        <Skeleton className="h-11 w-full" />
+        <Skeleton className="h-11 w-2/3" />
+        <Skeleton className="h-11 w-full" />
+      </div>
+      <div className="grid content-start gap-3 rounded-2xl border border-clinical-border bg-clinical-surface p-4">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-10 w-36 max-w-full" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-3/4" />
+      </div>
+    </Delayed>
+  </div>
 );
 
 function CalculatorLoadError() {

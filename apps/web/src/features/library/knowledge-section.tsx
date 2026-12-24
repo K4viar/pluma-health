@@ -35,6 +35,7 @@ import {
   useLibraryKey,
   useLibraryWrite,
 } from "./library-controls";
+import { CardsSkeleton, RowsSkeleton } from "../ui-feedback";
 
 export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProps) {
   const { canWrite, canManage } = useLibraryAccess();
@@ -48,6 +49,8 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
     queryKey: [...key, "knowledge", "search", submitted],
     queryFn: () => searchLibraryKnowledge(submitted),
     enabled: submitted !== "",
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === key[1] ? previous : undefined,
   });
   return (
     <section className="grid gap-4">
@@ -82,9 +85,31 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
           </Field>
           <Button disabled={!query.trim() || results.isFetching}>Buscar na base</Button>
         </form>
-        <LibraryError error={results.error} />
-        {results.isFetching ? <LoadingNotice kind="search">Buscando na base…</LoadingNotice> : null}
-        {results.data?.length === 0 ? <EmptyState>Nenhum trecho encontrado.</EmptyState> : null}
+        <LibraryError
+          error={results.error}
+          message="Não foi possível buscar na base de conhecimento."
+          onRetry={() => void results.refetch()}
+        />
+        {results.isFetching && !results.data ? (
+          <RowsSkeleton label="Buscando na base" rows={2} />
+        ) : null}
+        {results.isFetching && results.data ? (
+          <output className="text-xs text-clinical-muted">Atualizando resultados…</output>
+        ) : null}
+        {!results.isFetching && results.data?.length === 0 ? (
+          <EmptyState>
+            <p>Nenhum trecho encontrado para “{submitted}”.</p>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setQuery("");
+                setSubmitted("");
+              }}
+            >
+              Limpar busca
+            </Button>
+          </EmptyState>
+        ) : null}
         {results.data?.length ? (
           <ol className="grid gap-3">
             {results.data.map((hit) => (
@@ -102,9 +127,20 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
           </ol>
         ) : null}
       </LibraryCard>
-      <LibraryError error={rows.error} />
-      {rows.isPending ? <LoadingNotice kind="load">Carregando fontes…</LoadingNotice> : null}
-      {rows.data?.length === 0 ? <EmptyState>Nenhuma fonte adicionada.</EmptyState> : null}
+      <LibraryError
+        error={rows.error}
+        message="Não foi possível carregar as fontes de conhecimento."
+        onRetry={() => void rows.refetch()}
+      />
+      {rows.isPending ? <CardsSkeleton label="Carregando fontes" /> : null}
+      {!rows.isPending && rows.data?.length === 0 ? (
+        <EmptyState>
+          <p>Nenhuma fonte adicionada.</p>
+          {canWrite ? (
+            <Button onClick={() => setAdding(true)}>Adicionar base de conhecimento</Button>
+          ) : null}
+        </EmptyState>
+      ) : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.data?.map((item) => (
           <LibraryCard key={item.id}>

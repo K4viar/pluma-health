@@ -345,7 +345,7 @@ function Instrument({
           }}
         />
       </Section>
-      <Load query={form}>
+      <Load query={form} skeleton="detail">
         {(node) => (
           <>
             {descriptor.id === "new-ballard-score" && <BallardStimuli root={node} />}

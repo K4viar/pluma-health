@@ -9,7 +9,7 @@ import {
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import type { Hub } from "../../hub";
 import type { ScreenProps } from "../../navigation";
-import { Action, Field, Message, Section, SwitchRow } from "../../ui";
+import { Action, EmptyState, Field, Message, Section, SwitchRow } from "../../ui";
 import { Choices, Load, Save } from "../controls";
 import { GoogleCalendar } from "./google-calendar";
 const ok = Schema.Struct({ ok: Schema.Literal(true) });
@@ -32,22 +32,28 @@ function ApiKeys({ hub }: { hub: Hub }) {
     <Section title="Chaves de API">
       <Load query={q}>
         {(r) =>
-          r.keys.map((k) => (
-            <Section key={k.id} title={k.name}>
-              <Message>
-                {k.tokenPrefix} · {k.scopes.join(", ")}
-              </Message>
-              {k.revokedAt ? (
-                <Message>Revogada</Message>
-              ) : (
-                <Save
-                  label="Revogar chave"
-                  confirm={"Revogar o acesso de “" + k.name + "”?"}
-                  run={() => hub.request(api + "api-keys/" + k.id, ok, { method: "DELETE" })}
-                />
-              )}
-            </Section>
-          ))
+          r.keys.length === 0 ? (
+            <EmptyState title="Nenhuma chave de API">
+              Crie uma chave abaixo para conectar uma integração.
+            </EmptyState>
+          ) : (
+            r.keys.map((k) => (
+              <Section key={k.id} title={k.name}>
+                <Message>
+                  {k.tokenPrefix} · {k.scopes.join(", ")}
+                </Message>
+                {k.revokedAt ? (
+                  <Message>Revogada</Message>
+                ) : (
+                  <Save
+                    label="Revogar chave"
+                    confirm={"Revogar o acesso de “" + k.name + "”?"}
+                    run={() => hub.request(api + "api-keys/" + k.id, ok, { method: "DELETE" })}
+                  />
+                )}
+              </Section>
+            ))
+          )
         }
       </Load>
       <Field label="Nome da chave" value={name} onChangeText={setName} />
@@ -184,39 +190,45 @@ function Servers({ hub }: { hub: Hub }) {
     <Section title="Servidores MCP">
       <Load query={q}>
         {(r) =>
-          r.servers.map((s) => (
-            <Section key={s.id} title={s.name}>
-              <Message>
-                {s.url} · {s.active ? "Ativo" : "Inativo"}
-              </Message>
-              <Action secondary label="Editar servidor" onPress={() => setEdit(s)} />
-              <Save
-                label="Testar conexão"
-                run={() =>
-                  hub.request(
-                    api + "mcp-servers/" + s.id + "/test",
-                    Schema.Struct({ server, discoveredTools: Schema.Array(Schema.String) }),
-                    { method: "POST" },
-                  )
-                }
-                done={(rLocal) =>
-                  setResult(
-                    s.name +
-                      " · " +
-                      rLocal.server.lastTestMessage +
-                      " · " +
-                      rLocal.discoveredTools.join(", "),
-                  )
-                }
-              />
+          r.servers.length === 0 ? (
+            <EmptyState title="Nenhum servidor MCP">
+              Adicione um servidor abaixo para conectar ferramentas externas.
+            </EmptyState>
+          ) : (
+            r.servers.map((s) => (
+              <Section key={s.id} title={s.name}>
+                <Message>
+                  {s.url} · {s.active ? "Ativo" : "Inativo"}
+                </Message>
+                <Action secondary label="Editar servidor" onPress={() => setEdit(s)} />
+                <Save
+                  label="Testar conexão"
+                  run={() =>
+                    hub.request(
+                      api + "mcp-servers/" + s.id + "/test",
+                      Schema.Struct({ server, discoveredTools: Schema.Array(Schema.String) }),
+                      { method: "POST" },
+                    )
+                  }
+                  done={(rLocal) =>
+                    setResult(
+                      s.name +
+                        " · " +
+                        rLocal.server.lastTestMessage +
+                        " · " +
+                        rLocal.discoveredTools.join(", "),
+                    )
+                  }
+                />
 
-              <Save
-                label="Excluir servidor"
-                confirm={"Excluir “" + s.name + "”?"}
-                run={() => hub.request(api + "mcp-servers/" + s.id, ok, { method: "DELETE" })}
-              />
-            </Section>
-          ))
+                <Save
+                  label="Excluir servidor"
+                  confirm={"Excluir “" + s.name + "”?"}
+                  run={() => hub.request(api + "mcp-servers/" + s.id, ok, { method: "DELETE" })}
+                />
+              </Section>
+            ))
+          )
         }
       </Load>
       {!!result && <Message>{result}</Message>}

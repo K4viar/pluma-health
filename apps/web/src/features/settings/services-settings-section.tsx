@@ -9,12 +9,12 @@ import {
   EmptyState,
   Field,
   Input,
-  LoadingNotice,
   Panel,
   SectionHeader,
   Select,
   Textarea,
 } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { getSession, queryKeys } from "../../lib/api";
 import * as schedule from "../../lib/api/schedule";
 import { DurationStepper, ScheduleDialog } from "../agenda/schedule-controls";
@@ -137,9 +137,7 @@ export function ServicesSettingsSection() {
             onChange={(event) => setTerm(event.target.value)}
           />
         </Field>
-        {services.isPending ? (
-          <LoadingNotice kind="load">Carregando serviços...</LoadingNotice>
-        ) : null}
+        {services.isPending ? <RowsSkeleton label="Carregando serviços" rows={4} /> : null}
         {filtered?.length === 0 ? <EmptyState>Nenhum serviço encontrado.</EmptyState> : null}
         {filtered?.map((service) => (
           <article
@@ -282,11 +280,10 @@ export function ServicesSettingsSection() {
             >
               Salvar serviço
             </Button>
-            {save.error ? (
-              <p role="alert" className="text-sm text-clinical-danger">
-                {save.error.message}
-              </p>
-            ) : null}
+            <ErrorNotice
+              error={save.error}
+              message="Não foi possível concluir a operação no serviço."
+            />
           </form>
         </ScheduleDialog>
       ) : null}
@@ -301,11 +298,10 @@ export function ServicesSettingsSection() {
           >
             Remover serviço
           </Button>
-          {remove.error ? (
-            <p role="alert" className="text-sm text-clinical-danger">
-              {remove.error.message}
-            </p>
-          ) : null}
+          <ErrorNotice
+            error={remove.error}
+            message="Não foi possível concluir a operação no serviço."
+          />
         </ScheduleDialog>
       ) : null}
     </Panel>

@@ -675,16 +675,19 @@ function ActiveEncounterWorkspace({
             <CheckCircle2 size={14} /> Revisar e concluir
           </Button>
         )}
-        {canWrite && aiAllowed && (recording || generation) && (
+        {canWrite && aiAllowed ? (
           <output
             data-testid="encounter-proposal-generation"
-            className="px-2 text-xs text-clinical-muted"
+            aria-hidden={!recording && !generation ? true : undefined}
+            className="min-h-4 basis-full px-2 text-xs text-clinical-muted sm:basis-64"
           >
             {recording
               ? "Você pode escrever a evolução durante a gravação."
-              : generation && encounterProposalGenerationLabel[generation]}
+              : generation
+                ? encounterProposalGenerationLabel[generation]
+                : "\u00a0"}
           </output>
-        )}
+        ) : null}
       </nav>
 
       {canWrite && aiAllowed && (

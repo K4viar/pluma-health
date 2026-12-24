@@ -1,7 +1,8 @@
 import { calculatorRegistry } from "@pluma/medcalc-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button, Input, LoadingNotice, Panel, SectionHeader } from "../../components/ui/primitives";
+import { Input, Panel, SectionHeader } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { clinicalApi, queryKeys } from "../../lib/api";
 
 export function useCalculatorDiscovery(enabled = true) {
@@ -44,17 +45,12 @@ export function CalculatorDiscoverySettings() {
         Preferência pessoal, aplicada a todos os atendimentos. Calculadoras desativadas não são
         avaliadas pelo modelo de decisão; continuam disponíveis sob demanda na paleta de comandos.
       </p>
-      {preferences.isPending ? (
-        <LoadingNotice kind="load">Carregando preferências…</LoadingNotice>
-      ) : null}
-      {preferences.error ? (
-        <p role="alert">
-          {preferences.error.message}{" "}
-          <Button variant="ghost" onClick={() => void preferences.refetch()}>
-            Tentar novamente
-          </Button>
-        </p>
-      ) : null}
+      {preferences.isPending ? <RowsSkeleton label="Carregando preferências" rows={3} /> : null}
+      <ErrorNotice
+        error={preferences.error}
+        message="Não foi possível carregar as preferências de calculadoras."
+        onRetry={() => void preferences.refetch()}
+      />
       {data && (
         <div className="grid gap-3">
           <label className="flex items-center gap-2 font-medium">
@@ -108,11 +104,10 @@ export function CalculatorDiscoverySettings() {
           </div>
         </div>
       )}
-      {change.error && (
-        <p role="alert" className="text-clinical-danger-ink">
-          {change.error.message}
-        </p>
-      )}
+      <ErrorNotice
+        error={change.error}
+        message="Não foi possível atualizar as calculadoras destacadas."
+      />
     </Panel>
   );
 }

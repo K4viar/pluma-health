@@ -1,10 +1,11 @@
 import type { EncounterRealtimeClient, RoomPresence } from "@pluma/client-runtime/realtime";
 import { useEffect } from "react";
-import { AppState, StyleSheet, View } from "react-native";
+import { AppState, StyleSheet, Text, View } from "react-native";
 import { useDisplayClock } from "../../display-clock";
 import type { Hub } from "../../hub";
 import { Action, Badge, Message, Section } from "../../ui";
 import { VoiceLevelMeter } from "./voice-meter";
+import { useTheme } from "../../theme";
 
 export function formatDuration(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -64,8 +65,14 @@ export function RemoteMicSyncCard({
     recordingActive &&
       (remoteRecorder?.isRecordingAudio || remoteRecorder?.recordingPhase === "recording"),
   );
+  const { colors } = useTheme();
   const primaryMic = remoteMicrophones[0];
-  if (!primaryMic && !recordingActive) return null;
+  if (!primaryMic && !recordingActive)
+    return (
+      <Section subtle title="Microfone sincronizado" icon="mic">
+        <Message muted>Nenhum microfone conectado a este atendimento.</Message>
+      </Section>
+    );
 
   const phase =
     remoteRecorder?.recordingPhase ?? (remoteRecorder?.isRecordingAudio ? "recording" : "idle");
@@ -92,13 +99,16 @@ export function RemoteMicSyncCard({
               ? `Preparando no ${deviceLabel}`
               : phase === "stopping"
                 ? `Finalizando no ${deviceLabel}`
-                : `Gravando pelo ${deviceLabel} · ${formatDuration(elapsed)}`
+                : `Gravando pelo ${deviceLabel}`
             : needsTranscription
               ? "Microfone conectado"
               : "Microfone conectado e pronto"}
         </Badge>
         {recordingActive && phase === "recording" ? (
-          <VoiceLevelMeter compact active level={remoteRecorder?.audioLevel ?? 0} />
+          <>
+            <Text style={[styles.elapsed, { color: colors.text }]}>{formatDuration(elapsed)}</Text>
+            <VoiceLevelMeter compact active level={remoteRecorder?.audioLevel ?? 0} />
+          </>
         ) : null}
       </View>
       {(!needsTranscription || recordingActive) && (
@@ -131,5 +141,12 @@ export function RemoteMicSyncCard({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
+  elapsed: {
+    fontSize: 13,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    minWidth: 44,
+    textAlign: "center",
+  },
 });

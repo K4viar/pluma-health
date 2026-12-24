@@ -21,7 +21,7 @@ import {
 } from "@pluma/contracts/clinical/schedule";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";
-import { Action, Field, Message, Section, SwitchRow } from "../../ui";
+import { Action, EmptyState, Field, Message, Section, SwitchRow } from "../../ui";
 import { Choices, Load, Row, Save, localDay } from "../controls";
 const path = "/api/schedule/";
 const removed = Schema.Struct({ deleted: Schema.Literal(true) });
@@ -177,7 +177,9 @@ export function Services({ hub, user }: ScreenProps) {
               </Section>
             ))
           ) : (
-            <Message>Nenhum serviço.</Message>
+            <EmptyState title="Nenhum serviço cadastrado">
+              Crie o primeiro serviço para liberar agendamentos.
+            </EmptyState>
           )
         }
       </Load>
@@ -243,10 +245,16 @@ function Availability({
               />
               <Save
                 label="Salvar antecedência"
+                successLabel="Antecedência salva"
                 disabled={!max || +max < 1 || +max > 365}
                 run={() => save(ranges)}
                 done={() => setMax("")}
               />
+              {ranges.length === 0 && (
+                <EmptyState title="Nenhuma faixa de disponibilidade">
+                  Adicione uma faixa abaixo para liberar horários.
+                </EmptyState>
+              )}
               {ranges.map((r) => (
                 <Section key={r.id}>
                   <Row
@@ -297,6 +305,7 @@ function Availability({
                   </Section>
                   <Save
                     label="Salvar faixa"
+                    successLabel="Faixa salva"
                     disabled={!edit.weekdays.length || edit.endTime <= edit.startTime}
                     run={() => save([...ranges.filter((r) => r.id !== edit.id), edit])}
                     done={() => setEdit(null)}
@@ -398,7 +407,7 @@ function Blocks({
               </Section>
             ))
           ) : (
-            <Message>Nenhum bloqueio.</Message>
+            <EmptyState title="Nenhum bloqueio">Bloqueios de agenda aparecerão aqui.</EmptyState>
           )
         }
       </Load>
@@ -543,49 +552,64 @@ export function ScheduleSettings({ hub, user }: ScreenProps) {
         </Load>
         <Load query={upcoming}>
           {(r) =>
-            r.map((h) => (
-              <Section key={h.date}>
-                <Row title={h.name} detail={h.date + " · " + (h.blocked ? "Bloqueado" : "Livre")} />
-                {manage && prefs !== undefined && (
-                  <Save
-                    label={h.blocked ? "Liberar feriado" : "Bloquear feriado"}
-                    run={() =>
-                      hub.request(path + "holidays", holidayPreferenceSchema, {
-                        method: "PUT",
-                        body: {
-                          blockNationalHolidaysByDefault:
-                            prefs?.blockNationalHolidaysByDefault ?? true,
-                          overrides: [
-                            ...(prefs?.overrides ?? []).filter((x) => x.date !== h.date),
-                            { ...h, blocked: !h.blocked },
-                          ],
-                        },
-                      })
-                    }
+            r.length === 0 ? (
+              <EmptyState title="Nenhum feriado próximo">
+                Feriados nacionais futuros aparecerão aqui.
+              </EmptyState>
+            ) : (
+              r.map((h) => (
+                <Section key={h.date}>
+                  <Row
+                    title={h.name}
+                    detail={h.date + " · " + (h.blocked ? "Bloqueado" : "Livre")}
                   />
-                )}
-              </Section>
-            ))
+                  {manage && prefs !== undefined && (
+                    <Save
+                      label={h.blocked ? "Liberar feriado" : "Bloquear feriado"}
+                      run={() =>
+                        hub.request(path + "holidays", holidayPreferenceSchema, {
+                          method: "PUT",
+                          body: {
+                            blockNationalHolidaysByDefault:
+                              prefs?.blockNationalHolidaysByDefault ?? true,
+                            overrides: [
+                              ...(prefs?.overrides ?? []).filter((x) => x.date !== h.date),
+                              { ...h, blocked: !h.blocked },
+                            ],
+                          },
+                        })
+                      }
+                    />
+                  )}
+                </Section>
+              ))
+            )
           }
         </Load>
       </Section>
       <Section title="Locais de atendimento">
         <Load query={locations}>
           {(r) =>
-            r.map((l) => (
-              <Section key={l.id}>
-                <Row title={l.name} detail={l.address} />
-                {manage && (
-                  <Save
-                    label="Excluir local"
-                    confirm={"Excluir “" + l.name + "”?"}
-                    run={() =>
-                      hub.request(path + "locations/" + l.id, removed, { method: "DELETE" })
-                    }
-                  />
-                )}
-              </Section>
-            ))
+            r.length === 0 ? (
+              <EmptyState title="Nenhum local cadastrado">
+                Cadastre o primeiro local de atendimento abaixo.
+              </EmptyState>
+            ) : (
+              r.map((l) => (
+                <Section key={l.id}>
+                  <Row title={l.name} detail={l.address} />
+                  {manage && (
+                    <Save
+                      label="Excluir local"
+                      confirm={"Excluir “" + l.name + "”?"}
+                      run={() =>
+                        hub.request(path + "locations/" + l.id, removed, { method: "DELETE" })
+                      }
+                    />
+                  )}
+                </Section>
+              ))
+            )
           }
         </Load>
         {manage && (

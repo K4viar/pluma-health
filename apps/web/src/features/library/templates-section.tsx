@@ -32,7 +32,6 @@ import {
   EmptyState,
   Field,
   Input,
-  LoadingNotice,
   SectionHeader,
   Select,
   Textarea,
@@ -55,6 +54,7 @@ import {
   useLibraryKey,
   useLibraryWrite,
 } from "./library-controls";
+import { CardsSkeleton } from "../ui-feedback";
 
 const templateVariableLabels: Partial<
   Record<(typeof CLINICAL_TEMPLATE_VARIABLES)[number]["key"], string>
@@ -94,6 +94,10 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
   const filtered = useQuery({
     queryKey: [...key, "templates", filters],
     queryFn: () => listLibraryTemplates(filters),
+    // Keep the previous cards while filtering instead of blanking the list;
+    // never across an access-scope (epoch) change.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === key[1] ? previous : undefined,
     enabled: Boolean(
       deferred || category || specialty || favorites || trashed || sort !== "recent",
     ),
@@ -171,9 +175,46 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
           Lixeira
         </Button>
       </div>
-      <LibraryError error={rows.error ?? write.error} />
-      {rows.isPending ? <LoadingNotice kind="load">Carregando modelos…</LoadingNotice> : null}
-      {rows.data?.length === 0 ? <EmptyState>Nenhum modelo encontrado.</EmptyState> : null}
+      <LibraryError
+        error={rows.error ?? write.error}
+        message={
+          rows.error
+            ? "Não foi possível carregar os modelos."
+            : "Não foi possível salvar a alteração no modelo."
+        }
+        onRetry={rows.error ? () => void rows.refetch() : undefined}
+      />
+      {rows.isPending && !rows.data ? (
+        <CardsSkeleton
+          label="Carregando modelos"
+          className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3"
+        />
+      ) : null}
+      {rows.isFetching && rows.data ? (
+        <output className="text-xs text-clinical-muted">Atualizando modelos…</output>
+      ) : null}
+      {!rows.isPending && rows.data?.length === 0 ? (
+        <EmptyState>
+          <p>Nenhum modelo encontrado.</p>
+          {deferred || category || specialty || favorites || trashed || sort !== "recent" ? (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setSearch("");
+                setCategory("");
+                setSpecialty("");
+                setFavorites(false);
+                setTrashed(false);
+                setSort("recent");
+              }}
+            >
+              Limpar filtros
+            </Button>
+          ) : canWrite ? (
+            <Button onClick={() => setEditor({})}>Novo modelo</Button>
+          ) : null}
+        </EmptyState>
+      ) : null}
       <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         {rows.data?.map((item) => {
           const manage = canWrite && (item.isBuiltin || canManage(item));
@@ -232,7 +273,12 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                     <Button
                       variant="secondary"
                       disabled={write.isPending}
-                      onClick={() => write.mutate({ run: () => restoreLibraryTemplate(item.id) })}
+                      onClick={() =>
+                        write.mutate({
+                          run: () => restoreLibraryTemplate(item.id),
+                          success: "Modelo restaurado para a biblioteca.",
+                        })
+                      }
                     >
                       Restaurar
                     </Button>

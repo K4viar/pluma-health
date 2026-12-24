@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ScreenProps } from "../../navigation";
 import { Action, ActionRow, Badge, Banner, Field, Message, Section } from "../../ui";
+import { View } from "react-native";
 import { Load, Row, Save, dateTime } from "../controls";
 
 function shortId(id: string): string {
@@ -113,9 +114,11 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
               }}
               done={(sha) => setExportedSha(sha)}
             />
-            {exportedSha ? (
-              <Banner tone="success">{`Delta exportado · SHA-256: ${exportedSha}`}</Banner>
-            ) : null}
+            <View style={{ minHeight: 54 }}>
+              {exportedSha ? (
+                <Banner tone="success">{`Delta exportado · SHA-256: ${exportedSha}`}</Banner>
+              ) : null}
+            </View>
           </>
         )}
       </Load>
@@ -141,9 +144,13 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
         ) : null}
 
         {preflightJobId && !preflight ? (
-          <Message muted activity={preflightJobQuery.data?.job.error ? undefined : "assemble"}>
-            {preflightJobQuery.data?.job.error ?? "Validando integridade e assinatura do delta…"}
-          </Message>
+          preflightJobQuery.data?.job.error ? (
+            <Message error>{preflightJobQuery.data.job.error}</Message>
+          ) : (
+            <Message muted activity="assemble">
+              Validando integridade e assinatura do delta…
+            </Message>
+          )
         ) : null}
 
         {preflight ? (

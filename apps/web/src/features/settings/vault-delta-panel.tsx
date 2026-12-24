@@ -26,11 +26,11 @@ import {
   Field,
   FileInput,
   Input,
-  LoadingNotice,
   Panel,
   Textarea,
 } from "../../components/ui/primitives";
 import { nativeDeltas } from "../../lib/api/native-deltas";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 
 const deltaStatusKey = ["nativeVault", "deltaStatus"] as const;
 const isCalendarDate = Schema.is(calendarDateSchema);
@@ -569,11 +569,12 @@ export function VaultDeltaPanel() {
           ) : null}
         </div>
 
-        {failure ? (
-          <p role="alert" className="mt-4 text-sm text-clinical-danger-ink">
-            {failure.message}
-          </p>
-        ) : null}
+        <ErrorNotice
+          error={failure}
+          message="Não foi possível concluir a sincronização entre cofres. Nenhum registro foi alterado por esta tentativa."
+          onRetry={statusQuery.error ? () => void statusQuery.refetch() : undefined}
+          className="mt-4"
+        />
       </Panel>
 
       <Panel className="min-w-0">
@@ -708,14 +709,13 @@ function ConflictResolverCard({
       </div>
 
       {reviewQuery.isPending ? (
-        <LoadingNotice kind="load">Carregando versões em conflito...</LoadingNotice>
+        <RowsSkeleton label="Carregando versões em conflito" rows={2} />
       ) : null}
 
-      {reviewQuery.error ? (
-        <p role="alert" className="text-sm text-clinical-danger-ink">
-          {reviewQuery.error.message}
-        </p>
-      ) : null}
+      <ErrorNotice
+        error={reviewQuery.error}
+        message="Não foi possível concluir a operação de sincronização."
+      />
 
       {review ? (
         <>
@@ -785,11 +785,10 @@ function ConflictResolverCard({
             />
           </Field>
 
-          {resolveMutation.error ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {resolveMutation.error.message}
-            </p>
-          ) : null}
+          <ErrorNotice
+            error={resolveMutation.error}
+            message="Não foi possível concluir a operação de sincronização."
+          />
 
           <div className="flex flex-wrap gap-2">
             <Button

@@ -144,7 +144,7 @@ export function PatientHeader({
   );
   return (
     <>
-      <div className="-mx-3 -mb-2 flex min-w-0 flex-wrap items-center gap-2 bg-clinical-surface px-3 py-2 md:-mx-4 md:px-4 lg:sticky lg:top-11 lg:z-10 lg:border-b lg:border-clinical-border/60">
+      <div className="sticky top-11 z-10 -mx-3 -mb-2 flex min-w-0 flex-wrap items-center gap-2 border-b border-clinical-border/60 bg-clinical-surface px-3 py-2 md:-mx-4 md:px-4">
         <Link
           to="/"
           title="Voltar ao painel e agenda"
@@ -162,6 +162,11 @@ export function PatientHeader({
             {safetyState === "ready" && activeAllergies.length > 0 ? (
               <span className="inline-flex text-[11px]">
                 <SafetyChip tone="red" label="Alergias" entries={activeAllergies} />
+              </span>
+            ) : null}
+            {safetyState === "ready" && activeAlerts.length > 0 ? (
+              <span className="inline-flex text-[11px]">
+                <SafetyChip tone="amber" label="Alertas" entries={activeAlerts} />
               </span>
             ) : null}
           </div>
@@ -271,11 +276,20 @@ export function PatientHeader({
       </div>
       <div className="-mx-3 min-w-0 border-b border-clinical-border bg-clinical-surface px-3 pb-2 md:-mx-4 md:px-4">
         {appointmentMessage ? (
-          <output className="block mt-2 text-sm text-clinical-success-ink">
-            {appointmentMessage}{" "}
-            <Link to="/agenda" search={scheduledReturnDate ? { date: scheduledReturnDate } : {}}>
-              Ver agenda.
-            </Link>
+          <output className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-clinical-success-ink">
+            <span>
+              {appointmentMessage}{" "}
+              <Link to="/agenda" search={scheduledReturnDate ? { date: scheduledReturnDate } : {}}>
+                Ver agenda.
+              </Link>
+            </span>
+            <button
+              type="button"
+              className="font-medium text-clinical-muted underline-offset-2 hover:underline"
+              onClick={() => setAppointmentMessage("")}
+            >
+              Dispensar
+            </button>
           </output>
         ) : null}
         {appointmentMutation.error ? (
@@ -291,14 +305,16 @@ export function PatientHeader({
         {patient.notes ? (
           <p className="mt-2 text-sm text-clinical-warning-ink">{patient.notes}</p>
         ) : null}
-        <div className="grid gap-1.5">
+        <div className="grid min-h-8 content-center gap-1.5">
           {safetyState === "ready" ? (
             <>
               <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
                 {activeAllergies.length === 0 ? (
                   <SafetyChip tone="red" label="Alergias" entries={activeAllergies} />
                 ) : null}
-                <SafetyChip tone="amber" label="Alertas" entries={activeAlerts} />
+                {activeAlerts.length === 0 ? (
+                  <SafetyChip tone="amber" label="Alertas" entries={activeAlerts} />
+                ) : null}
                 <SafetyChip
                   tone="blue"
                   label="Problemas"

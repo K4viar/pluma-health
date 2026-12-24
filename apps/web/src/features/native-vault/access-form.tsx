@@ -16,6 +16,7 @@ import {
 import { nativeVault } from "../../lib/api/native-vault";
 import { queryKeys } from "../../lib/api/query-keys";
 import { nativeKeys } from "../../lib/native-private-state";
+import { authErrorMessage } from "../auth/auth-error";
 
 type LockedStatus = Extract<VaultStatus, { state: "locked" }>;
 type UninitializedStatus = Extract<VaultStatus, { state: "uninitialized" }>;
@@ -152,7 +153,9 @@ export function RecoveryKeyReceiptPanel({
               void copyRecoveryText(recoveryKey)
                 .then(() => setCopied(true))
                 .catch((error: unknown) =>
-                  setCopyError(error instanceof Error ? error.message : "Falha ao copiar."),
+                  setCopyError(
+                    authErrorMessage(error, "Não foi possível copiar. Copie manualmente."),
+                  ),
                 );
             }}
           >
@@ -427,7 +430,10 @@ function VaultOnboardingForm({
 
         {createMutation.error ? (
           <p role="alert" className="text-sm text-clinical-danger-ink">
-            {createMutation.error.message}
+            {authErrorMessage(
+              createMutation.error,
+              "Não foi possível criar o cofre. Confira os dados e tente novamente.",
+            )}
           </p>
         ) : null}
 
@@ -586,7 +592,10 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
           </Field>
           {activeError ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">
-              {activeError.message}
+              {authErrorMessage(
+                activeError,
+                "Não foi possível abrir o cofre. Confira os dados e tente novamente.",
+              )}
             </p>
           ) : null}
           <Button type="submit" disabled={masterMutation.isPending || password.length === 0}>
@@ -641,7 +650,10 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
           ) : null}
           {activeError ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">
-              {activeError.message}
+              {authErrorMessage(
+                activeError,
+                "Não foi possível abrir o cofre. Confira os dados e tente novamente.",
+              )}
             </p>
           ) : null}
           <Button

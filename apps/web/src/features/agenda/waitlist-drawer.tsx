@@ -1,15 +1,8 @@
 import type { WaitlistEntry } from "@pluma/contracts/clinical/schedule";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import {
-  Button,
-  EmptyState,
-  Field,
-  Input,
-  LoadingNotice,
-  Select,
-  Textarea,
-} from "../../components/ui/primitives";
+import { CardSkeleton } from "../../components/page-skeleton";
+import { Button, EmptyState, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import * as schedule from "../../lib/api/schedule";
 import { PatientPicker, ScheduleDialog, type PatientChoice } from "./schedule-controls";
 import { useScheduleCatalog } from "./schedule-queries";
@@ -142,9 +135,7 @@ export function WaitlistDrawer({
           {(entries.error ?? save.error ?? change.error)?.message}
         </p>
       ) : null}
-      {entries.isPending ? (
-        <LoadingNotice kind="load">Carregando lista de espera...</LoadingNotice>
-      ) : null}
+      {entries.isPending ? <CardSkeleton cards={3} /> : null}
       {entries.data?.length === 0 ? (
         <EmptyState>Nenhum paciente na lista de espera.</EmptyState>
       ) : null}

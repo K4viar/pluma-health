@@ -221,7 +221,7 @@ function MenuMatches({
   return (
     <>
       <Section title="Pacientes" icon="users">
-        <Load query={patient}>
+        <Load query={patient} skeleton="detail">
           {(r) =>
             r.patients.length ? (
               r.patients.map((p, index) => (

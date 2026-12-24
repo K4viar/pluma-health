@@ -4,16 +4,17 @@ import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArchiveRestore } from "lucide-react";
+import { useToast } from "@pluma/ui";
 import { useState } from "react";
 import {
   Badge,
   Button,
   EmptyState,
   Input,
-  LoadingNotice,
   Panel,
   SectionHeader,
 } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { getSession, queryKeys } from "../../lib/api";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
@@ -32,7 +33,7 @@ const types = [
 export function TrashDataSection() {
   const [search, setSearch] = useState("");
   const [type, setType] = useState<TrashEntityType>();
-  const [feedback, setFeedback] = useState("");
+  const { toast } = useToast();
   const term = useDebouncedValue(search.trim(), 230);
   const client = useQueryClient();
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
@@ -54,7 +55,7 @@ export function TrashDataSection() {
       title: string;
     }) => workspaceApi.restore(entityType, entityId),
     onSuccess: async (_, item) => {
-      setFeedback(`${item.title || "Registro"} restaurado.`);
+      toast({ title: `${item.title || "Registro"} restaurado.`, tone: "success" });
       await invalidateWorkspaceKey(client, workspaceKey().slice(0, 2));
     },
   });
@@ -108,20 +109,21 @@ export function TrashDataSection() {
               </button>
             ))}
           </div>
-          {feedback && (
-            <output className="block mb-3 rounded-lg bg-clinical-success-surface p-3 text-sm">
-              {feedback}
-            </output>
-          )}
-          {(restore.error || trash.error || session.error) && (
-            <p role="alert" className="mb-3 text-sm">
-              {restore.error?.message ?? trash.error?.message ?? session.error?.message}
-            </p>
-          )}
+          <ErrorNotice
+            error={trash.error ?? session.error}
+            message="Não foi possível carregar a lixeira."
+            onRetry={() => void trash.refetch()}
+            className="mb-3"
+          />
+          <ErrorNotice
+            error={restore.error}
+            message="Não foi possível restaurar o registro. Ele continua na lixeira."
+            className="mb-3"
+          />
           {!trash.error &&
             !trash.data?.items.length &&
             (trash.isPending ? (
-              <LoadingNotice kind="load">Carregando itens da lixeira...</LoadingNotice>
+              <RowsSkeleton label="Carregando itens da lixeira" rows={4} />
             ) : (
               <EmptyState>Nenhum item encontrado na lixeira.</EmptyState>
             ))}
@@ -149,7 +151,6 @@ export function TrashDataSection() {
                   variant="secondary"
                   disabled={restore.isPending}
                   onClick={() => {
-                    setFeedback("");
                     restore.mutate(item);
                   }}
                 >

@@ -9,12 +9,14 @@ import { Dialog } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, Copy, QrCode, RefreshCw, Smartphone, Wifi } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIcon, Badge, Button, Field, Input, Select } from "../../components/ui/primitives";
 import { createPairingToken, getEnvironment, queryKeys } from "../../lib/api";
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../../lib/qr-svg";
 import { loadRoutePreference, saveRoutePreference } from "../../lib/saved-routes";
 import { copyText } from "./copy-text";
+import { authErrorMessage } from "../auth/auth-error";
+import { RowsSkeleton } from "../ui-feedback";
 
 const providerBadgeMeta: Record<
   ConnectRouteProvider,
@@ -49,7 +51,7 @@ function buildConnectQr(input: {
       link,
       size: 0,
       path: "",
-      error: error instanceof Error ? error.message : "Não foi possível gerar o QR Code.",
+      error: authErrorMessage(error, "Não foi possível gerar o QR Code."),
     };
   }
 }
@@ -128,10 +130,31 @@ export function ConnectDeviceQrCard({
 
   const failure = createToken.error ?? copyLink.error ?? environmentQuery.error;
 
+  // A minted token lives 10 minutes; after that the QR/link must stop
+  // looking valid instead of failing only on the phone.
+  const [now, setNow] = useState(() => Date.now());
+  const generateButtonRef = useRef<HTMLButtonElement>(null);
+  const expired = minted !== null && now >= Date.parse(minted.expiresAt);
+  useEffect(() => {
+    if (!minted) return undefined;
+    const remaining = Date.parse(minted.expiresAt) - Date.now();
+    if (remaining <= 0) {
+      setNow(Date.now());
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setNow(Date.now()), remaining + 50);
+    return () => window.clearTimeout(timer);
+  }, [minted]);
+  useEffect(() => {
+    if (expired) generateButtonRef.current?.focus();
+  }, [expired]);
+
   return (
     <div className="grid gap-4" data-testid="server-connect-qr-card">
       <div className="grid gap-2">
-        {environmentQuery.isPending ? <output>Verificando endereços do servidor…</output> : null}
+        {environmentQuery.isPending ? (
+          <RowsSkeleton label="Verificando endereços do servidor" rows={2} />
+        ) : null}
         {envRoutes.length > 0 ? (
           <div className="flex min-w-0 items-start gap-2" aria-label="Caminhos incluídos no QR">
             <Wifi size={14} className="mt-1 shrink-0 text-clinical-muted" aria-hidden="true" />
@@ -199,6 +222,7 @@ export function ConnectDeviceQrCard({
       {canMintToken && envRoutes.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button
+            ref={generateButtonRef}
             type="button"
             disabled={createToken.isPending}
             onClick={() => createToken.mutate()}
@@ -218,15 +242,27 @@ export function ConnectDeviceQrCard({
                 : "Gerar QR Code de conexão"}
           </Button>
           {minted ? (
-            <span className="text-xs text-clinical-muted">
-              Token único válido até {new Date(minted.expiresAt).toLocaleTimeString("pt-BR")}
+            <span
+              className={
+                expired
+                  ? "text-xs font-medium text-clinical-danger-ink"
+                  : "text-xs text-clinical-muted"
+              }
+              role={expired ? "alert" : undefined}
+            >
+              {expired
+                ? `QR expirado às ${new Date(minted.expiresAt).toLocaleTimeString("pt-BR")}. Gere um novo QR Code de conexão.`
+                : `Token único válido até ${new Date(minted.expiresAt).toLocaleTimeString("pt-BR")}`}
             </span>
           ) : null}
         </div>
       ) : null}
 
       {qrResult?.link ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-4 rounded-xl border border-clinical-border bg-clinical-surface-subtle p-4">
+        <div
+          aria-disabled={expired || undefined}
+          className={`flex min-w-0 flex-wrap items-center gap-4 rounded-xl border border-clinical-border bg-clinical-surface-subtle p-4 ${expired ? "opacity-50 grayscale" : ""}`}
+        >
           {!qrResult.error && (
             <div className="mx-auto min-w-0 rounded-xl border border-clinical-border bg-white p-3 text-black shadow-xs">
               {/* eslint-disable jsx-a11y/prefer-tag-over-role -- The server connection QR is inline SVG geometry; img role exposes its accessible label. */}
@@ -249,22 +285,30 @@ export function ConnectDeviceQrCard({
             <div className="flex items-start gap-2 text-sm font-semibold text-clinical-text">
               <Smartphone size={16} className="mt-0.5 shrink-0 text-clinical-primary" />
               <span>
-                {qrResult.error
-                  ? "O QR não coube. Copie o link e cole no app Android."
-                  : "Escaneie o QR no app Android ou na câmera do celular"}
+                {expired
+                  ? "QR expirado. Gere um novo QR Code de conexão."
+                  : qrResult.error
+                    ? "O QR não coube. Copie o link e cole no app Android."
+                    : "Escaneie o QR no app Android ou na câmera do celular"}
               </span>
             </div>
             <p className="text-xs text-clinical-muted">
               Confirme o endereço da clínica no celular e entre com sua conta.
             </p>
             <Field label="Link de conexão única">
-              <Input readOnly value={qrResult.link} data-testid="server-connect-link" />
+              <Input
+                readOnly
+                disabled={expired}
+                value={qrResult.link}
+                data-testid="server-connect-link"
+              />
             </Field>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 size="sm"
                 variant="secondary"
+                disabled={expired}
                 onClick={() => copyLink.mutate({ kind: "link", text: qrResult.link })}
               >
                 {copiedKind === "link" ? <Check size={14} /> : <Copy size={14} />}
@@ -275,6 +319,7 @@ export function ConnectDeviceQrCard({
                   type="button"
                   size="sm"
                   variant="ghost"
+                  disabled={expired}
                   onClick={() => copyLink.mutate({ kind: "token", text: minted.token })}
                 >
                   {copiedKind === "token" ? <Check size={14} /> : <Copy size={14} />}
@@ -292,7 +337,7 @@ export function ConnectDeviceQrCard({
 
       {failure ? (
         <p role="alert" className="text-sm text-clinical-danger-ink">
-          {failure.message}
+          {authErrorMessage(failure, "Não foi possível gerar o QR Code. Tente novamente.")}
         </p>
       ) : null}
     </div>

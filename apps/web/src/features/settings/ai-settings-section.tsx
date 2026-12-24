@@ -12,11 +12,11 @@ import {
   Button,
   Field,
   Input,
-  LoadingNotice,
   Panel,
   Select,
   SectionHeader,
 } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { getAiSettings, queryKeys, updateAiSettings } from "../../lib/api";
 import {
   emptyProvider,
@@ -52,7 +52,7 @@ export function AiSettingsSection({ manage }: { manage: boolean }) {
               </Button>
             </div>
           ) : (
-            <LoadingNotice kind="load">Carregando provedores de IA...</LoadingNotice>
+            <RowsSkeleton label="Carregando provedores de IA" rows={3} />
           )}
         </div>
       </Panel>
@@ -175,11 +175,10 @@ function AiProviderForm({
             Testar no Assistente Clínico
           </Link>
         )}
-        {mutation.error ? (
-          <p className="text-sm text-clinical-danger-ink" role="alert">
-            {mutation.error.message}
-          </p>
-        ) : null}
+        <ErrorNotice
+          error={mutation.error}
+          message="Não foi possível salvar as configurações de IA. Elas continuam como estavam."
+        />
       </div>
     </form>
   );

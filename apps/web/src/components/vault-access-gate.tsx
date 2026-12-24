@@ -229,13 +229,22 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       </Gate>
     );
 
-  if (!online || frozen || environment.isError || status.isError)
+  if (!online || frozen || environment.isError || status.isError) {
+    // Copy per cause: offline cannot be fixed by the button, a dropped
+    // server connection can. The button stays disabled until the network
+    // is back (the online listener above re-renders this gate).
+    const cause = !online
+      ? "Este computador está sem conexão de rede. Os dados privados foram removidos desta tela e voltam quando a conexão retornar."
+      : frozen
+        ? "A conexão com o servidor local foi interrompida. Os dados privados foram removidos desta tela. Reconecte para continuar."
+        : "Não foi possível falar com o servidor local. Os dados privados foram removidos desta tela. Tente reconectar.";
     return (
       <Gate title="Conexão protegida interrompida">
         <p role="alert" className="mb-4 text-sm text-clinical-muted">
-          Os dados privados foram removidos desta tela. Reconecte ao servidor para continuar.
+          {cause}
         </p>
         <Button
+          disabled={!online}
           onClick={() => {
             setFrozen(false);
             if (!environmentReady) void environment.refetch();
@@ -243,17 +252,20 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
             void client.invalidateQueries({ queryKey: queryKeys.session });
           }}
         >
-          Reconectar
+          {online ? "Reconectar" : "Aguardando conexão…"}
         </Button>
       </Gate>
     );
+  }
 
+  // One opening state from gate to session: same title, indicator and
+  // reserved height, only the step text changes (vault, then session).
   if (!environmentReady || status.isPending || !status.isFetchedAfterMount)
     return (
-      <Gate title="Verificando cofre">
-        <output className="flex items-center gap-3">
+      <Gate title="Abrindo o Pluma Health">
+        <output className="flex min-h-10 items-center gap-3">
           <ArcRings animation="work" size={28} decorative className="text-clinical-primary" />
-          <span>Conferindo o estado do armazenamento local...</span>
+          <span>Conferindo o cofre local...</span>
         </output>
       </Gate>
     );
@@ -282,9 +294,9 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
 
   if (!ready)
     return (
-      <Gate title="Verificando acesso">
-        <output className="flex items-center gap-3">
-          <ArcRings animation="load" size={28} decorative className="text-clinical-primary" />
+      <Gate title="Abrindo o Pluma Health">
+        <output className="flex min-h-10 items-center gap-3">
+          <ArcRings animation="work" size={28} decorative className="text-clinical-primary" />
           <span>Conferindo sessão e permissões...</span>
         </output>
       </Gate>

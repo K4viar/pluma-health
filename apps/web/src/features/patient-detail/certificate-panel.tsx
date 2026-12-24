@@ -276,31 +276,33 @@ export function CertificatePanel({
       </div>
       {canWrite ? (
         <>
-          {editingId ? (
-            <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
-              Editando um atestado emitido. A alteração criará uma revisão auditável.
-            </div>
-          ) : null}
-          {consultationId ? (
-            <output className="block mb-3 text-xs text-clinical-muted">
-              {clinicalFormDraftLabel(formDraft.status)}
-            </output>
-          ) : null}
-          {formDraft.error ? (
-            <div
-              className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
-              role="alert"
-            >
-              <p>{formDraft.error}</p>
-              <Button
-                className="mt-2"
-                variant="secondary"
-                onClick={() => void formDraft.retry().catch(() => undefined)}
+          <div className="grid min-h-16 content-center">
+            {editingId ? (
+              <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
+                Editando um atestado emitido. A alteração criará uma revisão auditável.
+              </div>
+            ) : null}
+            {consultationId ? (
+              <output className="block mb-3 text-xs text-clinical-muted">
+                {clinicalFormDraftLabel(formDraft.status)}
+              </output>
+            ) : null}
+            {formDraft.error ? (
+              <div
+                className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
+                role="alert"
               >
-                Tentar proteger novamente
-              </Button>
-            </div>
-          ) : null}
+                <p>{formDraft.error}</p>
+                <Button
+                  className="mt-2"
+                  variant="secondary"
+                  onClick={() => void formDraft.retry().catch(() => undefined)}
+                >
+                  Tentar proteger novamente
+                </Button>
+              </div>
+            ) : null}
+          </div>
           <div
             className={
               consultationId ? "grid min-w-0 gap-3" : "grid min-w-0 gap-3 xl:grid-cols-[1fr_0.9fr]"

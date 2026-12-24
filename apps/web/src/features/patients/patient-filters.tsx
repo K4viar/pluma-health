@@ -129,7 +129,8 @@ export function PatientFilters({
               setOffset(0);
             }}
           >
-            <span className="font-semibold tabular-nums">{counts?.[field] ?? "–"}</span> {label}
+            {counts ? <span className="font-semibold tabular-nums">{counts[field]}</span> : null}{" "}
+            {label}
           </button>
         ))}
       </div>

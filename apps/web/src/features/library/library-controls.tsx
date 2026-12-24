@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import type { LibraryScope } from "@pluma/contracts/clinical/library";
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useToast } from "@pluma/ui";
 import { Button, Field, Select } from "../../components/ui/primitives";
+import { ErrorNotice } from "../ui-feedback";
 import { useAccessScope } from "../../lib/access-scope";
 import { queryKeys } from "../../lib/api/query-keys";
 import { getSession } from "../../lib/api/session";
@@ -32,24 +34,35 @@ export function useLibraryAccess() {
 export function useLibraryWrite() {
   const client = useQueryClient();
   const libraryKey = useLibraryKey();
+  const { toast } = useToast();
   return useMutation({
-    mutationFn: ({ run }: { run: () => Promise<unknown>; complete?: () => void }) => run(),
-    onSuccess: async (_, { complete }) => {
+    mutationFn: ({
+      run,
+    }: {
+      run: () => Promise<unknown>;
+      complete?: () => void;
+      success?: string;
+    }) => run(),
+    onSuccess: async (_, { complete, success }) => {
       complete?.();
+      // Every library write confirms visibly (save, favorite, default,
+      // scope, activate, restore, trash) instead of silently closing.
+      toast({ title: success ?? "Alteração salva na biblioteca.", tone: "success" });
       await client.invalidateQueries({ queryKey: libraryKey });
     },
   });
 }
 
-export function LibraryError({ error }: { error: unknown }) {
-  return error ? (
-    <p
-      role="alert"
-      className="rounded-lg border border-clinical-danger bg-clinical-danger-surface p-3 text-sm text-clinical-text"
-    >
-      {error instanceof Error ? error.message : "Não foi possível concluir a operação."}
-    </p>
-  ) : null;
+export function LibraryError({
+  error,
+  message = "Não foi possível concluir a operação. Confira a conexão e tente novamente.",
+  onRetry,
+}: {
+  error: unknown;
+  message?: string;
+  onRetry?: (() => void) | undefined;
+}) {
+  return <ErrorNotice error={error} message={message} onRetry={onRetry} />;
 }
 
 export function LibraryCard({ children }: { children: ReactNode }) {

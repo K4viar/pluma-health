@@ -2,7 +2,7 @@ import { settleAssistantDetail } from "@pluma/client-runtime/assistant";
 import { useConsultationAiChoice } from "../../lib/use-consultation-ai-choice";
 import { useLocalDictation } from "../../lib/use-local-dictation";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
-import { DotCircle, keyedJsonItems, NoiseRings, useToast } from "@pluma/ui";
+import { keyedJsonItems, NoiseRings, useToast } from "@pluma/ui";
 import type {
   AssistantAttachment,
   AssistantEffort,
@@ -31,6 +31,7 @@ import { getAccessEpoch, useAccessScope } from "../../lib/access-scope";
 import { getAiSettings, queryKeys } from "../../lib/api";
 import { Field, FileInput } from "../../components/ui/primitives";
 import { AiSetupLink } from "../settings/ai-setup-link";
+import { ErrorNotice, MessagesSkeleton, RowsSkeleton } from "../ui-feedback";
 import {
   cancelAssistantGeneration,
   createAssistantThread,
@@ -201,7 +202,11 @@ export function AssistantChatPanel({
   const [attachments, setAttachments] = useState<AssistantAttachment[]>([]);
   const [filesOpen, openFiles] = useState(false);
   const [attachmentTools, setAttachmentTools] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{
+    text: string;
+    tone: "neutral" | "danger";
+    error?: unknown;
+  }>({ text: "", tone: "neutral" });
   const [live, setLive] = useState<{ sent: string; response: string }>();
   const linkedId = threadId
     ? details.isSuccess
@@ -216,6 +221,9 @@ export function AssistantChatPanel({
   const pending = useRef<PendingSend | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  // Only follow the stream while the reader is already at the bottom;
+  // scrolling up to re-read must not be overridden by each token.
+  const pinnedToBottom = useRef(true);
   const prompts = useQuery({
     queryKey: ["private", epoch, "assistantPrompts"],
     queryFn: listAssistantPrompts,
@@ -235,7 +243,8 @@ export function AssistantChatPanel({
   }, [permission]);
   useEffect(() => {
     const element = scroll.current;
-    if (element && (live || thread?.messages.length)) element.scrollTop = element.scrollHeight;
+    if (element && pinnedToBottom.current && (live || thread?.messages.length))
+      element.scrollTop = element.scrollHeight;
   }, [live, thread?.messages.length]);
 
   async function submit(event: FormEvent) {
@@ -249,7 +258,8 @@ export function AssistantChatPanel({
       baseThread: thread ?? undefined,
     };
     pending.current = operation;
-    setNotice("");
+    setNotice({ text: "", tone: "neutral" });
+    pinnedToBottom.current = true;
     setLive({ sent: content, response: "" });
     await withAsyncCleanup(
       () =>
@@ -297,9 +307,11 @@ export function AssistantChatPanel({
                 () => getAccessEpoch() === epoch,
               );
             if (!operation.controller.signal.aborted)
-              setNotice(
-                error instanceof Error ? error.message : "Não foi possível enviar a mensagem.",
-              );
+              setNotice({
+                text: "Não foi possível enviar a mensagem. Confira a conexão antes de reenviar.",
+                tone: "danger",
+                error,
+              });
           }),
       async () => {
         await operation.cancellation;
@@ -317,19 +329,25 @@ export function AssistantChatPanel({
     if (operation.threadId)
       operation.cancellation = cancelAssistantGeneration(operation.threadId).catch(() => undefined);
     operation.controller.abort();
-    setNotice("Geração interrompida.");
+    setNotice({ text: "Geração interrompida.", tone: "neutral" });
   }
 
   async function attach(file: File) {
     if (!/\.(txt|md)$/iu.test(file.name) || file.size > 160000) {
-      setNotice("Escolha um arquivo de texto ou Markdown de até 40 mil caracteres.");
+      setNotice({
+        text: "Escolha um arquivo de texto ou Markdown de até 40 mil caracteres.",
+        tone: "danger",
+      });
       return;
     }
     await file
       .text()
       .then((excerpt) => {
         if (excerpt.length > 40000 || attachments.length >= 5) {
-          setNotice("Anexe até cinco arquivos de até 40 mil caracteres cada.");
+          setNotice({
+            text: "Anexe até cinco arquivos de até 40 mil caracteres cada.",
+            tone: "danger",
+          });
           return undefined;
         }
         const attachment = {
@@ -339,11 +357,11 @@ export function AssistantChatPanel({
           excerpt,
         };
         setAttachments((current) => (current.length < 5 ? [...current, attachment] : current));
-        setNotice("");
+        setNotice({ text: "", tone: "neutral" });
         return undefined;
       })
       .catch(() => {
-        setNotice("Não foi possível ler o arquivo.");
+        setNotice({ text: "Não foi possível ler o arquivo.", tone: "danger" });
       });
   }
 
@@ -373,11 +391,11 @@ export function AssistantChatPanel({
                   return undefined;
                 })
                 .catch((error: unknown) =>
-                  setNotice(
-                    error instanceof Error
-                      ? error.message
-                      : "Não foi possível renomear a conversa.",
-                  ),
+                  setNotice({
+                    text: "Não foi possível renomear a conversa. Tente novamente.",
+                    tone: "danger",
+                    error,
+                  }),
                 );
             }}
           >
@@ -452,18 +470,25 @@ export function AssistantChatPanel({
           )}
         </aside>
       )}
-      <div ref={scroll} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div
+        ref={scroll}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          pinnedToBottom.current =
+            element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+        }}
+      >
         {details.isError && (
-          <p role="alert" className="p-5 text-sm text-clinical-danger">
-            {details.error.message}
-          </p>
+          <div className="p-5">
+            <ErrorNotice
+              error={details.error}
+              message="Não foi possível carregar esta conversa."
+              onRetry={() => void details.refetch()}
+            />
+          </div>
         )}
-        {details.isPending && threadId && (
-          <output className="flex items-center gap-2.5 p-5 text-sm text-clinical-muted">
-            <DotCircle animation="load" size={20} decorative className="text-clinical-primary" />
-            <span>Carregando conversa…</span>
-          </output>
-        )}
+        {details.isPending && threadId && <MessagesSkeleton label="Carregando conversa" />}
         {!details.isError && (!threadId || thread) && !thread?.messages.length && !live && (
           <div className="m-auto w-full max-w-xl px-5 py-8">
             <div className="mb-4 inline-flex rounded-2xl bg-clinical-accent-surface p-3 text-clinical-accent">
@@ -507,14 +532,10 @@ export function AssistantChatPanel({
                   {live.sent}
                 </p>
                 <div className="grid gap-2 px-1">
-                  <div
-                    className={`inline-flex w-fit items-center gap-2.5 rounded-xl border border-clinical-border/80 bg-clinical-surface-subtle/80 text-xs font-medium text-clinical-muted transition-[padding] duration-[var(--motion-duration-normal)] ${
-                      live.response ? "px-2.5 py-1.5" : "px-3.5 py-2.5"
-                    }`}
-                  >
+                  <div className="inline-flex h-11 w-fit items-center gap-2.5 rounded-xl border border-clinical-border/80 bg-clinical-surface-subtle/80 px-3.5 text-xs font-medium text-clinical-muted">
                     <NoiseRings
                       animation={live.response ? "stream" : effort === "high" ? "ponder" : "think"}
-                      size={live.response ? 22 : 34}
+                      size={24}
                       decorative
                       className="text-clinical-primary"
                     />
@@ -542,37 +563,46 @@ export function AssistantChatPanel({
         onSubmit={(event) => void submit(event)}
         className="mx-auto w-full max-w-3xl p-3 sm:px-5"
       >
-        {dictation.state === "unsupported" && (
-          <output>Ditado local em português indisponível neste navegador.</output>
-        )}
-        {dictation.state === "error" && (
-          <output>
-            Não foi possível usar o ditado local. Confira o microfone e o pacote de português do
-            navegador.
-          </output>
-        )}
-        {missingProvider && (
-          <p className="mb-2 rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
-            O Assistente usa o modelo de rascunho clínico. <AiSetupLink /> para enviar sua primeira
-            mensagem.
-          </p>
-        )}
-        {notice && (
-          <output className="block mb-2 rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
-            {notice}
-          </output>
-        )}
-        {scope?.promptId && (prompts.isError || (prompts.data && !promptText)) && (
-          <output className="block mb-2 text-sm text-clinical-danger">
-            Prompt salvo indisponível.
-          </output>
-        )}
-        {!permission && (
-          <output className="block mb-2 rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
-            Assistente sem autorização neste atendimento. A consulta deve estar ativa com escolha de
-            IA registrada; o histórico continua disponível.
-          </output>
-        )}
+        {/* One notice at a time in a reserved slot, so the composer never
+            moves; errors use the danger surface, the rest stay neutral. */}
+        <div className="mb-2 flex min-h-11 items-stretch">
+          {!permission ? (
+            <output className="flex w-full items-center rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
+              Assistente sem autorização neste atendimento. A consulta deve estar ativa com escolha
+              de IA registrada; o histórico continua disponível.
+            </output>
+          ) : notice.text && notice.tone === "danger" ? (
+            <ErrorNotice
+              error={notice.error ?? notice.text}
+              message={notice.text}
+              className="w-full"
+            />
+          ) : missingProvider ? (
+            <p className="flex w-full items-center rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
+              <span>
+                O Assistente usa o modelo de rascunho clínico. <AiSetupLink /> para enviar sua
+                primeira mensagem.
+              </span>
+            </p>
+          ) : scope?.promptId && (prompts.isError || (prompts.data && !promptText)) ? (
+            <output className="flex w-full items-center rounded-lg bg-clinical-danger-surface px-3 py-2 text-sm text-clinical-danger-ink">
+              Prompt salvo indisponível.
+            </output>
+          ) : dictation.state === "error" ? (
+            <output className="flex w-full items-center rounded-lg bg-clinical-danger-surface px-3 py-2 text-sm text-clinical-danger-ink">
+              Não foi possível usar o ditado local. Confira o microfone e o pacote de português do
+              navegador.
+            </output>
+          ) : dictation.state === "unsupported" ? (
+            <output className="flex w-full items-center rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
+              Ditado local em português indisponível neste navegador.
+            </output>
+          ) : notice.text ? (
+            <output className="flex w-full items-center rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
+              {notice.text}
+            </output>
+          ) : null}
+        </div>
         <fieldset
           disabled={!permission}
           className="min-w-0 rounded-2xl border border-clinical-border bg-clinical-surface-elevated p-2 focus-within:border-clinical-accent"
@@ -703,12 +733,15 @@ export function AssistantChatPanel({
               <div>
                 <p className="font-semibold">Prompts salvos</p>
                 {prompts.isPending && (
-                  <p className="flex items-center gap-1.5 text-clinical-muted">
-                    <DotCircle animation="load" size={16} decorative />
-                    <span>Carregando prompts…</span>
-                  </p>
+                  <RowsSkeleton label="Carregando prompts" rows={2} rowClassName="min-h-9" />
                 )}
-                {prompts.isError && <p>Não foi possível carregar os prompts.</p>}
+                {prompts.isError && (
+                  <ErrorNotice
+                    error={prompts.error}
+                    message="Não foi possível carregar os prompts salvos."
+                    onRetry={() => void prompts.refetch()}
+                  />
+                )}
                 {prompts.data?.length === 0 && <p>Nenhum prompt salvo.</p>}
                 <ul className="max-h-32 overflow-y-auto">
                   {prompts.data?.map((prompt) => (

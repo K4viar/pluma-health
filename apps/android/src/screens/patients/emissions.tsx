@@ -43,6 +43,8 @@ import {
   reviewOptionsError,
 } from "@pluma/client-runtime/document-review-ui";
 import { CanonicalDocumentReview, DocumentReviewOptions } from "./document-review-ui";
+import { FeedbackSlot, useSuccessNotice } from "../../feedback";
+import { Skeleton } from "../../skeleton";
 import { stableJsonStringify } from "@pluma/shared/json";
 import {
   type DraftMedication,
@@ -247,6 +249,7 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       duplicate ? undefined : previous,
     );
   };
+  const success = useSuccessNotice();
   const preview = useMutation({
     mutationFn: async ({
       candidate,
@@ -340,6 +343,7 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       draft.consumed(reviewed.source);
     },
     onSuccess: async () => {
+      success.show(editing ? "Alteração da receita salva" : "Receita emitida");
       setReview(undefined);
       await queries.invalidateQueries({ queryKey: key });
     },
@@ -396,7 +400,8 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       )}
       <Message muted>{prescriptionDispensationNotice}</Message>
       <RxLibrary hub={hub} patient={patient} encounter={encounter} canWrite={canWrite} />
-      {records.isPending && <Message activity="load">Carregando receitas…</Message>}
+      <FeedbackSlot success={success.notice} />
+      {records.isPending && <Skeleton format="list" rows={2} />}
       {records.error && <Message error>{records.error.message}</Message>}
       {records.data?.prescriptions.map((item) => (
         <Section key={item.id}>
@@ -549,7 +554,8 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
           />
           {optionsError && <Message>{optionsError}</Message>}
           <Action
-            label="Revisar receita"
+            label={preview.isPending ? "Preparando revisão…" : "Revisar receita"}
+            loading={preview.isPending}
             disabled={
               busy ||
               Boolean(optionsError) ||
@@ -588,7 +594,16 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
           {issue.error && <Message error>{issue.error.message}</Message>}
           {currentReview.result.status === "reviewable" && (
             <Action
-              label={editing ? "Confirmar alteração" : "Confirmar emissão"}
+              label={
+                issue.isPending
+                  ? editing
+                    ? "Salvando alteração…"
+                    : "Emitindo receita…"
+                  : editing
+                    ? "Confirmar alteração"
+                    : "Confirmar emissão"
+              }
+              loading={issue.isPending}
               disabled={
                 busy ||
                 !safety.isSuccess ||
@@ -737,6 +752,7 @@ export function ExamsPanel(props: PatientPanelProps) {
       <Section title="Solicitações de exames">
         {draft.notice}
         {stale && <Message error>O documento ou o contexto mudou. Revise a versão atual.</Message>}
+        {list.isPending && <Skeleton format="list" rows={2} />}
         {list.error && <Message error>{list.error.message}</Message>}
         {list.data?.examRequests.map((item) => (
           <Section key={item.id}>
@@ -823,7 +839,8 @@ export function ExamsPanel(props: PatientPanelProps) {
             {optionsError && <Message error>{optionsError}</Message>}
             {review.error && <Message error>{review.error}</Message>}
             <Action
-              label="Revisar solicitação"
+              label={review.pending ? "Preparando revisão…" : "Revisar solicitação"}
+              loading={review.pending}
               disabled={
                 !editable ||
                 !target ||
@@ -991,6 +1008,7 @@ export function CertificatesPanel(props: PatientPanelProps) {
     <Section title="Atestados">
       {draft.notice}
       {stale && <Message error>O documento ou o contexto mudou. Revise a versão atual.</Message>}
+      {list.isPending && <Skeleton format="list" rows={2} />}
       {list.error && <Message error>{list.error.message}</Message>}
       {list.data?.medicalCertificates.map((item) => (
         <Section key={item.id}>
@@ -1069,7 +1087,8 @@ export function CertificatesPanel(props: PatientPanelProps) {
           {optionsError && <Message error>{optionsError}</Message>}
           {review.error && <Message error>{review.error}</Message>}
           <Action
-            label="Revisar atestado"
+            label={review.pending ? "Preparando revisão…" : "Revisar atestado"}
+            loading={review.pending}
             disabled={
               !editable ||
               !target ||

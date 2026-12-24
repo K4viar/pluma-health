@@ -15,6 +15,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mic, QrCode, Smartphone } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { ListSkeleton } from "../../components/page-skeleton";
 import {
   Badge,
   Button,
@@ -262,7 +263,7 @@ export function EncounterTranscripts({
           </ol>
         ) : !turns.isError ? (
           turns.isFetching ? (
-            <LoadingNotice kind="read">Carregando transcrição...</LoadingNotice>
+            <ListSkeleton rows={3} />
           ) : (
             <p className="text-sm text-clinical-muted">Nenhum trecho transcrito.</p>
           )

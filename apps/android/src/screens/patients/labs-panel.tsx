@@ -18,6 +18,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
 import { Action, Field, Message, Section } from "../../ui";
+import { FeedbackSlot, useSuccessNotice } from "../../feedback";
+import { Skeleton } from "../../skeleton";
 import { ClinicalTrends } from "./clinical-trends";
 import { LabImport } from "./lab-import";
 import type { PatientPanelProps } from "./types";
@@ -36,6 +38,7 @@ export function LabsPanel({
     queryKey: key,
     queryFn: () => hub.clinical.getPatientLongitudinalContext(patient.id),
   });
+  const success = useSuccessNotice();
   const [editing, setEditing] = useState<typeof VersionedEncounterLabResult.Type | null>();
   const [form, setForm] = useState({
     analyte: "",
@@ -103,6 +106,7 @@ export function LabsPanel({
       );
     },
     onSuccess: async () => {
+      success.show(editing ? "Correção salva" : "Resultado salvo");
       setEditing(undefined);
       await queries.invalidateQueries({ queryKey: ["chart", patient.id] });
     },
@@ -127,6 +131,7 @@ export function LabsPanel({
             onSaved={() => queries.invalidateQueries({ queryKey: ["chart", patient.id] })}
           />
         )}
+      {history.isPending && <Skeleton format="list" rows={2} />}
       {history.error && <Message error>{history.error.message}</Message>}
       {history.data?.labs.map((lab) => (
         <Section key={lab.id} title={labAnalyteLabel(lab.analyte)}>
@@ -140,7 +145,10 @@ export function LabsPanel({
         </Section>
       ))}
       {canWrite && editing === undefined && (
-        <Action label="Registrar resultado" onPress={() => begin(null)} />
+        <>
+          <Action label="Registrar resultado" onPress={() => begin(null)} />
+          <FeedbackSlot success={success.notice} />
+        </>
       )}
       {editing !== undefined && (
         <>
@@ -229,7 +237,16 @@ export function LabsPanel({
             />
           )}
           <Action
-            label={editing ? "Salvar correção" : "Salvar resultado"}
+            label={
+              save.isPending
+                ? editing
+                  ? "Salvando correção…"
+                  : "Salvando resultado…"
+                : editing
+                  ? "Salvar correção"
+                  : "Salvar resultado"
+            }
+            loading={save.isPending}
             disabled={save.isPending}
             onPress={() => save.mutate()}
           />
@@ -239,7 +256,7 @@ export function LabsPanel({
             disabled={save.isPending}
             onPress={() => setEditing(undefined)}
           />
-          {save.error && <Message error>{save.error.message}</Message>}
+          <FeedbackSlot success={success.notice} error={save.error?.message} />
         </>
       )}
     </Section>

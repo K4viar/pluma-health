@@ -330,7 +330,8 @@ export function EncounterProposals({
         />
       )}
       <Action
-        label="Gerar rascunho clínico"
+        label={scribe.isPending ? "Gerando rascunho clínico…" : "Gerar rascunho clínico"}
+        loading={scribe.isPending}
         secondary
         disabled={!editable || generating || generatingAutomatically}
         onPress={() => scribe.mutate(startProposal())}
@@ -406,7 +407,8 @@ export function EncounterProposals({
         </>
       )}
       <Action
-        label="Sugerir escores"
+        label={scores.isPending ? "Sugerindo escores…" : "Sugerir escores"}
+        loading={scores.isPending}
         secondary
         disabled={
           !editable ||
@@ -435,7 +437,8 @@ export function EncounterProposals({
         disabled={!editable || scores.isPending}
       />
       <Action
-        label="Calcular com IA"
+        label={scores.isPending ? "Calculando com IA…" : "Calcular com IA"}
+        loading={scores.isPending}
         secondary
         disabled={!editable || generating || !calculatorId}
         onPress={() => scores.mutate({ selectedId: calculatorId, signal: startProposal() })}
@@ -486,7 +489,10 @@ export function EncounterProposals({
                     <>
                       <Message>{`${score.scoreDisplay} · ${score.category} · ${score.interpretation}`}</Message>
                       <Action
-                        label="Revisar e aprovar escore"
+                        label={
+                          approveScore.isPending ? "Aprovando escore…" : "Revisar e aprovar escore"
+                        }
+                        loading={approveScore.isPending}
                         secondary
                         disabled={disabled}
                         onPress={() =>

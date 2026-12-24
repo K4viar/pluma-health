@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Badge, Button, Field, Select } from "../../components/ui/primitives";
 import { clinicalApi, queryKeys } from "../../lib/api";
 import { localResourceQuery } from "./local-resource-query";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 
 const resources = [
   ["nemotron", "Nemotron", "Transcrição e separação de vozes"],
@@ -63,11 +64,13 @@ export function AiSetupGuide({
             : "O computador da clínica executa os modelos locais. Peça ao administrador para instalar e ativar os recursos que faltam."}
         </p>
       </div>
-      {services.isPending ? <p className="text-sm">Consultando os recursos de IA…</p> : null}
+      {services.isPending ? <RowsSkeleton label="Consultando os recursos de IA" rows={3} /> : null}
       {services.isError ? (
-        <p className="text-sm text-clinical-danger-ink">
-          Não foi possível verificar os serviços de IA. Tente verificar novamente.
-        </p>
+        <ErrorNotice
+          error={services.error}
+          message="Não foi possível verificar os serviços de IA."
+          onRetry={() => void services.refetch()}
+        />
       ) : null}
       {services.data && (
         <ul className="grid gap-x-5 sm:grid-cols-2" aria-label="Estado dos serviços de IA">

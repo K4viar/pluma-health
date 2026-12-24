@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ListTodo, Plus, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
-import { ListSkeleton } from "../../components/page-skeleton";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { Badge, Button, EmptyState, Input, Select } from "../../components/ui/primitives";
 import { getPatient, getSession, queryKeys } from "../../lib/api";
 import {
@@ -69,6 +69,19 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
       workspaceApi.listPending({ scope, status, search: term, ...patientFilter }, signal),
     enabled: status === "done" || Boolean(term),
     refetchInterval: workspaceRefresh,
+    // Keep previous cards while searching/filtering; never across epoch,
+    // scope, status or patient (key: private, epoch, workspace, pending,
+    // scope, status, term, patientId).
+    placeholderData: (previous, previousQuery) => {
+      const k = previousQuery?.queryKey;
+      return k &&
+        k[1] === workspaceKey()[1] &&
+        k[4] === scope &&
+        k[5] === status &&
+        k[7] === (patientId ?? null)
+        ? previous
+        : undefined;
+    },
   });
   const tabQueries = { mine, area, all };
   const list = status === "done" || term ? filtered : tabQueries[scope];
@@ -173,21 +186,20 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
           </Select>
         </div>
       </section>
-      {update.error && (
-        <p role="alert" className="text-sm">
-          {update.error.message}
-        </p>
-      )}
-      {list.error && (
-        <div role="alert" className="text-sm">
-          {list.error.message}{" "}
-          <Button variant="ghost" onClick={() => list.refetch()}>
-            Tentar novamente
-          </Button>
-        </div>
-      )}
-      {list.isPending ? (
-        <ListSkeleton rows={5} />
+      <ErrorNotice
+        error={update.error}
+        message="Não foi possível atualizar a pendência. Ela continua como estava; tente novamente."
+      />
+      <ErrorNotice
+        error={list.error}
+        message="Não foi possível carregar as pendências."
+        onRetry={() => void list.refetch()}
+      />
+      {list.isFetching && list.data ? (
+        <output className="text-xs text-clinical-muted">Atualizando pendências…</output>
+      ) : null}
+      {list.isPending && !list.data ? (
+        <RowsSkeleton label="Carregando pendências" rows={5} rowClassName="min-h-28" />
       ) : !list.error && !list.data?.items.length ? (
         <EmptyState>Nenhuma pendência encontrada.</EmptyState>
       ) : null}

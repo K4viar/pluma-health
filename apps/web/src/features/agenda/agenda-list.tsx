@@ -11,13 +11,8 @@ import { civilDate } from "@pluma/shared/agenda-calendar";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";
-import {
-  Button,
-  EmptyState,
-  LoadingNotice,
-  Panel,
-  SectionHeader,
-} from "../../components/ui/primitives";
+import { ListSkeleton } from "../../components/page-skeleton";
+import { Button, EmptyState, Panel, SectionHeader } from "../../components/ui/primitives";
 import type { listAppointments } from "../../lib/api";
 import { AppointmentActions, type useAppointmentActions } from "./appointment-actions";
 import { formatAppointmentDate, formatAppointmentTime } from "./appointment-editor";
@@ -70,18 +65,6 @@ export function AgendaList({
           Não foi possível carregar os bloqueios da agenda.
         </p>
       )}
-      {googleBlocks.length > 0 && (
-        <ul className="mb-3 grid gap-1 text-sm">
-          {googleBlocks.map((block) => (
-            <li key={block.id} className="rounded-md bg-clinical-surface-subtle p-2">
-              <span className="font-medium">{block.reason}</span>
-              {" · "}
-              {googleCalendarReadOnlyLabel}
-              <p className="text-clinical-muted">{googleBlockLabel(block)}</p>
-            </li>
-          ))}
-        </ul>
-      )}
       {appointmentsQuery.isError ? (
         <div
           className="rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-4 text-sm text-clinical-danger-ink"
@@ -97,7 +80,7 @@ export function AgendaList({
           </Button>
         </div>
       ) : appointmentsQuery.isPending ? (
-        <LoadingNotice kind="load">Carregando agenda...</LoadingNotice>
+        <ListSkeleton rows={5} />
       ) : appointments.length > 0 ? (
         <div className="divide-y divide-clinical-border">
           {appointments.map((appointment) => (
@@ -158,6 +141,20 @@ export function AgendaList({
         </div>
       ) : (
         <EmptyState>Nenhum atendimento encontrado para o filtro selecionado.</EmptyState>
+      )}
+      {/* Google blocks resolve on their own query; below the appointments
+          they cannot push the list the clinician is already reading. */}
+      {googleBlocks.length > 0 && (
+        <ul className="mt-3 grid gap-1 text-sm" aria-label="Bloqueios do Google Agenda">
+          {googleBlocks.map((block) => (
+            <li key={block.id} className="rounded-md bg-clinical-surface-subtle p-2">
+              <span className="font-medium">{block.reason}</span>
+              {" · "}
+              {googleCalendarReadOnlyLabel}
+              <p className="text-clinical-muted">{googleBlockLabel(block)}</p>
+            </li>
+          ))}
+        </ul>
       )}
       {total > pageSize ? (
         <div className="mt-4 flex items-center justify-between gap-3 text-sm">

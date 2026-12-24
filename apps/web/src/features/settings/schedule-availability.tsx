@@ -11,6 +11,7 @@ import { Button, EmptyState, Field, Input, Select } from "../../components/ui/pr
 import { queryKeys } from "../../lib/api";
 import * as schedule from "../../lib/api/schedule";
 import { ScheduleDialog, weekdays, WeekdayChips } from "../agenda/schedule-controls";
+import { ErrorNotice } from "../ui-feedback";
 
 export function AvailabilityEditor({
   clinicianUserId,
@@ -134,11 +135,10 @@ export function AvailabilityEditor({
             </Button>
           </div>
         ) : null}
-        {save.error ? (
-          <p role="alert" className="text-sm text-clinical-danger">
-            {save.error.message}
-          </p>
-        ) : null}
+        <ErrorNotice
+          error={save.error}
+          message="Não foi possível salvar os horários. Eles continuam como estavam."
+        />
       </form>
       {draft ? (
         <ScheduleDialog

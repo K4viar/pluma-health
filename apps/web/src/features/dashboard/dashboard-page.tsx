@@ -1,9 +1,9 @@
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { Skeleton } from "@pluma/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { DashboardSkeleton } from "../../components/page-skeleton";
 import { Button } from "../../components/ui/primitives";
 import { getDashboardQueue, getSession, queryKeys } from "../../lib/api";
 import { useAppointmentActions } from "../agenda/appointment-actions";
@@ -74,14 +74,8 @@ export function DashboardPage() {
         </Link>
       </div>
 
-      {user && roleHasPermission(role, "settings:manage") && (
-        <LocalResourceOnboarding key={user.id} userId={user.id} />
-      )}
       {dashboard.isLoading ? (
-        <output className="grid gap-2.5 md:gap-3">
-          <span className="sr-only">Carregando painel...</span>
-          <Skeleton className="h-40 w-full" />
-        </output>
+        <DashboardSkeleton withForm={canWrite} />
       ) : (
         <div
           className={
@@ -103,6 +97,10 @@ export function DashboardPage() {
             <AppointmentForm canRegisterPatient={roleHasPermission(role, "patients:write")} />
           ) : null}
         </div>
+      )}
+      {/* Below the queue: resolving late must not push today's list down. */}
+      {user && roleHasPermission(role, "settings:manage") && (
+        <LocalResourceOnboarding key={user.id} userId={user.id} />
       )}
     </div>
   );

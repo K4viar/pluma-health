@@ -1,4 +1,4 @@
-import { DotSquare } from "@pluma/ui";
+import { CalculatorLoadingInline } from "./CalculatorLoading";
 import { useEffect, useState, useCallback, useRef } from "react";
 import type { CalculatorMetadata, CalculatorTool } from "../../../registry/contracts";
 import {
@@ -203,9 +203,10 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
         className="mt-2 flex items-center gap-2 rounded text-xs text-clinical-muted focus:outline-none focus:ring-2 focus:ring-sage-500 focus:ring-offset-2 focus:ring-offset-clinical-bg"
       >
         {requested && state.status === "loading" ? (
-          <DotSquare animation="read" size={16} decorative className="text-clinical-primary" />
-        ) : null}
-        <span>{statusMessage}</span>
+          <CalculatorLoadingInline>{statusMessage}</CalculatorLoadingInline>
+        ) : (
+          <span>{statusMessage}</span>
+        )}
       </output>
       {requested && (state.status === "failed" || (state.status === "loading" && attempt > 0)) ? (
         <button

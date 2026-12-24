@@ -23,6 +23,7 @@ import {
   SwitchRow,
 } from "../../ui";
 import type { PatientPanelProps } from "./types";
+import { Skeleton } from "../../skeleton";
 
 const documentTypes: ReadonlyArray<readonly [CreatePatientDocumentInput["documentType"], string]> =
   [
@@ -268,10 +269,10 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
   });
   return (
     <Section title="Documentos do paciente">
-      {canWrite && (
+      {canWrite && documents.data && documents.data.patientDocuments.length > 0 && (
         <Action icon="file-text" label="Anexar documento" onPress={() => setAdding(true)} />
       )}
-      {documents.isPending && <Message activity="load">Carregando documentos…</Message>}
+      {documents.isPending && <Skeleton format="list" rows={2} />}
       {documents.error && (
         <>
           <Message error>{documents.error.message}</Message>
@@ -285,7 +286,19 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
         </>
       )}
       {documents.data?.patientDocuments.length === 0 && (
-        <EmptyState icon="file-text" title="Nenhum documento arquivado">
+        <EmptyState
+          title="Nenhum documento arquivado"
+          action={
+            canWrite ? (
+              <Action
+                size="sm"
+                icon="file-text"
+                label="Anexar documento"
+                onPress={() => setAdding(true)}
+              />
+            ) : undefined
+          }
+        >
           Laudos, resultados e outros anexos ficarão disponíveis aqui.
         </EmptyState>
       )}

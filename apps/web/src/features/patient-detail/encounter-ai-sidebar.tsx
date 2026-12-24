@@ -14,7 +14,7 @@ import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import type { RxProtocol } from "@pluma/contracts/rx/protocol";
 import type { JsonValue } from "@pluma/contracts/shared";
 import { EmbeddedScoreCard } from "@pluma/medcalc-ui/embedded-score-card.tsx";
-import { DotCircle, DotSquare, keyedJsonItems, NoiseRings, RxProposalCard } from "@pluma/ui";
+import { DotCircle, keyedJsonItems, RxProposalCard } from "@pluma/ui";
 import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
 import type { DocumentReviewResult } from "@pluma/contracts/clinical/document-review";
 import {
@@ -35,15 +35,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { BookOpen, FilePlus2, Plus, Search, Sparkles } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import {
-  Badge,
-  Button,
-  Field,
-  Input,
-  LoadingNotice,
-  Panel,
-  SectionHeader,
-} from "../../components/ui/primitives";
+import { CardSkeleton } from "../../components/page-skeleton";
+import { Badge, Button, Field, Input, Panel, SectionHeader } from "../../components/ui/primitives";
 import {
   clinicalApi,
   getAiSettings,
@@ -241,28 +234,12 @@ export function EncounterAiSidebar({
           {propose.isPending && !cancelled ? (
             <div className="grid gap-3 rounded-xl border border-clinical-primary/25 bg-clinical-surface-subtle/80 p-3.5">
               <div className="flex items-center gap-3">
-                {propose.variables?.kind === "scribe" ? (
-                  <DotSquare
-                    animation="edit"
-                    size={36}
-                    decorative
-                    className="text-clinical-primary"
-                  />
-                ) : propose.variables?.kind === "score" ? (
-                  <NoiseRings
-                    animation="analyze"
-                    size={36}
-                    decorative
-                    className="text-clinical-primary"
-                  />
-                ) : (
-                  <DotCircle
-                    animation="process"
-                    size={36}
-                    decorative
-                    className="text-clinical-primary"
-                  />
-                )}
+                <DotCircle
+                  animation="process"
+                  size={36}
+                  decorative
+                  className="text-clinical-primary"
+                />
                 <output className="grid min-w-0 gap-0.5 text-sm">
                   <span className="font-medium text-clinical-text">
                     {propose.variables?.kind === "scribe"
@@ -463,9 +440,7 @@ function ReferenceRxSuggestions({
       </div>
 
       {catalog.isPending ? (
-        <LoadingNotice kind="load" size={16} className="text-xs text-clinical-muted">
-          Carregando acervo clínico…
-        </LoadingNotice>
+        <CardSkeleton cards={2} />
       ) : displayed.length === 0 ? (
         <p className="text-xs text-clinical-muted">
           {manualQuery.trim()

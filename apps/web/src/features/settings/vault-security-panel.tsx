@@ -13,6 +13,7 @@ import { queryKeys } from "../../lib/api";
 import { nativeVault } from "../../lib/api/native-vault";
 import { nativeKeys, vaultStatusKey } from "../../lib/native-private-state";
 import { copyText } from "./copy-text";
+import { ErrorNotice } from "../ui-feedback";
 
 const timeoutOptions: ReadonlyArray<{ label: string; value: string }> = [
   { label: "Desativado", value: "" },
@@ -145,6 +146,11 @@ export function VaultSecurityPanel() {
         </Button>
       </div>
 
+      <ErrorNotice
+        error={lockVaultMutation.error}
+        message="Não foi possível trancar o cofre. Ele continua aberto; tente novamente."
+        className="mt-4"
+      />
       <div className="mt-5 grid gap-5 xl:grid-cols-2">
         <div className="grid gap-3 rounded-lg border border-clinical-border p-4">
           <div className="flex items-center gap-2 font-medium text-clinical-text">
@@ -202,11 +208,10 @@ export function VaultSecurityPanel() {
               </Button>
             )}
           </div>
-          {osUnlockMutation.error ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {osUnlockMutation.error.message}
-            </p>
-          ) : null}
+          <ErrorNotice
+            error={osUnlockMutation.error}
+            message="Não foi possível concluir a operação no cofre. A configuração anterior continua válida."
+          />
           {osUnlockMutation.isSuccess ? (
             <output className="block text-sm text-clinical-primary">
               Configuração de auto-desbloqueio atualizada.
@@ -234,6 +239,10 @@ export function VaultSecurityPanel() {
               ))}
             </select>
           </Field>
+          <ErrorNotice
+            error={inactivityMutation.error}
+            message="Não foi possível alterar o tempo de inatividade. O valor anterior continua valendo."
+          />
           {inactivityMutation.isSuccess ? (
             <output className="block text-sm text-clinical-primary">
               Tempo de inatividade atualizado.
@@ -262,11 +271,10 @@ export function VaultSecurityPanel() {
               Exibir lista de perfis clicáveis em acessos pela rede local ou Tailscale
             </span>
           </label>
-          {lanSelectorMutation.error ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {lanSelectorMutation.error.message}
-            </p>
-          ) : null}
+          <ErrorNotice
+            error={lanSelectorMutation.error}
+            message="Não foi possível concluir a operação no cofre. A configuração anterior continua válida."
+          />
           {lanSelectorMutation.isSuccess ? (
             <output className="block text-sm text-clinical-primary">
               Política de seletor de perfis em acessos remotos atualizada.
@@ -307,11 +315,10 @@ export function VaultSecurityPanel() {
                 : "Gerar nova chave de recuperação"}
             </Button>
           </div>
-          {regenRecoveryMutation.error ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {regenRecoveryMutation.error.message}
-            </p>
-          ) : null}
+          <ErrorNotice
+            error={regenRecoveryMutation.error}
+            message="Não foi possível concluir a operação no cofre. A configuração anterior continua válida."
+          />
           {freshRecoveryKey ? (
             <div className="grid gap-2 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3">
               <p className="font-mono text-[11px] font-medium tracking-[0.08em] text-clinical-warning-ink uppercase">
@@ -401,11 +408,10 @@ export function VaultSecurityPanel() {
               ? "Re-encapsulando senha mestra..."
               : "Trocar senha mestra"}
           </Button>
-          {rotateMasterMutation.error ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {rotateMasterMutation.error.message}
-            </p>
-          ) : null}
+          <ErrorNotice
+            error={rotateMasterMutation.error}
+            message="Não foi possível concluir a operação no cofre. A configuração anterior continua válida."
+          />
           {rotateMasterMutation.isSuccess ? (
             <output className="block text-sm text-clinical-primary">
               Senha mestra atualizada com a mesma VMK.

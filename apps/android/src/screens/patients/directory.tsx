@@ -113,7 +113,16 @@ export function PatientDemographics({
           />
 
           <Action
-            label={initial ? "Salvar cadastro" : "Cadastrar paciente"}
+            label={
+              saving.isPending
+                ? initial
+                  ? "Salvando cadastro…"
+                  : "Cadastrando paciente…"
+                : initial
+                  ? "Salvar cadastro"
+                  : "Cadastrar paciente"
+            }
+            loading={saving.isPending}
             disabled={
               saving.isPending ||
               !isValidCpf(form.documentId) ||
@@ -126,6 +135,11 @@ export function PatientDemographics({
       ) : (
         <Message>{sexes.find(([key]) => key === form.sexGender)?.[1]}</Message>
       )}
+      {editable &&
+        !saving.isPending &&
+        (!isValidCpf(form.documentId) || form.fullName.trim().length < 2 || !form.dateOfBirth) && (
+          <Message muted>Confira nome, CPF válido e data de nascimento para salvar.</Message>
+        )}
       {saving.error && <Message error>{saving.error.message}</Message>}
     </>
   );

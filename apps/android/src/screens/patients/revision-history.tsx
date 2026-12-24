@@ -5,6 +5,7 @@ import { documentRevisionIdentity } from "@pluma/client-runtime/document-revisio
 import { formatDateTime } from "@pluma/shared/patient-display";
 import type { Hub } from "../../hub";
 import { Action, Message, Section } from "../../ui";
+import { Skeleton } from "../../skeleton";
 
 /** Shared historical snapshots. Expansion is local to the selected record. */
 export function RevisionEntries({ revisions }: { revisions: readonly ClinicalRevision[] }) {
@@ -92,7 +93,7 @@ export function SelectedDocumentRevisionHistory({
         onPress={() => void history.refetch()}
       />
       {history.isPending ? (
-        <Message activity="load">Carregando revisões…</Message>
+        <Skeleton format="list" rows={2} />
       ) : history.error ? (
         <Message error>{history.error.message}</Message>
       ) : (
