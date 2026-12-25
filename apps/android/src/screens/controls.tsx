@@ -1,6 +1,6 @@
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
 import { useClinicalAlert } from "../clinical-alert";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { formatUserError } from "@pluma/shared/errors";
@@ -8,7 +8,9 @@ import { formatDateTime } from "@pluma/shared/patient-display";
 import { Icon, type IconName } from "../icons";
 import { ScalePressable } from "../motion";
 import { useTheme } from "../theme";
-import { ActivityIcon, type ActivityKind } from "../activity";
+import { type ActivityKind } from "../activity";
+import { FeedbackSlot, useSuccessNotice } from "../feedback";
+import { Skeleton, type SkeletonFormat } from "../skeleton";
 import {
   Action,
   Avatar,
@@ -21,18 +23,21 @@ import {
 
 export function Load<T>({
   query,
+  skeleton = "list",
+  skeletonRows,
   children,
 }: {
   query: UseQueryResult<T>;
+  /** Formato do conteúdo que vai chegar; "none" só quando não há formato conhecido. */
+  skeleton?: SkeletonFormat | "none";
+  skeletonRows?: number;
   children: (value: T) => ReactNode;
 }) {
-  const { colors } = useTheme();
   if (query.isPending)
-    return (
-      <View accessibilityLiveRegion="polite" style={styles.loadingBox}>
-        <ActivityIcon kind="load" size={22} color={colors.primary} />
-        <Text style={[styles.loadingText, { color: colors.muted }]}>Carregando…</Text>
-      </View>
+    return skeleton === "none" ? (
+      <View accessibilityLiveRegion="polite" style={styles.loadingBox} />
+    ) : (
+      <Skeleton format={skeleton} rows={skeletonRows} />
     );
   if (query.isError)
     return (
@@ -56,34 +61,47 @@ export function Save<T>({
   done,
   disabled,
   confirm,
+  holdToConfirm,
   variant,
   size = "md",
   icon,
   activity = "upload",
+  successLabel,
 }: {
   label: string;
   run: () => Promise<T>;
   done?: (result: T) => void;
   disabled?: boolean;
   confirm?: string | undefined;
+  /** Hold layer inside the confirmation, for routine non-clinical deletion. */
+  holdToConfirm?: boolean | undefined;
   variant?: ButtonVariant | undefined;
   size?: ButtonSize | undefined;
   icon?: IconName | undefined;
   activity?: ActivityKind | undefined;
+  /** Confirmação curta com hora abaixo do botão (ex.: "Alterações salvas"). */
+  successLabel?: string | undefined;
 }) {
   const showAlert = useClinicalAlert();
   const cache = useQueryClient();
+  const success = useSuccessNotice();
   const mutation = useMutation({
     mutationFn: run,
     onSuccess: () => {
       void cache.invalidateQueries();
     },
   });
-  const submit = () => mutation.mutate(undefined, done ? { onSuccess: done } : undefined);
+  const submit = () =>
+    mutation.mutate(undefined, {
+      onSuccess: (result) => {
+        if (successLabel) success.show(successLabel);
+        done?.(result);
+      },
+    });
   return (
     <View style={styles.saveWrap}>
       <Action
-        label={mutation.isPending ? "Aguarde…" : label}
+        label={label}
         variant={variant}
         size={size}
         icon={icon}
@@ -92,14 +110,26 @@ export function Save<T>({
         disabled={disabled || mutation.isPending}
         onPress={() => {
           if (confirm)
-            showAlert(label, confirm, [
-              { text: "Cancelar", style: "cancel" },
-              { text: "Confirmar", onPress: submit },
-            ]);
+            showAlert(
+              label,
+              confirm,
+              [
+                { text: "Cancelar", style: "cancel" },
+                { text: label, style: holdToConfirm ? "destructive" : "default", onPress: submit },
+              ],
+              holdToConfirm ? { holdToConfirm: true } : undefined,
+            );
           else submit();
         }}
       />
-      {mutation.error ? <Banner tone="danger">{formatUserError(mutation.error)}</Banner> : null}
+      {successLabel ? (
+        <FeedbackSlot
+          success={success.notice}
+          error={mutation.error ? formatUserError(mutation.error) : null}
+        />
+      ) : mutation.error ? (
+        <Banner tone="danger">{formatUserError(mutation.error)}</Banner>
+      ) : null}
     </View>
   );
 }
@@ -111,6 +141,7 @@ export function Choices<T extends string>({
   label,
   variant = "chips",
   scroll,
+  disabled = false,
 }: {
   values: ReadonlyArray<readonly [T, string]>;
   value: T;
@@ -118,12 +149,27 @@ export function Choices<T extends string>({
   label: string;
   variant?: "chips" | "segmented";
   scroll?: boolean;
+  disabled?: boolean;
 }) {
   if (variant === "segmented" && values.length >= 2 && values.length <= 4) {
-    return <SegmentedControl label={label} options={values} value={value} onChange={change} />;
+    return (
+      <SegmentedControl
+        label={label}
+        options={values}
+        value={value}
+        onChange={change}
+        disabled={disabled}
+      />
+    );
   }
   const content = values.map(([id, title]) => (
-    <FilterChip key={id} label={title} active={value === id} onPress={() => change(id)} />
+    <FilterChip
+      key={id}
+      label={title}
+      active={value === id}
+      disabled={disabled}
+      onPress={() => change(id)}
+    />
   ));
   if (scroll) {
     return (
@@ -154,6 +200,7 @@ export function Row({
   icon,
   badge,
   onPress,
+  accessibilityLabel,
   last,
 }: {
   title: string;
@@ -162,6 +209,7 @@ export function Row({
   icon?: IconName | undefined;
   badge?: ReactNode | undefined;
   onPress?: (() => void) | undefined;
+  accessibilityLabel?: string | undefined;
   last?: boolean | undefined;
 }) {
   const { colors } = useTheme();
@@ -192,6 +240,7 @@ export function Row({
     <ScalePressable
       scaleTo={0.985}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
@@ -204,6 +253,17 @@ export function Row({
   ) : (
     <View style={[styles.row, borderStyle]}>{body}</View>
   );
+}
+
+/** Live search with a short debounce, shared by MedCalc, library and assistant. */
+export function useLiveSearch() {
+  const [text, setText] = useState("");
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(text.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [text]);
+  return { text, setText, search };
 }
 
 export function useSubmittedSearch() {
@@ -236,7 +296,6 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 20,
   },
-  loadingText: { fontSize: 13 },
   errorBox: { gap: 10 },
   saveWrap: { gap: 8 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

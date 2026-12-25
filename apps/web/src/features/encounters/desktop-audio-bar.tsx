@@ -627,13 +627,17 @@ export function DesktopAudioBar({
             Inicie a gravação quando a pessoa atendida autorizar a captação.
           </p>
         )}
-      {phase === "recording" && silenceSeconds >= 8 ? (
-        <output
-          data-testid="desktop-voice-silence-warning"
-          className="block rounded-md border border-clinical-warning/35 bg-clinical-warning-surface px-3 py-1.5 text-xs text-clinical-warning-ink"
-        >
-          Sem captação de voz há {silenceSeconds}s. Confira o microfone selecionado.
-        </output>
+      {phase === "recording" ? (
+        <div className="min-h-7">
+          {silenceSeconds >= 8 ? (
+            <output
+              data-testid="desktop-voice-silence-warning"
+              className="block rounded-md border border-clinical-warning/35 bg-clinical-warning-surface px-3 py-1.5 text-xs text-clinical-warning-ink"
+            >
+              Sem captação de voz há {silenceSeconds}s. Confira o microfone selecionado.
+            </output>
+          ) : null}
+        </div>
       ) : null}
       {warning && <output className="text-sm">{warning}</output>}
       {(error || deviceError) && (

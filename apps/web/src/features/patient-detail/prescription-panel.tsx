@@ -556,7 +556,6 @@ export function PrescriptionPanel({
       >
         <SectionHeader
           title="Receitas"
-          description="Preencha todos os medicamentos e revise a emissão antes de confirmar."
           action={
             showHistory && !consultationId ? (
               <SectionJump id="prescriptions-history">
@@ -567,54 +566,55 @@ export function PrescriptionPanel({
         />
       </div>
 
-      <p className="mb-3 rounded-md border border-clinical-border p-3 text-sm text-clinical-muted">
-        {prescriptionDispensationNotice}
-      </p>
-      <RxLibrary
-        patientId={patient.id}
-        consultationId={consultationId}
-        canWrite={canWrite}
-        {...(clinicalContext ? { clinicalContext } : {})}
-        {...(canWrite ? { onApplyDraft: applyDraftOption } : {})}
-      />
+      <details className="mb-3 text-sm text-clinical-muted">
+        <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+          O Pluma não integra o SNCR — receitas controladas ou com retenção exigem receituário
+          regulamentar. <span className="font-medium text-clinical-primary">Ver detalhes</span>
+        </summary>
+        <p className="mt-1 rounded-md border border-clinical-border p-3">
+          {prescriptionDispensationNotice}
+        </p>
+      </details>
       {canWrite ? (
         <>
-          {draftSource ? (
-            <div className="mb-3 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
-              Rascunho preenchido a partir de <strong>{draftSource}</strong>. Revise dose, via,
-              frequência, duração, alergias e interações antes de emitir.
-            </div>
-          ) : null}
-          {editingId ? (
-            <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
-              Editando uma receita emitida. A alteração criará uma revisão auditável.
-            </div>
-          ) : null}
-          {consultationId ? (
-            <output className="block mb-3 text-xs text-clinical-muted">
-              {clinicalFormDraftLabel(formDraft.status)}
-            </output>
-          ) : null}
-          {formDraft.error ? (
-            <div
-              className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
-              role="alert"
-            >
-              <p>{formDraft.error}</p>
-              <Button
-                className="mt-2"
-                variant="secondary"
-                onClick={() => void formDraft.retry().catch(() => undefined)}
+          <div className="grid min-h-16 content-center">
+            {draftSource ? (
+              <div className="mb-3 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
+                Rascunho preenchido a partir de <strong>{draftSource}</strong>. Revise dose, via,
+                frequência, duração, alergias e interações antes de emitir.
+              </div>
+            ) : null}
+            {editingId ? (
+              <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
+                Editando uma receita emitida. A alteração criará uma revisão auditável.
+              </div>
+            ) : null}
+            {consultationId ? (
+              <output className="block mb-3 text-xs text-clinical-muted">
+                {clinicalFormDraftLabel(formDraft.status)}
+              </output>
+            ) : null}
+            {formDraft.error ? (
+              <div
+                className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
+                role="alert"
               >
-                Tentar proteger novamente
-              </Button>
-            </div>
-          ) : null}
-          {copiedFrom ? (
-            <div className="mb-3 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
-              Dados copiados da receita de {copiedFrom}. Revise cada campo antes de emitir.
-            </div>
-          ) : null}
+                <p>{formDraft.error}</p>
+                <Button
+                  className="mt-2"
+                  variant="secondary"
+                  onClick={() => void formDraft.retry().catch(() => undefined)}
+                >
+                  Tentar proteger novamente
+                </Button>
+              </div>
+            ) : null}
+            {copiedFrom ? (
+              <div className="mb-3 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
+                Dados copiados da receita de {copiedFrom}. Revise cada campo antes de emitir.
+              </div>
+            ) : null}
+          </div>
           <div className="grid gap-3">
             <div className="flex flex-wrap gap-2">
               {frequent.map((item) => (
@@ -952,6 +952,13 @@ export function PrescriptionPanel({
       ) : (
         <p className="text-sm text-clinical-muted">Modo somente leitura.</p>
       )}
+      <RxLibrary
+        patientId={patient.id}
+        consultationId={consultationId}
+        canWrite={canWrite}
+        {...(clinicalContext ? { clinicalContext } : {})}
+        {...(canWrite ? { onApplyDraft: applyDraftOption } : {})}
+      />
       {showHistory ? (
         <RecordList
           id={!consultationId ? "prescriptions-history" : undefined}

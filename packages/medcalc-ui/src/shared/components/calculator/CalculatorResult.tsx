@@ -1,4 +1,4 @@
-import { DotCircle } from "@pluma/ui";
+import { CalculatorLoadingInline } from "./CalculatorLoading";
 import type * as React from "react";
 
 import { CalculatorBadge } from "./CalculatorBadge";
@@ -69,13 +69,10 @@ export function CalculatorResult({
       )}
       {...props}
     >
-      {status === "current" || updateStatus ? (
-        <output className="mb-2 flex items-center gap-2 text-xs text-clinical-muted">
-          {updateStatus ? (
-            <DotCircle animation="process" size={16} decorative className="text-clinical-primary" />
-          ) : null}
-          <span>{updateStatus ?? "Atualizado automaticamente com as entradas válidas."}</span>
-        </output>
+      {updateStatus ? (
+        <div className="mb-2 flex min-h-6 items-center">
+          <CalculatorLoadingInline>{updateStatus}</CalculatorLoadingInline>
+        </div>
       ) : null}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 flex-1">

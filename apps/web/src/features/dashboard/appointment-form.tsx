@@ -1,4 +1,5 @@
 import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
+import { useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus } from "lucide-react";
 import { useState } from "react";
@@ -11,7 +12,12 @@ import {
   Textarea,
 } from "../../components/ui/primitives";
 import { createAppointment, queryKeys } from "../../lib/api";
-import { localDateTimeInput, parseAppointmentStart } from "../agenda/appointment-editor";
+import {
+  formatAppointmentDate,
+  formatAppointmentTime,
+  localDateTimeInput,
+  parseAppointmentStart,
+} from "../agenda/appointment-editor";
 import { ScheduleReviewField, useScheduleReview } from "../agenda/schedule-review";
 import { PatientPicker, type PatientChoice } from "../agenda/schedule-controls";
 
@@ -27,6 +33,7 @@ function newAppointmentForm() {
 
 export function AppointmentForm({ canRegisterPatient }: { canRegisterPatient: boolean }) {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [patient, setPatient] = useState<PatientChoice | null>(null);
   const [form, setForm] = useState(newAppointmentForm);
   const startsAt = parseAppointmentStart(form.startsAt);
@@ -39,7 +46,11 @@ export function AppointmentForm({ canRegisterPatient }: { canRegisterPatient: bo
     onError: () => {
       void review.refresh();
     },
-    onSuccess: async () => {
+    onSuccess: async (_data, variables) => {
+      toast({
+        title: `Agendamento salvo para ${variables.patientName}, ${formatAppointmentDate(variables.startsAt)} ${formatAppointmentTime(variables.startsAt)}`,
+        tone: "success",
+      });
       setPatient(null);
       setForm(newAppointmentForm());
       await Promise.all([
@@ -51,7 +62,7 @@ export function AppointmentForm({ canRegisterPatient }: { canRegisterPatient: bo
 
   return (
     <Panel>
-      <SectionHeader title="Novo horário" />
+      <SectionHeader title="Novo agendamento" />
       <form
         className="grid gap-3"
         onSubmit={(event) => {

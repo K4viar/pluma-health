@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, ListPlus, Settings2 } from "lucide-react";
 import { useState } from "react";
-import { ListSkeleton } from "../../components/page-skeleton";
+import { CalendarSkeleton, ListSkeleton, UpdatingNotice } from "../../components/page-skeleton";
 import { Button, LoadingNotice, Panel } from "../../components/ui/primitives";
 import {
   getPatient,
@@ -184,10 +184,17 @@ export function AgendaPage({
         setClinician={setClinician}
       />
 
+      <div className="flex min-h-5 items-center justify-end">
+        {appointmentsQuery.isFetching && !appointmentsQuery.isPending ? <UpdatingNotice /> : null}
+      </div>
       {appointmentsQuery.isPending ? (
-        <Panel>
-          <ListSkeleton rows={5} />
-        </Panel>
+        view === "Lista" ? (
+          <Panel>
+            <ListSkeleton rows={5} />
+          </Panel>
+        ) : (
+          <CalendarSkeleton columns={view === "Dia" ? 1 : 7} />
+        )
       ) : view === "Lista" ? (
         <AgendaList
           dayFilter={dayFilter}

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button, Field, Input, Panel, Textarea } from "../../components/ui/primitives";
 import { queryKeys, updateAppSettings } from "../../lib/api";
+import { ErrorNotice } from "../ui-feedback";
 
 export function DocumentSettingsForm({
   initial,
@@ -70,11 +71,10 @@ export function DocumentSettingsForm({
           <p className="text-sm text-clinical-muted">Visualização somente leitura.</p>
         )}
       </form>
-      {mutation.error ? (
-        <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
-          {mutation.error.message}
-        </p>
-      ) : null}
+      <ErrorNotice
+        error={mutation.error}
+        message="Não foi possível salvar o cabeçalho de documentos."
+      />
       {mutation.isSuccess ? (
         <output className="block mt-3 text-sm text-clinical-primary">Configurações salvas.</output>
       ) : null}

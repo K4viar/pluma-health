@@ -1117,7 +1117,7 @@ function EncounterNoteEditor({
             </div>
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2 border-t border-clinical-border py-2">
+        <div className="sticky bottom-0 z-[5] flex flex-wrap items-center gap-2 border-t border-clinical-border bg-clinical-surface py-2">
           <Button
             title="Salvar atendimento (Ctrl+S)"
             disabled={!canSave}

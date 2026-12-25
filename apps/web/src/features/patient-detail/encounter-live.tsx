@@ -15,6 +15,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mic, QrCode, Smartphone } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { ListSkeleton } from "../../components/page-skeleton";
 import {
   Badge,
   Button,
@@ -147,6 +148,7 @@ export function EncounterTranscripts({
     () => encounterTranscriptTimeline(finals, turns.data ?? []),
     [finals, turns.data],
   );
+  const [editingRoleTurnId, setEditingRoleTurnId] = useState<string | null>(null);
   return (
     <Panel>
       <SectionHeader
@@ -225,32 +227,47 @@ export function EncounterTranscripts({
                 {turn.segment ? (
                   <span className="font-medium">Falante {turn.segment.speakerId}</span>
                 ) : null}
-                <Select
-                  className="w-fit"
-                  aria-label={
-                    turn.segment
-                      ? `Papel clínico do trecho ${index + 1}`
-                      : `Falante do trecho ${index + 1}`
-                  }
-                  disabled={!canWrite || updateSpeaker.isPending}
-                  value={
-                    updateSpeaker.isPending && updateSpeaker.variables?.turnId === turn.turnId
-                      ? updateSpeaker.variables.speaker
-                      : turn.speaker
-                  }
-                  onChange={(event) => {
-                    const speaker = speakers.find((item) => item === event.target.value);
-                    if (speaker) updateSpeaker.mutate({ turnId: turn.turnId, speaker });
-                  }}
-                >
-                  {speakers.map((speaker) => (
-                    <option key={speaker} value={speaker}>
-                      {turn.segment && speaker === "unknown"
-                        ? "Papel clínico não atribuído"
-                        : speakerLabels[speaker]}
-                    </option>
-                  ))}
-                </Select>
+                {editingRoleTurnId === turn.turnId ? (
+                  <Select
+                    className="w-fit"
+                    aria-label={
+                      turn.segment
+                        ? `Papel clínico do trecho ${index + 1}`
+                        : `Falante do trecho ${index + 1}`
+                    }
+                    disabled={!canWrite || updateSpeaker.isPending}
+                    value={
+                      updateSpeaker.isPending && updateSpeaker.variables?.turnId === turn.turnId
+                        ? updateSpeaker.variables.speaker
+                        : turn.speaker
+                    }
+                    onChange={(event) => {
+                      const speaker = speakers.find((item) => item === event.target.value);
+                      setEditingRoleTurnId(null);
+                      if (speaker) updateSpeaker.mutate({ turnId: turn.turnId, speaker });
+                    }}
+                  >
+                    {speakers.map((speaker) => (
+                      <option key={speaker} value={speaker}>
+                        {turn.segment && speaker === "unknown"
+                          ? "Papel clínico não atribuído"
+                          : speakerLabels[speaker]}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <button
+                    type="button"
+                    className="w-fit min-h-10 text-left text-sm font-medium text-clinical-primary underline-offset-4 hover:underline disabled:text-clinical-muted lg:min-h-8"
+                    disabled={!canWrite}
+                    aria-label={`Alterar papel clínico do trecho ${index + 1}: ${turn.segment && turn.speaker === "unknown" ? "Papel clínico não atribuído" : speakerLabels[turn.speaker]}`}
+                    onClick={() => setEditingRoleTurnId(turn.turnId)}
+                  >
+                    {turn.segment && turn.speaker === "unknown"
+                      ? "Papel clínico não atribuído"
+                      : speakerLabels[turn.speaker]}
+                  </button>
+                )}
                 {updateSpeaker.error && updateSpeaker.variables?.turnId === turn.turnId ? (
                   <p className="text-clinical-danger-ink" role="alert">
                     {updateSpeaker.error.message}
@@ -262,7 +279,7 @@ export function EncounterTranscripts({
           </ol>
         ) : !turns.isError ? (
           turns.isFetching ? (
-            <LoadingNotice kind="read">Carregando transcrição...</LoadingNotice>
+            <ListSkeleton rows={3} />
           ) : (
             <p className="text-sm text-clinical-muted">Nenhum trecho transcrito.</p>
           )

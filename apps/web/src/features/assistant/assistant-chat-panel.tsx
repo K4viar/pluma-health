@@ -2,7 +2,7 @@ import { settleAssistantDetail } from "@pluma/client-runtime/assistant";
 import { useConsultationAiChoice } from "../../lib/use-consultation-ai-choice";
 import { useLocalDictation } from "../../lib/use-local-dictation";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
-import { DotCircle, keyedJsonItems, NoiseRings, useToast } from "@pluma/ui";
+import { keyedJsonItems, NoiseRings, useToast } from "@pluma/ui";
 import type {
   AssistantAttachment,
   AssistantEffort,
@@ -12,25 +12,13 @@ import type {
 } from "@pluma/contracts/ai/assistant";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import {
-  ArrowUp,
-  BookOpen,
-  Clipboard,
-  FileText,
-  HeartPulse,
-  MessageCircle,
-  Mic,
-  Paperclip,
-  Pill,
-  Plus,
-  Square,
-  X,
-} from "lucide-react";
+import { ArrowUp, Clipboard, Mic, Paperclip, Pencil, Plus, Square, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { getAccessEpoch, useAccessScope } from "../../lib/access-scope";
-import { getAiSettings, queryKeys } from "../../lib/api";
+import { getAiSettings, getPatient, queryKeys } from "../../lib/api";
 import { Field, FileInput } from "../../components/ui/primitives";
 import { AiSetupLink } from "../settings/ai-setup-link";
+import { ErrorNotice, MessagesSkeleton, RowsSkeleton } from "../ui-feedback";
 import {
   cancelAssistantGeneration,
   createAssistantThread,
@@ -49,12 +37,13 @@ export interface AssistantChatScope {
 }
 
 const actions = [
-  ["clinical_support", "Suporte Clínico", HeartPulse],
-  ["medications", "Medicações", Pill],
-  ["guidance", "Orientações", MessageCircle],
-  ["documents", "Documentos", FileText],
-  ["files_reports", "Arquivos & Relatórios", BookOpen],
-] satisfies readonly [AssistantQuickAction, string, typeof HeartPulse][];
+  ["general", "Geral"],
+  ["clinical_support", "Suporte Clínico"],
+  ["medications", "Medicações"],
+  ["guidance", "Orientações"],
+  ["documents", "Documentos"],
+  ["files_reports", "Arquivos & Relatórios"],
+] satisfies readonly [AssistantQuickAction, string][];
 
 const citationLabels = {
   knowledge_base: "Base de conhecimento",
@@ -64,7 +53,7 @@ const citationLabels = {
 };
 
 const button =
-  "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-accent disabled:opacity-50";
+  "inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-accent disabled:opacity-50";
 const inputClass =
   "rounded-lg border border-clinical-border bg-clinical-surface px-2.5 py-1.5 text-sm outline-offset-2 focus-visible:outline-2 focus-visible:outline-clinical-accent";
 export const assistantThreadKeys = (epoch: number) =>
@@ -86,24 +75,16 @@ function Message({ message }: { message: AssistantMessage }) {
       }
     >
       <div className="whitespace-pre-wrap break-words text-sm leading-6">{message.content}</div>
-      {message.attachments.length > 0 && (
-        <ul className="mt-2 flex flex-wrap gap-2 text-xs text-clinical-muted">
-          {message.attachments.map((attachment) => (
-            <li key={attachment.id}>{attachment.name}</li>
-          ))}
-        </ul>
-      )}
       {message.citations.length > 0 && (
         <ol aria-label="Fontes citadas" className="mt-3 flex flex-wrap gap-2">
           {keyedJsonItems(message.citations).map(({ item: citation, key }, index) => (
             <li key={key}>
               <details className="rounded-lg border border-clinical-border bg-clinical-surface">
-                <summary className="cursor-pointer px-2 py-1 text-xs font-medium text-clinical-accent">
-                  {index + 1}. {citationLabels[citation.sourceKind]}
+                <summary className="min-h-10 cursor-pointer px-2 py-2.5 text-xs font-medium text-clinical-accent">
+                  {index + 1}. {citation.title} · {citationLabels[citation.sourceKind]}
                 </summary>
                 <div className="max-w-sm px-3 pb-3 pt-1 text-xs">
-                  <p className="font-semibold">{citation.title}</p>
-                  <p className="mt-1 whitespace-pre-wrap break-words text-clinical-muted">
+                  <p className="whitespace-pre-wrap break-words text-clinical-muted">
                     {citation.excerpt}
                   </p>
                 </div>
@@ -112,30 +93,32 @@ function Message({ message }: { message: AssistantMessage }) {
           ))}
         </ol>
       )}
-      <div className="mt-1 flex flex-wrap items-center text-clinical-muted">
-        <button
-          type="button"
-          className={button}
-          onClick={() => {
-            if (!navigator.clipboard) {
-              setCopyStatus("Área de transferência indisponível.");
-              return;
-            }
-            void (async () => {
-              try {
-                await navigator.clipboard.writeText(message.content);
-                setCopyStatus("");
-                toast({ title: "Texto copiado.", tone: "success" });
-              } catch {
-                setCopyStatus("Falha ao copiar");
+      {!user ? (
+        <div className="mt-1 flex flex-wrap items-center text-clinical-muted">
+          <button
+            type="button"
+            className={button}
+            onClick={() => {
+              if (!navigator.clipboard) {
+                setCopyStatus("Área de transferência indisponível.");
+                return;
               }
-            })();
-          }}
-        >
-          <Clipboard size={14} /> Copiar
-        </button>
-        <output className="text-xs">{copyStatus}</output>
-      </div>
+              void (async () => {
+                try {
+                  await navigator.clipboard.writeText(message.content);
+                  setCopyStatus("");
+                  toast({ title: "Texto copiado.", tone: "success" });
+                } catch {
+                  setCopyStatus("Falha ao copiar");
+                }
+              })();
+            }}
+          >
+            <Clipboard size={14} /> Copiar
+          </button>
+          <output className="text-xs">{copyStatus}</output>
+        </div>
+      ) : null}
     </article>
   );
 }
@@ -201,7 +184,11 @@ export function AssistantChatPanel({
   const [attachments, setAttachments] = useState<AssistantAttachment[]>([]);
   const [filesOpen, openFiles] = useState(false);
   const [attachmentTools, setAttachmentTools] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{
+    text: string;
+    tone: "neutral" | "danger";
+    error?: unknown;
+  }>({ text: "", tone: "neutral" });
   const [live, setLive] = useState<{ sent: string; response: string }>();
   const linkedId = threadId
     ? details.isSuccess
@@ -211,11 +198,25 @@ export function AssistantChatPanel({
   const linkedPatient = threadId ? thread?.patientId : scope?.patientId;
   const aiChoice = useConsultationAiChoice(linkedId, linkedPatient);
   const permission = aiChoice.permission;
+  const contextPatientId = thread?.patientId ?? scope?.patientId;
+  const contextConsultationId = thread?.consultationId ?? scope?.consultationId;
+  const contextPatient = useQuery({
+    queryKey: queryKeys.patient(contextPatientId ?? ""),
+    queryFn: () => getPatient(contextPatientId ?? ""),
+    enabled: Boolean(contextPatientId),
+  });
+  const contextConsultation =
+    contextConsultationId && aiChoice.query.data?.consultation.id === contextConsultationId
+      ? aiChoice.query.data.consultation
+      : undefined;
   const dictation = useLocalDictation(permission);
   const listening = dictation.state === "listening";
   const pending = useRef<PendingSend | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  // Only follow the stream while the reader is already at the bottom;
+  // scrolling up to re-read must not be overridden by each token.
+  const pinnedToBottom = useRef(true);
   const prompts = useQuery({
     queryKey: ["private", epoch, "assistantPrompts"],
     queryFn: listAssistantPrompts,
@@ -235,7 +236,8 @@ export function AssistantChatPanel({
   }, [permission]);
   useEffect(() => {
     const element = scroll.current;
-    if (element && (live || thread?.messages.length)) element.scrollTop = element.scrollHeight;
+    if (element && pinnedToBottom.current && (live || thread?.messages.length))
+      element.scrollTop = element.scrollHeight;
   }, [live, thread?.messages.length]);
 
   async function submit(event: FormEvent) {
@@ -249,7 +251,8 @@ export function AssistantChatPanel({
       baseThread: thread ?? undefined,
     };
     pending.current = operation;
-    setNotice("");
+    setNotice({ text: "", tone: "neutral" });
+    pinnedToBottom.current = true;
     setLive({ sent: content, response: "" });
     await withAsyncCleanup(
       () =>
@@ -297,9 +300,11 @@ export function AssistantChatPanel({
                 () => getAccessEpoch() === epoch,
               );
             if (!operation.controller.signal.aborted)
-              setNotice(
-                error instanceof Error ? error.message : "Não foi possível enviar a mensagem.",
-              );
+              setNotice({
+                text: "Não foi possível enviar a mensagem. Confira a conexão antes de reenviar.",
+                tone: "danger",
+                error,
+              });
           }),
       async () => {
         await operation.cancellation;
@@ -317,19 +322,25 @@ export function AssistantChatPanel({
     if (operation.threadId)
       operation.cancellation = cancelAssistantGeneration(operation.threadId).catch(() => undefined);
     operation.controller.abort();
-    setNotice("Geração interrompida.");
+    setNotice({ text: "Geração interrompida.", tone: "neutral" });
   }
 
   async function attach(file: File) {
     if (!/\.(txt|md)$/iu.test(file.name) || file.size > 160000) {
-      setNotice("Escolha um arquivo de texto ou Markdown de até 40 mil caracteres.");
+      setNotice({
+        text: "Escolha um arquivo de texto ou Markdown de até 40 mil caracteres.",
+        tone: "danger",
+      });
       return;
     }
     await file
       .text()
       .then((excerpt) => {
         if (excerpt.length > 40000 || attachments.length >= 5) {
-          setNotice("Anexe até cinco arquivos de até 40 mil caracteres cada.");
+          setNotice({
+            text: "Anexe até cinco arquivos de até 40 mil caracteres cada.",
+            tone: "danger",
+          });
           return undefined;
         }
         const attachment = {
@@ -339,11 +350,11 @@ export function AssistantChatPanel({
           excerpt,
         };
         setAttachments((current) => (current.length < 5 ? [...current, attachment] : current));
-        setNotice("");
+        setNotice({ text: "", tone: "neutral" });
         return undefined;
       })
       .catch(() => {
-        setNotice("Não foi possível ler o arquivo.");
+        setNotice({ text: "Não foi possível ler o arquivo.", tone: "danger" });
       });
   }
 
@@ -373,11 +384,11 @@ export function AssistantChatPanel({
                   return undefined;
                 })
                 .catch((error: unknown) =>
-                  setNotice(
-                    error instanceof Error
-                      ? error.message
-                      : "Não foi possível renomear a conversa.",
-                  ),
+                  setNotice({
+                    text: "Não foi possível renomear a conversa. Tente novamente.",
+                    tone: "danger",
+                    error,
+                  }),
                 );
             }}
           >
@@ -408,6 +419,7 @@ export function AssistantChatPanel({
             onClick={() => setTitle(thread.title)}
           >
             <span className="truncate">{thread.title}</span>
+            <Pencil size={13} aria-hidden="true" className="shrink-0 text-clinical-muted" />
           </button>
         ) : (
           <h1 className="mr-auto px-1 text-sm font-semibold">
@@ -428,6 +440,33 @@ export function AssistantChatPanel({
           Todos os chats
         </Link>
       </header>
+      {contextPatientId || contextConsultationId ? (
+        <p className="border-b border-clinical-border bg-clinical-surface-subtle px-3 py-1.5 text-xs text-clinical-muted sm:px-4">
+          Contexto:{" "}
+          {[
+            contextPatientId
+              ? `Paciente: ${
+                  contextPatient.isSuccess
+                    ? contextPatient.data.patient.fullName
+                    : contextPatient.isError
+                      ? "vinculado (nome indisponível)"
+                      : "carregando…"
+                }`
+              : null,
+            contextConsultationId
+              ? contextConsultation
+                ? `${contextConsultation.status === "in_progress" ? "Consulta em andamento" : "Consulta concluída"}: ${contextConsultation.title}`
+                : "Consulta vinculada"
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      ) : threadId && details.isPending ? (
+        <p className="border-b border-clinical-border bg-clinical-surface-subtle px-3 py-1.5 text-xs text-clinical-muted sm:px-4">
+          Carregando contexto da conversa…
+        </p>
+      ) : null}
       {filesOpen && (
         <aside
           aria-label="Arquivos da conversa"
@@ -452,48 +491,31 @@ export function AssistantChatPanel({
           )}
         </aside>
       )}
-      <div ref={scroll} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div
+        ref={scroll}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          pinnedToBottom.current =
+            element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+        }}
+      >
         {details.isError && (
-          <p role="alert" className="p-5 text-sm text-clinical-danger">
-            {details.error.message}
-          </p>
+          <div className="p-5">
+            <ErrorNotice
+              error={details.error}
+              message="Não foi possível carregar esta conversa."
+              onRetry={() => void details.refetch()}
+            />
+          </div>
         )}
-        {details.isPending && threadId && (
-          <output className="flex items-center gap-2.5 p-5 text-sm text-clinical-muted">
-            <DotCircle animation="load" size={20} decorative className="text-clinical-primary" />
-            <span>Carregando conversa…</span>
-          </output>
-        )}
+        {details.isPending && threadId && <MessagesSkeleton label="Carregando conversa" />}
         {!details.isError && (!threadId || thread) && !thread?.messages.length && !live && (
           <div className="m-auto w-full max-w-xl px-5 py-8">
-            <div className="mb-4 inline-flex rounded-2xl bg-clinical-accent-surface p-3 text-clinical-accent">
-              <MessageCircle size={24} />
-            </div>
-            <h2 className="text-xl font-semibold sm:text-2xl">Como posso ajudar?</h2>
+            <h2 className="text-xl font-semibold sm:text-2xl">Assistente Clínico</h2>
             <p className="mt-2 text-sm leading-6 text-clinical-muted">
               Apoio à decisão e redação clínica. Revise sempre antes de aplicar ao prontuário.
             </p>
-            <div className="mt-5 flex flex-wrap gap-2">
-              {actions.map(([key, label, Icon]) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={
-                    button +
-                    " border border-clinical-border aria-pressed:border-clinical-accent aria-pressed:bg-clinical-accent-surface"
-                  }
-                  aria-pressed={action === key}
-                  disabled={!permission}
-                  onClick={() => {
-                    setAction(action === key ? "general" : key);
-                    composer.current?.focus();
-                  }}
-                >
-                  <Icon size={15} />
-                  {label}
-                </button>
-              ))}
-            </div>
           </div>
         )}
         {(Boolean(thread?.messages.length) || live) && (
@@ -507,14 +529,10 @@ export function AssistantChatPanel({
                   {live.sent}
                 </p>
                 <div className="grid gap-2 px-1">
-                  <div
-                    className={`inline-flex w-fit items-center gap-2.5 rounded-xl border border-clinical-border/80 bg-clinical-surface-subtle/80 text-xs font-medium text-clinical-muted transition-[padding] duration-[var(--motion-duration-normal)] ${
-                      live.response ? "px-2.5 py-1.5" : "px-3.5 py-2.5"
-                    }`}
-                  >
+                  <div className="inline-flex h-11 w-fit items-center gap-2.5 rounded-xl border border-clinical-border/80 bg-clinical-surface-subtle/80 px-3.5 text-xs font-medium text-clinical-muted">
                     <NoiseRings
                       animation={live.response ? "stream" : effort === "high" ? "ponder" : "think"}
-                      size={live.response ? 22 : 34}
+                      size={24}
                       decorative
                       className="text-clinical-primary"
                     />
@@ -542,37 +560,65 @@ export function AssistantChatPanel({
         onSubmit={(event) => void submit(event)}
         className="mx-auto w-full max-w-3xl p-3 sm:px-5"
       >
-        {dictation.state === "unsupported" && (
-          <output>Ditado local em português indisponível neste navegador.</output>
-        )}
-        {dictation.state === "error" && (
-          <output>
-            Não foi possível usar o ditado local. Confira o microfone e o pacote de português do
-            navegador.
-          </output>
-        )}
-        {missingProvider && (
-          <p className="mb-2 rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
-            O Assistente usa o modelo de rascunho clínico. <AiSetupLink /> para enviar sua primeira
-            mensagem.
-          </p>
-        )}
-        {notice && (
-          <output className="block mb-2 rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
-            {notice}
-          </output>
-        )}
-        {scope?.promptId && (prompts.isError || (prompts.data && !promptText)) && (
-          <output className="block mb-2 text-sm text-clinical-danger">
-            Prompt salvo indisponível.
-          </output>
-        )}
-        {!permission && (
-          <output className="block mb-2 rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
-            Assistente sem autorização neste atendimento. A consulta deve estar ativa com escolha de
-            IA registrada; o histórico continua disponível.
-          </output>
-        )}
+        {/* One notice at a time in a reserved slot, so the composer never
+            moves; AI authorization states stay distinct (verifying/error are
+            never shown as denied). */}
+        <div className="mb-2 flex min-h-11 items-stretch">
+          {!permission && aiChoice.status === "verifying" && !details.isError ? (
+            <output className="flex w-full items-center rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
+              Verificando autorização de IA neste atendimento…
+            </output>
+          ) : !permission && aiChoice.status === "error" ? (
+            <div
+              role="alert"
+              className="w-full rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm"
+            >
+              <p>Não foi possível verificar a autorização de IA neste atendimento.</p>
+              <button
+                type="button"
+                className="mt-1 font-medium text-clinical-primary underline"
+                onClick={() => void aiChoice.query.refetch()}
+              >
+                Tentar novamente
+              </button>
+            </div>
+          ) : !permission && aiChoice.status === "denied" ? (
+            <output className="flex w-full items-center rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
+              Assistente sem autorização neste atendimento. A consulta deve estar ativa com escolha
+              de IA registrada; o histórico continua disponível.
+            </output>
+          ) : notice.text && notice.tone === "danger" ? (
+            <ErrorNotice
+              error={notice.error ?? notice.text}
+              message={notice.text}
+              className="w-full"
+            />
+          ) : missingProvider ? (
+            <p className="flex w-full items-center rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
+              <span>
+                O Assistente usa o modelo de rascunho clínico. <AiSetupLink /> para enviar sua
+                primeira mensagem.
+              </span>
+            </p>
+          ) : scope?.promptId && (prompts.isError || (prompts.data && !promptText)) ? (
+            <output className="flex w-full items-center rounded-lg bg-clinical-danger-surface px-3 py-2 text-sm text-clinical-danger-ink">
+              Prompt salvo indisponível.
+            </output>
+          ) : dictation.state === "error" ? (
+            <output className="flex w-full items-center rounded-lg bg-clinical-danger-surface px-3 py-2 text-sm text-clinical-danger-ink">
+              Não foi possível usar o ditado local. Confira o microfone e o pacote de português do
+              navegador.
+            </output>
+          ) : dictation.state === "unsupported" ? (
+            <output className="flex w-full items-center rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
+              Ditado local em português indisponível neste navegador.
+            </output>
+          ) : notice.text ? (
+            <output className="flex w-full items-center rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
+              {notice.text}
+            </output>
+          ) : null}
+        </div>
         <fieldset
           disabled={!permission}
           className="min-w-0 rounded-2xl border border-clinical-border bg-clinical-surface-elevated p-2 focus-within:border-clinical-accent"
@@ -652,6 +698,24 @@ export function AssistantChatPanel({
                 <Mic size={16} />
               )}
             </button>
+            <label className="flex items-center gap-1.5 text-xs text-clinical-muted">
+              Finalidade
+              <select
+                className={inputClass}
+                value={action}
+                disabled={!!live}
+                onChange={(event) => {
+                  const value = actions.find(([key]) => key === event.target.value)?.[0];
+                  if (value) setAction(value);
+                }}
+              >
+                {actions.map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="mr-auto flex items-center gap-1.5 text-xs text-clinical-muted">
               Esforço
               <select
@@ -663,9 +727,9 @@ export function AssistantChatPanel({
                   if (value === "low" || value === "medium" || value === "high") setEffort(value);
                 }}
               >
-                <option value="low">Baixo</option>
+                <option value="low">Baixo — resposta rápida</option>
                 <option value="medium">Médio</option>
-                <option value="high">Alto</option>
+                <option value="high">Alto — análise profunda, mais demorada</option>
               </select>
             </label>
             {live ? (
@@ -703,12 +767,15 @@ export function AssistantChatPanel({
               <div>
                 <p className="font-semibold">Prompts salvos</p>
                 {prompts.isPending && (
-                  <p className="flex items-center gap-1.5 text-clinical-muted">
-                    <DotCircle animation="load" size={16} decorative />
-                    <span>Carregando prompts…</span>
-                  </p>
+                  <RowsSkeleton label="Carregando prompts" rows={2} rowClassName="min-h-9" />
                 )}
-                {prompts.isError && <p>Não foi possível carregar os prompts.</p>}
+                {prompts.isError && (
+                  <ErrorNotice
+                    error={prompts.error}
+                    message="Não foi possível carregar os prompts salvos."
+                    onRetry={() => void prompts.refetch()}
+                  />
+                )}
                 {prompts.data?.length === 0 && <p>Nenhum prompt salvo.</p>}
                 <ul className="max-h-32 overflow-y-auto">
                   {prompts.data?.map((prompt) => (
@@ -725,7 +792,7 @@ export function AssistantChatPanel({
                           composer.current?.focus();
                         }}
                       >
-                        Preparar mensagem
+                        Inserir prompt
                       </button>
                     </li>
                   ))}

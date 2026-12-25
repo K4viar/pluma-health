@@ -17,7 +17,7 @@ import type {
 import { forwardRef } from "react";
 
 const buttonBase =
-  "btn-tactile inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[13px] font-medium tracking-[-0.01em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0";
+  "btn-tactile inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[13px] font-medium tracking-[-0.01em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0";
 
 export function Button({
   variant = "primary",
@@ -39,9 +39,9 @@ export function Button({
     ai: "btn-surface-press border border-clinical-accent/30 bg-clinical-accent-surface text-clinical-accent-ink hover:border-clinical-accent/55",
   }[variant];
   const sizeClass = {
-    sm: "min-h-9 px-2.5 text-xs md:min-h-7",
-    md: "px-3 md:min-h-8",
-    icon: "btn-tactile-icon size-9 shrink-0 md:size-8 md:min-h-8",
+    sm: "min-h-10 px-2.5 text-xs lg:min-h-7",
+    md: "px-3 lg:min-h-8",
+    icon: "btn-tactile-icon size-10 shrink-0 lg:size-8 lg:min-h-8",
   }[size];
 
   return (
@@ -62,7 +62,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
     return (
       <input
         ref={ref}
-        className={`min-h-9 md:min-h-8 ${controlBase} ${controlWidth(className)} ${className}`}
+        className={`min-h-10 lg:min-h-8 ${controlBase} ${controlWidth(className)} ${className}`}
         {...props}
       />
     );
@@ -88,7 +88,7 @@ export const FileInput = forwardRef<
 ) {
   return (
     <span
-      className={`flex min-h-9 w-full min-w-0 flex-wrap items-center gap-2 rounded-md border border-clinical-border-strong bg-clinical-surface px-2 py-1 text-sm text-clinical-text transition-[border-color,box-shadow] duration-[var(--motion-duration-fast)] has-[:disabled]:opacity-60 has-[:focus-visible]:border-clinical-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-clinical-primary/20 md:min-h-8 ${className}`}
+      className={`flex min-h-10 w-full min-w-0 flex-wrap items-center gap-2 rounded-md border border-clinical-border-strong bg-clinical-surface px-2 py-1 text-sm text-clinical-text transition-[border-color,box-shadow] duration-[var(--motion-duration-fast)] has-[:disabled]:opacity-60 has-[:focus-visible]:border-clinical-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-clinical-primary/20 lg:min-h-8 ${className}`}
     >
       <input ref={ref} type="file" className="sr-only" {...props} />
       <span
@@ -129,7 +129,7 @@ export function Select({
 }) {
   return (
     <select
-      className={`min-h-9 md:min-h-8 ${controlBase} ${controlWidth(className, fullWidth)} ${className}`}
+      className={`min-h-10 lg:min-h-8 ${controlBase} ${controlWidth(className, fullWidth)} ${className}`}
       {...props}
     />
   );
@@ -147,7 +147,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
     <section
-      className={`soft-shadow min-w-0 rounded-card border border-clinical-border bg-clinical-surface p-3 ${className}`}
+      className={`soft-shadow min-w-0 rounded-[18px] border border-clinical-border bg-clinical-surface p-3 ${className}`}
     >
       {children}
     </section>

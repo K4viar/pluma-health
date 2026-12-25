@@ -99,6 +99,10 @@ export function useClinicalMacros(enabled = true) {
   }
   return {
     macros,
+    // Personal macros live in the library; until it loads (or if it fails)
+    // the list shows only defaults and must not read as complete.
+    libraryPending: enabled && access !== null && templates.isPending,
+    libraryError: enabled ? templates.error : null,
     verifyMacro: async (id: string, revision: string) => {
       verify();
       const api = await libraryApi();

@@ -125,10 +125,7 @@ export function PatientRevisionPanel({
   const groups = [...new Set(filtered.map((option) => option.entityType))];
   return (
     <Panel>
-      <SectionHeader
-        title="Revisões clínicas"
-        description="Histórico completo de alterações registradas neste prontuário."
-      />
+      <SectionHeader title="Revisões clínicas" />
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Field label="Buscar registro">
           <Input

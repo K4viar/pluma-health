@@ -58,11 +58,14 @@ test("documents, exam requests, certificates, and print previews remain usable",
     .click();
   await expect(page.getByRole("dialog", { name: "Revisar e emitir solicitação" })).toBeHidden();
   await expect(page.getByRole("heading", { name: "Solicitações anteriores" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /^Hemograma, Glicemia/u })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Hemograma, Glicemia/u })).toBeVisible();
 
   await page.getByRole("tab", { name: "Resumo", exact: true }).click();
+  await page.getByRole("link", { name: "Ver exames", exact: true }).click();
   const examPrintPromise = page.context().waitForEvent("page");
-  await page.getByRole("link", { name: /Abrir documento e opções de entrega.*Hemograma/u }).click();
+  await page
+    .getByRole("link", { name: "Abrir documento e opções de entrega", exact: true })
+    .click();
   const examPrint = await examPrintPromise;
   await expectPrintPreview(examPrint, "Solicitação de exames", "exam");
   const examPath = apiBaseUrl + new URL(examPrint.url()).pathname.replace("/print/", "/api/");
@@ -92,10 +95,11 @@ test("documents, exam requests, certificates, and print previews remain usable",
     .fill("Resultado sem alterações relevantes.");
   await page.getByRole("button", { name: "Arquivar documento" }).click();
   await expect(page.getByRole("heading", { name: "Documentos arquivados" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "resultado-e2e" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^resultado-e2e/u })).toBeVisible();
   await page.getByRole("tab", { name: "Resumo", exact: true }).click();
+  await page.getByRole("link", { name: "Ver arquivos", exact: true }).click();
   const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: /Baixar arquivo.*resultado-e2e/u }).click();
+  await page.getByRole("link", { name: "Baixar arquivo", exact: true }).click();
   expect((await download).suggestedFilename()).toBe("resultado-e2e.txt");
   await expectNoSeriousAccessibilityViolations(page);
 

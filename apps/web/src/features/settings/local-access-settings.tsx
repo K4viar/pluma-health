@@ -1,10 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { Badge, Button, Field, Input, Panel } from "../../components/ui/primitives";
+import { Button, Field, Input, Panel } from "../../components/ui/primitives";
 import { clientRuntime } from "../../connection/runtime";
 import type { getEnvironment, getSettingsStatus } from "../../lib/api";
 import { ConnectPhoneDialogButton } from "./connect-qr-card";
 import { copyText } from "./copy-text";
+import { ErrorNotice } from "../ui-feedback";
 
 export function NetworkSettings({
   status,
@@ -13,44 +14,48 @@ export function NetworkSettings({
 }) {
   return (
     <Panel>
-      <h2 className="text-sm font-semibold md:text-base">Banco e rede</h2>
-      <dl className="mt-2 divide-y divide-clinical-border/60 text-xs">
-        <div className="flex items-baseline justify-between gap-3 py-1.5">
-          <dt className="text-clinical-muted">Banco</dt>
-          <dd className="truncate font-mono text-right text-clinical-text">
-            {status?.database.path ?? "—"}
-          </dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-3 py-1.5">
-          <dt className="text-clinical-muted">Armazenamento</dt>
-          <dd className="min-w-0 break-all font-mono text-right text-clinical-text">
-            {status?.database.driver ?? "—"}
-          </dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-3 py-1.5">
-          <dt className="text-clinical-muted">Servidor</dt>
-          <dd className="min-w-0 break-all font-mono text-right text-clinical-text">
-            {status?.network.host ?? "—"}
-          </dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-3 py-1.5">
-          <dt className="text-clinical-muted">Modo</dt>
-          <dd className="text-right font-medium text-clinical-text">
-            {status
-              ? {
-                  localhost: "Neste computador",
-                  lan: "Rede local",
-                  tailscale: "Tailscale",
-                  custom: "Personalizado",
-                }[status.network.mode]
-              : "—"}
-          </dd>
-        </div>
-      </dl>
-      <p className="mt-2 text-[11px] leading-relaxed text-clinical-muted">
-        Dados clínicos e perfis criptografados com AES-256-GCM antes da gravação. O cabeçalho SQLite
-        não contém prontuários nem credenciais.
-      </p>
+      <details>
+        <summary className="min-h-9 cursor-pointer rounded-sm py-1 text-sm font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
+          Detalhes técnicos
+        </summary>
+        <dl className="mt-2 divide-y divide-clinical-border/60 text-xs">
+          <div className="flex items-baseline justify-between gap-3 py-1.5">
+            <dt className="text-clinical-muted">Banco</dt>
+            <dd className="truncate font-mono text-right text-clinical-text">
+              {status?.database.path ?? "—"}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 py-1.5">
+            <dt className="text-clinical-muted">Armazenamento</dt>
+            <dd className="min-w-0 break-all font-mono text-right text-clinical-text">
+              {status?.database.driver ?? "—"}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 py-1.5">
+            <dt className="text-clinical-muted">Servidor</dt>
+            <dd className="min-w-0 break-all font-mono text-right text-clinical-text">
+              {status?.network.host ?? "—"}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 py-1.5">
+            <dt className="text-clinical-muted">Modo</dt>
+            <dd className="text-right font-medium text-clinical-text">
+              {status
+                ? {
+                    localhost: "Neste computador",
+                    lan: "Rede local",
+                    tailscale: "Tailscale",
+                    custom: "Personalizado",
+                  }[status.network.mode]
+                : "—"}
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-2 text-[11px] leading-relaxed text-clinical-muted">
+          Dados clínicos e perfis criptografados com AES-256-GCM antes da gravação. O cabeçalho
+          SQLite não contém prontuários nem credenciais.
+        </p>
+      </details>
     </Panel>
   );
 }
@@ -184,11 +189,7 @@ function TailscaleSetup({ localOrigin }: { localOrigin: string }) {
       ) : (
         <p role="alert">Informe uma porta entre 1 e 65535.</p>
       )}
-      {copy.error ? (
-        <p role="alert" className="text-clinical-danger-ink">
-          {copy.error.message}
-        </p>
-      ) : null}
+      <ErrorNotice error={copy.error} message="Não foi possível copiar o endereço." />
     </section>
   );
 }
@@ -198,12 +199,13 @@ function EndpointRow({ label, provider, url }: { label: string; provider: string
   const probe = useMutation({
     mutationFn: () => clientRuntime.probeEndpoint(url),
   });
-  const tone = provider === "tailscale" ? "green" : provider === "lan" ? "blue" : "slate";
   return (
     <div className="rounded-lg border border-clinical-border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-medium">{label}</p>
-        <Badge tone={tone}>{provider === "loopback" ? "Uso local" : "HTTPS"}</Badge>
+        <span className="text-xs text-clinical-muted">
+          {provider === "loopback" ? "Uso local" : "HTTPS"}
+        </span>
       </div>
       <p className="mt-1 break-all text-clinical-muted">{url}</p>
       <div className="mt-2 flex flex-wrap gap-2">

@@ -21,6 +21,7 @@ import {
   useAsyncClinicalEvaluation,
   useCalculatorCaseState,
   useLeanDescriptor,
+  CalculatorLoadingInline,
 } from "../../../../../shared/components/calculator/index";
 
 import { CURRENT_GUIDELINE_NOTE, getHeartPresentation, LIMITATIONS, SCORE_GROUPS } from "./content";
@@ -183,7 +184,7 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
               </CalculatorNote>
             ) : (
               <CalculatorNote tone="neutral">
-                <output>Carregando opções…</output>
+                <CalculatorLoadingInline>Carregando opções…</CalculatorLoadingInline>
               </CalculatorNote>
             )}
           </CalculatorStack>

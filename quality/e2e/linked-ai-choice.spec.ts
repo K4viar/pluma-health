@@ -101,7 +101,11 @@ test("linked assistant dictation stops on refusal and closure; historical conver
   await expect(composer).toBeDisabled({ timeout: 10_000 });
   await expect(page.locator("body")).toHaveAttribute("data-local-dictation-stops", "2");
   await page.goto("/capture/" + consultation.id);
-  await expect(page.getByText("Este atendimento já foi concluído.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Este atendimento já foi concluído. Não é possível gravar nesta captura.", {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Iniciar gravação" })).toHaveCount(0);
   await page.goto("/chat?new=1");
   await expect(composer).toBeEnabled();

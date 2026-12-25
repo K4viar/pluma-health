@@ -264,7 +264,6 @@ export function CertificatePanel({
       >
         <SectionHeader
           title="Atestados"
-          description="Revise identidade e conteúdo antes de emitir."
           action={
             showHistory && !consultationId ? (
               <SectionJump id="certificates-history">
@@ -276,36 +275,34 @@ export function CertificatePanel({
       </div>
       {canWrite ? (
         <>
-          {editingId ? (
-            <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
-              Editando um atestado emitido. A alteração criará uma revisão auditável.
-            </div>
-          ) : null}
-          {consultationId ? (
-            <output className="block mb-3 text-xs text-clinical-muted">
-              {clinicalFormDraftLabel(formDraft.status)}
-            </output>
-          ) : null}
-          {formDraft.error ? (
-            <div
-              className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
-              role="alert"
-            >
-              <p>{formDraft.error}</p>
-              <Button
-                className="mt-2"
-                variant="secondary"
-                onClick={() => void formDraft.retry().catch(() => undefined)}
+          <div className="grid min-h-16 content-center">
+            {editingId ? (
+              <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
+                Editando um atestado emitido. A alteração criará uma revisão auditável.
+              </div>
+            ) : null}
+            {consultationId ? (
+              <output className="block mb-3 text-xs text-clinical-muted">
+                {clinicalFormDraftLabel(formDraft.status)}
+              </output>
+            ) : null}
+            {formDraft.error ? (
+              <div
+                className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
+                role="alert"
               >
-                Tentar proteger novamente
-              </Button>
-            </div>
-          ) : null}
-          <div
-            className={
-              consultationId ? "grid min-w-0 gap-3" : "grid min-w-0 gap-3 xl:grid-cols-[1fr_0.9fr]"
-            }
-          >
+                <p>{formDraft.error}</p>
+                <Button
+                  className="mt-2"
+                  variant="secondary"
+                  onClick={() => void formDraft.retry().catch(() => undefined)}
+                >
+                  Tentar proteger novamente
+                </Button>
+              </div>
+            ) : null}
+          </div>
+          <div className="grid min-w-0 gap-3">
             <div className="grid gap-3">
               <Field label="Tipo">
                 <Select
@@ -405,13 +402,6 @@ export function CertificatePanel({
                   </Button>
                 ) : null}
               </div>
-            </div>
-            <div className="rounded-md border border-clinical-border bg-clinical-surface-subtle p-4 text-sm text-clinical-text">
-              <h3 className="mb-3 font-semibold">Conferência de conteúdo</h3>
-              <p>
-                A versão completa, com tipo, período, identidade e texto, será preparada pelo
-                servidor para revisão antes de confirmar.
-              </p>
             </div>
           </div>
         </>

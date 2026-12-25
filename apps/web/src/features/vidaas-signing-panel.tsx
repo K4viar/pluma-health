@@ -22,6 +22,7 @@ import { getActiveApiBaseUrl } from "../lib/api/client";
 import { useAccessScope } from "../lib/access-scope";
 import { listPatientDocuments, queryKeys } from "../lib/api";
 import { activeSignedDocument } from "@pluma/client-runtime/operations";
+import { CheckmarkDraw } from "@pluma/ui";
 import { Button, Field, FileInput, LoadingNotice, Select } from "../components/ui/primitives";
 import { signSerproHash } from "./serpro-local-signer";
 import { encodeQrMatrix, qrMatrixToSvgPath } from "../lib/qr-svg";
@@ -835,10 +836,13 @@ function SigningPanel({
       )}
       {state.stage === "complete" && (
         <>
-          <p>
-            {state.detachedSignatureDocumentId
-              ? "PDF e assinatura destacada verificados e arquivados. Entregue os dois arquivos juntos."
-              : "PDF assinado, verificado e arquivado com a evidência de validação."}
+          <p className="flex items-center gap-2">
+            <CheckmarkDraw size={22} />
+            <span>
+              {state.detachedSignatureDocumentId
+                ? "PDF e assinatura destacada verificados e arquivados. Entregue os dois arquivos juntos."
+                : "PDF assinado, verificado e arquivado com a evidência de validação."}
+            </span>
           </p>
           <SignedPdfActions
             documentId={state.documentId}

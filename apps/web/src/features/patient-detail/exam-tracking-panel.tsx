@@ -1,4 +1,5 @@
 import { useConfirmDialog } from "../../components/confirm-dialog";
+import { PanelSkeleton } from "../../components/page-skeleton";
 import { RevisionHistory } from "./revision-history";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -50,7 +51,7 @@ export function ExamTrackingPanel({
     <section aria-label="Acompanhamento de exames" className="grid gap-3">
       <h3 className="font-semibold">Acompanhamento de exames</h3>
       {list.isPending ? (
-        <p>Carregando acompanhamento…</p>
+        <PanelSkeleton rows={2} label="Carregando acompanhamento" />
       ) : list.error ? (
         <p role="alert">{formatUserError(list.error)}</p>
       ) : list.data.items.length === 0 ? (

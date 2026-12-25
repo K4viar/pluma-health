@@ -17,6 +17,9 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Action, Field, Message, Section, SelectField } from "../../ui";
+import { useClinicalAlert } from "../../clinical-alert";
+import { FeedbackSlot, useSuccessNotice } from "../../feedback";
+import { Skeleton } from "../../skeleton";
 import { ClinicalTrends } from "./clinical-trends";
 import { LabImport } from "./lab-import";
 import type { PatientPanelProps } from "./types";
@@ -46,6 +49,8 @@ function ScopedLabsPanel({
     queryKey: key,
     queryFn: () => hub.clinical.getPatientLongitudinalContext(patient.id),
   });
+  const success = useSuccessNotice();
+  const showAlert = useClinicalAlert();
   const [editing, setEditing] = useState<typeof VersionedEncounterLabResult.Type | null>();
   const [form, setForm] = useState(() => ({ ...manualLabForm(), reason: "", requestId: "" }));
   const begin = (lab: typeof VersionedEncounterLabResult.Type | null) => {
@@ -82,6 +87,7 @@ function ScopedLabsPanel({
       });
     },
     onSuccess: async () => {
+      success.show(editing ? "Correção salva" : "Resultado salvo");
       setEditing(undefined);
       await queries.invalidateQueries({ queryKey: ["chart", patient.id] });
     },
@@ -106,30 +112,42 @@ function ScopedLabsPanel({
             onSaved={() => queries.invalidateQueries({ queryKey: ["chart", patient.id] })}
           />
         )}
+      {history.isPending && <Skeleton format="list" rows={2} />}
       {history.error && <Message error>{history.error.message}</Message>}
-      {history.data?.labs.map((lab) => (
-        <Section key={lab.id} title={labAnalyteLabel(lab.analyte)}>
-          <Message>{`${labValueLabel(lab.value, lab.unit)} · ${labCollectionDateLabel(lab.measuredAt)}`}</Message>
-          {lab.pendingConflict && (
-            <Message error>
-              Versão comum anterior; há correções divergentes. Consulte as versões em Revisões.
-            </Message>
-          )}
-          {lab.ocrSource?.referenceRange ? (
-            <Message muted>{`Ref.: ${lab.ocrSource.referenceRange}`}</Message>
-          ) : null}
-          {canWrite && editing === undefined && (
-            <Action
-              label="Corrigir resultado"
-              disabled={!lab.sourceHead || !!lab.pendingConflict}
-              secondary
-              onPress={() => begin(lab)}
-            />
-          )}
-        </Section>
-      ))}
+      {history.isSuccess && history.data.labs.length === 0 && (
+        <Message muted>Nenhum resultado laboratorial registrado.</Message>
+      )}
+      {history.data?.labs.map((lab) => {
+        const canCorrect =
+          canWrite && editing === undefined && Boolean(lab.sourceHead) && !lab.pendingConflict;
+        return (
+          <Section
+            key={lab.id}
+            title={labAnalyteLabel(lab.analyte)}
+            accessibilityLabel={
+              canCorrect ? "Corrigir resultado de " + labAnalyteLabel(lab.analyte) : undefined
+            }
+            onPress={canCorrect ? () => begin(lab) : undefined}
+          >
+            <Message
+              strong
+            >{`${labValueLabel(lab.value, lab.unit)} · ${labCollectionDateLabel(lab.measuredAt)}`}</Message>
+            {lab.pendingConflict && (
+              <Message error>
+                Versão comum anterior; há correções divergentes. Consulte as versões em Revisões.
+              </Message>
+            )}
+            {lab.ocrSource?.referenceRange ? (
+              <Message muted>{`Ref.: ${lab.ocrSource.referenceRange}`}</Message>
+            ) : null}
+          </Section>
+        );
+      })}
       {canWrite && editing === undefined && (
-        <Action label="Registrar resultado" onPress={() => begin(null)} />
+        <>
+          <Action label="Registrar resultado" onPress={() => begin(null)} />
+          <FeedbackSlot success={success.notice} />
+        </>
       )}
       {editing !== undefined && (
         <>
@@ -219,7 +237,16 @@ function ScopedLabsPanel({
             />
           )}
           <Action
-            label={editing ? "Salvar correção" : "Salvar resultado"}
+            label={
+              save.isPending
+                ? editing
+                  ? "Salvando correção…"
+                  : "Salvando resultado…"
+                : editing
+                  ? "Salvar correção"
+                  : "Salvar resultado"
+            }
+            loading={save.isPending}
             disabled={save.isPending}
             onPress={() => save.mutate()}
           />
@@ -227,9 +254,24 @@ function ScopedLabsPanel({
             label="Cancelar"
             secondary
             disabled={save.isPending}
-            onPress={() => setEditing(undefined)}
+            onPress={() => {
+              const dirty =
+                form.analyte.trim() || form.value.trim() || form.unit.trim() || form.reason.trim();
+              if (!dirty) {
+                setEditing(undefined);
+                return;
+              }
+              showAlert(
+                "Descartar o resultado em edição?",
+                "Os dados informados ainda não foram salvos e serão perdidos.",
+                [
+                  { text: "Continuar editando", style: "cancel" },
+                  { text: "Descartar", style: "destructive", onPress: () => setEditing(undefined) },
+                ],
+              );
+            }}
           />
-          {save.error && <Message error>{save.error.message}</Message>}
+          <FeedbackSlot success={success.notice} error={save.error?.message} />
         </>
       )}
     </Section>

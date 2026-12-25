@@ -1,7 +1,7 @@
 import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
 import { Plus, Search } from "lucide-react";
+import { useState } from "react";
 import { Button, Input, Select } from "../../components/ui/primitives";
-import { groupTone } from "./patient-groups";
 import type { usePatientDirectory } from "./use-patient-directory";
 
 const fields = [
@@ -11,7 +11,7 @@ const fields = [
   ["email", "sem e-mail"],
 ] as const;
 const pillBase =
-  "inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-clinical-border px-3 text-sm focus-visible:outline-2 focus-visible:outline-clinical-primary aria-pressed:bg-clinical-primary aria-pressed:text-clinical-primary-foreground";
+  "inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-clinical-border px-3 text-sm focus-visible:outline-2 focus-visible:outline-clinical-primary aria-pressed:bg-clinical-primary aria-pressed:text-clinical-primary-foreground";
 
 export function PatientFilters({
   directory,
@@ -37,6 +37,8 @@ export function PatientFilters({
     group,
     counts,
   } = directory;
+  const [filtersOpen, setFiltersOpen] = useState(() => Boolean(missing) || order !== "recent");
+  const activeFilters = (missing ? 1 : 0) + (order !== "recent" ? 1 : 0);
   return (
     <section
       className="grid gap-4 rounded-2xl border border-clinical-border bg-clinical-surface p-4"
@@ -62,18 +64,6 @@ export function PatientFilters({
             }}
           />
         </div>
-        <Select
-          aria-label="Ordenar pacientes"
-          className="sm:w-56"
-          value={order}
-          onChange={(event) => {
-            setOrder(event.target.value === "name" ? "name" : "recent");
-            setOffset(0);
-          }}
-        >
-          <option value="recent">Mais recentes primeiro</option>
-          <option value="name">Nome A–Z</option>
-        </Select>
       </div>
       <div className="flex flex-wrap items-center gap-2" aria-label="Grupos de pacientes">
         <button
@@ -89,7 +79,7 @@ export function PatientFilters({
         </button>
         {groups.map((item) => (
           <button
-            className={`${pillBase} ${groupTone(item.color)}`}
+            className={pillBase}
             type="button"
             key={item.id}
             aria-pressed={groupId === item.id}
@@ -113,26 +103,49 @@ export function PatientFilters({
           </Button>
         )}
       </div>
-      <div
-        className="flex flex-wrap gap-2 border-t border-clinical-border pt-3"
-        aria-label="Dados cadastrais faltantes"
+      <details
+        className="border-t border-clinical-border pt-3"
+        open={filtersOpen}
+        onToggle={(event) => setFiltersOpen(event.currentTarget.open)}
       >
-        {fields.map(([field, label]) => (
-          <button
-            className={pillBase}
-            type="button"
-            key={field}
-            aria-pressed={missing === field}
-            disabled={!counts}
-            onClick={() => {
-              setMissing(missing === field ? undefined : field);
+        <summary className="min-h-10 cursor-pointer py-2 text-sm font-medium">
+          Filtros{activeFilters ? ` · ${activeFilters} ativo${activeFilters > 1 ? "s" : ""}` : ""}
+        </summary>
+        <div className="mt-3 grid gap-3">
+          <Select
+            aria-label="Ordenar pacientes"
+            className="sm:w-56"
+            value={order}
+            onChange={(event) => {
+              setOrder(event.target.value === "name" ? "name" : "recent");
               setOffset(0);
             }}
           >
-            <span className="font-semibold tabular-nums">{counts?.[field] ?? "–"}</span> {label}
-          </button>
-        ))}
-      </div>
+            <option value="recent">Mais recentes primeiro</option>
+            <option value="name">Nome A–Z</option>
+          </Select>
+          <div className="flex flex-wrap gap-2" aria-label="Dados cadastrais faltantes">
+            {fields.map(([field, label]) => (
+              <button
+                className={pillBase}
+                type="button"
+                key={field}
+                aria-pressed={missing === field}
+                disabled={!counts}
+                onClick={() => {
+                  setMissing(missing === field ? undefined : field);
+                  setOffset(0);
+                }}
+              >
+                {counts ? (
+                  <span className="font-semibold tabular-nums">{counts[field]}</span>
+                ) : null}{" "}
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </details>
       {groupsQuery.error && (
         <p role="alert" className="text-sm text-clinical-muted">
           {groupsQuery.error.message}

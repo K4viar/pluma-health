@@ -117,7 +117,7 @@ async function exerciseResponsiveFlow(page: Page, width: 390 | 768 | 1440): Prom
 
   const helpButton = page.getByRole("button", { name: "Ajuda" });
   await helpButton.click();
-  const helpDialog = page.getByRole("dialog", { name: "Ajuda rápida" });
+  const helpDialog = page.getByRole("dialog", { name: "Ajuda e atalhos" });
   await expect(helpDialog).toBeVisible();
   await page.keyboard.press("Shift+Tab");
   await expect(helpDialog.getByRole("button", { name: "Fechar" })).toBeFocused();

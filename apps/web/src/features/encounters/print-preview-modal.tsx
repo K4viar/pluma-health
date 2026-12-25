@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Printer, Share2 } from "lucide-react";
 import { Button } from "../../components/ui/primitives";
@@ -9,7 +9,10 @@ import { clientRuntime } from "../../connection/runtime";
 import { useAbortableRequest } from "../../lib/use-abortable-request";
 import { hasSourceArchive, matchesPaperOutput } from "@pluma/client-runtime/document-handover";
 import type { Patient } from "../patient-detail/types";
-import { ShareSignedDocumentsDialog, type ShareableSignedDocument } from "./patient-document-share";
+import {
+  ShareSignedDocumentsContent,
+  type ShareableSignedDocument,
+} from "./patient-document-share";
 
 type PaperOutput = Exclude<Awaited<ReturnType<typeof getDocumentOutput>>, { status: "blocked" }>;
 
@@ -73,6 +76,21 @@ export function PrintPreviewModal({
   const papers = candidates.filter((doc) => doc.mode === "paper");
   const [selected, setSelected] = useState(() => new Set(papers.map(({ id }) => id)));
   const [sharing, setSharing] = useState(false);
+  const shareButtonRef = useRef<HTMLButtonElement>(null);
+  const backToPreviewRef = useRef<HTMLButtonElement>(null);
+  const returnShareFocus = useRef(false);
+  useEffect(() => {
+    if (sharing) {
+      backToPreviewRef.current?.focus();
+    } else if (returnShareFocus.current) {
+      returnShareFocus.current = false;
+      shareButtonRef.current?.focus();
+    }
+  }, [sharing]);
+  const backToPreview = () => {
+    returnShareFocus.current = true;
+    setSharing(false);
+  };
   const [preview, setPreview] = useState<readonly PaperOutput[]>([]);
   const [printing, setPrinting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -119,7 +137,13 @@ export function PrintPreviewModal({
       ref={(dialog) => {
         if (dialog && !dialog.open) dialog.showModal();
       }}
-      onCancel={close}
+      onCancel={(event) => {
+        // Esc leaves the delivery state first; only then closes the preview.
+        if (sharing) {
+          event.preventDefault();
+          backToPreview();
+        } else close();
+      }}
       aria-labelledby="encounter-print-title"
       className="m-auto max-h-[94dvh] w-[min(96vw,76rem)] overflow-auto rounded-xl border border-clinical-border bg-clinical-surface p-0 text-clinical-text shadow-xl backdrop:bg-black/60"
     >
@@ -133,8 +157,13 @@ export function PrintPreviewModal({
       }`}</style>
       <header className="no-print flex flex-wrap items-center gap-2 border-b border-clinical-border p-4">
         <h2 id="encounter-print-title" className="mr-auto text-lg font-semibold">
-          Prévia de impressão
+          {sharing ? "Entregar documentos ao paciente" : "Prévia de impressão"}
         </h2>
+        {sharing ? (
+          <Button ref={backToPreviewRef} variant="secondary" onClick={backToPreview}>
+            Voltar à prévia
+          </Button>
+        ) : null}
         <Button
           variant="secondary"
           onClick={() => {
@@ -144,8 +173,9 @@ export function PrintPreviewModal({
         >
           Fechar
         </Button>
-        {candidates.length > 0 && (
+        {!sharing && candidates.length > 0 && (
           <Button
+            ref={shareButtonRef}
             variant="secondary"
             data-testid="print-modal-share-patient"
             onClick={() => setSharing(true)}
@@ -154,22 +184,31 @@ export function PrintPreviewModal({
             <Share2 size={16} /> Entregar ao paciente
           </Button>
         )}
-        <Button disabled={!selectedPapers.length || busy} onClick={() => void prepare(false)}>
-          Conferir emissão em papel
-        </Button>
-        <Button
-          data-testid="print-reviewed-paper"
-          disabled={!selectedPapers.length || !previewMatches || busy}
-          onClick={() => void prepare(true)}
-        >
-          <Printer size={16} /> Imprimir para assinatura manuscrita
-        </Button>
+        {!sharing && (
+          <>
+            <Button disabled={!selectedPapers.length || busy} onClick={() => void prepare(false)}>
+              Conferir emissão em papel
+            </Button>
+            <Button
+              data-testid="print-reviewed-paper"
+              disabled={!selectedPapers.length || !previewMatches || busy}
+              onClick={() => void prepare(true)}
+            >
+              <Printer size={16} /> Imprimir para assinatura manuscrita
+            </Button>
+          </>
+        )}
       </header>
-      <div className="no-print grid gap-4 p-4">
+      {sharing && candidates.length > 0 ? (
+        <div className="no-print grid gap-4 p-4" data-testid="share-signed-documents-dialog">
+          <p className="text-sm">Paciente selecionado: {patient.fullName}</p>
+          <ShareSignedDocumentsContent documents={candidates} />
+        </div>
+      ) : null}
+      <div className={sharing ? "hidden" : "no-print grid gap-4 p-4"}>
         <p>
-          Somente documentos revisados para papel podem ser impressos aqui. Para entrega eletrônica,
-          utilize o original assinado e verificado. Registros internos e legados permanecem no
-          prontuário.
+          Somente documentos revisados para papel podem ser impressos aqui; para entrega eletrônica,
+          utilize o original assinado e verificado.
         </p>
         {papers.length > 0 ? (
           <fieldset className="grid gap-2">
@@ -200,7 +239,7 @@ export function PrintPreviewModal({
       </div>
       <section
         aria-label="Prévia A4"
-        className="paper-output grid gap-4 p-4 print:p-0"
+        className={sharing ? "hidden" : "paper-output grid gap-4 p-4 print:p-0"}
         data-authorized-print={printing}
       >
         {previewMatches &&
@@ -222,13 +261,6 @@ export function PrintPreviewModal({
             </article>
           ))}
       </section>
-      {sharing && candidates.length > 0 && (
-        <ShareSignedDocumentsDialog
-          patientName={patient.fullName}
-          documents={candidates}
-          onClose={() => setSharing(false)}
-        />
-      )}
     </dialog>,
     document.body,
   );

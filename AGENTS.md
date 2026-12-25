@@ -65,6 +65,7 @@ Read the matching doc before changing code in that area:
 | Local, LAN, Tailscale & QR access | [access-local.md](docs/access-local.md) |
 | Security boundaries & compliance claims | [security-compliance.md](docs/security-compliance.md) |
 | Multiplatform parity (Web / Electron / Android) | [multiplatform-parity.md](docs/architecture/multiplatform-parity.md) |
+| UI design rules (unslop + interaction details guides) & UI audit | [guia-ui-unslop.md](docs/design/guia-ui-unslop.md), [guia-ui-detalhes.md](docs/design/guia-ui-detalhes.md), [auditoria-ui-2026-12-24.md](docs/design/auditoria-ui-2026-12-24.md) |
 
 ## Scope and stack
 

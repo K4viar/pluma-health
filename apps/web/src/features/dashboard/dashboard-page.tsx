@@ -1,9 +1,9 @@
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { Skeleton } from "@pluma/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { DashboardSkeleton } from "../../components/page-skeleton";
 import { Button } from "../../components/ui/primitives";
 import { getDashboardQueue, getSession, queryKeys } from "../../lib/api";
 import { useAppointmentActions } from "../agenda/appointment-actions";
@@ -18,7 +18,7 @@ export function DashboardPage() {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
     return () => window.clearInterval(timer);
   }, []);
-  const [queueFilter, setQueueFilter] = useState(0);
+  const [showForm, setShowForm] = useState(false);
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const user = session.data?.user;
   const role = user?.role ?? "viewer";
@@ -61,31 +61,29 @@ export function DashboardPage() {
           <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
             Painel do dia
           </h1>
-          <p className="hidden text-xs text-clinical-muted sm:block">
-            Atendimentos de hoje e o próximo horário.
-          </p>
         </div>
-        <Link
-          to="/patients"
-          className="btn-primary btn-tactile inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium md:min-h-8 md:text-[13px]"
-        >
-          <Search size={14} />
-          Buscar paciente
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {canWrite && !showForm ? (
+            <Button type="button" onClick={() => setShowForm(true)}>
+              Novo agendamento
+            </Button>
+          ) : null}
+          <Link
+            to="/patients"
+            className="btn-tactile inline-flex min-h-8 border border-clinical-border-strong bg-clinical-surface text-clinical-text hover:bg-clinical-surface-subtle items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium md:min-h-8 md:text-[13px]"
+          >
+            <Search size={14} />
+            Buscar paciente
+          </Link>
+        </div>
       </div>
 
-      {user && roleHasPermission(role, "settings:manage") && (
-        <LocalResourceOnboarding key={user.id} userId={user.id} />
-      )}
       {dashboard.isLoading ? (
-        <output className="grid gap-2.5 md:gap-3">
-          <span className="sr-only">Carregando painel...</span>
-          <Skeleton className="h-40 w-full" />
-        </output>
+        <DashboardSkeleton withForm={canWrite} />
       ) : (
         <div
           className={
-            canWrite
+            canWrite && showForm
               ? "grid min-w-0 gap-2.5 md:gap-3 xl:grid-cols-[1.25fr_0.75fr]"
               : "grid min-w-0 gap-2.5 md:gap-3"
           }
@@ -96,13 +94,15 @@ export function DashboardPage() {
             canWrite={canWrite}
             nextAppointmentId={nextAppointmentId}
             now={now}
-            queueFilter={queueFilter}
-            setQueueFilter={setQueueFilter}
           />
-          {canWrite ? (
+          {canWrite && showForm ? (
             <AppointmentForm canRegisterPatient={roleHasPermission(role, "patients:write")} />
           ) : null}
         </div>
+      )}
+      {/* Below the queue: resolving late must not push today's list down. */}
+      {user && roleHasPermission(role, "settings:manage") && (
+        <LocalResourceOnboarding key={user.id} userId={user.id} />
       )}
     </div>
   );

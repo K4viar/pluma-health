@@ -4,9 +4,11 @@ import type { NativeBackupPolicy, NativeJobSummary } from "@pluma/contracts/vaul
 import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
 import { newId } from "@pluma/shared/ids";
 import { ArcRings } from "@pluma/ui";
-import { Button, Field, FileInput, Input, Panel } from "../components/ui/primitives";
+import { useConfirmDialog } from "../components/confirm-dialog";
+import { Button, Field, FileInput, Input, LoadingNotice, Panel } from "../components/ui/primitives";
 import { nativeBackups } from "../lib/api/native-backups";
 import { queryKeys } from "../lib/api/query-keys";
+import { ErrorNotice } from "./ui-feedback";
 
 type PreflightSource =
   | { kind: "upload"; uploadId: string }
@@ -18,6 +20,7 @@ type RestoreDraft =
   | { kind: "preflight"; source: PreflightSource; jobId: string; confirmation: string };
 
 export function NativeBackupPanel() {
+  const { confirm, dialog } = useConfirmDialog();
   const client = useQueryClient();
   const policy = useQuery({
     queryKey: queryKeys.backupPolicy,
@@ -110,15 +113,6 @@ export function NativeBackupPanel() {
     (source.kind === "path" && policy.data?.canUseLocalPaths && source.path.trim().length > 0)
       ? source
       : null;
-  const failure =
-    create.error ??
-    archive.error ??
-    upload.error ??
-    preflight.error ??
-    apply.error ??
-    discard.error ??
-    jobs.error ??
-    policy.error;
   const managed = policy.data?.managed === true;
   const history = jobs.data?.jobs ?? [];
   const clinicalVersions = history.filter(
@@ -138,15 +132,42 @@ export function NativeBackupPanel() {
   const recoveryJobs = history.filter(
     (job) => !(job.result?.type === "snapshot" && job.result.clinicalArchive),
   );
+  // Until policy and jobs resolve, managed/empty/actionable states would be
+  // guesses; show loading (or the load error) instead of a false empty state.
+  if (policy.data === undefined || jobs.data === undefined) {
+    const loadError = policy.error ?? jobs.error;
+    return (
+      <Panel>
+        {loadError ? (
+          <>
+            <p role="alert" className="mb-2 text-sm text-clinical-danger-ink">
+              Não foi possível consultar as cópias de segurança.
+            </p>
+            <Button
+              variant="secondary"
+              disabled={policy.isFetching || jobs.isFetching}
+              onClick={() => {
+                void policy.refetch();
+                void jobs.refetch();
+              }}
+            >
+              Tentar novamente
+            </Button>
+          </>
+        ) : (
+          <LoadingNotice kind="load">Consultando cópias de segurança…</LoadingNotice>
+        )}
+      </Panel>
+    );
+  }
   return (
     <div className="grid gap-6">
+      {dialog}
       {!managed && (
         <Panel>
           <h2 className="text-lg font-semibold">Histórico dos prontuários</h2>
           <p className="mt-2 text-sm text-clinical-muted">
-            Repositório clínico incremental (.plumaclinical). Preserva registros concluídos,
-            documentos aprovados, adendos e arquivos clínicos. Cada alteração relevante gera uma
-            versão; quando nada muda, a versão existente é verificada. Não restaura contas nem
+            Versões dos prontuários concluídos e documentos aprovados. Não restaura contas nem
             configurações do aplicativo.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
@@ -154,7 +175,7 @@ export function NativeBackupPanel() {
               disabled={archive.isPending || !policy.data?.policy.clinicalArchive}
               onClick={() => archive.mutate()}
             >
-              Registrar versão agora
+              {archive.isPending ? "Registrando versão…" : "Registrar versão agora"}
             </Button>
           </div>
           {!policy.data?.policy.clinicalArchive && (
@@ -162,11 +183,21 @@ export function NativeBackupPanel() {
               Configure o histórico clínico abaixo para começar.
             </p>
           )}
-          <ul className="mt-4 grid gap-3">
+          <ErrorNotice
+            error={archive.error}
+            message="Não foi possível registrar a versão clínica."
+            className="mt-3"
+          />
+          <ul className="mt-4 grid min-h-24 content-start gap-3">
             {clinicalVersions.slice(0, 8).map((job) => (
               <JobRow key={job.id} job={job} restoreBusy={restoreBusy} onRestore={() => {}} />
             ))}
           </ul>
+          {clinicalVersions.length > 8 && (
+            <p className="mt-2 text-sm text-clinical-muted">
+              Mostrando as 8 versões mais recentes de {clinicalVersions.length}.
+            </p>
+          )}
           {clinicalVersions.length === 0 && (
             <p className="mt-2 text-sm text-clinical-muted">Nenhuma versão clínica publicada.</p>
           )}
@@ -175,9 +206,8 @@ export function NativeBackupPanel() {
       <Panel>
         <h2 className="text-lg font-semibold">Recuperação do aplicativo e do cofre</h2>
         <p className="mt-2 text-sm text-clinical-muted">
-          A cópia completa (.plumavault) restaura o cofre operacional: contas, configurações e todos
-          os dados persistidos, inclusive transcrições e rascunhos. Use um destino separado do
-          histórico clínico. Guarde a senha de recuperação fora deste computador.
+          A cópia completa restaura contas, configurações e todos os dados, inclusive transcrições e
+          rascunhos. Guarde a senha de recuperação fora deste computador.
         </p>
         {managed && (
           <p className="mt-2 text-sm text-clinical-muted">
@@ -194,20 +224,45 @@ export function NativeBackupPanel() {
         <div className="mt-4 flex flex-wrap gap-2">
           <Button onClick={() => create.mutate()} disabled={create.isPending}>
             {create.isPending ? <ArcRings animation="transfer" size={16} decorative /> : null}
-            Criar cópia completa agora
+            {create.isPending ? "Criando cópia completa…" : "Criar cópia completa agora"}
           </Button>
           {!managed && (
-            <Button variant="secondary" onClick={() => discard.mutate()} disabled={restoreBusy}>
+            <Button
+              variant="secondary"
+              disabled={restoreBusy}
+              onClick={async () => {
+                const confirmed = await confirm({
+                  title: "Descartar prévias pendentes?",
+                  description:
+                    "As prévias de restauração e os arquivos temporários que você enviou serão descartados. As cópias de segurança e a fila de replicação serão mantidas.",
+                  confirmLabel: "Descartar prévias",
+                  tone: "danger",
+                });
+                if (confirmed) discard.mutate();
+              }}
+            >
               Descartar minhas prévias pendentes
             </Button>
           )}
         </div>
-        {failure ? (
-          <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
-            {failure.message}
-          </p>
+        <ErrorNotice
+          error={create.error ?? discard.error}
+          message="Não foi possível concluir a operação de cópia. Nenhuma cópia foi alterada."
+          className="mt-3"
+        />
+        <ErrorNotice
+          error={jobs.error ?? policy.error}
+          message="Não foi possível carregar as cópias e a rotina de backup."
+          onRetry={() => {
+            void jobs.refetch();
+            void policy.refetch();
+          }}
+          className="mt-3"
+        />
+        {recoveryJobs.length === 0 ? (
+          <p className="mt-2 text-sm text-clinical-muted">Nenhuma cópia completa registrada.</p>
         ) : null}
-        <ul className="mt-4 grid gap-3">
+        <ul className="mt-4 grid min-h-24 content-start gap-3">
           {recoveryJobs.slice(0, 8).map((job) => (
             <JobRow
               key={job.id}
@@ -221,6 +276,11 @@ export function NativeBackupPanel() {
             />
           ))}
         </ul>
+        {recoveryJobs.length > 8 && (
+          <p className="mt-2 text-sm text-clinical-muted">
+            Mostrando as 8 cópias mais recentes de {recoveryJobs.length}.
+          </p>
+        )}
       </Panel>
       {!managed && (
         <Panel>
@@ -263,7 +323,9 @@ export function NativeBackupPanel() {
                   className="text-clinical-primary"
                 />
               ) : null}
-              Enviar arquivo criptografado
+              {upload.isPending
+                ? "Enviando arquivo criptografado…"
+                : "Enviar arquivo criptografado"}
             </Button>
             {source.kind === "upload" ? (
               <output className="block text-sm text-clinical-success-ink">
@@ -290,7 +352,9 @@ export function NativeBackupPanel() {
             ) : null}
             <Field
               label={
-                preview ? "Digite novamente a senha da cópia" : "Senha de recuperação da cópia"
+                preview
+                  ? "Digite novamente a senha da cópia"
+                  : "Senha de recuperação da cópia (mínimo 12 caracteres)"
               }
             >
               <Input
@@ -315,7 +379,9 @@ export function NativeBackupPanel() {
                 {preflight.isPending || preflightRunning ? (
                   <ArcRings animation="assemble" size={16} decorative />
                 ) : null}
-                Validar cópia antes de restaurar
+                {preflight.isPending || preflightRunning
+                  ? "Validando cópia…"
+                  : "Validar cópia antes de restaurar"}
               </Button>
             ) : null}
             {preflightRunning ? (
@@ -329,6 +395,10 @@ export function NativeBackupPanel() {
                 <span>{selected.progress?.message ?? "Validando arquivo..."}</span>
               </output>
             ) : null}
+            <ErrorNotice
+              error={upload.error ?? preflight.error ?? apply.error}
+              message="Não foi possível concluir esta etapa da restauração. Nenhum registro clínico foi substituído."
+            />
             {selected?.status === "failed" ? (
               <p role="alert" className="text-sm text-clinical-danger-ink">
                 A cópia não pôde ser validada. Confira o arquivo e a senha; nenhum registro clínico
@@ -338,7 +408,8 @@ export function NativeBackupPanel() {
             {preview && draft.kind === "preflight" ? (
               <div className="grid gap-3 rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink p-4">
                 <p className="font-medium">
-                  Prévia validada: {preview.facts} fatos e {preview.projections} projeções.
+                  Prévia validada: a cópia contém {preview.facts} registros e {preview.projections}{" "}
+                  índices derivados.
                 </p>
                 <p className="text-sm">
                   {preview.sameVault
@@ -363,7 +434,7 @@ export function NativeBackupPanel() {
                   onClick={() => apply.mutate(preview.preflightId)}
                 >
                   {apply.isPending ? <ArcRings animation="transfer" size={16} decorative /> : null}
-                  Restaurar cópia validada
+                  {apply.isPending ? "Restaurando cópia validada…" : "Restaurar cópia validada"}
                 </Button>
               </div>
             ) : null}
@@ -371,11 +442,16 @@ export function NativeBackupPanel() {
         </Panel>
       )}
       {policy.data && !managed ? (
-        <BackupPolicyForm
-          key={policy.data.policy.updatedAt}
-          policy={policy.data.policy}
-          local={policy.data.canUseLocalPaths}
-        />
+        <details className="grid gap-3">
+          <summary className="min-h-9 cursor-pointer rounded-sm py-1 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
+            Avançado: rotinas, agendas, espelhos e retenção
+          </summary>
+          <BackupPolicyForm
+            key={policy.data.policy.updatedAt}
+            policy={policy.data.policy}
+            local={policy.data.canUseLocalPaths}
+          />
+        </details>
       ) : null}
     </div>
   );
@@ -423,9 +499,11 @@ function JobRow({
           ) : null}
           <span>
             {job.result?.type === "snapshot" && job.result.clinicalArchive
-              ? `${job.result.unchanged ? "Versão existente verificada" : "Versão clínica"} · ${new Date(job.createdAt).toLocaleString("pt-BR")}`
+              ? job.result.unchanged
+                ? "Versão existente verificada"
+                : "Versão clínica"
               : labels[job.type]}{" "}
-            · {status[job.status]}
+            · {status[job.status]} · {new Date(job.createdAt).toLocaleString("pt-BR")}
           </span>
         </span>
         {artifact ? (
@@ -456,7 +534,23 @@ function JobRow({
           </div>
         ) : null}
       </div>
-      {job.progress?.message ? (
+      {job.status === "running" || job.status === "queued" ? (
+        <div className="mt-2 grid gap-1">
+          <progress
+            aria-label={job.progress?.message ?? status[job.status]}
+            className="h-2 w-full accent-clinical-primary"
+            {...(job.progress?.total
+              ? { max: job.progress.total, value: job.progress.current ?? 0 }
+              : {})}
+          />
+          <p className="text-xs text-clinical-muted tabular-nums">
+            {job.progress?.message ?? status[job.status]}
+            {job.progress?.total
+              ? ` · ${Math.floor(((job.progress.current ?? 0) / job.progress.total) * 100)}%`
+              : ""}
+          </p>
+        </div>
+      ) : job.progress?.message ? (
         <p className="mt-1 text-clinical-muted">{job.progress.message}</p>
       ) : null}
       {job.error ? (
@@ -470,9 +564,12 @@ function JobRow({
         </output>
       ) : null}
       {job.result?.type === "snapshot" ? (
-        <p className="mt-1 break-all font-mono text-xs text-clinical-muted">
-          SHA-256: {job.result.sha256}
-        </p>
+        <details className="mt-1 text-xs text-clinical-muted">
+          <summary className="min-h-9 cursor-pointer rounded-sm py-1 focus-visible:outline-2 focus-visible:outline-clinical-primary">
+            Detalhes da cópia
+          </summary>
+          <p className="break-all font-mono">SHA-256: {job.result.sha256}</p>
+        </details>
       ) : null}
     </li>
   );
@@ -626,8 +723,8 @@ function BackupPolicyForm({ policy, local }: { policy: NativeBackupPolicy; local
     <Panel>
       <h2 className="text-lg font-semibold">Configuração das rotinas</h2>
       <p className="mt-2 text-sm text-clinical-muted">
-        As duas rotinas são independentes. O histórico clínico é sempre incremental; a recuperação
-        operacional tem agenda, destinos e rotação próprios. Não sincronize a pasta ativa do cofre.
+        As duas rotinas são independentes, com agenda e destinos próprios. Não sincronize a pasta
+        ativa do cofre.
       </p>
       {!local && !policy.clinicalArchive && (
         <p className="mt-2 text-sm text-clinical-warning-ink">
@@ -703,7 +800,9 @@ function BackupPolicyForm({ policy, local }: { policy: NativeBackupPolicy; local
           </Field>
           {local ? (
             <fieldset className="grid gap-3 rounded-lg border border-clinical-border p-3">
-              <legend className="text-sm font-semibold">Carimbo de tempo RFC 3161</legend>
+              <legend className="text-sm font-semibold">
+                Carimbo de tempo que comprova a data (RFC 3161)
+              </legend>
               <Field label="Frequência">
                 <select
                   className="rounded-md border border-clinical-border bg-clinical-surface p-2"
@@ -740,7 +839,7 @@ function BackupPolicyForm({ policy, local }: { policy: NativeBackupPolicy; local
                       onChange={(event) => setTimestampEndpoint(event.target.value)}
                     />
                   </Field>
-                  <Field label="Certificados de confiança (PEM)">
+                  <Field label="Certificados de confiança (arquivo PEM)">
                     <textarea
                       className="rounded-md border border-clinical-border bg-clinical-surface p-2 font-mono text-xs"
                       required
@@ -749,7 +848,7 @@ function BackupPolicyForm({ policy, local }: { policy: NativeBackupPolicy; local
                       onChange={(event) => setTimestampPem(event.target.value)}
                     />
                   </Field>
-                  <Field label="OID da política (opcional)">
+                  <Field label="Identificador da política (OID, opcional)">
                     <input
                       className="rounded-md border border-clinical-border bg-clinical-surface p-2"
                       value={timestampOid}
@@ -818,7 +917,7 @@ function BackupPolicyForm({ policy, local }: { policy: NativeBackupPolicy; local
                     onChange={(event) => setDailyAt(event.target.value)}
                   />
                 </Field>
-                <Field label="Fuso horário IANA">
+                <Field label="Fuso horário (ex.: America/Sao_Paulo)">
                   <Input
                     value={timezone}
                     required
@@ -1015,11 +1114,10 @@ function BackupPolicyForm({ policy, local }: { policy: NativeBackupPolicy; local
             </div>
           ) : null}
         </fieldset>
-        {mutation.error ? (
-          <p role="alert" className="text-sm text-clinical-danger-ink">
-            {mutation.error.message}
-          </p>
-        ) : null}
+        <ErrorNotice
+          error={mutation.error}
+          message="Não foi possível salvar a rotina de backup. Ela continua como estava."
+        />
         <Button
           type="submit"
           disabled={

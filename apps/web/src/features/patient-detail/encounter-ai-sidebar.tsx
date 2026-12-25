@@ -1,20 +1,11 @@
 import type { ConfirmDocumentReview } from "@pluma/contracts/clinical/document-review";
-import {
-  extractProtocolDraftOptions,
-  filterRxCatalog,
-  formatRxConductText,
-  rxSettingLabel,
-  suggestReferenceProtocols,
-  type RxSuggestionContext,
-} from "@pluma/client-runtime/rx-library";
 import { clinicalSectionLabel } from "@pluma/shared/rich-text";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import type { ComputableScoreCard, ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
-import type { RxProtocol } from "@pluma/contracts/rx/protocol";
 import type { JsonValue } from "@pluma/contracts/shared";
 import { EmbeddedScoreCard } from "@pluma/medcalc-ui/embedded-score-card.tsx";
-import { DotCircle, DotSquare, keyedJsonItems, NoiseRings, RxProposalCard } from "@pluma/ui";
+import { DotCircle, keyedJsonItems, RxProposalCard } from "@pluma/ui";
 import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
 import type { DocumentReviewResult } from "@pluma/contracts/clinical/document-review";
 import {
@@ -33,21 +24,11 @@ import { getAccessEpoch } from "../../lib/access-scope";
 import { stableJsonStringify } from "@pluma/shared/json";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { BookOpen, FilePlus2, Plus, Search, Sparkles } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import {
-  Badge,
-  Button,
-  Field,
-  Input,
-  LoadingNotice,
-  Panel,
-  SectionHeader,
-} from "../../components/ui/primitives";
+import { Badge, Button, Field, Input, Panel, SectionHeader } from "../../components/ui/primitives";
 import {
   clinicalApi,
   getAiSettings,
-  listRxCatalog,
   getPatient,
   getConsultation,
   confirmDocumentReview,
@@ -59,7 +40,6 @@ import { AiSetupLink } from "../settings/ai-setup-link";
 import type { EncounterProposalEvent } from "./encounter-live";
 import { ReviewLink, type EncounterAudioReview } from "./encounter-audio-review";
 import { ReviewedEncounterProposal } from "./reviewed-encounter-proposal";
-import type { RxDraftApplication } from "./rx-library";
 import { ScribeReviewDocument } from "./scribe-review-document";
 import { scoreSummary } from "./encounter-proposals";
 import { EncounterCalculatorPicker } from "./encounter-calculators";
@@ -86,8 +66,6 @@ export function EncounterAiSidebar({
   onInsertScore,
   onScoreApproved,
   onPrescriptionApproved,
-  clinicalContext,
-  onApplyRxDraft,
 }: {
   encounterId: string;
   aiChoiceAt: string | null;
@@ -103,8 +81,6 @@ export function EncounterAiSidebar({
   onInsertScore: (summary: string) => boolean;
   onScoreApproved: () => Promise<void>;
   onPrescriptionApproved: () => Promise<void>;
-  clinicalContext?: RxSuggestionContext;
-  onApplyRxDraft?: (application: RxDraftApplication) => void;
 }) {
   const providers = useQuery({ queryKey: queryKeys.aiSettings, queryFn: getAiSettings });
   const discovery = useCalculatorDiscovery(canInsert);
@@ -228,11 +204,6 @@ export function EncounterAiSidebar({
               Sugerir prescrições
             </Button>
           </div>
-          {!discoveryEnabled && (
-            <p className="text-sm text-clinical-muted">
-              A descoberta automática está desativada. Você pode escolher uma calculadora acima.
-            </p>
-          )}
           {discovery.change.error && (
             <p role="alert" className="text-sm text-clinical-danger-ink">
               {discovery.change.error.message}
@@ -241,28 +212,12 @@ export function EncounterAiSidebar({
           {propose.isPending && !cancelled ? (
             <div className="grid gap-3 rounded-xl border border-clinical-primary/25 bg-clinical-surface-subtle/80 p-3.5">
               <div className="flex items-center gap-3">
-                {propose.variables?.kind === "scribe" ? (
-                  <DotSquare
-                    animation="edit"
-                    size={36}
-                    decorative
-                    className="text-clinical-primary"
-                  />
-                ) : propose.variables?.kind === "score" ? (
-                  <NoiseRings
-                    animation="analyze"
-                    size={36}
-                    decorative
-                    className="text-clinical-primary"
-                  />
-                ) : (
-                  <DotCircle
-                    animation="process"
-                    size={36}
-                    decorative
-                    className="text-clinical-primary"
-                  />
-                )}
+                <DotCircle
+                  animation="process"
+                  size={36}
+                  decorative
+                  className="text-clinical-primary"
+                />
                 <output className="grid min-w-0 gap-0.5 text-sm">
                   <span className="font-medium text-clinical-text">
                     {propose.variables?.kind === "scribe"
@@ -270,9 +225,6 @@ export function EncounterAiSidebar({
                       : propose.variables?.kind === "score"
                         ? "Analisando critérios e escores…"
                         : "Avaliando protocolos de prescrição…"}
-                  </span>
-                  <span className="text-xs text-clinical-muted">
-                    Cloud ZDR segue a política de proteção configurada e autorizada.
                   </span>
                 </output>
               </div>
@@ -382,211 +334,7 @@ export function EncounterAiSidebar({
           ))}
         </div>
       </Panel>
-
-      <ReferenceRxSuggestions
-        canInsert={canInsert}
-        canPrescribe={canPrescribe}
-        onInsertConduct={onInsertScore}
-        {...(clinicalContext ? { clinicalContext } : {})}
-        {...(onApplyRxDraft ? { onApplyRxDraft } : {})}
-      />
     </aside>
-  );
-}
-
-const emptyRxCatalog: readonly RxProtocol[] = [];
-
-function ReferenceRxSuggestions({
-  clinicalContext,
-  canInsert,
-  canPrescribe,
-  onInsertConduct,
-  onApplyRxDraft,
-}: {
-  clinicalContext?: RxSuggestionContext;
-  canInsert: boolean;
-  canPrescribe: boolean;
-  onInsertConduct: (summary: string) => boolean;
-  onApplyRxDraft?: (application: RxDraftApplication) => void;
-}) {
-  const catalog = useQuery({ queryKey: ["rx-catalog"], queryFn: listRxCatalog });
-  const [manualQuery, setManualQuery] = useState("");
-  const [toggledCards, setToggledCards] = useState<Readonly<Record<string, boolean>>>({});
-  const all = catalog.data?.protocols ?? emptyRxCatalog;
-
-  const contextual = clinicalContext
-    ? suggestReferenceProtocols(all, { ...clinicalContext, origin: "reference", maxResults: 4 })
-    : [];
-  const manualMatches = manualQuery.trim()
-    ? filterRxCatalog(all, {
-        setting: "",
-        specialty: "",
-        query: manualQuery,
-        drug: "",
-        origin: "reference",
-      })
-        .slice(0, 4)
-        .map((protocol) => ({ protocol, matchedTerms: [] as readonly string[] }))
-    : [];
-  const displayed = manualQuery.trim() ? manualMatches : contextual;
-
-  return (
-    <Panel className="mt-2 grid gap-3">
-      <div className="flex items-start justify-between gap-2">
-        <div className="grid gap-0.5">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-clinical-text">
-            <BookOpen size={15} aria-hidden="true" className="text-clinical-primary" />
-            Sugestões do acervo clínico
-          </h3>
-          <p className="text-xs text-clinical-muted">
-            Correspondência local com a evolução. Preenchimento em rascunho com revisão obrigatória.
-          </p>
-        </div>
-        {contextual.length > 0 && !manualQuery.trim() ? (
-          <Badge tone="blue">{contextual.length}</Badge>
-        ) : null}
-      </div>
-
-      <div className="relative">
-        <Search
-          size={14}
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-clinical-muted"
-        />
-        <Input
-          aria-label="Buscar nos protocolos de referência"
-          className="pl-8 text-xs"
-          placeholder="Buscar nos 132 protocolos (ex.: gota, herpes, cólica)..."
-          value={manualQuery}
-          onChange={(event) => setManualQuery(event.target.value)}
-        />
-      </div>
-
-      {catalog.isPending ? (
-        <LoadingNotice kind="load" size={16} className="text-xs text-clinical-muted">
-          Carregando acervo clínico…
-        </LoadingNotice>
-      ) : displayed.length === 0 ? (
-        <p className="text-xs text-clinical-muted">
-          {manualQuery.trim()
-            ? "Nenhum protocolo encontrado para esta busca."
-            : "Descreva a queixa, hipótese ou evolução para ver sugestões do acervo clínico."}
-        </p>
-      ) : (
-        <div className="grid gap-2.5">
-          {displayed.map(({ protocol, matchedTerms }, index) => {
-            const options = extractProtocolDraftOptions(protocol);
-            const isOpen = toggledCards[protocol.protocolId] ?? index === 0;
-            return (
-              <details
-                key={protocol.protocolId}
-                open={isOpen}
-                className="rounded-lg border border-clinical-border bg-clinical-surface-subtle p-2.5 text-xs"
-              >
-                <summary
-                  onClick={(event) => {
-                    event.preventDefault();
-                    setToggledCards((current) => ({
-                      ...current,
-                      [protocol.protocolId]: !isOpen,
-                    }));
-                  }}
-                  className="cursor-pointer list-none focus-visible:outline-2 focus-visible:outline-clinical-primary"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="font-semibold text-clinical-text">{protocol.name}</span>
-                    <Badge tone="slate">{rxSettingLabel(protocol.careSetting)}</Badge>
-                  </div>
-                  {matchedTerms.length > 0 ? (
-                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-clinical-muted">
-                      <Sparkles size={11} aria-hidden="true" className="text-clinical-primary" />
-                      <span>Relacionado a: {matchedTerms.slice(0, 3).join(", ")}</span>
-                    </div>
-                  ) : null}
-                </summary>
-
-                <div className="mt-2.5 grid gap-2 border-t border-clinical-border pt-2">
-                  <p className="text-clinical-muted">{protocol.indications}</p>
-                  {protocol.redFlags?.map((flag) => (
-                    <p
-                      key={flag}
-                      className="rounded border border-clinical-danger/35 bg-clinical-danger-surface p-2 text-clinical-danger-ink"
-                    >
-                      {flag}
-                    </p>
-                  ))}
-                  {options.length > 0 ? (
-                    <div className="grid gap-2">
-                      {options.slice(0, 5).map((option) => (
-                        <div
-                          key={option.id}
-                          className="grid gap-1.5 rounded border border-clinical-border bg-clinical-surface p-2"
-                        >
-                          <div className="font-medium text-clinical-text">
-                            {option.medicationName}
-                            {option.dosage ? ` · ${option.dosage}` : ""}
-                            {option.route ? ` · ${option.route}` : ""}
-                          </div>
-                          {option.frequency || option.duration ? (
-                            <div className="text-clinical-muted">
-                              {[option.frequency, option.duration].filter(Boolean).join(" · ")}
-                            </div>
-                          ) : null}
-                          {option.instructions ? (
-                            <p className="text-clinical-muted">{option.instructions}</p>
-                          ) : null}
-                          {option.caution ? (
-                            <p className="rounded border border-clinical-warning/35 bg-clinical-warning-surface px-2 py-1 text-clinical-warning-ink">
-                              {option.caution}
-                            </p>
-                          ) : null}
-                          <div className="flex flex-wrap gap-1.5 pt-0.5">
-                            {canPrescribe && onApplyRxDraft ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                onClick={() =>
-                                  onApplyRxDraft({
-                                    protocolName: protocol.name,
-                                    isReference: true,
-                                    option,
-                                  })
-                                }
-                              >
-                                <FilePlus2 size={13} />
-                                Preencher rascunho
-                              </Button>
-                            ) : null}
-                            {canInsert ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() =>
-                                  onInsertConduct(formatRxConductText(protocol, option))
-                                }
-                              >
-                                <Plus size={13} />
-                                Inserir na evolução
-                              </Button>
-                            ) : null}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-clinical-muted">
-                      Consulte o protocolo completo na Biblioteca clínica para detalhes adicionais.
-                    </p>
-                  )}
-                </div>
-              </details>
-            );
-          })}
-        </div>
-      )}
-    </Panel>
   );
 }
 

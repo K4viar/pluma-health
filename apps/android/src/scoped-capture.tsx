@@ -47,7 +47,7 @@ export function ScopedCapture({
   return (
     <ClinicalVisibility.Provider value={foreground && connected}>
       {!foreground && (
-        <Screen title="Captura móvel">
+        <Screen title="Gravar atendimento">
           <Message>Captura pausada em segundo plano.</Message>
         </Screen>
       )}
@@ -55,24 +55,20 @@ export function ScopedCapture({
         style={{ flex: 1, display: foreground ? "flex" : "none" }}
         importantForAccessibility={foreground ? "auto" : "no-hide-descendants"}
       >
-        <Screen
-          title="Captura móvel"
-          icon="mic"
-          subtitle="Conexão segura com o atendimento da clínica."
-        >
+        <Screen title="Gravar atendimento" icon="mic">
           <Section title="Atendimento vinculado pelo QR" icon="link-2">
             <Message>{hub.origin}</Message>
-            <Badge
-              dot
-              activity={connected || connection === "auth-error" ? undefined : "ping"}
-              tone={connected ? "green" : connection === "auth-error" ? "red" : "amber"}
-            >
-              {connected
-                ? "Conectado"
-                : connection === "auth-error"
-                  ? "Acesso encerrado"
-                  : "Aguardando conexão"}
-            </Badge>
+            {connected ? (
+              <Message muted>Conectado</Message>
+            ) : (
+              <Badge
+                dot
+                activity={connection === "auth-error" ? undefined : "ping"}
+                tone={connection === "auth-error" ? "red" : "amber"}
+              >
+                {connection === "auth-error" ? "Acesso encerrado" : "Aguardando conexão"}
+              </Badge>
+            )}
             {connection === "auth-error" && (
               <Message error>
                 O acesso expirou ou foi revogado. Gere outro QR no computador da clínica.

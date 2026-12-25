@@ -1,5 +1,6 @@
 import {
   useContext,
+  useId,
   useEffect,
   useRef,
   useState,
@@ -37,6 +38,7 @@ import {
 import { useTheme } from "./theme";
 import { ActivityIcon, type ActivityKind } from "./activity";
 import { ClinicalVisibility } from "./clinical-visibility";
+import { useDialogHost, type DialogConfirmation } from "./dialog-host";
 export { ClinicalVisibility } from "./clinical-visibility";
 
 export type BadgeTone =
@@ -110,17 +112,7 @@ function avatarInitials(name: string): string {
 export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   const { colors } = useTheme();
   const initials = avatarInitials(name);
-  const hash = Array.from(name.trim().toLocaleLowerCase("pt-BR")).reduce(
-    (value, letter) => (value * 31 + (letter.codePointAt(0) ?? 0)) >>> 0,
-    0,
-  );
-  const tones = [
-    { bg: colors.primaryTint, fg: colors.primary },
-    { bg: colors.accentSurface, fg: colors.accentInk },
-    { bg: colors.infoSurface, fg: colors.infoInk },
-    { bg: colors.successSurface, fg: colors.successInk },
-  ];
-  const tone = tones[hash % tones.length] ?? { bg: colors.primaryTint, fg: colors.primary };
+  const tone = { bg: colors.surfaceSubtle, fg: colors.muted };
   return (
     <View
       accessibilityElementsHidden
@@ -228,23 +220,28 @@ function PageHeader({
   subtitle,
   icon,
   action,
+  hideTitle,
 }: {
   title: string;
   subtitle?: string | undefined;
   icon?: IconName | undefined;
   action?: ReactNode;
+  hideTitle?: boolean | undefined;
 }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const stacked = Boolean(action) && (width < 640 || fontScale > 1.2);
+  if (hideTitle && !subtitle && !action) return null;
   return (
     <View style={[styles.pageHeader, stacked && styles.pageHeaderStacked]}>
       <View style={[styles.pageHeaderLead, stacked && { flex: 0 }]}>
-        {icon ? <Icon name={icon} size={22} color={colors.muted} /> : null}
+        {icon && !hideTitle ? <Icon name={icon} size={22} color={colors.muted} /> : null}
         <View style={styles.pageHeaderCopy}>
-          <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
-            {title}
-          </Text>
+          {!hideTitle ? (
+            <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
+              {title}
+            </Text>
+          ) : null}
           {subtitle ? (
             <Text style={[styles.pageSubtitle, { color: colors.muted }]}>{subtitle}</Text>
           ) : null}
@@ -265,19 +262,25 @@ export function Screen({
   icon,
   action,
   hideHeader,
+  hideTitle,
   scrollRef,
+  footer,
   children,
 }: {
   title: string;
-  subtitle?: string;
+  subtitle?: string | undefined;
   icon?: IconName;
   action?: ReactNode;
   hideHeader?: boolean;
+  hideTitle?: boolean;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+  /** Fixo no rodapé, fora da rolagem (ex.: compositor do assistente, F-59). */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const { colors } = useTheme();
-  return (
+  const insets = useSafeAreaInsets();
+  const scroll = (
     <ScrollView
       ref={scrollRef}
       contentInsetAdjustmentBehavior="automatic"
@@ -287,10 +290,102 @@ export function Screen({
       contentContainerStyle={styles.screen}
     >
       {!hideHeader ? (
-        <PageHeader title={title} subtitle={subtitle} icon={icon} action={action} />
+        <PageHeader
+          title={title}
+          subtitle={subtitle}
+          icon={icon}
+          action={action}
+          hideTitle={hideTitle}
+        />
       ) : null}
       {children}
     </ScrollView>
+  );
+  if (!footer) return scroll;
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      {scroll}
+      <View
+        style={[
+          styles.screenFooter,
+          {
+            backgroundColor: colors.bg,
+            borderTopColor: colors.border,
+            paddingBottom: insets.bottom + spacing * 2,
+          },
+        ]}
+      >
+        {footer}
+      </View>
+    </View>
+  );
+}
+
+export function ConfirmationContent({
+  confirmation,
+  onFinish,
+}: {
+  confirmation: DialogConfirmation;
+  onFinish: (button?: DialogConfirmation["buttons"][number]) => void;
+}) {
+  return (
+    <>
+      <Message>{confirmation.message}</Message>
+      {confirmation.buttons.map((button) =>
+        confirmation.options?.holdToConfirm && button.style !== "cancel" ? (
+          <HoldAction
+            key={`${button.style ?? "default"}:${button.text ?? "confirmar"}`}
+            label={`Segure para ${(button.text ?? "confirmar").toLocaleLowerCase("pt-BR")}`}
+            onConfirm={() => onFinish(button)}
+          />
+        ) : (
+          <Action
+            key={`${button.style ?? "default"}:${button.text ?? "Fechar"}`}
+            label={button.text ?? "Fechar"}
+            variant={
+              button.style === "cancel"
+                ? "secondary"
+                : button.style === "destructive"
+                  ? "danger"
+                  : "primary"
+            }
+            onPress={() => onFinish(button)}
+          />
+        ),
+      )}
+    </>
+  );
+}
+
+export function ModalConfirmationHost({
+  backgroundColor,
+  active = true,
+}: {
+  backgroundColor?: string;
+  active?: boolean;
+}) {
+  const { colors } = useTheme();
+  const hostId = useId();
+  const { confirmation, finish } = useDialogHost(hostId, active);
+  if (!confirmation || !finish) return null;
+  return (
+    <View
+      accessibilityViewIsModal
+      style={[
+        styles.confirmationOverlay,
+        { backgroundColor: backgroundColor ?? colors.surfaceElevated },
+      ]}
+    >
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.confirmationOverlayContent}
+      >
+        <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
+          {confirmation.title}
+        </Text>
+        <ConfirmationContent confirmation={confirmation} onFinish={finish} />
+      </ScrollView>
+    </View>
   );
 }
 
@@ -300,19 +395,24 @@ export function Dialog({
   onClose,
   children,
   footer,
+  confirmationHost = true,
 }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  confirmationHost?: boolean;
 }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const visible = useContext(ClinicalVisibility);
+  const hostId = useId();
+  const { confirmation, finish } = useDialogHost(hostId, confirmationHost);
   const close = () => {
     if (!visible) return;
-    if (Keyboard.isVisible()) Keyboard.dismiss();
+    if (confirmation) finish?.();
+    else if (Keyboard.isVisible()) Keyboard.dismiss();
     else onClose();
   };
   return (
@@ -346,23 +446,46 @@ export function Dialog({
           <View style={[styles.dialogHeader, { borderBottomColor: colors.border }]}>
             <View style={styles.dialogHeaderText}>
               <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
-                {title}
+                {confirmation ? confirmation.title : title}
               </Text>
-              {subtitle ? (
+              {subtitle && !confirmation ? (
                 <Text style={[styles.sectionDescription, { color: colors.muted }]}>{subtitle}</Text>
               ) : null}
             </View>
-            <IconButton icon="x" label="Fechar" onPress={onClose} />
+            <IconButton
+              icon="x"
+              label="Fechar"
+              onPress={() => (confirmation ? finish?.() : onClose())}
+            />
           </View>
           <ScrollView
             keyboardShouldPersistTaps="handled"
             style={styles.dialogScroll}
             contentContainerStyle={styles.dialogContent}
           >
-            {children}
+            {confirmation && finish ? (
+              <ConfirmationContent confirmation={confirmation} onFinish={finish} />
+            ) : null}
+            <View
+              accessibilityElementsHidden={Boolean(confirmation)}
+              importantForAccessibility={confirmation ? "no-hide-descendants" : "auto"}
+              style={[styles.dialogBody, confirmation ? styles.hidden : undefined]}
+            >
+              {children}
+            </View>
           </ScrollView>
           {footer ? (
-            <View style={[styles.dialogFooter, { borderTopColor: colors.border }]}>{footer}</View>
+            <View
+              accessibilityElementsHidden={Boolean(confirmation)}
+              importantForAccessibility={confirmation ? "no-hide-descendants" : "auto"}
+              style={[
+                styles.dialogFooter,
+                { borderTopColor: colors.border },
+                confirmation ? styles.hidden : undefined,
+              ]}
+            >
+              {footer}
+            </View>
           ) : null}
         </AnimatedDialogCard>
       </View>
@@ -396,7 +519,8 @@ export function SelectField<T extends string>({
   disabled?: boolean | undefined;
 }) {
   const { colors } = useTheme();
-  const [visible, setVisible] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const open = expanded && !disabled;
   const selected = options.find(([id]) => id === value)?.[1] ?? "Selecionar";
   return (
     <View style={styles.field}>
@@ -404,37 +528,50 @@ export function SelectField<T extends string>({
       <Pressable
         accessibilityRole="combobox"
         accessibilityLabel={label + ": " + selected}
-        accessibilityState={{ expanded: visible, disabled: Boolean(disabled) }}
+        accessibilityState={{ expanded: open, disabled: Boolean(disabled) }}
         disabled={disabled}
-        onPress={() => setVisible(true)}
+        onPress={() => setExpanded((current) => !current)}
         style={({ pressed }) => [
           styles.selectInput,
           {
             backgroundColor: pressed ? colors.surfaceSubtle : colors.surface,
-            borderColor: colors.borderStrong,
+            borderColor: open ? colors.primary : colors.borderStrong,
             opacity: disabled ? 0.6 : 1,
           },
         ]}
       >
         <Text style={[styles.selectText, { color: colors.text }]}>{selected}</Text>
-        <Icon name="chevron-right" size={16} color={colors.muted} />
+        <View style={open ? styles.selectChevronExpanded : styles.selectChevron}>
+          <Icon name="chevron-right" size={16} color={colors.muted} />
+        </View>
       </Pressable>
-      {visible ? (
-        <Dialog title={label} onClose={() => setVisible(false)}>
+      {open ? (
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel={label}
+          style={styles.selectOptions}
+        >
           {options.map(([id, title]) => (
             <Pressable
               key={id}
+              disabled={disabled}
               accessibilityRole="radio"
-              accessibilityState={{ checked: value === id }}
+              accessibilityLabel={title}
+              accessibilityState={{ checked: value === id, disabled: Boolean(disabled) }}
               onPress={() => {
                 onChange(id);
-                setVisible(false);
+                setExpanded(false);
               }}
-              style={[
+              style={({ pressed }) => [
                 styles.selectOption,
                 {
-                  backgroundColor: value === id ? colors.primaryTint : colors.surface,
-                  borderColor: colors.border,
+                  backgroundColor:
+                    value === id
+                      ? colors.primaryTint
+                      : pressed
+                        ? colors.surfaceSubtle
+                        : colors.surface,
+                  borderColor: value === id ? colors.primaryBorder : colors.border,
                 },
               ]}
             >
@@ -446,7 +583,7 @@ export function SelectField<T extends string>({
               {value === id && <Icon name="check" size={18} color={colors.primary} />}
             </Pressable>
           ))}
-        </Dialog>
+        </View>
       ) : null}
     </View>
   );
@@ -522,6 +659,8 @@ export function Section({
   action,
   subtle,
   style,
+  onPress,
+  accessibilityLabel,
   children,
 }: {
   title?: string;
@@ -530,45 +669,77 @@ export function Section({
   action?: ReactNode;
   subtle?: boolean;
   style?: StyleProp<ViewStyle>;
+  onPress?: (() => void) | undefined;
+  accessibilityLabel?: string | undefined;
   children: ReactNode;
 }) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const stacked = Boolean(action) && (width < 640 || fontScale > 1.2);
-  return (
-    <View
-      style={[
-        subtle ? styles.cardSubtle : styles.card,
-        {
-          backgroundColor: subtle ? colors.surfaceSubtle : colors.surface,
-          borderColor: colors.border,
-          shadowColor: colors.shadowColor,
-          elevation: 0,
-        },
-        style,
-      ]}
-    >
-      {title || description || action ? (
-        <View style={[styles.sectionHeader, stacked && styles.pageHeaderStacked]}>
-          <View style={[styles.sectionHeaderLeft, stacked && { flex: 0 }]}>
-            {icon ? <Icon name={icon} size={17} color={colors.muted} /> : null}
-            <View style={styles.sectionHeaderCopy}>
-              {title ? (
-                <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
-                  {title}
-                </Text>
-              ) : null}
-              {description ? (
-                <Text style={[styles.sectionDescription, { color: colors.muted }]}>
-                  {description}
-                </Text>
-              ) : null}
-            </View>
+  const cardStyle = [
+    subtle ? styles.cardSubtle : styles.card,
+    {
+      backgroundColor: subtle ? colors.surfaceSubtle : colors.surface,
+      borderColor: colors.border,
+      shadowColor: colors.shadowColor,
+      elevation: 0,
+    },
+    style,
+  ];
+  const header =
+    title || description || action ? (
+      <View style={[styles.sectionHeader, stacked && styles.pageHeaderStacked]}>
+        <View style={[styles.sectionHeaderLeft, stacked && { flex: 0 }]}>
+          {icon ? <Icon name={icon} size={17} color={colors.muted} /> : null}
+          <View style={styles.sectionHeaderCopy}>
+            {title ? (
+              <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
+                {title}
+              </Text>
+            ) : null}
+            {description ? (
+              <Text style={[styles.sectionDescription, { color: colors.muted }]}>
+                {description}
+              </Text>
+            ) : null}
           </View>
-          {action ? <View style={styles.sectionHeaderAction}>{action}</View> : null}
         </View>
+        {action ? <View style={styles.sectionHeaderAction}>{action}</View> : null}
+      </View>
+    ) : null;
+  // Keep a stable View root with children as a sibling of the pressable header
+  // so toggling `onPress` never unmounts nested editors or local drafts.
+  return (
+    <View style={cardStyle}>
+      {header ? (
+        onPress ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={accessibilityLabel ?? title}
+            onPress={onPress}
+            style={({ pressed }) => [
+              { borderRadius: 8 },
+              pressed && { backgroundColor: colors.surfaceSubtle },
+            ]}
+          >
+            {header}
+          </Pressable>
+        ) : (
+          header
+        )
       ) : null}
-      {children}
+      {!header && onPress ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
+          onPress={onPress}
+          style={({ pressed }) => [pressed && { backgroundColor: colors.surfaceSubtle }]}
+        >
+          {children}
+        </Pressable>
+      ) : (
+        children
+      )}
     </View>
   );
 }
@@ -585,6 +756,7 @@ export function Action({
   activity = "process",
   fullWidth,
   style,
+  checked,
 }: {
   label: string;
   onPress: () => void;
@@ -597,6 +769,7 @@ export function Action({
   activity?: ActivityKind | undefined;
   fullWidth?: boolean | undefined;
   style?: StyleProp<ViewStyle> | undefined;
+  checked?: boolean | undefined;
 }) {
   const { colors, dark } = useTheme();
   const resolved: ButtonVariant = variant ?? (secondary ? "secondary" : "primary");
@@ -654,9 +827,13 @@ export function Action({
     <ScalePressable
       scaleTo={0.975}
       containerStyle={[styles.actionContainer, fullWidth && styles.fullWidth]}
-      accessibilityRole="button"
+      accessibilityRole={checked === undefined ? "button" : "checkbox"}
       accessibilityLabel={label}
-      accessibilityState={{ disabled: isDisabled, busy: Boolean(loading) }}
+      accessibilityState={{
+        disabled: isDisabled,
+        busy: Boolean(loading),
+        ...(checked === undefined ? {} : { checked }),
+      }}
       disabled={isDisabled}
       onPress={onPress}
       style={({ pressed }) => [
@@ -680,11 +857,90 @@ export function Action({
     >
       {loading ? (
         <ActivityIcon kind={activity} size={sizeSpec.icon + 2} color={fg} />
+      ) : checked ? (
+        <Icon name="check" size={sizeSpec.icon} color={fg} />
       ) : icon ? (
         <Icon name={icon} size={sizeSpec.icon} color={fg} />
       ) : null}
       <Text style={[styles.buttonText, { color: fg, fontSize: sizeSpec.fontSize }]}>{label}</Text>
     </ScalePressable>
+  );
+}
+
+/**
+ * Hold to delete (details #2), Android equivalent: press and hold fills the
+ * button over one second; releasing early cancels and the fill recedes.
+ * Extra friction inside an existing confirmation, never a replacement for
+ * confirming an irreversible clinical action.
+ */
+function HoldAction({
+  label,
+  onConfirm,
+  disabled,
+}: {
+  label: string;
+  onConfirm: () => void;
+  disabled?: boolean;
+}) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const progress = useAnimatedValue(0);
+  const animation = useRef<Animated.CompositeAnimation | null>(null);
+  useEffect(() => () => animation.current?.stop(), []);
+  const start = () => {
+    if (disabled) return;
+    animation.current?.stop();
+    const timing = Animated.timing(progress, {
+      toValue: 1,
+      duration: 1000,
+      easing: motionEasings.standard,
+      useNativeDriver: false,
+    });
+    animation.current = timing;
+    timing.start(({ finished }) => {
+      if (finished) {
+        progress.setValue(0);
+        onConfirm();
+      }
+    });
+  };
+  const cancel = () => {
+    animation.current?.stop();
+    if (reduced) progress.setValue(0);
+    else
+      Animated.timing(progress, {
+        toValue: 0,
+        duration: 150,
+        easing: motionEasings.exit,
+        useNativeDriver: false,
+      }).start();
+  };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint="Pressione e segure por um segundo para confirmar. Soltar antes cancela."
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      disabled={disabled}
+      onPressIn={start}
+      onPressOut={cancel}
+      style={[
+        styles.holdButton,
+        { backgroundColor: colors.dangerSurface, borderColor: colors.dangerBorder },
+      ]}
+    >
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.holdFill,
+          {
+            backgroundColor: colors.dangerBorder,
+            width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
+          },
+        ]}
+      />
+      <Text style={[styles.buttonText, { color: colors.dangerInk }]}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -898,6 +1154,7 @@ export function SearchField({
           accessibilityRole="button"
           accessibilityLabel="Limpar busca"
           onPress={() => onChangeText("")}
+          hitSlop={10}
           style={styles.searchClear}
         >
           <Icon name="x" size={15} color={colors.muted} />
@@ -976,6 +1233,7 @@ export function Message({
   mono,
   strong,
   activity,
+  lines,
 }: {
   children: ReactNode;
   error?: boolean | undefined;
@@ -983,12 +1241,14 @@ export function Message({
   mono?: boolean | undefined;
   strong?: boolean | undefined;
   activity?: ActivityKind | undefined;
+  lines?: number | undefined;
 }) {
   const { colors } = useTheme();
   if (error) return <Banner tone="danger">{children}</Banner>;
   const text = (
     <Text
       selectable
+      numberOfLines={lines}
       style={[
         styles.message,
         {
@@ -1015,11 +1275,11 @@ export function Message({
 }
 
 export function EmptyState({
-  icon,
   title,
   children,
   action,
 }: {
+  /** Aceito por compatibilidade; estado vazio é frase + ação, sem tile (F-44). */
   icon?: IconName;
   title?: string;
   children?: ReactNode;
@@ -1032,20 +1292,10 @@ export function EmptyState({
         styles.emptyState,
         {
           backgroundColor: colors.surfaceSubtle,
-          borderColor: colors.borderStrong,
+          borderColor: colors.border,
         },
       ]}
     >
-      {icon ? (
-        <View
-          style={[
-            styles.emptyIconTile,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <Icon name={icon} size={20} color={colors.primary} />
-        </View>
-      ) : null}
       {title ? <Text style={[styles.emptyTitle, { color: colors.text }]}>{title}</Text> : null}
       {typeof children === "string" ? (
         <Text style={[styles.emptyText, { color: colors.muted }]}>{children}</Text>
@@ -1054,51 +1304,6 @@ export function EmptyState({
       )}
       {action ? <View style={styles.emptyAction}>{action}</View> : null}
     </View>
-  );
-}
-
-export function StatCard({
-  icon,
-  label,
-  value,
-  onPress,
-}: {
-  icon: IconName;
-  label: string;
-  value: number | string;
-  onPress?: () => void;
-}) {
-  const { colors } = useTheme();
-  const body = (
-    <>
-      <View style={[styles.statIcon, { backgroundColor: colors.primaryTint }]}>
-        <Icon name={icon} size={17} color={colors.primary} />
-      </View>
-      <Text style={[styles.statValue, { color: colors.text }]}>{value}</Text>
-      <Text style={[styles.statLabel, { color: colors.muted }]}>{label}</Text>
-    </>
-  );
-  const cardStyle = [
-    styles.statCard,
-    {
-      backgroundColor: colors.surface,
-      borderColor: colors.border,
-      shadowColor: colors.shadowColor,
-      elevation: 0,
-    },
-  ];
-  return onPress ? (
-    <ScalePressable
-      scaleTo={0.97}
-      containerStyle={styles.statCardOuter}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [...cardStyle, pressed && { backgroundColor: colors.surfaceSubtle }]}
-    >
-      {body}
-    </ScalePressable>
-  ) : (
-    <View style={[styles.statCardOuter, ...cardStyle]}>{body}</View>
   );
 }
 
@@ -1190,6 +1395,38 @@ export function TabBar<T extends string>({
   label: string;
 }) {
   const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  // Sliding underline (details #21): measured per tab, animated transform.
+  const [layouts, setLayouts] = useState<Record<string, { x: number; width: number }>>({});
+  const indicatorX = useAnimatedValue(0);
+  const indicatorWidth = useAnimatedValue(0);
+  const initialized = useRef(false);
+  const activeLayout = layouts[value];
+  useEffect(() => {
+    if (!activeLayout) return undefined;
+    if (!initialized.current || reduced) {
+      initialized.current = true;
+      indicatorX.setValue(activeLayout.x);
+      indicatorWidth.setValue(activeLayout.width);
+      return undefined;
+    }
+    const animations = [
+      Animated.timing(indicatorX, {
+        toValue: activeLayout.x,
+        duration: motionDurations.tabs,
+        easing: motionEasings.enter,
+        useNativeDriver: false,
+      }),
+      Animated.timing(indicatorWidth, {
+        toValue: activeLayout.width,
+        duration: motionDurations.tabs,
+        easing: motionEasings.enter,
+        useNativeDriver: false,
+      }),
+    ];
+    animations.forEach((animation) => animation.start());
+    return () => animations.forEach((animation) => animation.stop());
+  }, [activeLayout, reduced, indicatorX, indicatorWidth]);
   return (
     <ScrollView
       horizontal
@@ -1200,6 +1437,19 @@ export function TabBar<T extends string>({
       style={[styles.tabBarScroll, { borderBottomColor: colors.border }]}
       contentContainerStyle={styles.tabBarContent}
     >
+      {activeLayout ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.tabIndicator,
+            {
+              backgroundColor: colors.primary,
+              width: indicatorWidth,
+              transform: [{ translateX: indicatorX }],
+            },
+          ]}
+        />
+      ) : null}
       {tabs.map((tab) => {
         const selected = tab.id === value;
         return (
@@ -1208,12 +1458,15 @@ export function TabBar<T extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             onPress={() => onChange(tab.id)}
-            style={[
-              styles.tabItem,
-              {
-                borderBottomColor: selected ? colors.primary : "transparent",
-              },
-            ]}
+            onLayout={(event) => {
+              const { x, width } = event.nativeEvent.layout;
+              setLayouts((current) =>
+                current[tab.id]?.x === x && current[tab.id]?.width === width
+                  ? current
+                  : { ...current, [tab.id]: { x, width } },
+              );
+            }}
+            style={styles.tabItem}
           >
             {tab.icon ? (
               <Icon name={tab.icon} size={15} color={selected ? colors.primary : colors.muted} />
@@ -1255,11 +1508,13 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   label,
+  disabled = false,
 }: {
   options: ReadonlyArray<readonly [T, string]>;
   value: T;
   onChange: (next: T) => void;
   label: string;
+  disabled?: boolean;
 }) {
   const { colors, dark } = useTheme();
   const reduced = useReducedMotion();
@@ -1282,7 +1537,7 @@ export function SegmentedControl<T extends string>({
     }
     const animation = Animated.timing(indicatorX, {
       toValue: target,
-      duration: motionDurations.normal,
+      duration: motionDurations.tabs,
       easing: motionEasings.enter,
       useNativeDriver: true,
     });
@@ -1324,7 +1579,8 @@ export function SegmentedControl<T extends string>({
             <Pressable
               key={id}
               accessibilityRole="radio"
-              accessibilityState={{ checked: active }}
+              accessibilityState={{ checked: active, disabled }}
+              disabled={disabled}
               onPress={() => onChange(id)}
               style={[
                 styles.segmentedItem,
@@ -1362,6 +1618,7 @@ export function FilterChip({
   icon,
   tone,
   onPress,
+  disabled = false,
 }: {
   label: string;
   active: boolean;
@@ -1369,6 +1626,7 @@ export function FilterChip({
   icon?: IconName;
   tone?: "sage" | "blue" | "rose" | "amber";
   onPress: () => void;
+  disabled?: boolean;
 }) {
   const { colors } = useTheme();
   const toneSurface =
@@ -1388,7 +1646,8 @@ export function FilterChip({
     <ScalePressable
       scaleTo={0.96}
       accessibilityRole="button"
-      accessibilityState={{ selected: active }}
+      accessibilityState={{ selected: active, disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.chip,
@@ -1419,6 +1678,14 @@ const styles = StyleSheet.create({
     paddingBottom: spacing * 7,
     gap: spacing * 3,
     flexGrow: 1,
+    width: "100%",
+    maxWidth: 1080,
+    alignSelf: "center",
+  },
+  screenFooter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: layout.pageGutter,
+    paddingTop: spacing * 2,
     width: "100%",
     maxWidth: 1080,
     alignSelf: "center",
@@ -1458,7 +1725,7 @@ const styles = StyleSheet.create({
   badgeDot: { width: 6, height: 6, borderRadius: 3 },
   badgeText: { fontSize: 11, fontWeight: "500", flexShrink: 1, fontVariant: ["tabular-nums"] },
   selectInput: {
-    minHeight: 40,
+    minHeight: 44,
     borderRadius: radius.lg,
     borderWidth: 1,
     paddingHorizontal: 10,
@@ -1469,7 +1736,7 @@ const styles = StyleSheet.create({
   },
   selectText: { fontSize: 14, flex: 1, minWidth: 0 },
   selectOption: {
-    minHeight: 40,
+    minHeight: 44,
     padding: 10,
     borderRadius: radius.lg,
     borderWidth: 1,
@@ -1497,6 +1764,24 @@ const styles = StyleSheet.create({
   dialogScroll: { flexGrow: 0, flexShrink: 1 },
   dialogContent: { padding: 12, gap: 12 },
   dialogFooter: { padding: 12, borderTopWidth: 1, gap: 6 },
+  dialogBody: { gap: 12 },
+  hidden: { display: "none" },
+  selectOptions: { gap: 6 },
+  selectChevron: { transform: [{ rotate: "90deg" }] },
+  selectChevronExpanded: { transform: [{ rotate: "-90deg" }] },
+  confirmationOverlay: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  confirmationOverlayContent: {
+    flexGrow: 1,
+    padding: 16,
+    gap: 12,
+    justifyContent: "center",
+  },
   authScroll: {
     flexGrow: 1,
     justifyContent: "center",
@@ -1537,7 +1822,8 @@ const styles = StyleSheet.create({
     shadowRadius: 2,
   },
   cardSubtle: {
-    borderRadius: radius.card,
+    // Concentric: 10dp padding around the radius.md (6) stat icon.
+    borderRadius: radius["3xl"],
     borderWidth: 1,
     padding: 10,
     gap: 8,
@@ -1611,7 +1897,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   searchInput: { flex: 1, minWidth: 0, fontSize: 16, paddingVertical: 8 },
-  searchClear: { padding: 4 },
+  searchClear: {
+    padding: 4,
+    minWidth: 24,
+    minHeight: 24,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   bannerWrap: { alignSelf: "stretch", width: "100%" },
   banner: {
     alignSelf: "stretch",
@@ -1631,52 +1923,14 @@ const styles = StyleSheet.create({
   emptyState: {
     borderRadius: radius.xl,
     borderWidth: 1,
-    borderStyle: "dashed",
     paddingHorizontal: 14,
     paddingVertical: 16,
     alignItems: "center",
     gap: 6,
   },
-  emptyIconTile: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 2,
-  },
   emptyTitle: { fontSize: 14, fontWeight: "600", textAlign: "center" },
   emptyText: { fontSize: 12, lineHeight: 17, textAlign: "center" },
   emptyAction: { marginTop: 4 },
-  statCardOuter: {
-    flexBasis: "30%",
-    flexGrow: 1,
-  },
-  statCard: {
-    borderRadius: radius.card,
-    borderWidth: 1,
-    padding: 10,
-    gap: 2,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.02,
-    shadowRadius: 2,
-  },
-  statIcon: {
-    width: 24,
-    height: 24,
-    borderRadius: radius.md,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 4,
-  },
-  statValue: {
-    fontSize: 19,
-    fontWeight: "600",
-    letterSpacing: -0.3,
-    fontVariant: ["tabular-nums"],
-  },
-  statLabel: { fontSize: 11, fontWeight: "500" },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1686,7 +1940,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: radius.xl,
     borderWidth: 1,
-    minHeight: 42,
+    minHeight: 44,
   },
   switchCopy: { flex: 1, minWidth: 0, gap: 1 },
   switchLabel: { fontSize: 13, fontWeight: "500" },
@@ -1703,15 +1957,17 @@ const styles = StyleSheet.create({
     borderRadius: 9,
   },
   tabBarScroll: { borderBottomWidth: 1, marginHorizontal: -12, flexGrow: 0 },
-  tabBarContent: { paddingHorizontal: 10, gap: 2 },
+  tabBarContent: { paddingHorizontal: 10, gap: 2, position: "relative" },
+  tabIndicator: { position: "absolute", left: 0, bottom: 0, height: 2 },
   tabItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
     paddingHorizontal: 10,
-    minHeight: 38,
+    minHeight: 44,
     paddingVertical: 8,
     borderBottomWidth: 2,
+    borderBottomColor: "transparent",
   },
   tabLabel: { fontSize: 12 },
   tabCount: { borderRadius: radius.md, paddingHorizontal: 5, paddingVertical: 1 },
@@ -1730,11 +1986,12 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     left: 0,
-    borderRadius: radius.md,
+    // Concentric with the track: wrap radius.xl (12) minus its 2dp padding.
+    borderRadius: radius.lg,
   },
   segmentedItem: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 44,
     borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
@@ -1750,9 +2007,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: 9,
     paddingVertical: 5,
-    minHeight: 32,
+    minHeight: 44,
   },
   chipText: { fontSize: 12, flexShrink: 1 },
   chipCount: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  holdButton: {
+    minHeight: 44,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    paddingHorizontal: 12,
+  },
+  holdFill: { position: "absolute", left: 0, top: 0, bottom: 0, opacity: 0.45 },
   divider: { height: StyleSheet.hairlineWidth, width: "100%" },
 });

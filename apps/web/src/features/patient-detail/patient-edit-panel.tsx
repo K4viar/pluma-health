@@ -61,7 +61,7 @@ export function PatientEditPanel({
 
   return (
     <Panel>
-      <SectionHeader title="Cadastro" description="Dados demográficos e contatos." />
+      <SectionHeader title="Cadastro" />
       {!canWrite ? <p className="text-sm text-clinical-muted">Modo somente leitura.</p> : null}
       <form
         onSubmit={(event) => {

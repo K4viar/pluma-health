@@ -9,15 +9,11 @@ import type { ScheduleBlock } from "@pluma/contracts/clinical/schedule";
 import type { Appointment } from "@pluma/contracts/appointment";
 import { civilDate } from "@pluma/shared/agenda-calendar";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";
-import {
-  Button,
-  EmptyState,
-  LoadingNotice,
-  Panel,
-  SectionHeader,
-} from "../../components/ui/primitives";
+import { ListSkeleton } from "../../components/page-skeleton";
+import { Button, EmptyState, Panel, SectionHeader } from "../../components/ui/primitives";
+import { ClickableItem } from "../../components/ui/clickable-item";
 import type { listAppointments } from "../../lib/api";
 import { AppointmentActions, type useAppointmentActions } from "./appointment-actions";
 import { formatAppointmentDate, formatAppointmentTime } from "./appointment-editor";
@@ -49,6 +45,7 @@ export function AgendaList({
   offset: number;
   setOffset: (offset: number) => void;
 }) {
+  const navigate = useNavigate();
   const googleBlocks = blocks.filter(
     (block) =>
       block.external &&
@@ -62,25 +59,12 @@ export function AgendaList({
         title={
           dayFilter ? `Horários em ${dateHeader.format(civilDate(dayFilter))}` : "Próximos horários"
         }
-        description={`${total} agendamento(s) encontrado(s).`}
       />
 
       {blocksFailed && (
         <p role="alert" className="text-sm text-clinical-danger-ink">
           Não foi possível carregar os bloqueios da agenda.
         </p>
-      )}
-      {googleBlocks.length > 0 && (
-        <ul className="mb-3 grid gap-1 text-sm">
-          {googleBlocks.map((block) => (
-            <li key={block.id} className="rounded-md bg-clinical-surface-subtle p-2">
-              <span className="font-medium">{block.reason}</span>
-              {" · "}
-              {googleCalendarReadOnlyLabel}
-              <p className="text-clinical-muted">{googleBlockLabel(block)}</p>
-            </li>
-          ))}
-        </ul>
       )}
       {appointmentsQuery.isError ? (
         <div
@@ -97,67 +81,101 @@ export function AgendaList({
           </Button>
         </div>
       ) : appointmentsQuery.isPending ? (
-        <LoadingNotice kind="load">Carregando agenda...</LoadingNotice>
+        <ListSkeleton rows={5} />
       ) : appointments.length > 0 ? (
         <div className="divide-y divide-clinical-border">
-          {appointments.map((appointment) => (
-            <article
-              key={appointment.id}
-              aria-label={`Agendamento de ${appointment.patientName}`}
-              className="grid gap-3 py-3 md:grid-cols-[160px_1fr_auto] md:items-start"
-            >
-              <div className="font-medium text-clinical-text">
-                <div className="text-xs font-normal text-clinical-muted">
-                  {formatAppointmentDate(appointment.startsAt)}
-                </div>
-                <div className="mt-0.5 flex items-center gap-1.5">
-                  <Clock3 size={14} aria-hidden="true" />
-                  {formatAppointmentTime(appointment.startsAt)}
-                </div>
-                <div className="mt-0.5 text-xs font-normal text-clinical-muted">
-                  {appointment.durationMinutes} min
-                </div>
-              </div>
-              <div>
+          {appointments.map((appointment) => {
+            const patientId = appointment.patientId;
+            return (
+              <ClickableItem
+                as="article"
+                key={appointment.id}
+                aria-label={`Agendamento de ${appointment.patientName}`}
+                className="-mx-2 grid gap-3 rounded-md px-2 py-3 md:grid-cols-[160px_1fr_auto] md:items-start"
+                onActivate={
+                  patientId
+                    ? () =>
+                        void navigate({
+                          to: "/patients/$patientId",
+                          params: { patientId },
+                        })
+                    : undefined
+                }
+              >
                 <div className="font-medium text-clinical-text">
-                  {appointment.patientId ? (
-                    <Link
-                      to="/patients/$patientId"
-                      params={{ patientId: appointment.patientId }}
-                      className="text-clinical-primary underline underline-offset-4"
-                    >
-                      {appointment.patientName}
-                    </Link>
-                  ) : (
-                    appointment.patientName
-                  )}
-                </div>
-                <div className="text-sm text-clinical-muted">
-                  {appointment.reason || "Sem motivo informado"}
-                </div>
-                {appointmentConflictsWithGoogle(appointment, blocks) && (
-                  <p className="text-sm font-medium text-clinical-warning-ink">
-                    {googleCalendarConflictLabel}
-                  </p>
-                )}
-                {appointment.notes ? (
-                  <div className="mt-1 text-xs text-clinical-muted">{appointment.notes}</div>
-                ) : null}
-                {appointment.teamContext ? (
-                  <div className="mt-1 text-xs text-clinical-muted">{appointment.teamContext}</div>
-                ) : null}
-                {appointment.statusReason ? (
-                  <div className="mt-1 text-xs text-clinical-muted">
-                    Motivo do status: {appointment.statusReason}
+                  <div className="text-xs font-normal text-clinical-muted">
+                    {formatAppointmentDate(appointment.startsAt)}
                   </div>
-                ) : null}
-              </div>
-              <AppointmentActions appointment={appointment} canWrite={canWrite} actions={actions} />
-            </article>
-          ))}
+                  <div className="mt-0.5 flex items-center gap-1.5">
+                    <Clock3 size={14} aria-hidden="true" />
+                    {formatAppointmentTime(appointment.startsAt)}
+                  </div>
+                  <div className="mt-0.5 text-xs font-normal text-clinical-muted">
+                    {appointment.durationMinutes} min
+                  </div>
+                </div>
+                <div>
+                  <div className="font-medium text-clinical-text">
+                    {appointment.patientId ? (
+                      <Link
+                        to="/patients/$patientId"
+                        params={{ patientId: appointment.patientId }}
+                        className="text-clinical-primary underline underline-offset-4"
+                      >
+                        {appointment.patientName}
+                      </Link>
+                    ) : (
+                      appointment.patientName
+                    )}
+                  </div>
+                  <div className="text-sm text-clinical-muted">
+                    {appointment.reason || "Sem motivo informado"}
+                  </div>
+                  {appointmentConflictsWithGoogle(appointment, blocks) && (
+                    <p className="text-sm font-medium text-clinical-warning-ink">
+                      {googleCalendarConflictLabel}
+                    </p>
+                  )}
+                  {appointment.notes || appointment.teamContext ? (
+                    <details className="mt-1 text-xs text-clinical-muted">
+                      <summary className="cursor-pointer">Notas e contexto</summary>
+                      {appointment.notes ? <div className="mt-1">{appointment.notes}</div> : null}
+                      {appointment.teamContext ? (
+                        <div className="mt-1">{appointment.teamContext}</div>
+                      ) : null}
+                    </details>
+                  ) : null}
+                  {appointment.statusReason ? (
+                    <div className="mt-1 text-xs text-clinical-muted">
+                      Motivo do status: {appointment.statusReason}
+                    </div>
+                  ) : null}
+                </div>
+                <AppointmentActions
+                  appointment={appointment}
+                  canWrite={canWrite}
+                  actions={actions}
+                />
+              </ClickableItem>
+            );
+          })}
         </div>
       ) : (
         <EmptyState>Nenhum atendimento encontrado para o filtro selecionado.</EmptyState>
+      )}
+      {/* Google blocks resolve on their own query; below the appointments
+          they cannot push the list the clinician is already reading. */}
+      {googleBlocks.length > 0 && (
+        <ul className="mt-3 grid gap-1 text-sm" aria-label="Bloqueios do Google Agenda">
+          {googleBlocks.map((block) => (
+            <li key={block.id} className="rounded-md bg-clinical-surface-subtle p-2">
+              <span className="font-medium">{block.reason}</span>
+              {" · "}
+              {googleCalendarReadOnlyLabel}
+              <p className="text-clinical-muted">{googleBlockLabel(block)}</p>
+            </li>
+          ))}
+        </ul>
       )}
       {total > pageSize ? (
         <div className="mt-4 flex items-center justify-between gap-3 text-sm">
@@ -166,7 +184,7 @@ export function AgendaList({
             disabled={offset === 0 || appointmentsQuery.isFetching}
             onClick={() => setOffset(Math.max(0, offset - pageSize))}
           >
-            Anterior
+            Página anterior
           </Button>
           <span className="text-clinical-muted">
             Mostrando {offset + 1}–{Math.min(offset + pageSize, total)} de {total}
@@ -176,7 +194,7 @@ export function AgendaList({
             disabled={offset + pageSize >= total || appointmentsQuery.isFetching}
             onClick={() => setOffset(offset + pageSize)}
           >
-            Próxima
+            Próxima página
           </Button>
         </div>
       ) : null}

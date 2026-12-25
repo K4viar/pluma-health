@@ -2,20 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Download, KeyRound, Printer, ShieldCheck } from "lucide-react";
-import { PlumaMark } from "@pluma/ui";
 import type { VaultInactivityTimeout, VaultStatus } from "@pluma/contracts/vault";
-import { DesktopWindowStrip } from "../../components/desktop-window-chrome";
-import {
-  ActivityIcon,
-  Button,
-  Field,
-  Input,
-  LoadingNotice,
-  Panel,
-} from "../../components/ui/primitives";
+import { BlurSwap } from "@pluma/ui";
+import { ActivityIcon, Button, Field, Input, LoadingNotice } from "../../components/ui/primitives";
+import { AuthFrame } from "../auth/auth-frame";
 import { nativeVault } from "../../lib/api/native-vault";
-import { queryKeys } from "../../lib/api/query-keys";
 import { nativeKeys } from "../../lib/native-private-state";
+import { onboardingMasterPasswordMaxLength, profilePasswordFromMaster } from "./profile-password";
+import { authErrorMessage } from "../auth/auth-error";
+import { isValidOptionalPin } from "../auth/setup-validation";
 
 type LockedStatus = Extract<VaultStatus, { state: "locked" }>;
 type UninitializedStatus = Extract<VaultStatus, { state: "uninitialized" }>;
@@ -85,31 +80,9 @@ export function Gate({
   children: ReactNode;
 }) {
   return (
-    <main className="grid min-h-screen place-items-center bg-clinical-bg px-4 py-12 text-clinical-text">
-      <DesktopWindowStrip />
-      <div className="w-full max-w-lg">
-        <div className="mb-3 flex items-center justify-between px-0.5">
-          <div className="flex items-center gap-2">
-            <span className="grid size-7 place-items-center rounded-md border border-clinical-border bg-clinical-surface">
-              <PlumaMark size={21} />
-            </span>
-            <span className="font-serif text-[18px] leading-none font-medium tracking-[-0.025em] text-clinical-text">
-              Pluma Health
-            </span>
-          </div>
-          <span className="font-mono text-[10px] tracking-[0.12em] text-clinical-muted uppercase">
-            Cofre Local
-          </span>
-        </div>
-        <Panel className="p-4 sm:p-5">
-          <h1 className="mb-1 font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text">
-            {title}
-          </h1>
-          {subtitle ? <p className="mb-4 text-sm text-clinical-muted">{subtitle}</p> : null}
-          {children}
-        </Panel>
-      </div>
-    </main>
+    <AuthFrame title={title} {...(subtitle ? { subtitle } : {})}>
+      {children}
+    </AuthFrame>
   );
 }
 
@@ -134,7 +107,7 @@ export function RecoveryKeyReceiptPanel({
       <div className="grid gap-4">
         <div className="rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface p-4">
           <p className="mb-2 font-mono text-[11px] font-medium tracking-[0.08em] text-clinical-warning-ink uppercase">
-            Chave de Recuperação (256 bits)
+            Chave de Recuperação
           </p>
           <code
             data-testid="vault-recovery-key"
@@ -152,12 +125,16 @@ export function RecoveryKeyReceiptPanel({
               void copyRecoveryText(recoveryKey)
                 .then(() => setCopied(true))
                 .catch((error: unknown) =>
-                  setCopyError(error instanceof Error ? error.message : "Falha ao copiar."),
+                  setCopyError(
+                    authErrorMessage(error, "Não foi possível copiar. Copie manualmente."),
+                  ),
                 );
             }}
           >
-            {copied ? <Check size={16} /> : <Copy size={16} />}
-            {copied ? "Chave copiada" : "Copiar chave"}
+            <BlurSwap swapKey={copied ? "copiada" : "copiar"}>
+              {copied ? <Check size={16} /> : <Copy size={16} />}
+              {copied ? "Chave copiada" : "Copiar chave"}
+            </BlurSwap>
           </Button>
           <Button
             type="button"
@@ -211,6 +188,9 @@ export function VaultAccessForm({
           O desbloqueio deste cofre é administrado pelo serviço. Aguarde a recuperação do ambiente
           ou contate o suporte.
         </p>
+        <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
+          Verificar novamente
+        </Button>
       </Gate>
     );
   if (status.state === "uninitialized") {
@@ -238,11 +218,14 @@ function VaultOnboardingForm({
   const [masterPassword, setMasterPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [pin, setPin] = useState("");
-  const [enableOsUnlock, setEnableOsUnlock] = useState(status.methods.osKeyringAvailable);
+  const [enableOsUnlock, setEnableOsUnlock] = useState(false);
   const [inactivity, setInactivity] = useState("15");
   const [localRecoveryKey, setLocalRecoveryKey] = useState<string | null>(null);
 
-  const pinValid = pin.length === 0 || /^\d{4,6}$/u.test(pin);
+  const pinValid = isValidOptionalPin(pin);
+  const masterPasswordTooLong = masterPassword.length > onboardingMasterPasswordMaxLength;
+  const confirmationTooLong = confirmation.length > onboardingMasterPasswordMaxLength;
+  const passwordLengthValid = !masterPasswordTooLong && !confirmationTooLong;
   const passwordsMatch = masterPassword === confirmation;
 
   const createMutation = useMutation({
@@ -256,7 +239,7 @@ function VaultOnboardingForm({
           name: name.trim(),
           ...(crm.trim() ? { crm: crm.trim() } : {}),
           ...(specialty.trim() ? { specialty: specialty.trim() } : {}),
-          password: masterPassword.slice(0, 128),
+          password: profilePasswordFromMaster(masterPassword),
           ...(pin.length > 0 ? { pin } : {}),
         },
         enableOsUnlock: status.methods.osKeyringAvailable ? enableOsUnlock : false,
@@ -282,8 +265,8 @@ function VaultOnboardingForm({
           setLocalRecoveryKey(null);
           void client.invalidateQueries({ queryKey: nativeKeys.status });
           void client.invalidateQueries({ queryKey: nativeKeys.setup });
-          void client.invalidateQueries({ queryKey: queryKeys.session });
-          void client.invalidateQueries({ queryKey: queryKeys.authProfiles });
+          client.removeQueries({ queryKey: ["session"] });
+          void client.invalidateQueries({ queryKey: ["authProfiles"] });
         }}
       />
     );
@@ -292,14 +275,14 @@ function VaultOnboardingForm({
   return (
     <Gate
       title="Configurar cofre local"
-      subtitle="Seus prontuários são criptografados localmente com AES-256-GCM e Argon2id antes de qualquer gravação em disco."
+      subtitle="Seus prontuários ficam criptografados neste computador."
     >
       <form
         autoComplete="off"
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (passwordsMatch && pinValid) createMutation.mutate();
+          if (passwordsMatch && passwordLengthValid && pinValid) createMutation.mutate();
         }}
       >
         <div className="grid gap-3 rounded-lg border border-clinical-border p-3">
@@ -340,29 +323,44 @@ function VaultOnboardingForm({
           <p className="text-xs font-semibold uppercase tracking-wide text-clinical-muted">
             2. Senha mestra do cofre
           </p>
-          <Field label="Senha mestra (mínimo 12 caracteres)">
+          <Field label={`Senha mestra (12 a ${onboardingMasterPasswordMaxLength} caracteres)`}>
             <Input
               type="password"
               autoComplete="new-password"
               minLength={12}
-              maxLength={1024}
               required
+              aria-invalid={masterPasswordTooLong}
               value={masterPassword}
               onChange={(event) => setMasterPassword(event.target.value)}
             />
           </Field>
+          {masterPasswordTooLong ? (
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              A senha mestra do onboarding pode ter no máximo {onboardingMasterPasswordMaxLength}{" "}
+              caracteres, pois ela também será a senha do seu perfil.
+            </p>
+          ) : null}
+          <p className="text-sm text-clinical-muted">
+            Esta também será a senha do seu perfil para entrar no prontuário. Você poderá trocá-la
+            depois em Configurações.
+          </p>
           <Field label="Confirmar senha mestra">
             <Input
               type="password"
               autoComplete="new-password"
               minLength={12}
-              maxLength={1024}
               required
-              aria-invalid={confirmation.length > 0 && !passwordsMatch}
+              aria-invalid={confirmationTooLong || (confirmation.length > 0 && !passwordsMatch)}
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
             />
           </Field>
+          {confirmationTooLong && !masterPasswordTooLong ? (
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              A confirmação da senha mestra pode ter no máximo {onboardingMasterPasswordMaxLength}{" "}
+              caracteres.
+            </p>
+          ) : null}
           {confirmation.length > 0 && !passwordsMatch ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">
               As senhas mestras não coincidem.
@@ -370,64 +368,69 @@ function VaultOnboardingForm({
           ) : null}
         </div>
 
-        <div className="grid gap-3 rounded-lg border border-clinical-border p-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-clinical-muted">
-            3. Acesso rápido no dia a dia
-          </p>
-          <label className="flex items-start gap-3 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1"
-              disabled={!status.methods.osKeyringAvailable}
-              checked={status.methods.osKeyringAvailable && enableOsUnlock}
-              onChange={(event) => setEnableOsUnlock(event.target.checked)}
-            />
-            <span className="font-medium text-clinical-text">
-              Auto-desbloqueio neste computador (Cofre do SO)
-              <span className="mt-0.5 block text-xs font-normal text-clinical-muted">
-                {status.methods.osKeyringAvailable
-                  ? "Abre o cofre automaticamente usando o chaveiro criptografado do sistema operacional."
-                  : (status.methods.osKeyringUnavailableReason ??
-                    "Indisponível neste sistema operacional.")}
+        <details className="rounded-lg border border-clinical-border p-3">
+          <summary className="min-h-10 cursor-pointer rounded-sm py-2 text-xs font-semibold uppercase tracking-wide text-clinical-muted focus-visible:outline-2 focus-visible:outline-clinical-primary">
+            3. Acesso rápido e bloqueio (opcional)
+          </summary>
+          <div className="mt-3 grid gap-3">
+            <label className="flex items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                disabled={!status.methods.osKeyringAvailable}
+                checked={status.methods.osKeyringAvailable && enableOsUnlock}
+                onChange={(event) => setEnableOsUnlock(event.target.checked)}
+              />
+              <span className="font-medium text-clinical-text">
+                Destrancar automaticamente neste computador (Cofre do SO)
+                <span className="mt-0.5 block text-xs font-normal text-clinical-muted">
+                  {status.methods.osKeyringAvailable
+                    ? "Abre o cofre automaticamente usando o chaveiro criptografado do sistema operacional."
+                    : (status.methods.osKeyringUnavailableReason ??
+                      "Indisponível neste sistema operacional.")}
+                </span>
               </span>
-            </span>
-          </label>
-          <Field label="PIN rápido opcional do seu perfil (4 a 6 dígitos)">
-            <Input
-              type="password"
-              inputMode="numeric"
-              pattern="\d{4,6}"
-              maxLength={6}
-              autoComplete="off"
-              placeholder="Ex.: 2468"
-              aria-invalid={!pinValid}
-              value={pin}
-              onChange={(event) => setPin(event.target.value.replaceAll(/\D/gu, "").slice(0, 6))}
-            />
-          </Field>
-          {!pinValid ? (
-            <p role="alert" className="text-xs text-clinical-danger-ink">
-              Use entre 4 e 6 dígitos numéricos ou deixe em branco.
-            </p>
-          ) : null}
-          <Field label="Bloqueio automático da sessão por inatividade">
-            <select
-              className="min-h-11 rounded-md border border-clinical-border bg-clinical-surface px-3 py-2 text-sm text-clinical-text"
-              value={inactivity}
-              onChange={(event) => setInactivity(event.target.value)}
-            >
-              {inactivityOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
+            </label>
+            <Field label="PIN rápido opcional do seu perfil (4 a 6 dígitos)">
+              <Input
+                type="password"
+                inputMode="numeric"
+                pattern="\d{4,6}"
+                maxLength={6}
+                autoComplete="off"
+                placeholder="4 a 6 dígitos"
+                aria-invalid={!pinValid}
+                value={pin}
+                onChange={(event) => setPin(event.target.value.replaceAll(/\D/gu, "").slice(0, 6))}
+              />
+            </Field>
+            <Field label="Bloqueio automático da sessão por inatividade">
+              <select
+                className="min-h-11 rounded-md border border-clinical-border bg-clinical-surface px-3 py-2 text-sm text-clinical-text"
+                value={inactivity}
+                onChange={(event) => setInactivity(event.target.value)}
+              >
+                {inactivityOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        </details>
+        {!pinValid ? (
+          <p role="alert" className="text-xs text-clinical-danger-ink">
+            Use entre 4 e 6 dígitos numéricos no PIN opcional ou deixe o campo em branco.
+          </p>
+        ) : null}
 
         {createMutation.error ? (
           <p role="alert" className="text-sm text-clinical-danger-ink">
-            {createMutation.error.message}
+            {authErrorMessage(
+              createMutation.error,
+              "Não foi possível criar o cofre. Confira os dados e tente novamente.",
+            )}
           </p>
         ) : null}
 
@@ -437,6 +440,7 @@ function VaultOnboardingForm({
             createMutation.isPending ||
             name.trim().length < 2 ||
             masterPassword.length < 12 ||
+            !passwordLengthValid ||
             !passwordsMatch ||
             !pinValid
           }
@@ -466,8 +470,8 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
     client.setQueryData(nativeKeys.status, next);
     void client.invalidateQueries({ queryKey: nativeKeys.status });
     void client.invalidateQueries({ queryKey: nativeKeys.setup });
-    void client.invalidateQueries({ queryKey: queryKeys.session });
-    void client.invalidateQueries({ queryKey: queryKeys.authProfiles });
+    client.removeQueries({ queryKey: ["session"] });
+    void client.invalidateQueries({ queryKey: ["authProfiles"] });
   };
 
   const osMutation = useMutation({
@@ -516,12 +520,15 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
     return (
       <Gate
         title="Cofre indisponível"
-        subtitle="O arquivo de metadados do cofre (vault.meta.json) está ausente ou corrompido."
+        subtitle="O arquivo de controle do cofre está ausente ou corrompido."
       >
         <p role="alert" className="text-sm text-clinical-danger-ink">
-          O acesso foi bloqueado por segurança (fail-closed). Nenhum dado clínico é exibido sem os
-          metadados íntegros do cofre. Restaure uma cópia válida ou inicialize um novo cofre local.
+          O acesso foi bloqueado por segurança. Nenhum dado clínico é exibido sem o arquivo de
+          controle íntegro do cofre. Restaure uma cópia válida ou inicialize um novo cofre local.
         </p>
+        <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
+          Verificar novamente
+        </Button>
       </Gate>
     );
   }
@@ -536,17 +543,16 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
     );
   }
 
-  const primaryProfile = status.publicProfiles[0] ?? null;
   const activeError =
     mode === "master" ? (masterMutation.error ?? osMutation.error) : recoveryMutation.error;
 
   return (
     <Gate
-      title={primaryProfile ? `Olá, ${primaryProfile.displayName}` : "Desbloquear cofre"}
+      title="Destrancar cofre"
       subtitle={
         status.publicProfiles.length > 1
           ? `${status.publicProfiles.length} perfis clínicos cadastrados neste cofre local.`
-          : "Cofre local bloqueado. Desbloqueie para acessar os prontuários."
+          : "Cofre local trancado. Destranque para acessar os prontuários."
       }
     >
       {status.methods.osKeyring && status.manuallyLocked ? (
@@ -559,7 +565,7 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
             onClick={() => osMutation.mutate()}
           >
             <ShieldCheck size={16} />
-            Desbloquear com cofre do sistema
+            Destrancar com o cofre do sistema
           </Button>
         </div>
       ) : null}
@@ -586,11 +592,14 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
           </Field>
           {activeError ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">
-              {activeError.message}
+              {authErrorMessage(
+                activeError,
+                "Não foi possível abrir o cofre. Confira os dados e tente novamente.",
+              )}
             </p>
           ) : null}
           <Button type="submit" disabled={masterMutation.isPending || password.length === 0}>
-            Abrir cofre
+            Destrancar cofre
           </Button>
         </form>
       ) : null}
@@ -641,7 +650,10 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
           ) : null}
           {activeError ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">
-              {activeError.message}
+              {authErrorMessage(
+                activeError,
+                "Não foi possível abrir o cofre. Confira os dados e tente novamente.",
+              )}
             </p>
           ) : null}
           <Button

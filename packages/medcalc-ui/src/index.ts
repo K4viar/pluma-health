@@ -18,6 +18,7 @@ export {
   CATALOG_BY_KEY,
   canUseFuzzySearch,
   catalogKey,
+  getFuzzySearchStatus,
   isFuzzySearchReady,
   loadFuzzySearch,
   prepareCatalogSearch,
@@ -26,6 +27,7 @@ export {
   type CatalogEntry,
   type CatalogFilters,
   type CatalogResult,
+  type FuzzySearchStatus,
   type PrepareCatalogSearchOptions,
 } from "./registry/catalog";
 export {

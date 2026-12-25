@@ -1,7 +1,7 @@
 import { useToast } from "@pluma/ui";
 import { useMutation } from "@tanstack/react-query";
 import type { listVitalSigns } from "../../lib/api";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Activity } from "lucide-react";
 import {
   Button,
@@ -17,6 +17,10 @@ import { hasVitalRevision } from "@pluma/contracts/clinical-summary";
 import { VitalCorrection } from "./vital-correction";
 import { RecordList } from "./record-list";
 import { clinicalFormDraftLabel, useClinicalFormDraft } from "./use-clinical-form-draft";
+
+function VitalsShell({ embedded, children }: { embedded: boolean; children: ReactNode }) {
+  return embedded ? <div className="grid gap-3">{children}</div> : <Panel>{children}</Panel>;
+}
 
 const emptyVitalsForm = {
   bloodPressure: "",
@@ -36,6 +40,7 @@ export function VitalsPanel({
   vitalSigns,
   onSaved,
   showHistory = true,
+  embedded = false,
 }: {
   canWrite: boolean;
   patientId: string;
@@ -43,6 +48,7 @@ export function VitalsPanel({
   vitalSigns: Awaited<ReturnType<typeof listVitalSigns>>["vitalSigns"];
   onSaved: () => Promise<void>;
   showHistory?: boolean;
+  embedded?: boolean;
 }) {
   const { toast } = useToast();
   const respiratoryErrorId = useId();
@@ -106,7 +112,7 @@ export function VitalsPanel({
 
   if (canWrite && consultationId && !formDraft.ready) {
     return (
-      <Panel>
+      <VitalsShell embedded={embedded}>
         <p
           className={
             formDraft.error ? "text-sm text-clinical-danger-ink" : "text-sm text-clinical-muted"
@@ -124,22 +130,19 @@ export function VitalsPanel({
             Tentar novamente
           </Button>
         ) : null}
-      </Panel>
+      </VitalsShell>
     );
   }
 
   return (
-    <Panel>
+    <VitalsShell embedded={embedded}>
       {formDraft.discardDialog}
       {canWrite && !consultationId && (
         <p className="print:hidden text-xs text-clinical-muted">
           Fora de atendimento: o formulário só fica salvo após a confirmação do registro.
         </p>
       )}
-      <SectionHeader
-        title="Sinais vitais"
-        {...(canWrite && { description: "Registre dados rápidos antes ou durante o atendimento." })}
-      />
+      {embedded ? null : <SectionHeader title="Sinais vitais" />}
       {canWrite ? (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
@@ -288,7 +291,7 @@ export function VitalsPanel({
           }))}
         />
       ) : null}
-    </Panel>
+    </VitalsShell>
   );
 }
 

@@ -1,26 +1,13 @@
 import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
 import { Dialog, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { useConfirmDialog } from "../../components/confirm-dialog";
-import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
+import { useEffect, useRef, useState } from "react";
+import { Button, Field, Input } from "../../components/ui/primitives";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
-
-const groupTones = {
-  sage: "bg-clinical-success-surface text-clinical-text",
-  blue: "bg-clinical-info-surface text-clinical-text",
-  rose: "bg-clinical-danger-surface text-clinical-text",
-  amber: "bg-clinical-warning-surface text-clinical-text",
-};
-
-export function groupTone(color: string) {
-  if (color === "blue" || color === "rose" || color === "amber") return groupTones[color];
-  return groupTones.sage;
-}
 
 export function GroupBadge({ group }: { group: PatientGroup }) {
   return (
-    <span className={`rounded-full px-2 py-1 text-xs font-medium ${groupTone(group.color)}`}>
+    <span className="rounded-full bg-clinical-surface-subtle px-2 py-1 text-xs font-medium text-clinical-muted">
       {group.name}
     </span>
   );
@@ -94,9 +81,14 @@ export function GroupMembershipDialog({
           );
         })}
         {save.error && <p role="alert">{save.error.message}</p>}
-        <Button type="submit" disabled={save.isPending || !Object.keys(changes).length}>
-          Salvar grupos
-        </Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="secondary" disabled={save.isPending} onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={save.isPending || !Object.keys(changes).length}>
+            Salvar grupos
+          </Button>
+        </div>
       </form>
     </Dialog>
   );
@@ -111,19 +103,32 @@ export function GroupEditor({
   onClose: () => void;
   onSaved: (id?: string) => void;
 }) {
-  const { confirm, dialog } = useConfirmDialog();
   const { toast } = useToast();
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const cancelRemoveRef = useRef<HTMLButtonElement>(null);
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
+  const wasConfirmingRemove = useRef(false);
+  useEffect(() => {
+    if (confirmingRemove) {
+      wasConfirmingRemove.current = true;
+      cancelRemoveRef.current?.focus();
+    } else if (wasConfirmingRemove.current) {
+      wasConfirmingRemove.current = false;
+      removeButtonRef.current?.focus();
+    }
+  }, [confirmingRemove]);
   const client = useQueryClient();
   const [name, setName] = useState(group?.name ?? "");
-  const [description, setDescription] = useState(group?.description ?? "");
-  const [color, setColor] = useState(group?.color ?? "sage");
   const save = useMutation({
     mutationFn: async (remove: boolean) => {
       if (remove && group) {
         await workspaceApi.deleteGroup(group.id);
         return undefined;
       }
-      const input = { name: name.trim(), color, description: description.trim() };
+      const input = {
+        name: name.trim(),
+        color: group?.color ?? "sage",
+      };
       const result = group
         ? await workspaceApi.updateGroup(group.id, input)
         : await workspaceApi.createGroup(input);
@@ -139,14 +144,50 @@ export function GroupEditor({
     },
   });
   return (
-    <>
-      <Dialog
-        open
-        title={group ? "Editar grupo" : "Novo grupo"}
-        onClose={() => {
-          if (!save.isPending) onClose();
-        }}
-      >
+    <Dialog
+      open
+      title={
+        confirmingRemove ? "Remover grupo de pacientes?" : group ? "Editar grupo" : "Novo grupo"
+      }
+      onClose={() => {
+        if (save.isPending) return;
+        // Esc/Fechar first leaves the removal question, then closes.
+        if (confirmingRemove) {
+          save.reset();
+          setConfirmingRemove(false);
+        } else onClose();
+      }}
+    >
+      {confirmingRemove && group ? (
+        <div className="grid gap-4 p-5">
+          <p className="text-sm text-clinical-muted">
+            O grupo "{group.name}" será removido. Os pacientes continuam cadastrados.
+          </p>
+          {save.error && <p role="alert">{save.error.message}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              ref={cancelRemoveRef}
+              type="button"
+              variant="secondary"
+              disabled={save.isPending}
+              onClick={() => {
+                save.reset();
+                setConfirmingRemove(false);
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={save.isPending}
+              onClick={() => save.mutate(true)}
+            >
+              Remover grupo
+            </Button>
+          </div>
+        </div>
+      ) : (
         <form
           className="grid gap-4 p-5"
           onSubmit={(event) => {
@@ -162,37 +203,15 @@ export function GroupEditor({
               onChange={(event) => setName(event.target.value)}
             />
           </Field>
-          <Field label="Cor">
-            <Select value={color} onChange={(event) => setColor(event.target.value)}>
-              <option value="sage">Verde</option>
-              <option value="blue">Azul</option>
-              <option value="rose">Rosa</option>
-              <option value="amber">Âmbar</option>
-            </Select>
-          </Field>
-          <Field label="Descrição">
-            <Textarea
-              value={description}
-              maxLength={300}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </Field>
           {save.error && <p role="alert">{save.error.message}</p>}
           <div className="flex flex-wrap justify-between gap-2">
             {group && (
               <Button
+                ref={removeButtonRef}
                 type="button"
                 variant="danger"
                 disabled={save.isPending}
-                onClick={async () => {
-                  const approved = await confirm({
-                    title: "Remover grupo de pacientes?",
-                    description: `O grupo "${group.name}" será removido. Os pacientes continuam cadastrados.`,
-                    confirmLabel: "Remover grupo",
-                    tone: "danger",
-                  });
-                  if (approved) save.mutate(true);
-                }}
+                onClick={() => setConfirmingRemove(true)}
               >
                 Remover grupo
               </Button>
@@ -202,8 +221,7 @@ export function GroupEditor({
             </Button>
           </div>
         </form>
-      </Dialog>
-      {dialog}
-    </>
+      )}
+    </Dialog>
   );
 }

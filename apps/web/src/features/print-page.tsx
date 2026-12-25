@@ -23,7 +23,8 @@ import {
   listPatientDocuments,
   queryKeys,
 } from "../lib/api";
-import { Button, EmptyState, LoadingNotice, Panel } from "../components/ui/primitives";
+import { Button, EmptyState, Panel } from "../components/ui/primitives";
+import { DocumentSkeleton, ErrorNotice } from "./ui-feedback";
 import { useAccessScope } from "../lib/access-scope";
 import { clientRuntime } from "../connection/runtime";
 
@@ -34,7 +35,18 @@ type ApprovedOutput = Exclude<DocumentOutput, { status: "blocked" }>;
 export function PrintPage({ kind, id }: { kind: PrintKind; id: string }) {
   const { epoch, blocked } = useAccessScope();
   if (blocked || clientRuntime.http.accessEpoch() !== epoch)
-    return <EmptyState>Acesso indisponível.</EmptyState>;
+    return (
+      <EmptyState>
+        <p role="alert">Acesso indisponível para impressão.</p>
+        <p>
+          A sessão ou o cofre mudou desde que este documento foi aberto. Volte ao prontuário e abra
+          a impressão novamente; nada foi impresso.
+        </p>
+        <Button variant="secondary" onClick={() => window.location.reload()}>
+          Recarregar a página
+        </Button>
+      </EmptyState>
+    );
   return kind === "chartSummary" ? (
     <ChartSummaryPage key={id + epoch} id={id} />
   ) : (
@@ -173,15 +185,15 @@ function FormalPrintPage({ kind, id, epoch }: { kind: FormalKind; id: string; ep
         source.sourceHead,
       )
     : undefined;
+  const currentArchived = archived.filter((document) => document.id === current?.id);
+  const historicalArchived = archived.filter((document) => document.id !== current?.id);
 
   return (
     <>
       <div className="no-print mx-auto grid max-w-6xl items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <Panel className="print-surface bg-white shadow-none">
           {!ready && !sourceQuery.isError && !archives.isError && !output.isError && (
-            <LoadingNotice kind="read" size={22} className="py-4 text-sm">
-              Conferindo a revisão documental…
-            </LoadingNotice>
+            <DocumentSkeleton label="Conferindo a revisão documental" />
           )}
           {(sourceQuery.isError || archives.isError || output.isError) && (
             <EmptyState>
@@ -220,6 +232,7 @@ function FormalPrintPage({ kind, id, epoch }: { kind: FormalKind; id: string; ep
         <aside className="grid gap-3 lg:sticky lg:top-14">
           {ready && selected?.status === "paper" && !current && (
             <Panel className="grid gap-3">
+              <h2 className="font-semibold">Ação atual</h2>
               <Button disabled={print.isPending} onClick={() => print.mutate(selected)}>
                 <Printer size={16} /> Imprimir cópia em papel (sem validade digital)
               </Button>
@@ -229,29 +242,6 @@ function FormalPrintPage({ kind, id, epoch }: { kind: FormalKind; id: string; ep
               </p>
               {print.error && <p role="alert">{print.error.message}</p>}
             </Panel>
-          )}
-          {archived.map(
-            (document) =>
-              document.signedPdf && (
-                <Panel key={document.id} className="grid gap-2">
-                  <h2 className="font-semibold">
-                    {document.id === current?.id && selected?.status === "electronic_candidate"
-                      ? "Original assinado"
-                      : "Original histórico"}
-                  </h2>
-                  <SignedPdfActions
-                    documentId={document.id}
-                    sha256={document.signedPdf.sha256}
-                    patientId={document.patientId}
-                    sourceHead={document.signedPdf.sourceHead}
-                    detachedSignatureDocumentId={document.signedPdf.detachedSignatureDocumentId}
-                    detachedSignature={document.signedPdf.detachedSignature}
-                    historical={
-                      document.id !== current?.id || selected?.status !== "electronic_candidate"
-                    }
-                  />
-                </Panel>
-              ),
           )}
           {!archives.isError &&
             selected?.status === "electronic_candidate" &&
@@ -273,6 +263,51 @@ function FormalPrintPage({ kind, id, epoch }: { kind: FormalKind; id: string; ep
                 Confira o perfil e a revisão antes de assinar.
               </p>
             </Panel>
+          )}
+          {currentArchived.map(
+            (document) =>
+              document.signedPdf && (
+                <Panel key={document.id} className="grid gap-2">
+                  <h2 className="font-semibold">Original assinado atual</h2>
+                  <SignedPdfActions
+                    documentId={document.id}
+                    sha256={document.signedPdf.sha256}
+                    patientId={document.patientId}
+                    sourceHead={document.signedPdf.sourceHead}
+                    detachedSignatureDocumentId={document.signedPdf.detachedSignatureDocumentId}
+                    detachedSignature={document.signedPdf.detachedSignature}
+                    historical={selected?.status !== "electronic_candidate"}
+                  />
+                </Panel>
+              ),
+          )}
+          {historicalArchived.length > 0 && (
+            <details className="grid gap-3 rounded-lg border border-clinical-border p-3">
+              <summary className="min-h-10 cursor-pointer rounded-sm py-2 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
+                Versões assinadas anteriores ({historicalArchived.length})
+              </summary>
+              <div className="mt-3 grid gap-3">
+                {historicalArchived.map(
+                  (document) =>
+                    document.signedPdf && (
+                      <Panel key={document.id} className="grid gap-2">
+                        <h2 className="font-semibold">Original histórico</h2>
+                        <SignedPdfActions
+                          documentId={document.id}
+                          sha256={document.signedPdf.sha256}
+                          patientId={document.patientId}
+                          sourceHead={document.signedPdf.sourceHead}
+                          detachedSignatureDocumentId={
+                            document.signedPdf.detachedSignatureDocumentId
+                          }
+                          detachedSignature={document.signedPdf.detachedSignature}
+                          historical
+                        />
+                      </Panel>
+                    ),
+                )}
+              </div>
+            </details>
           )}
         </aside>
       </div>
@@ -302,12 +337,25 @@ function ChartSummaryPage({ id }: { id: string }) {
     queryFn: () => listPatientSafetyEntries(id),
   });
   if (settings.isError || patient.isError || summary.isError || safety.isError)
-    return <EmptyState>Não foi possível carregar o resumo do prontuário.</EmptyState>;
+    return (
+      <div className="mx-auto max-w-3xl">
+        <ErrorNotice
+          error={settings.error ?? patient.error ?? summary.error ?? safety.error}
+          message="Não foi possível carregar o resumo do prontuário. Nada foi impresso."
+          onRetry={() => {
+            void settings.refetch();
+            void patient.refetch();
+            void summary.refetch();
+            void safety.refetch();
+          }}
+        />
+      </div>
+    );
   if (!settings.data || !patient.data || !summary.data || !safety.data)
     return (
-      <LoadingNotice kind="read" size={22}>
-        Preparando resumo…
-      </LoadingNotice>
+      <Panel className="mx-auto max-w-3xl">
+        <DocumentSkeleton label="Preparando resumo do prontuário" />
+      </Panel>
     );
   return (
     <Panel className="print-surface mx-auto max-w-3xl">
@@ -518,8 +566,12 @@ function ChartSummaryPrint({
       <h1 className="font-serif text-xl font-medium tracking-[-0.02em] text-clinical-text">
         Resumo do prontuário
       </h1>
-      <PrintBlock title="Alergias estruturadas" value={labels(safetyEntries, "allergy")} />
-      <PrintBlock title="Alertas estruturados" value={labels(safetyEntries, "alert")} />
+      <PrintBlock
+        title="Alergias estruturadas"
+        value={labels(safetyEntries, "allergy")}
+        keepEmpty
+      />
+      <PrintBlock title="Alertas estruturados" value={labels(safetyEntries, "alert")} keepEmpty />
       <PrintBlock title="Problemas estruturados" value={labels(safetyEntries, "problem")} />
       <PrintBlock title="Medicamentos estruturados" value={labels(safetyEntries, "medication")} />
       <PrintBlock title="Problemas ativos" value={summary.activeProblems} />
@@ -530,7 +582,16 @@ function ChartSummaryPrint({
   );
 }
 
-function PrintBlock({ title, value }: { title: string; value: string }) {
+function PrintBlock({
+  title,
+  value,
+  keepEmpty = false,
+}: {
+  title: string;
+  value: string;
+  keepEmpty?: boolean;
+}) {
+  if (!value && !keepEmpty) return null;
   return (
     <section>
       <h2 className="font-semibold text-clinical-text">{title}</h2>

@@ -12,7 +12,7 @@ import type { UserSession } from "@pluma/contracts/auth";
 import type { AppSettings } from "@pluma/contracts/settings";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";
-import { Action, Field, Message, Section, SelectField } from "../../ui";
+import { Action, EmptyState, Field, Message, Section, SelectField } from "../../ui";
 import { Load, Row, Save, dateTime } from "../controls";
 
 const roles: ReadonlyArray<readonly [Role, string]> = [
@@ -30,28 +30,14 @@ export function Profile({ hub, user }: ScreenProps) {
   const [password, setPassword] = useState(""),
     [next, setNext] = useState(""),
     [confirm, setConfirm] = useState(""),
+    [pinPassword, setPinPassword] = useState(""),
     [pin, setPin] = useState("");
-  function clear() {
-    setPassword("");
-    setNext("");
-    setConfirm("");
-    setPin("");
-  }
   const profile = useQuery({ queryKey: ["profile"], queryFn: hub.session.getSession });
   return (
     <>
       <Section title="Meu perfil">
         <Field label="Nome" value={name} onChangeText={setName} />
-        <Field
-          label="CRM"
-          value={
-            documentProfile.enabled
-              ? [documentProfile.crmUf, documentProfile.crmNumber].filter(Boolean).join(" ")
-              : crm
-          }
-          editable={!documentProfile.enabled}
-          onChangeText={setCrm}
-        />
+        {!documentProfile.enabled && <Field label="CRM" value={crm} onChangeText={setCrm} />}
         <Field label="Especialidade" value={specialty} onChangeText={setSpecialty} />
         <Message>
           Identificação profissional autodeclarada. O Pluma não verifica inscrição no conselho. Sem
@@ -123,6 +109,7 @@ export function Profile({ hub, user }: ScreenProps) {
         )}
         <Save
           label="Salvar perfil"
+          successLabel="Perfil salvo"
           disabled={name.trim().length < 2}
           run={async () =>
             hub.session.updateMyProfile({
@@ -134,7 +121,7 @@ export function Profile({ hub, user }: ScreenProps) {
           }
         />
       </Section>
-      <Section title="Acesso pessoal">
+      <Section title="Alterar senha">
         <Field label="Senha atual" value={password} onChangeText={setPassword} secureTextEntry />
         <Field label="Nova senha" value={next} onChangeText={setNext} secureTextEntry />
         <Field
@@ -148,7 +135,19 @@ export function Profile({ hub, user }: ScreenProps) {
           confirm="As outras sessões deste perfil serão revogadas."
           disabled={!password || next.length < 8 || next !== confirm}
           run={() => hub.session.changePassword(password, next)}
-          done={clear}
+          done={() => {
+            setPassword("");
+            setNext("");
+            setConfirm("");
+          }}
+        />
+      </Section>
+      <Section title="PIN de acesso">
+        <Field
+          label="Senha atual para o PIN"
+          value={pinPassword}
+          onChangeText={setPinPassword}
+          secureTextEntry
         />
         <Field
           label="PIN (4 a 6 dígitos)"
@@ -160,17 +159,24 @@ export function Profile({ hub, user }: ScreenProps) {
         />
         <Save
           label="Salvar PIN"
-          disabled={!password || !/^\d{4,6}$/.test(pin)}
-          run={() => hub.session.setMyPin(password, pin)}
-          done={clear}
+          disabled={!pinPassword || !/^\d{4,6}$/.test(pin)}
+          run={() => hub.session.setMyPin(pinPassword, pin)}
+          done={() => {
+            setPinPassword("");
+            setPin("");
+          }}
         />
         {profile.data?.user?.hasPin && (
           <Save
+            variant="danger"
             label="Remover PIN"
-            disabled={!password}
+            disabled={!pinPassword}
             confirm="Remover o PIN deste perfil?"
-            run={() => hub.session.removeMyPin(password)}
-            done={clear}
+            run={() => hub.session.removeMyPin(pinPassword)}
+            done={() => {
+              setPinPassword("");
+              setPin("");
+            }}
           />
         )}
       </Section>
@@ -201,6 +207,7 @@ function ClinicForm({ initial, hub, write }: { initial: AppSettings; hub: Hub; w
       {write && (
         <Save
           label="Salvar dados da clínica"
+          successLabel="Dados da clínica salvos"
           disabled={!clinic.clinicName.trim()}
           run={() => hub.settings.updateAppSettings(clinic)}
         />
@@ -213,7 +220,7 @@ export function Clinic({ hub, user }: ScreenProps) {
   const status = useQuery({ queryKey: ["server-status"], queryFn: hub.settings.getSettingsStatus });
   return (
     <>
-      <Load query={q}>
+      <Load query={q} skeleton="detail">
         {(initial) => (
           <ClinicForm
             initial={initial}
@@ -227,7 +234,15 @@ export function Clinic({ hub, user }: ScreenProps) {
         <Load query={status}>
           {(s) => (
             <Message>
-              {s.network.mode} · {s.database.driver} · Banco criptografado
+              {
+                {
+                  localhost: "Somente neste computador",
+                  lan: "Rede local da clínica",
+                  tailscale: "Tailscale",
+                  custom: "Endereço personalizado",
+                }[s.network.mode]
+              }{" "}
+              · Banco criptografado
             </Message>
           )}
         </Load>
@@ -258,6 +273,7 @@ function TeamMember({
     <Section title={member.name}>
       <SelectField label="Permissão" options={roles} value={role} onChange={setRole} />
       <Save
+        variant="secondary"
         label="Alterar permissão"
         confirm={"Alterar as permissões de " + member.name + "?"}
         disabled={isSelf || role === member.role}
@@ -273,6 +289,7 @@ function TeamMember({
           />
           <Field label="Justificativa" value={reason} onChangeText={setReason} />
           <Save
+            variant="secondary"
             label="Redefinir senha"
             confirm={"Redefinir a senha de " + member.name + " e revogar as sessões desse usuário?"}
             disabled={pass.length < 8 || reason.trim().length < 5}
@@ -303,7 +320,11 @@ function TeamMember({
       <Load query={sessions}>
         {(s) => (
           <>
-            {!s.sessions.length && <Message>Nenhuma sessão.</Message>}
+            {!s.sessions.length && (
+              <EmptyState title="Nenhuma sessão ativa">
+                Sessões conectadas aparecerão aqui.
+              </EmptyState>
+            )}
             {s.sessions.map((i) => (
               <View key={i.id}>
                 <Row
@@ -311,6 +332,7 @@ function TeamMember({
                   detail={"Expira em " + dateTime(i.expiresAt)}
                 />
                 <Save
+                  variant="secondary"
                   label="Revogar sessão"
                   confirm="Encerrar o acesso neste dispositivo?"
                   run={() => hub.users.revokeUserSession(i.id)}
@@ -386,17 +408,14 @@ export function Team({ hub, user }: ScreenProps) {
 }
 export function VaultSecurity({ hub }: ScreenProps) {
   const q = useQuery({ queryKey: ["vault-status"], queryFn: () => hub.vault.status() });
-  const [pass, setPass] = useState(""),
+  const [osPass, setOsPass] = useState(""),
+    [pass, setPass] = useState(""),
     [next, setNext] = useState(""),
     [repeat, setRepeat] = useState(""),
+    [recoveryPass, setRecoveryPass] = useState(""),
     [recovery, setRecovery] = useState("");
-  const clear = () => {
-    setPass("");
-    setNext("");
-    setRepeat("");
-  };
   return (
-    <Load query={q}>
+    <Load query={q} skeleton="detail">
       {(s) =>
         s.managed ? (
           <Section title="Segurança do cofre hospedado">
@@ -404,103 +423,146 @@ export function VaultSecurity({ hub }: ScreenProps) {
               O serviço administra o cofre. Bloqueie sua sessão individual para encerrar o acesso.
             </Message>
           </Section>
+        ) : s.state !== "unlocked" ? (
+          <Section title="Segurança do cofre">
+            <EmptyState title="Cofre bloqueado">
+              Desbloqueie o cofre no computador servidor para alterar a segurança. Nenhuma alteração
+              é possível enquanto ele estiver bloqueado.
+            </EmptyState>
+            <Action secondary label="Verificar novamente" onPress={() => void q.refetch()} />
+          </Section>
         ) : (
           s.state === "unlocked" && (
-            <Section title="Segurança do cofre">
-              <Message>
-                {s.inactivityTimeoutMinutes
-                  ? "Bloqueio após " + s.inactivityTimeoutMinutes + " minutos."
-                  : "Bloqueio por inatividade desativado."}
-              </Message>
-              {([5, 15, 30, null] as const).map((v) => {
-                const active = s.inactivityTimeoutMinutes === v;
-                return (
-                  <Save
-                    key={String(v)}
-                    variant={active ? "soft" : "secondary"}
-                    icon={active ? "check" : undefined}
-                    label={v ? "Bloquear após " + v + " min" : "Desativar bloqueio por inatividade"}
-                    disabled={active}
-                    confirm="Alterar a política de bloqueio do hub?"
-                    run={() => hub.vault.setSecuritySettings({ inactivityTimeoutMinutes: v })}
-                  />
-                );
-              })}
-              <Save
-                variant="secondary"
-                label={
-                  s.exposeProfilesOnLan
-                    ? "Ocultar perfis na rede ou Tailscale"
-                    : "Exibir perfis na rede ou Tailscale"
-                }
-                confirm="Alterar a visibilidade da lista de perfis na rede local ou Tailscale?"
-                run={() =>
-                  hub.vault.setSecuritySettings({ exposeProfilesOnLan: !s.exposeProfilesOnLan })
-                }
-              />
-              <Field
-                label="Senha mestra atual"
-                secureTextEntry
-                value={pass}
-                onChangeText={setPass}
-              />
-              {s.methods.osKeyringAvailable && (
+            <>
+              <Section title="Bloqueio por inatividade">
+                <Message>
+                  {s.inactivityTimeoutMinutes
+                    ? "Bloqueio após " + s.inactivityTimeoutMinutes + " minutos."
+                    : "Bloqueio por inatividade desativado."}
+                </Message>
+                {([5, 15, 30, null] as const).map((v) => {
+                  const active = s.inactivityTimeoutMinutes === v;
+                  return (
+                    <Save
+                      key={String(v)}
+                      variant={active ? "soft" : "secondary"}
+                      icon={active ? "check" : undefined}
+                      label={
+                        v ? "Bloquear após " + v + " min" : "Desativar bloqueio por inatividade"
+                      }
+                      disabled={active}
+                      confirm="Alterar a política de bloqueio do hub?"
+                      run={() => hub.vault.setSecuritySettings({ inactivityTimeoutMinutes: v })}
+                    />
+                  );
+                })}
+              </Section>
+              <Section title="Visibilidade de perfis">
                 <Save
-                  variant={s.methods.osKeyring ? "secondary" : "primary"}
+                  variant="secondary"
                   label={
-                    s.methods.osKeyring
-                      ? "Desativar desbloqueio pelo sistema do hub"
-                      : "Ativar desbloqueio pelo sistema do hub"
+                    s.exposeProfilesOnLan
+                      ? "Ocultar perfis na rede ou Tailscale"
+                      : "Exibir perfis na rede ou Tailscale"
                   }
-                  disabled={!pass}
-                  confirm="Alterar o desbloqueio pelo sistema do hub?"
+                  confirm="Alterar a visibilidade da lista de perfis na rede local ou Tailscale?"
                   run={() =>
-                    hub.vault.setOsUnlock({ currentPassword: pass, enabled: !s.methods.osKeyring })
+                    hub.vault.setSecuritySettings({ exposeProfilesOnLan: !s.exposeProfilesOnLan })
                   }
-                  done={clear}
                 />
+              </Section>
+              {s.methods.osKeyringAvailable && (
+                <Section title="Desbloqueio pelo sistema do hub">
+                  <Field
+                    label="Senha mestra atual para o desbloqueio pelo sistema"
+                    secureTextEntry
+                    value={osPass}
+                    onChangeText={setOsPass}
+                  />
+                  <Save
+                    variant="secondary"
+                    label={
+                      s.methods.osKeyring
+                        ? "Desativar desbloqueio pelo sistema do hub"
+                        : "Ativar desbloqueio pelo sistema do hub"
+                    }
+                    disabled={!osPass}
+                    confirm="Alterar o desbloqueio pelo sistema do hub?"
+                    run={() =>
+                      hub.vault.setOsUnlock({
+                        currentPassword: osPass,
+                        enabled: !s.methods.osKeyring,
+                      })
+                    }
+                    done={() => setOsPass("")}
+                  />
+                </Section>
               )}
-              <Field
-                label="Nova senha mestra"
-                value={next}
-                onChangeText={setNext}
-                secureTextEntry
-              />
-              <Field
-                label="Confirme a senha mestra"
-                value={repeat}
-                onChangeText={setRepeat}
-                secureTextEntry
-              />
-              <Save
-                label="Alterar senha mestra"
-                disabled={!pass || next.length < 12 || next !== repeat}
-                confirm="Confirmar a alteração da senha mestra do cofre?"
-                run={() => hub.vault.recovery({ currentPassword: pass, newPassword: next })}
-                done={clear}
-              />
-              <Save
-                label="Gerar nova chave de recuperação"
-                disabled={!pass}
-                confirm="A chave anterior será invalidada. Guarde a nova chave em local seguro."
-                run={() => hub.vault.regenerateRecoveryKey(pass)}
-                done={(r) => {
-                  setRecovery(r.recoveryKey);
-                  clear();
-                }}
-              />
-              {!!recovery && (
-                <>
-                  <Message>{recovery}</Message>
-                  <Action label="Já guardei a chave" onPress={() => setRecovery("")} />
-                </>
-              )}
-              <Save
-                label="Bloquear cofre da clínica"
-                confirm="Todos os dispositivos deixarão de acessar o prontuário até que o cofre seja desbloqueado."
-                run={() => hub.vault.lock()}
-              />
-            </Section>
+              <Section title="Alterar senha mestra">
+                <Field
+                  label="Senha mestra atual"
+                  secureTextEntry
+                  value={pass}
+                  onChangeText={setPass}
+                />
+                <Field
+                  label="Nova senha mestra"
+                  value={next}
+                  onChangeText={setNext}
+                  secureTextEntry
+                />
+                <Field
+                  label="Confirme a senha mestra"
+                  value={repeat}
+                  onChangeText={setRepeat}
+                  secureTextEntry
+                />
+                <Save
+                  label="Alterar senha mestra"
+                  disabled={!pass || next.length < 12 || next !== repeat}
+                  confirm="Confirmar a alteração da senha mestra do cofre?"
+                  run={() => hub.vault.recovery({ currentPassword: pass, newPassword: next })}
+                  done={() => {
+                    setPass("");
+                    setNext("");
+                    setRepeat("");
+                  }}
+                />
+              </Section>
+              <Section title="Chave de recuperação">
+                <Field
+                  label="Senha mestra atual para a chave de recuperação"
+                  secureTextEntry
+                  value={recoveryPass}
+                  onChangeText={setRecoveryPass}
+                />
+                <Save
+                  variant="secondary"
+                  label="Gerar nova chave de recuperação"
+                  disabled={!recoveryPass}
+                  confirm="A chave anterior será invalidada. Guarde a nova chave em local seguro."
+                  run={() => hub.vault.regenerateRecoveryKey(recoveryPass)}
+                  done={(r) => {
+                    setRecovery(r.recoveryKey);
+                    setRecoveryPass("");
+                  }}
+                />
+                {!!recovery && (
+                  <>
+                    <Message>{recovery}</Message>
+                    <Action label="Já guardei a chave" onPress={() => setRecovery("")} />
+                  </>
+                )}
+              </Section>
+              <Section title="Bloquear cofre">
+                <Save
+                  variant="danger"
+                  label="Bloquear cofre da clínica"
+                  confirm="Todos os dispositivos deixarão de acessar o prontuário até que o cofre seja desbloqueado."
+                  run={() => hub.vault.lock()}
+                />
+              </Section>
+            </>
           )
         )
       }

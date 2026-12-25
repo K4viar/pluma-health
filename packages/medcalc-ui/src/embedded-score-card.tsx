@@ -6,9 +6,10 @@ import type {
   ScoreProposalCard,
   TriStateField,
 } from "@pluma/contracts";
-import { DotCircle, NoiseRings } from "@pluma/ui";
+import { NoiseRings } from "@pluma/ui";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { CalculatorActionButton } from "./shared/components/calculator/CalculatorActionButton";
+import { CalculatorLoadingPanel } from "./shared/components/calculator/CalculatorLoading";
 import {
   calculatorInteractiveFocusClassName,
   calculatorToneStyles,
@@ -212,10 +213,7 @@ function PartialScoreFields({
       ) : metadata === null ? (
         <p role="alert">Os campos da calculadora estão indisponíveis.</p>
       ) : (
-        <output className="inline-flex items-center gap-2 text-sm text-clinical-muted">
-          <DotCircle animation="load" size={18} decorative className="text-clinical-primary" />
-          <span>Carregando campos…</span>
-        </output>
+        <CalculatorLoadingPanel label="Carregando campos da calculadora" />
       )}
       {status?.kind === "pending" ? (
         <output className="inline-flex items-center gap-2 text-sm text-clinical-text">
@@ -392,9 +390,4 @@ function ScoreCard({
   );
 }
 
-const suspenseFallback = (
-  <output className="inline-flex items-center gap-2 text-sm text-clinical-muted">
-    <DotCircle animation="load" size={20} decorative className="text-clinical-primary" />
-    <span>Carregando calculadora…</span>
-  </output>
-);
+const suspenseFallback = <CalculatorLoadingPanel label="Carregando calculadora" />;

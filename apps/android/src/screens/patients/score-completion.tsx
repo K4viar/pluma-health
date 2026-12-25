@@ -7,6 +7,7 @@ import { Schema } from "effect";
 import { useState } from "react";
 import type { Hub } from "../../hub";
 import { Action, Message } from "../../ui";
+import { Skeleton } from "../../skeleton";
 import { Control } from "../medcalc";
 import { calculatorEngine } from "../medcalc/engine";
 import { buildInput, compileScoreForm, removeBranch, type Draft } from "../medcalc/form";
@@ -85,8 +86,7 @@ export function ScoreCompletion({
     },
   });
   if (descriptor.error) return <Message error>{descriptor.error.message}</Message>;
-  if (!form || form.kind !== "object" || !review)
-    return <Message activity="load">Carregando campos…</Message>;
+  if (!form || form.kind !== "object" || !review) return <Skeleton format="detail" />;
   const reviewed = evaluation.data?.draft === draft ? evaluation.data : undefined;
   return (
     <>

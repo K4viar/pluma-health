@@ -9,6 +9,7 @@ import {
 import { requestSigning } from "../vidaas-signing-panel";
 import { fileToBase64 } from "../patient-detail/helpers";
 import { Button, Field, FileInput, Input, Select } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 
 export function SigningDiagnosticsPanel() {
   const status = useQuery({
@@ -94,12 +95,14 @@ export function SigningDiagnosticsPanel() {
     gcTime: 0,
   });
   if (!status.data)
-    return (
-      <p>
-        {status.isError
-          ? "Não foi possível consultar os métodos de assinatura."
-          : "Consultando métodos disponíveis…"}
-      </p>
+    return status.isError ? (
+      <ErrorNotice
+        error={status.error}
+        message="Não foi possível consultar os métodos de assinatura."
+        onRetry={() => void status.refetch()}
+      />
+    ) : (
+      <RowsSkeleton label="Consultando métodos de assinatura disponíveis" rows={3} />
     );
   const providers = [
     {
@@ -262,11 +265,11 @@ export function SigningDiagnosticsPanel() {
                   ))}
                 </Select>
               </Field>
-              {testCerts.isError && (
-                <span className="text-xs text-clinical-danger-ink" role="alert">
-                  {testCerts.error.message}
-                </span>
-              )}
+              <ErrorNotice
+                error={testCerts.error}
+                message="Não foi possível consultar os certificados deste computador."
+                onRetry={() => void testCerts.refetch()}
+              />
             </div>
           ) : (
             <>
@@ -309,7 +312,10 @@ export function SigningDiagnosticsPanel() {
               PDF de teste assinado e verificado localmente. Confira também no VALIDAR.
             </output>
           )}
-          {smoke.error && <p role="alert">{smoke.error.message}</p>}
+          <ErrorNotice
+            error={smoke.error}
+            message="Não foi possível concluir a operação de assinatura."
+          />
         </fieldset>
       )}
       <Button

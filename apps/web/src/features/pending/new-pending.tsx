@@ -1,9 +1,12 @@
 import type { PendingItem } from "@pluma/contracts/clinical/workspace-ops";
 import { Dialog, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { DiscardConfirmation } from "../../components/discard-confirmation";
+import { discardDecision } from "../../components/modal-discard";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
+import { ErrorNotice } from "../ui-feedback";
 
 export const areas = {
   clinical: "Clínico",
@@ -26,6 +29,22 @@ export function NewPending({
   const [area, setArea] = useState<PendingItem["area"]>("clinical");
   const [priority, setPriority] = useState<PendingItem["priority"]>("medium");
   const [dueAt, setDueAt] = useState("");
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const returnFormFocus = useRef(false);
+  useEffect(() => {
+    if (!confirmingDiscard && returnFormFocus.current) {
+      returnFormFocus.current = false;
+      titleInputRef.current?.focus();
+    }
+  }, [confirmingDiscard]);
+  const continueEditing = () => {
+    returnFormFocus.current = true;
+    setConfirmingDiscard(false);
+  };
+  const dirty = Boolean(
+    title || description || dueAt || area !== "clinical" || priority !== "medium",
+  );
   const client = useQueryClient();
   const save = useMutation({
     mutationFn: () =>
@@ -48,11 +67,19 @@ export function NewPending({
       open
       title="Nova pendência"
       onClose={() => {
-        if (!save.isPending) onClose();
+        if (confirmingDiscard) continueEditing();
+        else if (discardDecision({ dirty, busy: save.isPending }) === "confirm-discard")
+          setConfirmingDiscard(true);
+        else if (!save.isPending) onClose();
       }}
     >
+      {confirmingDiscard ? (
+        <div className="p-5">
+          <DiscardConfirmation onContinue={continueEditing} onDiscard={onClose} />
+        </div>
+      ) : null}
       <form
-        className="grid gap-4 p-5"
+        className={confirmingDiscard ? "hidden" : "grid gap-4 p-5"}
         onSubmit={(event) => {
           event.preventDefault();
           if (title.trim() && !save.isPending) save.mutate();
@@ -66,13 +93,14 @@ export function NewPending({
           ) : null}
           <Field label="Título">
             <Input
+              ref={titleInputRef}
               required
               value={title}
               maxLength={200}
               onChange={(event) => setTitle(event.target.value)}
             />
           </Field>
-          <Field label="Motivo">
+          <Field label="Motivo (opcional)">
             <Textarea
               value={description}
               maxLength={2000}
@@ -117,14 +145,17 @@ export function NewPending({
               </Select>
             </Field>
           </div>
-          <Field label="Prazo">
+          <Field label="Prazo (opcional)">
             <Input
               type="datetime-local"
               value={dueAt}
               onChange={(event) => setDueAt(event.target.value)}
             />
           </Field>
-          {save.error && <p role="alert">{save.error.message}</p>}
+          <ErrorNotice
+            error={save.error}
+            message="Não foi possível criar a pendência. Confira os campos e tente novamente."
+          />
           <Button type="submit" disabled={!title.trim() || save.isPending}>
             {save.isPending ? "Criando…" : "Criar pendência"}
           </Button>

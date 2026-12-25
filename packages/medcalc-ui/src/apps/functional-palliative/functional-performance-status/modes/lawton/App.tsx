@@ -9,6 +9,7 @@ import {
   SimpleCalculatorApp,
   leanFormLoader,
   useLeanDescriptor,
+  CalculatorLoadingPanel,
 } from "../../../../../shared/components/calculator/index";
 
 import { evaluateLawton } from "@pluma/medcalc-core/apps/functional-palliative/functional-performance-status/modes/lawton/calculate";
@@ -28,7 +29,7 @@ export default function App({ meta }: CalculatorAppProps) {
   return (
     <CalculatorCanvas>
       {descriptor.status === "loading" ? (
-        <CalculatorEmptyState title={calculatorEmptyStateTitle} />
+        <CalculatorLoadingPanel label="Carregando os domínios de Lawton" />
       ) : descriptor.status === "failed" || !fields ? (
         <CalculatorEmptyState
           title={calculatorEmptyStateTitle2}
@@ -52,7 +53,6 @@ export default function App({ meta }: CalculatorAppProps) {
   );
 }
 
-const calculatorEmptyStateTitle = <output>Carregando os domínios de Lawton…</output>;
 const calculatorEmptyStateTitle2 = (
   <span role="alert">Não foi possível carregar os domínios de Lawton.</span>
 );

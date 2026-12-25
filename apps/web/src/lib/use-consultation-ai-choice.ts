@@ -2,6 +2,7 @@ import { consultationAllowsAi, matchesConsultationAiGrant } from "@pluma/contrac
 import { useQuery } from "@tanstack/react-query";
 import { getAccessEpoch, useAccessScope } from "./access-scope";
 import { getConsultation, queryKeys } from "./api";
+import { consultationAiStatus } from "./consultation-ai-status";
 
 // Undefined is unresolved scope. Null denotes a genuinely standalone operation.
 export function useConsultationAiChoice(
@@ -33,6 +34,13 @@ export function useConsultationAiChoice(
     !access.blocked &&
     (consultationId === null ||
       (matches ? JSON.stringify([consultationId, access.epoch, choiceAt]) : false));
+  const status = consultationAiStatus({
+    permission: Boolean(permission),
+    blocked: access.blocked,
+    consultationId,
+    isError: query.isError,
+    hasCurrent: Boolean(current),
+  });
   async function confirm() {
     if (!permission || getAccessEpoch() !== access.epoch) return false;
     if (consultationId === null) return true;
@@ -46,5 +54,5 @@ export function useConsultationAiChoice(
       matchesConsultationAiGrant(latest.consultation, choiceAt)
     );
   }
-  return { query, permission, confirm };
+  return { query, permission, status, confirm };
 }

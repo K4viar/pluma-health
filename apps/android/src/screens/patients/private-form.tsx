@@ -185,9 +185,6 @@ export function usePrivateForm<A>(
               a cópia temporária.
             </Message>
           ) : null}
-          {consultationId && state.payload && state.phase === "ready" ? (
-            <Message muted>Rascunho privado confirmado no cofre.</Message>
-          ) : null}
           {state.error ? <Message error>{state.error}</Message> : null}
           {state.phase === "error" || state.phase === "conflict" ? (
             <>

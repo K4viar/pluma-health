@@ -268,7 +268,7 @@ function RichNode({ node, ...props }: RichNodeProps) {
           ? {
               paddingLeft: 12,
               borderLeftWidth: 3,
-              borderLeftColor: colors.primary,
+              borderLeftColor: colors.border,
               backgroundColor: colors.surfaceSubtle,
             }
           : {}),
@@ -408,7 +408,7 @@ function BlockEditor({
       "O conteúdo removido sairá da evolução compartilhada. Confira o bloco antes de confirmar. Você poderá desfazer esta alteração nesta sessão.",
       [
         { text: "Cancelar", style: "cancel" },
-        { text: "Confirmar", style: "destructive", onPress: () => apply(change) },
+        { text: label.replace(/\?$/u, ""), style: "destructive", onPress: () => apply(change) },
       ],
     );
   return (

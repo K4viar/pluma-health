@@ -5,10 +5,12 @@ import { documentRevisionIdentity } from "@pluma/client-runtime/document-revisio
 import { formatDateTime } from "@pluma/shared/patient-display";
 import type { Hub } from "../../hub";
 import { Action, Message, Section } from "../../ui";
+import { Skeleton } from "../../skeleton";
 
 /** Shared historical snapshots. Expansion is local to the selected record. */
 export function RevisionEntries({ revisions }: { revisions: readonly ClinicalRevision[] }) {
   const [expanded, setExpanded] = useState<string>();
+  const [technical, setTechnical] = useState<string>();
   return (
     <>
       {revisions.length === 0 && <Message>Nenhuma revisão disponível.</Message>}
@@ -49,8 +51,21 @@ export function RevisionEntries({ revisions }: { revisions: readonly ClinicalRev
                     )}
                   </>
                 )}
-                <Message>{"Antes\n" + JSON.stringify(item.previousSnapshot, null, 2)}</Message>
-                <Message>{"Depois\n" + JSON.stringify(item.nextSnapshot, null, 2)}</Message>
+                <Action
+                  label={
+                    technical === item.id
+                      ? "Ocultar detalhes técnicos da revisão"
+                      : "Detalhes técnicos da revisão"
+                  }
+                  secondary
+                  onPress={() => setTechnical(technical === item.id ? undefined : item.id)}
+                />
+                {technical === item.id && (
+                  <>
+                    <Message>{"Antes\n" + JSON.stringify(item.previousSnapshot, null, 2)}</Message>
+                    <Message>{"Depois\n" + JSON.stringify(item.nextSnapshot, null, 2)}</Message>
+                  </>
+                )}
               </>
             )}
           </Section>
@@ -92,7 +107,7 @@ export function SelectedDocumentRevisionHistory({
         onPress={() => void history.refetch()}
       />
       {history.isPending ? (
-        <Message activity="load">Carregando revisões…</Message>
+        <Skeleton format="list" rows={2} />
       ) : history.error ? (
         <Message error>{history.error.message}</Message>
       ) : (

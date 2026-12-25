@@ -95,6 +95,16 @@ async function beginHandoffRequest(
   }
 }
 
+function GoogleDivider() {
+  return (
+    <div aria-hidden="true" className="flex items-center gap-3 text-xs text-clinical-muted">
+      <span className="h-px flex-1 bg-clinical-border" />
+      ou entre com seu perfil
+      <span className="h-px flex-1 bg-clinical-border" />
+    </div>
+  );
+}
+
 export function GoogleSignIn() {
   const queryClient = useQueryClient();
   const isElectron = /Electron\//u.test(navigator.userAgent);
@@ -174,7 +184,18 @@ export function GoogleSignIn() {
     };
   }, [pending, queryClient]);
 
-  if (!supported || !environment.data?.environment.capabilities.googleSignIn) return null;
+  if (!supported) return null;
+  if (environment.isPending) {
+    // Reserve the button's height so the form below does not jump when the
+    // capability resolves; collapse only once we know Google is absent.
+    return (
+      <div aria-hidden="true" className="grid gap-2">
+        <div className="min-h-11 rounded-md border border-clinical-border bg-clinical-surface-subtle motion-safe:animate-pulse" />
+        <GoogleDivider />
+      </div>
+    );
+  }
+  if (!environment.data?.environment.capabilities.googleSignIn) return null;
 
   const failedParam = new URLSearchParams(window.location.search).get("google") === "failed";
   const alertMessage =
@@ -197,6 +218,7 @@ export function GoogleSignIn() {
         >
           Entrar com Google
         </a>
+        <GoogleDivider />
       </div>
     );
   }
@@ -269,6 +291,7 @@ export function GoogleSignIn() {
           {starting ? "Abrindo navegador…" : "Entrar com Google"}
         </Button>
       )}
+      <GoogleDivider />
     </div>
   );
 }

@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NativeBackupPolicy } from "@pluma/contracts/vault-jobs";
 import type { ScreenProps } from "../../navigation";
 import { useVisibleDeadline } from "../../display-clock";
 import type { Hub } from "../../hub";
-import { Action, Field, Message, Section, SwitchRow } from "../../ui";
-import { Load, Save, dateTime } from "../controls";
+import { Action, EmptyState, Field, Message, Section, SwitchRow } from "../../ui";
+import { View } from "react-native";
+import { Load, Row, Save, dateTime } from "../controls";
 import { VaultDeltaSync } from "./delta-sync";
 
 function BackupPolicy({ hub, initial }: { hub: Hub; initial: NativeBackupPolicy }) {
@@ -35,6 +36,7 @@ function BackupPolicy({ hub, initial }: { hub: Hub; initial: NativeBackupPolicy 
       />
       <Save
         label="Salvar política de backup"
+        successLabel="Política de backup salva"
         disabled={!Number.isInteger(+minutes) || +minutes < 5 || +minutes > 10080}
         run={() => hub.backup.setPolicy({ enabled, intervalMinutes: +minutes })}
       />
@@ -68,7 +70,9 @@ export function Backups(props: ScreenProps) {
   const [draft, setDraft] = useState<Draft | null>(null),
     [jobId, setJobId] = useState(""),
     [pass, setPass] = useState(""),
-    [confirmation, setConfirmation] = useState("");
+    [confirmation, setConfirmation] = useState(""),
+    [restoreOpen, setRestoreOpen] = useState(false),
+    [deltaOpen, setDeltaOpen] = useState(false);
   function change(d: Draft | null) {
     setDraft(d);
     setJobId("");
@@ -84,7 +88,7 @@ export function Backups(props: ScreenProps) {
   const managed = policy.data?.managed === true;
   return (
     <>
-      <Load query={policy}>
+      <Load query={policy} skeleton="detail">
         {(r) =>
           r.managed ? (
             <Section title="Backups hospedados">
@@ -101,6 +105,7 @@ export function Backups(props: ScreenProps) {
       <Section title="Cópias criptografadas">
         {policy.data?.policy.clinicalArchive && (
           <Save
+            variant="secondary"
             label="Registrar versão clínica"
             activity="transfer"
             run={() => hub.backup.create(hub.newRequestId(), "clinical")}
@@ -108,90 +113,106 @@ export function Backups(props: ScreenProps) {
         )}
         <Save
           label="Criar cópia completa"
+          successLabel="Cópia solicitada"
           activity="transfer"
           run={() => hub.backup.create(hub.newRequestId(), "recovery")}
         />
-        <Load query={jobs}>
-          {(r) => (
-            <>
-              {!r.jobs.length && <Message>Nenhuma operação registrada.</Message>}
-              {r.jobs.map((job) => {
-                const result = job.result;
-                return (
-                  <Section
-                    key={job.id}
-                    title={
-                      result?.type === "snapshot" && result.clinicalArchive
-                        ? "Histórico clínico"
-                        : names[job.type]
-                    }
-                  >
-                    <Message
-                      activity={
-                        job.status === "running" || job.status === "queued"
-                          ? job.type === "vault.restore.preflight"
-                            ? "assemble"
-                            : "transfer"
-                          : undefined
-                      }
-                    >
-                      {states[job.status]} · {dateTime(job.createdAt)}
-                    </Message>
-                    {job.error && <Message error>{job.error}</Message>}
-                    {job.status === "succeeded" && result?.type === "snapshot" && (
-                      <>
-                        <Message>{result.fileName}</Message>
-                        {result.clinicalArchive ? (
-                          <Message>
-                            {result.unchanged
-                              ? "Sem alterações clínicas"
-                              : "Versão incremental publicada"}
-                            . Não é uma cópia para restauração integral.
-                          </Message>
-                        ) : (
-                          <Save
-                            label="Salvar arquivo .plumavault no aparelho"
-                            activity="download"
-                            run={() => hub.snapshotFiles.save(result.artifactId)}
-                          />
-                        )}
-                        {!managed && !draft && !result.clinicalArchive && (
-                          <Action
-                            secondary
-                            label="Revisar este backup para restauração"
-                            onPress={() =>
-                              change({
-                                kind: "artifact",
-                                artifactId: result.artifactId,
-                                title: result.fileName,
-                              })
-                            }
-                          />
-                        )}
-                      </>
-                    )}
-                    {result?.type === "restore" && (
-                      <Message>
-                        Cópia de segurança anterior à restauração · {result.safetyFileName}
-                      </Message>
-                    )}
-                  </Section>
-                );
-              })}
-            </>
-          )}
-        </Load>
+        <View style={{ minHeight: 160 }}>
+          <Load query={jobs}>
+            {(r) => (
+              <>
+                {!r.jobs.length && (
+                  <EmptyState title="Nenhuma operação registrada">
+                    Cópias e restaurações aparecerão aqui.
+                  </EmptyState>
+                )}
+                {r.jobs.map((job, index) => {
+                  const result = job.result;
+                  return (
+                    <Fragment key={job.id}>
+                      <Row
+                        title={
+                          result?.type === "snapshot" && result.clinicalArchive
+                            ? "Histórico clínico"
+                            : names[job.type]
+                        }
+                        detail={states[job.status] + " · " + dateTime(job.createdAt)}
+                        last={index === r.jobs.length - 1}
+                      />
+                      {(job.status === "running" || job.status === "queued") && (
+                        <Message
+                          activity={
+                            job.type === "vault.restore.preflight" ? "assemble" : "transfer"
+                          }
+                        >
+                          {states[job.status]}…
+                        </Message>
+                      )}
+                      {job.error && <Message error>{job.error}</Message>}
+                      {job.status === "succeeded" && result?.type === "snapshot" && (
+                        <>
+                          <Message>{result.fileName}</Message>
+                          {result.clinicalArchive ? (
+                            <Message>
+                              {result.unchanged
+                                ? "Sem alterações clínicas"
+                                : "Versão incremental publicada"}
+                              . Não é uma cópia para restauração integral.
+                            </Message>
+                          ) : (
+                            <Save
+                              variant="secondary"
+                              label="Salvar arquivo .plumavault no aparelho"
+                              activity="download"
+                              run={() => hub.snapshotFiles.save(result.artifactId)}
+                            />
+                          )}
+                          {!managed && !draft && !result.clinicalArchive && (
+                            <Action
+                              secondary
+                              label="Revisar este backup para restauração"
+                              onPress={() => {
+                                change({
+                                  kind: "artifact",
+                                  artifactId: result.artifactId,
+                                  title: result.fileName,
+                                });
+                                setRestoreOpen(true);
+                              }}
+                            />
+                          )}
+                        </>
+                      )}
+                      {result?.type === "restore" && (
+                        <Message>
+                          Cópia de segurança anterior à restauração · {result.safetyFileName}
+                        </Message>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </>
+            )}
+          </Load>
+        </View>
       </Section>
       {!managed && (
         <Section title="Restaurar cofre">
           {!draft && (
+            <Action
+              secondary
+              label={restoreOpen ? "Recolher restauração" : "Restaurar a partir de uma cópia"}
+              onPress={() => setRestoreOpen(!restoreOpen)}
+            />
+          )}
+          {(restoreOpen || draft) && !draft && (
             <Save
               label="Escolher arquivo .plumavault"
               run={() => hub.snapshotFiles.upload()}
               done={(u) => change({ kind: "upload", uploadId: u.uploadId, title: u.sha256 })}
             />
           )}
-          {draft && (
+          {(restoreOpen || draft) && draft && (
             <>
               <Message>Origem selecionada · {draft.title}</Message>
               <Field
@@ -237,9 +258,9 @@ export function Backups(props: ScreenProps) {
                   <Message>
                     {preview.facts} fatos · {preview.projections} projeções
                   </Message>
-                  <Message>Cofre de origem · {preview.vaultId}</Message>
-                  <Message>Cofre de destino · {preview.targetVaultId}</Message>
-                  <Message>SHA-256 · {preview.sourceSha256}</Message>
+                  <Message muted>
+                    Identificadores e SHA-256 da cópia ficam nos detalhes técnicos do arquivo.
+                  </Message>
                   <Message>
                     {preview.sameVault
                       ? "Backup do mesmo cofre."
@@ -274,7 +295,9 @@ export function Backups(props: ScreenProps) {
                 </>
               )}
               <Save
+                variant="danger"
                 label="Descartar prévia e seleção"
+                confirm="Descartar a prévia e a cópia selecionada? Nada será restaurado."
                 run={hub.backup.discard}
                 done={() => change(null)}
               />
@@ -282,7 +305,20 @@ export function Backups(props: ScreenProps) {
           )}
         </Section>
       )}
-      {!managed && <VaultDeltaSync {...props} />}
+      {!managed && (
+        <>
+          <Action
+            secondary
+            label={
+              deltaOpen
+                ? "Recolher sincronização entre cofres"
+                : "Sincronização entre cofres (arquivo)"
+            }
+            onPress={() => setDeltaOpen(!deltaOpen)}
+          />
+          {deltaOpen && <VaultDeltaSync {...props} />}
+        </>
+      )}
     </>
   );
 }

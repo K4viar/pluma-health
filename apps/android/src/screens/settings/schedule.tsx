@@ -3,8 +3,8 @@ import {
   googleBlockLabel,
   googleCalendarReadOnlyLabel,
 } from "@pluma/client-runtime/google-calendar";
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { Fragment, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
@@ -21,7 +21,7 @@ import {
 } from "@pluma/contracts/clinical/schedule";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";
-import { Action, Field, Message, Section, SwitchRow } from "../../ui";
+import { Action, EmptyState, Field, Message, Section, SwitchRow } from "../../ui";
 import { Choices, Load, Row, Save, localDay } from "../controls";
 const path = "/api/schedule/";
 const removed = Schema.Struct({ deleted: Schema.Literal(true) });
@@ -56,7 +56,8 @@ function SelectMany<T extends string>({
         <Action
           key={id}
           secondary
-          label={(selected.includes(id) ? "✓ " : "") + label}
+          checked={selected.includes(id)}
+          label={label}
           onPress={() =>
             change(selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id])
           }
@@ -114,9 +115,8 @@ function ServiceEditor({
         multiline
       />
       <Choices label="Modalidade" values={modalities} value={modality} change={setModality} />
-      <Section title="Profissionais">
-        <SelectMany options={staff} selected={ids} change={setIds} />
-      </Section>
+      <Message>Profissionais</Message>
+      <SelectMany options={staff} selected={ids} change={setIds} />
       <Save
         label="Salvar serviço"
         disabled={!name.trim() || !category.trim() || +duration < 5 || +duration > 480}
@@ -148,16 +148,26 @@ export function Services({ hub, user }: ScreenProps) {
       <Load query={services}>
         {(r) =>
           r.length ? (
-            r.map((s) => (
-              <Section key={s.id} title={s.name}>
-                <Message>
-                  {s.category} · {s.durationMinutes} min · {s.active ? "Ativo" : "Inativo"}
-                </Message>
+            r.map((s, index) => (
+              <Fragment key={s.id}>
+                <Row
+                  title={s.name}
+                  detail={
+                    s.category +
+                    " · " +
+                    s.durationMinutes +
+                    " min · " +
+                    (s.active ? "Ativo" : "Inativo")
+                  }
+                  accessibilityLabel={"Editar serviço " + s.name}
+                  last={index === r.length - 1 && !write}
+                  onPress={write ? () => setEdit(s) : undefined}
+                />
                 {write && (
                   <>
-                    <Action secondary label="Editar" onPress={() => setEdit(s)} />
                     <Save
-                      label={s.active ? "Desativar" : "Ativar"}
+                      variant="secondary"
+                      label={(s.active ? "Desativar " : "Ativar ") + s.name}
                       run={() =>
                         hub.request(path + "services/" + s.id, clinicServiceSchema, {
                           method: "PATCH",
@@ -166,7 +176,8 @@ export function Services({ hub, user }: ScreenProps) {
                       }
                     />
                     <Save
-                      label="Excluir serviço"
+                      variant="danger"
+                      label={"Excluir serviço " + s.name}
                       confirm={"Excluir “" + s.name + "”?"}
                       run={() =>
                         hub.request(path + "services/" + s.id, removed, { method: "DELETE" })
@@ -174,10 +185,12 @@ export function Services({ hub, user }: ScreenProps) {
                     />
                   </>
                 )}
-              </Section>
+              </Fragment>
             ))
           ) : (
-            <Message>Nenhum serviço.</Message>
+            <EmptyState title="Nenhum serviço cadastrado">
+              Crie o primeiro serviço para liberar agendamentos.
+            </EmptyState>
           )
         }
       </Load>
@@ -243,26 +256,34 @@ function Availability({
               />
               <Save
                 label="Salvar antecedência"
+                successLabel="Antecedência salva"
                 disabled={!max || +max < 1 || +max > 365}
                 run={() => save(ranges)}
                 done={() => setMax("")}
               />
+              {ranges.length === 0 && (
+                <EmptyState title="Nenhuma faixa de disponibilidade">
+                  Adicione uma faixa abaixo para liberar horários.
+                </EmptyState>
+              )}
               {ranges.map((r) => (
-                <Section key={r.id}>
+                <Fragment key={r.id}>
                   <Row
                     title={r.startTime + " – " + r.endTime}
                     detail={days
                       .filter(([d]) => r.weekdays.includes(d))
                       .map(([, l]) => l)
                       .join(", ")}
+                    accessibilityLabel={"Editar faixa " + r.startTime + " – " + r.endTime}
+                    onPress={() => setEdit({ ...r })}
                   />
-                  <Action secondary label="Editar faixa" onPress={() => setEdit({ ...r })} />
                   <Save
+                    variant="danger"
                     label="Remover faixa"
                     confirm="Remover esta faixa de disponibilidade?"
                     run={() => save(ranges.filter((v) => v.id !== r.id))}
                   />
-                </Section>
+                </Fragment>
               ))}
               {edit ? (
                 <Section title="Faixa de atendimento">
@@ -281,22 +302,21 @@ function Availability({
                     selected={edit.weekdays}
                     change={(v) => setEdit({ ...edit, weekdays: v })}
                   />
-                  <Section title="Locais">
-                    <SelectMany
-                      options={locations}
-                      selected={edit.locationIds}
-                      change={(v) => setEdit({ ...edit, locationIds: v })}
-                    />
-                  </Section>
-                  <Section title="Serviços">
-                    <SelectMany
-                      options={services}
-                      selected={edit.serviceIds}
-                      change={(v) => setEdit({ ...edit, serviceIds: v })}
-                    />
-                  </Section>
+                  <Message>Locais</Message>
+                  <SelectMany
+                    options={locations}
+                    selected={edit.locationIds}
+                    change={(v) => setEdit({ ...edit, locationIds: v })}
+                  />
+                  <Message>Serviços</Message>
+                  <SelectMany
+                    options={services}
+                    selected={edit.serviceIds}
+                    change={(v) => setEdit({ ...edit, serviceIds: v })}
+                  />
                   <Save
                     label="Salvar faixa"
+                    successLabel="Faixa salva"
                     disabled={!edit.weekdays.length || edit.endTime <= edit.startTime}
                     run={() => save([...ranges.filter((r) => r.id !== edit.id), edit])}
                     done={() => setEdit(null)}
@@ -348,7 +368,8 @@ function Blocks({
     [week, setWeek] = useState<Weekday[]>([]),
     [loc, setLoc] = useState(""),
     [person, setPerson] = useState(manage ? "" : user.id),
-    [visible, setVisible] = useState(false);
+    [visible, setVisible] = useState(false),
+    [formOpen, setFormOpen] = useState(false);
   const q = useQuery({
     queryKey: ["schedule-blocks", scope],
     queryFn: () =>
@@ -379,7 +400,7 @@ function Blocks({
         {(r) =>
           r.length ? (
             r.map((b) => (
-              <Section key={b.id}>
+              <Fragment key={b.id}>
                 <Row
                   title={b.reason}
                   detail={
@@ -390,19 +411,27 @@ function Blocks({
                 />
                 {!b.external && (manage || (write && b.clinicianUserId === user.id)) && (
                   <Save
-                    label="Excluir bloqueio"
+                    variant="danger"
+                    label={"Excluir bloqueio " + b.reason}
                     confirm="Liberar este período?"
                     run={() => hub.request(path + "blocks/" + b.id, removed, { method: "DELETE" })}
                   />
                 )}
-              </Section>
+              </Fragment>
             ))
           ) : (
-            <Message>Nenhum bloqueio.</Message>
+            <EmptyState title="Nenhum bloqueio">Bloqueios de agenda aparecerão aqui.</EmptyState>
           )
         }
       </Load>
       {write && (
+        <Action
+          secondary
+          label={formOpen ? "Recolher formulário de bloqueio" : "Bloquear período"}
+          onPress={() => setFormOpen(!formOpen)}
+        />
+      )}
+      {write && formOpen && (
         <>
           <Field label="Data inicial (AAAA-MM-DD)" value={start} onChangeText={setStart} />
           <Field label="Data final (AAAA-MM-DD)" value={end} onChangeText={setEnd} />
@@ -463,7 +492,10 @@ function Blocks({
                 },
               })
             }
-            done={() => setReason("")}
+            done={() => {
+              setReason("");
+              setFormOpen(false);
+            }}
           />
         </>
       )}
@@ -481,7 +513,11 @@ export function ScheduleSettings({ hub, user }: ScreenProps) {
   const [id, select] = useState(user.id),
     [name, setName] = useState(""),
     [address, setAddress] = useState(""),
-    [modality, setModality] = useState<ServiceModality>("in_person");
+    [modality, setModality] = useState<ServiceModality>("in_person"),
+    [holidaysOpen, setHolidaysOpen] = useState(false),
+    [holidayLimit, setHolidayLimit] = useState(10),
+    [locationsOpen, setLocationsOpen] = useState(false),
+    [locationFormOpen, setLocationFormOpen] = useState(false);
   const holidays = useQuery({
     queryKey: ["holidays"],
     queryFn: () => hub.request(path + "holidays", Schema.NullOr(holidayPreferenceSchema)),
@@ -495,6 +531,21 @@ export function ScheduleSettings({ hub, user }: ScreenProps) {
       ),
   });
   const prefs = holidays.data;
+  const cache = useQueryClient();
+  const toggleHoliday = useMutation({
+    mutationFn: (h: typeof holidayOverrideSchema.Type) =>
+      hub.request(path + "holidays", holidayPreferenceSchema, {
+        method: "PUT",
+        body: {
+          blockNationalHolidaysByDefault: prefs?.blockNationalHolidaysByDefault ?? true,
+          overrides: [
+            ...(prefs?.overrides ?? []).filter((x) => x.date !== h.date),
+            { ...h, blocked: !h.blocked },
+          ],
+        },
+      }),
+    onSuccess: () => cache.invalidateQueries(),
+  });
   return (
     <>
       {write && (
@@ -519,94 +570,160 @@ export function ScheduleSettings({ hub, user }: ScreenProps) {
       <Section title="Feriados nacionais">
         <Load query={holidays}>
           {(p) => (
-            <>
-              {manage && (
-                <Save
-                  label={
-                    p?.blockNationalHolidaysByDefault
-                      ? "Liberar feriados por padrão"
-                      : "Bloquear feriados por padrão"
-                  }
-                  run={() =>
-                    hub.request(path + "holidays", holidayPreferenceSchema, {
-                      method: "PUT",
-                      body: {
-                        blockNationalHolidaysByDefault: !p?.blockNationalHolidaysByDefault,
-                        overrides: p?.overrides ?? [],
-                      },
-                    })
-                  }
-                />
-              )}
-            </>
+            <Message>
+              {p?.blockNationalHolidaysByDefault ? "Bloqueados por padrão." : "Livres por padrão."}
+            </Message>
           )}
         </Load>
-        <Load query={upcoming}>
-          {(r) =>
-            r.map((h) => (
-              <Section key={h.date}>
-                <Row title={h.name} detail={h.date + " · " + (h.blocked ? "Bloqueado" : "Livre")} />
-                {manage && prefs !== undefined && (
-                  <Save
-                    label={h.blocked ? "Liberar feriado" : "Bloquear feriado"}
-                    run={() =>
-                      hub.request(path + "holidays", holidayPreferenceSchema, {
-                        method: "PUT",
-                        body: {
-                          blockNationalHolidaysByDefault:
-                            prefs?.blockNationalHolidaysByDefault ?? true,
-                          overrides: [
-                            ...(prefs?.overrides ?? []).filter((x) => x.date !== h.date),
-                            { ...h, blocked: !h.blocked },
-                          ],
-                        },
-                      })
-                    }
-                  />
-                )}
-              </Section>
-            ))
-          }
-        </Load>
+        <Action
+          secondary
+          label={holidaysOpen ? "Recolher feriados" : "Ver feriados e padrão de bloqueio"}
+          onPress={() => setHolidaysOpen(!holidaysOpen)}
+        />
+        {holidaysOpen && (
+          <>
+            <Load query={holidays}>
+              {(p) => (
+                <>
+                  {manage && (
+                    <Save
+                      variant="secondary"
+                      label={
+                        p?.blockNationalHolidaysByDefault
+                          ? "Liberar feriados por padrão"
+                          : "Bloquear feriados por padrão"
+                      }
+                      run={() =>
+                        hub.request(path + "holidays", holidayPreferenceSchema, {
+                          method: "PUT",
+                          body: {
+                            blockNationalHolidaysByDefault: !p?.blockNationalHolidaysByDefault,
+                            overrides: p?.overrides ?? [],
+                          },
+                        })
+                      }
+                    />
+                  )}
+                </>
+              )}
+            </Load>
+            {toggleHoliday.error ? <Message error>{toggleHoliday.error.message}</Message> : null}
+            <Load query={upcoming}>
+              {(r) =>
+                r.length === 0 ? (
+                  <EmptyState title="Nenhum feriado próximo">
+                    Feriados nacionais futuros aparecerão aqui.
+                  </EmptyState>
+                ) : (
+                  <>
+                    {r.slice(0, holidayLimit).map((h, index) => (
+                      <Row
+                        key={h.date}
+                        title={h.name}
+                        detail={h.date + " · " + (h.blocked ? "Bloqueado" : "Livre")}
+                        accessibilityLabel={
+                          (h.blocked ? "Liberar feriado " : "Bloquear feriado ") + h.name
+                        }
+                        last={index === Math.min(holidayLimit, r.length) - 1}
+                        onPress={
+                          manage && prefs !== undefined && !toggleHoliday.isPending
+                            ? () => toggleHoliday.mutate(h)
+                            : undefined
+                        }
+                      />
+                    ))}
+                    {r.length > holidayLimit && (
+                      <Action
+                        secondary
+                        label={
+                          "Mostrar mais feriados (" + (r.length - holidayLimit) + " restantes)"
+                        }
+                        onPress={() => setHolidayLimit(holidayLimit + 20)}
+                      />
+                    )}
+                  </>
+                )
+              }
+            </Load>
+          </>
+        )}
       </Section>
       <Section title="Locais de atendimento">
         <Load query={locations}>
-          {(r) =>
-            r.map((l) => (
-              <Section key={l.id}>
-                <Row title={l.name} detail={l.address} />
-                {manage && (
-                  <Save
-                    label="Excluir local"
-                    confirm={"Excluir “" + l.name + "”?"}
-                    run={() =>
-                      hub.request(path + "locations/" + l.id, removed, { method: "DELETE" })
-                    }
-                  />
-                )}
-              </Section>
-            ))
-          }
+          {(r) => (
+            <Message>
+              {r.length === 0
+                ? "Nenhum local cadastrado."
+                : r.length + (r.length === 1 ? " local cadastrado." : " locais cadastrados.")}
+            </Message>
+          )}
         </Load>
-        {manage && (
+        <Action
+          secondary
+          label={locationsOpen ? "Recolher locais" : "Ver locais de atendimento"}
+          onPress={() => setLocationsOpen(!locationsOpen)}
+        />
+        {locationsOpen && (
           <>
-            <Field label="Nome do local" value={name} onChangeText={setName} />
-            <Field label="Endereço" value={address} onChangeText={setAddress} />
-            <Choices label="Modalidade" values={modalities} value={modality} change={setModality} />
-            <Save
-              label="Criar local"
-              disabled={!name.trim()}
-              run={() =>
-                hub.request(path + "locations", clinicLocationSchema, {
-                  method: "POST",
-                  body: { name, address, modality },
-                })
+            <Load query={locations}>
+              {(r) =>
+                r.length === 0 ? (
+                  <EmptyState title="Nenhum local cadastrado">
+                    Cadastre o primeiro local de atendimento abaixo.
+                  </EmptyState>
+                ) : (
+                  r.map((l) => (
+                    <Fragment key={l.id}>
+                      <Row title={l.name} detail={l.address} />
+                      {manage && (
+                        <Save
+                          variant="danger"
+                          label={"Excluir local " + l.name}
+                          confirm={"Excluir “" + l.name + "”?"}
+                          run={() =>
+                            hub.request(path + "locations/" + l.id, removed, { method: "DELETE" })
+                          }
+                        />
+                      )}
+                    </Fragment>
+                  ))
+                )
               }
-              done={() => {
-                setName("");
-                setAddress("");
-              }}
-            />
+            </Load>
+            {manage && (
+              <Action
+                secondary
+                label={locationFormOpen ? "Recolher formulário de local" : "Novo local"}
+                onPress={() => setLocationFormOpen(!locationFormOpen)}
+              />
+            )}
+            {manage && locationFormOpen && (
+              <>
+                <Field label="Nome do local" value={name} onChangeText={setName} />
+                <Field label="Endereço" value={address} onChangeText={setAddress} />
+                <Choices
+                  label="Modalidade"
+                  values={modalities}
+                  value={modality}
+                  change={setModality}
+                />
+                <Save
+                  label="Criar local"
+                  disabled={!name.trim()}
+                  run={() =>
+                    hub.request(path + "locations", clinicLocationSchema, {
+                      method: "POST",
+                      body: { name, address, modality },
+                    })
+                  }
+                  done={() => {
+                    setName("");
+                    setAddress("");
+                    setLocationFormOpen(false);
+                  }}
+                />
+              </>
+            )}
           </>
         )}
       </Section>

@@ -153,43 +153,45 @@ test("renders vital and lab evolution charts with keyboard inspection, compariso
   await page.getByRole("button", { name: "Conferir valores (3)", exact: true }).click();
   await expect(page.getByRole("cell", { name: "148/92 mmHg", exact: true })).toBeVisible();
 
-  await page.getByText("Evolução dos exames laboratoriais", { exact: true }).click();
-  await expect(page.locator("#overview-labs figcaption")).toContainText("Creatinina sérica");
-  await page
-    .locator("#overview-labs")
-    .getByRole("combobox", { name: /Parâmetro/u })
-    .selectOption({
-      label: "Perfil lipídico (mg/dL)",
-    });
-  const ldlLegend = page
-    .locator("#overview-labs figure")
-    .getByRole("button", { name: "Colesterol LDL" });
-  await expect(ldlLegend).toHaveAttribute("aria-pressed", "true");
-  await ldlLegend.click();
-  await expect(ldlLegend).toHaveAttribute("aria-pressed", "false");
-  await ldlLegend.click();
-  await expect(ldlLegend).toHaveAttribute("aria-pressed", "true");
+  const vitalToggle = page.getByText("Evolução dos sinais vitais", { exact: true });
+  await vitalToggle.click();
+  await expect(page.locator("#overview-vitals figure")).toHaveCount(0);
+  await vitalToggle.click();
+  await expect(page.locator("#overview-vitals figcaption")).toContainText(
+    "Pressão arterial (PAS / PAD)",
+  );
 
-  const labToggle = page.getByText("Evolução dos exames laboratoriais", { exact: true });
-  await labToggle.click();
-  await expect(page.locator("#overview-labs figure")).toHaveCount(0);
-  await labToggle.click();
-  await expect(page.locator("#overview-labs figcaption")).toContainText("Perfil lipídico");
-  await expectNoSeriousAccessibilityViolations(page);
-
+  await expect(page.locator("#overview-labs")).toContainText(
+    "histórico, evolução e registro ficam em Exames",
+  );
   const shotDir = process.env.PLUMA_TRENDS_SCREENSHOT_DIR;
   if (shotDir) {
     mkdirSync(shotDir, { recursive: true });
     await page.locator("#overview-vitals figure").scrollIntoViewIfNeeded();
     await page.screenshot({ path: join(shotDir, "web-vitals-light.png"), fullPage: false });
-    await page.locator("#overview-labs figure").scrollIntoViewIfNeeded();
-    await page.screenshot({ path: join(shotDir, "web-labs-light.png"), fullPage: false });
   }
 
   await page.getByRole("tab", { name: "Exames", exact: true }).click();
-  await expect(page.getByText("Evolução dos exames laboratoriais", { exact: true })).toBeVisible();
-  await page.getByText("Evolução dos exames laboratoriais", { exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Evolução dos exames laboratoriais", exact: true }),
+  ).toBeVisible();
   await expect(page.locator("figcaption").filter({ hasText: "Creatinina sérica" })).toBeVisible();
+  await page.getByRole("combobox", { name: /Parâmetro/u }).selectOption({
+    label: "Perfil lipídico (mg/dL)",
+  });
+  const ldlLegend = page.locator("figure").getByRole("button", { name: "Colesterol LDL" });
+  await expect(ldlLegend).toHaveAttribute("aria-pressed", "true");
+  await ldlLegend.click();
+  await expect(ldlLegend).toHaveAttribute("aria-pressed", "false");
+  await ldlLegend.click();
+  await expect(ldlLegend).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("figcaption")).toContainText("Perfil lipídico");
+  await expectNoSeriousAccessibilityViolations(page);
+
+  if (shotDir) {
+    await page.locator("figure").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(shotDir, "web-labs-light.png"), fullPage: false });
+  }
   await page.getByRole("tab", { name: "Resumo", exact: true }).click();
 
   await page.evaluate(() => {

@@ -5,7 +5,9 @@ import { Drawer } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import { useDeferredValue, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { DiscardConfirmation } from "../../components/discard-confirmation";
+import { snapshotIsDirty } from "../../components/modal-discard";
 import { emptyPatient, PatientForm, validPatientBirthDate } from "../../components/patient-form";
 import { Button, Field, Input, Select } from "../../components/ui/primitives";
 import { createPatient, listPatients, queryKeys } from "../../lib/api";
@@ -30,6 +32,56 @@ export function RegistrationDrawer({
   onClose: () => void;
   onCreated: (patient: Pick<Patient, "id" | "fullName">) => void;
   onRegistered: () => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const requestClose = useRef<() => void>(() => undefined);
+  return (
+    <Drawer
+      open
+      title="Novo paciente"
+      onClose={() => {
+        if (!pending) requestClose.current();
+      }}
+    >
+      <RegistrationForm
+        appointmentPatientName={appointmentPatientName}
+        onCreated={onCreated}
+        onRegistered={onRegistered}
+        onBack={onClose}
+        backLabel="Cancelar"
+        onPendingChange={setPending}
+        onCloseRequestReady={(request) => {
+          requestClose.current = request;
+        }}
+      />
+    </Drawer>
+  );
+}
+
+/**
+ * Registration form without its own drawer, so a host dialog (new
+ * appointment) can show it as a step of the same modal instead of stacking
+ * a second drawer. `onBack` returns to the host step; closing with unsaved
+ * data asks first, in place.
+ */
+export function RegistrationForm({
+  appointmentPatientName,
+  embedded = false,
+  onCreated,
+  onRegistered,
+  onBack,
+  backLabel = "Voltar",
+  onPendingChange,
+  onCloseRequestReady,
+}: {
+  appointmentPatientName?: string | undefined;
+  embedded?: boolean | undefined;
+  onCreated: (patient: Pick<Patient, "id" | "fullName">) => void;
+  onRegistered: () => void;
+  onBack?: (() => void) | undefined;
+  backLabel?: string;
+  onPendingChange?: ((pending: boolean) => void) | undefined;
+  onCloseRequestReady?: ((request: () => void) => void) | undefined;
 }) {
   const forAppointment = appointmentPatientName !== undefined;
   const [form, setForm] = useState(() => ({
@@ -89,29 +141,82 @@ export function RegistrationDrawer({
     onSuccess: onCreated,
   });
   const age = validBirth ? formatAge(form.dateOfBirth) : null;
+  const checkingDuplicates = cpfQuery.isFetching || nameQuery.isFetching;
   const ready =
     registered ||
     (name.length >= 2 &&
       cpf &&
       !duplicates.size &&
-      !cpfQuery.isFetching &&
-      !nameQuery.isFetching &&
+      !checkingDuplicates &&
       !cpfQuery.isError &&
       !nameQuery.isError);
   const setPhone = (index: number, patch: Partial<PatientPhone>) =>
     setPhones((previous) =>
       previous.map((phone, i) => (i === index ? { ...phone, ...patch } : phone)),
     );
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const wasConfirmingDiscard = useRef(false);
+  const basicDirty = snapshotIsDirty(
+    { ...emptyPatient, fullName: appointmentPatientName?.slice(0, 200) ?? "" },
+    form,
+  );
+  const optionalDirty = Boolean(cns || maritalStatus || cep || noCep || phones.length);
+  const dirty = registered ? optionalDirty : basicDirty || optionalDirty;
+  const finishWithoutOptional = () => {
+    if (registeredRef.current && forAppointment) {
+      onCreated(registeredRef.current);
+      return;
+    }
+    onBack?.();
+  };
+  const requestBack = () => {
+    if (save.isPending) return;
+    if (confirmingDiscard) {
+      setConfirmingDiscard(false);
+      return;
+    }
+    if (dirty) {
+      setConfirmingDiscard(true);
+      return;
+    }
+    finishWithoutOptional();
+  };
+  useEffect(() => {
+    if (embedded) formRef.current?.querySelector<HTMLElement>("input")?.focus();
+  }, [embedded]);
+  useEffect(() => {
+    if (confirmingDiscard) {
+      wasConfirmingDiscard.current = true;
+    } else if (wasConfirmingDiscard.current) {
+      wasConfirmingDiscard.current = false;
+      formRef.current?.querySelector<HTMLElement>("input, select, textarea, button")?.focus();
+    }
+  }, [confirmingDiscard]);
+  useEffect(() => {
+    onPendingChange?.(save.isPending);
+  }, [onPendingChange, save.isPending]);
+  useEffect(() => {
+    onCloseRequestReady?.(requestBack);
+  });
   return (
-    <Drawer
-      open
-      title="Novo paciente"
-      onClose={() => {
-        if (!save.isPending) onClose();
-      }}
-    >
+    <>
+      {confirmingDiscard ? (
+        <div className={embedded ? "" : "p-5"}>
+          <DiscardConfirmation
+            description={
+              registered
+                ? "O paciente já foi cadastrado, mas os dados opcionais alterados ainda não foram salvos e serão perdidos."
+                : "Os dados do cadastro ainda não foram salvos e serão perdidos."
+            }
+            onContinue={() => setConfirmingDiscard(false)}
+            onDiscard={finishWithoutOptional}
+          />
+        </div>
+      ) : null}
       <form
-        className="grid gap-5 p-5"
+        ref={formRef}
+        className={confirmingDiscard ? "hidden" : embedded ? "grid gap-5" : "grid gap-5 p-5"}
         onSubmit={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -119,10 +224,7 @@ export function RegistrationDrawer({
         }}
       >
         <fieldset disabled={registered || save.isPending} className="grid gap-2">
-          <PatientForm form={form} setForm={setForm} />
-          {age !== null && age >= 0 && (
-            <p className="text-sm text-clinical-muted">Idade calculada: {age} anos</p>
-          )}
+          <PatientForm form={form} setForm={setForm} minimal ageYears={age} />
         </fieldset>
         {duplicates.size > 0 && !registered && (
           <output className="grid gap-2 rounded-lg bg-clinical-warning-surface p-3 text-sm">
@@ -273,13 +375,29 @@ export function RegistrationDrawer({
             Adicionar telefone
           </Button>
         </details>
-        <div className="sticky bottom-0 z-10 -mx-5 -mb-5 grid gap-2 border-t border-clinical-border bg-clinical-surface-elevated px-5 py-3">
+        <div
+          className={
+            embedded
+              ? "sticky bottom-0 z-10 -mx-4 -mb-4 grid gap-2 border-t border-clinical-border bg-clinical-surface px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6"
+              : "sticky bottom-0 z-10 -mx-5 -mb-5 grid gap-2 border-t border-clinical-border bg-clinical-surface-elevated px-5 py-3"
+          }
+        >
           {save.error && (
             <p role="alert" className="text-sm">
               {registered ? "Cadastro criado. Dados opcionais pendentes. " : ""}
               {save.error.message}
             </p>
           )}
+          {onBack ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={save.isPending}
+              onClick={requestBack}
+            >
+              {backLabel}
+            </Button>
+          ) : null}
           <Button
             type="submit"
             disabled={
@@ -288,16 +406,18 @@ export function RegistrationDrawer({
           >
             {save.isPending
               ? "Salvando..."
-              : forAppointment
-                ? registered
-                  ? "Salvar dados opcionais e vincular"
-                  : "Cadastrar e vincular"
-                : registered
-                  ? "Salvar dados opcionais e abrir prontuário"
-                  : "Criar e abrir prontuário"}
+              : !registered && checkingDuplicates && name.length >= 2 && cpf
+                ? "Verificando duplicidades…"
+                : forAppointment
+                  ? registered
+                    ? "Salvar dados opcionais e vincular"
+                    : "Cadastrar e vincular"
+                  : registered
+                    ? "Salvar dados opcionais e abrir prontuário"
+                    : "Criar e abrir prontuário"}
           </Button>
         </div>
       </form>
-    </Drawer>
+    </>
   );
 }

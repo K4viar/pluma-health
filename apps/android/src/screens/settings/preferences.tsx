@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import {
@@ -17,7 +17,8 @@ import { roleHasPermission } from "@pluma/contracts/permissions";
 import { copyText } from "../../clipboard";
 import type { ScreenProps } from "../../navigation";
 import { platform, useSavedRoutesRaw, type Hub } from "../../hub";
-import { Action, ActionRow, Badge, Field, Message, Section, SwitchRow } from "../../ui";
+import { Action, ActionRow, Badge, EmptyState, Field, Message, Section, SwitchRow } from "../../ui";
+import { View } from "react-native";
 import { Load, Row, Save, dateTime } from "../controls";
 const ok = Schema.Struct({ ok: Schema.Literal(true) });
 const preferences = Schema.Struct({ preferences: notificationPreferencesSchema });
@@ -29,15 +30,18 @@ export function Trash({ hub, user }: ScreenProps) {
       <Load query={query}>
         {(r) =>
           r.items.length ? (
-            r.items.map((t) => (
-              <Section key={t.entityType + t.entityId} title={t.title}>
-                <Message>
-                  {t.subtitle} · {dateTime(t.deletedAt)} · {t.deletedByName}
-                </Message>
-                <Message>{t.reason}</Message>
+            r.items.map((t, index) => (
+              <Fragment key={t.entityType + t.entityId}>
+                <Row
+                  title={t.title}
+                  detail={t.subtitle + " · " + dateTime(t.deletedAt) + " · " + t.deletedByName}
+                  last={index === r.items.length - 1}
+                />
+                {!!t.reason && <Message>{t.reason}</Message>}
                 {roleHasPermission(user.role, "clinical:write") && (
                   <Save
-                    label="Restaurar item"
+                    variant="secondary"
+                    label={"Restaurar " + t.title}
                     confirm={"Restaurar “" + t.title + "”?"}
                     run={() =>
                       hub.request("/api/trash/restore", ok, {
@@ -47,10 +51,12 @@ export function Trash({ hub, user }: ScreenProps) {
                     }
                   />
                 )}
-              </Section>
+              </Fragment>
             ))
           ) : (
-            <Message>A lixeira está vazia.</Message>
+            <EmptyState title="A lixeira está vazia">
+              Itens excluídos aparecerão aqui para restauração.
+            </EmptyState>
           )
         }
       </Load>
@@ -82,6 +88,13 @@ function PreferenceForm({
     rules,
     deadlines,
   });
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [deadlinesOpen, setDeadlinesOpen] = useState(false);
+  const activeRules = Object.values(form.rules).reduce(
+    (total, rule) => total + Object.values(rule).filter(Boolean).length,
+    0,
+  );
+  const activeDeadlines = Object.values(form.deadlines).filter(Boolean).length;
   return (
     <Section title="Preferências de notificação">
       {(
@@ -105,58 +118,80 @@ function PreferenceForm({
         onChangeText={(v) => setForm({ ...form, dailySummaryTime: v })}
         editable={write}
       />
-      {(
-        [
-          ["encounter", "Atendimento"],
-          ["schedule", "Agenda"],
-          ["clinical", "Clínico"],
-          ["administration", "Administração"],
-          ["audit", "Auditoria"],
-        ] as const
-      ).map(([k, title]) => (
-        <Section key={k} title={title}>
-          {(
-            [
-              ["onReceive", "Ao receber"],
-              ["open15m", "Aberta há 15 minutos"],
-              ["open1h", "Aberta há uma hora"],
-            ] as const
-          ).map(([t, label]) => (
-            <SwitchRow
-              key={t}
-              disabled={!write}
-              label={label}
-              value={form.rules[k][t]}
-              onValueChange={(value) =>
-                setForm({
-                  ...form,
-                  rules: { ...form.rules, [k]: { ...form.rules[k], [t]: value } },
-                })
-              }
-            />
-          ))}
-        </Section>
-      ))}
-      {(
-        [
-          ["halfway", "Metade do prazo"],
-          ["quarterRemaining", "Faltando 1/4 do prazo"],
-          ["onDue", "Ao vencer"],
-        ] as const
-      ).map(([k, label]) => (
-        <SwitchRow
-          key={k}
-          disabled={!write}
-          label={label}
-          value={form.deadlines[k]}
-          onValueChange={(value) =>
-            setForm({ ...form, deadlines: { ...form.deadlines, [k]: value } })
-          }
-        />
-      ))}
+      <Action
+        secondary
+        label={
+          rulesOpen
+            ? "Recolher regras por categoria"
+            : "Regras por categoria · " + activeRules + " de 15 ativas"
+        }
+        onPress={() => setRulesOpen(!rulesOpen)}
+      />
+      {rulesOpen &&
+        (
+          [
+            ["encounter", "Atendimento"],
+            ["schedule", "Agenda"],
+            ["clinical", "Clínico"],
+            ["administration", "Administração"],
+            ["audit", "Auditoria"],
+          ] as const
+        ).map(([k, title]) => (
+          <Fragment key={k}>
+            <Message>{title}</Message>
+            {(
+              [
+                ["onReceive", "Ao receber"],
+                ["open15m", "Aberta há 15 minutos"],
+                ["open1h", "Aberta há uma hora"],
+              ] as const
+            ).map(([t, label]) => (
+              <SwitchRow
+                key={t}
+                disabled={!write}
+                label={label}
+                value={form.rules[k][t]}
+                onValueChange={(value) =>
+                  setForm({
+                    ...form,
+                    rules: { ...form.rules, [k]: { ...form.rules[k], [t]: value } },
+                  })
+                }
+              />
+            ))}
+          </Fragment>
+        ))}
+      <Action
+        secondary
+        label={
+          deadlinesOpen
+            ? "Recolher avisos de prazo"
+            : "Avisos de prazo das tarefas · " + activeDeadlines + " de 3 ativos"
+        }
+        onPress={() => setDeadlinesOpen(!deadlinesOpen)}
+      />
+      {deadlinesOpen &&
+        (
+          [
+            ["halfway", "Metade do prazo"],
+            ["quarterRemaining", "Faltando 1/4 do prazo"],
+            ["onDue", "Ao vencer"],
+          ] as const
+        ).map(([k, label]) => (
+          <SwitchRow
+            key={k}
+            disabled={!write}
+            label={label}
+            value={form.deadlines[k]}
+            onValueChange={(value) =>
+              setForm({ ...form, deadlines: { ...form.deadlines, [k]: value } })
+            }
+          />
+        ))}
       {write && (
         <Save
           label="Salvar preferências"
+          successLabel="Preferências salvas"
           run={() =>
             hub.request("/api/notifications/preferences", preferences, {
               method: "PUT",
@@ -225,7 +260,7 @@ export function Pairing({ hub }: ScreenProps) {
   return (
     <>
       <Section
-        title="Rotas salvas (failover Tailscale / LAN)"
+        title="Rotas salvas de conexão"
         description="O aplicativo testa as rotas nesta ordem quando a conexão atual cair."
         icon="link-2"
       >
@@ -252,16 +287,12 @@ export function Pairing({ hub }: ScreenProps) {
             <Row
               key={route.url}
               title={savedRouteTitle(route)}
-              detail={route.url}
-              badge={
-                result ? (
-                  <Badge tone={result.reachable ? "green" : "red"}>
-                    {result.reachable ? `${result.latencyMs ?? 1} ms` : "Offline"}
-                  </Badge>
-                ) : route.url === hub.origin ? (
-                  <Badge tone="blue">Ativa</Badge>
-                ) : undefined
+              detail={
+                route.url +
+                (route.url === hub.origin ? " · rota ativa" : "") +
+                (result?.reachable ? ` · ${result.latencyMs ?? 1} ms` : "")
               }
+              badge={result && !result.reachable ? <Badge tone="red">Offline</Badge> : undefined}
               last={index === all.length - 1}
             />
           );
@@ -308,35 +339,44 @@ export function Pairing({ hub }: ScreenProps) {
             }
           }}
         />
-        {!!token && (
-          <>
-            {connectLink ? <Message>{connectLink}</Message> : null}
-            <Message muted>{`Token: ${token}`}</Message>
-            <ActionRow>
-              {connectLink ? (
+        <View style={{ minHeight: 54, gap: 8 }}>
+          {!!token && (
+            <>
+              {connectLink ? <Message>{connectLink}</Message> : null}
+              <Message muted>{`Token: ${token}`}</Message>
+              <ActionRow>
+                {connectLink ? (
+                  <Action
+                    size="sm"
+                    label={
+                      copy.isPending
+                        ? "Copiando…"
+                        : copy.isSuccess
+                          ? "Copiado"
+                          : "Copiar link de conexão"
+                    }
+                    loading={copy.isPending}
+                    onPress={() => copy.mutate(connectLink)}
+                  />
+                ) : null}
                 <Action
                   size="sm"
-                  label={copy.isSuccess ? "Copiado" : "Copiar link de conexão"}
-                  onPress={() => copy.mutate(connectLink)}
+                  variant="secondary"
+                  label="Ocultar código de conexão"
+                  onPress={() => {
+                    setToken("");
+                    setConnectLink("");
+                  }}
                 />
-              ) : null}
-              <Action
-                size="sm"
-                variant="secondary"
-                label="Ocultar"
-                onPress={() => {
-                  setToken("");
-                  setConnectLink("");
-                }}
-              />
-            </ActionRow>
-          </>
-        )}
+              </ActionRow>
+            </>
+          )}
+        </View>
         <Load query={q}>
           {(r) =>
             r.pairingTokens.length ? (
               r.pairingTokens.map((t) => (
-                <Section key={t.id}>
+                <Fragment key={t.id}>
                   <Row
                     title={t.deviceName ?? t.label ?? "Dispositivo"}
                     detail={"Final " + t.tokenLastFour + " · expira em " + dateTime(t.expiresAt)}
@@ -345,15 +385,18 @@ export function Pairing({ hub }: ScreenProps) {
                     <Message>{t.revokedAt ? "Revogado" : "Conectado"}</Message>
                   ) : (
                     <Save
+                      variant="danger"
                       label="Revogar pareamento"
                       confirm="Revogar este código?"
                       run={() => hub.pairing.revokePairingToken(t.id)}
                     />
                   )}
-                </Section>
+                </Fragment>
               ))
             ) : (
-              <Message>Nenhum código cadastrado.</Message>
+              <EmptyState title="Nenhum código cadastrado">
+                Gere um link acima para parear um dispositivo.
+              </EmptyState>
             )
           }
         </Load>

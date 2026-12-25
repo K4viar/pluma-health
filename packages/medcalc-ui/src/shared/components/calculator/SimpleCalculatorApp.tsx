@@ -79,18 +79,20 @@ type SimpleCalculatorAppProps<TInput> = CalculatorAppProps & {
   requiresDefaultConfirmation?: boolean;
 };
 
+const DEFAULT_INVALID_REASON = "Revise as entradas para calcular.";
+
 export function SimpleCalculatorApp<TInput>({
   meta,
   parseInput,
   evaluateAsync,
   fields,
   formState,
-  inputSubtitle = "Informe os dados clínicos necessários.",
+  inputSubtitle,
   inputTitle = "Entradas",
   inputActions,
   yesNoPresentation = "buttons",
   requiresDefaultConfirmation: defaultConfirmation,
-  invalidReason = "Revise as entradas para calcular.",
+  invalidReason = DEFAULT_INVALID_REASON,
 }: SimpleCalculatorAppProps<TInput>) {
   const requiresDefaultConfirmation = defaultConfirmation ?? fields.some(usesChecklistDraft);
   const cancelTransfer = useCancelPatientTransfer();
@@ -101,6 +103,11 @@ export function SimpleCalculatorApp<TInput>({
   const setForm = formState?.setValues ?? setLocalForm;
   usePatientTransfer(form, fields, (inputs) => setForm((previous) => ({ ...previous, ...inputs })));
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [confirmingClear, setConfirmingClear] = useState(false);
+  const cancelClearRef = useRef<HTMLButtonElement>(null);
+  const clearButtonRef = useRef<HTMLButtonElement>(null);
+  const clearPromptRef = useRef<HTMLDivElement>(null);
+  const returnClearFocus = useRef(false);
   const [hasConfirmedDefaults, setHasConfirmedDefaults] = useState(!requiresDefaultConfirmation);
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -111,18 +118,11 @@ export function SimpleCalculatorApp<TInput>({
       activeFieldNames ? fields.filter((field) => activeFieldNames.includes(field.name)) : fields,
     [activeFieldNames, fields],
   );
-  const {
-    parsed,
-    missingRequiredAnswers,
-    checkboxCount,
-    confirmedCheckboxCount,
-    firstDraftField,
-    hasUnconfirmedDefaults,
-    input,
-  } = reviewSimpleForm(activeFields, form, candidate, {
-    requiresDefaultConfirmation,
-    hasConfirmedDefaults,
-  });
+  const { parsed, missingRequiredAnswers, firstDraftField, hasUnconfirmedDefaults, input } =
+    reviewSimpleForm(activeFields, form, candidate, {
+      requiresDefaultConfirmation,
+      hasConfirmedDefaults,
+    });
 
   const {
     evaluation,
@@ -162,6 +162,10 @@ export function SimpleCalculatorApp<TInput>({
         : hasUnconfirmedDefaults && parsed.input !== null
           ? "awaiting-confirmation"
           : "incomplete";
+  const hasCustomInvalidReason = invalidReason !== DEFAULT_INVALID_REASON;
+  const formStatusMessage =
+    failureReason ??
+    (reviewState === "incomplete" && hasCustomInvalidReason ? invalidReason : undefined);
   const resultId = `${formId}-result`;
   const firstDanger = evaluation?.ok
     ? evaluation.value.interpretation.warnings.findIndex((warning) => warning.level === "danger")
@@ -182,11 +186,48 @@ export function SimpleCalculatorApp<TInput>({
     };
   }, [hasMobileResultBar]);
 
+  useEffect(() => {
+    if (confirmingClear) {
+      cancelClearRef.current?.focus();
+      const prompt = clearPromptRef.current;
+      if (!prompt) return undefined;
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        returnClearFocus.current = true;
+        setConfirmingClear(false);
+      };
+      prompt.addEventListener("keydown", handleKeyDown);
+      return () => prompt.removeEventListener("keydown", handleKeyDown);
+    }
+    if (returnClearFocus.current) {
+      returnClearFocus.current = false;
+      clearButtonRef.current?.focus();
+    }
+    return undefined;
+  }, [confirmingClear]);
+
+  const hasEntries =
+    JSON.stringify(form) !==
+      JSON.stringify(requiresDefaultConfirmation ? {} : buildInitialState(fields)) ||
+    Object.values(touched).some(Boolean);
+  const clearEntries = () => {
+    setConfirmingClear(false);
+    setForm(requiresDefaultConfirmation ? {} : buildInitialState(fields));
+    setHasConfirmedDefaults(true);
+    setTouched({});
+    cancelTransfer?.();
+    clearTransferReceipt?.();
+    caseState?.clearEdited();
+    focusCalculatorInput(formRef.current);
+  };
   const updateField = (
     name: string,
     value: string | undefined,
     clearNames: readonly string[] = [],
   ) => {
+    setConfirmingClear(false);
     setForm((previous) => changeSelectedFormField(previous, name, value, clearNames));
     if (clearNames.length && form[name] !== value) {
       setTouched((previous) => ({
@@ -224,22 +265,14 @@ export function SimpleCalculatorApp<TInput>({
     >
       <CalculatorGrid variant="aside-main-balanced">
         <CalculatorStack>
-          <CalculatorPanel
-            title={inputTitle}
-            subtitle={inputSubtitle}
-            badge={
-              checkboxCount > 0
-                ? `${confirmedCheckboxCount} de ${checkboxCount} critérios confirmados`
-                : undefined
-            }
-          >
+          <CalculatorPanel title={inputTitle} subtitle={inputSubtitle}>
             <CalculatorStack space="compact">
               {activeFields.length >= 5 ? (
                 <>
                   <CalculatorFormStatus
                     state={reviewState}
                     items={statusItems}
-                    message={failureReason ?? undefined}
+                    message={formStatusMessage}
                   />
                   <CalculatorResultNavigation
                     state={reviewState}
@@ -439,27 +472,59 @@ export function SimpleCalculatorApp<TInput>({
                 </CalculatorNote>
               ) : null}
 
-              <CalculatorActionButton
-                fullWidth
-                className="print:hidden"
-                onClick={() => {
-                  setForm(requiresDefaultConfirmation ? {} : buildInitialState(fields));
-                  setHasConfirmedDefaults(true);
-                  setTouched({});
-                  cancelTransfer?.();
-                  clearTransferReceipt?.();
-                  caseState?.clearEdited();
-                  focusCalculatorInput(formRef.current);
-                }}
-              >
-                Limpar entradas
-              </CalculatorActionButton>
+              {confirmingClear ? (
+                <div
+                  ref={clearPromptRef}
+                  className="grid gap-2 print:hidden"
+                  role="alertdialog"
+                  aria-label="Limpar entradas"
+                >
+                  <p className="text-sm text-clinical-text">
+                    Limpar todas as entradas? Os valores preenchidos serão perdidos.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <CalculatorActionButton
+                      ref={cancelClearRef}
+                      className="flex-1"
+                      onClick={() => {
+                        returnClearFocus.current = true;
+                        setConfirmingClear(false);
+                      }}
+                    >
+                      Cancelar
+                    </CalculatorActionButton>
+                    <CalculatorActionButton
+                      className="flex-1"
+                      variant="danger"
+                      onClick={clearEntries}
+                    >
+                      Limpar entradas
+                    </CalculatorActionButton>
+                  </div>
+                </div>
+              ) : (
+                <CalculatorActionButton
+                  ref={clearButtonRef}
+                  fullWidth
+                  className="print:hidden"
+                  onClick={() => {
+                    // Inline confirmation state of the button itself, never a
+                    // modal; an untouched form clears without asking.
+                    if (hasEntries) setConfirmingClear(true);
+                    else clearEntries();
+                  }}
+                >
+                  Limpar entradas
+                </CalculatorActionButton>
+              )}
               <CalculatorActionButton
                 type="submit"
                 fullWidth
                 variant="primary"
                 tone="sage"
-                className="print:hidden"
+                className={
+                  result && !hasUnconfirmedDefaults ? "print:hidden lg:hidden" : "print:hidden"
+                }
               >
                 {hasUnconfirmedDefaults
                   ? "Confirmar respostas"
@@ -485,11 +550,15 @@ export function SimpleCalculatorApp<TInput>({
                 result ? (
                   <div className="flex flex-wrap gap-2 print:hidden">
                     <CopyButton
-                      label="Copiar resumo"
+                      label="Copiar resultado resumido"
                       text={shortCopyText}
                       feedbackKey={shortCopyText}
                     />
-                    <CopyButton label="Copiar completo" text={copyText} feedbackKey={copyText} />
+                    <CopyButton
+                      label="Copiar resultado com entradas"
+                      text={copyText}
+                      feedbackKey={copyText}
+                    />
                   </div>
                 ) : null
               }
@@ -591,7 +660,7 @@ export function SimpleCalculatorApp<TInput>({
                 failureReason
               )}
             </CalculatorNote>
-          ) : (
+          ) : activeFields.length >= 5 ? null : (
             <CalculatorNote tone="neutral">
               <output
                 aria-label={

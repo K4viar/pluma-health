@@ -125,7 +125,7 @@ function DocumentDelivery({
   );
 }
 
-export function ShareSignedDocumentsDialog({
+function ShareSignedDocumentsDialog({
   patientName,
   documents,
   onClose,
@@ -139,15 +139,6 @@ export function ShareSignedDocumentsDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useDialogFocus(dialogRef, onClose, true);
-  const patientId = documents[0]?.patientId ?? "";
-  const archives = useQuery(archiveList(patientId, true));
-  const ready =
-    archives.isSuccess &&
-    !archives.isFetching &&
-    !archives.isPaused &&
-    !archives.isPlaceholderData &&
-    documents.every((doc) => doc.patientId === patientId);
-  const rows = ready ? archives.data.patientDocuments : [];
   return (
     <dialog
       ref={dialogRef}
@@ -172,6 +163,33 @@ export function ShareSignedDocumentsDialog({
           Fechar
         </Button>
       </div>
+      <ShareSignedDocumentsContent documents={documents} onPrint={onPrint} />
+    </dialog>
+  );
+}
+
+/**
+ * Delivery content without its own dialog, so a host modal (print preview)
+ * can show it as a state of the same modal instead of stacking a second one.
+ */
+export function ShareSignedDocumentsContent({
+  documents,
+  onPrint,
+}: {
+  documents: readonly ShareableSignedDocument[];
+  onPrint?: (() => void) | undefined;
+}) {
+  const patientId = documents[0]?.patientId ?? "";
+  const archives = useQuery(archiveList(patientId, true));
+  const ready =
+    archives.isSuccess &&
+    !archives.isFetching &&
+    !archives.isPaused &&
+    !archives.isPlaceholderData &&
+    documents.every((doc) => doc.patientId === patientId);
+  const rows = ready ? archives.data.patientDocuments : [];
+  return (
+    <>
       {!ready ? (
         <p role="alert">Confira a disponibilidade dos PDFs antes da entrega.</p>
       ) : (
@@ -195,7 +213,7 @@ export function ShareSignedDocumentsDialog({
         Entregue exclusivamente o arquivo original verificado quando houver assinatura digital.
         Cópias de texto não substituem a assinatura.
       </p>
-    </dialog>
+    </>
   );
 }
 

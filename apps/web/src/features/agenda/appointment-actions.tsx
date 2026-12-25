@@ -1,7 +1,8 @@
 import type { Appointment, AppointmentStatus } from "@pluma/contracts/appointment";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { CalendarClock, Link2, Play, RotateCcw, UserX, XCircle } from "lucide-react";
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
+import { Ellipsis, Link2, Play, RotateCcw } from "lucide-react";
 import { useRef, useState, type ComponentProps } from "react";
 import { Badge, Button, Field, Input } from "../../components/ui/primitives";
 import {
@@ -38,11 +39,15 @@ export function isAppointmentStatus(value: string): value is AppointmentStatus {
 }
 
 const statusActions = {
-  no_show: { label: "Faltou", reasonLabel: "Motivo da falta", Icon: UserX },
-  cancelled: { label: "Cancelar", reasonLabel: "Motivo do cancelamento", Icon: XCircle },
+  no_show: { label: "Faltou", reasonLabel: "Motivo da falta", confirmLabel: "Confirmar falta" },
+  cancelled: {
+    label: "Cancelar",
+    reasonLabel: "Motivo do cancelamento",
+    confirmLabel: "Confirmar cancelamento",
+  },
 } satisfies Record<
   "no_show" | "cancelled",
-  { label: string; reasonLabel: string; Icon: typeof UserX }
+  { label: string; reasonLabel: string; confirmLabel: string }
 >;
 
 type StatusAction = keyof typeof statusActions;
@@ -166,27 +171,29 @@ export function AppointmentActions({
   return (
     <>
       <div
+        data-row-action
         className={`grid justify-items-start gap-2 ${align === "end" ? "md:justify-items-end" : ""}`}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={info.tone}>{info.label}</Badge>
+          {status === "scheduled" || status === "completed" ? (
+            <span className="text-xs text-clinical-muted">{info.label}</span>
+          ) : (
+            <Badge tone={info.tone}>{info.label}</Badge>
+          )}
           {canWrite && patientId && (status === "scheduled" || status === "in_progress") ? (
             <Button
-              variant="secondary"
-              className="h-8"
               disabled={
                 actions.start.isPending && actions.start.variables?.appointmentId === appointmentId
               }
               onClick={() => actions.start.mutate({ appointmentId, patientId })}
             >
               <Play size={14} />
-              {status === "in_progress" ? "Retomar" : "Atender"}
+              {status === "in_progress" ? "Retomar consulta" : "Iniciar consulta"}
             </Button>
           ) : null}
           {canWrite && !patientId ? (
             <Button
               variant="secondary"
-              className="h-8"
               onClick={() =>
                 actions.setInteraction({ kind: "edit", appointmentId, focus: "patient" })
               }
@@ -196,44 +203,39 @@ export function AppointmentActions({
             </Button>
           ) : null}
           {canWrite && status === "scheduled" ? (
-            <>
-              <Button
-                variant="secondary"
-                className="h-8"
+            <DropdownMenu
+              label={`Mais ações do agendamento de ${appointment.patientName}`}
+              align="end"
+              trigger={<Ellipsis size={19} aria-hidden="true" />}
+              triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
+            >
+              <DropdownMenuItem
                 onClick={() =>
                   actions.setInteraction({ kind: "edit", appointmentId, focus: "datetime" })
                 }
               >
-                <CalendarClock size={14} />
                 Remarcar
-              </Button>
-              {(["no_show", "cancelled"] as const).map((statusLocal) => {
-                const { Icon, label } = statusActions[statusLocal];
-                return (
-                  <Button
-                    key={statusLocal}
-                    variant="secondary"
-                    className="h-8"
-                    onClick={() =>
-                      actions.setInteraction({
-                        kind: "status",
-                        appointmentId,
-                        status: statusLocal,
-                        reason: "",
-                      })
-                    }
-                  >
-                    <Icon size={14} />
-                    {label}
-                  </Button>
-                );
-              })}
-            </>
+              </DropdownMenuItem>
+              {(["no_show", "cancelled"] as const).map((statusLocal) => (
+                <DropdownMenuItem
+                  key={statusLocal}
+                  onClick={() =>
+                    actions.setInteraction({
+                      kind: "status",
+                      appointmentId,
+                      status: statusLocal,
+                      reason: "",
+                    })
+                  }
+                >
+                  {statusActions[statusLocal].label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenu>
           ) : null}
           {canWrite && (status === "cancelled" || status === "no_show") ? (
             <Button
               variant="secondary"
-              className="h-8"
               disabled={actions.updateStatus.isPending}
               onClick={() =>
                 actions.submitStatus({
@@ -244,7 +246,7 @@ export function AppointmentActions({
               }
             >
               <RotateCcw size={14} />
-              Desfazer status
+              Voltar para agendado
             </Button>
           ) : null}
         </div>
@@ -270,7 +272,7 @@ export function AppointmentActions({
                 type="submit"
                 disabled={interaction.reason.trim().length < 3 || actions.updateStatus.isPending}
               >
-                Confirmar
+                {statusActions[interaction.status].confirmLabel}
               </Button>
               <Button type="button" variant="secondary" onClick={close}>
                 Voltar

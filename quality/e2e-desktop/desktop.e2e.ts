@@ -403,6 +403,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     );
 
     await page.goto(origin + "/settings?section=telemetry");
+    await page.getByText("Detalhes técnicos desta sessão", { exact: true }).click();
     await expect(page.getByRole("heading", { name: "Histórico local (30 dias)" })).toBeVisible();
     const usage = page.getByRole("checkbox", { name: /Estatísticas de utilização/ });
     await expect(usage).not.toBeChecked();
@@ -416,7 +417,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
       const list = page.getByRole("navigation", { name: "Funções clínicas locais" });
       await expect(list.getByRole("button")).toHaveCount(5);
       const detail = page.getByRole("region", { name: "Leitura de laudos" });
-      await expect(detail.getByText("Não instalado", { exact: true })).toBeVisible();
+      await expect(detail.getByText("Disponível para instalar", { exact: true })).toBeVisible();
       await expect(detail.getByRole("button", { name: /Instalar/u })).toBeEnabled();
       await page.getByText("Local de instalação", { exact: true }).click();
       await page.getByLabel("Pasta dos recursos").fill(join(directory, "OneDrive", "Pluma Health"));
@@ -487,7 +488,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
         .fill(vaultRecoveryPassphrase);
       const [unlocked] = await Promise.all([
         reopenedPage.waitForResponse(reopenedOrigin + "/api/vault/unlock"),
-        reopenedPage.getByRole("button", { name: "Abrir cofre", exact: true }).click(),
+        reopenedPage.getByRole("button", { name: "Destrancar cofre", exact: true }).click(),
       ]);
       expect(unlocked.ok()).toBe(true);
       await signInAsAdmin(reopenedPage, reopenedOrigin);

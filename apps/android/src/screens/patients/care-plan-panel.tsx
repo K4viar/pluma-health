@@ -16,6 +16,7 @@ import {
   type CareKind,
 } from "@pluma/client-runtime/care-plan";
 import { Action, Field, Message, Section, SelectField } from "../../ui";
+import { Skeleton } from "../../skeleton";
 import { View } from "react-native";
 import type { PatientPanelProps } from "./types";
 
@@ -57,7 +58,7 @@ export function CarePlanPanel({ props }: { props: PatientPanelProps }) {
       {error ? (
         <Message error>{error.message}</Message>
       ) : !data ? (
-        <Message>Carregando plano…</Message>
+        <Skeleton format="list" rows={3} />
       ) : data.conflicted ? (
         <Message error>Há versões divergentes do plano.</Message>
       ) : (
@@ -230,7 +231,7 @@ export function ReturnReviewPanel({
             </View>
           ))
         ) : (
-          <Message>Carregando retorno…</Message>
+          <Skeleton format="list" rows={2} />
         ))}
     </Section>
   );

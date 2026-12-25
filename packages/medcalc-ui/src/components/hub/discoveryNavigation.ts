@@ -44,8 +44,10 @@ export function frequentTools(preferences: CalculatorPreferences) {
 export function isQuickSearchShortcut(
   event: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "key">,
   editable: boolean,
+  modalOpen = false,
 ) {
   return (
+    !modalOpen &&
     !editable &&
     !event.altKey &&
     !event.shiftKey &&
