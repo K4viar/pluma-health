@@ -403,6 +403,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     );
 
     await page.goto(origin + "/settings?section=telemetry");
+    await page.getByText("Detalhes técnicos desta sessão", { exact: true }).click();
     await expect(page.getByRole("heading", { name: "Histórico local (30 dias)" })).toBeVisible();
     const usage = page.getByRole("checkbox", { name: /Estatísticas de utilização/ });
     await expect(usage).not.toBeChecked();

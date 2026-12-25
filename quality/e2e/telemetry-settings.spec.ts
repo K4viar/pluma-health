@@ -24,6 +24,7 @@ test("administrator can independently enable and revoke technical telemetry", as
     await page.getByRole("button", { name: "Desativar compartilhamento externo" }).click();
     await expect(usage).not.toBeChecked();
     await expect(page.getByText("Detalhes técnicos desta sessão")).toBeVisible();
+    await page.getByText("Detalhes técnicos desta sessão", { exact: true }).click();
     await expect(page.getByRole("heading", { name: "Histórico local (30 dias)" })).toBeVisible();
     await page.getByRole("checkbox", { name: /Diagnósticos locais/ }).click();
     await expect(page.getByRole("heading", { name: "Histórico local (30 dias)" })).toHaveCount(0);

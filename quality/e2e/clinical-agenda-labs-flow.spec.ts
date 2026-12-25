@@ -52,7 +52,7 @@ test("clinician registers a missing patient without losing the appointment draft
   await openRegistration.click();
   const createPatient = registration.getByRole("button", { name: "Cadastrar e vincular" });
   await expect(createPatient).toBeInViewport({ ratio: 1 });
-  await expect(registration.getByText(/nascimento e CPF/u)).toBeVisible();
+  await expect(createPatient).toBeDisabled();
   await page.screenshot({ path: testInfo.outputPath("cadastro-sem-sair-da-agenda.png") });
   await registration.getByLabel("Nascimento", { exact: true }).fill("12/05/1980");
   await registration.getByLabel("CPF", { exact: true }).fill("794.153.286-73");

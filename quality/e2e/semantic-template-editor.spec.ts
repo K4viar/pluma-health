@@ -8,7 +8,7 @@ test("author a formatted semantic template and persist the field in a dark mobil
 }, testInfo) => {
   await signInAsAdmin(page);
   await openMainNavigation(page, "Biblioteca");
-  await page.getByRole("button", { name: "Modelos", exact: true }).click();
+  await page.getByRole("tab", { name: "Modelos", exact: true }).click();
   await page.getByRole("button", { name: "Novo modelo", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Novo modelo", exact: true });
   await dialog.getByLabel("Título", { exact: true }).first().fill("Modelo semântico sintético");
@@ -43,7 +43,7 @@ test("author a formatted semantic template and persist the field in a dark mobil
   await page.evaluate(() => localStorage.setItem("theme", "dark"));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await page.getByRole("button", { name: "Modelos", exact: true }).click();
+  await page.getByRole("tab", { name: "Modelos", exact: true }).click();
   await expect(page.getByText("Modelo semântico sintético", { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("template-mobile.png"), fullPage: true });
 });
@@ -80,6 +80,7 @@ test("visit type filters initial templates; chosen revision is previewed and a n
   await page.goto("/encounters");
   await page.getByRole("button", { name: "Novo Atendimento", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Iniciar Atendimento" });
+  await dialog.getByText("Opções do atendimento", { exact: true }).click();
   const choose = dialog.getByLabel("Modelo inicial");
   await expect(choose).toHaveValue("");
   await expect(choose.locator("option").filter({ hasText: title })).toHaveCount(0);

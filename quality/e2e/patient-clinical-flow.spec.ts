@@ -132,7 +132,7 @@ test("clinician completes one linked encounter from note through clinical docume
 
   const editor = page.getByTestId("clinical-editor-yjs");
   await expect(editor.getByRole("button", { name: "Ditado por voz" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Propostas IA", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Revisar propostas", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Iniciar gravação" })).toHaveCount(0);
   await page.getByText("Uso de IA · Escolha não registrada", { exact: true }).press("Enter");
   const aiChoice = page.getByLabel("Escolha sobre IA neste atendimento");
@@ -188,7 +188,7 @@ test("clinician completes one linked encounter from note through clinical docume
       return route.fulfill({ status: 503, json: { error: "Motor de IA indisponível no teste." } });
     },
   );
-  await page.getByRole("button", { name: "Propostas IA", exact: true }).click();
+  await page.getByRole("button", { name: "Revisar propostas", exact: true }).click();
   await page.getByRole("button", { name: "Gerar rascunho clínico" }).click();
   await expect(
     page.getByRole("alert").filter({ hasText: "Motor de IA indisponível no teste." }),
@@ -207,7 +207,7 @@ test("clinician completes one linked encounter from note through clinical docume
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Assistente Clínico" })).toHaveCount(0);
   await expect(editor.getByRole("button", { name: "Ditado por voz" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Propostas IA" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Revisar propostas" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Iniciar gravação" })).toHaveCount(0);
   const captureId = new URL(aiRequestsBeforeRefusal).pathname.split("/")[3];
   const capturePage = await page.context().newPage();
@@ -421,10 +421,7 @@ test("clinician completes one linked encounter from note through clinical docume
   expect(await documentTabs.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
     await documentTabs.evaluate((element) => element.clientWidth),
   );
-  await page
-    .getByRole("navigation", { name: "Etapas do atendimento" })
-    .getByRole("button", { name: "Condutas", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Condutas", exact: true }).first().click();
   await expect(tools).toBeFocused();
   await tools.getByRole("button", { name: "Receitas", exact: true }).click();
   await expect(tools.getByRole("heading", { name: "Receitas", exact: true })).toBeInViewport();
@@ -478,9 +475,11 @@ test("clinician completes one linked encounter from note through clinical docume
     page.getByRole("button", { name: "Prévia de impressão", exact: true }),
   ).toBeVisible();
   await page.getByRole("tab", { name: "Resumo", exact: true }).click();
+  await page.getByRole("link", { name: "Ver receitas", exact: true }).click();
   const prescriptionPrintPromise = page.context().waitForEvent("page");
   await page
-    .getByRole("link", { name: /Abrir documento e opções de entrega.*Ibuprofeno/u })
+    .getByRole("link", { name: "Abrir documento e opções de entrega", exact: true })
+    .first()
     .click();
   const prescriptionPrint = await prescriptionPrintPromise;
   await expect(

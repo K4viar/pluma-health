@@ -402,7 +402,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   await expect(page.getByRole("region", { name: "Pareamento do celular" })).toBeHidden();
   await page.unroute("**/api/environment");
 
-  await encounterTools.getByRole("button", { name: "Propostas IA", exact: true }).click();
+  await encounterTools.getByRole("button", { name: "Revisar propostas", exact: true }).click();
   const aiSidebar = page.getByRole("complementary", { name: "Propostas de IA" });
   const suggest = aiSidebar.getByRole("button", { name: "Sugerir prescrições" });
   await suggest.click();
@@ -422,7 +422,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     await page.goto(encounterUrl);
     await expect(page.getByLabel("Motivo do atendimento")).toHaveValue(/Pneumonia/u);
 
-    await encounterTools.getByRole("button", { name: "Propostas IA", exact: true }).click();
+    await encounterTools.getByRole("button", { name: "Revisar propostas", exact: true }).click();
     await suggest.click();
     await expect(aiSidebar.getByTestId("rx-blocked-banner")).toContainText(
       "Confirme TFG absoluta em mL/min atual para amoxicilina.",
@@ -459,7 +459,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     await labs.getByRole("button", { name: "Registrar resultado" }).click();
     await expect(labs.getByRole("listitem").filter({ hasText: "TFGe" })).toContainText("90 mL/min");
 
-    await encounterTools.getByRole("button", { name: "Propostas IA", exact: true }).click();
+    await encounterTools.getByRole("button", { name: "Revisar propostas", exact: true }).click();
     await suggest.click();
     const readyProposal = aiSidebar.getByRole("article").filter({
       has: page.getByRole("button", { name: "Revisar emissão proposta", exact: true }),

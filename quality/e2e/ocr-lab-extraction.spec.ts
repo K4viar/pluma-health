@@ -276,8 +276,8 @@ test("reviewed local OCR writes labs shared immediately with the deterministic r
 
     await openMainNavigation(page, "Biblioteca");
     await page
-      .getByRole("navigation", { name: "Seções da biblioteca" })
-      .getByRole("button", { name: "Bases de conhecimento", exact: true })
+      .getByRole("tablist", { name: "Seções da biblioteca" })
+      .getByRole("tab", { name: "Bases de conhecimento", exact: true })
       .click();
     await page.getByRole("button", { name: "Adicionar base de conhecimento", exact: true }).click();
     const library = page.getByRole("dialog", { name: "Adicionar base de conhecimento" });

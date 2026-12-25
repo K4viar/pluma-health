@@ -125,7 +125,7 @@ test("reviewing the recorded word updates the draft, native score and encrypted 
       "false",
     );
 
-    await page.getByRole("button", { name: "Propostas IA", exact: true }).click();
+    await page.getByRole("button", { name: "Revisar propostas", exact: true }).click();
     const ask = page.getByTestId("scribe-merge-button");
     await ask.click();
     const draft = page.getByTestId("scribe-review-document");
@@ -264,7 +264,9 @@ test("reviewing the recorded word updates the draft, native score and encrypted 
       "dismissed",
     ]);
     await page.reload();
-    await expect(page.getByRole("button", { name: "Propostas IA", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Revisar propostas", exact: true }),
+    ).toBeVisible();
     await expect(count).toHaveCount(0);
   } finally {
     await ai.close();

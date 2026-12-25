@@ -82,7 +82,7 @@ async function initialize(page: Page, webUrl: string, administrator: string = ad
   await expect(page.getByRole("heading", { name: "Pacientes", exact: true })).toBeVisible();
 }
 async function createPatient(page: Page) {
-  await page.getByText("Cadastrar paciente", { exact: true }).click();
+  await page.locator("summary", { hasText: "Cadastrar paciente" }).click();
   await page.getByLabel("Nome completo", { exact: true }).fill(patientName);
   await page.getByLabel("Nascimento", { exact: true }).fill("01/01/1990");
   await page.getByLabel("CPF", { exact: true }).fill("52998224725");
@@ -170,7 +170,7 @@ test("native browser setup, patient corrections, audited search and lock never p
   await page.getByRole("link", { name: patientName, exact: true }).click();
   expect(page.url()).not.toContain(patientName);
   await page.getByRole("button", { name: "Trancar cofre", exact: true }).click();
-  await expect(page.getByRole("heading", { name: `Olá, ${adminName}`, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Destrancar cofre", exact: true })).toBeVisible();
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveCount(0);
   await page.getByLabel("Senha mestra do cofre", { exact: true }).fill("WRONG_SYNTHETIC_RECOVERY");
   await page.getByRole("button", { name: "Destrancar cofre", exact: true }).click();
@@ -179,7 +179,9 @@ test("native browser setup, patient corrections, audited search and lock never p
   await page.getByRole("button", { name: "Destrancar cofre", exact: true }).click();
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveValue(patientName);
   await page.getByRole("button", { name: "Bloquear sessão", exact: true }).click();
-  await expect(page.getByRole("heading", { name: adminName, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Entrar no prontuário", exact: true }),
+  ).toBeVisible();
   await page.goBack();
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveCount(0);
   const stored = await browserStorage(page);
@@ -232,7 +234,9 @@ test("native browser preserves a stale correction and removes private UI after l
   );
   await page.getByRole("button", { name: "Salvar correção" }).click();
   expect((await refused).status()).toBe(401);
-  await expect(page.getByRole("heading", { name: adminName, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Entrar no prontuário", exact: true }),
+  ).toBeVisible();
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveCount(0);
 });
 
