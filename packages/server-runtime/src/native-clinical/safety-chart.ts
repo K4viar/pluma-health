@@ -2,10 +2,19 @@ import type { ReviewCategory, SafetyReviewState } from "@pluma/contracts/patient
 import type { ClinicalContext } from "./context";
 import { enrichPrescribingContext } from "@pluma/clinical-domain/prescription-assessment";
 export function safetyChart(context: ClinicalContext, patientId: string) {
-  const summary = context.find("clinicalSummary", patientId)?.entity;
+  const summaryRecord = context.find("clinicalSummary", patientId),
+    summary = summaryRecord?.entity;
   const records = context.list("patientSafety", patientId);
+  const conflicted = Boolean(
+    (summaryRecord && context.vault.readStreamConflict(summaryRecord.streamId)) ||
+    records.some((record) => context.vault.readStreamConflict(record.streamId)),
+  );
   const entries = records
-    .map(({ entity }) => entity)
+    .map(({ entity, revision, streamId }) => ({
+      ...entity,
+      sourceHead: revision.head,
+      ...(conflicted && context.vault.readStreamConflict(streamId) && { conflicted: true }),
+    }))
     .toSorted((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label));
   const review = (category: ReviewCategory): SafetyReviewState => {
     const narrative =
@@ -26,15 +35,24 @@ export function safetyChart(context: ClinicalContext, patientId: string) {
     });
     const hasActive = entries.some((e) => e.category === category && e.status === "active");
     const lastReview = summary?.safetyReviews?.[category] ?? null;
-    const state =
-      lastReview?.revision === revision
+    const state = conflicted
+      ? "needs_review"
+      : lastReview?.revision === revision
         ? lastReview.disposition
         : narrative.trim() || narrativeRevision || lastReview
           ? "needs_review"
           : hasActive
             ? "structured_unreviewed"
             : "unknown";
-    return { category, narrative, revision, hasActive, lastReview, state };
+    return {
+      category,
+      narrative,
+      revision,
+      hasActive,
+      lastReview,
+      state,
+      ...(conflicted && { conflicted }),
+    };
   };
   return { entries, reviews: [review("allergy"), review("medication")] };
 }

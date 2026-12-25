@@ -42,7 +42,7 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
             const ordered = tiedLabs.toSorted((a, b) => a.id.localeCompare(b.id));
             const expected = [
               ordered[0]!.excerpt,
-              "sodium: 140 mmol/L",
+              "Sódio: 140 mmol/L",
               ...ordered.slice(1, 31).map(({ excerpt }) => excerpt),
             ];
             let previous = -1;
@@ -215,7 +215,7 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
       const result = Schema.decodeUnknownSync(
         Schema.Struct({ id: Schema.String, value: Schema.Number }),
       )(await lab.json());
-      tiedLabs.push({ id: result.id, excerpt: `creatinine: ${result.value} mg/dL` });
+      tiedLabs.push({ id: result.id, excerpt: `Creatinina: ${result.value} mg/dL` });
     }
     const sodium = await api.send("/api/patients/" + first.id + "/labs", "POST", {
       analyte: "sodium",
@@ -701,3 +701,119 @@ test("closing and reopening cannot revive linked assistant requests or paired QR
     await api.close();
   }
 }, 30_000);
+
+const openSourceGate = (early: boolean) => ({
+  early,
+  began: Promise.withResolvers<void>(),
+  release: Promise.withResolvers<void>(),
+});
+
+test("queued clinical output validates original sources before each frame without buffering unlinked chats", async () => {
+  const first = "SYNTHETIC_EARLY_CHUNK",
+    last = "SYNTHETIC_LATE_CHUNK";
+  let gate = openSourceGate(false);
+  const model = new MockLanguageModelV4({
+    doStream: async () => {
+      const g = gate;
+      return {
+        stream: new ReadableStream({
+          async start(controller) {
+            controller.enqueue({ type: "stream-start", warnings: [] });
+            controller.enqueue({ type: "text-start", id: "response" });
+            if (g.early) controller.enqueue({ type: "text-delta", id: "response", delta: first });
+            g.began.resolve();
+            await g.release.promise;
+            controller.enqueue({ type: "text-delta", id: "response", delta: last });
+            controller.enqueue({ type: "text-end", id: "response" });
+            controller.enqueue({ type: "finish", finishReason, usage });
+            controller.close();
+          },
+        }),
+      };
+    },
+  });
+  const api = await createNativeHttpFixture({ models: { models: { scribe: model } } });
+  try {
+    const one = await api.patient(),
+      two = await api.patient("52998224725");
+    const create = async (patientId: string | null) => {
+      const r = await api.send(threads, "POST", { title: "Conversa sintética", patientId });
+      expect(r.status).toBe(201);
+      return threads + "/" + decodeThread(await r.json()).id;
+    };
+    const clinical = await create(one.id),
+      generic = await create(null);
+    const request = (path: string) =>
+      fetch(api.origin + path + "/messages", {
+        method: "POST",
+        headers: {
+          Origin: api.origin,
+          Cookie: api.cookie,
+          Accept: "text/event-stream",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ content: "Teste sintético" }),
+      });
+    const addLab = (id: string) =>
+      api.send("/api/patients/" + id + "/labs", "POST", {
+        requestId: crypto.randomUUID(),
+        analyte: "urea",
+        value: 5,
+        unit: "mmol/L",
+        measuredAt: "2025-12-01",
+      });
+    // First case: no token yet. Second: one valid early frame already visible, later frame denied.
+    // Another patient's change and a generic conversation keep progressive delivery.
+    for (const [path, early, editPatient, allowed] of [
+      [clinical, false, one.id, false],
+      [clinical, true, one.id, false],
+      [clinical, true, two.id, true],
+      [generic, true, one.id, true],
+    ] as const) {
+      gate = openSourceGate(early);
+      const savedBefore = decodeThread(await (await api.send(path)).json()).messages.length;
+      const pending = request(path);
+      await gate.began.promise;
+      const read = async (reader: ReadableStreamDefaultReader<string>, stopEarly = false) => {
+        let text = "";
+        while (true) {
+          const part = await reader.read();
+          if (part.done) return text;
+          text += part.value;
+          if (stopEarly && text.includes(first)) return text;
+        }
+      };
+      let prior = "",
+        rest = "";
+      if (early) {
+        const reader = (await pending).body!.pipeThrough(new TextDecoderStream()).getReader();
+        prior = await read(reader, true);
+        expect(prior).toContain("event: delta");
+        expect(prior).toContain(first);
+        expect((await addLab(editPatient)).status).toBe(201);
+        gate.release.resolve();
+        rest = await read(reader);
+      } else {
+        expect((await addLab(editPatient)).status).toBe(201);
+        gate.release.resolve();
+        rest = await (await pending).text();
+      }
+      if (allowed) {
+        expect(rest).toContain(last);
+        expect(rest).toContain("event: done");
+        expect(rest).not.toContain("event: error");
+      } else {
+        expect(rest).not.toContain(last);
+        expect(rest).not.toContain("event: delta");
+        expect(rest).not.toContain("event: done");
+        expect(rest).toContain("event: error");
+      }
+      expect(decodeThread(await (await api.send(path)).json()).messages.length).toBe(
+        savedBefore + (allowed ? 2 : 0),
+      );
+    }
+  } finally {
+    gate.release.resolve();
+    await api.close();
+  }
+}, 60000);

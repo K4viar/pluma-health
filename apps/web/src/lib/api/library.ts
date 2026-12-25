@@ -91,6 +91,8 @@ export const listLibrarySummary = () =>
 export const listLibraryTemplates = async (
   query: Filters & { category?: string; specialty?: string; favorites?: boolean } = {},
 ) => (await read(templates, apiFetch("api/library/templates", "$get", { query }))).templates;
+export const getLibraryTemplate = async (id: string) =>
+  (await read(template, apiFetch("api/library/templates/:id", "$get", { param: { id } }))).template;
 export const createLibraryTemplate = async (json: CreateDocumentTemplateInput) =>
   (await read(template, apiFetch("api/library/templates", "$post", { json }))).template;
 export const updateLibraryTemplate = async (id: string, json: UpdateDocumentTemplateInput) =>

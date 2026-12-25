@@ -1,3 +1,4 @@
+import { parseClinicalEntity } from "@pluma/clinical-facts/record";
 import { NativeDocumentReviews } from "../native-clinical/document-review";
 import { hasVaultSession } from "../auth/local-auth";
 import { AppError } from "@pluma/shared/errors";
@@ -39,7 +40,9 @@ export const ClinicalRequestSession = Context.Reference<string | undefined>(
   { defaultValue: () => undefined },
 );
 
+import { examTrackingItems, NativeExamTracking } from "../native-clinical/exam-order-tracking";
 export class NativeClinicalRepository {
+  readonly examTracking: NativeExamTracking;
   readonly agenda: NativeAgenda;
   readonly encounters: NativeEncounters;
   readonly encounterDocuments: NativeEncounterDocuments;
@@ -56,6 +59,7 @@ export class NativeClinicalRepository {
     > = LocalSymbolicPrescriptionProvider,
     sessionId?: string,
   ) {
+    this.examTracking = new NativeExamTracking(context, sessionId);
     this.agenda = new NativeAgenda(context);
     this.encounters = new NativeEncounters(context);
     this.encounterDocuments = new NativeEncounterDocuments(context, this.encounters);
@@ -77,27 +81,49 @@ export class NativeClinicalRepository {
   readonly documents: NativeDocuments;
 
   history(entityType: RevisionEntityType, entityId: string): ClinicalRevision[] {
-    const kind = entityType === "patientSafetyEntry" ? "patientSafety" : entityType;
+    const kind =
+      entityType === "patientCarePlan"
+        ? "patientExtended"
+        : entityType === "patientSafetyEntry"
+          ? "patientSafety"
+          : entityType;
     const streamId = kind === "patient" ? entityId : this.context.find(kind, entityId)?.streamId;
     if (!streamId) return [];
     const conflict = this.context.vault.readStreamConflict(streamId);
     const tips = new Set(conflict?.alternatives.map(({ contentHash }) => contentHash));
     const revisions = new Map<string, Projection>();
     let legacyPrevious: Projection | null = null;
-    return this.context.vault.readStream(streamId).map((fact) => {
+    const snapshot = (projection: Projection) => {
+      if (kind === "patient") return Schema.decodeUnknownSync(patientSchema)(projection.value);
+      const entity = decodeClinicalRecord(projection.value).entity;
+      if (kind !== "patientExtended") return entity;
+      const profile = parseClinicalEntity("patientExtended", entity);
+      return {
+        patientId: profile.patientId,
+        careGoals: profile.careGoals,
+        careInterventions: profile.careInterventions ?? [],
+      };
+    };
+    return this.context.vault.readStream(streamId).flatMap((fact) => {
       const parent = fact.header.previousStreamHash;
       const previous =
         parent === undefined ? legacyPrevious : parent === null ? null : revisions.get(parent)!;
       const next = nativeVaultReducer.reduce(previous, fact);
-      const nextSnapshot =
-        kind === "patient"
-          ? Schema.decodeUnknownSync(patientSchema)(next.value)
-          : decodeClinicalRecord(next.value).entity;
-      const previousSnapshot = previous
-        ? kind === "patient"
-          ? Schema.decodeUnknownSync(patientSchema)(previous.value)
-          : decodeClinicalRecord(previous.value).entity
-        : null;
+      const nextSnapshot = snapshot(next),
+        previousSnapshot = previous ? snapshot(previous) : null;
+      legacyPrevious = next;
+      revisions.set(fact.contentHash, next);
+      if (
+        kind === "patientExtended" &&
+        !tips.has(fact.contentHash) &&
+        fact.content.type !== StreamResolutionType &&
+        (previousSnapshot
+          ? this.context.intent(previousSnapshot) === this.context.intent(nextSnapshot)
+          : "careGoals" in nextSnapshot &&
+            !nextSnapshot.careGoals.length &&
+            !nextSnapshot.careInterventions?.length)
+      )
+        return [];
       const payload = fact.content.payload;
       const data =
         payload && typeof payload === "object" && !Array.isArray(payload) ? payload.data : null;
@@ -137,9 +163,7 @@ export class NativeClinicalRepository {
         auditEventId: fact.header.factId,
         createdAt: fact.content.recordedAt,
       });
-      legacyPrevious = next;
-      revisions.set(fact.contentHash, next);
-      return result;
+      return [result];
     });
   }
 
@@ -162,6 +186,7 @@ export class NativeClinicalRepository {
     const consultations = this.encounters.list(patientId),
       prescriptions = this.documents.prescriptions(patientId),
       examRequests = this.documents.exams(patientId),
+      examOrderItems = examTrackingItems(this.context, patientId),
       medicalCertificates = this.documents.certificates(patientId),
       vitalSigns = this.structured.vitals(patientId),
       safety = this.structured.safety(patientId);
@@ -173,9 +198,11 @@ export class NativeClinicalRepository {
     const revisions = [
       ...this.history("patient", patientId),
       ...this.history("clinicalSummary", patientId),
+      ...this.history("patientCarePlan", patientId),
       ...consultations.flatMap((row) => this.history("consultation", row.id)),
       ...encounterDocuments.flatMap((row) => this.history("encounterDocument", row.id)),
       ...prescriptions.flatMap((row) => this.history("prescription", row.id)),
+      ...examOrderItems.flatMap((row) => this.history("examOrderItem", row.id)),
       ...examRequests.flatMap((row) => this.history("examRequest", row.id)),
       ...medicalCertificates.flatMap((row) => this.history("medicalCertificate", row.id)),
       ...safety.flatMap((row) => this.history("patientSafetyEntry", row.id)),
@@ -191,11 +218,13 @@ export class NativeClinicalRepository {
       encounterDocuments,
       prescriptions,
       examRequests,
+      examOrderItems,
       patientDocuments: this.documents
         .archives(patientId)
         .map((document) => this.documents.archive(document.id)),
       medicalCertificates,
       patientSafetyEntries: safety,
+      carePlan: this.workspaceOps.carePlan(patientId),
       clinicalRevisions: revisions,
       auditEvents: roleHasPermission(this.context.actor.role, "audit:read")
         ? this.administration.audit({ patientId, limit: 100 }, true)

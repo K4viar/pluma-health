@@ -103,7 +103,7 @@ export class ClinicalContext {
     kind: K,
     requestId: string | undefined,
     intent: unknown,
-  ): { entity: ClinicalEntity<K>; version: number } | null {
+  ): { entity: ClinicalEntity<K>; version: number; sourceHead: string } | null {
     this.writePermission(kind);
     if (!requestId) return null;
     const saved = this.vault.readRequest(requestId);
@@ -126,7 +126,14 @@ export class ClinicalContext {
     return {
       entity: parseClinicalEntity(kind, value.entity),
       version: saved.fact.header.streamSeq,
+      sourceHead: saved.fact.contentHash,
     };
+  }
+  replayLab(requestId: string | undefined, intent: unknown) {
+    const replay = this.replay("labResult", requestId, intent);
+    return replay
+      ? { ...replay.entity, revision: replay.version, sourceHead: replay.sourceHead }
+      : null;
   }
   save<K extends ClinicalRecordKind>(
     kind: K,

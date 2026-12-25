@@ -2,6 +2,9 @@ import { hasClinicalTemplatePolicy } from "@pluma/shared/rich-text";
 import { expect, test } from "bun:test";
 import type { JsonValue } from "@pluma/contracts/shared";
 import {
+  reviewedReturnText,
+  encodeWorkflow,
+  workflowEditor,
   createTemplateSection,
   appendTemplateSectionField,
   fillClinicalTemplateField,
@@ -210,4 +213,32 @@ test("mobile typed field authoring preserves existing rich content and prevents 
   const removedAll = removeTemplateSectionField(removedOne, "section-0", secondField.id);
   expect(writeTemplateSections(removedAll)).toEqual(content);
   expect(removeTemplateSectionField(changed, "section-0", "missing")).toBe(changed);
+});
+
+test("return copy preserves original clinical plan and rejects other or changed visits", () => {
+  const preview = {
+    patientId: "patient A",
+    consultationId: "visit B",
+    consultationSourceHead: "H2",
+    previous: {
+      consultationId: "visit A",
+      sourceHead: "H1",
+      completedAt: "2026-03-01",
+      plan: "Plano revisado",
+    },
+  };
+  expect(reviewedReturnText(preview, preview, "patient A", "visit B")).toBe("Plano revisado");
+  for (const changed of [
+    { ...preview, patientId: "outro" },
+    { ...preview, consultationSourceHead: "H3" },
+    { ...preview, previous: { ...preview.previous, sourceHead: "H4" } },
+    { ...preview, previous: null },
+  ]) {
+    expect(() => reviewedReturnText(preview, changed, "patient A", "visit B")).toThrow("mudou");
+  }
+  const preset = {
+    kind: "exam_request" as const,
+    examNames: ["Exame sintético A", "Exame sintético B"],
+  };
+  expect(encodeWorkflow(workflowEditor(preset))).toEqual(preset);
 });

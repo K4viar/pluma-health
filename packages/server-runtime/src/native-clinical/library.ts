@@ -128,12 +128,26 @@ export class NativeLibrary {
       if (record.entity.isBuiltin && record.entity.scope === "personal")
         overridesById.set(record.entityId, { entity: record.entity, deleted: record.deleted });
     }
+    const conflicts = new Set(
+      stored
+        .filter(
+          (r) =>
+            (r.entity.scope === "organization" || r.entity.ownerUserId === this.context.actor.id) &&
+            this.context.vault.readStreamConflict(r.streamId),
+        )
+        .map((r) => r.entityId),
+    );
     return [
       ...builtins.map((item) => this.resolveTemplate(item, false, overridesById)),
       ...stored
         .filter(({ entity }) => !entity.isBuiltin && this.visible(entity))
         .map(({ entity, deleted }) => this.resolveTemplate(entity, deleted, overridesById)),
-    ];
+    ].map((row) => ({
+      ...row,
+      conflicted:
+        conflicts.has(row.item.id) ||
+        (row.item.scope === "organization" && conflicts.has(this.templateOverrideId(row.item.id))),
+    }));
   }
 
   private template(id: string, deleted = false): DocumentTemplate {
@@ -143,6 +157,37 @@ export class NativeLibrary {
     const row = this.resolveTemplate(this.requireVisible(base), record?.deleted ?? false);
     if (row.deleted !== deleted) throw new AppError("Modelo não encontrado.", 404);
     return row.item;
+  }
+
+  private assertTemplateResolved(item: DocumentTemplate) {
+    const origins = [
+      !item.isBuiltin && this.context.find("documentTemplate", item.id),
+      item.scope === "organization" &&
+        this.context.find("documentTemplate", this.templateOverrideId(item.id)),
+    ];
+    if (origins.some((r) => r && this.context.vault.readStreamConflict(r.streamId)))
+      throw new AppError("Modelo em conflito. Revise as versões antes de aplicar.", 409);
+  }
+
+  private viewTemplate(item: DocumentTemplate, conflicted = false): DocumentTemplate {
+    if (conflicted) {
+      const { contentRevision: _, ...unreviewed } = item;
+      return unreviewed;
+    }
+    const { id, title, specialty, category, contentJson, workflow, purposeTemplate, scope } = item;
+    return {
+      ...item,
+      contentRevision: this.context.intent([
+        id,
+        title,
+        specialty,
+        category,
+        contentJson,
+        workflow ?? null,
+        purposeTemplate ?? null,
+        scope,
+      ]),
+    };
   }
 
   listTemplates(filters: TemplateFilters = {}): DocumentTemplate[] {
@@ -159,13 +204,15 @@ export class NativeLibrary {
               term,
             ),
         )
-        .map(({ item }) => item),
+        .map(({ item, conflicted }) => this.viewTemplate(item, conflicted)),
       filters.sort,
     );
   }
 
   getTemplate(id: string): DocumentTemplate {
-    return this.template(id);
+    const item = this.template(id);
+    this.assertTemplateResolved(item);
+    return this.viewTemplate(item);
   }
 
   private saveTemplateOverride(
@@ -202,13 +249,33 @@ export class NativeLibrary {
     }
   }
 
+  private assertShortcutAvailable(workflow: DocumentTemplate["workflow"], except?: string) {
+    if (!workflow || !("shortcut" in workflow) || !workflow.shortcut) return;
+    const shortcut = workflow.shortcut;
+    if (
+      [";id", ";motivo", ";ef", ";conduta"].includes(shortcut) ||
+      this.templateRows().some(
+        ({ item, deleted }) =>
+          !deleted &&
+          item.id !== except &&
+          item.workflow &&
+          "shortcut" in item.workflow &&
+          item.workflow.shortcut === shortcut,
+      )
+    )
+      throw new AppError("Este atalho já está em uso.", 409);
+  }
+
   createTemplate(input: unknown): DocumentTemplate {
     const data = Schema.decodeUnknownSync(createDocumentTemplateInputSchema, {
       onExcessProperty: "error",
     })(input);
     const contentJson = this.normalizeTemplateContent(data.contentJson);
+    if (data.isDefault && data.workflow && data.workflow.kind !== "evolution")
+      throw new AppError("Somente modelos de evolução podem ser padrão.", 400);
     const item = { ...data, contentJson, ...this.identity(), isBuiltin: false, usageCount: 0 };
     return this.context.vault.transaction(() => {
+      this.assertShortcutAvailable(item.workflow);
       if (item.isDefault) this.clearDefault(item.id);
       this.context.save(
         "documentTemplate",
@@ -221,16 +288,22 @@ export class NativeLibrary {
       );
       if (item.scope === "organization" && (item.isDefault || item.isFavorite))
         this.saveTemplateOverride(item, { reason: "Preferências do modelo" });
-      return item;
+      return this.viewTemplate(item);
     });
   }
 
   updateTemplate(id: string, input: unknown): DocumentTemplate {
-    const { isDefault, isFavorite, usageCount, ...content } = Schema.decodeUnknownSync(
-      updateDocumentTemplateInputSchema,
-      { onExcessProperty: "error" },
-    )(input);
+    const { isDefault, isFavorite, usageCount, expectedContentRevision, ...content } =
+      Schema.decodeUnknownSync(updateDocumentTemplateInputSchema, { onExcessProperty: "error" })(
+        input,
+      );
     const item = this.template(id);
+    this.assertTemplateResolved(item);
+    if (
+      expectedContentRevision &&
+      this.viewTemplate(item).contentRevision !== expectedContentRevision
+    )
+      throw new AppError("O modelo mudou. Confira antes de editar.", 409);
     const contentJson = content.contentJson
       ? this.normalizeTemplateContent(content.contentJson)
       : undefined;
@@ -247,6 +320,7 @@ export class NativeLibrary {
       throw new AppError("Modelos da clínica não podem voltar ao escopo pessoal.", 409);
     const next = {
       ...item,
+      ...(content.workflow && { workflow: content.workflow }),
       title: content.title ?? item.title,
       category: content.category ?? item.category,
       specialty: content.specialty ?? item.specialty,
@@ -259,6 +333,9 @@ export class NativeLibrary {
       updatedAt: this.context.now(item.updatedAt),
     };
     return this.context.vault.transaction(() => {
+      if (content.workflow) this.assertShortcutAvailable(next.workflow, id);
+      if (next.isDefault && next.workflow && next.workflow.kind !== "evolution")
+        throw new AppError("Somente modelos de evolução podem ser padrão.", 400);
       if (isDefault) this.clearDefault(id);
       if (next.scope === "personal" || (!item.isBuiltin && editsContent))
         this.context.save("documentTemplate", id, sharedCatalogEntry(next), input, {
@@ -273,7 +350,7 @@ export class NativeLibrary {
           usageCount !== undefined)
       )
         this.saveTemplateOverride(next, { reason: "Preferências do modelo" });
-      return next;
+      return this.viewTemplate(next);
     });
   }
 

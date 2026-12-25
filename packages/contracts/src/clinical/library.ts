@@ -2,6 +2,8 @@ import { Schema, Struct } from "effect";
 import { withFieldDefault } from "../schema";
 import { idSchema, isoDateTimeSchema, jsonValueSchema } from "../shared";
 import { purposeTemplateMetadataSchema } from "./document-purpose-fields";
+import { templateWorkflowSchema } from "./template-workflow";
+export * from "./template-workflow";
 
 export const libraryScopeSchema = Schema.Literals(["personal", "organization"]);
 
@@ -21,7 +23,11 @@ export const documentTemplateSchema = Schema.Struct({
   description: Schema.String.check(Schema.isMaxLength(500)),
   scope: libraryScopeSchema,
   isBuiltin: Schema.Boolean,
+  contentRevision: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  ),
   purposeTemplate: Schema.optionalKey(purposeTemplateMetadataSchema),
+  workflow: Schema.optionalKey(templateWorkflowSchema),
   isFavorite: Schema.Boolean,
   isDefault: Schema.Boolean,
   usageCount: Schema.Finite.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
@@ -40,17 +46,22 @@ export const createDocumentTemplateInputSchema = Schema.Struct({
   specialty: withFieldDefault(Schema.String.check(Schema.isMaxLength(120)), () => "Clínica Médica"),
   description: withFieldDefault(Schema.String.check(Schema.isMaxLength(500)), () => ""),
   scope: withFieldDefault(libraryScopeSchema, () => "personal" as const),
+  workflow: Schema.optionalKey(templateWorkflowSchema),
   isFavorite: withFieldDefault(Schema.Boolean, () => false),
   isDefault: withFieldDefault(Schema.Boolean, () => false),
   contentJson: richTextSchema,
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const updateDocumentTemplateInputSchema = Schema.Struct({
+  expectedContentRevision: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  ),
   title: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
   category: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120))),
   specialty: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
   description: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
   scope: Schema.optional(libraryScopeSchema),
+  workflow: Schema.optionalKey(templateWorkflowSchema),
   isFavorite: Schema.optional(Schema.Boolean),
   isDefault: Schema.optional(Schema.Boolean),
   usageCount: Schema.optional(

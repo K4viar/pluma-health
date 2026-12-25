@@ -57,6 +57,8 @@ class ImpactTests(unittest.TestCase):
         # Name the surface that each journey exercises, not just a changed spec file.
         # The release inventory forces new journeys to acquire a source-change sentinel.
         cases = {
+            "encounters/encounters-page.tsx": {"semantic-template-editor"},
+            "patient-detail/care-plan-panel.tsx": {"longitudinal-care-plan"},
             "patient-detail/overview-trends.tsx": {"clinical-trends"},
             "patient-detail/patient-overview.tsx": {"patient-overview-density"},
             "patient-detail/encounter-workspace.tsx": {"encounter-form-ergonomics", "patient-clinical-flow", "connect-delta-handover", "document-revision-history"},
@@ -120,6 +122,15 @@ class ImpactTests(unittest.TestCase):
                 self.assertIn(impact.E2E + "patient-clinical-flow.spec.ts", journeys(result))
                 self.assertIn("apps/android/test/clinical-integration.test.ts", tests(result))
                 self.assertIn("apps/android/test/snapshot-integration.test.ts", tests(result))
+
+    def test_android_followup_helper_runs_its_live_hub_journey(self):
+        path = "apps/android/test/longitudinal-return-journey.ts"
+        self.assertIn(path, FILES)
+        for dev in (True, False):
+            with self.subTest(dev=dev):
+                result = plan(path, dev=dev)
+                self.assertIn("apps/android/test/manual-followup.test.ts", tests(result))
+                self.assertTrue(result["lean"] and result["static"])
 
     def test_transitive_consumers_and_invariants(self):
         p = plan("packages/vault-crypto/src/envelopes.ts")

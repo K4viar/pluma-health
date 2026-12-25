@@ -209,3 +209,46 @@ test("computeTrendComparison computes deltas and avoids NaN on zero baseline", (
   expect(comparison).toMatchObject({ daysApart: 30 });
   expect(comparison?.entries[0]).toMatchObject({ from: 0, to: 2.5, delta: 2.5, percent: null });
 });
+
+test("canonical units and unitless INR retain exact zero without turning a lab bound into a trend point", () => {
+  const a = lab("zero", "2026-12-01", "RNI", 0, "");
+  const b = { ...a, id: "value", analyte: "inr", unit: null, value: 1.5, measuredAt: "2026-12-03" };
+  const bounds = [
+    {
+      ...b,
+      id: "bounded",
+      value: { kind: "censored", operator: "≤", threshold: 5 } as const,
+      measuredAt: "2026-12-02",
+    },
+    {
+      ...b,
+      id: "qualitative",
+      value: { kind: "qualitative", text: "Não detectado" } as const,
+      measuredAt: "2026-12-02",
+    },
+  ];
+  expect(hasLabTrend([a, ...bounds])).toBe(false);
+  expect(hasLabTrend([a, ...bounds, b])).toBe(true);
+  const groups = buildLabChartGroups([b, ...bounds, a]);
+  expect(groups).toHaveLength(1);
+  expect(groups[0]?.series[0]?.unit).toBeNull();
+  expect(groups[0]?.series[0]?.points.map(({ value }) => value)).toEqual([0, 1.5]);
+  const first = lab("first", "2026-12-22", "Glicemia", 75, "mg/dl");
+  const second = {
+    ...first,
+    id: "tied",
+    analyte: "glucose",
+    unit: "mg/dL",
+    measuredAt: "2026-12-23T01:00:00Z",
+  };
+  const third = { ...second, id: "next", measuredAt: "2026-12-24" };
+  expect(hasLabTrend([first, second])).toBe(false);
+  const [group] = buildLabChartGroups([first, second, third]);
+  expect(group?.series[0]?.points.map((p) => p.day)).toEqual([
+    "2026-12-22",
+    "2026-12-22",
+    "2026-12-24",
+  ]);
+  const slots = buildTrendSlots(group!);
+  expect(computeTrendComparison(group!, slots[0], slots[1])).toBeNull();
+});

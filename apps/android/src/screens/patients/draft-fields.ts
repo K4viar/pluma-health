@@ -1,3 +1,4 @@
+import { documentReuseSourceSchema } from "@pluma/contracts/clinical/document-review";
 import { Schema } from "effect";
 import { medicationDraftFields } from "@pluma/client-runtime/rx-editor";
 import { idSchema, isoDateTimeSchema } from "@pluma/contracts/shared";
@@ -12,6 +13,7 @@ const editing = {
   editingUpdatedAt: Schema.optional(Schema.NullOr(isoDateTimeSchema)),
 };
 export const prescriptionDraftFields = Schema.Struct({
+  reuseSource: Schema.optionalKey(documentReuseSourceSchema),
   ...editing,
   form: Schema.Struct({
     requestId: idSchema,
@@ -25,6 +27,7 @@ export const prescriptionDraftFields = Schema.Struct({
   }),
 });
 export const examDraftFields = Schema.Struct({
+  reuseSource: Schema.optionalKey(documentReuseSourceSchema),
   ...editing,
   editingSourceHead: Schema.optionalKey(Schema.NullOr(Schema.String)),
   purpose: Schema.optionalKey(examRequestPurposeSchema),

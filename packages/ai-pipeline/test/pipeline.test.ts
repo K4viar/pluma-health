@@ -1795,7 +1795,7 @@ test("OCR refinement sends de-identified labels and reads values only from the o
   const labels = await Effect.runPromise(
     refineLabLabels(report, contextPii).pipe(Effect.provideService(ModelRegistry, registry)),
   );
-  const rows = extractReportLabs(report, "sample", labels);
+  const { rows } = extractReportLabs(report, "sample", labels);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({
     analyte: "creatinine",
@@ -1823,7 +1823,7 @@ test("unambiguous electrolyte aliases retain original units and avoid unnecessar
   );
   expect(model.doGenerateCalls).toHaveLength(0);
   expect(
-    extractReportLabs(report, "synthetic-lab", aliases).map(({ analyte, value, unit }) => ({
+    extractReportLabs(report, "synthetic-lab", aliases).rows.map(({ analyte, value, unit }) => ({
       analyte,
       value,
       unit,
@@ -2741,6 +2741,53 @@ test("shared structured calculator schema keeps each instrument's field boundary
     expect(cards[1]?.fields.heartRate?.state).toBe("Confirmed");
     expect(cards[1]?.fields.ageYears?.state).toBe("Confirmed");
     expect(cards[1]?.fields.urea).toBeUndefined();
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("a score cannot treat a detection threshold or the superseded exact measurement as current", async () => {
+  const fields = [
+    confirmed("hba1cPercent", 6.4, "HbA1c: 6,4%"),
+    { ...confirmed("hba1cPercent", 5, "HbA1c: <5%"), sourceIndex: 1 },
+  ];
+  const model = responses({ fields });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const [card] = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "lab_result",
+                sourceId: "older",
+                text: "HbA1c: 6,4%",
+                observedAt: "2026-01-05",
+                exactScoreEvidence: false,
+              },
+              {
+                sourceKind: "lab_result",
+                sourceId: "newer",
+                text: "HbA1c: <5%",
+                observedAt: "2026-04-01",
+                exactScoreEvidence: false,
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        ),
+      ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(card?.fields.hba1cPercent?.state).toBe("Missing");
+    expect(card).not.toHaveProperty("engineResult");
+    expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain("HbA1c: <5%");
   } finally {
     await adapter.dispose?.();
   }

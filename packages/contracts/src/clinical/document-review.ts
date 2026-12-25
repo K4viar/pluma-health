@@ -22,6 +22,7 @@ import {
   documentIssueDetailSchema,
   documentRenderModelSchema,
   documentReviewProvenanceSchema,
+  documentReuseSourceSchema,
 } from "./document-issue";
 export * from "./document-issue";
 export * from "./document-identity";
@@ -54,6 +55,7 @@ export const prepareDocumentReviewSchema = Schema.Struct({
   editorScope: editorScopeSchema,
   mode: documentModeSchema,
   content: documentContentSchema,
+  reuseSource: Schema.optionalKey(documentReuseSourceSchema),
   identityCheck: Schema.optionalKey(identityCheckInputSchema),
   letterheadId: Schema.optionalKey(idSchema),
   expectedLetterheadSourceHead: Schema.optionalKey(documentHeadSchema),
@@ -62,6 +64,11 @@ export const prepareDocumentReviewSchema = Schema.Struct({
     content.kind === "encounterDocument"
       ? target.operation !== "create"
       : target.operation !== "certify",
+  ),
+  Schema.makeFilter(
+    ({ reuseSource, content, target }) =>
+      !reuseSource || (target.operation === "create" && reuseSource.kind === content.kind),
+    { message: "Reutilize somente uma versão do mesmo tipo para criar novo documento." },
   ),
   Schema.makeFilter(
     ({ letterheadId, expectedLetterheadSourceHead, mode }) =>
@@ -79,6 +86,7 @@ export const preparedDocumentSnapshotSchema = Schema.Struct({
   mode: documentModeSchema,
   identity: documentIdentityStateSchema,
   content: documentContentSchema,
+  reuseSource: Schema.optionalKey(documentReuseSourceSchema),
   preparedAt: isoDateTimeSchema,
   documentDate: calendarDateSchema,
   purpose: documentPurposeSchema,
@@ -89,6 +97,13 @@ export const preparedDocumentSnapshotSchema = Schema.Struct({
   layout: Schema.optionalKey(documentLayoutSnapshotSchema),
   model: documentRenderModelSchema,
 }).check(
+  Schema.makeFilter(
+    (snapshot) =>
+      !snapshot.reuseSource ||
+      (snapshot.operation === "create" &&
+        snapshot.kind === snapshot.reuseSource.kind &&
+        snapshot.provenance.kind === "manual"),
+  ),
   Schema.makeFilter((snapshot) =>
     snapshot.provenance.kind === "manual"
       ? !snapshot.protocolContextRevision
