@@ -333,8 +333,9 @@ não-informado/desconhecido, um padrão de "mais itens". Esforço M.
   código, não testado com usuário.
 - Comportamento do `Dialog`/`Drawer` de `@pluma/ui` quanto a foco/Esc em uso
   real (código lido: showModal, backdrop, trap de Tab — parece correto).
-- Densidade percebida do resumo (B-16) em tela real com dados reais; a contagem
-  de painéis é do código, o incômodo é hipótese a validar com screenshot.
+- Densidade percebida do resumo (B-16) em tela real com dados sintéticos
+  realistas em cofre temporário; a contagem de painéis é do código, o incômodo
+  é hipótese a validar com screenshot.
 - Android/Electron: fora do escopo desta área (web renderizada no Electron;
   Android é cliente próprio).
 

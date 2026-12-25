@@ -2,19 +2,48 @@
 
 **73 screenshots** em `~/workspace/pluma-ui-auditoria/screenshots/` (desktop 1440×900 salvo indicação; mobile 390×844 nos `40–45`). App rodado localmente com cofre sintético temporário (`/tmp/pluma-audit-vault/`), usuário sintético "Dra. E2E" e uma paciente sintética ("Mariana Costa Sintética", CPF gerado por `syntheticCpf()` dos cenários e2e). Nenhum dado real, nenhum código do repo alterado (`git status` limpo; `node_modules` instalado é ignorado pelo git).
 
-## Como reproduzir
+## Como recriar os estados neste repositório
+
+Os screenshots binários e os scripts temporários da captura original não foram
+commitados. Para recriar qualquer estado da tabela abaixo em um checkout limpo
+com cofre sintético temporário:
+
+1. Suba o servidor e a web apontando para um cofre temporário (os mesmos envs de
+   `playwright.config.ts`: `PLUMA_VAULT_PATH`, `PLUMA_PORT`,
+   `PLUMA_WEB_ORIGIN`, `PLUMA_DISABLE_OS_KEYRING=1`,
+   `PLUMA_TELEMETRY_ENABLED=false`), ou rode o harness sintético do repositório
+   com `PLUMA_E2E_SKIP_OCR=1 bun run test:e2e` (ou `playwright.config.ts` com
+   `PLUMA_TEST_VAULT_PATH` em diretório temporário próprio).
+2. Use os helpers sintéticos de `quality/e2e/helpers.ts` (`setupFirstAdmin`,
+   `signInAsAdmin` e `syntheticCpf`) para inicializar o cofre e criar paciente /
+   atendimento sintéticos; para avaliar densidade com histórico cheio, popule o
+   cofre temporário via API ou `bun run seed:stress`.
+3. Navegue pelas rotas listadas na tabela abaixo com Playwright (desktop
+   1440×900, mobile 390×844 e dark mode) chamando `page.screenshot()`.
+
+### Comandos históricos da captura original (fora do repositório)
+
+A captura original de 2026-12-24 usou uma configuração e specs descartáveis
+fora do checkout (`../playwright.capture.config.ts` e
+`../capture/capture*.spec.ts`, não incluídos neste PR), registrados aqui apenas
+como histórico:
 
 ```bash
+# Referência histórica — requer ../playwright.capture.config.ts e specs externos
+# que não existem em um checkout limpo deste repositório.
 cd ~/workspace/pluma-ui-auditoria/repo && bun install --frozen-lockfile
-# config própria fora do repo sobe servidor (porta 18878, cofre em /tmp/pluma-audit-vault)
-# + web Vite (porta 15174), reusando helpers de quality/e2e/helpers.ts
 NODE_PATH=$PWD/node_modules PLUMA_TEST_API_URL=http://127.0.0.1:18878 \
   bun ./node_modules/@playwright/test/cli.js test --config ../playwright.capture.config.ts capture.spec.ts
 NODE_PATH=$PWD/node_modules PLUMA_TEST_API_URL=http://127.0.0.1:18878 \
   bun ./node_modules/@playwright/test/cli.js test --config ../playwright.capture.config.ts capture2 capture3
 ```
 
-Specs em `~/workspace/pluma-ui-auditoria/capture/`; config em `~/workspace/pluma-ui-auditoria/playwright.capture.config.ts` (mesmos envs do `playwright.config.ts` do repo: `PLUMA_DISABLE_OS_KEYRING=1`, telemetria desligada). Bun local é 1.4.4 (repo fixa 1.5.0) e funcionou. Servidores foram encerrados ao fim de cada run pelo próprio Playwright (portas 18878/15174 livres no fim).
+Na execução original, os specs ficaram em `~/workspace/pluma-ui-auditoria/capture/`
+e a config em `~/workspace/pluma-ui-auditoria/playwright.capture.config.ts`
+(reusando helpers de `quality/e2e/helpers.ts` e os mesmos envs do
+`playwright.config.ts`: `PLUMA_DISABLE_OS_KEYRING=1`, telemetria desligada). Os
+servidores foram encerrados ao fim de cada run pelo próprio Playwright (portas
+18878/15174 livres no fim).
 
 ## Screenshots capturados
 
@@ -101,7 +130,7 @@ Specs em `~/workspace/pluma-ui-auditoria/capture/`; config em `~/workspace/pluma
 - **69-pareamento.png**: `/pairing` redirecionou para `/` já logado — estado de pareamento não alcançado por essa rota.
 - **01-gate-inicial.png** e **02-setup-criar-cofre.png** são a mesma tela: sem cofre, `/` cai no setup. O gate de cofre trancado (após restart do servidor) é `60-gate-cofre-trancado.png`; sessão bloqueada é `75`.
 - A tela de **chave de recuperação** do setup não foi fotografada de propósito (não registrar chave, mesmo sintética).
-- Estados majoritariamente **vazios** (1 paciente, 1 atendimento iniciado, agenda sem horários): densidade com dados reais de uso (lista cheia, timeline longa, muitos documentos) não está representada — exigiria seed maior via API.
+- Estados majoritariamente **vazios** (1 paciente, 1 atendimento iniciado, agenda sem horários): densidade com dados sintéticos realistas de uso (lista cheia, timeline longa, muitos documentos) não está representada — exigiria seed maior via API em cofre temporário.
 
 ## Estados NÃO alcançados
 

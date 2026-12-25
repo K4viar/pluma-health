@@ -235,7 +235,7 @@ verificação adversarial, não a dos relatórios originais.
   painel de labs repetido na aba Exames. É a aba de entrada do prontuário.
   (O equivalente web, B-16, foi rebaixado para média: lá há grade de duas
   colunas, prévias limitadas e disclosures; a densidade percebida precisa de
-  screenshot com dados reais antes de virar decisão.)
+  screenshot com dados sintéticos realistas em cofre temporário antes de virar decisão.)
 - **Correção:** resumo como síntese com prévias e links para a aba dona do
   dado; labs num lugar só. Esforço M.
 
@@ -325,7 +325,7 @@ configuração ocasional com painéis nomeados é convenção de apps reais),
 biblioteca com três caminhos para o mesmo lugar (D-11, F-56), painel de
 filtros sempre aberto (B-03, confirmado), dois logins/setups divergentes
 (A-05, média). Alto só onde é a tela principal de trabalho; o resto pede
-screenshot com dados reais antes de virar decisão de produto. Conforme:
+screenshot com dados sintéticos realistas em cofre temporário antes de virar decisão de produto. Conforme:
 agenda e dashboard sem fileira de cartões de estatística (A) — o excesso ali
 é filtro/formulário, não contador.
 
@@ -831,8 +831,8 @@ agenda em dia/semana/mês e novo agendamento, pacientes, atendimentos,
 biblioteca e prompts, chat e lista, pendências, MedCalc (hub, calculadora
 real e about), configurações, auditoria, cofre, command palette, menu Novo,
 modal de novo paciente, todas as abas do prontuário carregadas, atendimento
-iniciado e Omni aberto. Detalhe e comandos de reprodução no relatório da
-frente G citado acima.
+iniciado e Omni aberto. Detalhe da captura original e roteiro de recriação com o
+fixture sintético do repositório no relatório da frente G citado acima.
 
 Confirmações visuais relevantes:
 
@@ -853,4 +853,4 @@ Não alcançados visualmente: pareamento, captura móvel/QR, impressão (exige
 documento emitido), chat/transcrição/IA ativos (sem provedor no ambiente),
 assinatura digital, backup/restauração, Android e Electron. Os estados
 capturados estão majoritariamente vazios (1 paciente sintética); densidade
-com volume real de dados continua não medida.
+com volume realista de dados sintéticos continua não medida.
