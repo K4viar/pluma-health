@@ -2,9 +2,12 @@ import { withAsyncCleanup } from "../../lib/async-cleanup";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, MessageCircle, Plus, Search, Trash2 } from "lucide-react";
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
+import { ArrowLeft, Ellipsis, MessageCircle, Plus, Search, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { LoadingNotice } from "../../components/ui/primitives";
+import { ClickableItem } from "../../components/ui/clickable-item";
+import { useDebouncedValue } from "../../lib/use-debounced-value";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { useAccessScope } from "../../lib/access-scope";
 import {
   deleteAssistantThread,
@@ -105,9 +108,14 @@ function ChatWorkspace() {
           <h2 className="px-1 text-sm font-semibold md:mt-2">Conversas recentes</h2>
         </div>
         {recent.isError && (
-          <p role="alert" className="p-1 text-xs text-clinical-danger">
-            {recent.error.message}
-          </p>
+          <ErrorNotice
+            error={recent.error}
+            message="Não foi possível carregar as conversas recentes."
+            onRetry={() => void recent.refetch()}
+          />
+        )}
+        {recent.isPending && (
+          <RowsSkeleton label="Carregando conversas recentes" rows={4} rowClassName="min-h-10" />
         )}
         <nav className="flex min-h-0 gap-1 overflow-auto md:flex-col">
           {recent.data?.slice(0, 15).map((thread) => (
@@ -167,6 +175,7 @@ export function AssistantHistoryPage() {
 }
 
 function ChatHistory() {
+  const navigate = useNavigate();
   const { epoch } = useAccessScope();
   const client = useQueryClient();
   const [search, setSearch] = useState("");
@@ -175,17 +184,23 @@ function ChatHistory() {
   const [editing, setEditing] = useState<{ id: string; title: string }>();
   const [confirmTrash, setConfirmTrash] = useState<string>();
   const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ text: string; error?: unknown }>({ text: "" });
+  const term = useDebouncedValue(search.trim(), 250);
   const history = useQuery({
-    queryKey: [...assistantThreadKeys(epoch), "history", search.trim(), String(trashed)],
-    queryFn: () => listAssistantThreads({ search: search.trim(), trashed }),
+    queryKey: [...assistantThreadKeys(epoch), "history", term, String(trashed)],
+    queryFn: () => listAssistantThreads({ search: term, trashed }),
     retry: false,
+    // Keep the previous list while searching; never across epoch or trash view.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === epoch && previousQuery.queryKey[5] === String(trashed)
+        ? previous
+        : undefined,
   });
   const sorted = sort === "oldest" ? history.data?.slice().toReversed() : history.data;
 
   async function change(work: () => Promise<unknown>, id: string, message: string) {
     setPending(true);
-    setNotice("");
+    setNotice({ text: "" });
     await withAsyncCleanup(
       async () => {
         try {
@@ -196,11 +211,9 @@ function ChatHistory() {
           ]);
           setEditing(undefined);
           setConfirmTrash(undefined);
-          setNotice(message);
+          setNotice({ text: message });
         } catch (error) {
-          setNotice(
-            error instanceof Error ? error.message : "Não foi possível atualizar a conversa.",
-          );
+          setNotice({ text: "Não foi possível atualizar a conversa. Tente novamente.", error });
         }
       },
       async () => {
@@ -258,20 +271,31 @@ function ChatHistory() {
             setTrashed(!trashed);
             setEditing(undefined);
             setConfirmTrash(undefined);
-            setNotice("");
+            setNotice({ text: "" });
           }}
         >
           <Trash2 size={15} /> Lixeira
         </button>
       </div>
-      {history.isPending && <LoadingNotice kind="load">Carregando conversas…</LoadingNotice>}
-      {history.isError && (
-        <p role="alert" className="text-sm text-clinical-danger">
-          {history.error.message}
-        </p>
+      {history.isPending && !history.data && (
+        <RowsSkeleton label="Carregando conversas" rows={5} rowClassName="min-h-16" />
       )}
-      {notice && <output className="block text-sm">{notice}</output>}
-      {sorted?.length === 0 && (
+      {history.isFetching && history.data ? (
+        <output className="block text-xs text-clinical-muted">Atualizando conversas…</output>
+      ) : null}
+      {history.isError && (
+        <ErrorNotice
+          error={history.error}
+          message="Não foi possível carregar os chats."
+          onRetry={() => void history.refetch()}
+        />
+      )}
+      {notice.error ? (
+        <ErrorNotice error={notice.error} message={notice.text} />
+      ) : notice.text ? (
+        <output className="block text-sm">{notice.text}</output>
+      ) : null}
+      {!history.isPending && sorted?.length === 0 && (
         <p className="rounded-xl border border-clinical-border bg-clinical-surface p-5 text-sm text-clinical-muted">
           {trashed ? "Nenhuma conversa na lixeira." : "Nenhuma conversa encontrada."}
         </p>
@@ -279,7 +303,16 @@ function ChatHistory() {
       {Boolean(sorted?.length) && (
         <ul className="divide-y divide-clinical-border rounded-xl border border-clinical-border bg-clinical-surface">
           {sorted?.map((thread) => (
-            <li key={thread.id} className="flex flex-wrap items-center gap-2 p-3">
+            <ClickableItem
+              as="li"
+              key={thread.id}
+              className="flex flex-wrap items-center gap-2 p-3"
+              onActivate={
+                trashed
+                  ? undefined
+                  : () => void navigate({ to: "/chat", search: { threadId: thread.id } })
+              }
+            >
               <div className="mr-auto min-w-36 flex-1">
                 {trashed ? (
                   <p className="break-words text-sm font-semibold">{thread.title}</p>
@@ -315,10 +348,13 @@ function ChatHistory() {
                   Restaurar
                 </button>
               ) : (
-                <>
-                  <button
-                    type="button"
-                    className={control}
+                <DropdownMenu
+                  label={`Mais ações da conversa ${thread.title}`}
+                  align="end"
+                  trigger={<Ellipsis size={19} aria-hidden="true" />}
+                  triggerClassName="grid size-10 place-items-center border border-clinical-border bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
+                >
+                  <DropdownMenuItem
                     disabled={pending}
                     onClick={() => {
                       setEditing({ id: thread.id, title: thread.title });
@@ -326,10 +362,8 @@ function ChatHistory() {
                     }}
                   >
                     Renomear
-                  </button>
-                  <button
-                    type="button"
-                    className={control}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
                     disabled={pending}
                     onClick={() => {
                       setConfirmTrash(thread.id);
@@ -337,11 +371,12 @@ function ChatHistory() {
                     }}
                   >
                     Mover para a lixeira
-                  </button>
-                </>
+                  </DropdownMenuItem>
+                </DropdownMenu>
               )}
               {editing?.id === thread.id && (
                 <form
+                  data-row-action
                   className="flex w-full flex-wrap gap-2"
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -378,7 +413,10 @@ function ChatHistory() {
                 </form>
               )}
               {confirmTrash === thread.id && (
-                <div className="flex w-full flex-wrap items-center gap-2 rounded-lg bg-clinical-warning-surface p-2 text-sm">
+                <div
+                  data-row-action
+                  className="flex w-full flex-wrap items-center gap-2 rounded-lg bg-clinical-warning-surface p-2 text-sm"
+                >
                   <span className="mr-auto">Mover esta conversa para a lixeira?</span>
                   <button
                     type="button"
@@ -392,7 +430,7 @@ function ChatHistory() {
                       )
                     }
                   >
-                    Confirmar
+                    Mover para a lixeira
                   </button>
                   <button
                     type="button"
@@ -404,7 +442,7 @@ function ChatHistory() {
                   </button>
                 </div>
               )}
-            </li>
+            </ClickableItem>
           ))}
         </ul>
       )}

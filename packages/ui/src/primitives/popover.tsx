@@ -22,9 +22,12 @@ type PopoverProps = {
 };
 
 function menuItems(panel: HTMLElement | null) {
+  // Items inside an open submenu belong to that submenu's own keyboard
+  // navigation; the parent menu cycles only its direct items (plus the
+  // submenu trigger, which opens with ArrowRight/Enter).
   return [
     ...(panel?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []),
-  ];
+  ].filter((item) => !item.closest("[data-submenu-panel]"));
 }
 
 export function Popover(props: PopoverProps) {
@@ -118,7 +121,7 @@ export function PopoverLayer({
       : align === "end"
         ? "origin-top-right"
         : "origin-top-left";
-  const panelClassName = `app-popover ${side === "top" ? "app-popover-top" : ""} ${originClassName} absolute z-30 m-0 max-h-[min(22rem,60dvh)] w-max min-w-44 max-w-[calc(100vw-2rem)] overflow-auto rounded-lg border border-clinical-border bg-clinical-surface-elevated p-1.5 text-clinical-text shadow-md ${align === "end" ? "right-0 left-auto" : "left-0 right-auto"} ${side === "top" ? "bottom-full top-auto mb-1.5" : "top-full bottom-auto mt-1.5"} ${className}`;
+  const panelClassName = `app-popover ${side === "top" ? "app-popover-top" : ""} ${originClassName} absolute z-30 m-0 max-h-[min(22rem,60dvh)] w-max min-w-44 max-w-[calc(100vw-2rem)] overflow-auto rounded-xl border border-clinical-border bg-clinical-surface-elevated p-1.5 text-clinical-text shadow-md ${align === "end" ? "right-0 left-auto" : "left-0 right-auto"} ${side === "top" ? "bottom-full top-auto mb-1.5" : "top-full bottom-auto mt-1.5"} ${className}`;
 
   return (
     <div ref={wrapper} className="relative">

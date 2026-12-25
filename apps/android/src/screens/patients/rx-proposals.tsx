@@ -14,9 +14,9 @@ import {
   reviewIdentityCheck,
   reviewOptionsError,
 } from "@pluma/client-runtime/document-review-ui";
-import { CanonicalDocumentReview, DocumentReviewOptions } from "./document-review-ui";
+import { DocumentReviewOptions, EmissionReviewStep } from "./document-review-ui";
 import { stableJsonStringify } from "@pluma/shared/json";
-import { Action, Field, Message, Section } from "../../ui";
+import { Action, Field, Message, Section, SwitchRow } from "../../ui";
 import { keyedContent } from "../../list-content";
 import type { PatientPanelProps } from "./types";
 import { rxReviewAvailability } from "./rx-review";
@@ -51,6 +51,7 @@ export function RxReview({
     warnings: string[];
   }>();
   const [reason, setReason] = useState("");
+  const [ack, setAck] = useState(false);
   const selected = proposal.medications.flatMap((medication, index) => {
     const entry = selection[index];
     return entry?.checked ? [{ medication, quantity: entry.quantity.trim() }] : [];
@@ -163,6 +164,7 @@ export function RxReview({
       if (live.current === value.intent) {
         setPrepared(value);
         setReason("");
+        setAck(false);
       }
     },
   });
@@ -174,7 +176,7 @@ export function RxReview({
         reviewed.result.status !== "reviewable" ||
         scope.kind !== "active" ||
         scope.expectedEncounterUpdatedAt !== encounter.updatedAt ||
-        (reviewed.warnings.length && reason.trim().length < 5)
+        (reviewed.warnings.length && (!ack || reason.trim().length < 5))
       )
         throw new Error("Revise a emissão e os alertas.");
       const command = exactRxConfirmCommand(
@@ -197,6 +199,7 @@ export function RxReview({
     );
     setPrepared(undefined);
     setReason("");
+    setAck(false);
   };
   const busy = review.isPending || approve.isPending;
   return (
@@ -224,11 +227,11 @@ export function RxReview({
           {medication.conditional && <Message>Medicamento condicional.</Message>}
           {!blocked && canWrite && !approve.data && (
             <>
-              <Action
-                label={selection[index]?.checked ? "Remover da emissão" : "Incluir na emissão"}
-                secondary
+              <SwitchRow
+                label={"Incluir " + medication.dcb + " na emissão"}
+                value={!!selection[index]?.checked}
                 disabled={busy}
-                onPress={() => change(index, { checked: !selection[index]?.checked })}
+                onValueChange={(checked) => change(index, { checked })}
               />
               {selection[index]?.checked && (
                 <Field
@@ -266,6 +269,7 @@ export function RxReview({
                     setOptions(value);
                     setPrepared(undefined);
                     setReason("");
+                    setAck(false);
                   }}
                 />
                 {optionsError && <Message>{optionsError}</Message>}
@@ -276,38 +280,28 @@ export function RxReview({
                 />
               </>
             ) : (
-              <Section title="Conferir emissão">
-                <CanonicalDocumentReview review={currentReview.result} />
-                {currentReview.result.status === "reviewable" &&
-                  currentReview.warnings.length > 0 && (
-                    <Field
-                      label="Justificativa após revisar os alertas"
-                      value={reason}
-                      editable={!busy && approve.variables?.requestId !== currentReview.requestId}
-                      onChangeText={setReason}
-                    />
-                  )}
-                {currentReview.result.status === "reviewable" && (
-                  <Action
-                    label="Confirmar emissão"
-                    disabled={
-                      !canReview ||
-                      busy ||
-                      (currentReview.warnings.length > 0 && reason.trim().length < 5)
-                    }
-                    onPress={() => approve.mutate(currentReview)}
-                  />
-                )}
-                <Action
-                  label="Voltar e corrigir"
-                  secondary
-                  disabled={busy}
-                  onPress={() => {
-                    setPrepared(undefined);
-                    setReason("");
-                  }}
-                />
-              </Section>
+              <EmissionReviewStep
+                review={currentReview.result}
+                warnings={
+                  currentReview.result.status === "reviewable" ? currentReview.warnings : []
+                }
+                ack={ack}
+                onAck={setAck}
+                reason={reason}
+                onReason={setReason}
+                reasonLabel="Justificativa após revisar os alertas"
+                confirmLabel={
+                  currentReview.result.status === "reviewable" ? "Confirmar emissão" : null
+                }
+                confirmDisabled={!canReview}
+                pending={busy}
+                onConfirm={() => approve.mutate(currentReview)}
+                onBack={() => {
+                  setPrepared(undefined);
+                  setReason("");
+                  setAck(false);
+                }}
+              />
             )}
           </>
         )

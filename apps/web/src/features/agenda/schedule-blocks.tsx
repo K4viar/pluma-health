@@ -16,6 +16,7 @@ import {
   SectionHeader,
   Select,
 } from "../../components/ui/primitives";
+import { useConfirmDialog } from "../../components/confirm-dialog";
 import { queryKeys } from "../../lib/api";
 import * as schedule from "../../lib/api/schedule";
 import { todayLocalDate } from "./appointment-editor";
@@ -81,8 +82,10 @@ export function BlocksPanel({
     },
   });
   const remove = useMutation({ mutationFn: schedule.removeScheduleBlock, onSuccess: invalidate });
+  const { confirm, dialog } = useConfirmDialog();
   return (
     <Panel>
+      {dialog}
       <SectionHeader title="Bloqueios de agenda" />
       <fieldset aria-label="Bloqueios de agenda" className="min-w-0 border-0 mb-3 flex gap-2">
         {canWrite ? (
@@ -282,7 +285,15 @@ export function BlocksPanel({
                   type="button"
                   variant="ghost"
                   disabled={remove.isPending}
-                  onClick={() => remove.mutate(item.id)}
+                  onClick={async () => {
+                    const confirmed = await confirm({
+                      title: "Remover bloqueio?",
+                      description: "O período voltará a ficar disponível para agendamentos.",
+                      confirmLabel: "Remover bloqueio",
+                      tone: "danger",
+                    });
+                    if (confirmed) remove.mutate(item.id);
+                  }}
                 >
                   <Trash2 size={15} aria-hidden="true" /> Remover bloqueio
                 </Button>

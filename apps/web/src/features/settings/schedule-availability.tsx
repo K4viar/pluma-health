@@ -11,6 +11,7 @@ import { Button, EmptyState, Field, Input, Select } from "../../components/ui/pr
 import { queryKeys } from "../../lib/api";
 import * as schedule from "../../lib/api/schedule";
 import { ScheduleDialog, weekdays, WeekdayChips } from "../agenda/schedule-controls";
+import { ErrorNotice } from "../ui-feedback";
 
 export function AvailabilityEditor({
   clinicianUserId,
@@ -29,14 +30,20 @@ export function AvailabilityEditor({
   const [ranges, setRanges] = useState(saved?.ranges ?? []);
   const [maxBookingDaysAhead, setMaxDays] = useState(saved?.maxBookingDaysAhead ?? 60);
   const [draft, setDraft] = useState<AvailabilityRange | null>(null);
+  const [removedRange, setRemovedRange] = useState<{
+    range: AvailabilityRange;
+    index: number;
+  } | null>(null);
   const save = useMutation({
     mutationFn: () =>
       schedule.updateScheduleAvailability({ clinicianUserId, maxBookingDaysAhead, ranges }),
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: () => {
+      setRemovedRange(null);
+      return Promise.all([
         client.invalidateQueries({ queryKey: schedule.scheduleKeys.resource("availability") }),
         client.invalidateQueries({ queryKey: queryKeys.appointmentsRoot }),
-      ]),
+      ]);
+    },
   });
   return (
     <>
@@ -103,7 +110,11 @@ export function AvailabilityEditor({
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={() => setRanges(ranges.filter(({ id }) => id !== range.id))}
+                  onClick={() => {
+                    // Draft state until Salvar: remove directly, with undo.
+                    setRemovedRange({ range, index: ranges.indexOf(range) });
+                    setRanges(ranges.filter(({ id }) => id !== range.id));
+                  }}
                 >
                   Remover faixa
                 </Button>
@@ -111,6 +122,23 @@ export function AvailabilityEditor({
             ) : null}
           </div>
         ))}
+        {removedRange ? (
+          <output className="flex flex-wrap items-center gap-2 text-sm">
+            Faixa removida.
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                const next = [...ranges];
+                next.splice(Math.min(removedRange.index, next.length), 0, removedRange.range);
+                setRanges(next);
+                setRemovedRange(null);
+              }}
+            >
+              Desfazer
+            </Button>
+          </output>
+        ) : null}
         {canEdit ? (
           <div className="flex flex-wrap gap-2">
             <Button
@@ -134,11 +162,10 @@ export function AvailabilityEditor({
             </Button>
           </div>
         ) : null}
-        {save.error ? (
-          <p role="alert" className="text-sm text-clinical-danger">
-            {save.error.message}
-          </p>
-        ) : null}
+        <ErrorNotice
+          error={save.error}
+          message="Não foi possível salvar os horários. Eles continuam como estavam."
+        />
       </form>
       {draft ? (
         <ScheduleDialog

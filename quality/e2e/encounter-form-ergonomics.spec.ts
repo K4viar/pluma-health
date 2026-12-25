@@ -42,7 +42,8 @@ for (const theme of ["light", "dark"] as const) {
     const assessment = page.getByRole("textbox", { name: "Avaliação", exact: true });
     const plan = page.getByRole("textbox", { name: "Conduta", exact: true });
     await expect(reason).toBeInViewport({ ratio: 1 });
-    const steps = page.getByRole("navigation", { name: "Etapas do atendimento" });
+    await expect(page.getByRole("navigation", { name: "Etapas do atendimento" })).toHaveCount(0);
+    const steps = page.getByLabel("Ferramentas do atendimento");
     const transcription = page.getByRole("link", { name: "Configurar transcrição" });
     await expect(transcription).toHaveCount(0);
     await expect(steps.getByRole("button", { name: "Revisar propostas" })).toHaveCount(0);
@@ -61,7 +62,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(steps.getByRole("button", { name: "Revisar propostas" })).toBeInViewport();
     await steps.getByRole("button", { name: "Revisar propostas" }).click();
     await expect(page.getByTestId("scribe-merge-button")).toBeInViewport({ ratio: 1 });
-    await steps.getByRole("button", { name: "Evolução", exact: true }).click();
+    await page.getByRole("tab", { name: /Evolução/u }).click();
     await reason.fill("Consulta sintética");
     await reason.press("Tab");
     await expect(assessment).toBeFocused();

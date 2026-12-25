@@ -86,6 +86,7 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   await expect(page).toHaveURL(/\/login$/u);
   await page.goto("/pairing");
   await expect(page).toHaveURL(/\/pairing$/u);
+  await page.getByRole("tab", { name: "Tenho o token" }).click();
   await page.getByLabel("Token de pareamento").fill(token);
   await page.getByLabel("Nome deste dispositivo").fill("Tablet E2E");
   await page.getByRole("button", { name: "Validar e conectar" }).click();

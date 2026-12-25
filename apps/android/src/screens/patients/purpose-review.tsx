@@ -22,8 +22,7 @@ import type {
 } from "@pluma/contracts/clinical/document-review";
 import { stableJsonStringify } from "@pluma/shared/json";
 import { formatUserError } from "@pluma/shared/errors";
-import { Action, ActionRow, Dialog, Field, Message, SwitchRow } from "../../ui";
-import { CanonicalDocumentReview } from "./document-review-ui";
+import { EmissionReviewStep } from "./document-review-ui";
 import type { PatientPanelProps } from "./types";
 
 type DraftAdapter = {
@@ -187,44 +186,36 @@ export function usePurposeReview({
       setReason("");
       prepare.mutate({ key, token: draft.token });
     },
-    dialog: prepared ? (
-      <Dialog title="Revisar conteúdo e emissão" onClose={cancel}>
-        <CanonicalDocumentReview review={prepared.review} />
-        {warnings.length > 0 && (
-          <>
-            <SwitchRow
-              label="Revisei os alertas e assumo a decisão clínica"
-              value={ack}
-              onValueChange={(value) => {
-                if (!decisionLocked) setAck(value);
-              }}
-            />
-            <Field
-              label="Motivo da decisão clínica"
-              value={reason}
-              multiline
-              onChangeText={(value) => {
-                if (!decisionLocked) setReason(value);
-              }}
-              editable={!pending && !decisionLocked}
-            />
-          </>
-        )}
-        {prepared.key !== key && (
-          <Message error>O formulário mudou. Volte e revise novamente.</Message>
-        )}
-        {commit.error && <Message error>{formatUserError(commit.error)}</Message>}
-        <ActionRow>
-          <Action label="Voltar e corrigir" secondary disabled={pending} onPress={cancel} />
-          {!blocked && (
-            <Action
-              label={target?.operation === "create" ? "Confirmar emissão" : "Confirmar alteração"}
-              disabled={pending || (warnings.length > 0 && (!ack || reason.trim().length < 5))}
-              onPress={() => commit.mutate(prepared)}
-            />
-          )}
-        </ActionRow>
-      </Dialog>
+    active: !!prepared,
+    step: prepared ? (
+      <EmissionReviewStep
+        review={prepared.review}
+        warnings={warnings}
+        ack={ack}
+        onAck={(value) => {
+          if (!decisionLocked) setAck(value);
+        }}
+        reason={reason}
+        onReason={(value) => {
+          if (!decisionLocked) setReason(value);
+        }}
+        confirmLabel={
+          blocked
+            ? null
+            : pending
+              ? target?.operation === "create"
+                ? "Emitindo…"
+                : "Salvando alteração…"
+              : target?.operation === "create"
+                ? "Confirmar emissão"
+                : "Confirmar alteração"
+        }
+        pending={pending}
+        notice={prepared.key !== key ? "O formulário mudou. Volte e revise novamente." : null}
+        error={commit.error ? formatUserError(commit.error) : null}
+        onConfirm={() => commit.mutate(prepared)}
+        onBack={cancel}
+      />
     ) : null,
   };
 }
