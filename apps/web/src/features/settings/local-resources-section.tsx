@@ -135,28 +135,27 @@ export function LocalResourcesSection() {
       )}
       {status.data?.supported && (
         <div className="grid gap-4">
-          {/* Reserved slot: the sticky operation bar never pushes the
-              section when a job starts or finishes. */}
-          <div className="min-h-52">
-            {working?.job ? (
-              <section
-                aria-label="Operação de recurso local em andamento"
-                className="sticky top-11 z-[5] grid gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-2 shadow-sm"
-              >
-                <p className="text-sm font-medium">{functions[working.id].label}</p>
-                <LocalResourceProgress
-                  job={working.job}
-                  cancel={() => command.mutate({ kind: "cancel", id: working.id })}
-                  cancelling={command.isPending || Boolean(status.data.cancelling)}
-                  batch={installingAll}
-                />
-              </section>
-            ) : (
-              <p className="flex min-h-52 items-center rounded-lg border border-dashed border-clinical-border p-3 text-sm text-clinical-muted">
-                Nenhuma operação de recurso local em andamento.
-              </p>
-            )}
-          </div>
+          {/* Reserved slot: the sticky operation bar stays a direct child of
+              the section grid so it sticks across scroll, while matching the
+              idle slot height so starting or finishing a job never shifts layout. */}
+          {working?.job ? (
+            <section
+              aria-label="Operação de recurso local em andamento"
+              className="sticky top-11 z-[5] grid min-h-52 content-start gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-2 shadow-sm"
+            >
+              <p className="text-sm font-medium">{functions[working.id].label}</p>
+              <LocalResourceProgress
+                job={working.job}
+                cancel={() => command.mutate({ kind: "cancel", id: working.id })}
+                cancelling={command.isPending || Boolean(status.data.cancelling)}
+                batch={installingAll}
+              />
+            </section>
+          ) : (
+            <p className="flex min-h-52 items-center rounded-lg border border-dashed border-clinical-border p-3 text-sm text-clinical-muted">
+              Nenhuma operação de recurso local em andamento.
+            </p>
+          )}
           {readyCount > enabledCount && !wait && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3 text-sm">
               <p>

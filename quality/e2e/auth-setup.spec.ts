@@ -18,7 +18,7 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
   try {
     await page.reload();
     await discoveryRequested.promise;
-    await expect(page.getByText("Conferindo o estado do armazenamento local...")).toBeVisible();
+    await expect(page.getByText("Conferindo o cofre local...")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Painel do dia" })).toHaveCount(0);
   } finally {
     allowDiscovery.resolve();

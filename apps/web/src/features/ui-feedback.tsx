@@ -139,9 +139,23 @@ export function DocumentSkeleton({ label }: { label: string }) {
   );
 }
 
+const ptBrDomainGuidance =
+  /(?:[áàâãéêíóôõúç]|\b(?:exige|obrigat|pol[ií]tica|provedor|modelo|cofre|sess[aã]o|paciente|senha|permiss[aã]o|conflito|revis[aã]o|indispon[ií]vel|inv[aá]lid|tente|verifique|aguarde|nenhum|permitid|autorizad))/iu;
+const technicalErrorDetail =
+  /(?:undefined|null|stack|exception|econn|enoent|http \d{3}|status \d{3}|\bat \w+\s*\(|error:|failed to fetch|network ?error|load failed|fetch failed|syntaxerror|typeerror|unexpected token|expected |missing key|invalid (?:type|input)|is missing\b)/iu;
+
+function actionableServerMessage(error: unknown): string | undefined {
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes("\n")) return undefined;
+  if (technicalErrorDetail.test(trimmed)) return undefined;
+  return ptBrDomainGuidance.test(trimmed) ? trimmed : undefined;
+}
+
 /**
- * Consistent error surface: what happened + what to do, retry when the read
- * can be repeated, and the raw server detail collapsed instead of leading.
+ * Consistent error surface: surfaces intentional pt-BR domain/policy
+ * guidance directly; falls back to clear local guidance (with technical detail
+ * collapsed) for raw runtime, network, or English errors.
  */
 export function ErrorNotice({
   error,
@@ -155,27 +169,32 @@ export function ErrorNotice({
   className?: string;
 }) {
   if (!error) return null;
+  const guidance = actionableServerMessage(error);
   const detail =
     error instanceof Error ? error.message : typeof error === "string" ? error : undefined;
+  const headline = guidance ?? message;
+  const showTechnical = !guidance && Boolean(detail && detail !== message);
   return (
     <div
       role="alert"
       className={`grid gap-2 rounded-lg border border-clinical-danger/40 bg-clinical-danger-surface p-3 text-sm text-clinical-text ${className}`}
     >
-      <p>{message}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        {onRetry ? (
-          <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
-            Tentar novamente
-          </Button>
-        ) : null}
-        {detail && detail !== message ? (
-          <details className="text-xs text-clinical-muted">
-            <summary className="cursor-pointer">Detalhes técnicos</summary>
-            <p className="mt-1 break-words">{detail}</p>
-          </details>
-        ) : null}
-      </div>
+      <p>{headline}</p>
+      {onRetry || showTechnical ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {onRetry ? (
+            <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
+              Tentar novamente
+            </Button>
+          ) : null}
+          {showTechnical ? (
+            <details className="text-xs text-clinical-muted">
+              <summary className="cursor-pointer">Detalhes técnicos</summary>
+              <p className="mt-1 break-words">{detail}</p>
+            </details>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

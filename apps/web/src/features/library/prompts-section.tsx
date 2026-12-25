@@ -64,8 +64,16 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
   const rows = useQuery({
     queryKey: [...key, "prompts", filters],
     queryFn: () => listLibraryPrompts(filters),
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] === key[1] ? previous : undefined,
+    placeholderData: (previous, previousQuery) => {
+      const prevFilters = previousQuery?.queryKey[4];
+      return previousQuery?.queryKey[1] === key[1] &&
+        typeof prevFilters === "object" &&
+        prevFilters !== null &&
+        "trashed" in prevFilters &&
+        prevFilters.trashed === trashed
+        ? previous
+        : undefined;
+    },
   });
   return (
     <section className="grid gap-4">
@@ -136,7 +144,9 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
               Limpar filtros
             </Button>
           ) : canWrite ? (
-            <Button onClick={() => setEditor({})}>Criar prompt</Button>
+            <Button variant="secondary" onClick={() => setEditor({})}>
+              Criar primeiro prompt
+            </Button>
           ) : null}
         </EmptyState>
       ) : null}

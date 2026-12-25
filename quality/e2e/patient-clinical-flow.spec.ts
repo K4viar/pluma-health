@@ -210,7 +210,9 @@ test("clinician completes one linked encounter from note through clinical docume
   try {
     await capturePage.goto(new URL("/capture/" + captureId, page.url()).toString());
     await expect(
-      capturePage.getByText("Este atendimento está no modo sem IA. Continue na evolução manual."),
+      capturePage.getByText(
+        "Este atendimento está no modo sem IA. Continue na evolução manual no computador.",
+      ),
     ).toBeVisible();
     await expect(capturePage.getByRole("button", { name: "Iniciar gravação" })).toHaveCount(0);
   } finally {

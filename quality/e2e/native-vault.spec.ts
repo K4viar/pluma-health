@@ -200,7 +200,7 @@ test("native browser preserves a stale correction and removes private UI after l
   await page.getByRole("button", { name: "Recarregar cadastro" }).click();
   await expect(page.getByLabel("Telefone", { exact: true })).toHaveValue("11777777777");
   await context.setOffline(true);
-  await expect(page.getByRole("heading", { name: "Servidor indisponível" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sem conexão de rede" })).toBeVisible();
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveCount(0);
   await context.setOffline(false);
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveValue(patientName);

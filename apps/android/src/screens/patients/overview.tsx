@@ -400,13 +400,13 @@ export function SafetyPanel({
                 <Action
                   label={
                     reviewMutation.isPending &&
-                    reviewMutation.variables?.category === review.category
+                    reviewMutation.variables.category === review.category
                       ? "Registrando…"
                       : display.action
                   }
                   loading={
                     reviewMutation.isPending &&
-                    reviewMutation.variables?.category === review.category
+                    reviewMutation.variables.category === review.category
                   }
                   secondary
                   disabled={reviewMutation.isPending || editing !== undefined || !!statusTarget}

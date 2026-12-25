@@ -50,7 +50,7 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
     queryFn: () => searchLibraryKnowledge(submitted),
     enabled: submitted !== "",
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] === key[1] ? previous : undefined,
+      submitted !== "" && previousQuery?.queryKey[1] === key[1] ? previous : undefined,
   });
   return (
     <section className="grid gap-4">
@@ -137,7 +137,9 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
         <EmptyState>
           <p>Nenhuma fonte adicionada.</p>
           {canWrite ? (
-            <Button onClick={() => setAdding(true)}>Adicionar base de conhecimento</Button>
+            <Button variant="secondary" onClick={() => setAdding(true)}>
+              Adicionar primeira fonte
+            </Button>
           ) : null}
         </EmptyState>
       ) : null}

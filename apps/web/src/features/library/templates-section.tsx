@@ -98,9 +98,17 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
     queryKey: [...key, "templates", filters],
     queryFn: () => listLibraryTemplates(filters),
     // Keep the previous cards while filtering instead of blanking the list;
-    // never across an access-scope (epoch) change.
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] === key[1] ? previous : undefined,
+    // never across an access-scope (epoch) or trash-view change.
+    placeholderData: (previous, previousQuery) => {
+      const prevFilters = previousQuery?.queryKey[4];
+      return previousQuery?.queryKey[1] === key[1] &&
+        typeof prevFilters === "object" &&
+        prevFilters !== null &&
+        "trashed" in prevFilters &&
+        prevFilters.trashed === trashed
+        ? previous
+        : undefined;
+    },
     enabled: Boolean(
       deferred || category || specialty || favorites || trashed || sort !== "recent",
     ),
@@ -214,7 +222,9 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
               Limpar filtros
             </Button>
           ) : canWrite ? (
-            <Button onClick={() => setEditor({})}>Novo modelo</Button>
+            <Button variant="secondary" onClick={() => setEditor({})}>
+              Criar primeiro modelo
+            </Button>
           ) : null}
         </EmptyState>
       ) : null}

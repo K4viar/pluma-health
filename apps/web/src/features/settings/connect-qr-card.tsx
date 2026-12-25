@@ -132,19 +132,17 @@ export function ConnectDeviceQrCard({
 
   // A minted token lives 10 minutes; after that the QR/link must stop
   // looking valid instead of failing only on the phone.
-  const [now, setNow] = useState(() => Date.now());
+  const [expiredToken, setExpiredToken] = useState<string | null>(null);
   const generateButtonRef = useRef<HTMLButtonElement>(null);
-  const expired = minted !== null && now >= Date.parse(minted.expiresAt);
+  const expiresAtMs = minted ? Date.parse(minted.expiresAt) : Number.NaN;
+  const expired = minted !== null && expiredToken === minted.token;
   useEffect(() => {
-    if (!minted) return undefined;
-    const remaining = Date.parse(minted.expiresAt) - Date.now();
-    if (remaining <= 0) {
-      setNow(Date.now());
-      return undefined;
-    }
-    const timer = window.setTimeout(() => setNow(Date.now()), remaining + 50);
+    if (!minted || !Number.isFinite(expiresAtMs) || expired) return undefined;
+    const delay = Math.max(0, expiresAtMs - Date.now() + 50);
+    const token = minted.token;
+    const timer = window.setTimeout(() => setExpiredToken(token), delay);
     return () => window.clearTimeout(timer);
-  }, [minted]);
+  }, [minted, expiresAtMs, expired]);
   useEffect(() => {
     if (expired) generateButtonRef.current?.focus();
   }, [expired]);

@@ -370,21 +370,19 @@ function EncounterEditor({
               )}
               <Action
                 label={
-                  save.isPending && save.variables === false
-                    ? "Salvando atendimento…"
-                    : "Salvar atendimento"
+                  save.isPending && !save.variables ? "Salvando atendimento…" : "Salvar atendimento"
                 }
-                loading={save.isPending && save.variables === false}
+                loading={save.isPending && !save.variables}
                 disabled={!editable || !connected || needsReview}
                 onPress={() => save.mutate(false)}
               />
               <Action
                 label={
-                  save.isPending && save.variables === true
+                  save.isPending && save.variables
                     ? "Concluindo atendimento…"
                     : "Revisar e concluir"
                 }
-                loading={save.isPending && save.variables === true}
+                loading={save.isPending && save.variables}
                 secondary
                 disabled={
                   !editable ||

@@ -118,19 +118,17 @@ function SessionLayout() {
   const role = session.user?.role ?? "viewer";
   return (
     <WebSocketProvider authenticated={session.authenticated}>
-      {isMedCalcRoute ? (
-        <PerformanceModeProvider>
-          <MedCalcLayout role={role} />
-        </PerformanceModeProvider>
-      ) : isPrintRoute ? (
-        <PerformanceModeProvider>
-          <ToastProvider>
+      <PerformanceModeProvider>
+        <ToastProvider>
+          {isMedCalcRoute ? (
+            <MedCalcLayout role={role} />
+          ) : isPrintRoute ? (
             <PrintLayout />
-          </ToastProvider>
-        </PerformanceModeProvider>
-      ) : (
-        <AppShell userName={session.user?.name ?? "Usuário"} role={role} />
-      )}
+          ) : (
+            <Shell userName={session.user?.name ?? "Usuário"} role={role} />
+          )}
+        </ToastProvider>
+      </PerformanceModeProvider>
     </WebSocketProvider>
   );
 }

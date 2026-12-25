@@ -317,13 +317,13 @@ function EncounterTranscripts({
           {editable && (
             <Action
               label={
-                update.isPending
+                update.isPending && update.variables.turnId === item.turnId
                   ? "Salvando papel clínico…"
                   : selection === item.turnId
                     ? "Cancelar atribuição"
                     : "Definir papel clínico"
               }
-              loading={update.isPending}
+              loading={update.isPending && update.variables.turnId === item.turnId}
               secondary
               disabled={update.isPending}
               onPress={() => setSelection(selection === item.turnId ? undefined : item.turnId)}

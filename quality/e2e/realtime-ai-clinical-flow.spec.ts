@@ -427,7 +427,7 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     await mobile.clock.setFixedTime(Date.parse(expiresAt) + 1);
     await mobile.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(mobile.getByRole("alert")).toHaveText(
-      "Sessão de captura expirada — gere um novo QR Code no computador",
+      "Sessão de captura expirada. Gere um novo QR Code no computador e escaneie novamente para continuar.",
     );
     await expect(quickNotes).toHaveCount(0);
     await expect(mobileFeed).toHaveCount(0);

@@ -105,7 +105,7 @@ function SkeletonShell({ minHeight, children }: { minHeight: number; children: R
 }
 
 /** Linhas no formato da `Row` (minHeight 48, avatar/ícone + título + detalhe). */
-export function SkeletonList({ rows = 3 }: { rows?: number | undefined }) {
+function SkeletonList({ rows = 3 }: { rows?: number | undefined }) {
   const { colors } = useTheme();
   const widths = ["62%", "48%", "55%", "40%"] as const;
   return (
@@ -133,7 +133,7 @@ export function SkeletonList({ rows = 3 }: { rows?: number | undefined }) {
 }
 
 /** Cartões empilhados (visão geral da biblioteca, painéis de estatística). */
-export function SkeletonCard({ cards = 2 }: { cards?: number | undefined }) {
+function SkeletonCard({ cards = 2 }: { cards?: number | undefined }) {
   const { colors } = useTheme();
   return (
     <SkeletonShell minHeight={cards * 92 + (cards - 1) * 12}>
@@ -152,7 +152,7 @@ export function SkeletonCard({ cards = 2 }: { cards?: number | undefined }) {
 }
 
 /** Detalhe/formulário: título, linhas de texto e um bloco de ação. */
-export function SkeletonDetail() {
+function SkeletonDetail() {
   return (
     <SkeletonShell minHeight={196}>
       <View style={styles.detail}>

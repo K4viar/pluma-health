@@ -195,9 +195,11 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
         message="Não foi possível carregar as pendências."
         onRetry={() => void list.refetch()}
       />
-      {list.isFetching && list.data ? (
-        <output className="text-xs text-clinical-muted">Atualizando pendências…</output>
-      ) : null}
+      <div className="flex min-h-5 items-center justify-end">
+        {list.isFetching && list.data ? (
+          <output className="text-xs text-clinical-muted">Atualizando pendências…</output>
+        ) : null}
+      </div>
       {list.isPending && !list.data ? (
         <RowsSkeleton label="Carregando pendências" rows={5} rowClassName="min-h-28" />
       ) : !list.error && !list.data?.items.length ? (

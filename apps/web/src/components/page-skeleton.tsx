@@ -23,11 +23,13 @@ function DelayedSkeleton({ label, children }: { label: string; children: ReactNo
     return () => window.clearTimeout(timer);
   }, []);
   return (
-    <div aria-busy="true" className={visible ? undefined : "invisible"}>
+    <div className="relative" aria-busy="true">
       <output className="absolute" aria-label={label}>
         <span className="sr-only">{label}...</span>
       </output>
-      <div aria-hidden="true">{children}</div>
+      <div aria-hidden="true" className={visible ? undefined : "invisible"}>
+        {children}
+      </div>
     </div>
   );
 }

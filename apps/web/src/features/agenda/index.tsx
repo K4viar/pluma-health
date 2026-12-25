@@ -1,6 +1,6 @@
 import type { AppointmentStatus } from "@pluma/contracts/appointment";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, ListPlus, Settings2 } from "lucide-react";
 import { useState } from "react";
@@ -92,12 +92,13 @@ export function AgendaPage({
   const loadAll = view !== "Lista";
   const appointmentsQuery = useQuery({
     queryKey: queryKeys.appointments(JSON.stringify([queryInput, loadAll, loadAll ? 0 : offset])),
-    placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       if (!loadAll) return listAppointments({ ...queryInput, limit: pageSize, offset }, signal);
       const appointments = await listCalendarAppointments(queryInput, signal);
       return { appointments, total: appointments.length };
     },
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === queryKeys.appointmentsRoot[1] ? previous : undefined,
   });
   const blocks = useQuery({
     queryKey: schedule.scheduleKeys.resource("blocks", "all"),
@@ -185,11 +186,9 @@ export function AgendaPage({
         setClinician={setClinician}
       />
 
-      {appointmentsQuery.isFetching && !appointmentsQuery.isPending ? (
-        <div className="flex justify-end">
-          <UpdatingNotice />
-        </div>
-      ) : null}
+      <div className="flex min-h-5 items-center justify-end">
+        {appointmentsQuery.isFetching && !appointmentsQuery.isPending ? <UpdatingNotice /> : null}
+      </div>
       {appointmentsQuery.isPending ? (
         view === "Lista" ? (
           <Panel>

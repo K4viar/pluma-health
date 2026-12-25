@@ -150,7 +150,7 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
           setToken(result.token);
           toast({ title: "Chave de API criada.", tone: "success" });
           void client.invalidateQueries({ queryKey: workspaceKey("keys") });
-        } catch (error) {
+        } catch {
           setFeedback("Não foi possível gerar a chave. Confira os dados e tente novamente.");
         }
       },

@@ -53,7 +53,11 @@ export function MemoriesSection({ createOpen, closeCreate }: LibrarySectionProps
       {!rows.isPending && rows.data?.length === 0 ? (
         <EmptyState>
           <p>Nenhuma instrução cadastrada.</p>
-          {canWrite ? <Button onClick={() => setEditor({})}>Nova memória</Button> : null}
+          {canWrite ? (
+            <Button variant="secondary" onClick={() => setEditor({})}>
+              Criar primeira memória
+            </Button>
+          ) : null}
         </EmptyState>
       ) : null}
       <div className="grid gap-3 lg:grid-cols-2">

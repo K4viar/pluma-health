@@ -83,7 +83,11 @@ export function LetterheadsSection({ createOpen, closeCreate }: LibrarySectionPr
       {!rows.isPending && rows.data?.length === 0 ? (
         <EmptyState>
           <p>Nenhum timbrado cadastrado.</p>
-          {canWrite ? <Button onClick={() => setEditor({})}>Criar timbrado</Button> : null}
+          {canWrite ? (
+            <Button variant="secondary" onClick={() => setEditor({})}>
+              Criar primeiro timbrado
+            </Button>
+          ) : null}
         </EmptyState>
       ) : null}
       <div className="grid gap-3 lg:grid-cols-2">
