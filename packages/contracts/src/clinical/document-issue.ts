@@ -30,6 +30,12 @@ export const documentReviewProvenanceSchema = Schema.Union([
     proposalId: Schema.NonEmptyString,
   }),
 ]);
+export const documentReuseSourceSchema = Schema.Struct({
+  kind: Schema.Literals(["prescription", "examRequest"]),
+  sourceId: idSchema,
+  sourceHead: documentHeadSchema,
+});
+export type DocumentReuseSource = typeof documentReuseSourceSchema.Type;
 export type DocumentReviewProvenance = Schema.Schema.Type<typeof documentReviewProvenanceSchema>;
 export const documentIssueDetailSchema = Schema.Struct({
   code: Schema.NonEmptyString,
@@ -46,6 +52,7 @@ export const documentIssueSnapshotSchema = Schema.Struct({
   identity: documentIdentityStateSchema,
   purpose: documentPurposeSchema,
   provenance: documentReviewProvenanceSchema,
+  reuseSource: Schema.optionalKey(documentReuseSourceSchema),
   protocolContextRevision: Schema.optionalKey(documentHeadSchema),
   regimeAssessment: Schema.optionalKey(regimeAssessmentSchema),
   prescriptionSafety: Schema.optionalKey(prescriptionSafetyAssessmentSchema),
@@ -76,6 +83,10 @@ export const documentIssueSnapshotSchema = Schema.Struct({
           (issue.provenance.kind === "ai_proposal"
             ? issue.operation === "create"
             : issue.operation === "amend"))) &&
+      (!issue.reuseSource ||
+        (issue.operation === "create" &&
+          issue.reuseSource.kind === issue.kind &&
+          issue.provenance.kind === "manual")) &&
       (issue.kind === "prescription"
         ? !!issue.prescriptionSafety && !!issue.regimeAssessment
         : !issue.prescriptionSafety && !issue.regimeAssessment) &&

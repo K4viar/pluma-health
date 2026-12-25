@@ -404,3 +404,88 @@ test("local knowledge ranks accented Portuguese terms and excludes private or re
     await close();
   }
 });
+
+test(
+  "clinical text is never an implicit default; exact previews and visit restrictions are enforced",
+  async () => {
+    const { send, patient, close } = await createNativeHttpFixture();
+    try {
+      const p = await patient(),
+        q = await patient("52998224725");
+      const body = {
+        type: "doc",
+        content: [
+          {
+            type: "heading",
+            attrs: { level: 2 },
+            content: [{ type: "text", text: "Nega alergias." }],
+          },
+        ],
+      };
+      const { template } = await decode(
+        templateOutput,
+        await send(library + "/templates", "POST", {
+          title: "Retorno sintético",
+          contentJson: body,
+          isDefault: true,
+          workflow: { kind: "evolution", visitTypes: ["follow_up"] },
+        }),
+        201,
+      );
+      const start = (id: string, selection: Record<string, unknown>) =>
+        send("/api/consultations/start", "POST", { patientId: id, ...selection });
+      const automatic = await decode(
+        consultationOutputSchema,
+        await start(p.id, { visitType: "follow_up" }),
+        201,
+      );
+      expect(automatic.consultation.templateId).toBeNull();
+      expect(JSON.stringify(automatic.consultation.richTextContentJson)).not.toContain("Nega");
+      for (const selection of [
+        { templateId: template.id, visitType: "follow_up" },
+        {
+          templateId: template.id,
+          expectedTemplateContentRevision: template.contentRevision,
+          visitType: "acute",
+        },
+      ]) {
+        expect((await start(q.id, selection)).ok).toBe(false);
+      }
+      const fresh = await decode(
+        templateOutput,
+        await send(library + "/templates/" + template.id, "PATCH", { title: "Novo título" }),
+      );
+      expect(fresh.template.contentRevision).not.toBe(template.contentRevision);
+      expect(
+        (
+          await start(q.id, {
+            templateId: template.id,
+            visitType: "follow_up",
+            expectedTemplateContentRevision: template.contentRevision,
+          })
+        ).status,
+      ).toBe(409);
+      const explicit = await decode(
+        consultationOutputSchema,
+        await start(q.id, {
+          templateId: template.id,
+          visitType: "follow_up",
+          expectedTemplateContentRevision: fresh.template.contentRevision,
+        }),
+        201,
+      );
+      expect(explicit.consultation.visitType).toBe("follow_up");
+      expect(explicit.consultation.richTextContentJson).toEqual(body);
+      const phrase = {
+        title: "Atalho sintético",
+        workflow: { kind: "phrase", target: "evolution", shortcut: ";reavaliar" },
+        contentJson: body,
+      };
+      expect((await send(library + "/templates", "POST", phrase)).status).toBe(201);
+      expect((await send(library + "/templates", "POST", phrase)).status).toBe(409);
+    } finally {
+      await close();
+    }
+  },
+  multiUserIntegrationTimeoutMs,
+);

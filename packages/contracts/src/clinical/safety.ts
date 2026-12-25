@@ -1,7 +1,8 @@
-import { hasUpdateFields } from "../schema";
 import { withFieldDefault } from "../schema";
 import { Struct, Schema } from "effect";
 import { idSchema, isoDateTimeSchema, localDateSchema } from "../shared";
+import { careCourseInputSchema, careCourseSchema } from "./care-plan";
+import { documentHeadSchema } from "./document-identity";
 
 const patientSafetyCategorySchema = Schema.Literals(["problem", "allergy", "medication", "alert"]);
 const patientSafetyStatusSchema = Schema.Literals(["active", "inactive", "resolved"]);
@@ -14,6 +15,7 @@ export const patientSafetyEntrySchema = Schema.Struct({
   details: Schema.String,
   status: patientSafetyStatusSchema,
   onsetDate: Schema.NullOr(localDateSchema),
+  course: Schema.optionalKey(careCourseSchema),
   resolvedAt: Schema.NullOr(isoDateTimeSchema),
   exitedSafetyCategories: Schema.optionalKey(
     Schema.Struct({
@@ -35,6 +37,10 @@ export const createPatientSafetyEntryInputSchema = Schema.Struct({
   details: withFieldDefault(Schema.String.check(Schema.isMaxLength(2000)), () => ""),
   status: withFieldDefault(patientSafetyStatusSchema, () => "active" as const),
   onsetDate: Schema.optional(Schema.NullOr(localDateSchema)),
+  course: Schema.optionalKey(careCourseInputSchema),
+  changeReason: Schema.optionalKey(
+    Schema.Trim.check(Schema.isMinLength(5), Schema.isMaxLength(1000)),
+  ),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 const safetyPatchFields = {
@@ -46,6 +52,11 @@ const safetyPatchFields = {
     Schema.Trim.check(Schema.isMinLength(5), Schema.isMaxLength(1000)),
   ),
   onsetDate: Schema.optional(Schema.NullOr(localDateSchema)),
+  course: Schema.optionalKey(careCourseInputSchema),
+  changeReason: Schema.optionalKey(
+    Schema.Trim.check(Schema.isMinLength(5), Schema.isMaxLength(1000)),
+  ),
+  expectedSourceHead: Schema.optionalKey(documentHeadSchema),
 };
 const safetyUpdate = Schema.Struct({
   requestId: idSchema,
@@ -53,9 +64,20 @@ const safetyUpdate = Schema.Struct({
   ...safetyPatchFields,
 }).mapFields(Struct.map(Schema.mutableKey));
 export const updatePatientSafetyEntryInputSchema = safetyUpdate.check(
-  Schema.makeFilter((value) => hasUpdateFields(safetyPatchFields, value, "statusChangeReason"), {
-    message: "Informe ao menos uma alteração",
-  }),
+  Schema.makeFilter(
+    (value) =>
+      [
+        value.category,
+        value.label,
+        value.details,
+        value.status,
+        value.onsetDate,
+        value.course,
+      ].some((field) => field !== undefined),
+    {
+      message: "Informe ao menos uma alteração",
+    },
+  ),
 );
 
 const reviewCategory = Schema.Literals(["allergy", "medication"]);
@@ -87,15 +109,23 @@ const safetyReviewState = Schema.Struct({
     "active_list",
   ]),
   lastReview: Schema.NullOr(recordedReviewSchema),
+  conflicted: Schema.optionalKey(Schema.Boolean),
 });
 export type SafetyReviewState = typeof safetyReviewState.Type;
+export const patientSafetyEntryViewSchema = patientSafetyEntrySchema.pipe(
+  Schema.fieldsAssign({
+    sourceHead: Schema.optionalKey(documentHeadSchema),
+    conflicted: Schema.optionalKey(Schema.Boolean),
+  }),
+);
+export type PatientSafetyEntryView = typeof patientSafetyEntryViewSchema.Type;
 export const patientSafetyListOutputSchema = Schema.Struct({
   reviews: Schema.Array(safetyReviewState),
-  entries: Schema.Array(patientSafetyEntrySchema).pipe(Schema.mutable),
+  entries: Schema.Array(patientSafetyEntryViewSchema).pipe(Schema.mutable),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const patientSafetyEntryOutputSchema = Schema.Struct({
-  entry: patientSafetyEntrySchema,
+  entry: patientSafetyEntryViewSchema,
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export type PatientSafetyCategory = Schema.Schema.Type<typeof patientSafetyCategorySchema>;

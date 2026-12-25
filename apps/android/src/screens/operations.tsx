@@ -237,7 +237,7 @@ export function Pending({ hub, user, open }: ScreenProps) {
                         }}
                       />
                     ) : null}
-                    {canWrite ? (
+                    {canWrite && !item.origin ? (
                       <>
                         <Save
                           size="sm"

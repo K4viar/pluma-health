@@ -17,7 +17,10 @@ import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import { UuidString } from "@pluma/contracts/schema";
 import { ClinicalRequestSession } from "@pluma/server-runtime/native-clinical";
 import type { VaultSession } from "./native-encounter-routes";
-import { ClinicalAssistantService } from "@pluma/server-runtime/clinical-assistant";
+import {
+  ClinicalAssistantService,
+  type ClinicalAssistantStreamSource,
+} from "@pluma/server-runtime/clinical-assistant";
 import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
 import { AppError } from "@pluma/shared/errors";
 import { Cause, Effect, Exit, Schema, Struct } from "effect";
@@ -211,18 +214,20 @@ export function registerNativeAssistantRoutes(
       stream.onAbort(() => closed.abort());
       const signal = AbortSignal.any([c.req.raw.signal, closed.signal]);
       let writes = Promise.resolve();
+      let source: ClinicalAssistantStreamSource | undefined;
       const emit = (event: string, data: unknown) => {
         writes = writes
           .then(async () => {
             if (signal.aborted) return undefined;
             if (event === "delta" || event === "done") {
-              // A queued SSE write may outlive its request authorization.
+              // A queued SSE write may outlive authorization or the clinical evidence it quotes.
               try {
+                if (!source) throw new AppError("Fontes da geração não conferidas.", 409);
                 await run(
                   c,
                   signal,
                   Effect.flatMap(ClinicalAssistantService, (service) =>
-                    service.checkThread(actor, threadId, choiceAt),
+                    service.checkThread(actor, threadId, choiceAt, source),
                   ),
                 );
               } catch (error) {
@@ -258,6 +263,9 @@ export function registerNativeAssistantRoutes(
               receipt,
               baseRevision,
               expectedAiChoiceAt: choiceAt,
+              onSource: (receiptSource) => {
+                source = receiptSource;
+              },
               onDelta: (delta) => emit("delta", { delta }),
             }),
           ),

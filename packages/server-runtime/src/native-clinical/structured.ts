@@ -1,3 +1,4 @@
+import { confirmedCourse, requireUnconflicted } from "./care-plan";
 import { Schema, Struct } from "effect";
 import {
   upsertClinicalSummaryInputSchema,
@@ -13,6 +14,7 @@ import {
   CorrectLabResultInput,
   CreateLabResultInput,
 } from "@pluma/contracts/realtime/encounter-api";
+import { validateLabMeasurement } from "@pluma/clinical-domain/lab-measurement";
 import { clinicDate } from "@pluma/clinical-domain/clinic-calendar";
 import {
   versionedVitalSigns,
@@ -178,6 +180,22 @@ export class NativeStructuredRecords {
   labs(patientId: string) {
     return this.labTimeline(patientId).map(({ lab }) => lab);
   }
+  private checkLabStreams(patientId: string, consultationId: string | null, labStreamId?: string) {
+    const streams = [patientId, ...(labStreamId ? [labStreamId] : [])];
+    if (consultationId) {
+      const visit = this.context.require("consultation", consultationId);
+      if (visit.entity.patientId !== patientId)
+        throw new AppError("O atendimento não pertence ao paciente informado.", 409);
+      if (!labStreamId && visit.entity.status !== "in_progress")
+        throw new AppError("Não é possível adicionar um exame a um atendimento concluído.", 409);
+      streams.push(visit.streamId);
+    }
+    if (streams.some((id) => this.context.vault.readStreamConflict(id)))
+      throw new AppError(
+        "Há um conflito de versões. Revise o prontuário antes de registrar o exame.",
+        409,
+      );
+  }
   createLab(patientId: string, input: unknown) {
     const {
       requestId,
@@ -195,52 +213,72 @@ export class NativeStructuredRecords {
       unit,
       ...(measuredAt && { measuredAt }),
     };
-    const replay = this.context.replay("labResult", requestId, intent);
-    if (replay) return { ...replay.entity, revision: replay.version };
-    this.context.link(patientId, consultationId);
-    const id = newId();
-    this.context.save(
-      "labResult",
-      id,
-      { ...intent, id, measuredAt: measuredAt ?? this.context.now() },
-      intent,
-      { reason: "Resultado laboratorial registrado", ...(requestId && { requestId }) },
+    const replay = this.context.replayLab(requestId, intent);
+    if (replay) return replay;
+    const patient = this.context.patient(patientId);
+    this.checkLabStreams(patientId, consultationId);
+    const now = new Date(this.context.now());
+    const measurement = validateLabMeasurement(
+      { analyte, value, unit, measuredAt: measuredAt ?? now.toISOString() },
+      { now, dateOfBirth: patient.dateOfBirth },
     );
+    const id = newId();
+    this.context.save("labResult", id, { patientId, consultationId, id, ...measurement }, intent, {
+      reason: "Resultado laboratorial registrado",
+      ...(requestId && { requestId }),
+    });
     return versionedLabResult(this.context.require("labResult", id));
   }
   correctLab(patientId: string, labId: string, input: unknown) {
-    const { requestId, expectedRevision, analyte, value, unit, measuredAt, reason } =
-      Schema.decodeUnknownSync(CorrectLabResultInput, { onExcessProperty: "error" })(input);
+    const {
+      requestId,
+      expectedRevision,
+      expectedSourceHead,
+      analyte,
+      value,
+      unit,
+      measuredAt,
+      reason,
+    } = Schema.decodeUnknownSync(CorrectLabResultInput, { onExcessProperty: "error" })(input);
     const intent = {
       patientId,
       labId,
       expectedRevision,
+      ...(expectedSourceHead !== undefined && { expectedSourceHead }),
       ...(analyte !== undefined && { analyte }),
       ...(value !== undefined && { value }),
       ...(unit !== undefined && { unit }),
       ...(measuredAt !== undefined && { measuredAt }),
       reason,
     };
-    const replay = this.context.replay("labResult", requestId, intent);
-    if (replay) return { ...replay.entity, revision: replay.version };
-    this.context.patient(patientId);
-    const { entity: current, revision } = this.context.require("labResult", labId);
+    const replay = this.context.replayLab(requestId, intent);
+    if (replay) return replay;
+    const patient = this.context.patient(patientId);
+    const { entity: current, revision, streamId } = this.context.require("labResult", labId);
     if (current.patientId !== patientId)
       throw new AppError("O exame laboratorial não pertence ao paciente informado.", 409);
     this.context.expected(revision.version, expectedRevision);
-    const nextValue = value ?? current.value;
-    const nextUnit = unit === undefined ? current.unit : unit;
-    if (typeof nextValue === "number" && !nextUnit)
-      throw new AppError("Informe a unidade do resultado numérico.");
+    this.checkLabStreams(patientId, current.consultationId, streamId);
+    if (!expectedSourceHead || expectedSourceHead !== revision.head)
+      throw new AppError("A versão do exame mudou. Recarregue o histórico antes de corrigir.", 409);
+    const measurement = validateLabMeasurement(
+      {
+        analyte: analyte ?? current.analyte,
+        value: value ?? current.value,
+        unit: unit === undefined ? current.unit : unit,
+        measuredAt: measuredAt ?? current.measuredAt,
+      },
+      { now: new Date(this.context.now()), dateOfBirth: patient.dateOfBirth },
+    );
     this.context.save(
       "labResult",
       labId,
       {
         ...current,
-        analyte: analyte ?? current.analyte,
-        value: nextValue,
-        unit: nextUnit,
-        measuredAt: measuredAt ?? current.measuredAt,
+        ...(analyte !== undefined && { analyte: measurement.analyte }),
+        ...(value !== undefined && { value: measurement.value }),
+        ...(unit !== undefined && { unit: measurement.unit }),
+        ...(measuredAt !== undefined && { measuredAt: measurement.measuredAt }),
       },
       intent,
       { reason, ...(requestId && { requestId }) },
@@ -265,6 +303,8 @@ export class NativeStructuredRecords {
     if (replay) return replay.entity;
     const review = this.safetyChart(patientId).reviews.find((r) => r.category === data.category);
     if (!review) throw new AppError("Categoria de conciliação desconhecida.");
+    if (review.conflicted)
+      throw new AppError("Resolva os conflitos de segurança antes de conciliar.", 409);
     this.context.expected(review.revision, data.expectedRevision);
     if ((data.disposition === "active_list") !== review.hasActive)
       throw new AppError("A confirmação não corresponde aos itens ativos desta categoria.", 409);
@@ -301,17 +341,36 @@ export class NativeStructuredRecords {
     this.context.patient(data.patientId);
     const id = newId(),
       now = this.context.now();
+    if (data.course && data.category !== "problem" && data.category !== "medication")
+      throw new AppError("Evolução estruturada só se aplica a problemas e medicamentos.");
+    if (
+      data.course &&
+      data.onsetDate !== undefined &&
+      data.onsetDate !== data.course.effectiveStartDate
+    )
+      throw new AppError("A data de início diverge da evolução revisada.");
+    const course =
+      data.course &&
+      confirmedCourse(
+        this.context,
+        data.patientId,
+        data.course,
+        data.status,
+        data.changeReason ?? "Registro inicial",
+        now,
+      );
     return this.context.save(
       "patientSafety",
       id,
       {
         id,
         patientId: data.patientId,
+        ...(course && { course }),
         category: data.category,
         label: data.label,
         details: data.details,
         status: data.status,
-        onsetDate: data.onsetDate ?? null,
+        onsetDate: course?.effectiveStartDate ?? data.onsetDate ?? null,
         resolvedAt: data.status === "resolved" ? now : null,
         createdByUserId: this.context.actor.id,
         updatedByUserId: this.context.actor.id,
@@ -333,18 +392,69 @@ export class NativeStructuredRecords {
     const intent = { operation: "updateSafety", id, expectedUpdatedAt, ...data };
     const replay = this.context.replay("patientSafety", requestId, intent);
     if (replay) return replay.entity;
-    const current = this.context.require("patientSafety", id).entity;
+    const record = this.context.require("patientSafety", id),
+      current = record.entity;
+    requireUnconflicted(this.context, record.streamId);
+    if (data.expectedSourceHead)
+      this.context.expected(record.revision.head, data.expectedSourceHead);
     this.context.expected(current.updatedAt, expectedUpdatedAt);
     const changed = data.status !== undefined && data.status !== current.status;
     if (changed && (!data.statusChangeReason || data.statusChangeReason.trim().length < 5))
       throw new AppError("Informe o motivo para alterar o estado de segurança.", 400);
     const status = data.status ?? current.status,
       now = this.context.now(current.updatedAt);
+    const category = data.category ?? current.category;
+    if (current.category === "problem" && category !== "problem") {
+      const profile = this.context.find("patientExtended", current.patientId);
+      if (profile) {
+        requireUnconflicted(this.context, profile.streamId);
+        if (profile.entity.careInterventions?.some((item) => item.problemId === current.id))
+          throw new AppError(
+            "Desvincule as intervenções antes de reclassificar este problema.",
+            409,
+          );
+      }
+    }
+    if (data.course && category !== "problem" && category !== "medication")
+      throw new AppError("Evolução estruturada só se aplica a problemas e medicamentos.");
+    if (
+      data.course &&
+      (!data.expectedSourceHead || !(data.changeReason || data.statusChangeReason))
+    )
+      throw new AppError("Confirme a versão e o motivo da revisão longitudinal.");
+    if (
+      data.course &&
+      data.onsetDate !== undefined &&
+      data.onsetDate !== data.course.effectiveStartDate
+    )
+      throw new AppError("A data de início diverge da evolução revisada.");
+    if (
+      current.course &&
+      !data.course &&
+      category === current.category &&
+      ((status === "active" && current.course.effectiveEndDate) ||
+        (data.onsetDate !== undefined && data.onsetDate !== current.onsetDate))
+    )
+      throw new AppError("Revise as datas efetivas da evolução antes de alterar o registro.");
+    const { course: priorCourse, ...fields } = current;
+    const course = data.course
+      ? confirmedCourse(
+          this.context,
+          current.patientId,
+          data.course,
+          status,
+          data.changeReason ?? data.statusChangeReason!,
+          now,
+        )
+      : category === current.category
+        ? priorCourse
+        : undefined;
     return this.context.save(
       "patientSafety",
       id,
       {
-        ...current,
+        ...fields,
+        ...(course && { course }),
         ...(data.category &&
           data.category !== current.category &&
           (current.category === "allergy" || current.category === "medication") && {
@@ -354,7 +464,11 @@ export class NativeStructuredRecords {
         label: data.label ?? current.label,
         details: data.details ?? current.details,
         status,
-        onsetDate: data.onsetDate === undefined ? current.onsetDate : data.onsetDate,
+        onsetDate: data.course
+          ? data.course.effectiveStartDate
+          : data.onsetDate === undefined
+            ? current.onsetDate
+            : data.onsetDate,
         resolvedAt: status === "resolved" ? (current.resolvedAt ?? now) : null,
         updatedByUserId: this.context.actor.id,
         updatedAt: now,
@@ -364,7 +478,7 @@ export class NativeStructuredRecords {
         requestId,
         reason: changed
           ? data.statusChangeReason!
-          : "Atualização de lista de segurança do paciente",
+          : (data.changeReason ?? "Atualização de lista de segurança do paciente"),
         type: "PatientSafetyEntryUpdated.v1",
       },
     );

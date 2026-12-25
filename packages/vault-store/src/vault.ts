@@ -2477,6 +2477,11 @@ class UnlockedVault {
     return this.withKey("clinical-archive/v1", work);
   }
 
+  /** Coarse cache invalidator for in-process readers; exact clinical sources are rechecked on any change. */
+  verifiedFactRoot(): string {
+    return this.read(() => this.verifyInternal(true).checkpoint.merkleRoot);
+  }
+
   clinicalArchiveIdentity() {
     return {
       vaultId: this.vaultId,

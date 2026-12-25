@@ -1,3 +1,4 @@
+import { ReturnReviewPanel } from "./care-plan-panel";
 import { RevisionHistory, SelectedDocumentRevisionHistory } from "./revision-history";
 import {
   classifyHandoverResource,
@@ -874,6 +875,9 @@ function ActiveEncounterWorkspace({
                   {aiNote.isError && <p role="alert">{aiNote.error.message}</p>}
                 </div>
               </details>
+            )}
+            {active.status === "in_progress" && tab.kind === "information" && (
+              <ReturnReviewPanel patientId={patient.id} consultationId={active.id} />
             )}
             <ConsultationPanel
               encounter={active}

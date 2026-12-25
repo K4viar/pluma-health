@@ -1,3 +1,4 @@
+import { CarePlanPanel } from "./care-plan-panel";
 import { invalidateWorkspaceKey } from "../../lib/invalidate-directory";
 import type {
   PatientExtendedProfile,
@@ -15,7 +16,6 @@ import {
   Input,
   Panel,
   SectionHeader,
-  Select,
   Textarea,
 } from "../../components/ui/primitives";
 import { queryKeys, updatePatient } from "../../lib/api";
@@ -166,6 +166,7 @@ export function PatientExtendedPanel({
           )}
         </div>
       </Panel>
+      {profile && <CarePlanPanel key={patient.id} patientId={patient.id} canWrite={canWrite} />}
       {profile && <ProfileSections profile={profile} canWrite={canWrite} />}
       {confirmDialog}
       {contact && (
@@ -325,8 +326,6 @@ function AcquisitionDialog({
   );
 }
 
-const goalLabels = { active: "Em andamento", achieved: "Atingida", paused: "Pausada" };
-
 type CompanionRow = PatientExtendedProfile["companions"][number] & { rowId: string };
 type ProfileDraftBase = Omit<PatientExtendedProfile, "companions"> & { companions: CompanionRow[] };
 
@@ -339,13 +338,13 @@ function ProfileSections({
 }) {
   type Fields = Pick<
     ProfileDraftBase,
-    "familyHistory" | "consentNotes" | "companions" | "vaccines" | "careGoals"
+    "familyHistory" | "consentNotes" | "companions" | "vaccines"
   >;
   const [draft, setDraft] = useState<{
     base: ProfileDraftBase;
     changes: Partial<Fields>;
   } | null>(null);
-  const { familyHistory, consentNotes, companions, vaccines, careGoals } = draft
+  const { familyHistory, consentNotes, companions, vaccines } = draft
     ? { ...draft.base, ...draft.changes }
     : {
         ...profile,
@@ -556,100 +555,6 @@ function ProfileSections({
                 >
                   <X size={15} />
                   Remover acompanhante
-                </Button>
-              )}
-            </div>
-          ))}
-        </Panel>
-        <Panel>
-          <SectionHeader
-            title="Metas de cuidado"
-            action={
-              canWrite && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() =>
-                    edit("careGoals", [
-                      ...careGoals,
-                      { id: newId(), title: "", status: "active", targetDate: null, notes: "" },
-                    ])
-                  }
-                >
-                  <Plus size={15} />
-                  Adicionar meta
-                </Button>
-              )
-            }
-          />
-          {!careGoals.length && (
-            <p className="text-sm text-clinical-muted">Nenhuma meta registrada.</p>
-          )}
-          {careGoals.map((row, i) => (
-            <div
-              key={row.id}
-              className="mb-3 grid gap-2 rounded-lg border border-clinical-border p-3 sm:grid-cols-2"
-            >
-              <Field label="Meta">
-                <Input
-                  required
-                  maxLength={200}
-                  value={row.title}
-                  onChange={(event) =>
-                    edit("careGoals", replaceAt(careGoals, i, { title: event.target.value }))
-                  }
-                />
-              </Field>
-              <Field label="Situação">
-                <Select
-                  value={row.status}
-                  onChange={(event) => {
-                    const status = event.target.value;
-                    if (status === "active" || status === "achieved" || status === "paused")
-                      edit("careGoals", replaceAt(careGoals, i, { status }));
-                  }}
-                >
-                  {Object.entries(goalLabels).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Data-alvo">
-                <Input
-                  type="date"
-                  value={row.targetDate ?? ""}
-                  onChange={(event) =>
-                    edit(
-                      "careGoals",
-                      replaceAt(careGoals, i, { targetDate: event.target.value || null }),
-                    )
-                  }
-                />
-              </Field>
-              <Field label="Observações">
-                <Input
-                  maxLength={500}
-                  value={row.notes}
-                  onChange={(event) =>
-                    edit("careGoals", replaceAt(careGoals, i, { notes: event.target.value }))
-                  }
-                />
-              </Field>
-              {canWrite && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() =>
-                    edit(
-                      "careGoals",
-                      careGoals.filter((_, index) => index !== i),
-                    )
-                  }
-                >
-                  <X size={15} />
-                  Remover meta
                 </Button>
               )}
             </div>

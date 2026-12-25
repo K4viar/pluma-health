@@ -1,3 +1,4 @@
+import { CarePlanPanel } from "./care-plan-panel";
 import { invalidatePatientDirectory } from "../../directory-query";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -33,19 +34,12 @@ const phoneKinds = [
   ["whatsapp", "WhatsApp"],
   ["other", "Outro"],
 ] as const;
-const goalStatuses = [
-  ["active", "Em andamento"],
-  ["achieved", "Atingida"],
-  ["paused", "Pausada"],
-] as const;
-
 type FormRow<T> = { key: string; value: T };
 type Profile = PatientExtendedProfile;
 type ProfileDraft = Omit<Profile, "additionalPhones" | "companions" | "vaccines" | "careGoals"> & {
   additionalPhones: FormRow<Profile["additionalPhones"][number]>[];
   companions: FormRow<Profile["companions"][number]>[];
   vaccines: FormRow<Profile["vaccines"][number]>[];
-  careGoals: FormRow<Profile["careGoals"][number]>[];
 };
 
 function beginDraft(profile: Profile): ProfileDraft {
@@ -54,7 +48,6 @@ function beginDraft(profile: Profile): ProfileDraft {
     additionalPhones: keyedContent(profile.additionalPhones),
     companions: keyedContent(profile.companions),
     vaccines: profile.vaccines.map((value) => ({ key: value.id, value })),
-    careGoals: profile.careGoals.map((value) => ({ key: value.id, value })),
   };
 }
 
@@ -91,13 +84,6 @@ function profileInput(draft: ProfileDraft): UpsertPatientExtendedProfileInput {
       name: value.name.trim(),
       dose: value.dose.trim(),
       administeredOn: value.administeredOn?.trim() || null,
-      notes: value.notes.trim(),
-    })),
-    careGoals: draft.careGoals.map(({ value }) => ({
-      id: value.id,
-      title: value.title.trim(),
-      status: value.status,
-      targetDate: value.targetDate?.trim() || null,
       notes: value.notes.trim(),
     })),
   };
@@ -248,19 +234,6 @@ function ReviewProfile({
           .join(" · "),
       )
       .join("\n");
-  const goals = (values: Profile["careGoals"]) =>
-    values
-      .map((item) =>
-        [
-          item.title,
-          goalStatuses.find(([status]) => status === item.status)?.[1] ?? item.status,
-          item.targetDate ? formatDate(item.targetDate) : "Sem data-alvo",
-          item.notes,
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      )
-      .join("\n");
   return (
     <>
       {profileFields.map(([key, label]) => (
@@ -285,11 +258,6 @@ function ReviewProfile({
         label="Vacinas"
         previous={vaccines(profile.vaccines)}
         next={vaccines(input.vaccines ?? profile.vaccines)}
-      />
-      <ReviewPair
-        label="Metas de cuidado"
-        previous={goals(profile.careGoals)}
-        next={goals(input.careGoals ?? profile.careGoals)}
       />
     </>
   );
@@ -398,11 +366,8 @@ export function ExtendedProfile({
   function prepareReview() {
     if (!draft || disabled) return;
     const input = profileInput(draft);
-    if (
-      input.vaccines?.some((item) => !validDate(item.administeredOn)) ||
-      input.careGoals?.some((item) => !validDate(item.targetDate))
-    ) {
-      setFailure("Confira as datas das vacinas e das metas de cuidado.");
+    if (input.vaccines?.some((item) => !validDate(item.administeredOn))) {
+      setFailure("Confira as datas das vacinas.");
       return;
     }
     const decoded = Schema.decodeUnknownResult(upsertPatientExtendedProfileInputSchema)(input);
@@ -701,99 +666,8 @@ export function ExtendedProfile({
           </ProfileEntry>
         ))}
       </Collection>
-      <Collection
-        title="Metas de cuidado"
-        empty={!values.careGoals.length}
-        addLabel="Adicionar meta"
-        disabled={disabled}
-        canWrite={canWrite}
-        onAdd={() => {
-          const id = hub.newRequestId();
-          edit((current) => ({
-            ...current,
-            careGoals: [
-              ...current.careGoals,
-              { key: id, value: { id, title: "", status: "active", targetDate: null, notes: "" } },
-            ],
-          }));
-        }}
-      >
-        {values.careGoals.map(({ key, value: item }, index) => (
-          <ProfileEntry
-            key={key}
-            title={`Meta ${index + 1}`}
-            summary={[item.title, goalStatuses.find(([status]) => status === item.status)?.[1]]
-              .filter(Boolean)
-              .join(" · ")}
-            initiallyOpen={!item.title}
-            canWrite={canWrite}
-          >
-            <Field
-              label="Título da meta"
-              value={item.title}
-              editable={!disabled}
-              maxLength={200}
-              error={item.title.trim() ? undefined : "Informe o título da meta."}
-              onChangeText={(title) =>
-                edit((current) => ({
-                  ...current,
-                  careGoals: replaceRow(current.careGoals, key, { title }),
-                }))
-              }
-            />
-            <SelectField
-              label="Situação da meta"
-              options={goalStatuses}
-              value={item.status}
-              disabled={disabled}
-              onChange={(status) =>
-                edit((current) => ({
-                  ...current,
-                  careGoals: replaceRow(current.careGoals, key, { status }),
-                }))
-              }
-            />
-            <DateField
-              label="Data-alvo"
-              value={item.targetDate}
-              disabled={disabled}
-              change={(targetDate) =>
-                edit((current) => ({
-                  ...current,
-                  careGoals: replaceRow(current.careGoals, key, { targetDate }),
-                }))
-              }
-            />
-            <Field
-              label="Observações da meta"
-              value={item.notes}
-              editable={!disabled}
-              maxLength={500}
-              multiline
-              onChangeText={(notes) =>
-                edit((current) => ({
-                  ...current,
-                  careGoals: replaceRow(current.careGoals, key, { notes }),
-                }))
-              }
-            />
-            {canWrite ? (
-              <Action
-                label={`Remover meta ${index + 1}`}
-                size="sm"
-                variant="danger"
-                disabled={disabled}
-                onPress={() =>
-                  edit((current) => ({
-                    ...current,
-                    careGoals: current.careGoals.filter((row) => row.key !== key),
-                  }))
-                }
-              />
-            ) : null}
-          </ProfileEntry>
-        ))}
-      </Collection>
+      <CarePlanPanel key={patient.id} props={props} />
+
       {canWrite ? (
         <Section title="Salvar perfil">
           {failure ? <Message error>{failure}</Message> : null}

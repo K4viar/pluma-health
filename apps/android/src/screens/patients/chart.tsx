@@ -126,7 +126,7 @@ function ClinicalHistory({
         ...context.labs.map((item): Entry => ({
           id: item.id,
           kind: "Laboratório",
-          title: `${labAnalyteLabel(item.analyte)} · ${labValueLabel(item.value, item.unit)}`,
+          title: `${item.pendingConflict ? "Versão comum anterior (em conflito): " : ""}${labAnalyteLabel(item.analyte)} · ${labValueLabel(item.value, item.unit)}`,
           date: item.measuredAt,
         })),
         ...context.vitals.map((item): Entry => ({
@@ -301,6 +301,7 @@ function RevisionsPanel({
   const targets: Target[] = [
     { type: "patient", id: patient.id, label: "Cadastro" },
     { type: "clinicalSummary", id: patient.id, label: "Resumo clínico" },
+    { type: "patientCarePlan", id: patient.id, label: "Plano longitudinal" },
     ...consultations.map((item): Target => ({
       type: "consultation",
       id: item.id,

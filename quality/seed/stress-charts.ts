@@ -74,16 +74,35 @@ function background(repo: NativeClinicalRepository, patient: Patient, index: num
         notes: "",
       },
     ],
-    careGoals: [
+    consentNotes: "Perfil inteiramente sintético.",
+  });
+  const carePlan = repo.workspaceOps.carePlan(patient.id);
+  repo.workspaceOps.confirmCarePlan(patient.id, {
+    confirmed: true,
+    requestId: crypto.randomUUID(),
+    expectedProfileHead: carePlan.profileHead,
+    expectedProfileUpdatedAt: carePlan.profileUpdatedAt,
+    changes: [
       {
-        id: crypto.randomUUID(),
-        title: "Revisar resultados no retorno",
-        status: "active",
-        targetDate: null,
-        notes: "",
+        operation: "create",
+        kind: "goal",
+        reason: "Meta sintética para teste",
+        item: {
+          id: crypto.randomUUID(),
+          title: "Revisar resultados no retorno",
+          status: "active",
+          targetDate: null,
+          notes: "",
+          course: {
+            source: { kind: "manual", basis: "not_specified" },
+            purpose: "",
+            plan: "",
+            effectiveStartDate: null,
+            effectiveEndDate: null,
+          },
+        },
       },
     ],
-    consentNotes: "Perfil inteiramente sintético.",
   });
 }
 
@@ -280,6 +299,7 @@ export function seedStressChart(
     if (visit === 0) {
       repo.structured.correctLab(patient.id, creatinine.id, {
         expectedRevision: creatinine.revision,
+        expectedSourceHead: creatinine.sourceHead,
         value: 1.01,
         reason: "Conferência do laudo sintético.",
       });

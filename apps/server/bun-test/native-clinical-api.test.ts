@@ -1075,6 +1075,7 @@ test("native clinical HTTP enforces cross-patient linkage, rejects invalid input
     (
       await api.send("/api/patients/" + patient.id + "/labs/" + lab.id, "PATCH", {
         expectedRevision: lab.revision,
+        expectedSourceHead: lab.sourceHead,
         reason: "Sem campos",
       })
     ).status,
@@ -1083,6 +1084,7 @@ test("native clinical HTTP enforces cross-patient linkage, rejects invalid input
     (
       await api.send("/api/patients/" + patient.id + "/labs/" + lab.id, "PATCH", {
         expectedRevision: lab.revision,
+        expectedSourceHead: lab.sourceHead,
         value: 1.8,
         reason: "ok",
       })
@@ -1092,6 +1094,7 @@ test("native clinical HTTP enforces cross-patient linkage, rejects invalid input
     (
       await api.send("/api/patients/" + foreign.id + "/labs/" + lab.id, "PATCH", {
         expectedRevision: lab.revision,
+        expectedSourceHead: lab.sourceHead,
         value: 1.8,
         reason: "Tentativa em outro paciente",
       })
@@ -1101,6 +1104,7 @@ test("native clinical HTTP enforces cross-patient linkage, rejects invalid input
   const patchBody = {
     requestId: crypto.randomUUID(),
     expectedRevision: lab.revision,
+    expectedSourceHead: lab.sourceHead,
     value: 1.8,
     reason: "Retificação conforme laudo oficial",
   };
@@ -1401,3 +1405,83 @@ test("a narrative is not an allergy; explicit reconciliation binds exactly the c
     Schema.decodeUnknownSync(prescriptionOutputSchema)(await originalRecord.json()).prescription,
   ).toEqual(prescription);
 }, 30000);
+
+test("manual laboratory records preserve exact points, detection limits and date-only collections across retries and corrections", async () => {
+  const api = await ready(),
+    patient = await api.patient();
+  const path = "/api/patients/" + patient.id + "/labs";
+  const intent = {
+    requestId: crypto.randomUUID(),
+    analyte: "Sódio",
+    value: { kind: "censored", operator: "<", threshold: 5 },
+    unit: "mmol/l",
+    measuredAt: "2025-03-01",
+  };
+  const send = async (data: object) => {
+    const response = await api.send(path, "POST", data);
+    expect(response.status, await response.clone().text()).toBe(201);
+    return Schema.decodeUnknownSync(VersionedEncounterLabResult)(await response.json());
+  };
+  const old = await send(intent);
+  expect(old).toMatchObject({
+    analyte: "sodium",
+    value: intent.value,
+    unit: "mmol/L",
+    measuredAt: "2025-03-01",
+  });
+  expect(old.sourceHead).toHaveLength(43);
+  const corrected = {
+    requestId: crypto.randomUUID(),
+    expectedRevision: old.revision,
+    expectedSourceHead: old.sourceHead,
+    value: 0,
+    reason: "Valor exato confirmado no laudo sintético",
+  };
+  const endpoint = path + "/" + old.id;
+  expect(
+    (await api.send(endpoint, "PATCH", { ...corrected, expectedSourceHead: undefined })).status,
+  ).toBe(409);
+  expect(
+    (await api.send(endpoint, "PATCH", { ...corrected, expectedSourceHead: "x".repeat(43) }))
+      .status,
+  ).toBe(409);
+  const response = await api.send(endpoint, "PATCH", corrected);
+  expect(response.status).toBe(200);
+  const next = Schema.decodeUnknownSync(VersionedEncounterLabResult)(await response.json());
+  expect(next).toMatchObject({ id: old.id, value: 0, revision: 2, measuredAt: "2025-03-01" });
+  expect(next.sourceHead).not.toBe(old.sourceHead);
+  expect(await send(intent)).toEqual(old);
+  const qualitative = await send({
+    ...intent,
+    requestId: crypto.randomUUID(),
+    analyte: "Sorologia sintética",
+    unit: null,
+    value: { kind: "qualitative", text: "Não reagente" },
+  });
+  expect(qualitative.unit).toBe(null);
+  expect(qualitative.value).toEqual({ kind: "qualitative", text: "Não reagente" });
+  expect(
+    (
+      await send({
+        ...intent,
+        requestId: crypto.randomUUID(),
+        analyte: "RNI",
+        unit: null,
+        value: 1,
+      })
+    ).analyte,
+  ).toBe("inr");
+  for (const invalid of [
+    { unit: null },
+    { unit: "mg/dL" },
+    { value: { kind: "qualitative", text: "<5" } },
+    { measuredAt: "2099-01-01" },
+    { measuredAt: "2025-02-30" },
+  ]) {
+    expect(
+      (await api.send(path, "POST", { ...intent, requestId: crypto.randomUUID(), ...invalid }))
+        .status,
+    ).toBe(400);
+  }
+  expect((await api.send(path, "POST", { ...intent, value: 5 })).status).toBe(409);
+}, 20000);

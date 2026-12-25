@@ -106,7 +106,12 @@ export function TimelinePanel({
       title: labAnalyteLabel(item.analyte),
       type: "Exame laboratorial",
       searchText: `${labAnalyteLabel(item.analyte)} ${labValueLabel(item.value, item.unit)}`,
-      body: <p>{labValueLabel(item.value, item.unit)}</p>,
+      body: (
+        <p>
+          {item.pendingConflict ? "Versão comum anterior (correções divergentes): " : ""}
+          {labValueLabel(item.value, item.unit)}
+        </p>
+      ),
     })),
     ...acceptedScores.map((item) => ({
       id: item.scoreId,

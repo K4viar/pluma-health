@@ -1,3 +1,14 @@
+import { currentLabTimeline, labReceipt } from "./lab-readers";
+import {
+  labAvailableAt,
+  latestLabsByAnalyte,
+  listPatientLabTimeline,
+} from "@pluma/projections/longitudinal";
+import { labUnitCompatible } from "@pluma/contracts/clinical/lab-measurement";
+import type { CarePlanCommand } from "@pluma/contracts/clinical/care-plan";
+import { carePlanView, updateCarePlan, requireUnconflicted } from "./care-plan";
+import { buildReturnReview } from "./return-review";
+import { examTrackingPending } from "./exam-order-tracking";
 import { createHash, randomBytes } from "node:crypto";
 import { Record as EffectRecord, Schema } from "effect";
 import type { ClinicalRecord, ClinicalEntity } from "@pluma/clinical-facts/record";
@@ -262,9 +273,41 @@ export class NativeWorkspaceOps {
     );
   }
 
+  carePlan(patientId: string) {
+    const record = this.context.find("patientExtended", patientId);
+    return carePlanView(
+      this.getExtendedProfile(patientId),
+      record?.revision.head ?? null,
+      Boolean(record && this.context.vault.readStreamConflict(record.streamId)),
+    );
+  }
+  confirmCarePlan(patientId: string, command: CarePlanCommand) {
+    return updateCarePlan(this.context, this.getExtendedProfile(patientId), command);
+  }
+  returnReview(patientId: string, consultationId: string) {
+    return buildReturnReview(
+      this.context,
+      patientId,
+      consultationId,
+      this.carePlan(patientId),
+      this.listPendingItems({ patientId, status: "open" }),
+    );
+  }
+  reviewedExtendedProfile(patientId: string) {
+    const record = this.context.find("patientExtended", patientId);
+    if (record) requireUnconflicted(this.context, record.streamId);
+    return this.getExtendedProfile(patientId);
+  }
   upsertExtendedProfile(patientId: string, input: UpsertPatientExtendedProfileInput) {
     const previous = this.getExtendedProfile(patientId);
     this.context.expected(previous.updatedAt, input.expectedUpdatedAt);
+    const record = this.context.find("patientExtended", patientId);
+    if (record) requireUnconflicted(this.context, record.streamId);
+    if (
+      input.careGoals &&
+      this.context.intent(input.careGoals) !== this.context.intent(previous.careGoals)
+    )
+      throw new AppError("Confirme a alteração de metas no plano longitudinal.", 409);
     const fields = {
       cns: input.cns ?? previous.cns,
       maritalStatus: input.maritalStatus ?? previous.maritalStatus,
@@ -460,13 +503,20 @@ export class NativeWorkspaceOps {
       filter.patientId,
     );
     const existing = new Set(records.map(({ entityId }) => entityId));
+    const tracked = examTrackingPending(this.context, filter.patientId);
+    const ids = new Set(tracked.map((item) => item.id));
     const rows = [
-      ...records.filter(({ deleted }) => !deleted).map(({ entity }) => entity),
+      ...tracked,
+      ...records
+        .filter(({ deleted, entityId }) => !deleted && !ids.has(entityId))
+        .map(({ entity }) => entity),
       // A materialized override (even a tombstone) takes precedence by ID
       // globally, including when an operator moved it to a different patient.
       ...this.automaticPendingItems(filter.patientId).filter(
         ({ id }) =>
-          !existing.has(id) && (!filter.patientId || !this.context.find("pendingItem", id)),
+          !ids.has(id) &&
+          !existing.has(id) &&
+          (!filter.patientId || !this.context.find("pendingItem", id)),
       ),
     ];
 
@@ -528,6 +578,8 @@ export class NativeWorkspaceOps {
   }
 
   private pendingItem(id: string) {
+    if (this.context.find("examOrderItem", id))
+      throw new AppError("Use o acompanhamento do exame para alterar esta pendência.", 409);
     const record = this.context.find("pendingItem", id);
     if (record && !record.deleted) return record.entity;
     if (!record) {
@@ -788,6 +840,8 @@ export class NativeWorkspaceOps {
   }
 
   restoreFromTrash(entityType: TrashEntityType, entityId: string) {
+    if (entityType === "pendingItem" && this.context.find("examOrderItem", entityId))
+      throw new AppError("Este item pertence ao acompanhamento de exames.", 409);
     if (entityType === "patient") {
       this.restoreArchivedPatient(entityId);
       return;
@@ -1013,6 +1067,9 @@ export class NativeWorkspaceOps {
   }
 
   caseSummary(patientId: string) {
+    return this.prepareCaseSummary(patientId).summary;
+  }
+  prepareCaseSummary(patientId: string) {
     this.context.writePermission();
     const patient = this.context.patient(patientId);
     const summary = this.context.find("clinicalSummary", patientId)?.entity;
@@ -1056,51 +1113,51 @@ export class NativeWorkspaceOps {
       .map(({ entity }) => entity)
       .filter(({ takenAt }) => Date.parse(takenAt) <= Date.now())
       .toSorted((a, b) => Date.parse(b.takenAt) - Date.parse(a.takenAt))[0];
-    const labs = this.context
-      .list("labResult", patientId)
-      .map(({ entity }) => entity)
-      .filter(({ measuredAt }) => Date.parse(measuredAt) <= Date.now())
-      .toSorted((a, b) => Date.parse(b.measuredAt) - Date.parse(a.measuredAt));
-    const analytes = new Set<string>();
-    const latestLabs = labs.filter(({ analyte }) => {
-      const key = searchable(analyte);
-      if (analytes.has(key)) return false;
-      analytes.add(key);
-      return true;
-    });
+    const now = Date.now();
+    const timeline = currentLabTimeline(listPatientLabTimeline(this.context.vault, patientId));
+    const labs = timeline
+      .filter((entry) => labAvailableAt(entry, now))
+      .map(({ lab, latest }) => ({ ...lab, latest }));
+    const latestLabs = [...latestLabsByAnalyte(labs, (lab) => lab.latest).values()];
     const encounters = this.context
       .list("consultation", patientId)
       .map(({ entity }) => entity)
       .toSorted(timeOrder);
     return {
-      ageYears,
-      sex: patient.sexGender,
-      activeProblems: scrub(summary?.activeProblems ?? ""),
-      allergies: scrub(summary?.allergies ?? ""),
-      medications: scrub(summary?.currentMedications ?? ""),
-      latestVitals: vital
-        ? {
-            bloodPressure: /^\s*\d{1,3}\s*\/\s*\d{1,3}\s*$/u.test(vital.bloodPressure)
-              ? vital.bloodPressure
-              : "",
-            heartRateBpm: vital.heartRateBpm,
-            respiratoryRateBpm: vital.respiratoryRateBpm ?? null,
-            weightKg: vital.weightKg,
-            heightCm: vital.heightCm,
-            bmi: vital.bmi,
-            temperatureC: vital.temperatureC,
-            oxygenSaturationPercent: vital.oxygenSaturationPercent,
-          }
-        : null,
-      latestLabs: latestLabs.flatMap((lab) =>
-        typeof lab.value === "number" && lab.unit
-          ? [{ analyte: scrub(lab.analyte), value: lab.value, unit: scrub(lab.unit) }]
-          : [],
-      ),
-      encounters: encounters.map(({ status, modality }) => ({
-        status,
-        modality: modality ?? null,
-      })),
+      labSource: labReceipt(this.context, patientId, timeline),
+      summary: {
+        ageYears,
+        sex: patient.sexGender,
+        activeProblems: scrub(summary?.activeProblems ?? ""),
+        allergies: scrub(summary?.allergies ?? ""),
+        medications: scrub(summary?.currentMedications ?? ""),
+        latestVitals: vital
+          ? {
+              bloodPressure: /^\s*\d{1,3}\s*\/\s*\d{1,3}\s*$/u.test(vital.bloodPressure)
+                ? vital.bloodPressure
+                : "",
+              heartRateBpm: vital.heartRateBpm,
+              respiratoryRateBpm: vital.respiratoryRateBpm ?? null,
+              weightKg: vital.weightKg,
+              heightCm: vital.heightCm,
+              bmi: vital.bmi,
+              temperatureC: vital.temperatureC,
+              oxygenSaturationPercent: vital.oxygenSaturationPercent,
+            }
+          : null,
+        latestLabs: latestLabs.flatMap((lab) =>
+          lab &&
+          typeof lab.value === "number" &&
+          lab.unit &&
+          labUnitCompatible(lab.analyte, lab.value, lab.unit)
+            ? [{ analyte: scrub(lab.analyte), value: lab.value, unit: scrub(lab.unit) }]
+            : [],
+        ),
+        encounters: encounters.map(({ status, modality }) => ({
+          status,
+          modality: modality ?? null,
+        })),
+      },
     };
   }
   recordCaseExport(patientId: string) {

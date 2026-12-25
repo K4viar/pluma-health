@@ -10,7 +10,7 @@ function extract(first: string, ...pages: string[]) {
   return extractReportLabs(
     { pages: [page(first, 1), ...pages.map((text, index) => page(text, index + 2))] },
     "synthetic-report",
-  );
+  ).rows;
 }
 
 test("Portuguese report values retain raw evidence, explicit units and collection date", () => {
@@ -51,7 +51,7 @@ test("Portuguese report values retain raw evidence, explicit units and collectio
 
 test("missing fields and ambiguous values stay unresolved without inferring report metadata", () => {
   const rows = extract(
-    "Emissão: 12/12/2024\nColeta: 31/02/2024\nUreia: 38 mg/dLX\nPCR: Não reagente\nAlbumina: 4,1 g/dL\nCreatinina: <0,5 mg/dL\nCreatinina: 0,6-1,2 mg/dL\nTSH: Referência: 2,4\nBilirrubina total: 1.234 mg/dL",
+    "Emissão: 12/12/2024\nColeta: 31/02/2024\nUreia: 38 mg/dLX\nProteína C reativa: Não reagente\nAlbumina: 4,1 g/dL\nCreatinina: <0,5 mg/dL\nCreatinina: 0,6-1,2 mg/dL\nTSH: Referência: 2,4\nBilirrubina total: 1.234 mg/dL",
   );
   expect(
     rows.map(({ analyte, value, unit, collectionDate, collectionEvidence }) => [
@@ -64,10 +64,11 @@ test("missing fields and ambiguous values stay unresolved without inferring repo
   ).toEqual([
     ["urea", 38, null, null, null],
     ["crp", { kind: "qualitative", text: "Não reagente" }, null, null, null],
+    ["creatinine", { kind: "censored", operator: "<", threshold: 0.5 }, "mg/dL", null, null],
   ]);
   expect(extract("Coleta: 01/01/2024\nINR: 0,9", "Coleta: 02/01/2024")[0]).toMatchObject({
     unit: null,
-    collectionDate: null,
+    collectionDate: "2024-01-01",
   });
   for (const report of [
     "Coleta: 01/01/2024; Coleta: 02/01/2024\nINR: 0,9",
@@ -125,9 +126,191 @@ test("scientific-notation leukocyte units and nonstandard thousands-dot hematolo
     refineLabLabels(report, {}).pipe(Effect.provide(registry)),
   );
   expect(model.doGenerateCalls).toHaveLength(1);
-  const rows = extractReportLabs(report, "synthetic-report", aliases);
+  const { rows } = extractReportLabs(report, "synthetic-report", aliases);
   expect(rows.map(({ analyte, value, unit }) => [analyte, value, unit])).toEqual([
     ["platelets", 182000, "células/mm³"],
     ["leukocytes", 8400, "células/mm³"],
   ]);
+});
+
+test("a result is not the first number in a range, past section or collapsed table", () => {
+  const { rows, reviewSummary } = extractReportLabs(
+    {
+      pages: [
+        page(
+          [
+            "Data da coleta: 10/12/2025",
+            "Creatinina 0,7 mg/dL - 1,2 mg/dL",
+            "Creatinina: 1,2 mg/dL Referência: 0,6 a 1,1",
+            "Resultados anteriores (11/2024)",
+            "Data da coleta: 11/11/2024",
+            "Creatinina: 2,4 mg/dL",
+          ].join("\n"),
+          1,
+        ),
+        page(
+          [
+            "Ureia: 55 mg/dL",
+            "Resultados atuais",
+            "Coleta: 11/12/2025",
+            "Analito | Resultado anterior | Resultado atual | Referência",
+            "Creatinina | 2,4 mg/dL | 1,0 mg/dL | 0,6 a 1,1",
+            "Creatinina 2,4 mg/dL 1,0 mg/dL",
+          ].join("\n"),
+          2,
+        ),
+      ],
+    },
+    "report",
+  );
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toMatchObject({
+    value: 1.2,
+    line: 3,
+    collectionDate: "2025-12-10",
+    referenceRange: "0,6 a 1,1",
+  });
+  expect(rows[1]).toMatchObject({
+    value: 1,
+    line: 5,
+    collectionDate: "2025-12-11",
+    priorResultText: "2,4 mg/dL",
+    evidence: { page: 2, excerpt: "Creatinina | 2,4 mg/dL | 1,0 mg/dL | 0,6 a 1,1" },
+  });
+  expect(reviewSummary.counts).toMatchObject({ prior_or_reference: 3, ambiguous_result: 2 });
+  const collapsed = extract("Analito Resultado anterior Resultado atual\nCreatinina: 2,4 mg/dL");
+  expect(collapsed).toEqual([]);
+});
+
+test("non-point values, zero, unreadable pages and exact counts survive review limits", () => {
+  const { rows, reviewSummary } = extractReportLabs(
+    {
+      pages: [
+        page(
+          [
+            "Coleta: 02/01/2026",
+            "PCR: <0,5 mg/L",
+            "INR: 0",
+            "TFGe: >=90 mL/min/1,73m²",
+            ...Array(79).fill("Ureia: 38 mg/dL"),
+            "X".repeat(1001),
+          ].join("\n"),
+          1,
+        ),
+        page("", 2),
+      ],
+    },
+    "r",
+  );
+  expect(rows.slice(0, 3).map((r) => r.value)).toEqual([
+    { kind: "censored", operator: "<", threshold: 0.5 },
+    0,
+    { kind: "censored", operator: "≥", threshold: 90 },
+  ]);
+  expect(reviewSummary).toMatchObject({
+    currentCandidates: 80,
+    counts: { candidate_limit: 2, long_line: 1, blank_page: 1 },
+  });
+  const capped = extractReportLabs(
+    { pages: [page(Array(170).fill("Ureia: 38 mg/dL").join("\n"), 1)] },
+    "r",
+  ).reviewSummary;
+  expect(capped.notices).toHaveLength(80);
+  expect(capped.unlistedNotices).toBe(90);
+  expect(capped.counts.candidate_limit).toBe(90);
+});
+test("a generic results label cannot reclassify a historical section, nor inherit an unreadable date", () => {
+  const rows = extract(
+    "Coleta: 12/12/2024\nHistórico\nResultados\nAnalito | Resultado\nCreatinina | 1 mg/dL",
+    "Resultados atuais\nColeta: ilegível\nPCR: ≤0,5 mg/L",
+  );
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    analyte: "crp",
+    value: { kind: "censored", operator: "≤", threshold: 0.5 },
+    collectionDate: null,
+  });
+  expect(extract("Creatinina: 2 Mg/dL")[0]?.unit).toBeNull();
+});
+
+test("explicit unit and prior columns preserve empty positions and current value", () => {
+  const rows = extract(
+    "Analito\tResultado anterior\tResultado atual\tUnidade\tReferência\nCreatinina\t\t0,9\tmg/dL\t0,6 a 1,1",
+  );
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    value: 0.9,
+    unit: "mg/dL",
+    priorResultText: null,
+    referenceRange: "0,6 a 1,1",
+    line: 2,
+  });
+});
+
+test("collection evidence cannot point back from a later header or cross a historical section", () => {
+  const rows = extract(
+    "PCR: 4 mg/L\nColeta: 02/03/2024\nUreia: 40 mg/dL\nHistórico\nPCR: 10 mg/L",
+    "Resultados atuais\nPCR: 6 mg/L",
+  );
+  expect(rows.map((r) => [r.analyte, r.collectionDate])).toEqual([
+    ["crp", null],
+    ["urea", "2024-03-02"],
+    ["crp", null],
+  ]);
+});
+
+test("qualified reference headings stay out of the current block; ambiguous scaled counts are not magnified", () => {
+  for (const heading of [
+    "Valores de referência: adultos",
+    "Referência (adultos)",
+    "Intervalos de referência: jejum",
+    "VR: adultos",
+    "Ref. (crianças)",
+  ]) {
+    const text =
+      "Coleta: 05/01/2025\n" +
+      heading +
+      "\nCreatinina: 1,1 mg/dL\nResultados atuais\nColeta: 06/01/2025\nUreia: 40 mg/dL";
+    const { rows, reviewSummary } = extractReportLabs(
+      { pages: [page(text, 1)] },
+      "synthetic-report",
+    );
+    expect(rows.map((r) => [r.analyte, r.value, r.collectionDate])).toEqual([
+      ["urea", 40, "2025-01-06"],
+    ]);
+    expect(reviewSummary.counts.prior_or_reference).toBe(1);
+  }
+  const text = [
+    "Coleta: 05/01/2025",
+    "Leucócitos: 6.200 10³/µL",
+    "Plaquetas: <150.000 x10³/mm³",
+    "Leucócitos: 6.200",
+    "Plaquetas: 150.000 /mm3",
+    "Leucócitos: 6.200 /µL",
+    "Leucócitos: 6,2 10³/µL",
+  ].join("\n");
+  const { rows, reviewSummary } = extractReportLabs({ pages: [page(text, 1)] }, "synthetic-report");
+  expect(rows.map((r) => [r.analyte, r.value, r.unit])).toEqual([
+    ["platelets", 150000, "células/mm³"],
+    ["leukocytes", 6200, "células/µL"],
+    ["leukocytes", 6.2, "10³/µL"],
+  ]);
+  expect(reviewSummary.counts.ambiguous_result).toBe(3);
+});
+
+test("bare PCR without a CRP concentration unit is not mapped to C-reactive protein", () => {
+  const text = [
+    "Coleta: 05/01/2025",
+    "Biologia molecular: pesquisa sintética",
+    "PCR: Detectado",
+    "PCR: 28",
+    "PCR: 12 mg/L",
+    "Proteína C reativa: Não reagente",
+  ].join("\n");
+  const { rows, reviewSummary } = extractReportLabs({ pages: [page(text, 1)] }, "synthetic-report");
+  expect(rows.map((r) => [r.analyte, r.value])).toEqual([
+    ["crp", 12],
+    ["crp", { kind: "qualitative", text: "Não reagente" }],
+  ]);
+  expect(reviewSummary.counts.ambiguous_result).toBe(2);
 });

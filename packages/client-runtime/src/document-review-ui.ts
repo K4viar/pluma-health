@@ -1,4 +1,5 @@
 import type {
+  DocumentReuseSource,
   DocumentMode,
   DocumentLayoutSnapshot,
   ConfirmDocumentReview,
@@ -11,6 +12,13 @@ import type {
 import { stableJsonStringify } from "@pluma/shared/json";
 import { isValidCpf } from "@pluma/contracts/patient";
 
+export function assertReviewedReuse(
+  actual: DocumentReuseSource | undefined,
+  expected: DocumentReuseSource | null | undefined,
+) {
+  if (stableJsonStringify(actual ?? null) !== stableJsonStringify(expected ?? null))
+    throw new Error("A origem revisada não corresponde ao documento solicitado.");
+}
 export type DocumentReviewSubject = { name: string; cpf: string | null; sourceHead: string | null };
 
 export type ReviewOptions = {
@@ -182,6 +190,11 @@ export function canonicalReviewSections(result: DocumentReviewResult) {
         ? [`Origem: proposta de IA revisada · protocolo ${snapshot.provenance.protocolId}`]
         : [`Origem: revisão de prescrição de protocolo ${snapshot.provenance.protocolId}`]),
 
+    ...(snapshot.reuseSource
+      ? [
+          `Novo documento a partir de ${snapshot.reuseSource.kind === "prescription" ? "receita" : "solicitação"} anterior: ${snapshot.reuseSource.sourceId} · versão ${snapshot.reuseSource.sourceHead}. A confirmação não altera a origem.`,
+        ]
+      : []),
     `Vínculo do editor: ${snapshot.editorScope.kind === "active" ? "atendimento atual" : "fora de atendimento"}`,
     ...(snapshot.target.operation === "create"
       ? []
@@ -368,6 +381,8 @@ export function assertConfirmedRxReview(
     value.kind !== "prescription" ||
     value.entity.patientId !== snapshot.editorScope.patientId ||
     value.entity.issue?.reviewId !== reviewed.reviewId ||
+    stableJsonStringify(value.entity.issue?.reuseSource ?? null) !==
+      stableJsonStringify(snapshot.reuseSource ?? null) ||
     value.entity.sourceHead !== value.sourceHead ||
     (snapshot.target.operation === "amend" && value.entity.id !== snapshot.target.id) ||
     stableJsonStringify(value.entity.medications) !==

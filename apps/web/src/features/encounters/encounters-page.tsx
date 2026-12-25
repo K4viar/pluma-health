@@ -1,3 +1,5 @@
+import { clinicalVisitTypes, type ClinicalVisitType } from "@pluma/contracts/clinical/library";
+import { richTextToPlainText } from "@pluma/shared/rich-text";
 import { listLibraryTemplates } from "../../lib/api/library";
 import type {
   EncounterModality,
@@ -567,7 +569,8 @@ function StartEncounterDialog({
   const [patientId, setPatientId] = useState("");
   const [modality, setModality] = useState<EncounterModality>("in_person");
   const [audio, setAudio] = useState(false);
-  const [templateId, setTemplateId] = useState<string>();
+  const [selected, setSelected] = useState<{ id: string; revision: string } | null>(null);
+  const [visitType, setVisitType] = useState<ClinicalVisitType | null>(null);
   const [context, setContext] = useState("");
   const [title, setTitle] = useState("");
   const search = useDebouncedValue(name.trim(), 200);
@@ -580,8 +583,17 @@ function StartEncounterDialog({
     queryKey: [...queryKeys.clinicalLibraryRoot, "templates"],
     queryFn: () => listLibraryTemplates(),
   });
-  const effectiveTemplateId =
-    templateId ?? templates.data?.find(({ isDefault }) => isDefault)?.id ?? "";
+  const available = templates.data?.filter(
+    (item) =>
+      !item.purposeTemplate &&
+      (!item.workflow ||
+        (item.workflow.kind === "evolution" &&
+          (!item.workflow.visitTypes.length ||
+            (!!visitType && item.workflow.visitTypes.includes(visitType))))),
+  );
+  const selectedTemplate = available?.find(
+    (item) => item.id === selected?.id && item.contentRevision === selected?.revision,
+  );
   const start = useMutation({
     mutationFn: () =>
       startConsultation({
@@ -590,7 +602,11 @@ function StartEncounterDialog({
         modality,
         title: title.trim() || undefined,
         backgroundContext: context.trim(),
-        templateId: effectiveTemplateId || null,
+        visitType,
+        templateId: selectedTemplate?.id ?? null,
+        ...(selectedTemplate?.contentRevision && {
+          expectedTemplateContentRevision: selectedTemplate.contentRevision,
+        }),
       }),
     onSuccess: ({ consultation }) => onStarted(consultation, audio),
   });
@@ -669,6 +685,24 @@ function StartEncounterDialog({
             </Select>
           </Field>
         </div>
+        <Field label="Tipo de consulta">
+          <Select
+            value={visitType ?? ""}
+            onChange={(event) => {
+              setVisitType(
+                clinicalVisitTypes.find(([id]) => id === event.target.value)?.[0] ?? null,
+              );
+              setSelected(null);
+            }}
+          >
+            <option value="">Não informado</option>
+            {clinicalVisitTypes.map(([id, visitLabel]) => (
+              <option key={id} value={id}>
+                {visitLabel}
+              </option>
+            ))}
+          </Select>
+        </Field>
         {templates.error && (
           <p role="alert" className="text-sm text-clinical-danger-ink">
             Não foi possível carregar os modelos. Você pode iniciar com a evolução em branco ou{" "}
@@ -684,12 +718,17 @@ function StartEncounterDialog({
         )}
         <Field label="Modelo inicial">
           <Select
-            value={effectiveTemplateId}
+            value={selectedTemplate?.id ?? ""}
             disabled={templates.isPending}
-            onChange={(event) => setTemplateId(event.target.value)}
+            onChange={(event) => {
+              const item = available?.find((t) => t.id === event.target.value);
+              setSelected(
+                item?.contentRevision ? { id: item.id, revision: item.contentRevision } : null,
+              );
+            }}
           >
             <option value="">Evolução em branco</option>
-            {templates.data?.map((template) => (
+            {available?.map((template) => (
               <option key={template.id} value={template.id}>
                 {template.isFavorite ? "★ " : ""}
                 {template.title}
@@ -698,6 +737,14 @@ function StartEncounterDialog({
             ))}
           </Select>
         </Field>
+        {selectedTemplate && (
+          <p className="whitespace-pre-wrap text-sm">
+            Conteúdo inicial a conferir: {richTextToPlainText(selectedTemplate.contentJson)}
+          </p>
+        )}
+        {selected && !selectedTemplate && (
+          <p role="alert">O modelo mudou. Selecione novamente ou inicie em branco.</p>
+        )}
         <Field label="Título do atendimento">
           <Input
             value={title}

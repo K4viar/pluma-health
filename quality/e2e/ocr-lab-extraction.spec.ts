@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import type { BrowserContext } from "@playwright/test";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { LabExtractionProposal } from "@pluma/contracts/ai/ocr";
@@ -213,6 +214,9 @@ test("reviewed local OCR writes labs shared immediately with the deterministic r
     const proposal = await extract();
     const creatinine = dialog.getByRole("group", { name: "Creatinina sérica" });
     const hemoglobin = dialog.getByRole("group", { name: "Hemoglobina" });
+    const includeHemoglobin = hemoglobin.getByRole("checkbox", { name: "Incluir resultado" });
+    await expect(includeHemoglobin).not.toBeChecked();
+    await includeHemoglobin.check();
     await expect(hemoglobin.getByLabel("Unidade · ausente no laudo")).toBeVisible();
     const confirm = dialog.getByRole("button", {
       name: "Confirmar e salvar exames no prontuário",
@@ -220,6 +224,7 @@ test("reviewed local OCR writes labs shared immediately with the deterministic r
     });
     await expect(confirm).toBeDisabled();
     await hemoglobin.getByRole("checkbox", { name: "Incluir resultado" }).uncheck();
+    await creatinine.getByRole("checkbox", { name: "Incluir resultado" }).check();
     await creatinine.getByLabel("Valor", { exact: true }).fill("3,20");
     await expect(confirm).toBeEnabled();
     const bounds = await dialog.boundingBox();
@@ -298,5 +303,87 @@ test("reviewed local OCR writes labs shared immediately with the deterministic r
   } finally {
     await context.close();
     await fixture.close();
+  }
+});
+
+test("an incomplete OCR review starts empty and archives only the explicitly selected result", async ({
+  browser,
+  native,
+}) => {
+  const context = await browser.newContext({ baseURL: native.webUrl });
+  try {
+    const page = await context.newPage();
+    await setupFirstAdmin(page);
+    await signInAsAdmin(page);
+    const created = await page.request.post(native.apiUrl + "/api/patients", {
+      headers: { Origin: native.webUrl },
+      data: {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Paciente Revisão Parcial",
+          documentId: "52998224725",
+          sexGender: "female",
+          dateOfBirth: "1975-05-12",
+        },
+      },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(await created.json());
+    await page.goto(native.webUrl + "/patients/" + patient.id + "?tab=exames");
+    await page.getByRole("button", { name: "Importar laudo (PDF ou foto)", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Importar laudo (PDF ou foto)" });
+    // Stub recognition only. Real server extracts rows, validates the review
+    // lease and archives the uploaded bytes; this is not an OCR accuracy test.
+    await page.route("**/labs/extract-from-file", async (route) => {
+      await route.continue({
+        postData: JSON.stringify({
+          ...route.request().postDataJSON(),
+          deviceOcrReport: {
+            pages: [
+              {
+                page: 1,
+                text: "Coleta: 01/02/2024\nPCR: <0,5 mg/L\nGlicemia: 10 mg/dL - 50 mg/dL\nResultados anteriores\nPCR: 9 mg/L",
+                blocks: [],
+              },
+            ],
+          },
+        }),
+      });
+    });
+    await dialog.getByLabel("Arquivo do laudo").setInputFiles({
+      name: "revisao.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.7\nSynthetic upload for review UI"),
+    });
+    const include = dialog.getByRole("checkbox", { name: "Incluir resultado", exact: true });
+    const confirm = dialog.getByRole("button", { name: "Confirmar e salvar exames no prontuário" });
+    await expect(include).not.toBeChecked();
+    await expect(confirm).toBeDisabled();
+    await dialog.getByText("Linhas excluídas ou com ressalvas", { exact: false }).click();
+    await expect(dialog.getByText(/Anterior ou referência.*PCR: 9 mg\/L/u)).toBeVisible();
+    await include.check();
+    await expect(dialog.getByRole("textbox", { name: "Valor", exact: true })).toHaveValue("<0,5");
+    await expect(confirm).toBeDisabled();
+    await dialog
+      .getByRole("checkbox", { name: "Conferi a leitura parcial e as omissões no original." })
+      .check();
+    const saved = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/approve"),
+    );
+    await confirm.click();
+    const response = await saved;
+    expect(response.status(), await response.text()).toBe(201);
+    const records = Schema.decodeUnknownSync(Schema.Array(VersionedEncounterLabResult))(
+      await response.json(),
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      analyte: "crp",
+      value: { kind: "censored", operator: "<", threshold: 0.5 },
+      ocrSource: { line: 2, reviewCoverage: { partialReviewAcknowledged: true } },
+    });
+    await expect(dialog).toBeHidden();
+  } finally {
+    await context.close();
   }
 });
