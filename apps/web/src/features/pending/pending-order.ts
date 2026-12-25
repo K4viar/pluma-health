@@ -26,7 +26,7 @@ function urgencyBand(item: OrderablePending, now: Date): number {
   return due <= endOfToday.getTime() ? 1 : 2;
 }
 
-export function comparePendingItems(
+function comparePendingItems(
   a: OrderablePending,
   b: OrderablePending,
   now: Date = new Date(),
@@ -47,5 +47,5 @@ export function sortPendingItems<T extends OrderablePending>(
   items: readonly T[],
   now: Date = new Date(),
 ): T[] {
-  return [...items].sort((a, b) => comparePendingItems(a, b, now));
+  return items.toSorted((a, b) => comparePendingItems(a, b, now));
 }

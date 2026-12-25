@@ -569,7 +569,7 @@ export function PrescriptionPanel({
       </div>
 
       <details className="mb-3 text-sm text-clinical-muted">
-        <summary className="min-h-10 cursor-pointer py-2 list-none rounded-sm py-1 focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+        <summary className="min-h-10 cursor-pointer list-none rounded-sm py-2 focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
           O Pluma não integra o SNCR — receitas controladas ou com retenção exigem receituário
           regulamentar. <span className="font-medium text-clinical-primary">Ver detalhes</span>
         </summary>
@@ -941,7 +941,7 @@ export function PrescriptionPanel({
               </Button>
               {allergyWarnings.length > 0 ? (
                 <p className="self-center text-sm font-medium text-clinical-warning-ink">
-                  Alergia estruturada detectada — a emissão será bloqueada.
+                  Possível alergia. A emissão será bloqueada se a revisão confirmar o conflito.
                 </p>
               ) : null}
               {editingId ? (

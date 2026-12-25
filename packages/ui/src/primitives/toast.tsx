@@ -38,7 +38,7 @@ const surfaces = {
   info: "bg-clinical-info-surface",
 };
 
-type ToastMessageData = ToastInput & { id: number; createdAt: number };
+type ToastMessageData = ToastInput & { id: number };
 
 /**
  * Toast stack (details guide #16): confirmations and undo offers group into
@@ -65,40 +65,30 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     () => ({
       toast(input: ToastInput) {
         const id = nextId.current++;
-        setMessages((current) => [...current, { ...input, id, createdAt: Date.now() }]);
+        setMessages((current) => [...current, { ...input, id }]);
         return () => dismiss(id);
       },
     }),
     [dismiss],
   );
 
-  // Plain confirmations yield to the next interaction instead of covering
-  // the following action (e.g. "Receita emitida." over Revisar receita).
-  // The short grace keeps the gesture that produced the toast — and a
-  // double-click's second press — from dismissing it unseen.
+  // Capture the next press before its target runs. Only dismiss confirmations
+  // already on screen, so a toast created by that gesture survives.
   useEffect(() => {
-    if (
-      !messages.some((message) =>
+    const plain = new Set(
+      messages.filter((message) =>
         toastDismissesOnInteraction({
           tone: message.tone,
           hasAction: Boolean(message.action),
           persistent: message.persistent,
         }),
-      )
-    )
-      return undefined;
-    const dismissPlain = () => {
-      const now = Date.now();
-      setMessages((current) =>
-        current.filter(
-          (message) =>
-            !toastDismissesOnInteraction({
-              tone: message.tone,
-              hasAction: Boolean(message.action),
-              persistent: message.persistent,
-            }) || now - message.createdAt < 800,
-        ),
-      );
+      ),
+    );
+    if (!plain.size) return undefined;
+    const dismissPlain = (event: PointerEvent | KeyboardEvent) => {
+      if ("repeat" in event && event.repeat) return;
+      setMessages((current) => current.filter((message) => !plain.has(message)));
+      if (plain.size === messages.length) setExpanded(false);
     };
     window.addEventListener("pointerdown", dismissPlain, true);
     window.addEventListener("keydown", dismissPlain, true);

@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { DiscardConfirmation } from "../../components/discard-confirmation";
 import { discardDecision } from "../../components/modal-discard";
+import { parseLocalDateTime } from "@pluma/medcalc-ui/shared/utils/dateInputMask";
 import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
@@ -30,6 +31,8 @@ export function NewPending({
   const [area, setArea] = useState<PendingItem["area"]>("clinical");
   const [priority, setPriority] = useState<PendingItem["priority"]>("medium");
   const [dueAt, setDueAt] = useState("");
+  const deadline = parseLocalDateTime(dueAt);
+  const invalidDeadline = Boolean(dueAt && !deadline);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const returnFormFocus = useRef(false);
@@ -55,7 +58,7 @@ export function NewPending({
         description: description.trim(),
         area,
         priority,
-        dueAt: dueAt && !Number.isNaN(Date.parse(dueAt)) ? new Date(dueAt).toISOString() : null,
+        dueAt: deadline?.toISOString() ?? null,
       }),
     onSuccess: () => {
       toast({ title: "Pendência criada.", tone: "success" });
@@ -83,7 +86,7 @@ export function NewPending({
         className={confirmingDiscard ? "hidden" : "grid gap-4 p-5"}
         onSubmit={(event) => {
           event.preventDefault();
-          if (title.trim() && !save.isPending) save.mutate();
+          if (title.trim() && !invalidDeadline && !save.isPending) save.mutate();
         }}
       >
         <fieldset disabled={save.isPending} className="grid gap-4">
@@ -146,7 +149,16 @@ export function NewPending({
               </Select>
             </Field>
           </div>
-          <CalculatorDateTimeInput label="Prazo (opcional)" value={dueAt} onChange={setDueAt} />
+          <CalculatorDateTimeInput
+            label="Prazo (opcional)"
+            value={dueAt}
+            onChange={setDueAt}
+            error={
+              invalidDeadline
+                ? "Informe uma data e hora válidas ou deixe o prazo em branco."
+                : undefined
+            }
+          />
           <ErrorNotice
             error={save.error}
             message="Não foi possível criar a pendência. Confira os campos e tente novamente."
@@ -164,7 +176,7 @@ export function NewPending({
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={!title.trim() || save.isPending}>
+            <Button type="submit" disabled={!title.trim() || invalidDeadline || save.isPending}>
               {save.isPending ? "Criando…" : "Criar pendência"}
             </Button>
           </div>

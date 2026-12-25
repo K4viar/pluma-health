@@ -119,12 +119,7 @@ export function RecoveryKeyReceiptPanel({
             data-testid="vault-recovery-key"
             className="block select-all rounded-md border border-clinical-border bg-clinical-surface p-3 font-mono text-[13px] font-medium tracking-wider text-clinical-text sm:text-sm"
           >
-            {recoveryKey.split("-").map((group, index, groups) => (
-              <span key={index} className="whitespace-nowrap">
-                {group}
-                {index < groups.length - 1 ? "-" : ""}
-              </span>
-            ))}
+            {recoveryKey}
           </code>
         </div>
         <div className="flex flex-wrap gap-2">

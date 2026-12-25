@@ -20,16 +20,18 @@ import type {
   ExamOrderList,
 } from "@pluma/contracts/clinical/exam-order-tracking";
 import type { ExamRequest } from "@pluma/contracts/exam-request";
+import { parseLocalDateTime } from "@pluma/medcalc-ui/shared/utils/dateInputMask";
 import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
 import { Button, Field, Select, Textarea } from "../../components/ui/primitives";
 import { listExamTracking, updateExamTracking, enableExamTracking, queryKeys } from "../../lib/api";
 import { formatUserError } from "@pluma/shared/errors";
 
+const pad = (value: number) => String(value).padStart(2, "0");
+
 function localDateTimeValue(iso: string): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return "";
-  const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
@@ -120,13 +122,17 @@ function TrackingItem({
   const { confirm, dialog } = useConfirmDialog();
   const [history, setHistory] = useState(false);
   const returnVisit = trackingReturnSelection(i, data);
-  const [form, setForm] = useState(() => initialTrackingForm(i));
+  const initialDue = localDateTimeValue(i.dueAt ?? "");
+  const [form, setForm] = useState(() => ({ ...initialTrackingForm(i), due: initialDue }));
+  // Preserve seconds and the original offset if only the assignee changed.
+  const due = form.due === initialDue ? i.dueAt : parseLocalDateTime(form.due)?.toISOString();
+  const invalidDeadline = Boolean(form.due && !due);
   const save = useMutation({
     mutationFn: (action: TrackingAction) =>
       updateExamTracking(
         i.patientId,
         i.id,
-        makeTrackingCommand(i, form, action, crypto.randomUUID()),
+        makeTrackingCommand(i, { ...form, due: due ?? form.due }, action, crypto.randomUUID()),
       ),
     onSuccess: refresh,
   });
@@ -207,12 +213,12 @@ function TrackingItem({
           </Field>
           <CalculatorDateTimeInput
             label="Prazo"
-            value={localDateTimeValue(form.due)}
-            onChange={(value) =>
-              setForm({
-                ...form,
-                due: value && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : "",
-              })
+            value={form.due}
+            onChange={(value) => setForm({ ...form, due: value })}
+            error={
+              invalidDeadline
+                ? "Informe uma data e hora válidas ou deixe o prazo em branco."
+                : undefined
             }
           />
           <fieldset>
@@ -265,7 +271,7 @@ function TrackingItem({
               <Button
                 variant="secondary"
                 key={action}
-                disabled={!enabled}
+                disabled={!enabled || (action === "assign" && invalidDeadline)}
                 onClick={async () => {
                   if (
                     (action === "cancelled" || action === "superseded") &&

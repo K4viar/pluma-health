@@ -300,6 +300,9 @@ function reveal(section: HTMLElement | null) {
   section.scrollIntoView({ block: "start" });
 }
 
+const counted = (count: number, singular: string, plural: string) =>
+  `${count} ${count === 1 ? singular : plural}`;
+
 function formatLinkedRecordSummary(counts: {
   vitals: number;
   prescriptions: number;
@@ -307,8 +310,6 @@ function formatLinkedRecordSummary(counts: {
   certificates: number;
 }): string {
   const parts: string[] = [];
-  const counted = (count: number, singular: string, plural: string) =>
-    `${count} ${count === 1 ? singular : plural}`;
   if (counts.vitals > 0) parts.push(counted(counts.vitals, "sinal vital", "sinais vitais"));
   if (counts.prescriptions > 0) parts.push(counted(counts.prescriptions, "receita", "receitas"));
   if (counts.examRequests > 0) parts.push(counted(counts.examRequests, "exame", "exames"));

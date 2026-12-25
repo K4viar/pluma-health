@@ -136,8 +136,11 @@ type Command = { id: string; label: string; detail?: string; icon: ReactNode; ru
 
 type CatalogModule = typeof import("@pluma/medcalc-ui/registry/catalog");
 // Module-level so the React Compiler never sees the import() expression.
-function loadCatalog(): Promise<CatalogModule> {
-  return import("@pluma/medcalc-ui/registry/catalog");
+async function loadCatalog(): Promise<CatalogModule> {
+  const catalog = await import("@pluma/medcalc-ui/registry/catalog");
+  // Exact matches remain available if the optional fuzzy index fails.
+  await catalog.loadFuzzySearch().catch(() => {});
+  return catalog;
 }
 const createLabels: Readonly<Record<string, string>> = {
   Atendimento: "Novo atendimento",
@@ -165,20 +168,16 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
   });
   // The calculator catalog loads lazily with the palette (which only mounts
   // when opened), keeping it out of the initial bundle.
-  const [catalog, setCatalog] = useState<CatalogModule | null>(null);
-  useEffect(() => {
-    let alive = true;
-    loadCatalog()
-      .then((loaded) => {
-        if (!alive) return;
-        setCatalog(loaded);
-        void loaded.loadFuzzySearch().catch(() => {});
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const {
+    data: catalog,
+    isPending: catalogPending,
+    isError: catalogError,
+  } = useQuery({
+    queryKey: ["calculator-catalog"],
+    queryFn: loadCatalog,
+    staleTime: Infinity,
+    retry: false,
+  });
   const calculatorItems =
     catalog && term.length >= 2
       ? calculatorPaletteItems(
@@ -250,7 +249,7 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
   const activeOptionId = activeCommand ? `${listId}-${activeIndex}` : undefined;
   const waiting =
     (canSearchPatients && (term !== debouncedTerm || patients.isFetching)) ||
-    (term.length >= 2 && !catalog);
+    (term.length >= 2 && catalogPending);
   const searchError = canSearchPatients && term === debouncedTerm && patients.isError;
 
   useEffect(() => {
@@ -266,11 +265,6 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
   return (
     <Dialog open onClose={onClose} title="Busca global">
       <div className="flex items-center gap-3 border-b border-clinical-border px-5 py-2">
-        {term.length === 1 && roleHasPermission(role, "records:read") && commands.length ? (
-          <output className="block px-5 py-2 text-xs text-clinical-muted">
-            Digite ao menos 2 letras para buscar pacientes.
-          </output>
-        ) : null}
         {waiting ? (
           <DotCircle
             animation="search"
@@ -313,6 +307,11 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
           }}
         />
       </div>
+      {term.length === 1 && roleHasPermission(role, "records:read") && commands.length ? (
+        <output className="block border-b border-clinical-border px-5 py-2 text-xs text-clinical-muted">
+          Digite ao menos 2 letras para buscar pacientes e calculadoras.
+        </output>
+      ) : null}
       {/* eslint-disable jsx-a11y/prefer-tag-over-role -- The command palette uses rich grouped options with icons and active-descendant keyboard navigation. */}
       <div
         id={listId}
@@ -381,10 +380,14 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
             Tentar novamente
           </button>
         </div>
+      ) : term.length >= 2 && catalogError ? (
+        <output className="block px-5 py-3 text-sm text-clinical-muted">
+          Não foi possível buscar calculadoras.
+        </output>
       ) : !commands.length ? (
         <output className="block px-5 py-3 text-sm text-clinical-muted">
           {term.length === 1 && roleHasPermission(role, "records:read")
-            ? "Digite ao menos 2 letras para buscar pacientes."
+            ? "Digite ao menos 2 letras para buscar pacientes e calculadoras."
             : "Nenhum resultado encontrado."}
         </output>
       ) : null}

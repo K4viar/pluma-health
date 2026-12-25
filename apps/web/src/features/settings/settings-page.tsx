@@ -328,9 +328,9 @@ export function SettingsPage() {
               resetKey={activeSection}
               fallback={
                 <Panel>
-                  <p className="mb-3 text-sm text-clinical-muted" role="status">
+                  <output className="mb-3 block text-sm text-clinical-muted">
                     Carregando seção…
-                  </p>
+                  </output>
                   <RowsSkeleton label="Carregando seção" rows={4} />
                 </Panel>
               }

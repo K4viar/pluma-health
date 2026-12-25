@@ -475,15 +475,13 @@ function Shell({ userName, role, variant = clinicalShellVariant }: AppShellProps
               <button
                 type="button"
                 className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md border border-clinical-border bg-clinical-surface px-2.5 text-sm text-clinical-muted hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary"
-                aria-label="Buscar"
+                aria-keyshortcuts="Control+k"
                 title={`Buscar (${searchShortcut})`}
                 onClick={openPalette}
               >
                 <Search size={15} aria-hidden="true" />
-                <span className="hidden sm:inline">Buscar…</span>
-                <kbd aria-hidden="true" className="hidden text-[10px] lg:inline">
-                  {searchShortcut}
-                </kbd>
+                <span className="sr-only sm:not-sr-only">Buscar</span>
+                <kbd className="hidden text-[10px] lg:inline">{searchShortcut}</kbd>
               </button>
             ) : null}
             <p className="truncate text-[length:var(--font-size-ui)] font-medium tracking-[-0.01em] text-clinical-muted">

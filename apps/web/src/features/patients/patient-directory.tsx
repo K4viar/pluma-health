@@ -95,10 +95,10 @@ export function PatientDirectory({
                   <th className="px-3 py-3" scope="col">
                     Paciente
                   </th>
-                  <th className="hidden w-60 px-3 py-3 md:table-cell" scope="col">
+                  <th className="hidden w-1/4 px-3 py-3 md:table-cell xl:w-60" scope="col">
                     Contato
                   </th>
-                  <th className="hidden w-52 px-3 py-3 sm:table-cell" scope="col">
+                  <th className="hidden w-1/4 px-3 py-3 sm:table-cell xl:w-52" scope="col">
                     Grupos
                   </th>
                   <th className="w-14 p-3" scope="col">

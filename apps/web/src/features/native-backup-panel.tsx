@@ -12,7 +12,7 @@ import { queryKeys } from "../lib/api/query-keys";
 import { ErrorNotice } from "./ui-feedback";
 
 /** "1440" -> "1 dia"; "90" -> "1 h 30 min"; below an hour stays in minutes. */
-export function formatIntervalMinutes(value: string): string | null {
+function formatIntervalMinutes(value: string): string | null {
   const minutes = Number(value);
   if (!Number.isFinite(minutes) || minutes < 60) return null;
   if (minutes % 1440 === 0) {
