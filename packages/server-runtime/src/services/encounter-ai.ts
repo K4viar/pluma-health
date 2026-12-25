@@ -1,3 +1,10 @@
+import {
+  formatLabValue,
+  labAnalyteLabel,
+  normalizeLabAnalyte,
+  numericLabValue,
+  labUnitCompatible,
+} from "@pluma/contracts/clinical/lab-measurement";
 import type { PrepareAiPrescriptionReview } from "@pluma/contracts/clinical/document-review";
 import type { Prescription } from "@pluma/contracts/prescription";
 import { patientPii } from "./patient-pii";
@@ -35,6 +42,7 @@ import {
 import { ProposedMedicationItem, type PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import {
   getPatientLongitudinalContext,
+  latestLabsByAnalyte,
   listEncounterTranscriptTurns,
 } from "@pluma/projections/longitudinal";
 import { RxProtocolEngine } from "@pluma/rx-protocols";
@@ -75,6 +83,17 @@ function encounterChart(repo: NativeClinicalRepository, id: string, active = tru
 
 export function prescriptionAmendmentPatient(repo: NativeClinicalRepository, encounterId: string) {
   return prescriptionAmendmentPatientFromContext(repo.context, encounterId);
+}
+
+// Preserve the proven Portuguese wording for calculators and clinician-facing citations.
+export function measuredLab(
+  lab: Pick<ReturnType<typeof encounterChart>["labs"][number], "analyte" | "unit" | "value">,
+  missingUnit = "",
+) {
+  const label =
+    normalizeLabAnalyte(lab.analyte) === "creatinine" ? "Creatinina" : labAnalyteLabel(lab.analyte);
+  const unit = lab.unit ?? missingUnit;
+  return label + ": " + formatLabValue(lab.value) + (unit ? " " + unit : "");
 }
 
 export function measuredVitals(vital: ReturnType<typeof encounterChart>["vitals"][number]) {
@@ -230,11 +249,16 @@ function collect(
       : selectedTemplate
         ? templateHeadings(selectedTemplate.contentJson)
         : templateHeadings(draft?.richTextContentJson ?? encounter.richTextContentJson);
+  const latestLabs = latestLabsByAnalyte(chart.labs, (lab) => lab.latest);
   const laboratorySources = chart.labs.map(({ id: labId, analyte, value, unit, measuredAt }) => ({
     sourceKind: "lab_result" as const,
     sourceId: labId,
+    exactScoreEvidence:
+      numericLabValue(value) !== undefined &&
+      labUnitCompatible(analyte, value, unit) &&
+      latestLabs.get(normalizeLabAnalyte(analyte))?.id === labId,
     observedAt: measuredAt,
-    text: `${analyte === "creatinine" ? "Creatinina" : analyte}: ${typeof value === "number" ? value : value.text} ${unit ?? ""}`,
+    text: measuredLab({ analyte, value, unit }),
   }));
   const measurements = vital ? measuredVitals(vital) : "";
   const summarySections = {

@@ -1,3 +1,4 @@
+import { SafetyCourse } from "./safety-course";
 import {
   reviewPresentation,
   createReviewCommands,
@@ -8,21 +9,13 @@ import { Schema } from "effect";
 import { patientSafetyEntrySchema } from "@pluma/contracts/patient-safety";
 import type {
   PatientSafetyEntry,
+  PatientSafetyEntryView,
   SafetyReviewState,
   UpdatePatientSafetyEntryInput,
 } from "@pluma/contracts/patient-safety";
 import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import {
-  Badge,
-  Button,
-  EmptyState,
-  Field,
-  Input,
-  Panel,
-  Select,
-  SectionHeader,
-} from "../../components/ui/primitives";
+import { Badge, Button, EmptyState, Field, Input, Select } from "../../components/ui/primitives";
 import {
   createPatientSafetyEntry,
   updatePatientSafetyEntry,
@@ -39,7 +32,7 @@ export function SafetyEntriesPanel({
 }: {
   canWrite: boolean;
   patientId: string;
-  entries: PatientSafetyEntry[];
+  entries: PatientSafetyEntryView[];
   reviews: readonly SafetyReviewState[];
   onSaved: () => Promise<void>;
 }) {
@@ -124,11 +117,7 @@ export function SafetyEntriesPanel({
   });
 
   return (
-    <Panel>
-      <SectionHeader
-        title="Segurança longitudinal"
-        description="Listas estruturadas para alergias, problemas, medicamentos e alertas."
-      />
+    <div className="grid gap-3">
       {reviews.map((review) => {
         const display = reviewPresentation(review);
         return (
@@ -148,21 +137,27 @@ export function SafetyEntriesPanel({
                 .map((entry) => entry.label)
                 .join("; ") || "Nenhum registrado."}
             </p>
-            {canWrite && review.state !== "none_known" && review.state !== "active_list" && (
-              <Button
-                variant="secondary"
-                disabled={
-                  reviewMutation.isPending ||
-                  !!editing ||
-                  !!statusChange ||
-                  !!form.label.trim() ||
-                  !!form.details.trim()
-                }
-                onClick={() => reviewMutation.mutate(review)}
-              >
-                {display.action}
-              </Button>
+            {review.conflicted && (
+              <p role="alert">Há versões divergentes. Resolva o conflito antes de conciliar.</p>
             )}
+            {canWrite &&
+              !review.conflicted &&
+              review.state !== "none_known" &&
+              review.state !== "active_list" && (
+                <Button
+                  variant="secondary"
+                  disabled={
+                    reviewMutation.isPending ||
+                    !!editing ||
+                    !!statusChange ||
+                    !!form.label.trim() ||
+                    !!form.details.trim()
+                  }
+                  onClick={() => reviewMutation.mutate(review)}
+                >
+                  {display.action}
+                </Button>
+              )}
           </section>
         );
       })}
@@ -277,13 +272,23 @@ export function SafetyEntriesPanel({
               className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-clinical-border bg-clinical-surface-subtle p-2 text-sm"
             >
               <div>
-                <Badge tone={entry.status === "active" ? "amber" : "slate"}>
-                  {safetyCategoryLabel(entry.category)} · {safetyStatusLabel(entry.status)}
-                </Badge>
+                {entry.status === "active" &&
+                (entry.category === "allergy" || entry.category === "alert") ? (
+                  <Badge tone="amber">
+                    {safetyCategoryLabel(entry.category)} · {safetyStatusLabel(entry.status)}
+                  </Badge>
+                ) : (
+                  <span className="text-xs font-medium text-clinical-muted">
+                    {safetyCategoryLabel(entry.category)} · {safetyStatusLabel(entry.status)}
+                  </span>
+                )}
                 <div className="mt-1 font-medium text-clinical-text">{entry.label}</div>
                 {entry.details ? <div className="text-clinical-muted">{entry.details}</div> : null}
               </div>
-              {canWrite ? (
+              {(entry.category === "problem" || entry.category === "medication") && (
+                <SafetyCourse entry={entry} canWrite={canWrite} onSaved={onSaved} />
+              )}
+              {canWrite && !entry.conflicted ? (
                 <>
                   <div className="flex gap-2">
                     <Button
@@ -314,7 +319,7 @@ export function SafetyEntriesPanel({
                           })
                         }
                       >
-                        Resolver
+                        Marcar como resolvido
                       </Button>
                     ) : (
                       <Button
@@ -379,6 +384,6 @@ export function SafetyEntriesPanel({
           <EmptyState>Nenhum item estruturado de segurança.</EmptyState>
         )}
       </div>
-    </Panel>
+    </div>
   );
 }

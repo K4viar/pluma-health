@@ -1,3 +1,6 @@
+import { ReturnReviewPanel } from "./care-plan-panel";
+import { clinicalVisitTypes, type ClinicalVisitType } from "@pluma/contracts/clinical/library";
+import { ClinicalDraftShortcut, ReturnPlanCopy } from "./return-plan-copy";
 import { SelectedDocumentRevisionHistory } from "./revision-history";
 import {
   classifyHandoverResource,
@@ -45,11 +48,14 @@ import {
   saveReviewedEncounter,
 } from "./encounter-note";
 import { richTextToPlainText } from "@pluma/shared/rich-text";
-import { Action, ActionRow, Field, Message, Section, SelectField, TabBar } from "../../ui";
+import { Action, Field, Message, Section, SelectField, TabBar } from "../../ui";
+import { Choices } from "../controls";
 import { SharedNote, useEncounterLink, useNeedsTranscription } from "./capture";
 import { EncounterProposals } from "./encounter-proposals";
 import { RemoteMicSyncCard, useReportAndroidActiveEncounter } from "./remote-mic-bar";
 import type { PatientPanelProps } from "./types";
+import { FeedbackSlot, useSuccessNotice } from "../../feedback";
+import { Skeleton } from "../../skeleton";
 
 function EncounterEditor({
   props,
@@ -66,6 +72,7 @@ function EncounterEditor({
 }) {
   const { hub, patient, open, canWrite } = props;
   const queries = useQueryClient();
+  const success = useSuccessNotice();
   const [revision, setRevision] = useState(draft?.revision ?? null);
   const alert = useClinicalAlert();
   const [baseline, setBaseline] = useState<Consultation | null>(draft ? null : encounter);
@@ -86,6 +93,7 @@ function EncounterEditor({
         expectedRevision: revision,
       }),
     onSuccess: ({ draft: saved }) => {
+      success.show("Rascunho pessoal protegido");
       setRevision(saved?.revision ?? null);
       queries.setQueryData(["chart", patient.id, "draft", encounter.id], { draft: saved });
     },
@@ -110,6 +118,9 @@ function EncounterEditor({
       if (!client) throw new Error("Aguarde a sincronização da evolução.");
       return saveReviewedEncounter(hub, client, baseline, form, complete, acceptSaved, revision);
     },
+    onSuccess: (_result, complete) => {
+      success.show(complete ? "Atendimento concluído" : "Atendimento salvo");
+    },
     onSettled: async () => {
       await queries.invalidateQueries({ queryKey: ["chart", patient.id, "consultations"] });
       await queries.invalidateQueries({ queryKey: ["encounters"] });
@@ -119,6 +130,10 @@ function EncounterEditor({
   const editable = canWrite && !busy;
   const connected = link.connection === "connected";
   const [aiNote, setAiNote] = useState<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [draftOptionsOpen, setDraftOptionsOpen] = useState(false);
+  const [sharedOpen, setSharedOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const preference = useMutation({
     mutationFn: (input: Pick<UpdateConsultationInput, "aiPreference" | "aiDecisionSupportNote">) =>
       hub.consultations.updateConsultation(encounter.id, {
@@ -126,6 +141,7 @@ function EncounterEditor({
         expectedUpdatedAt: encounter.updatedAt,
       }),
     onSuccess: async ({ consultation }) => {
+      success.show("Escolha sobre IA registrada");
       setBaseline((current) =>
         current?.updatedAt === encounter.updatedAt ? consultation : current,
       );
@@ -168,6 +184,9 @@ function EncounterEditor({
             editable={editable}
           />
         ))}
+      {section === "editor" && encounter.status === "in_progress" && (
+        <ReturnReviewPanel props={props} consultationId={encounter.id} />
+      )}
       <View style={{ display: section === "editor" ? "flex" : "none" }}>
         {canWrite && aiAllowed && (
           <Section title="Gravação do atendimento">
@@ -198,47 +217,62 @@ function EncounterEditor({
         )}
         <Section title="Atendimento em andamento">
           <Section title="Uso de IA">
-            <Message>
-              Explique o apoio de IA ao paciente. A recusa não impede o atendimento manual.
-            </Message>
-            {canWrite ? (
-              <SelectField
-                label="Escolha sobre IA neste atendimento"
-                options={aiOptions}
-                value={encounter.aiPreference ?? ""}
-                disabled={!editable || preference.isPending}
-                onChange={chooseAi}
-              />
+            {encounter.aiPreference && !aiOpen ? (
+              <>
+                <Message>
+                  {aiOptions.find(([value]) => value === encounter.aiPreference)?.[1]}
+                </Message>
+                <Action label="Alterar uso de IA" secondary onPress={() => setAiOpen(true)} />
+              </>
             ) : (
-              <Message>
-                {aiOptions.find(([value]) => value === (encounter.aiPreference ?? ""))?.[1]}
-              </Message>
-            )}
-            {link.recording && (
-              <Message>Ao desativar a IA, a captura em andamento será interrompida.</Message>
-            )}
-            {(encounter.aiPreference === "informed" || encounter.aiDecisionSupportNote) &&
-              (canWrite ? (
-                <>
-                  <Field
-                    label="Como a IA apoiou a decisão médica"
-                    value={aiNote ?? encounter.aiDecisionSupportNote ?? ""}
-                    onChangeText={setAiNote}
-                    multiline
-                    maxLength={1000}
-                    editable={editable && !preference.isPending}
+              <>
+                <Message>
+                  Explique o apoio de IA ao paciente. A recusa não impede o atendimento manual.
+                </Message>
+                {canWrite ? (
+                  <SelectField
+                    label="Escolha sobre IA neste atendimento"
+                    options={aiOptions}
+                    value={encounter.aiPreference ?? ""}
+                    disabled={!editable || preference.isPending}
+                    onChange={chooseAi}
                   />
-                  <Action
-                    label="Registrar apoio da IA"
-                    secondary
-                    disabled={!editable || preference.isPending || aiNote === null}
-                    onPress={() => preference.mutate({ aiDecisionSupportNote: aiNote ?? "" })}
-                  />
-                </>
-              ) : (
-                <Message>{encounter.aiDecisionSupportNote}</Message>
-              ))}
-            {preference.error && <Message error>{preference.error.message}</Message>}
+                ) : (
+                  <Message>
+                    {aiOptions.find(([value]) => value === (encounter.aiPreference ?? ""))?.[1]}
+                  </Message>
+                )}
+                {link.recording && (
+                  <Message>Ao desativar a IA, a captura em andamento será interrompida.</Message>
+                )}
+                {(encounter.aiPreference === "informed" || encounter.aiDecisionSupportNote) &&
+                  (canWrite ? (
+                    <>
+                      <Field
+                        label="Como a IA apoiou a decisão médica"
+                        value={aiNote ?? encounter.aiDecisionSupportNote ?? ""}
+                        onChangeText={setAiNote}
+                        multiline
+                        maxLength={1000}
+                        editable={editable && !preference.isPending}
+                      />
+                      <Action
+                        label={preference.isPending ? "Registrando…" : "Registrar apoio da IA"}
+                        loading={preference.isPending}
+                        secondary
+                        disabled={!editable || preference.isPending || aiNote === null}
+                        onPress={() => preference.mutate({ aiDecisionSupportNote: aiNote ?? "" })}
+                      />
+                    </>
+                  ) : (
+                    <Message>{encounter.aiDecisionSupportNote}</Message>
+                  ))}
+                {preference.error && <Message error>{preference.error.message}</Message>}
+                {encounter.aiPreference && (
+                  <Action label="Recolher uso de IA" secondary onPress={() => setAiOpen(false)} />
+                )}
+              </>
+            )}
           </Section>
           {encounterFields.map(([key, label]) => (
             <Field
@@ -257,6 +291,27 @@ function EncounterEditor({
               }
             />
           ))}
+          {canWrite && (
+            <>
+              <ClinicalDraftShortcut
+                hub={hub}
+                encounter={encounter}
+                assessment={form.assessment}
+                plan={form.plan}
+                disabled={!editable || needsReview}
+                change={(field, text) => setForm((current) => ({ ...current, [field]: text }))}
+              />
+              <ReturnPlanCopy
+                key={encounter.id}
+                hub={hub}
+                patientId={patient.id}
+                consultationId={encounter.id}
+                plan={form.plan}
+                disabled={!editable || needsReview}
+                onApply={(plan) => setForm((current) => ({ ...current, plan }))}
+              />
+            </>
+          )}
           {canWrite && needsReview && (
             <Section title="Revisar versão atual">
               <Message>Confira os valores registrados com seu rascunho antes de salvar.</Message>
@@ -293,50 +348,88 @@ function EncounterEditor({
               />
             </Section>
           )}
-          {clinicalReviewFields.map(([key, label]) => (
-            <SelectField
-              key={key}
-              label={label}
-              options={clinicalReviewOptions}
-              value={form.clinicalReview[key] ?? "unknown"}
-              disabled={!editable}
-              onChange={(value) =>
-                setForm((current) => ({
-                  ...current,
-                  clinicalReview: { ...current.clinicalReview, [key]: value },
-                }))
-              }
+          {clinicalReviewFields
+            .filter(([key]) => reviewOpen || (form.clinicalReview[key] ?? "unknown") === "unknown")
+            .map(([key, label]) => (
+              <SelectField
+                key={key}
+                label={label}
+                options={clinicalReviewOptions}
+                value={form.clinicalReview[key] ?? "unknown"}
+                disabled={!editable}
+                onChange={(value) =>
+                  setForm((current) => ({
+                    ...current,
+                    clinicalReview: { ...current.clinicalReview, [key]: value },
+                  }))
+                }
+              />
+            ))}
+          {clinicalReviewFields.some(
+            ([key]) => (form.clinicalReview[key] ?? "unknown") !== "unknown",
+          ) && (
+            <Action
+              label={reviewOpen ? "Recolher revisão clínica" : "Revisão clínica respondida"}
+              secondary
+              onPress={() => setReviewOpen(!reviewOpen)}
             />
-          ))}
+          )}
           {link.error && <Message error>{link.error}</Message>}
           {canWrite && (
             <>
               <Action
-                label="Proteger rascunho pessoal"
+                label={draftOptionsOpen ? "Recolher opções do rascunho" : "Opções do rascunho"}
                 secondary
-                disabled={!editable}
-                onPress={() => protect.mutate()}
+                onPress={() => setDraftOptionsOpen(!draftOptionsOpen)}
               />
-              {revision !== null && (
-                <Action
-                  label="Descartar rascunho pessoal"
-                  secondary
-                  disabled={!editable}
-                  onPress={() => {
-                    alert("Descartar rascunho?", "A evolução compartilhada será preservada.", [
-                      { text: "Cancelar", style: "cancel" },
-                      { text: "Descartar", style: "destructive", onPress: () => discard.mutate() },
-                    ]);
-                  }}
-                />
+              {draftOptionsOpen && (
+                <>
+                  <Action
+                    label={protect.isPending ? "Protegendo rascunho…" : "Proteger rascunho pessoal"}
+                    loading={protect.isPending}
+                    secondary
+                    disabled={!editable}
+                    onPress={() => protect.mutate()}
+                  />
+                  {revision !== null && (
+                    <Action
+                      label={
+                        discard.isPending ? "Descartando rascunho…" : "Descartar rascunho pessoal"
+                      }
+                      loading={discard.isPending}
+                      secondary
+                      disabled={!editable}
+                      onPress={() => {
+                        alert("Descartar rascunho?", "A evolução compartilhada será preservada.", [
+                          { text: "Cancelar", style: "cancel" },
+                          {
+                            text: "Descartar",
+                            style: "destructive",
+                            onPress: () => discard.mutate(),
+                          },
+                        ]);
+                      }}
+                    />
+                  )}
+                </>
               )}
               <Action
-                label="Salvar atendimento"
+                label={
+                  save.isPending && save.variables === false
+                    ? "Salvando atendimento…"
+                    : "Salvar atendimento"
+                }
+                loading={save.isPending && save.variables === false}
                 disabled={!editable || !connected || needsReview}
                 onPress={() => save.mutate(false)}
               />
               <Action
-                label="Revisar e concluir"
+                label={
+                  save.isPending && save.variables === true
+                    ? "Concluindo atendimento…"
+                    : "Revisar e concluir"
+                }
+                loading={save.isPending && save.variables === true}
                 secondary
                 disabled={
                   !editable ||
@@ -370,13 +463,47 @@ function EncounterEditor({
                     </Message>
                   ),
               )}
+              {!connected && (
+                <Message muted>
+                  Aguarde a sincronização da evolução para salvar ou concluir.
+                </Message>
+              )}
+              {connected &&
+                ![form.reasonForEncounter, form.assessment, form.plan].every((v) => v.trim()) && (
+                  <Message muted>Para concluir, preencha motivo, avaliação e conduta.</Message>
+                )}
+              <FeedbackSlot success={success.notice} />
             </>
           )}
         </Section>
         {link.client && connected ? (
-          <SharedNote client={link.client} editable={editable} manual={!aiAllowed} />
+          <>
+            <Action
+              label={sharedOpen ? "Recolher evolução compartilhada" : "Evolução compartilhada"}
+              secondary
+              onPress={() => setSharedOpen(!sharedOpen)}
+            />
+            <View style={{ display: sharedOpen ? "flex" : "none" }}>
+              <SharedNote
+                key={encounter.id}
+                hub={hub}
+                visitType={encounter.visitType ?? null}
+                variableContext={{
+                  patient,
+                  clinician: props.user,
+                  consultationDate: encounter.consultationDate,
+                }}
+                client={link.client}
+                editable={editable}
+                manual={!aiAllowed}
+              />
+            </View>
+          </>
         ) : (
           <Section title="Evolução">
+            <Message muted activity="sync">
+              Sincronizando a evolução… O texto atual fica visível abaixo.
+            </Message>
             <Message>
               {richTextToPlainText(encounter.richTextContentJson) || "Sem evolução registrada."}
             </Message>
@@ -580,7 +707,11 @@ function EncounterDocuments({
   const formalError = reviewOptionsError(options, subject);
   return (
     <Section title="Documentos do atendimento">
+      {list.isPending && <Message activity="load">Carregando documentos do atendimento…</Message>}
       {list.error && <Message error>{list.error.message}</Message>}
+      {list.isSuccess && list.data.documents.length === 0 && (
+        <Message muted>Nenhum documento neste atendimento.</Message>
+      )}
       {list.data?.documents.map((item) => (
         <Section key={item.id} title={item.title}>
           <Message>
@@ -620,27 +751,24 @@ function EncounterDocuments({
       {writable && editing === undefined && (
         <Action label="Novo documento" onPress={() => begin(null)} />
       )}
-      {writable && editing !== undefined && (
+      {writable && editing !== undefined && review.step}
+      {writable && editing !== undefined && !review.active && (
         <>
-          {review.dialog}
           {!editing && (
             <>
               <Message muted>
                 Para atestados e exames, use os painéis próprios. Escolha aqui a finalidade do
                 registro adicional.
               </Message>
-              <ActionRow>
-                {documentPurposes.map(([value, label]) => (
-                  <Action
-                    key={value}
-                    size="sm"
-                    label={label}
-                    secondary={purpose.kind !== value}
-                    disabled={pending}
-                    onPress={() => choose(value, label)}
-                  />
-                ))}
-              </ActionRow>
+              <Choices
+                label="Finalidade do registro adicional"
+                disabled={pending}
+                values={documentPurposes}
+                value={purpose.kind}
+                change={(value) =>
+                  choose(value, documentPurposes.find(([id]) => id === value)?.[1] ?? value)
+                }
+              />
             </>
           )}
           <Field
@@ -691,7 +819,8 @@ function EncounterDocuments({
           {review.error && <Message error>{review.error}</Message>}
           {!editing?.certification && (
             <Action
-              label="Salvar documento"
+              label={save.isPending ? "Salvando documento…" : "Salvar documento"}
+              loading={save.isPending}
               disabled={pending || !title.trim()}
               onPress={() => save.mutate()}
             />
@@ -756,9 +885,14 @@ export function ConsultationPanel({
     await queries.invalidateQueries({ queryKey: ["chart", patient.id, "consultations"] });
     await queries.invalidateQueries({ queryKey: ["encounters"] });
   };
+  const [visitType, setVisitType] = useState<ClinicalVisitType | "">("");
   const start = useMutation({
     mutationFn: () =>
-      hub.consultations.startConsultation({ patientId: patient.id, appointmentId: null }),
+      hub.consultations.startConsultation({
+        patientId: patient.id,
+        appointmentId: null,
+        ...(visitType && { visitType }),
+      }),
     onSuccess: ({ consultation }) => refresh(consultation.id),
   });
   const reopen = useMutation({
@@ -776,8 +910,17 @@ export function ConsultationPanel({
         <Section title="Atendimento">
           <Message>Nenhum atendimento selecionado.</Message>
           {canWrite && (
+            <SelectField
+              label="Tipo de consulta"
+              options={[["", "Não informado"], ...clinicalVisitTypes]}
+              value={visitType}
+              onChange={setVisitType}
+            />
+          )}
+          {canWrite && (
             <Action
-              label="Iniciar atendimento"
+              label={start.isPending ? "Iniciando atendimento…" : "Iniciar atendimento"}
+              loading={start.isPending}
               disabled={start.isPending}
               onPress={() => start.mutate()}
             />
@@ -786,7 +929,7 @@ export function ConsultationPanel({
         </Section>
       )}
       {selected?.status === "in_progress" && canWrite && draft.isPending && (
-        <Message activity="load">Carregando rascunho pessoal…</Message>
+        <Skeleton format="detail" />
       )}
       {selected?.status === "in_progress" && draft.error && (
         <>
@@ -841,16 +984,11 @@ export function ConsultationPanel({
             <EncounterDocuments props={props} encounter={selected} />
           ) : (
             <>
-              <CompletedSignedDocumentsHandover props={props} encounterId={selected.id} />
-              {canWrite && (
-                <ClosedPrivateDrafts key={selected.id} props={props} encounter={selected} />
-              )}
-              <ConsultationCertification props={props} encounter={selected} />
               <Section title="Atendimento concluído">
                 <Message>{selected.title || "Consulta"}</Message>
-                <Message>{selected.reasonForEncounter}</Message>
-                <Message>{selected.assessment}</Message>
-                <Message>{selected.plan}</Message>
+                <Message>{`Motivo: ${selected.reasonForEncounter}`}</Message>
+                <Message>{`Avaliação: ${selected.assessment}`}</Message>
+                <Message>{`Conduta: ${selected.plan}`}</Message>
                 {selected.aiPreference && (
                   <Message>
                     {
@@ -863,7 +1001,7 @@ export function ConsultationPanel({
                 {selected.aiDecisionSupportNote && (
                   <Message>{`Apoio da IA: ${selected.aiDecisionSupportNote}`}</Message>
                 )}
-                <Message>{richTextToPlainText(selected.richTextContentJson)}</Message>
+                <Message>{`Evolução: ${richTextToPlainText(selected.richTextContentJson)}`}</Message>
                 {canWrite && !encounter && (
                   <Action
                     label={reopening ? "Cancelar" : "Reabrir com auditoria"}
@@ -887,7 +1025,8 @@ export function ConsultationPanel({
                       editable={!reopen.isPending}
                     />
                     <Action
-                      label="Reabrir atendimento"
+                      label={reopen.isPending ? "Reabrindo atendimento…" : "Reabrir atendimento"}
+                      loading={reopen.isPending}
                       disabled={!reviewCurrent || reason.trim().length < 3 || reopen.isPending}
                       onPress={() => {
                         if (reviewCurrent)
@@ -908,6 +1047,11 @@ export function ConsultationPanel({
                   </>
                 )}
               </Section>
+              <CompletedSignedDocumentsHandover props={props} encounterId={selected.id} />
+              {canWrite && (
+                <ClosedPrivateDrafts key={selected.id} props={props} encounter={selected} />
+              )}
+              <ConsultationCertification props={props} encounter={selected} />
             </>
           )}
         </>
@@ -949,7 +1093,10 @@ function ConsultationCertification({
         <>
           <Message>Consulta assinada · ICP-Brasil (PAdES)</Message>
           <Action
-            label="Salvar PDF assinado para compartilhar"
+            label={
+              save.isPending ? "Salvando PDF assinado…" : "Salvar PDF assinado para compartilhar"
+            }
+            loading={save.isPending}
             disabled={save.isPending}
             onPress={() =>
               alert("Salvar consulta assinada?", "Confira o destino. O PDF sairá do cofre.", [
@@ -1070,12 +1217,18 @@ function CompletedSignedDocumentsHandover({
         <Message muted>Nenhum documento disponível para entrega neste atendimento.</Message>
       ) : null}
       {items.map((item) => (
-        <Section key={item.id} subtle title={item.title}>
-          <Action
-            label="Abrir documento e opções de entrega"
-            disabled={state.kind !== "ready"}
-            onPress={() => open({ name: "print", kind: item.kind, id: item.id })}
-          />
+        <Section
+          key={item.id}
+          subtle
+          title={item.title}
+          accessibilityLabel={"Abrir documento e opções de entrega: " + item.title}
+          onPress={
+            state.kind === "ready"
+              ? () => open({ name: "print", kind: item.kind, id: item.id })
+              : undefined
+          }
+        >
+          <Message muted>Abrir documento e opções de entrega</Message>
         </Section>
       ))}
     </Section>

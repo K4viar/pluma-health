@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
 import { useConfirmDialog } from "../../components/confirm-dialog";
-import { Button, Field, Input, LoadingNotice, Panel } from "../../components/ui/primitives";
+import { Button, Field, Input, Panel } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import {
   createUser,
   deleteUser,
@@ -124,9 +125,6 @@ function UserManagement({ ownId }: { ownId: string }) {
     if (confirmed) remove.mutate(target.id);
   };
 
-  const failure =
-    users.error ?? sessions.error ?? create.error ?? update.error ?? revoke.error ?? remove.error;
-
   return (
     <Panel>
       <h2 className="text-lg font-semibold">Usuários e sessões</h2>
@@ -220,12 +218,24 @@ function UserManagement({ ownId }: { ownId: string }) {
       {notice ? (
         <output className="block mt-3 text-sm text-clinical-primary">{notice}</output>
       ) : null}
-      {failure ? (
-        <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
-          {failure.message}
-        </p>
-      ) : null}
-      <ul className="mt-5 grid gap-3">
+      <ErrorNotice
+        error={create.error}
+        message="Não foi possível criar o usuário. Confira os dados e tente novamente."
+        className="mt-3"
+      />
+      <div className="mt-5 grid gap-3">
+        <ErrorNotice
+          error={users.error}
+          message="Não foi possível carregar os usuários."
+          onRetry={() => void users.refetch()}
+        />
+        <ErrorNotice
+          error={update.error ?? remove.error}
+          message="Não foi possível atualizar o usuário. Ele continua como estava."
+        />
+        {users.isPending ? <RowsSkeleton label="Carregando usuários" rows={3} /> : null}
+      </div>
+      <ul className="mt-3 grid gap-3">
         {users.data?.users.map((user) => (
           <li key={user.id} className="rounded-lg border border-clinical-border p-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -244,12 +254,22 @@ function UserManagement({ ownId }: { ownId: string }) {
                   className="rounded-lg border border-clinical-border bg-clinical-surface p-2 text-sm text-clinical-text"
                   value={user.role}
                   disabled={user.id === ownId || update.isPending}
-                  onChange={(event) =>
-                    update.mutate({
-                      id: user.id,
-                      value: Schema.decodeUnknownSync(roleSchema)(event.target.value),
-                    })
-                  }
+                  onChange={async (event) => {
+                    const value = Schema.decodeUnknownSync(roleSchema)(event.target.value);
+                    // Granting administrator is security-sensitive: confirm in
+                    // the same pattern as other irreversible actions. The
+                    // select stays on the current role until confirmed.
+                    if (value === "admin" && user.role !== "admin") {
+                      const confirmed = await confirm({
+                        title: "Tornar administrador?",
+                        description: `${user.name} terá acesso total, incluindo gerenciar usuários, chaves e configurações do cofre.`,
+                        confirmLabel: "Tornar administrador",
+                        tone: "danger",
+                      });
+                      if (!confirmed) return;
+                    }
+                    update.mutate({ id: user.id, value });
+                  }}
                 >
                   {settingsRoles.map((item) => (
                     <option key={item.value} value={item.value}>
@@ -284,8 +304,18 @@ function UserManagement({ ownId }: { ownId: string }) {
             </div>
             {selected === user.id ? (
               <div className="mt-3 grid gap-2">
+                <ErrorNotice
+                  error={revoke.error}
+                  message="Não foi possível revogar a sessão. Ela continua ativa."
+                />
                 {sessions.isLoading ? (
-                  <LoadingNotice kind="load">Carregando sessões...</LoadingNotice>
+                  <RowsSkeleton label="Carregando sessões" rows={2} />
+                ) : sessions.isError ? (
+                  <ErrorNotice
+                    error={sessions.error}
+                    message="Não foi possível carregar as sessões deste usuário."
+                    onRetry={() => void sessions.refetch()}
+                  />
                 ) : sessions.data?.sessions.length ? (
                   sessions.data.sessions.map((session) => (
                     <div
@@ -299,7 +329,16 @@ function UserManagement({ ownId }: { ownId: string }) {
                       <Button
                         variant="secondary"
                         disabled={revoke.isPending}
-                        onClick={() => revoke.mutate(session.id)}
+                        onClick={async () => {
+                          const confirmed = await confirm({
+                            title: "Revogar sessão?",
+                            description:
+                              "O dispositivo desta sessão será desconectado e precisará entrar novamente.",
+                            confirmLabel: "Revogar sessão",
+                            tone: "danger",
+                          });
+                          if (confirmed) revoke.mutate(session.id);
+                        }}
                       >
                         Revogar sessão
                       </Button>
@@ -398,11 +437,7 @@ function PasswordResetForm({
           onChange={(event) => setReason(event.target.value)}
         />
       </Field>
-      {mutation.error ? (
-        <p role="alert" className="text-sm text-clinical-danger-ink">
-          {mutation.error.message}
-        </p>
-      ) : null}
+      <ErrorNotice error={mutation.error} message="Não foi possível redefinir a senha." />
       <div className="flex flex-wrap gap-2">
         <Button
           disabled={

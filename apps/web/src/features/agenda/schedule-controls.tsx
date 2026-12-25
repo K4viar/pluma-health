@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Button, Field, Input, LoadingNotice } from "../../components/ui/primitives";
+import { ListSkeleton } from "../../components/page-skeleton";
+import { Button, Field, Input } from "../../components/ui/primitives";
 import { listPatients, queryKeys } from "../../lib/api";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
 import { RegistrationDrawer } from "../patients/registration-drawer";
@@ -96,10 +97,16 @@ export function PatientPicker({
   selected,
   onSelect,
   canRegister = false,
+  onRegisterRequest,
 }: {
   selected: PatientChoice | null;
   onSelect: (patient: PatientChoice | null) => void;
   canRegister?: boolean | undefined;
+  /**
+   * When the picker already lives inside a modal, the host shows registration
+   * as a step of that same modal instead of a second drawer on top of it.
+   */
+  onRegisterRequest?: ((name: string) => void) | undefined;
 }) {
   const client = useQueryClient();
   const [term, setTerm] = useState("");
@@ -131,8 +138,10 @@ export function PatientPicker({
           }}
         />
       </Field>
-      {searching && search.isFetching ? (
-        <LoadingNotice kind="search">Buscando pacientes...</LoadingNotice>
+      {searching && search.isFetching && !search.data ? (
+        <div className="rounded-lg border border-clinical-border px-3">
+          <ListSkeleton rows={2} />
+        </div>
       ) : null}
       {searching && search.isError ? (
         <p role="alert" className="text-sm text-clinical-danger">
@@ -166,7 +175,11 @@ export function PatientPicker({
             <Button
               type="button"
               variant="secondary"
-              onClick={() => setRegistration(/\p{L}/u.test(term) ? term.trim() : "")}
+              onClick={() => {
+                const name = /\p{L}/u.test(term) ? term.trim() : "";
+                if (onRegisterRequest) onRegisterRequest(name);
+                else setRegistration(name);
+              }}
             >
               Cadastrar paciente
             </Button>

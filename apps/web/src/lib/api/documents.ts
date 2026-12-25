@@ -2,6 +2,9 @@ import { createDocumentOperations } from "@pluma/client-runtime/operations";
 import { api } from "./client";
 
 export const {
+  listExamTracking,
+  enableExamTracking,
+  updateExamTracking,
   getDocumentOutput,
   prepareDocumentReview,
   confirmDocumentReview,

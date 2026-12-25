@@ -13,7 +13,7 @@ ausência, parâmetros concretos de implementação, exceções, aplicação no 
 e como verificar.
 
 **Proveniência das imagens.** As imagens comparativas de cada seção são
-*recriações fiéis* dos exemplos do vídeo (mesmas telas fictícias, mesmos textos,
+_recriações fiéis_ dos exemplos do vídeo (mesmas telas fictícias, mesmos textos,
 estados Without e With lado a lado), geradas por `gerar-imagens.py`. Só foi
 possível capturar **2 frames reais** do player — o ponto 1 no estado Without
 (~0:03) e o ponto 25 no estado With (~3:27) — que estão em
@@ -84,7 +84,9 @@ Pluma Health:
 
   ```css
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
+    *,
+    *::before,
+    *::after {
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
     }
@@ -125,10 +127,10 @@ ponto.
 
 ![Comparativo do ponto 1 ](imagens-detalhes/01-safe-triangle.png)
 
-*Vídeo: ~0:02. Menu Open/Share/Rename/Duplicate/Move to…/Delete com submenu
+_Vídeo: ~0:02. Menu Open/Share/Rename/Duplicate/Move to…/Delete com submenu
 Email/Messages/Notes/Copy link/More…; headline Without: "Why does this
 submenu keep closing?". Frame real do estado Without:
-`imagens/frames-video/01-ruim-safe-triangle.png`.*
+`imagens/frames-video/01-ruim-safe-triangle.png`._
 
 **Regra.** Submenu aberto por hover não pode fechar quando o mouse se move na
 diagonal em direção a ele — mesmo cruzando outros itens do menu pai. O caminho
@@ -177,8 +179,8 @@ teclado completo sem mouse.
 
 ![Comparativo do ponto 2 ](imagens-detalhes/02-hold-to-delete.png)
 
-*Vídeo: ~0:12. Card "Summer campaign", 128 files, botão "Delete project";
-segurar ~1,1s preenchendo o botão executa, soltar antes cancela.*
+_Vídeo: ~0:12. Card "Summer campaign", 128 files, botão "Delete project";
+segurar ~1,1s preenchendo o botão executa, soltar antes cancela._
 
 **Regra.** Ação destrutiva e irreversível exige intenção sustentada, não um
 clique. Segurar-para-confirmar substitui o modal de confirmação que todo mundo
@@ -225,8 +227,8 @@ meio cancela sem resíduo; funciona só com teclado.
 
 ![Comparativo do ponto 3 ](imagens-detalhes/03-concentric-corners.png)
 
-*Vídeo: ~0:25. Card dentro de card com folga de 40px: raios 57/40 deixam a
-distância desigual no canto; 88 = 48 + 40 mantém a folga constante.*
+_Vídeo: ~0:25. Card dentro de card com folga de 40px: raios 57/40 deixam a
+distância desigual no canto; 88 = 48 + 40 mantém a folga constante._
 
 **Regra.** Quando um elemento arredondado está dentro de outro com folga `g`,
 o raio externo é o raio interno **mais a folga**: `r_externo = r_interno + g`.
@@ -269,8 +271,8 @@ tokens.
 
 ![Comparativo do ponto 4 ](imagens-detalhes/04-tabular-numbers.png)
 
-*Vídeo: ~0:35. Card "Sales today" $41,395.26 atualizando: sem tabular, o
-número treme; com `tabular-nums`, só o dígito muda.*
+_Vídeo: ~0:35. Card "Sales today" $41,395.26 atualizando: sem tabular, o
+número treme; com `tabular-nums`, só o dígito muda._
 
 **Regra.** Número que atualiza, alinha em coluna ou é comparado entre linhas
 usa dígitos de largura fixa. Fonte proporcional faz "1" estreito e "8" largo:
@@ -311,8 +313,8 @@ nenhum deslocamento horizontal. Coluna de valores com vírgulas alinhadas.
 
 ![Comparativo do ponto 5 ](imagens-detalhes/05-origin-aware-menus.png)
 
-*Vídeo: ~0:45. Botão "+ New" sobre lista Files: o menu surge do nada no
-Without; no With, nasce do botão.*
+_Vídeo: ~0:45. Botão "+ New" sobre lista Files: o menu surge do nada no
+Without; no With, nasce do botão._
 
 **Regra.** Menu, popover e tooltip animam a partir do elemento que os abriu:
 `transform-origin` no gatilho, escala curta de ~0.95→1 com fade. O olho
@@ -353,8 +355,8 @@ sempre parte do gatilho; clicar rápido num item durante a abertura funciona.
 
 ![Comparativo do ponto 6 ](imagens-detalhes/06-pulse-to-confirm.png)
 
-*Vídeo: ~0:55. Caneca $24, "Add to cart": o selo do carrinho pulsa ao ir de
-2 para 4.*
+_Vídeo: ~0:55. Caneca $24, "Add to cart": o selo do carrinho pulsa ao ir de
+2 para 4._
 
 **Regra.** Quando o efeito de uma ação acontece longe do clique (contador,
 selo, outra área da tela), o destino reage uma vez para confirmar. Sem isso, o
@@ -396,8 +398,8 @@ empilha pulsos; com reduced-motion, só o número muda.
 
 ![Comparativo do ponto 7 ](imagens-detalhes/07-expand-the-element.png)
 
-*Vídeo: ~1:05. Grade Lisbon/Kyoto/Oslo/Lima: clicar abre página nova no
-Without; no With, o card expande no lugar.*
+_Vídeo: ~1:05. Grade Lisbon/Kyoto/Oslo/Lima: clicar abre página nova no
+Without; no With, o card expande no lugar._
 
 **Regra.** Ao abrir o detalhe de um item de grade/lista, o próprio item pode
 expandir até virar a tela de detalhe (shared-element transition), preservando
@@ -440,8 +442,8 @@ funciona; sem suporte à API, nada quebra.
 
 ![Comparativo do ponto 8 ](imagens-detalhes/08-blurred-icon-swap.png)
 
-*Vídeo: ~1:13. Botão "Copy link" vira "Copied" com check; no With, blur
-durante a troca.*
+_Vídeo: ~1:13. Botão "Copy link" vira "Copied" com check; no With, blur
+durante a troca._
 
 **Regra.** Ícone/texto que troca de estado no mesmo botão (copiar→copiado,
 salvar→salvo) faz crossfade com blur leve no meio do caminho, em vez de corte
@@ -484,8 +486,8 @@ reversão automática, anúncio para leitor de tela.
 
 ![Comparativo do ponto 9 ](imagens-detalhes/09-rubber-band-scroll.png)
 
-*Vídeo: ~1:21. Lista Files: para dura no fim no Without; estica e rebate no
-With.*
+_Vídeo: ~1:21. Lista Files: para dura no fim no Without; estica e rebate no
+With._
 
 **Regra.** Ao atingir o fim de uma área rolável, o conteúdo responde ao gesto
 (estica além do limite e volta com mola), dizendo "acabou" pelo tato visual.
@@ -529,8 +531,8 @@ nativo ou rodapé) e a página atrás não rola junto em modal.
 
 ![Comparativo do ponto 10 ](imagens-detalhes/10-stage-the-focus.png)
 
-*Vídeo: ~1:29. Diálogo "Share this file?": fundo nítido competindo no
-Without; fundo escurece e encolhe no With.*
+_Vídeo: ~1:29. Diálogo "Share this file?": fundo nítido competindo no
+Without; fundo escurece e encolhe no With._
 
 **Regra.** Diálogo modal tem palco: o fundo escurece (scrim) e recua levemente
 (escala ~0.97), deixando um único plano de decisão. Modal sobre fundo nítido
@@ -572,8 +574,8 @@ do diálogo, `Esc` fecha um nível, foco retorna ao botão que abriu.
 
 ![Comparativo do ponto 11 ](imagens-detalhes/11-dark-mode-wipe.png)
 
-*Vídeo: ~1:35. Tela "Good evening" (Focus/Meetings/Messages): tema troca em
-flash no Without; círculo escuro expande do botão no With.*
+_Vídeo: ~1:35. Tela "Good evening" (Focus/Meetings/Messages): tema troca em
+flash no Without; círculo escuro expande do botão no With._
 
 **Regra do vídeo.** Trocar de tema com um círculo que expande a partir do
 botão e "pinta" o tema novo por cima do antigo, em vez de flash instantâneo.
@@ -614,8 +616,8 @@ estado intermediário legível, nenhuma animação sobre a tela clínica.
 
 ![Comparativo do ponto 12 ](imagens-detalhes/12-rolling-numbers.png)
 
-*Vídeo: ~1:43. "Visitors today" 1,284→1,392: salto seco no Without; dígitos
-rolam mostrando direção no With.*
+_Vídeo: ~1:43. "Visitors today" 1,284→1,392: salto seco no Without; dígitos
+rolam mostrando direção no With._
 
 **Regra.** Número que muda com significado de tendência rola como odômetro
 (dígitos sobem/descem) e mostra o delta, para direção e magnitude serem lidas
@@ -655,8 +657,8 @@ depois que a animação acaba, nenhum valor clínico animado.
 
 ![Comparativo do ponto 13 ](imagens-detalhes/13-text-decode.png)
 
-*Vídeo: ~1:51. Card escuro, "Access granted" em verde-menta mono: aparece
-pronto no Without; decodifica de caracteres embaralhados no With.*
+_Vídeo: ~1:51. Card escuro, "Access granted" em verde-menta mono: aparece
+pronto no Without; decodifica de caracteres embaralhados no With._
 
 **Regra do vídeo.** Texto surge como caracteres aleatórios que resolvem letra
 a letra até a frase final — estética de terminal/hacker.
@@ -694,8 +696,8 @@ página e leitor de tela leem o texto final desde o início.
 
 ![Comparativo do ponto 14 ](imagens-detalhes/14-drag-lift.png)
 
-*Vídeo: ~1:58. Lista Files com alças: arrastar plano no Without; linha levanta
-com sombra e abre espaço no With.*
+_Vídeo: ~1:58. Lista Files com alças: arrastar plano no Without; linha levanta
+com sombra e abre espaço no With._
 
 **Regra.** Item sendo arrastado sai do plano: sombra maior, escala leve
 (~1.02), e os vizinhos abrem espaço mostrando onde ele vai cair. Sem isso,
@@ -739,8 +741,8 @@ restaura; teclado reordena e anuncia; falha ao salvar reverte com aviso.
 
 ![Comparativo do ponto 15 ](imagens-detalhes/15-avatar-fan-out.png)
 
-*Vídeo: ~2:06. "Website redesign" com avatares sobrepostos Mia/Leo/Ana/Ben/Zoe:
-anônimos no Without; espalham e mostram nomes no With.*
+_Vídeo: ~2:06. "Website redesign" com avatares sobrepostos Mia/Leo/Ana/Ben/Zoe:
+anônimos no Without; espalham e mostram nomes no With._
 
 **Regra.** Pilha de avatares sobrepostos economiza espaço, mas esconde quem
 está ali. No hover/foco, a pilha abre (fan-out) e cada avatar ganha nome —
@@ -781,8 +783,8 @@ anuncia quem está no grupo sem precisar da animação.
 
 ![Comparativo do ponto 16 ](imagens-detalhes/16-toast-stack.png)
 
-*Vídeo: ~2:13. Toasts "File shared", "Mia joined", "Backup finished":
-competindo no Without; pilha compacta que expande no hover no With.*
+_Vídeo: ~2:13. Toasts "File shared", "Mia joined", "Backup finished":
+competindo no Without; pilha compacta que expande no hover no With._
 
 **Regra.** Notificações temporárias se agrupam numa pilha compacta com
 profundidade visível (dá para ver que há mais atrás) e expandem no
@@ -825,8 +827,8 @@ pausa timers, "Desfazer" alcançável por teclado antes de expirar.
 
 ![Comparativo do ponto 17 ](imagens-detalhes/17-swipe-actions.png)
 
-*Vídeo: ~2:21. Mensagens Mia/Leo/Ana/Ben/Zoe com Archive/Delete em toda linha
-no Without; atrás do swipe no With.*
+_Vídeo: ~2:21. Mensagens Mia/Leo/Ana/Ben/Zoe com Archive/Delete em toda linha
+no Without; atrás do swipe no With._
 
 **Regra.** Em lista de toque, ações ocasionais por linha (arquivar, apagar)
 podem morar atrás do gesto de deslizar, limpando a lista em repouso. Botão em
@@ -869,8 +871,8 @@ completo não apaga nada irreversível; lista em repouso sem botões repetidos.
 
 ![Comparativo do ponto 18 ](imagens-detalhes/18-checkmark-draw.png)
 
-*Vídeo: ~2:28. "Paid $24": confirmação seca no Without; check desenhado por
-traço no With.*
+_Vídeo: ~2:28. "Paid $24": confirmação seca no Without; check desenhado por
+traço no With._
 
 **Regra.** Conclusão importante (pagamento, assinatura, envio) pode ser
 confirmada com o check se desenhando por traço — o olho acompanha o gesto de
@@ -912,8 +914,8 @@ bloquear clique, versão reduced-motion instantânea.
 
 ![Comparativo do ponto 19 ](imagens-detalhes/19-carousel-depth.png)
 
-*Vídeo: ~2:36. Cards Oslo/Lima: iguais no Without; central maior, vizinhos
-menores e apagados no With.*
+_Vídeo: ~2:36. Cards Oslo/Lima: iguais no Without; central maior, vizinhos
+menores e apagados no With._
 
 **Regra do vídeo.** Carrossel com profundidade: card central maior e nítido,
 vizinhos menores, apagados e levemente recuados, para o foco ficar óbvio.
@@ -954,8 +956,8 @@ rolagem, busca e teclado sem gesto horizontal obrigatório.
 
 ![Comparativo do ponto 20 ](imagens-detalhes/20-delete-collapse.png)
 
-*Vídeo: ~2:43. Lista Files: deletar faz a lista saltar no Without; item
-esmaece e fecha o espaço no With.*
+_Vídeo: ~2:43. Lista Files: deletar faz a lista saltar no Without; item
+esmaece e fecha o espaço no With._
 
 **Regra.** Remover item de lista anima o fechamento do espaço: o item esmaece
 e a altura colapsa, e os vizinhos sobem acompanhando. Remoção instantânea faz
@@ -997,8 +999,8 @@ restaura na posição, foco de teclado não se perde.
 
 ![Comparativo do ponto 21 ](imagens-detalhes/21-sliding-tabs.png)
 
-*Vídeo: ~2:51. Abas Day/Week/Month/Year com gráfico de barras: destaque pisca
-no Without; desliza no With.*
+_Vídeo: ~2:51. Abas Day/Week/Month/Year com gráfico de barras: destaque pisca
+no Without; desliza no With._
 
 **Regra.** O indicador de aba ativa desliza até a nova aba em vez de piscar de
 uma para outra. O movimento mostra direção e distância entre as opções — a
@@ -1041,8 +1043,8 @@ empurrar layout, conteúdo troca sem salto, foco visível o tempo todo.
 
 ![Comparativo do ponto 22 ](imagens-detalhes/22-staggered-entrance.png)
 
-*Vídeo: ~2:58. "Plan your next trip": tudo surge junto no Without; cascata
-título/texto/botão/imagem no With.*
+_Vídeo: ~2:58. "Plan your next trip": tudo surge junto no Without; cascata
+título/texto/botão/imagem no With._
 
 **Regra.** Ao entrar numa tela de apresentação, os elementos chegam em cascata
 curta na ordem de leitura (título → texto → ação → imagem), guiando o olho em
@@ -1084,8 +1086,8 @@ animação funciona, retorno à tela sem repetir o efeito.
 
 ![Comparativo do ponto 23 ](imagens-detalhes/23-optimistic-like.png)
 
-*Vídeo: ~3:06. Coração com 128 likes: espera o servidor com spinner no
-Without; preenche na hora e salva em background no With.*
+_Vídeo: ~3:06. Coração com 128 likes: espera o servidor com spinner no
+Without; preenche na hora e salva em background no With._
 
 **Regra.** Ação reversível e de baixo risco responde na interface
 imediatamente, antes da confirmação do servidor/disco; a persistência acontece
@@ -1132,8 +1134,8 @@ aviso e retry; nenhuma ação irreversível mostra sucesso antes da confirmaçã
 
 ![Comparativo do ponto 24 ](imagens-detalhes/24-error-shake.png)
 
-*Vídeo: ~3:13. "Enter code" 4927: só o texto "Wrong code" no Without; campo
-treme apontando o erro no With.*
+_Vídeo: ~3:13. "Enter code" 4927: só o texto "Wrong code" no Without; campo
+treme apontando o erro no With._
 
 **Regra.** Recusa de entrada (código errado, PIN inválido) pode tremer o campo
 brevemente para apontar onde está o erro — o olho já está no campo, e texto de
@@ -1176,9 +1178,9 @@ anuncia o erro, reduced-motion sem movimento.
 
 ![Comparativo do ponto 25 ](imagens-detalhes/25-instant-tooltips.png)
 
-*Vídeo: ~3:21. Barra B I U S A: espera em todo tooltip no Without; espera uma
+_Vídeo: ~3:21. Barra B I U S A: espera em todo tooltip no Without; espera uma
 vez e o resto é instantâneo no With (tooltip "Underline", depois "Strike").
-Frame real do estado With: `imagens/frames-video/25-bom-instant-tooltips.png`.*
+Frame real do estado With: `imagens/frames-video/25-bom-instant-tooltips.png`._
 
 **Regra.** O primeiro tooltip espera (~500ms) para não piscar à toa; depois
 que um tooltip abriu, os vizinhos abrem instantaneamente enquanto o mouse
@@ -1265,10 +1267,10 @@ headline, pílula Without/With e o título do ponto). São os únicos dois frame
 reais obtidos; as imagens comparativas das seções são recriações mais legíveis
 dos mesmos exemplos.
 
-| Frame | Ponto | Estado |
-|---|---|---|
-| `imagens/frames-video/01-ruim-safe-triangle.png` | #1 Safe triangle | Without (0:03) |
-| `imagens/frames-video/25-bom-instant-tooltips.png` | #25 Instant tooltips | With (3:27) |
+| Frame                                              | Ponto                | Estado         |
+| -------------------------------------------------- | -------------------- | -------------- |
+| `imagens/frames-video/01-ruim-safe-triangle.png`   | #1 Safe triangle     | Without (0:03) |
+| `imagens/frames-video/25-bom-instant-tooltips.png` | #25 Instant tooltips | With (3:27)    |
 
 ![Frame real: ponto 1, Without ](imagens-detalhes/frames-video/01-ruim-safe-triangle.png)
 

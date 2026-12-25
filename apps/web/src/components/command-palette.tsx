@@ -1,5 +1,5 @@
 import { roleHasPermission, type Permission, type Role } from "@pluma/contracts/permissions";
-import { Avatar, Dialog, DotCircle, usePerformanceMode } from "@pluma/ui";
+import { Avatar, Dialog, DotCircle } from "@pluma/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -8,8 +8,6 @@ import {
   CalendarDays,
   ClipboardList,
   FileClock,
-  Gauge,
-  HelpCircle,
   House,
   ListTodo,
   MessageSquare,
@@ -37,7 +35,7 @@ export const navigationGroups: { label: string; links: readonly NavigationTarget
   {
     label: "Principal",
     links: [
-      { label: "Início", to: "/", icon: House },
+      { label: "Painel", to: "/", icon: House },
       { label: "Agenda", to: "/agenda", icon: CalendarDays },
       { label: "Atendimentos", to: "/encounters", icon: ClipboardList },
       { label: "Pacientes", to: "/patients", icon: Users, permission: "records:read" },
@@ -144,17 +142,8 @@ function normalize(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 }
 
-export function CommandPalette({
-  role,
-  onClose,
-  onHelp,
-}: {
-  role: Role;
-  onClose: () => void;
-  onHelp: () => void;
-}) {
+export function CommandPalette({ role, onClose }: { role: Role; onClose: () => void }) {
   const navigate = useNavigate();
-  const performanceMode = usePerformanceMode();
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<string | null>(null);
   const listId = useId();
@@ -206,23 +195,6 @@ export function CommandPalette({
         .filter((target) => canSeeTarget(role, target))
         .map((target) => staticCommand(target, createLabels[target.label]))
         .filter(filter),
-    },
-    {
-      label: "Preferências",
-      commands: [
-        {
-          id: "performance",
-          label: `Modo performance · ${performanceMode.enabled ? "desativar" : "ativar"}`,
-          icon: <Gauge size={17} />,
-          run: () => performanceMode.setEnabled(!performanceMode.enabled),
-        },
-        {
-          id: "help",
-          label: "Reexibir guias e dicas",
-          icon: <HelpCircle size={17} />,
-          run: onHelp,
-        },
-      ].filter(filter),
     },
   ];
   const commands = groups.flatMap((group) => group.commands);
@@ -323,7 +295,8 @@ export function CommandPalette({
                     id={`${listId}-${index}`}
                     role="option"
                     aria-selected={selected}
-                    className={`flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-md px-3 py-1.5 text-left text-sm transition-[background-color,color] duration-[var(--motion-duration-fast)] md:min-h-9 ${selected ? "bg-clinical-primary/10 text-clinical-primary" : "text-clinical-text hover:bg-clinical-surface-subtle"}`}
+                    className={`flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-md px-3 py-1.5 text-left text-sm transition-[background-color,color] duration-[var(--motion-duration-fast)] lg:min-h-9 ${selected ? "bg-clinical-primary/10 text-clinical-primary" : "text-clinical-text hover:bg-clinical-surface-subtle"}`}
+                    onMouseEnter={() => setSelection(command.id)}
                     onClick={() => execute(command)}
                   >
                     <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center">
@@ -337,23 +310,26 @@ export function CommandPalette({
           ))}
       </div>
       {/* eslint-enable jsx-a11y/prefer-tag-over-role */}
-      {waiting || searchError || !commands.length ? (
-        <output className="flex items-center gap-2.5 px-5 py-3 text-sm text-clinical-muted">
-          {waiting ? (
-            <>
-              <DotCircle
-                animation="search"
-                size={18}
-                decorative
-                className="text-clinical-primary"
-              />
-              <span>Buscando pacientes…</span>
-            </>
-          ) : searchError ? (
-            "Não foi possível buscar pacientes."
-          ) : (
-            "Nenhum resultado encontrado."
-          )}
+      {waiting ? (
+        <output className="sr-only" aria-live="polite">
+          Buscando pacientes…
+        </output>
+      ) : searchError ? (
+        <div className="flex items-center gap-3 px-5 py-3 text-sm text-clinical-muted">
+          <span role="alert">Não foi possível buscar pacientes.</span>
+          <button
+            type="button"
+            className="font-medium text-clinical-primary underline-offset-2 hover:underline"
+            onClick={() => void patients.refetch()}
+          >
+            Tentar novamente
+          </button>
+        </div>
+      ) : !commands.length ? (
+        <output className="block px-5 py-3 text-sm text-clinical-muted">
+          {term.length === 1 && roleHasPermission(role, "records:read")
+            ? "Digite ao menos 2 letras para buscar pacientes."
+            : "Nenhum resultado encontrado."}
         </output>
       ) : null}
       <div className="hidden items-center gap-4 border-t border-clinical-border px-5 py-2 text-xs text-clinical-muted md:flex">

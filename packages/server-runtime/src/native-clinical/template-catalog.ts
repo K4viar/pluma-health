@@ -1,3 +1,4 @@
+import { stableJsonStringify } from "@pluma/shared/json";
 import type { DocumentTemplate } from "@pluma/contracts/clinical/library";
 import type { PurposeTemplateKind } from "@pluma/contracts/clinical/document-purpose-fields";
 
@@ -495,6 +496,30 @@ const catalog: ReadonlyArray<{
     headings: ["Orientações", "Retorno e sinais de alerta"],
   },
 ];
+
+// Only canonical, content-free template blocks may be inserted without clinician selection.
+const safeBlocks = new Set([
+  stableJsonStringify({ type: "paragraph" }),
+  ...catalog
+    .filter((item) => !item.purpose)
+    .flatMap((item) =>
+      item.headings.map((text) =>
+        stableJsonStringify({
+          type: "heading",
+          attrs: { level: 2 },
+          content: [{ type: "text", text }],
+        }),
+      ),
+    ),
+]);
+export function structureOnlyTemplate(content: DocumentTemplate["contentJson"]): boolean {
+  return (
+    content.type === "doc" &&
+    Object.keys(content).every((k) => k === "type" || k === "content") &&
+    !!content.content?.length &&
+    content.content.every((block) => safeBlocks.has(stableJsonStringify(block)))
+  );
+}
 
 export function builtinDocumentTemplates(createdAt: string): DocumentTemplate[] {
   return catalog.map(({ key, id, headings, title, category, specialty, description, purpose }) => ({

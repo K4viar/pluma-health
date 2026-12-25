@@ -1,3 +1,4 @@
+import { carePlanCommandSchema } from "@pluma/contracts/clinical/care-plan";
 import { Schema, Struct } from "effect";
 import type { Context, Hono } from "hono";
 import { NativePatientSearchInputSchema } from "@pluma/contracts/native-patient";
@@ -111,8 +112,19 @@ export function registerNativeWorkspaceOpsRoutes(app: Hono, run: NativeClinicalR
     const input = await body(c, directoryInput);
     return c.json(await read(c, (ops) => ops.listPatients(input)));
   });
+  app.get("/api/patients/:id/care-plan", async (c) =>
+    c.json(await read(c, (ops) => ops.carePlan(id(c)))),
+  );
+  app.post("/api/patients/:id/care-plan", async (c) => {
+    const input = await body(c, carePlanCommandSchema);
+    return c.json(await write(c, (ops) => ops.confirmCarePlan(id(c), input)));
+  });
+  app.get("/api/patients/:id/return-review", async (c) => {
+    const consultationId = Schema.decodeUnknownSync(idSchema)(c.req.query("consultationId"));
+    return c.json(await read(c, (ops) => ops.returnReview(id(c), consultationId)));
+  });
   app.get("/api/patients/:id/extended", async (c) =>
-    c.json({ profile: await read(c, (ops) => ops.getExtendedProfile(id(c))) }),
+    c.json({ profile: await read(c, (ops) => ops.reviewedExtendedProfile(id(c))) }),
   );
   app.put("/api/patients/:id/extended", async (c) => {
     const input = await body(c, upsertPatientExtendedProfileInputSchema);

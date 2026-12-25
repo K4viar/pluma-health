@@ -1,3 +1,4 @@
+import { SafetyCourse } from "./safety-course";
 import {
   reviewPresentation,
   createReviewCommands,
@@ -22,11 +23,12 @@ import {
 import type { PatientSafetyEntry, SafetyReviewState } from "@pluma/contracts/patient-safety";
 import { ClinicalTrends } from "./clinical-trends";
 import { VitalCorrection } from "./vital-correction";
-import { LabsPanel } from "./labs-panel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Action, Field, Message, Section, SelectField } from "../../ui";
+import { FeedbackSlot, useSuccessNotice } from "../../feedback";
+import { Skeleton } from "../../skeleton";
 import type { PatientPanelProps } from "./types";
 
 export const categoryLabels = {
@@ -61,6 +63,8 @@ function SummaryEditor({ props, summary }: { props: PatientPanelProps; summary: 
   const stale = change !== null && change.base.updatedAt !== summary.updatedAt;
   const setField = (field: (typeof summaryFields)[number][0], value: string) =>
     setChange((old) => editSummaryField(old, summary, field, value));
+  const success = useSuccessNotice();
+  const [editing, setEditing] = useState(false);
   const [search, setSearch] = useState("");
   const results = useQuery({
     queryKey: ["cid-reference", search],
@@ -74,11 +78,26 @@ function SummaryEditor({ props, summary }: { props: PatientPanelProps; summary: 
         ...pending.fields,
       }),
     onSuccess: async () => {
+      success.show("Resumo salvo");
       await queries.invalidateQueries({ queryKey: ["chart", patient.id] });
       setChange(null);
+      setEditing(false);
     },
     onError: () => queries.invalidateQueries({ queryKey: ["chart", patient.id, "summary"] }),
   });
+  if (!editing && !change) {
+    const filled = summaryFields.filter(([key]) => summary[key].trim());
+    return (
+      <Section title="Resumo clínico">
+        {filled.length ? (
+          filled.map(([key, label]) => <Message key={key}>{`${label}: ${summary[key]}`}</Message>)
+        ) : (
+          <Message muted>Nenhum resumo clínico registrado.</Message>
+        )}
+        {canWrite && <Action label="Editar resumo" secondary onPress={() => setEditing(true)} />}
+      </Section>
+    );
+  }
   return (
     <Section title="Resumo clínico">
       {summaryFields.map(([key, label]) => (
@@ -112,7 +131,8 @@ function SummaryEditor({ props, summary }: { props: PatientPanelProps; summary: 
             />
           ))}
           <Action
-            label="Salvar resumo"
+            label={save.isPending ? "Salvando resumo…" : "Salvar resumo"}
+            loading={save.isPending}
             disabled={save.isPending || !change || stale}
             onPress={() => {
               if (change) save.mutate(change);
@@ -144,7 +164,11 @@ function SummaryEditor({ props, summary }: { props: PatientPanelProps; summary: 
               />
             </>
           )}
-          {save.error && <Message error>{save.error.message}</Message>}
+          {!change && !save.isPending && <Message muted>Sem alterações para salvar.</Message>}
+          {!change && !save.isPending && (
+            <Action label="Recolher edição" secondary onPress={() => setEditing(false)} />
+          )}
+          <FeedbackSlot success={success.notice} error={save.error?.message} />
         </>
       )}
     </Section>
@@ -159,6 +183,8 @@ function VitalsPanel(props: PatientPanelProps & { consultations?: readonly Consu
     queryKey: key,
     queryFn: () => hub.records.listVitalSigns(patient.id),
   });
+  const success = useSuccessNotice();
+  const [recording, setRecording] = useState(false);
   const [visible, setVisible] = useState(5);
   const draft = usePrivateForm(props, "vitals", vitalDraftFields);
   const data = draft.value;
@@ -194,6 +220,7 @@ function VitalsPanel(props: PatientPanelProps & { consultations?: readonly Consu
       draft.consumed();
     },
     onSuccess: async () => {
+      success.show("Sinais vitais salvos");
       await queries.invalidateQueries({ queryKey: ["chart", patient.id] });
     },
   });
@@ -203,14 +230,19 @@ function VitalsPanel(props: PatientPanelProps & { consultations?: readonly Consu
   return (
     <Section title="Sinais vitais">
       {draft.notice}
+      {records.isPending && <Skeleton format="list" rows={2} />}
       {records.error && <Message error>{records.error.message}</Message>}
+      {records.isSuccess && records.data.vitalSigns.length === 0 && (
+        <Message muted>Nenhuma aferição registrada.</Message>
+      )}
       <ClinicalTrends
         title="Evolução dos sinais vitais"
         groups={trendGroups}
         {...(consultations ? { consultations } : {})}
       />
       {records.data?.vitalSigns.slice(0, visible).map((item) => (
-        <Section key={item.id} title={new Date(item.takenAt).toLocaleString("pt-BR")}>
+        <Fragment key={item.id}>
+          <Message muted>{new Date(item.takenAt).toLocaleString("pt-BR")}</Message>
           {item.bloodPressure && <Message>{`Pressão arterial: ${item.bloodPressure}`}</Message>}
           {vitalFields.map(
             ([field, name]) =>
@@ -230,12 +262,23 @@ function VitalsPanel(props: PatientPanelProps & { consultations?: readonly Consu
             ) : (
               <Message>Atualize o servidor para retificar esta aferição.</Message>
             ))}
-        </Section>
+        </Fragment>
       ))}
       {(records.data?.vitalSigns.length ?? 0) > visible && (
         <Action secondary label="Mostrar mais aferições" onPress={() => setVisible(visible + 5)} />
       )}
-      {canWrite && (
+      {canWrite && !recording && (
+        <Action
+          label={
+            pressure.trim() || notes.trim() || vitalFields.some(([name]) => fields[name].trim())
+              ? "Continuar aferição em rascunho"
+              : "Registrar aferição"
+          }
+          secondary
+          onPress={() => setRecording(true)}
+        />
+      )}
+      {canWrite && recording && (
         <>
           <Field
             label="Pressão arterial"
@@ -261,7 +304,8 @@ function VitalsPanel(props: PatientPanelProps & { consultations?: readonly Consu
             editable={draft.ready && !save.isPending}
           />
           <Action
-            label="Salvar sinais"
+            label={save.isPending ? "Salvando sinais vitais…" : "Salvar sinais vitais"}
+            loading={save.isPending}
             disabled={
               !draft.ready ||
               save.isPending ||
@@ -269,7 +313,16 @@ function VitalsPanel(props: PatientPanelProps & { consultations?: readonly Consu
             }
             onPress={() => save.mutate()}
           />
-          {save.error && <Message error>{save.error.message}</Message>}
+          {!pressure.trim() &&
+            !vitalFields.some(([name]) => fields[name].trim()) &&
+            !save.isPending && <Message muted>Preencha ao menos um sinal para salvar.</Message>}
+          <Action
+            label="Recolher formulário (rascunho mantido)"
+            secondary
+            disabled={save.isPending}
+            onPress={() => setRecording(false)}
+          />
+          <FeedbackSlot success={success.notice} error={save.error?.message} />
         </>
       )}
     </Section>
@@ -301,6 +354,7 @@ export function SafetyPanel({
       hub.records.reviewPatientSafety(patient.id, reviewCommand(review)),
     onSettled: () => queries.invalidateQueries({ queryKey: ["chart", patient.id] }),
   });
+  const success = useSuccessNotice();
   const [statusTarget, setStatusTarget] = useState<PatientSafetyEntry>();
   const [category, setCategory] = useState<PatientSafetyEntry["category"]>("allergy");
   const [label, setLabel] = useState("");
@@ -334,6 +388,7 @@ export function SafetyPanel({
           }),
     onError: () => queries.invalidateQueries({ queryKey: key }),
     onSuccess: async () => {
+      success.show("Segurança clínica salva");
       setEditing(undefined);
       await queries.invalidateQueries({ queryKey: key });
       onSaved?.();
@@ -349,6 +404,7 @@ export function SafetyPanel({
       }),
     onError: () => queries.invalidateQueries({ queryKey: key }),
     onSuccess: async () => {
+      success.show("Alteração de segurança salva");
       setStatusTarget(undefined);
       setReason("");
       await queries.invalidateQueries({ queryKey: key });
@@ -356,12 +412,14 @@ export function SafetyPanel({
   });
   return (
     <Section title="Segurança clínica">
-      {rows.isPending && <Message activity="load">Carregando alertas…</Message>}
+      {rows.isPending && <Skeleton format="list" rows={2} />}
+      <FeedbackSlot success={success.notice} />
       {rows.error && <Message error>{rows.error.message}</Message>}
       {rows.data?.reviews.map((review) => {
         const display = reviewPresentation(review);
         return (
-          <Section key={review.category} title={display.category + ": " + display.status}>
+          <Fragment key={review.category}>
+            <Message>{display.category + ": " + display.status}</Message>
             <Message>Relato no resumo: {review.narrative || "Não informado."}</Message>
             <Message>
               Itens ativos:{" "}
@@ -370,20 +428,30 @@ export function SafetyPanel({
                 .map((entry) => entry.label)
                 .join("; ") || "Nenhum registrado."}
             </Message>
-            {canWrite && review.state !== "none_known" && review.state !== "active_list" && (
-              <Action
-                label={display.action}
-                secondary
-                disabled={reviewMutation.isPending || editing !== undefined || !!statusTarget}
-                onPress={() => reviewMutation.mutate(review)}
-              />
+            {review.conflicted && (
+              <Message error>
+                Há versões divergentes. Resolva o conflito antes de conciliar.
+              </Message>
             )}
-          </Section>
+            {canWrite &&
+              !review.conflicted &&
+              review.state !== "none_known" &&
+              review.state !== "active_list" && (
+                <Action
+                  label={reviewMutation.isPending ? "Registrando…" : display.action}
+                  loading={reviewMutation.isPending}
+                  secondary
+                  disabled={reviewMutation.isPending || editing !== undefined || !!statusTarget}
+                  onPress={() => reviewMutation.mutate(review)}
+                />
+              )}
+          </Fragment>
         );
       })}
       {reviewMutation.error && <Message error>{reviewMutation.error.message}</Message>}
       {rows.data?.entries.map((entry) => (
-        <Section key={entry.id} title={`${categoryLabels[entry.category]} · ${entry.label}`}>
+        <Fragment key={entry.id}>
+          <Message>{`${categoryLabels[entry.category]} · ${entry.label}`}</Message>
           <Message>
             {entry.status === "active"
               ? "Ativo"
@@ -392,9 +460,17 @@ export function SafetyPanel({
                 : "Inativo"}
           </Message>
           {entry.details && <Message>{entry.details}</Message>}
+          {(entry.category === "problem" || entry.category === "medication") && (
+            <SafetyCourse
+              entry={entry}
+              canWrite={canWrite}
+              hub={hub}
+              onSaved={() => queries.invalidateQueries({ queryKey: key })}
+            />
+          )}
           {canWrite && editing === undefined && !statusTarget && (
             <>
-              <Action label="Editar" secondary onPress={() => begin(entry)} />
+              <Action label={"Editar " + entry.label} secondary onPress={() => begin(entry)} />
               <Action
                 label={entry.status === "active" ? "Resolver" : "Reativar"}
                 secondary
@@ -405,7 +481,7 @@ export function SafetyPanel({
               />
             </>
           )}
-        </Section>
+        </Fragment>
       ))}
       {canWrite && rows.isSuccess && editing === undefined && !statusTarget && (
         <Action label="Adicionar à segurança" onPress={() => begin(null)} />
@@ -457,7 +533,8 @@ export function SafetyPanel({
             </>
           )}
           <Action
-            label="Salvar alteração"
+            label={save.isPending ? "Salvando alteração…" : "Salvar alteração"}
+            loading={save.isPending}
             disabled={save.isPending || !!staleEdit || !label.trim()}
             onPress={() => save.mutate()}
           />
@@ -467,6 +544,9 @@ export function SafetyPanel({
             disabled={save.isPending}
             onPress={() => setEditing(undefined)}
           />
+          {!label.trim() && !save.isPending && (
+            <Message muted>Informe a descrição para salvar.</Message>
+          )}
           {save.error && <Message error>{save.error.message}</Message>}
         </>
       )}
@@ -479,7 +559,8 @@ export function SafetyPanel({
             editable={!status.isPending}
           />
           <Action
-            label="Confirmar alteração"
+            label={status.isPending ? "Salvando alteração…" : "Confirmar alteração"}
+            loading={status.isPending}
             disabled={status.isPending || reason.trim().length < 5}
             onPress={() => status.mutate(statusTarget)}
           />
@@ -492,6 +573,9 @@ export function SafetyPanel({
               setReason("");
             }}
           />
+          {reason.trim().length < 5 && !status.isPending && (
+            <Message muted>Informe o motivo (ao menos 5 caracteres) para confirmar.</Message>
+          )}
           {status.error && <Message error>{status.error.message}</Message>}
         </>
       )}
@@ -500,7 +584,7 @@ export function SafetyPanel({
 }
 
 export function OverviewPanel(
-  props: PatientPanelProps & { consultations?: readonly Consultation[] },
+  props: PatientPanelProps & { consultations?: readonly Consultation[]; onOpenExams?: () => void },
 ) {
   const { hub, patient } = props;
   const summary = useQuery({
@@ -509,14 +593,19 @@ export function OverviewPanel(
   });
   return (
     <>
-      {summary.isPending && <Message activity="load">Carregando resumo clínico…</Message>}
+      {summary.isPending && <Skeleton format="detail" />}
       {summary.error && <Message error>{summary.error.message}</Message>}
       {summary.data && (
         <SummaryEditor key={patient.id} props={props} summary={summary.data.clinicalSummary} />
       )}
       <VitalsPanel {...props} />
       <SafetyPanel {...props} />
-      <LabsPanel {...props} />
+      <Section title="Resultados laboratoriais">
+        <Message muted>Histórico, evolução e registro ficam em Exames.</Message>
+        {props.onOpenExams && (
+          <Action label="Ir para exames" secondary onPress={props.onOpenExams} />
+        )}
+      </Section>
     </>
   );
 }

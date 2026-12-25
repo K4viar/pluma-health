@@ -1,3 +1,5 @@
+import { carePlanViewSchema } from "./clinical/care-plan";
+import { examOrderItemViewSchema } from "./clinical/exam-order-tracking";
 import { Struct, Schema } from "effect";
 import { auditEventSchema } from "./clinical/audit";
 import { medicalCertificateSchema } from "./clinical/certificate";
@@ -21,9 +23,14 @@ export const chartExportSchema = Schema.Struct({
   consultations: Schema.Array(consultationSchema).pipe(Schema.mutable),
   encounterDocuments: Schema.Array(encounterDocumentSchema).pipe(Schema.mutable),
   prescriptions: Schema.Array(prescriptionSchema).pipe(Schema.mutable),
+  examOrderItems: withFieldDefault(
+    Schema.Array(examOrderItemViewSchema).pipe(Schema.mutable),
+    () => [],
+  ),
   examRequests: Schema.Array(examRequestSchema).pipe(Schema.mutable),
   patientDocuments: Schema.Array(patientDocumentSchema).pipe(Schema.mutable),
   medicalCertificates: Schema.Array(medicalCertificateSchema).pipe(Schema.mutable),
+  carePlan: Schema.optionalKey(carePlanViewSchema),
   patientSafetyEntries: withFieldDefault(
     Schema.Array(patientSafetyEntrySchema).pipe(Schema.mutable),
     () => [],

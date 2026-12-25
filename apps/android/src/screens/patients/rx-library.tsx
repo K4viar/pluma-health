@@ -12,9 +12,10 @@ import {
   rxSpecialties,
 } from "@pluma/client-runtime/rx-library";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Action, Field, Message, Section, SelectField } from "../../ui";
 import type { PatientPanelProps } from "./types";
+import { Skeleton } from "../../skeleton";
 
 const emptyCatalog: readonly RxProtocol[] = [];
 
@@ -43,6 +44,7 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
   const [drug, setDrug] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const all = catalog.data?.protocols ?? emptyCatalog;
   const matches = filterRxCatalog(all, { setting, specialty, query, drug });
   const selected = matches.find(({ protocolId }) => protocolId === selectedId);
@@ -50,18 +52,27 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
   return (
     <Section>
       <Field label="Buscar protocolo" value={query} onChangeText={setQuery} />
-      <Field label="Buscar fármaco" value={drug} onChangeText={setDrug} />
-      <SelectField label="Cenário" value={setting} onChange={setSetting} options={rxSettings} />
-      <SelectField
-        label="Especialidade"
-        value={specialty}
-        onChange={setSpecialty}
-        options={[
-          ["", "Todas as especialidades"],
-          ...rxSpecialties(all).map((name) => [name, name] as const),
-        ]}
+      <Action
+        secondary
+        label={filtersOpen ? "Recolher filtros" : "Filtrar"}
+        onPress={() => setFiltersOpen(!filtersOpen)}
       />
-      {catalog.isPending ? <Message activity="load">Carregando acervo…</Message> : null}
+      {filtersOpen && (
+        <>
+          <Field label="Buscar fármaco" value={drug} onChangeText={setDrug} />
+          <SelectField label="Cenário" value={setting} onChange={setSetting} options={rxSettings} />
+          <SelectField
+            label="Especialidade"
+            value={specialty}
+            onChange={setSpecialty}
+            options={[
+              ["", "Todas as especialidades"],
+              ...rxSpecialties(all).map((name) => [name, name] as const),
+            ]}
+          />
+        </>
+      )}
+      {catalog.isPending ? <Skeleton format="list" rows={2} /> : null}
       {catalog.error ? <Message error>{catalog.error.message}</Message> : null}
       {catalog.isSuccess ? (
         <SelectField
@@ -107,17 +118,17 @@ function CatalogDetails({ protocol }: { protocol: RxProtocol }) {
         </Message>
       ))}
       {protocol.drugs.map((drug) => (
-        <Section key={drug.dcb}>
+        <Fragment key={drug.dcb}>
           <Message>{`${drug.dcb} · ${drug.dose.value} ${drug.dose.unit} · ${drug.route} · ${drug.frequency} · ${drug.duration}`}</Message>
           {drug.presentation ? <Message>{drug.presentation}</Message> : null}
           {drug.dilutionOrAdministration ? (
             <Message>{drug.dilutionOrAdministration}</Message>
           ) : null}
           {drug.infusionRate ? <Message>{drug.infusionRate}</Message> : null}
-        </Section>
+        </Fragment>
       ))}
       {protocol.consultationEntries?.map((entry) => (
-        <Section key={entry.id}>
+        <Fragment key={entry.id}>
           <Action
             secondary
             label={entry.title}
@@ -126,7 +137,7 @@ function CatalogDetails({ protocol }: { protocol: RxProtocol }) {
           {openSection === entry.id ? (
             <Message>{entry.text || entry.quarantine?.reason}</Message>
           ) : null}
-        </Section>
+        </Fragment>
       ))}
       {protocol.auditItems?.length ? (
         <Action
@@ -137,11 +148,12 @@ function CatalogDetails({ protocol }: { protocol: RxProtocol }) {
       ) : null}
       {showAudit
         ? protocol.auditItems?.map((item) => (
-            <Section key={item.id} title={item.name}>
+            <Fragment key={item.id}>
+              <Message>{item.name}</Message>
               <Message>{`${item.result} · ${item.humanApproved ? "Aprovação humana registrada" : "Sem aprovação humana"}`}</Message>
               <Message>{`${item.guideLocation} · ${item.evidenceLocation}`}</Message>
               <Message>{item.scope}</Message>
-            </Section>
+            </Fragment>
           ))
         : null}
     </Section>

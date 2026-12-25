@@ -1,6 +1,23 @@
-import { plainTextRun, readClinicalTemplateField } from "@pluma/shared/rich-text";
+import { Schema } from "effect";
+import { useQuery } from "@tanstack/react-query";
+import {
+  documentTemplateSchema,
+  type DocumentTemplate,
+  type ClinicalVisitType,
+} from "@pluma/contracts/clinical/library";
+import {
+  buildClinicalVariableMap,
+  resolveTemplateVariables,
+  type ClinicalVariableContext,
+} from "@pluma/client-runtime/template-sections";
+import type { Hub } from "../../hub";
+import {
+  richTextToPlainText,
+  plainTextRun,
+  readClinicalTemplateField,
+} from "@pluma/shared/rich-text";
 import { useClinicalAlert } from "../../clinical-alert";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { XmlFragment } from "yjs";
 import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
@@ -18,6 +35,7 @@ import {
 } from "../../ui";
 import { useTheme } from "../../theme";
 import {
+  appendReviewedTemplate,
   appendNoteBlock,
   appendNoteTable,
   correctNoteRun,
@@ -250,7 +268,7 @@ function RichNode({ node, ...props }: RichNodeProps) {
           ? {
               paddingLeft: 12,
               borderLeftWidth: 3,
-              borderLeftColor: colors.primary,
+              borderLeftColor: colors.border,
               backgroundColor: colors.surfaceSubtle,
             }
           : {}),
@@ -390,7 +408,7 @@ function BlockEditor({
       "O conteúdo removido sairá da evolução compartilhada. Confira o bloco antes de confirmar. Você poderá desfazer esta alteração nesta sessão.",
       [
         { text: "Cancelar", style: "cancel" },
-        { text: "Confirmar", style: "destructive", onPress: () => apply(change) },
+        { text: label.replace(/\?$/u, ""), style: "destructive", onPress: () => apply(change) },
       ],
     );
   return (
@@ -570,13 +588,72 @@ export function SharedNote({
   client,
   editable,
   manual = false,
+  hub,
+  visitType,
+  variableContext,
 }: {
+  variableContext?: ClinicalVariableContext;
+  hub?: Hub;
+  visitType?: ClinicalVisitType | null;
   client: EncounterRealtimeClient;
   editable: boolean;
   manual?: boolean;
 }) {
   const { colors } = useTheme();
   const fragment = client.doc.getXmlFragment("default");
+  const epoch = hub?.http.accessEpoch();
+  const [choosing, setChoosing] = useState(false);
+  const [preview, setPreview] = useState<DocumentTemplate | null>(null);
+  const [specialty, setSpecialty] = useState("");
+  const library = useQuery({
+    queryKey: ["library", "note-templates", epoch],
+    enabled: !!hub && editable && choosing,
+    queryFn: () => {
+      if (!hub) throw new Error("Sessão indisponível.");
+      return hub.request(
+        "/api/library/templates",
+        Schema.Struct({ templates: Schema.Array(documentTemplateSchema) }),
+      );
+    },
+  });
+  const safety = useQuery({
+    queryKey: ["chart", variableContext?.patient.id, "safety", epoch],
+    enabled: !!hub && !!variableContext && editable && choosing,
+    queryFn: () => {
+      if (!hub || !variableContext) throw new Error("Contexto indisponível.");
+      return hub.records.listPatientSafetyEntries(variableContext.patient.id);
+    },
+  });
+  const values = variableContext
+    ? buildClinicalVariableMap({
+        ...variableContext,
+        ...(safety.isSuccess && { safetyEntries: safety.data.entries }),
+      })
+    : {};
+  const valueStamp = JSON.stringify(values);
+  const currentValues = useRef(valueStamp);
+  useLayoutEffect(() => {
+    currentValues.current = valueStamp;
+  }, [currentValues, valueStamp]);
+  const previewContent = preview ? resolveTemplateVariables(preview.contentJson, values) : null;
+  const alive = useRef<EncounterRealtimeClient | null>(null);
+  useLayoutEffect(() => {
+    alive.current = editable ? client : null;
+    return () => {
+      alive.current = null;
+    };
+  }, [client, editable]);
+  const templates = library.data?.templates.filter(
+    (t) =>
+      !t.purposeTemplate &&
+      (!t.workflow || t.workflow.kind !== "exam_request") &&
+      (!t.workflow ||
+        !("visitTypes" in t.workflow) ||
+        !t.workflow.visitTypes.length ||
+        (!!visitType && t.workflow.visitTypes.includes(visitType))),
+  );
+  const [applying, setApplying] = useState(false);
+  const choiceEpoch = useRef(0);
   const store = useMemo(() => createNoteViewStore(fragment), [fragment]);
   const blocks = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const hasAiFields = useMemo(
@@ -605,6 +682,111 @@ export function SharedNote({
   };
   return (
     <Section title="Evolução compartilhada">
+      {hub && editable && (
+        <Action
+          label="Modelos e atalhos"
+          secondary
+          onPress={() => {
+            setError("");
+            setChoosing(true);
+          }}
+        />
+      )}
+      {hub && editable && choosing && (
+        <Dialog
+          title="Modelos e atalhos"
+          onClose={() => {
+            choiceEpoch.current++;
+            setApplying(false);
+            setChoosing(false);
+            setPreview(null);
+          }}
+        >
+          {library.error && <Message error>{library.error.message}</Message>}
+          <SelectField
+            label="Especialidade"
+            disabled={applying}
+            value={specialty}
+            options={[
+              ["", "Todas"],
+              ...Array.from(new Set(templates?.map((t) => t.specialty).filter(Boolean))).map(
+                (s) => [s, s] as const,
+              ),
+            ]}
+            onChange={(s) => {
+              setSpecialty(s);
+              setPreview(null);
+            }}
+          />
+          {!preview &&
+            templates
+              ?.filter((t) => !specialty || t.specialty === specialty)
+              .map((t) => (
+                <Action
+                  key={t.id}
+                  secondary
+                  label={
+                    (t.workflow && "shortcut" in t.workflow && t.workflow.shortcut
+                      ? t.workflow.shortcut + " · "
+                      : "") + t.title
+                  }
+                  onPress={() => setPreview(t)}
+                />
+              ))}
+          {preview && (
+            <>
+              <Message strong>{preview.title}</Message>
+              <Message>{richTextToPlainText(previewContent) || "Estrutura sem texto."}</Message>
+              <Action
+                disabled={applying}
+                label="Acrescentar à evolução"
+                onPress={async () => {
+                  if (applying || !preview.contentRevision || !previewContent) return;
+                  const ticket = ++choiceEpoch.current;
+                  setApplying(true);
+                  const result = await hub
+                    .request(
+                      "/api/library/templates/" + preview.id,
+                      Schema.Struct({ template: documentTemplateSchema }),
+                    )
+                    .then((current) => {
+                      if (
+                        ticket !== choiceEpoch.current ||
+                        currentValues.current !== valueStamp ||
+                        alive.current !== client ||
+                        client.doc.isDestroyed ||
+                        hub.http.accessEpoch() !== epoch ||
+                        client.getConnectionState() !== "connected" ||
+                        current.template.contentRevision !== preview.contentRevision
+                      )
+                        return "O modelo ou o contexto mudou. Confira novamente.";
+                      appendReviewedTemplate(fragment, previewContent.content ?? []);
+                      return null;
+                    })
+                    .catch((e: unknown) =>
+                      e instanceof Error ? e.message : "Não foi possível aplicar o modelo.",
+                    );
+                  if (ticket !== choiceEpoch.current) return;
+                  setApplying(false);
+                  if (result) {
+                    setError(result);
+                    return;
+                  }
+                  setPreview(null);
+                  setChoosing(false);
+                }}
+              />
+              <Action
+                secondary
+                label="Escolher outro"
+                disabled={applying}
+                onPress={() => setPreview(null)}
+              />
+            </>
+          )}
+          {error && <Message error>{error}</Message>}
+        </Dialog>
+      )}
       {editable && (
         <ActionRow>
           <Action size="sm" secondary label="Adicionar bloco" onPress={() => setAdding(true)} />

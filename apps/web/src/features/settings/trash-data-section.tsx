@@ -4,16 +4,10 @@ import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArchiveRestore } from "lucide-react";
+import { useToast } from "@pluma/ui";
 import { useState } from "react";
-import {
-  Badge,
-  Button,
-  EmptyState,
-  Input,
-  LoadingNotice,
-  Panel,
-  SectionHeader,
-} from "../../components/ui/primitives";
+import { Button, EmptyState, Input, Panel, SectionHeader } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { getSession, queryKeys } from "../../lib/api";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
@@ -32,7 +26,7 @@ const types = [
 export function TrashDataSection() {
   const [search, setSearch] = useState("");
   const [type, setType] = useState<TrashEntityType>();
-  const [feedback, setFeedback] = useState("");
+  const { toast } = useToast();
   const term = useDebouncedValue(search.trim(), 230);
   const client = useQueryClient();
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
@@ -54,7 +48,7 @@ export function TrashDataSection() {
       title: string;
     }) => workspaceApi.restore(entityType, entityId),
     onSuccess: async (_, item) => {
-      setFeedback(`${item.title || "Registro"} restaurado.`);
+      toast({ title: `${item.title || "Registro"} restaurado.`, tone: "success" });
       await invalidateWorkspaceKey(client, workspaceKey().slice(0, 2));
     },
   });
@@ -80,48 +74,53 @@ export function TrashDataSection() {
         <EmptyState>Você não tem permissão para consultar a lixeira.</EmptyState>
       ) : (
         <>
-          <Input
-            aria-label="Buscar na lixeira"
-            placeholder="Buscar na lixeira..."
-            maxLength={120}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
+          {(trash.data?.items.length ?? 0) > 8 || search || type ? (
+            <>
+              <Input
+                aria-label="Buscar na lixeira"
+                placeholder="Buscar na lixeira..."
+                maxLength={120}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              <div className="my-4 flex flex-wrap gap-2" aria-label="Tipos de registro">
+                <button
+                  className={pill}
+                  aria-pressed={!type}
+                  type="button"
+                  onClick={() => setType(undefined)}
+                >
+                  Todos
+                </button>
+                {types.map(([key, label]) => (
+                  <button
+                    className={pill}
+                    key={key}
+                    aria-pressed={type === key}
+                    type="button"
+                    onClick={() => setType(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+          <ErrorNotice
+            error={trash.error ?? session.error}
+            message="Não foi possível carregar a lixeira."
+            onRetry={() => void trash.refetch()}
+            className="mb-3"
           />
-          <div className="my-4 flex flex-wrap gap-2" aria-label="Tipos de registro">
-            <button
-              className={pill}
-              aria-pressed={!type}
-              type="button"
-              onClick={() => setType(undefined)}
-            >
-              Todos
-            </button>
-            {types.map(([key, label]) => (
-              <button
-                className={pill}
-                key={key}
-                aria-pressed={type === key}
-                type="button"
-                onClick={() => setType(key)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {feedback && (
-            <output className="block mb-3 rounded-lg bg-clinical-success-surface p-3 text-sm">
-              {feedback}
-            </output>
-          )}
-          {(restore.error || trash.error || session.error) && (
-            <p role="alert" className="mb-3 text-sm">
-              {restore.error?.message ?? trash.error?.message ?? session.error?.message}
-            </p>
-          )}
+          <ErrorNotice
+            error={restore.error}
+            message="Não foi possível restaurar o registro. Ele continua na lixeira."
+            className="mb-3"
+          />
           {!trash.error &&
             !trash.data?.items.length &&
             (trash.isPending ? (
-              <LoadingNotice kind="load">Carregando itens da lixeira...</LoadingNotice>
+              <RowsSkeleton label="Carregando itens da lixeira" rows={4} />
             ) : (
               <EmptyState>Nenhum item encontrado na lixeira.</EmptyState>
             ))}
@@ -132,8 +131,10 @@ export function TrashDataSection() {
                 className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-clinical-border bg-clinical-surface p-4"
               >
                 <div className="min-w-0 flex-1">
-                  <Badge>{types.find(([key]) => key === item.entityType)?.[1]}</Badge>
-                  <h3 className="mt-2 break-words font-semibold">
+                  <p className="text-xs text-clinical-muted">
+                    {types.find(([key]) => key === item.entityType)?.[1]}
+                  </p>
+                  <h3 className="mt-1 break-words font-semibold">
                     {item.title || "Registro sem título"}
                   </h3>
                   {item.subtitle && (
@@ -149,7 +150,6 @@ export function TrashDataSection() {
                   variant="secondary"
                   disabled={restore.isPending}
                   onClick={() => {
-                    setFeedback("");
                     restore.mutate(item);
                   }}
                 >

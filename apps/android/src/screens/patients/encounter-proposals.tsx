@@ -57,6 +57,7 @@ export function EncounterProposals({
   const [cards, setCards] = useState<readonly ScoreProposalCard[]>([]);
   const [prescriptions, setPrescriptions] = useState<readonly PrescriptionProposal[]>();
   const [selection, setSelection] = useState<string>();
+  const [task, setTask] = useState<"scribe" | "scores" | "rx">("scribe");
   const [refreshError, setRefreshError] = useState("");
   const refreshes = useRef(new Set<string>());
   const read = useQuery({
@@ -262,7 +263,8 @@ export function EncounterProposals({
       {generating && !cancelled && (
         <>
           <Message activity="analyze">
-            Gerando proposta… Cloud ZDR segue a política de proteção configurada e autorizada.
+            Gerando proposta… A nuvem sem retenção (ZDR) segue a política de proteção configurada e
+            autorizada.
           </Message>
           <Action
             secondary
@@ -291,7 +293,7 @@ export function EncounterProposals({
             )}
             <Action
               secondary
-              label="Preparar IA"
+              label="Configurar IA"
               onPress={() => open({ name: "settings", section: "ai" })}
             />
           </>
@@ -329,230 +331,246 @@ export function EncounterProposals({
           resolve={(input) => resolve.mutate({ id: selected.id, input })}
         />
       )}
-      <Action
-        label="Gerar rascunho clínico"
-        secondary
-        disabled={!editable || generating || generatingAutomatically}
-        onPress={() => scribe.mutate(startProposal())}
-      />
-      {scribe.error && !cancelled && <Message error>{scribe.error.message}</Message>}
-      {draft?.encounterId === encounterId && draft.patientId === patient.id && (
+      {(
+        [
+          ["scribe", "Redigir"],
+          ["scores", "Escores"],
+          ["rx", "Prescrição"],
+        ] as const
+      ).map(([id, label]) => (
+        <Action key={id} label={label} secondary={task !== id} onPress={() => setTask(id)} />
+      ))}
+      {task === "scribe" && (
         <>
-          {keyedContent(draft.conflicts).map(({ key, value: conflict }) => (
-            <Message
-              key={key}
-              error
-            >{`Conflito em ${clinicalSectionLabel(conflict.field)}. Valor manual preservado.`}</Message>
-          ))}
-          {draft.generation === "sources" && (
-            <Message>
-              Organizado a partir das fontes registradas, sem geração por um modelo.
-            </Message>
-          )}
-          {Object.entries(draft.fieldReviews ?? {})
-            .filter(([, field]) => field.status !== "filled")
-            .map(([key, field]) => (
-              <Section key={key} title={clinicalSectionLabel(key) + " — campo pendente"}>
-                <Message>{field.reason}</Message>
-                {mark(draft.pendingReview, key)}
-              </Section>
-            ))}
-          {Object.entries(draft.sections).map(([heading, text]) => (
-            <Section key={heading} title={clinicalSectionLabel(heading)}>
-              <Message>{text}</Message>
-              {mark(draft.pendingReview, heading)}
-              {!draft.fieldReviews && !!text.trim() && draft.conflicts.length === 0 && (
-                <Action
-                  label="Inserir seção após revisão"
-                  secondary
-                  disabled={
-                    !editable || !!draft.pendingReview?.some((item) => item.targetPath === heading)
-                  }
-                  onPress={async () => {
-                    const current = await hub.consultations
-                      .getConsultation(encounterId)
-                      .catch(() => undefined);
-                    if (
-                      !current ||
-                      current.consultation.patientId !== patient.id ||
-                      !matchesConsultationAiGrant(current.consultation, draft.aiChoiceAt) ||
-                      client.getConnectionState() !== "connected"
-                    ) {
-                      setRefreshError(
-                        "Não foi possível confirmar a proposta para este atendimento. Gere uma nova proposta.",
-                      );
-                      return;
-                    }
-                    const [addition] = scribeSectionBlocks(
-                      { conflicts: draft.conflicts, sections: { [heading]: text } },
-                      {
-                        ...manualSections,
-                        evolução: [
-                          noteText(client.doc.getXmlFragment("default")),
-                          client.doc.getText("note").toString(),
-                        ].join("\n"),
-                      },
-                    );
-                    if (addition)
-                      appendSharedNote(
-                        client,
-                        addition.title + "\n" + addition.paragraphs.join("\n"),
-                      );
-                  }}
-                />
-              )}
-            </Section>
-          ))}
-        </>
-      )}
-      <Action
-        label="Sugerir escores"
-        secondary
-        disabled={
-          !editable ||
-          generating ||
-          generatingAutomatically ||
-          missingRouter ||
-          discovery.preferences.isPending ||
-          discovery.preferences.data?.enabled === false
-        }
-        onPress={() => scores.mutate({ signal: startProposal() })}
-      />
-      {discovery.preferences.data?.enabled === false && (
-        <Message>
-          Descoberta automática desativada. Calcular sob demanda continua disponível.
-        </Message>
-      )}
-      {discovery.change.error && <Message error>{discovery.change.error.message}</Message>}
-      <SelectField
-        label="Calcular sob demanda"
-        options={[
-          ["", "Selecione uma calculadora"],
-          ...calculatorRegistry.map(({ id, name }) => [id, name] as const),
-        ]}
-        value={calculatorId}
-        onChange={setCalculatorId}
-        disabled={!editable || scores.isPending}
-      />
-      <Action
-        label="Calcular com IA"
-        secondary
-        disabled={!editable || generating || !calculatorId}
-        onPress={() => scores.mutate({ selectedId: calculatorId, signal: startProposal() })}
-      />
-      {scores.error && !cancelled && <Message error>{scores.error.message}</Message>}
-      {cards
-        .filter((card) => card.patientId === patient.id && card.encounterId === encounterId)
-        .map((score) => {
-          const disabled =
-            !editable ||
-            !!score.pendingReview?.length ||
-            approveScore.isPending ||
-            approveScore.data?.proposalId === score.proposalId;
-          return (
-            <Section key={score.proposalId} title={score.calculatorName}>
-              {editable && discovery.preferences.data && (
-                <Action
-                  secondary
-                  label={
-                    discovery.preferences.data.excludedIds.includes(score.calculatorId)
-                      ? "Voltar a sugerir automaticamente"
-                      : "Não sugerir esta calculadora automaticamente"
-                  }
-                  disabled={discovery.change.isPending}
-                  onPress={() =>
-                    discovery.change.mutate({
-                      calculatorId: score.calculatorId,
-                      enabled: discovery.preferences.data!.excludedIds.includes(score.calculatorId),
-                    })
-                  }
-                />
-              )}
-              {refreshNeeded(score.pendingReview) ? (
+          <Action
+            label={scribe.isPending ? "Gerando rascunho clínico…" : "Gerar rascunho clínico"}
+            loading={scribe.isPending}
+            secondary
+            disabled={!editable || generating || generatingAutomatically}
+            onPress={() => scribe.mutate(startProposal())}
+          />
+          {scribe.error && !cancelled && <Message error>{scribe.error.message}</Message>}
+          {draft?.encounterId === encounterId && draft.patientId === patient.id && (
+            <>
+              {keyedContent(draft.conflicts).map(({ key, value: conflict }) => (
+                <Message
+                  key={key}
+                  error
+                >{`Conflito em ${clinicalSectionLabel(conflict.field)}. Valor manual preservado.`}</Message>
+              ))}
+              {draft.generation === "sources" && (
                 <Message>
-                  {refreshError
-                    ? "O escore exige uma nova proposta."
-                    : "Atualizando o escore após a revisão do áudio…"}
+                  Organizado a partir das fontes registradas, sem geração por um modelo.
                 </Message>
-              ) : (
-                <>
-                  {Object.entries(score.fields).map(([name, value]) => (
-                    <Fragment key={name}>
-                      <Message>{`${reviewTargetLabel("fields." + name)}: ${value.state === "Confirmed" ? JSON.stringify(value.value) : value.state === "ExplicitlyDenied" ? "Negado explicitamente" : "Ausente"}`}</Message>
-                      {mark(score.pendingReview, "fields." + name)}
-                    </Fragment>
-                  ))}
-                  {score.kind === "computable" ? (
-                    <>
-                      <Message>{`${score.scoreDisplay} · ${score.category} · ${score.interpretation}`}</Message>
-                      <Action
-                        label="Revisar e aprovar escore"
-                        secondary
-                        disabled={disabled}
-                        onPress={() =>
-                          alert(
-                            "Aprovar escore?",
-                            score.calculatorName + "\n" + score.scoreDisplay,
-                            [
-                              { text: "Cancelar", style: "cancel" },
-                              {
-                                text: "Confirmar aprovação",
-                                onPress: () =>
-                                  approveScore.mutate({ proposalId: score.proposalId }),
-                              },
-                            ],
-                          )
-                        }
-                      />
-                    </>
-                  ) : (
-                    <ScoreCompletion
-                      card={score}
-                      hub={hub}
-                      disabled={disabled}
-                      onApprove={(fields) =>
-                        approveScore.mutate({ proposalId: score.proposalId, fields })
+              )}
+              {Object.entries(draft.fieldReviews ?? {})
+                .filter(([, field]) => field.status !== "filled")
+                .map(([key, field]) => (
+                  <Fragment key={key}>
+                    <Message>{clinicalSectionLabel(key) + " — campo pendente"}</Message>
+                    <Message>{field.reason}</Message>
+                    {mark(draft.pendingReview, key)}
+                  </Fragment>
+                ))}
+              {Object.entries(draft.sections).map(([heading, text]) => (
+                <Fragment key={heading}>
+                  <Message>{clinicalSectionLabel(heading)}</Message>
+                  <Message>{text}</Message>
+                  {mark(draft.pendingReview, heading)}
+                  {!draft.fieldReviews && !!text.trim() && draft.conflicts.length === 0 && (
+                    <Action
+                      label="Inserir seção após revisão"
+                      secondary
+                      disabled={
+                        !editable ||
+                        !!draft.pendingReview?.some((item) => item.targetPath === heading)
                       }
+                      onPress={async () => {
+                        const current = await hub.consultations
+                          .getConsultation(encounterId)
+                          .catch(() => undefined);
+                        if (
+                          !current ||
+                          current.consultation.patientId !== patient.id ||
+                          !matchesConsultationAiGrant(current.consultation, draft.aiChoiceAt) ||
+                          client.getConnectionState() !== "connected"
+                        ) {
+                          setRefreshError(
+                            "Não foi possível confirmar a proposta para este atendimento. Gere uma nova proposta.",
+                          );
+                          return;
+                        }
+                        const [addition] = scribeSectionBlocks(
+                          { conflicts: draft.conflicts, sections: { [heading]: text } },
+                          {
+                            ...manualSections,
+                            evolução: [
+                              noteText(client.doc.getXmlFragment("default")),
+                              client.doc.getText("note").toString(),
+                            ].join("\n"),
+                          },
+                        );
+                        if (addition)
+                          appendSharedNote(
+                            client,
+                            addition.title + "\n" + addition.paragraphs.join("\n"),
+                          );
+                      }}
                     />
                   )}
-                </>
-              )}
-              <Action
-                label="Abrir calculadora completa"
-                secondary
-                onPress={() => open({ name: "calculator", calculatorId: score.calculatorId })}
-              />
-            </Section>
-          );
-        })}
-      {approveScore.error && <Message error>{approveScore.error.message}</Message>}
-      <Action
-        label="Sugerir prescrições"
-        secondary
-        disabled={!editable || generating || generatingAutomatically || missingRx}
-        onPress={() => rx.mutate(startProposal())}
-      />
-      {rx.error && !cancelled && <Message error>{rx.error.message}</Message>}
-      {prescriptions?.length === 0 && <Message>Nenhuma proposta disponível.</Message>}
-      {prescriptions
-        ?.filter((p) => p.patientId === patient.id && p.encounterId === encounterId)
-        .map((p) =>
-          refreshNeeded(p.pendingReview) ? (
-            <Message key={p.proposalId}>
-              {refreshError
-                ? "A prescrição exige uma nova proposta."
-                : "Atualizando a proposta de prescrição…"}
+                </Fragment>
+              ))}
+            </>
+          )}
+        </>
+      )}
+      {task === "scores" && (
+        <>
+          <Action
+            label={scores.isPending ? "Sugerindo escores…" : "Sugerir escores"}
+            loading={scores.isPending}
+            secondary
+            disabled={
+              !editable ||
+              generating ||
+              generatingAutomatically ||
+              missingRouter ||
+              discovery.preferences.isPending ||
+              discovery.preferences.data?.enabled === false
+            }
+            onPress={() => scores.mutate({ signal: startProposal() })}
+          />
+          {discovery.preferences.data?.enabled === false && (
+            <Message>
+              Descoberta automática desativada. Calcular sob demanda continua disponível.
             </Message>
-          ) : (
-            <RxReview
-              key={p.proposalId}
-              props={props}
-              proposal={p}
-              connected={editable}
-              mark={(path) => mark(p.pendingReview, path)}
-            />
-          ),
-        )}
+          )}
+          {discovery.change.error && <Message error>{discovery.change.error.message}</Message>}
+          <SelectField
+            label="Calcular sob demanda"
+            options={[
+              ["", "Selecione uma calculadora"],
+              ...calculatorRegistry.map(({ id, name }) => [id, name] as const),
+            ]}
+            value={calculatorId}
+            onChange={setCalculatorId}
+            disabled={!editable || scores.isPending}
+          />
+          <Action
+            label={scores.isPending ? "Calculando com IA…" : "Calcular com IA"}
+            loading={scores.isPending}
+            secondary
+            disabled={!editable || generating || !calculatorId}
+            onPress={() => scores.mutate({ selectedId: calculatorId, signal: startProposal() })}
+          />
+          {scores.error && !cancelled && <Message error>{scores.error.message}</Message>}
+          {cards
+            .filter((card) => card.patientId === patient.id && card.encounterId === encounterId)
+            .map((score) => {
+              const disabled =
+                !editable ||
+                !!score.pendingReview?.length ||
+                approveScore.isPending ||
+                approveScore.data?.proposalId === score.proposalId;
+              return (
+                <Fragment key={score.proposalId}>
+                  <Message>{score.calculatorName}</Message>
+                  {refreshNeeded(score.pendingReview) ? (
+                    <Message>
+                      {refreshError
+                        ? "O escore exige uma nova proposta."
+                        : "Atualizando o escore após a revisão do áudio…"}
+                    </Message>
+                  ) : (
+                    <>
+                      {Object.entries(score.fields).map(([name, value]) => (
+                        <Fragment key={name}>
+                          <Message>{`${reviewTargetLabel("fields." + name)}: ${value.state === "Confirmed" ? (typeof value.value === "object" ? JSON.stringify(value.value) : String(value.value)) : value.state === "ExplicitlyDenied" ? "Negado explicitamente" : "Ausente"}`}</Message>
+                          {mark(score.pendingReview, "fields." + name)}
+                        </Fragment>
+                      ))}
+                      {score.kind === "computable" ? (
+                        <>
+                          <Message>{`${score.scoreDisplay} · ${score.category} · ${score.interpretation}`}</Message>
+                          <Action
+                            label={
+                              approveScore.isPending
+                                ? "Aprovando escore…"
+                                : "Revisar e aprovar escore"
+                            }
+                            loading={approveScore.isPending}
+                            secondary
+                            disabled={disabled}
+                            onPress={() =>
+                              alert(
+                                "Aprovar escore?",
+                                score.calculatorName + "\n" + score.scoreDisplay,
+                                [
+                                  { text: "Cancelar", style: "cancel" },
+                                  {
+                                    text: "Confirmar aprovação",
+                                    onPress: () =>
+                                      approveScore.mutate({ proposalId: score.proposalId }),
+                                  },
+                                ],
+                              )
+                            }
+                          />
+                        </>
+                      ) : (
+                        <ScoreCompletion
+                          card={score}
+                          hub={hub}
+                          disabled={disabled}
+                          onApprove={(fields) =>
+                            approveScore.mutate({ proposalId: score.proposalId, fields })
+                          }
+                        />
+                      )}
+                    </>
+                  )}
+                  <Action
+                    label="Abrir calculadora completa"
+                    secondary
+                    onPress={() => open({ name: "calculator", calculatorId: score.calculatorId })}
+                  />
+                </Fragment>
+              );
+            })}
+          {approveScore.error && <Message error>{approveScore.error.message}</Message>}
+        </>
+      )}
+      {task === "rx" && (
+        <>
+          <Action
+            label="Sugerir prescrições"
+            secondary
+            disabled={!editable || generating || generatingAutomatically || missingRx}
+            onPress={() => rx.mutate(startProposal())}
+          />
+          {rx.error && !cancelled && <Message error>{rx.error.message}</Message>}
+          {prescriptions?.length === 0 && <Message>Nenhuma proposta disponível.</Message>}
+          {prescriptions
+            ?.filter((p) => p.patientId === patient.id && p.encounterId === encounterId)
+            .map((p) =>
+              refreshNeeded(p.pendingReview) ? (
+                <Message key={p.proposalId}>
+                  {refreshError
+                    ? "A prescrição exige uma nova proposta."
+                    : "Atualizando a proposta de prescrição…"}
+                </Message>
+              ) : (
+                <RxReview
+                  key={p.proposalId}
+                  props={props}
+                  proposal={p}
+                  connected={editable}
+                  mark={(path) => mark(p.pendingReview, path)}
+                />
+              ),
+            )}
+        </>
+      )}
     </Section>
   );
 }

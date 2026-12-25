@@ -146,6 +146,7 @@ async function encounters(send: Send, patients: Patient[], sentinels: string[]) 
   await send(labs + "/" + lab.id, "PATCH", {
     requestId: crypto.randomUUID(),
     expectedRevision: lab.revision,
+    expectedSourceHead: lab.sourceHead,
     reason: "Retificação de laudo sintético",
     value: 2.1,
   });

@@ -4,7 +4,6 @@ import { heartScoreInputSchema } from "@pluma/medcalc-core/apps/cardiovascular/a
 import { chadsVascInputSchema } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
 import { curb65InputSchema } from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/schema";
 import type { ComputableScoreCard, ScoreProposalCard } from "@pluma/contracts";
-import { DotCircle } from "@pluma/ui";
 import { useMemo, useRef, useState } from "react";
 import { lazyCalculators } from "./registry/calculators";
 import { CATALOG, CATALOG_BY_KEY } from "./registry/catalog";
@@ -17,6 +16,7 @@ import {
 } from "./score-card-model";
 import { CalculatorActionButton } from "./shared/components/calculator/CalculatorActionButton";
 import { CalculatorCanvas } from "./shared/components/calculator/CalculatorCanvas";
+import { CalculatorLoadingPanel } from "./shared/components/calculator/CalculatorLoading";
 import { CalculatorPanel } from "./shared/components/calculator/CalculatorPanel";
 import { ProposalInputContext } from "./shared/components/calculator/proposalInputContext";
 
@@ -99,12 +99,7 @@ function SchemaCalculator({ card, initialValues }: Props) {
 
   if (metadata === null) return <p role="alert">Os campos da calculadora estão indisponíveis.</p>;
   if (!metadata) {
-    return (
-      <output className="inline-flex items-center gap-2 text-sm text-clinical-muted">
-        <DotCircle animation="load" size={18} decorative className="text-clinical-primary" />
-        <span>Carregando campos…</span>
-      </output>
-    );
+    return <CalculatorLoadingPanel label="Carregando campos da calculadora" />;
   }
   const ids = new Set(fieldSchemas(metadata.schema, values).map(([id]) => id));
   const input = Object.fromEntries(Object.entries(values).filter(([id]) => ids.has(id)));
