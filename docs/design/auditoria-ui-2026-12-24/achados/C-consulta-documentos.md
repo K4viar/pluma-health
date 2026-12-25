@@ -31,102 +31,101 @@ auditados: 78.**
 
 ### 1.1 Página `/encounters` (`encounters-page.tsx`)
 
-| # | Estado | Gatilho no código | Auditado |
-|---|---|---|---|
-| 1 | Lista do mês atual | `month` inicial = mês corrente (l.64–67) | ✓ |
-| 2 | Mês anterior/seguinte | botões Chevron (l.195–218) | ✓ |
-| 3 | Busca com texto (debounce 200ms) | `search`/`debouncedSearch` (l.69, 87) | ✓ |
-| 4 | Filtro de status (todos/em andamento/concluídos) | `status` (l.70, 220–234) | ✓ |
-| 5 | Ordenação (recentes/antigos/paciente) | `sort` (l.71, 238–250) | ✓ |
-| 6 | Carregando (3 skeletons) | `encounters.isPending` (l.300–309) | ✓ |
-| 7 | Erro de carga + tentar novamente | `encounters.error` (l.310–317) | ✓ |
-| 8 | Vazio (mês/busca/filtro/lixeira — mesma mensagem) | `isSuccess && !rows.length` (l.318–320) | ✓ |
-| 9 | Linha em andamento (badge azul) | `row.status !== "completed"` (l.354–356) | ✓ |
-| 10 | Linha concluída (badge slate) | `row.status === "completed"` (l.354) | ✓ |
-| 11 | Menu de ações da linha (abrir/renomear/finalizar/lixeira) | `DropdownMenu` (l.369–401) | ✓ |
-| 12 | Modo seleção + seleção múltipla | `selecting`/`selected` (l.73–74, 322–339) | ✓ |
-| 13 | Lixeira (lista + restaurar) | `trashed` (l.72, 357–367) | ✓ |
-| 14 | Sem permissão de escrita (sem Novo/seleção/ações) | `canWrite` false (l.86, 173, 265) | ✓ |
-| 15 | Modal iniciar atendimento | `creating \|\| ?new=1` (l.415–425, 546) | ✓ |
-| 16 | Busca de paciente no modal: buscando/erro/vazio/resultados | `patients.*` (l.576–601) | ✓ |
-| 17 | Modal iniciar: enviando/erro | `start.isPending/error` (l.641, 652–660) | ✓ |
-| 18 | Modal renomear (+ erro, salvando) | `renaming` (l.426–458) | ✓ |
-| 19 | Modal enviar p/ lixeira, 1 ou N itens (+ motivo, erro) | `trash.length > 0` (l.459–500) | ✓ |
-| 20 | Erro de mutação fora de modal | `change.error` (l.414) | ✓ |
-| 21 | Toast sucesso restaurar/lixeira | `onSuccess` (l.131–144) | ✓ |
+| #   | Estado                                                     | Gatilho no código                         | Auditado |
+| --- | ---------------------------------------------------------- | ----------------------------------------- | -------- |
+| 1   | Lista do mês atual                                         | `month` inicial = mês corrente (l.64–67)  | ✓        |
+| 2   | Mês anterior/seguinte                                      | botões Chevron (l.195–218)                | ✓        |
+| 3   | Busca com texto (debounce 200ms)                           | `search`/`debouncedSearch` (l.69, 87)     | ✓        |
+| 4   | Filtro de status (todos/em andamento/concluídos)           | `status` (l.70, 220–234)                  | ✓        |
+| 5   | Ordenação (recentes/antigos/paciente)                      | `sort` (l.71, 238–250)                    | ✓        |
+| 6   | Carregando (3 skeletons)                                   | `encounters.isPending` (l.300–309)        | ✓        |
+| 7   | Erro de carga + tentar novamente                           | `encounters.error` (l.310–317)            | ✓        |
+| 8   | Vazio (mês/busca/filtro/lixeira — mesma mensagem)          | `isSuccess && !rows.length` (l.318–320)   | ✓        |
+| 9   | Linha em andamento (badge azul)                            | `row.status !== "completed"` (l.354–356)  | ✓        |
+| 10  | Linha concluída (badge slate)                              | `row.status === "completed"` (l.354)      | ✓        |
+| 11  | Menu de ações da linha (abrir/renomear/finalizar/lixeira)  | `DropdownMenu` (l.369–401)                | ✓        |
+| 12  | Modo seleção + seleção múltipla                            | `selecting`/`selected` (l.73–74, 322–339) | ✓        |
+| 13  | Lixeira (lista + restaurar)                                | `trashed` (l.72, 357–367)                 | ✓        |
+| 14  | Sem permissão de escrita (sem Novo/seleção/ações)          | `canWrite` false (l.86, 173, 265)         | ✓        |
+| 15  | Modal iniciar atendimento                                  | `creating \|\| ?new=1` (l.415–425, 546)   | ✓        |
+| 16  | Busca de paciente no modal: buscando/erro/vazio/resultados | `patients.*` (l.576–601)                  | ✓        |
+| 17  | Modal iniciar: enviando/erro                               | `start.isPending/error` (l.641, 652–660)  | ✓        |
+| 18  | Modal renomear (+ erro, salvando)                          | `renaming` (l.426–458)                    | ✓        |
+| 19  | Modal enviar p/ lixeira, 1 ou N itens (+ motivo, erro)     | `trash.length > 0` (l.459–500)            | ✓        |
+| 20  | Erro de mutação fora de modal                              | `change.error` (l.414)                    | ✓        |
+| 21  | Toast sucesso restaurar/lixeira                            | `onSuccess` (l.131–144)                   | ✓        |
 
 ### 1.2 Aba Consulta — workspace (`encounter-workspace.tsx`, `consultation-panel.tsx`, `encounter-live.tsx`, `desktop-audio-bar.tsx`, `clinical-editor.tsx`)
 
-| # | Estado | Gatilho | Auditado |
-|---|---|---|---|
-| 22 | Sem atendimento ativo (iniciar/reabrir) | `ClosedEncounterWorkspace` (l.245, 2203) | ✓ |
-| 23 | Atendimento concluído: documentos, entrega, assinatura, histórico, reabrir | l.2050–2200 | ✓ |
-| 24 | Ativo: cabeçalho + badge modalidade + Em andamento | l.592–633 | ✓ |
-| 25 | Nav de etapas fixa (Gravação/Evolução/Revisar propostas/Condutas/Revisar e concluir) | l.635–693 | ✓ |
-| 26 | Status de geração de propostas na nav | `recording \|\| generation` (l.684–693) | ✓ |
-| 27 | Barra de gravação desktop (idle/gravando/parando/erro) | `DesktopAudioBar` (l.695–710) | ✓ |
-| 28 | Celular conectado/pronto/gravando pelo celular | `desktop-audio-bar.tsx` l.553–627 | ✓ |
-| 29 | Aviso de silêncio ≥8s | `desktop-audio-bar.tsx` l.629–638 | ✓ |
-| 30 | Aba Evolução (resumo obrigatório recolhido/expandido + editor) | `consultation-panel.tsx` l.849–1008 | ✓ |
-| 31 | Aba Informações (título/data/gestação/amamentação/creatinina/TRS) | l.921–960 | ✓ |
-| 32 | Aba Contexto prévio (com/sem contexto) | workspace l.909–917 | ✓ |
-| 33 | Documento adicional (modelo/em branco) + lixeira de documentos | l.766–800, 1242–1340, 968–992 | ✓ |
-| 34 | Documento indisponível / erro ao carregar documentos | l.959–967 | ✓ |
-| 35 | Uso de IA: não registrado/informado/sem IA/recusado + nota de apoio | l.807–888 | ✓ |
-| 36 | Editor: toolbar, link, tabela, SOAP, macros, ditado, preferências, modo foco | `clinical-editor.tsx` l.888–1329 | ✓ |
-| 37 | Modelo de evolução: selecionar/substituir (confirmação)/inserir no cursor | `consultation-panel.tsx` l.1180–1290 | ✓ |
-| 38 | Sincronizando evolução / desconectado | l.996–1012 | ✓ |
-| 39 | Rascunho divergente (recuperar/usar compartilhada + confirmação) | l.1013–1044 | ✓ |
-| 40 | Erro ao proteger rascunho (tentar novamente/recarregar) | l.1052–1085 | ✓ |
-| 41 | Salvando/salvo/descartar rascunho (confirmação) | l.1086–1145 | ✓ |
-| 42 | Carregando/erro do rascunho criptografado (editor bloqueado) | l.824–827, 1326–1335 | ✓ |
-| 43 | Dock Transcrição: carregando/vazio/erro/trechos/interim | `encounter-live.tsx` l.152–275 | ✓ |
-| 44 | Badge de gravação (gravando/pronto/sem gravação/desconectado) | `encounter-live.tsx` l.170–208 | ✓ |
-| 45 | Atribuir papel clínico por trecho | l.227–260 | ✓ |
-| 46 | QR conectar celular (escolher/captura/conectar/erro) | `MobileCapturePairing`, l.278–437 | ✓ |
-| 47 | Dock Condutas: Sinais/Labs/Receitas/Exames/Atestados (só ativa visível) | workspace l.1040–1238 | ✓ |
-| 48 | Condutas carregando/erro (bloqueadas) | `recordsState !== "ready"` (l.1219–1238) | ✓ |
-| 49 | Receitas bloqueadas (segurança carregando/erro) | l.1172–1190 | ✓ |
-| 50 | Sem permissão de escrita (somente leitura) | `canWrite` false em todo o workspace | ✓ |
-| 51 | Acesso ao vivo encerrado (auth-error) | l.583–589 | ✓ |
-| 52 | Modal adicionar documento (modelo/em branco, erro, criando) | l.1242–1340 | ✓ |
-| 53 | Modal concluir: campos pendentes/preenchidos/gravando/erro/concluindo | `encounter-completion-review.tsx` | ✓ |
-| 54 | Modal prévia de impressão: selecionar/conferir/erro/imprimir | `print-preview-modal.tsx` | ✓ |
-| 55 | Modal entregar ao paciente **dentro** da prévia de impressão | `print-preview-modal.tsx` l.214–220 | ✓ |
+| #   | Estado                                                                               | Gatilho                                  | Auditado |
+| --- | ------------------------------------------------------------------------------------ | ---------------------------------------- | -------- |
+| 22  | Sem atendimento ativo (iniciar/reabrir)                                              | `ClosedEncounterWorkspace` (l.245, 2203) | ✓        |
+| 23  | Atendimento concluído: documentos, entrega, assinatura, histórico, reabrir           | l.2050–2200                              | ✓        |
+| 24  | Ativo: cabeçalho + badge modalidade + Em andamento                                   | l.592–633                                | ✓        |
+| 25  | Nav de etapas fixa (Gravação/Evolução/Revisar propostas/Condutas/Revisar e concluir) | l.635–693                                | ✓        |
+| 26  | Status de geração de propostas na nav                                                | `recording \|\| generation` (l.684–693)  | ✓        |
+| 27  | Barra de gravação desktop (idle/gravando/parando/erro)                               | `DesktopAudioBar` (l.695–710)            | ✓        |
+| 28  | Celular conectado/pronto/gravando pelo celular                                       | `desktop-audio-bar.tsx` l.553–627        | ✓        |
+| 29  | Aviso de silêncio ≥8s                                                                | `desktop-audio-bar.tsx` l.629–638        | ✓        |
+| 30  | Aba Evolução (resumo obrigatório recolhido/expandido + editor)                       | `consultation-panel.tsx` l.849–1008      | ✓        |
+| 31  | Aba Informações (título/data/gestação/amamentação/creatinina/TRS)                    | l.921–960                                | ✓        |
+| 32  | Aba Contexto prévio (com/sem contexto)                                               | workspace l.909–917                      | ✓        |
+| 33  | Documento adicional (modelo/em branco) + lixeira de documentos                       | l.766–800, 1242–1340, 968–992            | ✓        |
+| 34  | Documento indisponível / erro ao carregar documentos                                 | l.959–967                                | ✓        |
+| 35  | Uso de IA: não registrado/informado/sem IA/recusado + nota de apoio                  | l.807–888                                | ✓        |
+| 36  | Editor: toolbar, link, tabela, SOAP, macros, ditado, preferências, modo foco         | `clinical-editor.tsx` l.888–1329         | ✓        |
+| 37  | Modelo de evolução: selecionar/substituir (confirmação)/inserir no cursor            | `consultation-panel.tsx` l.1180–1290     | ✓        |
+| 38  | Sincronizando evolução / desconectado                                                | l.996–1012                               | ✓        |
+| 39  | Rascunho divergente (recuperar/usar compartilhada + confirmação)                     | l.1013–1044                              | ✓        |
+| 40  | Erro ao proteger rascunho (tentar novamente/recarregar)                              | l.1052–1085                              | ✓        |
+| 41  | Salvando/salvo/descartar rascunho (confirmação)                                      | l.1086–1145                              | ✓        |
+| 42  | Carregando/erro do rascunho criptografado (editor bloqueado)                         | l.824–827, 1326–1335                     | ✓        |
+| 43  | Dock Transcrição: carregando/vazio/erro/trechos/interim                              | `encounter-live.tsx` l.152–275           | ✓        |
+| 44  | Badge de gravação (gravando/pronto/sem gravação/desconectado)                        | `encounter-live.tsx` l.170–208           | ✓        |
+| 45  | Atribuir papel clínico por trecho                                                    | l.227–260                                | ✓        |
+| 46  | QR conectar celular (escolher/captura/conectar/erro)                                 | `MobileCapturePairing`, l.278–437        | ✓        |
+| 47  | Dock Condutas: Sinais/Labs/Receitas/Exames/Atestados (só ativa visível)              | workspace l.1040–1238                    | ✓        |
+| 48  | Condutas carregando/erro (bloqueadas)                                                | `recordsState !== "ready"` (l.1219–1238) | ✓        |
+| 49  | Receitas bloqueadas (segurança carregando/erro)                                      | l.1172–1190                              | ✓        |
+| 50  | Sem permissão de escrita (somente leitura)                                           | `canWrite` false em todo o workspace     | ✓        |
+| 51  | Acesso ao vivo encerrado (auth-error)                                                | l.583–589                                | ✓        |
+| 52  | Modal adicionar documento (modelo/em branco, erro, criando)                          | l.1242–1340                              | ✓        |
+| 53  | Modal concluir: campos pendentes/preenchidos/gravando/erro/concluindo                | `encounter-completion-review.tsx`        | ✓        |
+| 54  | Modal prévia de impressão: selecionar/conferir/erro/imprimir                         | `print-preview-modal.tsx`                | ✓        |
+| 55  | Modal entregar ao paciente **dentro** da prévia de impressão                         | `print-preview-modal.tsx` l.214–220      | ✓        |
 
 ### 1.3 Propostas de IA e MedCalc embutido (`encounter-ai-sidebar.tsx`, `encounter-audio-review.tsx`, `encounter-calculators.tsx`)
 
-| # | Estado | Gatilho | Auditado |
-|---|---|---|---|
-| 56 | IA não configurada (escores/prescrições) + link de configuração | l.183–196 | ✓ |
-| 57 | Descoberta automática desativada | l.224–228 | ✓ |
-| 58 | Gerando proposta (scribe/escore/rx, animação por tipo) + cancelar | l.237–283 | ✓ |
-| 59 | Geração cancelada / erro / vazia (sem dados suficientes) | l.284–322 | ✓ |
-| 60 | Proposta Scribe p/ revisão (conflito "Mantido texto manual") | l.611–660 | ✓ |
-| 61 | Proposta de escore (campos faltantes/aprovar/inserir) | `ScoreReview` | ✓ |
-| 62 | Proposta de prescrição (warnings/blocking/override/aprovar) | `RxReview` + `EmissionReviewDialog` l.1020–1038 | ✓ |
-| 63 | Modal escolher calculadora (busca/vazio/10 de N) | `encounter-calculators.tsx` l.41–81 | ✓ |
-| 64 | Sugestões do acervo: carregando/vazio/busca/cards/red flags | l.424–560 | ✓ |
-| 65 | Modal revisar ponto de áudio (ouvir/confirmar/editar/ignorar) | `encounter-audio-review.tsx` l.133–262 | ✓ |
+| #   | Estado                                                            | Gatilho                                         | Auditado |
+| --- | ----------------------------------------------------------------- | ----------------------------------------------- | -------- |
+| 56  | IA não configurada (escores/prescrições) + link de configuração   | l.183–196                                       | ✓        |
+| 57  | Descoberta automática desativada                                  | l.224–228                                       | ✓        |
+| 58  | Gerando proposta (scribe/escore/rx, animação por tipo) + cancelar | l.237–283                                       | ✓        |
+| 59  | Geração cancelada / erro / vazia (sem dados suficientes)          | l.284–322                                       | ✓        |
+| 60  | Proposta Scribe p/ revisão (conflito "Mantido texto manual")      | l.611–660                                       | ✓        |
+| 61  | Proposta de escore (campos faltantes/aprovar/inserir)             | `ScoreReview`                                   | ✓        |
+| 62  | Proposta de prescrição (warnings/blocking/override/aprovar)       | `RxReview` + `EmissionReviewDialog` l.1020–1038 | ✓        |
+| 63  | Modal escolher calculadora (busca/vazio/10 de N)                  | `encounter-calculators.tsx` l.41–81             | ✓        |
+| 64  | Sugestões do acervo: carregando/vazio/busca/cards/red flags       | l.424–560                                       | ✓        |
+| 65  | Modal revisar ponto de áudio (ouvir/confirmar/editar/ignorar)     | `encounter-audio-review.tsx` l.133–262          | ✓        |
 
 ### 1.4 Documentos: Receitas/Exames/Atestados/Revisões e emissão
 
-| # | Estado | Gatilho | Auditado |
-|---|---|---|---|
-| 66 | Aba carregando/erro/bloqueada (receitas, exames, atestados, revisões) | `index.tsx` l.656–790 (`DataState`) | ✓ |
-| 67 | Receitas: aviso SNCR + biblioteca + chips frequentes + formulário | `prescription-panel.tsx` l.532–760 | ✓ |
-| 68 | Receita: rascunho de protocolo/cópia/edição (banners) | l.555–600 | ✓ |
-| 69 | Exames: grupos/duplicar/formulário/divulgação CID/mínimo necessário | `exam-request-panel.tsx` l.313–470 | ✓ |
-| 70 | Atestados: tipo/campos por finalidade/conferência | `certificate-panel.tsx` l.265–455 | ✓ |
-| 71 | Opções de emissão (destino/timbrado/solicitante/representante/motivo alteração) | `document-review-ui.tsx` l.60–220 | ✓ |
-| 72 | Fora de atendimento: motivo obrigatório + aviso de salvamento | painéis, ex. `prescription-panel.tsx` l.523–527 | ✓ |
-| 73 | Modal revisão de emissão: identidade/alertas blocking/warning+override/emitindo/erro/contexto mudou | `emission-review-dialog.tsx` | ✓ |
-| 74 | Histórico de documentos emitidos (editar com revisão/abrir entrega) | `record-list.tsx` + painéis | ✓ |
-| 75 | Labs: histórico/busca/vazio/correção/importar laudo (OCR revisão) | `labs-panel.tsx`, `lab-import.tsx` l.194–421 | ✓ |
-| 76 | Documentos arquivados (arquivar/abrir) | `patient-documents-panel.tsx` l.240–412 | ✓ |
-| 77 | Revisões: buscar registro/selecionar/sem resultado/histórico (skeleton) | `revision-panel.tsx`, `revision-history.tsx` l.54–55 | ✓ |
-| 78 | Somente leitura nas abas de documento | `canWrite` false, ex. `certificate-panel.tsx` l.420–422 | ✓ |
-
+| #   | Estado                                                                                              | Gatilho                                                 | Auditado |
+| --- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | -------- |
+| 66  | Aba carregando/erro/bloqueada (receitas, exames, atestados, revisões)                               | `index.tsx` l.656–790 (`DataState`)                     | ✓        |
+| 67  | Receitas: aviso SNCR + biblioteca + chips frequentes + formulário                                   | `prescription-panel.tsx` l.532–760                      | ✓        |
+| 68  | Receita: rascunho de protocolo/cópia/edição (banners)                                               | l.555–600                                               | ✓        |
+| 69  | Exames: grupos/duplicar/formulário/divulgação CID/mínimo necessário                                 | `exam-request-panel.tsx` l.313–470                      | ✓        |
+| 70  | Atestados: tipo/campos por finalidade/conferência                                                   | `certificate-panel.tsx` l.265–455                       | ✓        |
+| 71  | Opções de emissão (destino/timbrado/solicitante/representante/motivo alteração)                     | `document-review-ui.tsx` l.60–220                       | ✓        |
+| 72  | Fora de atendimento: motivo obrigatório + aviso de salvamento                                       | painéis, ex. `prescription-panel.tsx` l.523–527         | ✓        |
+| 73  | Modal revisão de emissão: identidade/alertas blocking/warning+override/emitindo/erro/contexto mudou | `emission-review-dialog.tsx`                            | ✓        |
+| 74  | Histórico de documentos emitidos (editar com revisão/abrir entrega)                                 | `record-list.tsx` + painéis                             | ✓        |
+| 75  | Labs: histórico/busca/vazio/correção/importar laudo (OCR revisão)                                   | `labs-panel.tsx`, `lab-import.tsx` l.194–421            | ✓        |
+| 76  | Documentos arquivados (arquivar/abrir)                                                              | `patient-documents-panel.tsx` l.240–412                 | ✓        |
+| 77  | Revisões: buscar registro/selecionar/sem resultado/histórico (skeleton)                             | `revision-panel.tsx`, `revision-history.tsx` l.54–55    | ✓        |
+| 78  | Somente leitura nas abas de documento                                                               | `canWrite` false, ex. `certificate-panel.tsx` l.420–422 | ✓        |
 
 ---
 
@@ -426,7 +425,6 @@ auditados: 78.**
 - **Correção:** se o motivo não for exigência de auditoria, executar direto
   com Desfazer no toast; se for, manter o modal e documentar. Renomear
   inline ou rótulo "Editar informações" no em andamento.
-
 
 ---
 

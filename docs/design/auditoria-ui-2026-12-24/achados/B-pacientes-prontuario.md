@@ -17,68 +17,68 @@ em si, `labs-panel`/`overview-trends` em detalhe (só a moldura no resumo).
 
 ## 1. Estados enumerados e auditados
 
-| # | Rota / superfície | Estado | Auditado |
-|---|---|---|---|
-| 1 | `/patients` | carregando inicial (ListSkeleton 6 linhas) | sim |
-| 2 | `/patients` | lista com pacientes (tabela, avatar, contato, grupos) | sim |
-| 3 | `/patients` | lista vazia / busca sem resultado ("Nenhum paciente encontrado.") | sim |
-| 4 | `/patients` | erro da query + "Tentar novamente" | sim |
-| 5 | `/patients` | refetch com placeholderData (busca/filtro/página trocando) | sim |
-| 6 | `/patients` | paginação (Anterior/Próxima, contador) | sim |
-| 7 | `/patients` | sem permissão de escrita (viewer: sem Novo, sem checkbox, sem menu de escrita) | sim |
-| 8 | `/patients` | seleção múltipla ativa (barra de seleção) | sim |
-| 9 | `/patients` filtros | busca + ordenação (recentes/nome) | sim |
-| 10 | `/patients` filtros | pills de grupo (todos/grupo ativo) + Novo grupo/Editar grupo | sim |
-| 11 | `/patients` filtros | pills de completude (sem nascimento/endereço/telefone/e-mail, com contagem, desabilitadas sem counts) | sim |
-| 12 | `/patients` filtros | erro ao carregar grupos | sim |
-| 13 | `/patients` menu da linha | Abrir prontuário / Editar grupos / Enviar para lixeira | sim |
-| 14 | Drawer Novo paciente (`?new=1` ou botão) | formulário vazio/preenchido, idade calculada | sim |
-| 15 | Drawer Novo paciente | CPF inválido (erro inline) | sim |
-| 16 | Drawer Novo paciente | aviso de duplicidade (CPF ou nome+nascimento) com Abrir/Vincular | sim |
-| 17 | Drawer Novo paciente | erro ao verificar duplicidades + tentar novamente | sim |
-| 18 | Drawer Novo paciente | verificando duplicidade (botão desabilitado sem indicador) | sim |
-| 19 | Drawer Novo paciente | details "Dados cadastrais opcionais" (CNS/estado civil/CEP/não tenho CEP) | sim |
-| 20 | Drawer Novo paciente | details "Telefones adicionais" (0..n telefones, remover) | sim |
-| 21 | Drawer Novo paciente | salvando / erro ao salvar / criado mas opcionais pendentes (retry) | sim |
-| 22 | Dialog Editar grupos (1 ou vários pacientes) | com grupos / sem nenhum grupo / parcial (indeterminate) / salvando / erro | sim |
-| 23 | Dialog Novo/Editar grupo | nome/cor/descrição, salvar, erro | sim |
-| 24 | Dialog Editar grupo | confirmação "Remover grupo" sobre o dialog (confirm aninhado) | sim |
-| 25 | Dialog Enviar para a lixeira | motivo obrigatório, erro, enviando | sim |
-| 26 | Banner pós-arquivar | sucesso + Desfazer / Ver lixeira / Dispensar; erro ao restaurar | sim |
-| 27 | `/patients/$patientId` | carregando prontuário (skeleton de 3 barras) | sim |
-| 28 | `/patients/$patientId` | erro / paciente não encontrado (404) + retry | sim |
-| 29 | Header fixo | nome, badge de idade, nascimento·CPF·telefone | sim |
-| 30 | Header | chips de segurança prontos (alergias/alertas/problemas/medicamentos, vazios e preenchidos, >3 compacto/details) | sim |
-| 31 | Header | segurança carregando / segurança em erro (bloqueio) | sim |
-| 32 | Header | notas do cadastro em destaque (warning) | sim |
-| 33 | Header | CTAs com escrita (Atender/Retomar/Abrindo, Omni, Adicionar segurança) e sem escrita (só menu) | sim |
-| 34 | Header menu ••• | Agendar consulta / Agendar retorno / Exportar / Imprimir-PDF, por permissão | sim |
-| 35 | Dialog Confirmar retorno | data/hora/duração, revisão de conflito, erro, agendando; sucesso vira mensagem no header + toast | sim |
-| 36 | Dialog Exportar prontuário | finalidade + checkbox + frase de confirmação, erro, exportando | sim |
-| 37 | Dialog Adicionar segurança | tipo/nome/detalhes, salvando, erro | sim |
-| 38 | Dialog Omni (Ctrl+K/botão) | vazio/inválido, preview (sinais/segurança/retorno), confirmar, erro, criando | sim |
-| 39 | Dialog Omni | comando `calcular` sem consulta / com escolhas / calculando / cancelado / erro / resultado parcial | sim |
-| 40 | Abas do prontuário (8) | navegação por teclado, grid 4 colunas no mobile | sim |
-| 41 | Aba resumo | barra "Ir para" (desktop) / details "Ir para seção" (mobile) | sim |
-| 42 | Resumo: painel Resumo clínico | texto/compacto expansível, vazio, última atualização, erro/carregando da seção | sim |
-| 43 | Resumo: disclosure Editar resumo | formulário 5 campos, busca CID (buscando/erro/resultados), salvar, conflito de sessão, somente leitura, revisões | sim |
-| 44 | Resumo: Síntese por IA | sem provedor, provedor em erro, aguardando registros, gerar, gerando/cancelar, erro, desatualizada, resultado com fontes, vazia | sim |
-| 45 | Resumo: Próximos passos | agendamentos (vazio/lista/total), pendências (prioridade alta/sem prazo), plano do último atendimento, metas; cada um carregando/erro/vazio | sim |
-| 46 | Resumo: modal Nova pendência | título/motivo/área/prioridade/prazo, salvando, erro | sim |
-| 47 | Resumo: Sinais vitais | últimos valores por parâmetro, vazio, disclosure evolução (gráficos), disclosure registrar+histórico, contexto não confirmado | sim |
-| 48 | Resumo: Segurança clínica | 4 quadrantes (alergias/alertas sem limite; problemas/medicamentos limite 3), conciliação, disclosure gerenciar (adicionar/editar/resolver/reativar com motivo, conflito, somente leitura, vazio) | sim |
-| 49 | Resumo: Resultados laboratoriais | últimos por analito, escores aceitos, disclosures evolução/gerenciar, vazio/erro/carregando | sim |
-| 50 | Resumo: Últimos atendimentos | em andamento/concluído/teleconsulta, vazio, mostrar mais/menos | sim |
-| 51 | Resumo: Documentos e arquivos | 4 grupos com contagem (exames/receitas/atestados/arquivos), vazio por grupo, links de impressão/download | sim |
-| 52 | Resumo: Cadastro (prévia) | telefone/e-mail/endereço, grupos, como conheceu; carregando/erro/vazio por bloco | sim |
-| 53 | Aba linha do tempo | carregando (spinner+texto), erro parcial, lista de cards por tipo | sim |
-| 54 | Linha do tempo | filtros tipo+busca, limpar filtros, mostrar mais, vazio sem registros × vazio por filtro | sim |
-| 55 | Aba cadastro: Cadastro | formulário, somente leitura, CPF inválido, dirty, salvando, erro, sucesso | sim |
-| 56 | Aba cadastro | confirmação de descarte ao navegar com alterações (blocker) | sim |
-| 57 | Aba cadastro: Perfil ampliado | cards de contato, como conheceu, grupos; carregando/erro/vazio | sim |
-| 58 | Cadastro: dialogs | Editar contato (telefone/e-mail/endereço), Editar como conheceu, Editar grupos | sim |
-| 59 | Cadastro: exportar resumo do caso | confirmação de risco, exportando, erro, sucesso (toast) | sim |
-| 60 | Cadastro: seções do perfil | histórico familiar, vacinas, acompanhantes, metas, consentimentos (vazio/preenchido/adicionar/remover), salvar perfil, descartar rascunho | sim |
+| #   | Rota / superfície                            | Estado                                                                                                                                                                                           | Auditado |
+| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| 1   | `/patients`                                  | carregando inicial (ListSkeleton 6 linhas)                                                                                                                                                       | sim      |
+| 2   | `/patients`                                  | lista com pacientes (tabela, avatar, contato, grupos)                                                                                                                                            | sim      |
+| 3   | `/patients`                                  | lista vazia / busca sem resultado ("Nenhum paciente encontrado.")                                                                                                                                | sim      |
+| 4   | `/patients`                                  | erro da query + "Tentar novamente"                                                                                                                                                               | sim      |
+| 5   | `/patients`                                  | refetch com placeholderData (busca/filtro/página trocando)                                                                                                                                       | sim      |
+| 6   | `/patients`                                  | paginação (Anterior/Próxima, contador)                                                                                                                                                           | sim      |
+| 7   | `/patients`                                  | sem permissão de escrita (viewer: sem Novo, sem checkbox, sem menu de escrita)                                                                                                                   | sim      |
+| 8   | `/patients`                                  | seleção múltipla ativa (barra de seleção)                                                                                                                                                        | sim      |
+| 9   | `/patients` filtros                          | busca + ordenação (recentes/nome)                                                                                                                                                                | sim      |
+| 10  | `/patients` filtros                          | pills de grupo (todos/grupo ativo) + Novo grupo/Editar grupo                                                                                                                                     | sim      |
+| 11  | `/patients` filtros                          | pills de completude (sem nascimento/endereço/telefone/e-mail, com contagem, desabilitadas sem counts)                                                                                            | sim      |
+| 12  | `/patients` filtros                          | erro ao carregar grupos                                                                                                                                                                          | sim      |
+| 13  | `/patients` menu da linha                    | Abrir prontuário / Editar grupos / Enviar para lixeira                                                                                                                                           | sim      |
+| 14  | Drawer Novo paciente (`?new=1` ou botão)     | formulário vazio/preenchido, idade calculada                                                                                                                                                     | sim      |
+| 15  | Drawer Novo paciente                         | CPF inválido (erro inline)                                                                                                                                                                       | sim      |
+| 16  | Drawer Novo paciente                         | aviso de duplicidade (CPF ou nome+nascimento) com Abrir/Vincular                                                                                                                                 | sim      |
+| 17  | Drawer Novo paciente                         | erro ao verificar duplicidades + tentar novamente                                                                                                                                                | sim      |
+| 18  | Drawer Novo paciente                         | verificando duplicidade (botão desabilitado sem indicador)                                                                                                                                       | sim      |
+| 19  | Drawer Novo paciente                         | details "Dados cadastrais opcionais" (CNS/estado civil/CEP/não tenho CEP)                                                                                                                        | sim      |
+| 20  | Drawer Novo paciente                         | details "Telefones adicionais" (0..n telefones, remover)                                                                                                                                         | sim      |
+| 21  | Drawer Novo paciente                         | salvando / erro ao salvar / criado mas opcionais pendentes (retry)                                                                                                                               | sim      |
+| 22  | Dialog Editar grupos (1 ou vários pacientes) | com grupos / sem nenhum grupo / parcial (indeterminate) / salvando / erro                                                                                                                        | sim      |
+| 23  | Dialog Novo/Editar grupo                     | nome/cor/descrição, salvar, erro                                                                                                                                                                 | sim      |
+| 24  | Dialog Editar grupo                          | confirmação "Remover grupo" sobre o dialog (confirm aninhado)                                                                                                                                    | sim      |
+| 25  | Dialog Enviar para a lixeira                 | motivo obrigatório, erro, enviando                                                                                                                                                               | sim      |
+| 26  | Banner pós-arquivar                          | sucesso + Desfazer / Ver lixeira / Dispensar; erro ao restaurar                                                                                                                                  | sim      |
+| 27  | `/patients/$patientId`                       | carregando prontuário (skeleton de 3 barras)                                                                                                                                                     | sim      |
+| 28  | `/patients/$patientId`                       | erro / paciente não encontrado (404) + retry                                                                                                                                                     | sim      |
+| 29  | Header fixo                                  | nome, badge de idade, nascimento·CPF·telefone                                                                                                                                                    | sim      |
+| 30  | Header                                       | chips de segurança prontos (alergias/alertas/problemas/medicamentos, vazios e preenchidos, >3 compacto/details)                                                                                  | sim      |
+| 31  | Header                                       | segurança carregando / segurança em erro (bloqueio)                                                                                                                                              | sim      |
+| 32  | Header                                       | notas do cadastro em destaque (warning)                                                                                                                                                          | sim      |
+| 33  | Header                                       | CTAs com escrita (Atender/Retomar/Abrindo, Omni, Adicionar segurança) e sem escrita (só menu)                                                                                                    | sim      |
+| 34  | Header menu •••                              | Agendar consulta / Agendar retorno / Exportar / Imprimir-PDF, por permissão                                                                                                                      | sim      |
+| 35  | Dialog Confirmar retorno                     | data/hora/duração, revisão de conflito, erro, agendando; sucesso vira mensagem no header + toast                                                                                                 | sim      |
+| 36  | Dialog Exportar prontuário                   | finalidade + checkbox + frase de confirmação, erro, exportando                                                                                                                                   | sim      |
+| 37  | Dialog Adicionar segurança                   | tipo/nome/detalhes, salvando, erro                                                                                                                                                               | sim      |
+| 38  | Dialog Omni (Ctrl+K/botão)                   | vazio/inválido, preview (sinais/segurança/retorno), confirmar, erro, criando                                                                                                                     | sim      |
+| 39  | Dialog Omni                                  | comando `calcular` sem consulta / com escolhas / calculando / cancelado / erro / resultado parcial                                                                                               | sim      |
+| 40  | Abas do prontuário (8)                       | navegação por teclado, grid 4 colunas no mobile                                                                                                                                                  | sim      |
+| 41  | Aba resumo                                   | barra "Ir para" (desktop) / details "Ir para seção" (mobile)                                                                                                                                     | sim      |
+| 42  | Resumo: painel Resumo clínico                | texto/compacto expansível, vazio, última atualização, erro/carregando da seção                                                                                                                   | sim      |
+| 43  | Resumo: disclosure Editar resumo             | formulário 5 campos, busca CID (buscando/erro/resultados), salvar, conflito de sessão, somente leitura, revisões                                                                                 | sim      |
+| 44  | Resumo: Síntese por IA                       | sem provedor, provedor em erro, aguardando registros, gerar, gerando/cancelar, erro, desatualizada, resultado com fontes, vazia                                                                  | sim      |
+| 45  | Resumo: Próximos passos                      | agendamentos (vazio/lista/total), pendências (prioridade alta/sem prazo), plano do último atendimento, metas; cada um carregando/erro/vazio                                                      | sim      |
+| 46  | Resumo: modal Nova pendência                 | título/motivo/área/prioridade/prazo, salvando, erro                                                                                                                                              | sim      |
+| 47  | Resumo: Sinais vitais                        | últimos valores por parâmetro, vazio, disclosure evolução (gráficos), disclosure registrar+histórico, contexto não confirmado                                                                    | sim      |
+| 48  | Resumo: Segurança clínica                    | 4 quadrantes (alergias/alertas sem limite; problemas/medicamentos limite 3), conciliação, disclosure gerenciar (adicionar/editar/resolver/reativar com motivo, conflito, somente leitura, vazio) | sim      |
+| 49  | Resumo: Resultados laboratoriais             | últimos por analito, escores aceitos, disclosures evolução/gerenciar, vazio/erro/carregando                                                                                                      | sim      |
+| 50  | Resumo: Últimos atendimentos                 | em andamento/concluído/teleconsulta, vazio, mostrar mais/menos                                                                                                                                   | sim      |
+| 51  | Resumo: Documentos e arquivos                | 4 grupos com contagem (exames/receitas/atestados/arquivos), vazio por grupo, links de impressão/download                                                                                         | sim      |
+| 52  | Resumo: Cadastro (prévia)                    | telefone/e-mail/endereço, grupos, como conheceu; carregando/erro/vazio por bloco                                                                                                                 | sim      |
+| 53  | Aba linha do tempo                           | carregando (spinner+texto), erro parcial, lista de cards por tipo                                                                                                                                | sim      |
+| 54  | Linha do tempo                               | filtros tipo+busca, limpar filtros, mostrar mais, vazio sem registros × vazio por filtro                                                                                                         | sim      |
+| 55  | Aba cadastro: Cadastro                       | formulário, somente leitura, CPF inválido, dirty, salvando, erro, sucesso                                                                                                                        | sim      |
+| 56  | Aba cadastro                                 | confirmação de descarte ao navegar com alterações (blocker)                                                                                                                                      | sim      |
+| 57  | Aba cadastro: Perfil ampliado                | cards de contato, como conheceu, grupos; carregando/erro/vazio                                                                                                                                   | sim      |
+| 58  | Cadastro: dialogs                            | Editar contato (telefone/e-mail/endereço), Editar como conheceu, Editar grupos                                                                                                                   | sim      |
+| 59  | Cadastro: exportar resumo do caso            | confirmação de risco, exportando, erro, sucesso (toast)                                                                                                                                          | sim      |
+| 60  | Cadastro: seções do perfil                   | histórico familiar, vacinas, acompanhantes, metas, consentimentos (vazio/preenchido/adicionar/remover), salvar perfil, descartar rascunho                                                        | sim      |
 
 Total: **60 estados** enumerados e auditados pelo código.
 
@@ -207,14 +207,15 @@ quando já houver dialog modal aberto (ou fechar o anterior). Esforço P.
 
 **B-16 · alta · #5** — Resumo é um segundo prontuário: 7 painéis, atalhos e duplicações.
 Estados 41–52. Evidência: nav "Ir para" com 7 atalhos (`patient-overview.tsx:420-438`)
-+ painéis Resumo clínico, Próximos passos, Sinais vitais, Segurança, Resultados,
-Últimos atendimentos, Documentos, Cadastro (`:446-1144`). Duplica: segurança do
-header (B-11) × painel Segurança; cadastro da aba Cadastro × prévia Cadastro;
-documentos × abas receitas/exames/atestados; narrativa do resumo (alergias/
-medicamentos em texto, `:462-466`) × listas estruturadas. A tarefa "entender o
-paciente em 30 segundos" compete com tudo. Correção: cortar a nav de atalhos,
-manter resumo+segurança+próximos passos visíveis e rebaixar documentos/cadastro
-a links para as abas próprias. Esforço G (decisão de produto).
+
+- painéis Resumo clínico, Próximos passos, Sinais vitais, Segurança, Resultados,
+  Últimos atendimentos, Documentos, Cadastro (`:446-1144`). Duplica: segurança do
+  header (B-11) × painel Segurança; cadastro da aba Cadastro × prévia Cadastro;
+  documentos × abas receitas/exames/atestados; narrativa do resumo (alergias/
+  medicamentos em texto, `:462-466`) × listas estruturadas. A tarefa "entender o
+  paciente em 30 segundos" compete com tudo. Correção: cortar a nav de atalhos,
+  manter resumo+segurança+próximos passos visíveis e rebaixar documentos/cadastro
+  a links para as abas próprias. Esforço G (decisão de produto).
 
 **B-17 · média · #10+#7** — "Carregando…" em texto por seção, sem skeleton, com salto de altura.
 Estados 42, 45, 47–52. Evidência: `patient-overview.tsx:94`

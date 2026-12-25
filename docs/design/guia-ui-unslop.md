@@ -11,8 +11,8 @@ que finge ser informação. Este guia transforma cada ponto em regra operável:
 o que fazer, como reconhecer a violação no código e na tela, quais são as
 exceções legítimas e como verificar.
 
-**Proveniência das imagens.** As imagens comparativas vivem em `imagens/` (10 comparativas + `frames-video/`).  As imagens comparativas de cada seção são
-*recriações fiéis* dos exemplos do vídeo (mesmas telas fictícias, mesmos textos,
+**Proveniência das imagens.** As imagens comparativas vivem em `imagens/` (10 comparativas + `frames-video/`). As imagens comparativas de cada seção são
+_recriações fiéis_ dos exemplos do vídeo (mesmas telas fictícias, mesmos textos,
 estados ruim e bom lado a lado), geradas por `gerar-imagens.py` — o download do
 vídeo pelo player do X não funcionou, então não foi possível extrair todos os
 frames. Os frames reais que conseguimos capturar estão em
@@ -59,9 +59,9 @@ essa é uma decisão de produto já registrada, e este guia é a régua dela.
 
 ![Comparativo do ponto 1](imagens/01-sem-bordas-coloridas.png)
 
-*Vídeo: ~0:02–0:07. Lista de pedidos da "Marlow Bakery": cada linha com borda
+_Vídeo: ~0:02–0:07. Lista de pedidos da "Marlow Bakery": cada linha com borda
 esquerda de uma cor (azul, laranja, verde, roxo, vermelho); depois, a mesma
-lista sem cor nenhuma.*
+lista sem cor nenhuma._
 
 **Regra.** Não use cor decorativa em bordas, faixas, fundos de card ou ícones
 para "dar vida" a uma lista. Cor é um canal de informação: se ela aparece, o
@@ -74,7 +74,7 @@ sistema — a assinatura mais reconhecível de UI gerada por IA.
 - `border-left` colorido, `border-l-4` com cores variadas por item, fundo
   pastel diferente por card, ícone de cada linha com uma cor.
 - Um array de cores no código (`const colors = [...]`) aplicado por índice.
-- A pergunta de teste: *"o que o usuário faz diferente ao ver esta cor?"* Sem
+- A pergunta de teste: _"o que o usuário faz diferente ao ver esta cor?"_ Sem
   resposta concreta, é violação.
 
 **Como fazer**
@@ -110,9 +110,9 @@ perde, a cor era decorativa e deve sair (ou virar texto).
 
 ![Comparativo do ponto 2](imagens/02-apagar-texto-extra.png)
 
-*Vídeo: ~0:07–0:11. Formulário "Export transactions" com parágrafo de ajuda
+_Vídeo: ~0:07–0:11. Formulário "Export transactions" com parágrafo de ajuda
 embaixo de cada campo; depois, só rótulos e campos. Frame real do estado bom:
-`imagens/frames-video/02-bom-delete-extra-text.png`.*
+`imagens/frames-video/02-bom-delete-extra-text.png`._
 
 **Regra.** Todo texto de ajuda, subtítulo, descrição de seção e nota de rodapé
 precisa justificar a própria existência. Rótulo bom se explica sozinho; texto
@@ -131,8 +131,8 @@ que repete o rótulo cobra leitura de todo mundo para ajudar ninguém.
 
 **Como fazer**
 
-- Rótulo curto e específico resolve a maioria: "Data da consulta", não "Data"
-  + parágrafo.
+- Rótulo curto e específico resolve a maioria: "Data da consulta", não
+  "Data" + parágrafo.
 - Texto de ajuda só para: formato exigido que não é óbvio, consequência
   irreversível, ou regra de negócio que o usuário não tem como adivinhar.
   Uma frase, não três.
@@ -166,9 +166,9 @@ para cortar 30% do texto sem perder nenhuma instrução necessária, corte.
 
 ![Comparativo do ponto 3](imagens/03-nunca-aninhar-modais.png)
 
-*Vídeo: ~0:11–0:19. Modal "Create group" com um segundo modal "Discard this
+_Vídeo: ~0:11–0:19. Modal "Create group" com um segundo modal "Discard this
 group?" por cima; depois, um único modal "New event" com a escolha de
-convidados como lista inline dentro dele.*
+convidados como lista inline dentro dele._
 
 **Regra.** Um modal por vez. Nada de abrir modal de dentro de modal — nem
 confirmação, nem seletor, nem formulário secundário. Modal já é um desvio do
@@ -220,10 +220,10 @@ mesmo tempo, é violação.
 
 ![Comparativo do ponto 4](imagens/04-copy-simples.png)
 
-*Vídeo: ~0:19–0:23. Tela "Cove" com manchete de marketing vaga e CTA "Begin
+_Vídeo: ~0:19–0:23. Tela "Cove" com manchete de marketing vaga e CTA "Begin
 your journey"; depois, tela "Files" com rótulos e botões literais ("Upload
 files", "Back up now", "Delete forever"). Frame real do estado bom:
-`imagens/frames-video/04-bom-write-plain-copy.png`.*
+`imagens/frames-video/04-bom-write-plain-copy.png`._
 
 **Regra.** Título, botão e rótulo dizem literalmente o que a coisa é e o que
 acontece ao clicar. Sem metáfora, sem floreio, sem verbo vago. Se o usuário
@@ -277,14 +277,14 @@ resto: dá para reconstruir o que a tela faz? Se não, reescreva.
 
 ![Comparativo do ponto 5](imagens/05-criticar-e-apagar-mais.png)
 
-*Vídeo: ~0:23–0:28. Tela "Bookings" com cartões de estatística, filtros, selos
+_Vídeo: ~0:23–0:28. Tela "Bookings" com cartões de estatística, filtros, selos
 e metadados; os supérfluos somem e sobra nome/cabana/data. Frame real do
-estado bom: `imagens/frames-video/05-bom-critique-then-delete.png`.*
+estado bom: `imagens/frames-video/05-bom-critique-then-delete.png`._
 
 **Regra.** Depois que a tela "funciona", faça uma segunda passada cujo único
 objetivo é remover. A primeira versão sempre carrega estatística, filtro,
-metadado e atalho "por via das dúvidas". A pergunta de cada elemento é: *que
-decisão do usuário depende disto, nesta tela, agora?* Sem decisão, sai —
+metadado e atalho "por via das dúvidas". A pergunta de cada elemento é: _que
+decisão do usuário depende disto, nesta tela, agora?_ Sem decisão, sai —
 mesmo que a informação seja verdadeira e até interessante.
 
 **Como reconhecer a violação**
@@ -335,9 +335,9 @@ seja mais agressivo, ou justifique por escrito por que a tela já está mínima.
 
 ![Comparativo do ponto 6](imagens/06-badges-so-excecoes.png)
 
-*Vídeo: ~0:28–0:34. Lista "Shipments" com badge colorido em todas as linhas
+_Vídeo: ~0:28–0:34. Lista "Shipments" com badge colorido em todas as linhas
 (Delivered/On time/Delayed); depois, só o "Delayed" mantém selo. Frame real
-do estado ruim: `imagens/frames-video/06-ruim-badges.png`.*
+do estado ruim: `imagens/frames-video/06-ruim-badges.png`._
 
 **Regra.** Badge/pílula colorida marca o que foge do normal e exige atenção.
 Se toda linha tem badge, nenhum badge se destaca e o usuário precisa ler
@@ -391,9 +391,9 @@ ler? Se precisa ler os selos um a um, há selo demais.
 
 ![Comparativo do ponto 7](imagens/07-sem-layout-shift.png)
 
-*Vídeo: ~0:34–0:40. Cartão do hotel "Casa Marea": sem espaço reservado, a
+_Vídeo: ~0:34–0:40. Cartão do hotel "Casa Marea": sem espaço reservado, a
 foto carrega e empurra título, datas e botão; com placeholder na proporção
-final, nada se move.*
+final, nada se move._
 
 **Regra.** Nada na tela pode mudar de lugar depois que o usuário já está
 lendo ou prestes a clicar. Conteúdo que chega tarde (imagem, dado, fonte,
@@ -447,9 +447,9 @@ medição.
 
 ![Comparativo do ponto 8](imagens/08-linha-inteira-clicavel.png)
 
-*Vídeo: ~0:40–0:46. Lista "Patients" da "Linden Clinic" em que só um linkzinho
+_Vídeo: ~0:40–0:46. Lista "Patients" da "Linden Clinic" em que só um linkzinho
 "View" à direita é clicável; depois, a linha inteira é o alvo, destacada no
-hover de ponta a ponta, com chevron indicando navegação.*
+hover de ponta a ponta, com chevron indicando navegação._
 
 **Regra.** Se a linha leva a algum lugar, a linha inteira é o alvo de clique —
 não um link "Ver", um ícone ou só o nome. Alvo grande, óbvio e único por
@@ -501,10 +501,10 @@ delimitadas)? Teclado: Tab chega na linha e Enter abre?
 
 ![Comparativo do ponto 9](imagens/09-estudar-apps-reais.png)
 
-*Vídeo: ~0:46–0:52. Este ponto só mostra o estado bom: um checkout completo e
+_Vídeo: ~0:46–0:52. Este ponto só mostra o estado bom: um checkout completo e
 realista da loja "Petal Post" (contato, entrega, pagamento, resumo com total
 no botão "Pay $54.00"). O painel esquerdo da imagem é contraste ilustrativo
-nosso, não está no vídeo.*
+nosso, não está no vídeo._
 
 **Regra.** Antes de inventar um fluxo ou layout, estude como apps reais e
 maduros resolvem o mesmo problema e copie a estrutura. Convenção conhecida
@@ -560,10 +560,10 @@ estudo — ou o desvio vem justificado.
 
 ![Comparativo do ponto 10](imagens/10-um-skeleton-so.png)
 
-*Vídeo: ~0:52–0:57. Lista "Messages" mostrando flash de "No messages yet"
+_Vídeo: ~0:52–0:57. Lista "Messages" mostrando flash de "No messages yet"
 enquanto carrega; depois, a lista carregada, com a transição feita por um
 único skeleton consistente. O skeleton em si aparece muito brevemente no
-vídeo; o verificável é o estado vazio indevido antes e a lista depois.*
+vídeo; o verificável é o estado vazio indevido antes e a lista depois._
 
 **Regra.** Carregamento tem um estado visual só: um skeleton que imita o
 formato do conteúdo que vai chegar. Nada de flash de estado vazio ("Nenhum
@@ -663,13 +663,13 @@ título do ponto e a tela fictícia). Servem como prova visual da fonte; as
 imagens comparativas das seções são recriações mais legíveis dos mesmos
 exemplos.
 
-| Frame | Ponto | Estado |
-|---|---|---|
-| `imagens/frames-video/00-recapitulacao-final.png` | recapitulação | lista dos 10 títulos (~0:58) |
-| `imagens/frames-video/02-bom-delete-extra-text.png` | #2 | bom (0:10) |
-| `imagens/frames-video/04-bom-write-plain-copy.png` | #4 | bom (0:22) |
-| `imagens/frames-video/05-bom-critique-then-delete.png` | #5 | bom (0:27) |
-| `imagens/frames-video/06-ruim-badges.png` | #6 | ruim (0:30) |
+| Frame                                                  | Ponto         | Estado                       |
+| ------------------------------------------------------ | ------------- | ---------------------------- |
+| `imagens/frames-video/00-recapitulacao-final.png`      | recapitulação | lista dos 10 títulos (~0:58) |
+| `imagens/frames-video/02-bom-delete-extra-text.png`    | #2            | bom (0:10)                   |
+| `imagens/frames-video/04-bom-write-plain-copy.png`     | #4            | bom (0:22)                   |
+| `imagens/frames-video/05-bom-critique-then-delete.png` | #5            | bom (0:27)                   |
+| `imagens/frames-video/06-ruim-badges.png`              | #6            | ruim (0:30)                  |
 
 ![Frame real: recapitulação final](imagens/frames-video/00-recapitulacao-final.png)
 

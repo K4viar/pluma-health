@@ -21,132 +21,130 @@
 
 ### Shell, autenticação e cofre — 78 estados
 
-
-| # | Estado | Onde aparece | Auditado |
-|---|---|---|---|
-| E1 | Gate: chave de recuperação pendente de confirmação | `vault-access-gate.tsx:208` | sim |
-| E2 | Gate: acesso bloqueado, removendo dados privados | `vault-access-gate.tsx:222` | sim |
-| E3 | Gate: offline / frozen / erro de ambiente / erro de status do cofre (mesma tela) | `vault-access-gate.tsx:232` | sim |
-| E4 | Gate: verificando cofre (ambiente/status pendente) | `vault-access-gate.tsx:251` | sim |
-| E5 | Gate: restaurando o cofre | `vault-access-gate.tsx:261` | sim |
-| E6 | Cofre `managed` (hospedado) indisponível, sem ação | `native-vault/access-form.tsx:207` | sim |
-| E7 | Onboarding do cofre (uninitialized): perfil + senha mestra + acesso rápido | `access-form.tsx:227` | sim |
-| E8 | Onboarding: senhas divergentes / PIN inválido / erro de criação / criando | `access-form.tsx:366,408,428,444` | sim |
-| E9 | Recibo da chave de recuperação (copiar/exportar/imprimir/confirmar) | `access-form.tsx:116` | sim |
-| E10 | Recibo: copiado / erro ao copiar / confirmar desabilitado | `access-form.tsx:146,175,192` | sim |
-| E11 | Cofre trancado: desbloqueio por senha mestra | `access-form.tsx:567` | sim |
-| E12 | Cofre trancado: recuperação com chave + nova senha mestra | `access-form.tsx:598` | sim |
-| E13 | Cofre trancado: botão desbloqueio pelo SO (trancado manualmente) | `access-form.tsx:552` | sim |
-| E14 | Cofre trancado: auto-desbloqueio pelo SO em andamento (tela cheia) | `access-form.tsx:503,529` | sim |
-| E15 | Cofre trancado: verificando (pending de qualquer método) | `access-form.tsx:529` | sim |
-| E16 | Cofre trancado: erro de senha/chave/SO (mensagem crua) | `access-form.tsx:587,642` | sim |
-| E17 | Cofre indisponível: metadados ausentes/corrompidos (fail-closed, sem ação) | `access-form.tsx:515` | sim |
-| E18 | Sessão: carregando sessão (spinner tela cheia) | `app-shell.tsx:79,101` | sim |
-| E19 | Sessão: não autenticado em rota privada → redirect `/login` | `app-shell.tsx:92` | sim |
-| E20 | Sessão: autenticado em rota pública → redirect `/` | `app-shell.tsx:96` | sim |
-| E21 | Rotas públicas sem shell (`/login`, `/setup`, `/pairing`) | `app-shell.tsx:64,114` | sim |
-| E22 | Shell clínico completo (sidebar + header + outlet) | `app-shell.tsx:319` | sim |
-| E23 | Layout MedCalc (header reduzido, sem lock/status) | `app-shell.tsx:783` | sim |
-| E24 | Layout de impressão (header reduzido) | `app-shell.tsx:826` | sim |
-| E25 | Captura móvel com token: bypass total do shell/gate | `router.tsx:143` | sim (conteúdo da captura é de outra frente) |
-| E26 | NotFound dentro do shell | `router.tsx:404` | sim |
-| E27 | NotFound do módulo cofre nativo | `router.tsx:431` | sim |
-| E28 | Rota lazy carregando: `PageSkeleton` genérico | `router.tsx:458`, `page-skeleton.tsx:4` | sim |
-| E29 | Rotas MedCalc pendentes: mesmo `PageSkeleton` | `router.tsx:259,269,280` | sim |
-| E30 | `ListSkeleton` (usado por agenda/pacientes/pendências/auditoria/biblioteca) | `page-skeleton.tsx:29` | sim (só a primitiva) |
-| E31 | Sidebar expandida / recolhida (ícones, tooltips) | `app-shell.tsx:321,538` | sim |
-| E32 | Sidebar por papel: admin / clinician / viewer (links e "Novo" filtrados) | `app-shell.tsx:469,527`, `command-palette.tsx:36,75` | sim |
-| E33 | Menu "Novo" (dropdown de criação rápida) / vazio p/ viewer | `app-shell.tsx:475` | sim |
-| E34 | Menu do usuário (configurações, performance, ajuda, locks) | `app-shell.tsx:552` | sim |
-| E35 | Drawer de navegação móvel | `app-shell.tsx:613` | sim |
-| E36 | Diálogo de Ajuda rápida (4 grupos de atalhos) | `app-shell.tsx:648` | sim |
-| E37 | Palette: query vazia (páginas/ações/preferências) | `command-palette.tsx:181` | sim |
-| E38 | Palette: buscando pacientes (debounce/fetch) | `command-palette.tsx:235,340` | sim |
-| E39 | Palette: erro de busca de pacientes / nenhum resultado | `command-palette.tsx:352` | sim |
-| E40 | Palette: resultados de pacientes / sem permissão `records:read` | `command-palette.tsx:163,190` | sim |
-| E41 | Header: status conectado/pendente/offline/gravando (ponto + rótulo) | `header-status-bar.tsx:353` | sim |
-| E42 | Popover de status: seção conexão (badge, origem, cofre, auto-bloqueio) | `header-status-bar.tsx:107` | sim |
-| E43 | Popover de status: seção microfone (5 estados: gravando/transição/conectado/modo/ocioso) | `header-status-bar.tsx:214` | sim |
-| E44 | Popover: reconectar (só quando não conectado) / QR / configurações | `header-status-bar.tsx:181` | sim |
-| E45 | Modal conectar celular (QR): verificando endereços | `settings/connect-qr-card.tsx:134` | sim |
-| E46 | Modal QR: só local (sem rota) com aviso + link de configuração | `connect-qr-card.tsx:150` | sim |
-| E47 | Modal QR: gerar token / gerando / QR + link + copiar / erro | `connect-qr-card.tsx:199,228,287,293` | sim |
-| E48 | Header: bloquear sessão (normal / bloqueando) + Ctrl+L + auto-bloqueio por inatividade | `header-status-bar.tsx:522`, `app-shell.tsx:240,257` | sim |
-| E49 | Trancar cofre (menu, só admin e não-managed) / trancando / erro sem UI | `app-shell.tsx:290,602` | sim |
-| E50 | Toasts (provider no shell/print; conteúdo vem de outras frentes) | `app-shell.tsx:127,143`, `packages/ui/.../toast.tsx:29` | parcial (primitiva) |
-| E51 | Chrome desktop: faixa arrastável, selo "Remoto", borda de resize | `desktop-window-chrome.tsx:18,28,38` | sim |
-| E52 | Login: primeiro acesso (needsSetup) → cadastrar administrador | `auth/login-page.tsx:79` | sim |
-| E53 | Login: carregando acesso/perfis | `login-page.tsx:110,212` | sim |
-| E54 | Login: identificador + senha (lista oculta na rede) | `login-page.tsx:112` | sim |
-| E55 | Login: seleção de perfil (>1, radio) / perfil único (cartão) | `login-page.tsx:155,198` | sim |
-| E56 | Login: PIN rápido / senha do perfil / alternar método | `login-page.tsx:226,260,289` | sim |
-| E57 | Login: PIN removido após 5 tentativas / tentativas restantes | `login-page.tsx:216,246` | sim |
-| E58 | Login: erro de PIN/senha / entrando (botão desabilitado) | `login-page.tsx:143,251,278` | sim |
-| E59 | Google: ausente (sem capability/suporte) / carregando ambiente | `auth/google-sign-in.tsx:177` | sim |
-| E60 | Google web: botão / retorno `?google=failed` | `google-sign-in.tsx:179,186` | sim |
-| E61 | Google Electron: abrindo navegador / aguardando autorização / cancelar / novo link | `google-sign-in.tsx:224` | sim |
-| E62 | Google: erro / expirado / vínculo falhou | `google-sign-in.tsx:131,145,153` | sim |
-| E63 | "Esqueci minha senha" fechado/aberto (comando de recuperação) | `auth/password-recovery-help.tsx:1` | sim |
-| E64 | Setup: formulário administrador / senhas divergentes / erro / criando | `auth/setup-page.tsx:43,102,107,115` | sim |
-| E65 | Pareamento: sem bundle (colar link + token + nome) | `auth/pairing-page.tsx:148` | sim |
-| E66 | Pareamento: com bundle / botão app Android / rotas salvas (badges) | `pairing-page.tsx:80,88` | sim |
-| E67 | Pareamento: validando / erro de link / erro de token | `pairing-page.tsx:175,196,201` | sim |
-| E68 | Pareamento: sucesso (token ou só rota) com 2 CTAs de entrada | `pairing-page.tsx:117` | sim |
-| E69 | Cofre nativo `/vault`: offline/erro de transporte/servidor indisponível + tentar de novo | `native-vault/layout.tsx:182` | sim |
-| E70 | Cofre nativo: bloqueando cofre / encerrando sessão | `layout.tsx:200` | sim |
-| E71 | Cofre nativo: conectando / restaurando / verificando configuração / verificando sessão | `layout.tsx:211,220,238,249` | sim |
-| E72 | Cofre nativo: criar administrador inicial (sem confirmação de senha) | `layout.tsx:289` | sim |
-| E73 | Cofre nativo: login (identificador / perfis-botão / PIN / senha) | `layout.tsx:381` | sim |
-| E74 | Cofre nativo: shell variante native + botão "Trancar cofre" no header | `layout.tsx:261`, `app-shell.tsx:150` | sim |
-| E75 | Cofre nativo: erro ao trancar (banner fixo inferior, sem dispensar) | `layout.tsx:277` | sim |
-| E76 | ConfirmDialog fechado/aberto primário/perigo/pending | `confirm-dialog.tsx:22` | sim |
-| E77 | Confirm via hook (promise, sem estado pending) | `confirm-dialog.tsx:64` | sim |
-| E78 | Sem permissão: link some da sidebar/palette, mas rota direta não é barrada no shell | `command-palette.tsx:99`, `app-shell.tsx:527` | sim |
+| #   | Estado                                                                                   | Onde aparece                                            | Auditado                                    |
+| --- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------- |
+| E1  | Gate: chave de recuperação pendente de confirmação                                       | `vault-access-gate.tsx:208`                             | sim                                         |
+| E2  | Gate: acesso bloqueado, removendo dados privados                                         | `vault-access-gate.tsx:222`                             | sim                                         |
+| E3  | Gate: offline / frozen / erro de ambiente / erro de status do cofre (mesma tela)         | `vault-access-gate.tsx:232`                             | sim                                         |
+| E4  | Gate: verificando cofre (ambiente/status pendente)                                       | `vault-access-gate.tsx:251`                             | sim                                         |
+| E5  | Gate: restaurando o cofre                                                                | `vault-access-gate.tsx:261`                             | sim                                         |
+| E6  | Cofre `managed` (hospedado) indisponível, sem ação                                       | `native-vault/access-form.tsx:207`                      | sim                                         |
+| E7  | Onboarding do cofre (uninitialized): perfil + senha mestra + acesso rápido               | `access-form.tsx:227`                                   | sim                                         |
+| E8  | Onboarding: senhas divergentes / PIN inválido / erro de criação / criando                | `access-form.tsx:366,408,428,444`                       | sim                                         |
+| E9  | Recibo da chave de recuperação (copiar/exportar/imprimir/confirmar)                      | `access-form.tsx:116`                                   | sim                                         |
+| E10 | Recibo: copiado / erro ao copiar / confirmar desabilitado                                | `access-form.tsx:146,175,192`                           | sim                                         |
+| E11 | Cofre trancado: desbloqueio por senha mestra                                             | `access-form.tsx:567`                                   | sim                                         |
+| E12 | Cofre trancado: recuperação com chave + nova senha mestra                                | `access-form.tsx:598`                                   | sim                                         |
+| E13 | Cofre trancado: botão desbloqueio pelo SO (trancado manualmente)                         | `access-form.tsx:552`                                   | sim                                         |
+| E14 | Cofre trancado: auto-desbloqueio pelo SO em andamento (tela cheia)                       | `access-form.tsx:503,529`                               | sim                                         |
+| E15 | Cofre trancado: verificando (pending de qualquer método)                                 | `access-form.tsx:529`                                   | sim                                         |
+| E16 | Cofre trancado: erro de senha/chave/SO (mensagem crua)                                   | `access-form.tsx:587,642`                               | sim                                         |
+| E17 | Cofre indisponível: metadados ausentes/corrompidos (fail-closed, sem ação)               | `access-form.tsx:515`                                   | sim                                         |
+| E18 | Sessão: carregando sessão (spinner tela cheia)                                           | `app-shell.tsx:79,101`                                  | sim                                         |
+| E19 | Sessão: não autenticado em rota privada → redirect `/login`                              | `app-shell.tsx:92`                                      | sim                                         |
+| E20 | Sessão: autenticado em rota pública → redirect `/`                                       | `app-shell.tsx:96`                                      | sim                                         |
+| E21 | Rotas públicas sem shell (`/login`, `/setup`, `/pairing`)                                | `app-shell.tsx:64,114`                                  | sim                                         |
+| E22 | Shell clínico completo (sidebar + header + outlet)                                       | `app-shell.tsx:319`                                     | sim                                         |
+| E23 | Layout MedCalc (header reduzido, sem lock/status)                                        | `app-shell.tsx:783`                                     | sim                                         |
+| E24 | Layout de impressão (header reduzido)                                                    | `app-shell.tsx:826`                                     | sim                                         |
+| E25 | Captura móvel com token: bypass total do shell/gate                                      | `router.tsx:143`                                        | sim (conteúdo da captura é de outra frente) |
+| E26 | NotFound dentro do shell                                                                 | `router.tsx:404`                                        | sim                                         |
+| E27 | NotFound do módulo cofre nativo                                                          | `router.tsx:431`                                        | sim                                         |
+| E28 | Rota lazy carregando: `PageSkeleton` genérico                                            | `router.tsx:458`, `page-skeleton.tsx:4`                 | sim                                         |
+| E29 | Rotas MedCalc pendentes: mesmo `PageSkeleton`                                            | `router.tsx:259,269,280`                                | sim                                         |
+| E30 | `ListSkeleton` (usado por agenda/pacientes/pendências/auditoria/biblioteca)              | `page-skeleton.tsx:29`                                  | sim (só a primitiva)                        |
+| E31 | Sidebar expandida / recolhida (ícones, tooltips)                                         | `app-shell.tsx:321,538`                                 | sim                                         |
+| E32 | Sidebar por papel: admin / clinician / viewer (links e "Novo" filtrados)                 | `app-shell.tsx:469,527`, `command-palette.tsx:36,75`    | sim                                         |
+| E33 | Menu "Novo" (dropdown de criação rápida) / vazio p/ viewer                               | `app-shell.tsx:475`                                     | sim                                         |
+| E34 | Menu do usuário (configurações, performance, ajuda, locks)                               | `app-shell.tsx:552`                                     | sim                                         |
+| E35 | Drawer de navegação móvel                                                                | `app-shell.tsx:613`                                     | sim                                         |
+| E36 | Diálogo de Ajuda rápida (4 grupos de atalhos)                                            | `app-shell.tsx:648`                                     | sim                                         |
+| E37 | Palette: query vazia (páginas/ações/preferências)                                        | `command-palette.tsx:181`                               | sim                                         |
+| E38 | Palette: buscando pacientes (debounce/fetch)                                             | `command-palette.tsx:235,340`                           | sim                                         |
+| E39 | Palette: erro de busca de pacientes / nenhum resultado                                   | `command-palette.tsx:352`                               | sim                                         |
+| E40 | Palette: resultados de pacientes / sem permissão `records:read`                          | `command-palette.tsx:163,190`                           | sim                                         |
+| E41 | Header: status conectado/pendente/offline/gravando (ponto + rótulo)                      | `header-status-bar.tsx:353`                             | sim                                         |
+| E42 | Popover de status: seção conexão (badge, origem, cofre, auto-bloqueio)                   | `header-status-bar.tsx:107`                             | sim                                         |
+| E43 | Popover de status: seção microfone (5 estados: gravando/transição/conectado/modo/ocioso) | `header-status-bar.tsx:214`                             | sim                                         |
+| E44 | Popover: reconectar (só quando não conectado) / QR / configurações                       | `header-status-bar.tsx:181`                             | sim                                         |
+| E45 | Modal conectar celular (QR): verificando endereços                                       | `settings/connect-qr-card.tsx:134`                      | sim                                         |
+| E46 | Modal QR: só local (sem rota) com aviso + link de configuração                           | `connect-qr-card.tsx:150`                               | sim                                         |
+| E47 | Modal QR: gerar token / gerando / QR + link + copiar / erro                              | `connect-qr-card.tsx:199,228,287,293`                   | sim                                         |
+| E48 | Header: bloquear sessão (normal / bloqueando) + Ctrl+L + auto-bloqueio por inatividade   | `header-status-bar.tsx:522`, `app-shell.tsx:240,257`    | sim                                         |
+| E49 | Trancar cofre (menu, só admin e não-managed) / trancando / erro sem UI                   | `app-shell.tsx:290,602`                                 | sim                                         |
+| E50 | Toasts (provider no shell/print; conteúdo vem de outras frentes)                         | `app-shell.tsx:127,143`, `packages/ui/.../toast.tsx:29` | parcial (primitiva)                         |
+| E51 | Chrome desktop: faixa arrastável, selo "Remoto", borda de resize                         | `desktop-window-chrome.tsx:18,28,38`                    | sim                                         |
+| E52 | Login: primeiro acesso (needsSetup) → cadastrar administrador                            | `auth/login-page.tsx:79`                                | sim                                         |
+| E53 | Login: carregando acesso/perfis                                                          | `login-page.tsx:110,212`                                | sim                                         |
+| E54 | Login: identificador + senha (lista oculta na rede)                                      | `login-page.tsx:112`                                    | sim                                         |
+| E55 | Login: seleção de perfil (>1, radio) / perfil único (cartão)                             | `login-page.tsx:155,198`                                | sim                                         |
+| E56 | Login: PIN rápido / senha do perfil / alternar método                                    | `login-page.tsx:226,260,289`                            | sim                                         |
+| E57 | Login: PIN removido após 5 tentativas / tentativas restantes                             | `login-page.tsx:216,246`                                | sim                                         |
+| E58 | Login: erro de PIN/senha / entrando (botão desabilitado)                                 | `login-page.tsx:143,251,278`                            | sim                                         |
+| E59 | Google: ausente (sem capability/suporte) / carregando ambiente                           | `auth/google-sign-in.tsx:177`                           | sim                                         |
+| E60 | Google web: botão / retorno `?google=failed`                                             | `google-sign-in.tsx:179,186`                            | sim                                         |
+| E61 | Google Electron: abrindo navegador / aguardando autorização / cancelar / novo link       | `google-sign-in.tsx:224`                                | sim                                         |
+| E62 | Google: erro / expirado / vínculo falhou                                                 | `google-sign-in.tsx:131,145,153`                        | sim                                         |
+| E63 | "Esqueci minha senha" fechado/aberto (comando de recuperação)                            | `auth/password-recovery-help.tsx:1`                     | sim                                         |
+| E64 | Setup: formulário administrador / senhas divergentes / erro / criando                    | `auth/setup-page.tsx:43,102,107,115`                    | sim                                         |
+| E65 | Pareamento: sem bundle (colar link + token + nome)                                       | `auth/pairing-page.tsx:148`                             | sim                                         |
+| E66 | Pareamento: com bundle / botão app Android / rotas salvas (badges)                       | `pairing-page.tsx:80,88`                                | sim                                         |
+| E67 | Pareamento: validando / erro de link / erro de token                                     | `pairing-page.tsx:175,196,201`                          | sim                                         |
+| E68 | Pareamento: sucesso (token ou só rota) com 2 CTAs de entrada                             | `pairing-page.tsx:117`                                  | sim                                         |
+| E69 | Cofre nativo `/vault`: offline/erro de transporte/servidor indisponível + tentar de novo | `native-vault/layout.tsx:182`                           | sim                                         |
+| E70 | Cofre nativo: bloqueando cofre / encerrando sessão                                       | `layout.tsx:200`                                        | sim                                         |
+| E71 | Cofre nativo: conectando / restaurando / verificando configuração / verificando sessão   | `layout.tsx:211,220,238,249`                            | sim                                         |
+| E72 | Cofre nativo: criar administrador inicial (sem confirmação de senha)                     | `layout.tsx:289`                                        | sim                                         |
+| E73 | Cofre nativo: login (identificador / perfis-botão / PIN / senha)                         | `layout.tsx:381`                                        | sim                                         |
+| E74 | Cofre nativo: shell variante native + botão "Trancar cofre" no header                    | `layout.tsx:261`, `app-shell.tsx:150`                   | sim                                         |
+| E75 | Cofre nativo: erro ao trancar (banner fixo inferior, sem dispensar)                      | `layout.tsx:277`                                        | sim                                         |
+| E76 | ConfirmDialog fechado/aberto primário/perigo/pending                                     | `confirm-dialog.tsx:22`                                 | sim                                         |
+| E77 | Confirm via hook (promise, sem estado pending)                                           | `confirm-dialog.tsx:64`                                 | sim                                         |
+| E78 | Sem permissão: link some da sidebar/palette, mas rota direta não é barrada no shell      | `command-palette.tsx:99`, `app-shell.tsx:527`           | sim                                         |
 
 Estados **não implementados** (ausência relevante, citada nos achados): erro de
 sessão/perfis com retry (A-01/A-02), aviso prévio do auto-bloqueio (A-11 nota),
 erro visível ao bloquear sessão/trancar cofre no shell clínico (A-06), estado
 "QR expirado" (A-23), ação de saída nos becos do cofre (A-04).
 
-
 ### Dashboard (`/`) e Agenda (`/agenda`) — 34 estados agrupados
 
-| # | Estado | Onde aparece | Auditado |
-|---|---|---|---|
-| D-E1 | Dashboard: carregando (skeleton de bloco único) | `dashboard/dashboard-page.tsx:80-84` | sim |
-| D-E2 | Dashboard: erro ao carregar agenda + tentar novamente | `dashboard-page.tsx:43-55` | sim |
-| D-E3 | Dashboard: fila de hoje com itens (agendado/em atendimento/concluído/cancelado/faltou) | `dashboard/today-queue.tsx:74-136` | sim |
-| D-E4 | Dashboard: linha atrasada (badge) / próxima (badge + destaque) | `today-queue.tsx:77-78,112-113` | sim |
-| D-E5 | Dashboard: 5 filtros de status com contagem | `today-queue.tsx:8-14,52-72` | sim |
-| D-E6 | Dashboard: vazio do dia / vazio do filtro | `today-queue.tsx:138-142` | sim |
-| D-E7 | Dashboard: sem `clinical:write` (sem formulário, sem ações) | `dashboard-page.tsx:87-104` | sim |
-| D-E8 | Dashboard: onboarding de recursos locais (preparar/instalando/ativar/dispensado) | `dashboard/local-resource-onboarding.tsx:21-79` | sim |
-| D-E9 | Dashboard: formulário "Novo horário" permanente (busca de paciente, selecionado, conflito, erro, salvando, sucesso com reset) | `dashboard/appointment-form.tsx:28-113` | sim |
-| D-E10 | Dashboard/agenda: erro ao iniciar atendimento / mudar status | `today-queue.tsx:144-153`, `agenda/agenda-list.tsx:183-192` | sim |
-| D-E11 | Agenda Lista: próximos horários / dia filtrado (`?date=`) + "Ver próximos" | `agenda/index.tsx:73,191-204`, `agenda/agenda-filters.tsx:91-100` | sim |
-| D-E12 | Agenda Dia / Semana / Mês (grade, linha do agora, fora do horário) | `agenda/calendar-grid.tsx`, `agenda/calendar-day.tsx` | sim |
-| D-E13 | Agenda: carregando (ListSkeleton em qualquer visão) | `agenda/index.tsx:187-190` | sim |
-| D-E14 | Agenda: erro na Lista / erro no calendário / erro de bloqueios-feriados | `agenda-list.tsx:85-98`, `index.tsx:205-218` | sim |
-| D-E15 | Agenda: vazio do filtro | `agenda-list.tsx:160` | sim |
-| D-E16 | Agenda: paginação Anterior/Próxima (30/página) | `agenda-list.tsx:162-182` | sim |
-| D-E17 | Agenda: filtros visão/período/Hoje/profissionais/status | `agenda/agenda-filters.tsx:36-131` | sim |
-| D-E18 | Agenda: blocos Google (lista), conflito Google na linha/chip, feriado, bloqueio | `agenda-list.tsx:73-84,138-142`, `calendar-day.tsx:89-111,165-183` | sim |
-| D-E19 | Agenda: popover de inspeção do compromisso (calendário) | `index.tsx:231-256`, `agenda/appointment-popover.tsx` | sim |
-| D-E20 | Ações da linha: Atender/Retomar, Vincular paciente, Remarcar, Faltou, Cancelar, Desfazer status | `agenda/appointment-actions.tsx:171-249` | sim |
-| D-E21 | Editor inline: vincular/remarcar (busca paciente, selecionado, conflito, salvando, erro) | `agenda/appointment-editor.tsx:144-269` | sim |
-| D-E22 | Formulário inline de motivo da falta/cancelamento (confirmar desabilitado <3 chars) | `appointment-actions.tsx:251-280` | sim |
-| D-E23 | Novo agendamento (drawer): manual, sugestões, slot selecionado, sem slot, erro de slots | `agenda/new-appointment.tsx:188-398` | sim |
-| D-E24 | Novo agendamento: conflito de agenda + motivo do encaixe + confirmação | `agenda/schedule-review.tsx:48-115` | sim |
-| D-E25 | Novo agendamento via rota com paciente: carregando/erro do paciente | `index.tsx:274-282` | sim |
-| D-E26 | Novo agendamento vindo da waitlist: salvo/atualizando lista/erro ao atualizar | `new-appointment.tsx:168-186` | sim |
-| D-E27 | Cadastro de paciente aberto de dentro do drawer de agendamento (portal) | `agenda/schedule-controls.tsx:175-190` | sim |
-| D-E28 | Busca de paciente (picker): buscando/resultados/nenhum/erro/selecionado | `schedule-controls.tsx:95-193` | sim |
-| D-E29 | Lista de espera (drawer): carregando/vazio/erro/lista por status | `agenda/waitlist-drawer.tsx:140-211` | sim |
-| D-E30 | Lista de espera: formulário adicionar (abrir/fechar, salvar, erro) | `waitlist-drawer.tsx:79-139` | sim |
-| D-E31 | Lista de espera: marcar oferta/agendar/cancelar espera/voltar/remover | `waitlist-drawer.tsx:161-209` | sim |
-| D-E32 | Agenda/dashboard sem permissão de escrita (viewer: sem Novo, sem ações, waitlist só leitura) | `index.tsx:57,153-169`, `waitlist-drawer.tsx:79,161` | sim |
-| D-E33 | Mês: dia fora do mês, botão + por dia, chips truncados | `calendar-day.tsx:114-140` | sim |
-| D-E34 | Dia/Semana: clique em horário vazio cria, chip abre popover, bloqueios sombreados | `calendar-day.tsx:142-207` | sim |
+| #     | Estado                                                                                                                        | Onde aparece                                                       | Auditado |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | -------- |
+| D-E1  | Dashboard: carregando (skeleton de bloco único)                                                                               | `dashboard/dashboard-page.tsx:80-84`                               | sim      |
+| D-E2  | Dashboard: erro ao carregar agenda + tentar novamente                                                                         | `dashboard-page.tsx:43-55`                                         | sim      |
+| D-E3  | Dashboard: fila de hoje com itens (agendado/em atendimento/concluído/cancelado/faltou)                                        | `dashboard/today-queue.tsx:74-136`                                 | sim      |
+| D-E4  | Dashboard: linha atrasada (badge) / próxima (badge + destaque)                                                                | `today-queue.tsx:77-78,112-113`                                    | sim      |
+| D-E5  | Dashboard: 5 filtros de status com contagem                                                                                   | `today-queue.tsx:8-14,52-72`                                       | sim      |
+| D-E6  | Dashboard: vazio do dia / vazio do filtro                                                                                     | `today-queue.tsx:138-142`                                          | sim      |
+| D-E7  | Dashboard: sem `clinical:write` (sem formulário, sem ações)                                                                   | `dashboard-page.tsx:87-104`                                        | sim      |
+| D-E8  | Dashboard: onboarding de recursos locais (preparar/instalando/ativar/dispensado)                                              | `dashboard/local-resource-onboarding.tsx:21-79`                    | sim      |
+| D-E9  | Dashboard: formulário "Novo horário" permanente (busca de paciente, selecionado, conflito, erro, salvando, sucesso com reset) | `dashboard/appointment-form.tsx:28-113`                            | sim      |
+| D-E10 | Dashboard/agenda: erro ao iniciar atendimento / mudar status                                                                  | `today-queue.tsx:144-153`, `agenda/agenda-list.tsx:183-192`        | sim      |
+| D-E11 | Agenda Lista: próximos horários / dia filtrado (`?date=`) + "Ver próximos"                                                    | `agenda/index.tsx:73,191-204`, `agenda/agenda-filters.tsx:91-100`  | sim      |
+| D-E12 | Agenda Dia / Semana / Mês (grade, linha do agora, fora do horário)                                                            | `agenda/calendar-grid.tsx`, `agenda/calendar-day.tsx`              | sim      |
+| D-E13 | Agenda: carregando (ListSkeleton em qualquer visão)                                                                           | `agenda/index.tsx:187-190`                                         | sim      |
+| D-E14 | Agenda: erro na Lista / erro no calendário / erro de bloqueios-feriados                                                       | `agenda-list.tsx:85-98`, `index.tsx:205-218`                       | sim      |
+| D-E15 | Agenda: vazio do filtro                                                                                                       | `agenda-list.tsx:160`                                              | sim      |
+| D-E16 | Agenda: paginação Anterior/Próxima (30/página)                                                                                | `agenda-list.tsx:162-182`                                          | sim      |
+| D-E17 | Agenda: filtros visão/período/Hoje/profissionais/status                                                                       | `agenda/agenda-filters.tsx:36-131`                                 | sim      |
+| D-E18 | Agenda: blocos Google (lista), conflito Google na linha/chip, feriado, bloqueio                                               | `agenda-list.tsx:73-84,138-142`, `calendar-day.tsx:89-111,165-183` | sim      |
+| D-E19 | Agenda: popover de inspeção do compromisso (calendário)                                                                       | `index.tsx:231-256`, `agenda/appointment-popover.tsx`              | sim      |
+| D-E20 | Ações da linha: Atender/Retomar, Vincular paciente, Remarcar, Faltou, Cancelar, Desfazer status                               | `agenda/appointment-actions.tsx:171-249`                           | sim      |
+| D-E21 | Editor inline: vincular/remarcar (busca paciente, selecionado, conflito, salvando, erro)                                      | `agenda/appointment-editor.tsx:144-269`                            | sim      |
+| D-E22 | Formulário inline de motivo da falta/cancelamento (confirmar desabilitado <3 chars)                                           | `appointment-actions.tsx:251-280`                                  | sim      |
+| D-E23 | Novo agendamento (drawer): manual, sugestões, slot selecionado, sem slot, erro de slots                                       | `agenda/new-appointment.tsx:188-398`                               | sim      |
+| D-E24 | Novo agendamento: conflito de agenda + motivo do encaixe + confirmação                                                        | `agenda/schedule-review.tsx:48-115`                                | sim      |
+| D-E25 | Novo agendamento via rota com paciente: carregando/erro do paciente                                                           | `index.tsx:274-282`                                                | sim      |
+| D-E26 | Novo agendamento vindo da waitlist: salvo/atualizando lista/erro ao atualizar                                                 | `new-appointment.tsx:168-186`                                      | sim      |
+| D-E27 | Cadastro de paciente aberto de dentro do drawer de agendamento (portal)                                                       | `agenda/schedule-controls.tsx:175-190`                             | sim      |
+| D-E28 | Busca de paciente (picker): buscando/resultados/nenhum/erro/selecionado                                                       | `schedule-controls.tsx:95-193`                                     | sim      |
+| D-E29 | Lista de espera (drawer): carregando/vazio/erro/lista por status                                                              | `agenda/waitlist-drawer.tsx:140-211`                               | sim      |
+| D-E30 | Lista de espera: formulário adicionar (abrir/fechar, salvar, erro)                                                            | `waitlist-drawer.tsx:79-139`                                       | sim      |
+| D-E31 | Lista de espera: marcar oferta/agendar/cancelar espera/voltar/remover                                                         | `waitlist-drawer.tsx:161-209`                                      | sim      |
+| D-E32 | Agenda/dashboard sem permissão de escrita (viewer: sem Novo, sem ações, waitlist só leitura)                                  | `index.tsx:57,153-169`, `waitlist-drawer.tsx:79,161`               | sim      |
+| D-E33 | Mês: dia fora do mês, botão + por dia, chips truncados                                                                        | `calendar-day.tsx:114-140`                                         | sim      |
+| D-E34 | Dia/Semana: clique em horário vazio cria, chip abre popover, bloqueios sombreados                                             | `calendar-day.tsx:142-207`                                         | sim      |
 
 (Sub-estados dentro de cada linha — 5 status × ações, 4 visões, 4 status da
 waitlist, estados de cada formulário — foram auditados junto.)
@@ -154,7 +152,6 @@ waitlist, estados de cada formulário — foram auditados junto.)
 ## 2. Achados
 
 ### Shell, autenticação e cofre — achados
-
 
 Formato: ID · tela/estado · regra · severidade · esforço (P/M/G), evidência,
 por que viola, correção concreta.
@@ -531,7 +528,6 @@ Por quê: movimento repetido em ferramenta de trabalho vira ruído e atrasa a
 leitura do primeiro paint; não é shift de layout, é custo de atenção.
 Correção: manter só onde comunica origem (drawer/popover); rota sem animação.
 
-
 ### Dashboard e Agenda — achados
 
 **A-35 · Novo agendamento, cadastro de paciente abre drawer sobre drawer · #3 · alta · M**
@@ -742,7 +738,6 @@ fluxos (o provider de toast já existe no shell).
     sugeridos" — verbo + objeto, sem metáfora nem emoji na área inteira.
 
 ## 4. Não verificável só por código
-
 
 - Layout shift real (CLS), tempos de loading e flashes: dependem de rede/CPU/
   Electron; A-07/A-09/A-20 são inferência de código, não medição.
