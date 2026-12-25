@@ -20,7 +20,8 @@ import type {
   ExamOrderList,
 } from "@pluma/contracts/clinical/exam-order-tracking";
 import type { ExamRequest } from "@pluma/contracts/exam-request";
-import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
+import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
+import { Button, Field, Select, Textarea } from "../../components/ui/primitives";
 import { listExamTracking, updateExamTracking, enableExamTracking, queryKeys } from "../../lib/api";
 import { formatUserError } from "@pluma/shared/errors";
 
@@ -168,8 +169,15 @@ function TrackingItem({
       {returnVisit.recorded && <p>Retorno vinculado: {returnVisit.recorded}</p>}
       {i.review && (
         <p>
-          Revisão registrada em {new Date(i.review.reviewedAt).toLocaleString("pt-BR")}:{" "}
-          {i.review.note}
+          Revisão registrada em{" "}
+          {new Date(i.review.reviewedAt).toLocaleString("pt-BR", {
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+          : {i.review.note}
         </p>
       )}
       {i.cancellation && <p>Motivo: {i.cancellation.reason}</p>}
@@ -197,18 +205,16 @@ function TrackingItem({
               ))}
             </Select>
           </Field>
-          <Field label="Prazo">
-            <Input
-              type="datetime-local"
-              value={localDateTimeValue(form.due)}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  due: e.target.value ? new Date(e.target.value).toISOString() : "",
-                })
-              }
-            />
-          </Field>
+          <CalculatorDateTimeInput
+            label="Prazo"
+            value={localDateTimeValue(form.due)}
+            onChange={(value) =>
+              setForm({
+                ...form,
+                due: value && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : "",
+              })
+            }
+          />
           <fieldset>
             <legend>Resultados e laudos deste paciente</legend>
             {data.candidates.map((c) => (

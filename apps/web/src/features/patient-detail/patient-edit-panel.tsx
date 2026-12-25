@@ -17,6 +17,7 @@ import {
   SectionHeader,
   Textarea,
 } from "../../components/ui/primitives";
+import { formatCpf } from "@pluma/shared/patient-display";
 import { updatePatient } from "../../lib/api";
 import type { Patient } from "./types";
 const readPatientSex = Schema.decodeUnknownSync(PatientSexSchema);
@@ -101,7 +102,7 @@ export function PatientEditPanel({
                   setForm({ ...form, sexGender: readPatientSex(event.target.value) })
                 }
               >
-                <option value="not_disclosed">Não informado pelo paciente</option>
+                <option value="not_disclosed">Não informado</option>
                 <option value="female">Feminino</option>
                 <option value="male">Masculino</option>
                 <option value="intersex">Intersexo</option>
@@ -114,7 +115,9 @@ export function PatientEditPanel({
                 value={form.documentId}
                 placeholder="000.000.000-00"
                 aria-invalid={Boolean(form.documentId) && !isValidCpf(form.documentId)}
-                onChange={(event) => setForm({ ...form, documentId: event.target.value })}
+                onChange={(event) =>
+                  setForm({ ...form, documentId: formatCpf(event.target.value) })
+                }
               />
               {form.documentId && !isValidCpf(form.documentId) ? (
                 <span className="text-xs font-normal text-clinical-danger-ink">
@@ -196,7 +199,7 @@ function patientForm(patient: Patient) {
     fullName: patient.fullName,
     dateOfBirth: patient.dateOfBirth,
     sexGender: patient.sexGender,
-    documentId: patient.documentId,
+    documentId: formatCpf(patient.documentId),
     phone: patient.phone,
     email: patient.email,
     address: patient.address,

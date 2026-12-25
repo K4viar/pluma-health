@@ -208,7 +208,9 @@ export const NativeJobsLive = Layer.effect(
                 completedAt: jobTime(),
                 error: cancelled
                   ? "Job cancelado no encerramento do servidor."
-                  : error instanceof OpenEncounterConflict || error instanceof ArchiveHoldConflict
+                  : error instanceof OpenEncounterConflict ||
+                      error instanceof ArchiveHoldConflict ||
+                      error instanceof AppError
                     ? error.message
                     : "Não foi possível concluir a operação.",
               });

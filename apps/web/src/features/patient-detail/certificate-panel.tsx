@@ -250,7 +250,7 @@ export function CertificatePanel({
   }
 
   return (
-    <Panel>
+    <Panel className={consultationId ? "" : "max-w-3xl"}>
       {formDraft.discardDialog}
       {canWrite && !consultationId && (
         <p className="print:hidden text-xs text-clinical-muted">
@@ -267,7 +267,7 @@ export function CertificatePanel({
           action={
             showHistory && !consultationId ? (
               <SectionJump id="certificates-history">
-                Ver atestados anteriores ({certificates.length})
+                Ver atestados anteriores{certificates.length ? ` (${certificates.length})` : ""}
               </SectionJump>
             ) : undefined
           }
@@ -432,7 +432,9 @@ export function CertificatePanel({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Abrir documento e opções de entrega
+                    {certificate.issue && certificate.issue.mode !== "clinical_record"
+                      ? "Abrir documento e opções de entrega"
+                      : "Abrir documento"}
                   </a>
                 </div>
               </div>

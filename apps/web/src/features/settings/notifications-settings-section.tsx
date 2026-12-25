@@ -230,6 +230,7 @@ function NotificationForm({
           <Field label="Horário">
             <Input
               type="time"
+              lang="pt-BR"
               required
               disabled={!form.dailySummaryEnabled}
               value={form.dailySummaryTime}

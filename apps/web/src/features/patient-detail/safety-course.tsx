@@ -59,6 +59,7 @@ export function SafetyCourse({
               <Input
                 required={key === "reason"}
                 type={key === "start" || key === "end" ? "date" : "text"}
+                lang="pt-BR"
                 maxLength={maxLength}
                 value={draft[key]}
                 onChange={(e) => set({ ...draft, [key]: e.target.value })}

@@ -6,7 +6,7 @@ import {
 } from "@pluma/shared/agenda-calendar";
 import type { Appointment, UpdateAppointmentInput } from "@pluma/contracts/appointment";
 import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
-import { formatDate } from "@pluma/shared/patient-display";
+import { formatCpf, formatDate } from "@pluma/shared/patient-display";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Field, Input, LoadingNotice, Textarea } from "../../components/ui/primitives";
@@ -182,7 +182,7 @@ export function AppointmentEditor({
                 >
                   <span className="font-medium text-clinical-text">{patient.fullName}</span>
                   <span className="block text-xs text-clinical-muted">
-                    {formatDate(patient.dateOfBirth)} · {patient.documentId} ·{" "}
+                    {formatDate(patient.dateOfBirth)} · {formatCpf(patient.documentId)} ·{" "}
                     {patient.phone || "sem telefone"}
                   </span>
                 </button>
@@ -202,11 +202,7 @@ export function AppointmentEditor({
               Nenhum paciente encontrado. Confira o termo da busca.
             </output>
           ) : null}
-          {selectedPatient ? (
-            <p className="text-xs font-medium text-clinical-success-ink">
-              Paciente selecionado: {selectedPatient.fullName}
-            </p>
-          ) : (
+          {selectedPatient ? null : (
             <p className="text-xs text-clinical-warning-ink">
               Selecione um paciente cadastrado na lista para vincular ao prontuário.
             </p>

@@ -81,21 +81,21 @@ export function TelemetrySettingsSection() {
               <label
                 key={name}
                 aria-label={labels[name][0]}
-                className="flex items-start justify-between gap-4 border-b border-clinical-border py-2"
+                className="flex items-start gap-3 border-b border-clinical-border py-2"
               >
-                <span className="grid gap-1">
-                  <span className="text-sm font-medium">{labels[name][0]}</span>
-                  <span className="text-xs text-clinical-muted">{labels[name][1]}</span>
-                </span>
                 <input
                   type="checkbox"
-                  className="mt-1 size-4 accent-clinical-primary"
+                  className="mt-1 size-4 shrink-0 accent-clinical-primary"
                   checked={data.preferences[name] ?? false}
                   disabled={update.isPending}
                   onChange={(event) =>
                     update.mutate({ ...data.preferences, [name]: event.target.checked })
                   }
                 />
+                <span className="grid gap-1">
+                  <span className="text-sm font-medium">{labels[name][0]}</span>
+                  <span className="text-xs text-clinical-muted">{labels[name][1]}</span>
+                </span>
               </label>
             ))}
             <p className="text-xs text-clinical-muted">

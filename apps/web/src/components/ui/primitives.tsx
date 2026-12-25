@@ -17,7 +17,7 @@ import type {
 import { forwardRef } from "react";
 
 const buttonBase =
-  "btn-tactile inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[13px] font-medium tracking-[-0.01em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0";
+  "btn-tactile inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[13px] font-medium tracking-[-0.01em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-70 [&_svg]:shrink-0";
 
 export function Button({
   variant = "primary",

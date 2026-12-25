@@ -136,6 +136,7 @@ export function CarePlanPanel({ patientId, canWrite }: { patientId: string; canW
                       disabled={save.isPending}
                       required={k === "title" || k === "reason"}
                       type={["start", "end", "target"].includes(k) ? "date" : "text"}
+                      lang="pt-BR"
                       maxLength={maxLength}
                       value={draft[k]}
                       onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}

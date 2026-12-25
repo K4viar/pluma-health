@@ -232,7 +232,12 @@ export function PrintPreviewModal({
             ))}
           </fieldset>
         ) : (
-          <p>Nenhum documento revisado para papel.</p>
+          <p>
+            Nenhum documento revisado para papel.{" "}
+            {candidates.length > 0
+              ? "Os documentos deste atendimento ficaram no registro clínico interno; para imprimir, emita ou revise o documento escolhendo o destino em papel no formulário dele."
+              : "Emita um documento escolhendo o destino em papel para ele aparecer aqui."}
+          </p>
         )}
         {busy && <output>Conferindo as emissões no servidor…</output>}
         {error && <p role="alert">{error}</p>}

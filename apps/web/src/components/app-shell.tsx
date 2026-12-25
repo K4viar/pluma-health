@@ -472,18 +472,21 @@ function Shell({ userName, role, variant = clinicalShellVariant }: AppShellProps
               <Menu size={18} />
             </Button>
             {clinical ? (
-              <Button
-                className="shrink-0"
-                size="icon"
-                variant="ghost"
+              <button
+                type="button"
+                className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md border border-clinical-border bg-clinical-surface px-2.5 text-sm text-clinical-muted hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary"
                 aria-label="Buscar"
                 title={`Buscar (${searchShortcut})`}
                 onClick={openPalette}
               >
-                <Search size={18} />
-              </Button>
+                <Search size={15} aria-hidden="true" />
+                <span className="hidden sm:inline">Buscar…</span>
+                <kbd aria-hidden="true" className="hidden text-[10px] lg:inline">
+                  {searchShortcut}
+                </kbd>
+              </button>
             ) : null}
-            <p className="truncate text-[length:var(--font-size-ui)] font-medium tracking-[-0.01em] text-clinical-text">
+            <p className="truncate text-[length:var(--font-size-ui)] font-medium tracking-[-0.01em] text-clinical-muted">
               {contextLabel ?? "Pluma Health"}
             </p>
             <DesktopRemoteBadge />
@@ -750,7 +753,7 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
           items={[
             `${lockShortcut} bloqueia a sessão atual`,
             "Ctrl+S salva a evolução ou documento adicional aberto",
-            `${searchShortcut} abre a busca global, o Omni no prontuário ou a busca de calculadoras`,
+            `${searchShortcut} abre a busca global, o comando rápido no prontuário ou a busca de calculadoras`,
             "Esc fecha painéis abertos",
             "Alt+N inicia uma nova consulta",
             "Alt+P abre receitas",
@@ -769,11 +772,11 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
         <HelpGroup
           title="Consulta"
           items={[
-            "Modelos iniciam SOAP rapidamente",
+            "Modelos iniciam a nota clínica estruturada",
             "Tabelas têm barra contextual para editar linhas e colunas",
             "Use listas de tarefas e insira links pelo popover",
             "Microfone insere ditado quando disponível",
-            "Estruturar SOAP pede confirmação antes de alterar o texto",
+            "Estruturar a nota pede confirmação antes de alterar o texto",
             "Preferências do editor ajustam a leitura e o modo foco amplia a área de escrita",
             "Imprimir/PDF usa saída local do navegador",
           ]}
@@ -784,7 +787,7 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
           items={[
             "Banco local permanece criptografado",
             `${lockShortcut} encerra sua sessão sem derrubar o cofre`,
-            "Trancar cofre fecha o SQLite e zera a chave em memória",
+            "Trancar o cofre fecha o banco local e apaga a chave da memória",
             "Auditoria registra ações principais",
           ]}
         />
@@ -805,7 +808,7 @@ function HelpGroup({ title, items }: { title: string; items: string[] }) {
   return (
     <div className="rounded-md border border-clinical-border p-3">
       <h3 className="mb-2 text-sm font-semibold text-clinical-text">{title}</h3>
-      <ul className="grid gap-1 text-sm text-clinical-muted">
+      <ul className="grid list-disc gap-1.5 pl-4 text-sm leading-relaxed text-clinical-muted">
         {items.map((item) => (
           <li key={item}>{item}</li>
         ))}

@@ -420,9 +420,14 @@ export function VaultDeltaPanel() {
             >
               <strong>Delta exportado:</strong> {exportedReceipt.fileName}
               {exportedReceipt.sha256 ? (
-                <span className="mt-1 block break-all font-mono text-clinical-muted">
-                  SHA-256: {exportedReceipt.sha256}
-                </span>
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-clinical-muted">
+                    Detalhes da exportação
+                  </summary>
+                  <span className="mt-1 block break-all font-mono text-clinical-muted">
+                    SHA-256: {exportedReceipt.sha256}
+                  </span>
+                </details>
               ) : null}
             </output>
           ) : null}

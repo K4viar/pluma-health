@@ -8,7 +8,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { INTERACTION_TIMING, toastLifetimeMs, toastStackTransform } from "./interaction-logic";
+import {
+  INTERACTION_TIMING,
+  toastDismissesOnInteraction,
+  toastLifetimeMs,
+  toastStackTransform,
+} from "./interaction-logic";
 
 export type ToastInput = {
   title: string;
@@ -33,7 +38,7 @@ const surfaces = {
   info: "bg-clinical-info-surface",
 };
 
-type ToastMessageData = ToastInput & { id: number };
+type ToastMessageData = ToastInput & { id: number; createdAt: number };
 
 /**
  * Toast stack (details guide #16): confirmations and undo offers group into
@@ -60,12 +65,48 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     () => ({
       toast(input: ToastInput) {
         const id = nextId.current++;
-        setMessages((current) => [...current, { ...input, id }]);
+        setMessages((current) => [...current, { ...input, id, createdAt: Date.now() }]);
         return () => dismiss(id);
       },
     }),
     [dismiss],
   );
+
+  // Plain confirmations yield to the next interaction instead of covering
+  // the following action (e.g. "Receita emitida." over Revisar receita).
+  // The short grace keeps the gesture that produced the toast — and a
+  // double-click's second press — from dismissing it unseen.
+  useEffect(() => {
+    if (
+      !messages.some((message) =>
+        toastDismissesOnInteraction({
+          tone: message.tone,
+          hasAction: Boolean(message.action),
+          persistent: message.persistent,
+        }),
+      )
+    )
+      return undefined;
+    const dismissPlain = () => {
+      const now = Date.now();
+      setMessages((current) =>
+        current.filter(
+          (message) =>
+            !toastDismissesOnInteraction({
+              tone: message.tone,
+              hasAction: Boolean(message.action),
+              persistent: message.persistent,
+            }) || now - message.createdAt < 800,
+        ),
+      );
+    };
+    window.addEventListener("pointerdown", dismissPlain, true);
+    window.addEventListener("keydown", dismissPlain, true);
+    return () => {
+      window.removeEventListener("pointerdown", dismissPlain, true);
+      window.removeEventListener("keydown", dismissPlain, true);
+    };
+  }, [messages]);
 
   // Newest first: index 0 is the front of the stack.
   const stacked = messages.toReversed();

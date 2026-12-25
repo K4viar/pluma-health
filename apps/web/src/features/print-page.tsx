@@ -223,6 +223,16 @@ function FormalPrintPage({ kind, id, epoch }: { kind: FormalKind; id: string; ep
                   ? selected.reason
                   : "Autoria ou revisão documental não confirmada. Consulte o prontuário."}
               </p>
+              <p className="mt-3 text-sm text-clinical-muted">
+                Para entregar o documento ao paciente, complete e confirme seu perfil profissional
+                (CRM/UF, especialidade e identificação) e revise o documento no prontuário.
+              </p>
+              <a
+                href="/settings"
+                className="mt-3 inline-flex min-h-11 items-center rounded-md border border-clinical-border-strong px-3 text-sm font-medium text-clinical-text"
+              >
+                Completar perfil profissional
+              </a>
             </section>
           )}
           {selected && selected.status !== "blocked" && (
@@ -455,9 +465,7 @@ export function PrintSignature({ footer }: { footer: string | undefined }) {
   return (
     <footer className="mt-8 break-inside-avoid border-t border-clinical-border pt-3 text-xs text-clinical-muted">
       {footer && <p className="whitespace-pre-wrap">{footer}</p>}
-      <p>
-        Assinatura simbólica do MVP, sem certificação ICP-Brasil. Confira o documento antes de usar.
-      </p>
+      <p>Assinatura simbólica, sem certificação ICP-Brasil. Confira o documento antes de usar.</p>
     </footer>
   );
 }

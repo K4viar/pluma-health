@@ -10,6 +10,7 @@ import type {
   IdentityCheckInput,
 } from "@pluma/contracts/clinical/document-review";
 import { stableJsonStringify } from "@pluma/shared/json";
+import { formatCpf, formatDate } from "@pluma/shared/patient-display";
 import { isValidCpf } from "@pluma/contracts/patient";
 
 export function assertReviewedReuse(
@@ -52,9 +53,16 @@ export function initialReviewOptions(): ReviewOptions {
 }
 
 export const documentModeLabels: Readonly<Record<DocumentMode, string>> = {
-  clinical_record: "Registro clínico interno (não entregar como documento médico)",
-  paper: "Documento em papel, para assinatura manuscrita",
-  electronic_candidate: "Documento eletrônico, ainda sem assinatura qualificada",
+  clinical_record: "Registro clínico interno",
+  paper: "Documento em papel",
+  electronic_candidate: "Documento eletrônico",
+};
+
+/** Consequence of each destination, shown under the (short) select label. */
+export const documentModeDescriptions: Readonly<Record<DocumentMode, string>> = {
+  clinical_record: "Fica só no prontuário; não é entregue como documento médico.",
+  paper: "Para imprimir e assinar à mão.",
+  electronic_candidate: "Eletrônico, ainda sem assinatura qualificada.",
 };
 
 const digits = (value: string | null) => (value ?? "").replace(/\D/gu, "");
@@ -148,7 +156,7 @@ export function canonicalReviewSections(result: DocumentReviewResult) {
   const profile = identity.issuer.professionalProfile;
   const lines = [
     `Nome: ${identity.subject.person.name}`,
-    `CPF: ${identity.subject.person.cpf ?? "Não informado"}`,
+    `CPF: ${identity.subject.person.cpf ? formatCpf(identity.subject.person.cpf) : "Não informado"}`,
     ...(identity.subject.kind === "patient" && identity.subject.residentialAddress
       ? [`Endereço: ${identity.subject.residentialAddress}`]
       : []),
@@ -165,14 +173,14 @@ export function canonicalReviewSections(result: DocumentReviewResult) {
       : ["Perfil profissional incompleto."]),
     ...(identity.kind === "complete" && identity.requester.kind === "legal_representative"
       ? [
-          `Representante legal: ${identity.requester.person.name} · CPF ${identity.requester.person.cpf}`,
+          `Representante legal: ${identity.requester.person.name} · CPF ${formatCpf(identity.requester.person.cpf)}`,
         ]
       : []),
     ...(identity.kind === "internal_only"
       ? identity.missing.map((reason) => `Pendente: ${reason}`)
       : []),
-    `Data: ${snapshot.documentDate}`,
-    documentModeLabels[snapshot.mode],
+    `Data: ${formatDate(snapshot.documentDate)}`,
+    `${documentModeLabels[snapshot.mode]} — ${documentModeDescriptions[snapshot.mode]}`,
     ...(snapshot.layout
       ? [
           "Timbrado decorativo: " + snapshot.layout.name,

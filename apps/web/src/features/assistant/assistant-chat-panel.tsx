@@ -55,7 +55,7 @@ const citationLabels = {
 const button =
   "inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-accent disabled:opacity-50";
 const inputClass =
-  "rounded-lg border border-clinical-border bg-clinical-surface px-2.5 py-1.5 text-sm outline-offset-2 focus-visible:outline-2 focus-visible:outline-clinical-accent";
+  "min-w-0 max-w-full rounded-lg border border-clinical-border bg-clinical-surface px-2.5 py-1.5 text-sm outline-offset-2 focus-visible:outline-2 focus-visible:outline-clinical-accent";
 export const assistantThreadKeys = (epoch: number) =>
   ["private", epoch, "assistantThreads"] as const;
 const threadKey = (epoch: number, id: string | undefined) =>
@@ -426,16 +426,18 @@ export function AssistantChatPanel({
             {scope?.title || "Assistente Clínico"}
           </h1>
         )}
-        <button
-          type="button"
-          className={button}
-          aria-expanded={filesOpen}
-          aria-label="Arquivos da conversa"
-          onClick={() => openFiles(!filesOpen)}
-        >
-          <Paperclip size={16} />
-          <span className="hidden lg:inline">Arquivos</span>
-        </button>
+        {allFiles.length > 0 ? (
+          <button
+            type="button"
+            className={button}
+            aria-expanded={filesOpen}
+            aria-label="Arquivos da conversa"
+            onClick={() => openFiles(!filesOpen)}
+          >
+            <Paperclip size={16} />
+            <span className="hidden lg:inline">Arquivos</span>
+          </button>
+        ) : null}
         <Link to="/chat/list" className={button}>
           Todos os chats
         </Link>
@@ -596,8 +598,8 @@ export function AssistantChatPanel({
           ) : missingProvider ? (
             <p className="flex w-full items-center rounded-lg bg-clinical-surface-subtle px-3 py-2 text-sm">
               <span>
-                O Assistente usa o modelo de rascunho clínico. <AiSetupLink /> para enviar sua
-                primeira mensagem.
+                Nenhum provedor de IA configurado ainda. <AiSetupLink /> para enviar sua primeira
+                mensagem.
               </span>
             </p>
           ) : scope?.promptId && (prompts.isError || (prompts.data && !promptText)) ? (
@@ -698,10 +700,10 @@ export function AssistantChatPanel({
                 <Mic size={16} />
               )}
             </button>
-            <label className="flex items-center gap-1.5 text-xs text-clinical-muted">
+            <label className="flex min-w-0 items-center gap-1.5 text-xs text-clinical-muted">
               Finalidade
               <select
-                className={inputClass}
+                className={inputClass + " flex-1 sm:flex-none"}
                 value={action}
                 disabled={!!live}
                 onChange={(event) => {
@@ -716,10 +718,10 @@ export function AssistantChatPanel({
                 ))}
               </select>
             </label>
-            <label className="mr-auto flex items-center gap-1.5 text-xs text-clinical-muted">
+            <label className="mr-auto flex min-w-0 flex-1 items-center gap-1.5 text-xs text-clinical-muted sm:flex-none">
               Esforço
               <select
-                className={inputClass}
+                className={inputClass + " flex-1 sm:flex-none"}
                 value={effort}
                 disabled={!!live}
                 onChange={(event) => {

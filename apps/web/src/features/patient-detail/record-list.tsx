@@ -39,9 +39,11 @@ export function RecordList({
     <SectionAnchor id={id} className="mt-4 border-t border-clinical-border pt-3">
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold text-clinical-text">{title}</h3>
-        <span className="text-xs tabular-nums text-clinical-muted">
-          {items.length} {items.length === 1 ? "registro" : "registros"}
-        </span>
+        {items.length > 0 ? (
+          <span className="text-xs tabular-nums text-clinical-muted">
+            {items.length} {items.length === 1 ? "registro" : "registros"}
+          </span>
+        ) : null}
       </div>
       {items.length > 0 ? (
         <div className="grid gap-2">

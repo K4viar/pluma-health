@@ -593,7 +593,9 @@ export function ExamRequestPanel({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Abrir documento e opções de entrega
+                    {examRequest.issue && examRequest.issue.mode !== "clinical_record"
+                      ? "Abrir documento e opções de entrega"
+                      : "Abrir documento"}
                   </a>
                 </div>
               </div>

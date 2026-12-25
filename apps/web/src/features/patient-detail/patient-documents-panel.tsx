@@ -106,6 +106,7 @@ function ArchiveGovernancePanel({
                 <Field label="Data de revisão">
                   <Input
                     type="date"
+                    lang="pt-BR"
                     value={reviewDate}
                     onChange={(e) => setReviewDate(e.target.value)}
                   />

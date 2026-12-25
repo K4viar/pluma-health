@@ -236,7 +236,7 @@ export function LoginForm({
                 />
               </Field>
             </ErrorShake>
-            {login.profile.pinAttemptsRemaining < 5 ? (
+            {login.profile.pinAttemptsRemaining < 5 && !pinMutation.error ? (
               <p className="text-xs text-clinical-warning-ink">
                 Tentativas restantes de PIN: {login.profile.pinAttemptsRemaining}
               </p>

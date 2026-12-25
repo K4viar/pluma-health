@@ -395,7 +395,7 @@ test("clinician completes one linked encounter from note through clinical docume
     .getByLabel("Motivo da decisão clínica")
     .fill("Uso registrado apenas para validar o fluxo de segurança E2E.");
   await prescriptionReview.getByRole("button", { name: "Confirmar emissão" }).press("Enter");
-  await expect(linkedRecords).toContainText("1 receitas");
+  await expect(linkedRecords).toContainText("1 receita");
 
   await selectConduct("Exames");
   await page.getByRole("button", { name: "Revisar solicitação" }).press("Enter");
@@ -694,7 +694,7 @@ test("manual follow-up: Web keeps three distinct lines through review, rejects t
     .getByLabel("Motivo da decisão clínica")
     .fill("Itens fictícios conferidos no cenário sintético");
   await dialog.getByRole("button", { name: "Confirmar emissão" }).click();
-  await expect(page.getByLabel("Registros vinculados")).toContainText("1 receitas");
+  await expect(page.getByLabel("Registros vinculados")).toContainText("1 receita");
   expect(await list()).toEqual([
     expect.objectContaining({
       patientId,

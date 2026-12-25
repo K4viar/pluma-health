@@ -43,7 +43,7 @@ const emptyLetterhead: CreateLetterheadInput = {
   clinicPhone: "",
   headerSubtitle: "",
   footerText:
-    "Assinatura simbólica do MVP. Este documento não usa ICP-Brasil e deve ser conferido pelo profissional.",
+    "Assinatura simbólica. Este documento não usa ICP-Brasil e deve ser conferido pelo profissional.",
   logoDataUrl: null,
   accentColor: "#0f4c45",
   marginMm: 16,

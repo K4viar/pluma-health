@@ -77,7 +77,7 @@ export function PatientForm({
               })
             }
           >
-            <option value="not_disclosed">Não informado pelo paciente</option>
+            <option value="not_disclosed">Não informado</option>
             <option value="female">Feminino</option>
             <option value="male">Masculino</option>
             <option value="intersex">Intersexo</option>

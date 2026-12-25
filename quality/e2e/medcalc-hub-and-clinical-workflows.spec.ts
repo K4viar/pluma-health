@@ -543,9 +543,9 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     await expect(dialog).toBeHidden();
 
     const count = page.getByLabel("Registros vinculados");
-    await expect(count).toContainText("1 receitas");
+    await expect(count).toContainText("1 receita");
     await page.reload();
-    await expect(count).toContainText("1 receitas");
+    await expect(count).toContainText("1 receita");
     await page.getByRole("tab", { name: "Receitas", exact: true }).click();
     const prescription = page.getByRole("article").filter({ hasText: "amoxicilina" });
     await expect(prescription).toContainText("15 cápsulas");

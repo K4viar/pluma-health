@@ -119,7 +119,7 @@ export function CalendarDay({
   if (month)
     return (
       <div
-        className={`grid min-h-28 content-start gap-1 border-t border-l border-clinical-border p-1.5 ${day.slice(0, 7) !== date.slice(0, 7) ? "bg-clinical-surface-subtle" : ""}`}
+        className={`group grid min-h-28 content-start gap-1 border-t border-l border-clinical-border p-1.5 ${day.slice(0, 7) !== date.slice(0, 7) ? "bg-clinical-surface-subtle" : ""}`}
       >
         <div className="flex items-center justify-between">
           <time
@@ -132,7 +132,7 @@ export function CalendarDay({
             <button
               type="button"
               aria-label={`Novo agendamento em ${dateHeader.format(civilDate(day))}`}
-              className="size-8 rounded text-lg text-clinical-primary hover:bg-clinical-accent-surface focus-visible:outline-2 focus-visible:outline-clinical-primary"
+              className="size-8 rounded text-lg text-clinical-primary opacity-0 transition-opacity hover:bg-clinical-accent-surface focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-clinical-primary group-hover:opacity-100 [@media(hover:none)]:opacity-100"
               onClick={() => onCreate(day + "T09:00")}
             >
               +

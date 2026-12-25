@@ -290,14 +290,19 @@ export function ServicesSettingsSection() {
       {removing ? (
         <ScheduleDialog title="Remover serviço" onClose={() => setRemoving(null)}>
           <p className="text-sm">Remover {removing.name} do catálogo?</p>
-          <Button
-            type="button"
-            variant="danger"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate(removing.id)}
-          >
-            Remover serviço
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" onClick={() => setRemoving(null)}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(removing.id)}
+            >
+              Remover serviço
+            </Button>
+          </div>
           <ErrorNotice
             error={remove.error}
             message="Não foi possível concluir a operação no serviço."

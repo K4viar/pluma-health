@@ -18,6 +18,7 @@ import {
 import { useDebouncedValue } from "../../lib/use-debounced-value";
 
 import { areas, priorities, NewPending } from "./new-pending";
+import { sortPendingItems } from "./pending-order";
 
 const scopes = [
   ["mine", "Minhas"],
@@ -96,6 +97,9 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
   });
   const tabQueries = { mine, area, all };
   const list = status === "done" || term ? filtered : tabQueries[scope];
+  // Urgency order (overdue/priority first), not creation order: the API
+  // returns insertion order, which buried the overdue high-priority item.
+  const sortedItems = sortPendingItems(list.data?.items ?? []);
   const restore = useMutation({
     mutationFn: (item: PendingItem) => workspaceApi.restore("pendingItem", item.id),
     onSuccess: () => {
@@ -122,8 +126,9 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
         });
     },
     onSuccess: (_, { item, action }) => {
-      // Trashing is reversible: execute directly and offer Desfazer in the
-      // toast instead of a confirmation modal.
+      // Trashing and toggling are reversible: execute directly and offer
+      // Desfazer in the toast instead of a confirmation modal or a filter
+      // change to find the item again.
       toast({
         title:
           action === "trash"
@@ -132,14 +137,16 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
               ? "Pendência concluída."
               : "Pendência reaberta.",
         tone: "success",
-        ...(action === "trash"
-          ? {
-              action: {
-                label: "Desfazer",
-                onClick: () => restore.mutate(item),
-              },
-            }
-          : {}),
+        action: {
+          label: "Desfazer",
+          onClick: () =>
+            action === "trash"
+              ? restore.mutate(item)
+              : update.mutate({
+                  item: { ...item, status: item.status === "open" ? "done" : "open" },
+                  action: "toggle",
+                }),
+        },
       });
       return Promise.all([
         client.invalidateQueries({ queryKey: workspaceKey("pending") }),
@@ -246,7 +253,7 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
         <EmptyState>Nenhuma pendência encontrada.</EmptyState>
       ) : null}
       <ul className="grid gap-2">
-        {list.data?.items.map((item) => {
+        {sortedItems.map((item) => {
           const itemPatientId = item.patientId;
           return (
             <ClickableItem
@@ -285,7 +292,14 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
                   <p
                     className={`mt-1 text-sm ${overdueLabel(item) ? "font-medium text-clinical-danger-ink" : "text-clinical-muted"}`}
                   >
-                    Prazo: {new Date(item.dueAt).toLocaleString("pt-BR")}
+                    Prazo:{" "}
+                    {new Date(item.dueAt).toLocaleString("pt-BR", {
+                      day: "2-digit",
+                      month: "2-digit",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
                   </p>
                 )}
                 {item.origin && (

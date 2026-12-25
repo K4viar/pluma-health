@@ -117,9 +117,14 @@ export function RecoveryKeyReceiptPanel({
           </p>
           <code
             data-testid="vault-recovery-key"
-            className="block select-all break-all rounded-md border border-clinical-border bg-clinical-surface p-3 font-mono text-sm font-medium tracking-wider text-clinical-text"
+            className="block select-all rounded-md border border-clinical-border bg-clinical-surface p-3 font-mono text-[13px] font-medium tracking-wider text-clinical-text sm:text-sm"
           >
-            {recoveryKey}
+            {recoveryKey.split("-").map((group, index, groups) => (
+              <span key={index} className="whitespace-nowrap">
+                {group}
+                {index < groups.length - 1 ? "-" : ""}
+              </span>
+            ))}
           </code>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -309,7 +314,7 @@ function VaultOnboardingForm({
               required
               minLength={2}
               maxLength={120}
-              placeholder="Dra. Maria Silva"
+              placeholder="Ex.: Dra. Maria Silva"
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
@@ -318,7 +323,7 @@ function VaultOnboardingForm({
             <Field label="CRM / UF (opcional)">
               <Input
                 maxLength={120}
-                placeholder="CRM/SP 123456"
+                placeholder="Ex.: CRM/SP 123456"
                 value={crm}
                 onChange={(event) => setCrm(event.target.value)}
               />
@@ -326,7 +331,7 @@ function VaultOnboardingForm({
             <Field label="Especialidade (opcional)">
               <Input
                 maxLength={120}
-                placeholder="Clínica Médica"
+                placeholder="Ex.: Clínica Médica"
                 value={specialty}
                 onChange={(event) => setSpecialty(event.target.value)}
               />
@@ -455,6 +460,11 @@ function VaultOnboardingForm({
                 onChange={(event) => setPin(event.target.value.replaceAll(/\D/gu, "").slice(0, 6))}
               />
             </Field>
+            {!pinValid ? (
+              <p role="alert" className="text-xs text-clinical-danger-ink">
+                Use entre 4 e 6 dígitos numéricos no PIN opcional ou deixe o campo em branco.
+              </p>
+            ) : null}
             <Field label="Bloqueio automático da sessão por inatividade">
               <select
                 className="min-h-11 rounded-md border border-clinical-border bg-clinical-surface px-3 py-2 text-sm text-clinical-text"
@@ -470,11 +480,6 @@ function VaultOnboardingForm({
             </Field>
           </div>
         </details>
-        {!pinValid ? (
-          <p role="alert" className="text-xs text-clinical-danger-ink">
-            Use entre 4 e 6 dígitos numéricos no PIN opcional ou deixe o campo em branco.
-          </p>
-        ) : null}
 
         {createMutation.error ? (
           <p role="alert" className="text-sm text-clinical-danger-ink">

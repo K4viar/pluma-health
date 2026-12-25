@@ -348,6 +348,7 @@ function ProfileSections({
               <Field label="Data">
                 <Input
                   type="date"
+                  lang="pt-BR"
                   value={row.administeredOn ?? ""}
                   onChange={(event) =>
                     edit(

@@ -182,6 +182,7 @@ function DateField({
     <Field label={label}>
       <Input
         type="date"
+        lang="pt-BR"
         value={value ?? ""}
         required
         onChange={(event) => onChange(dateOk(event.target.value) ? event.target.value : null)}

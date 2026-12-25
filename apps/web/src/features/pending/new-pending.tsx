@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { DiscardConfirmation } from "../../components/discard-confirmation";
 import { discardDecision } from "../../components/modal-discard";
+import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 import { ErrorNotice } from "../ui-feedback";
@@ -54,7 +55,7 @@ export function NewPending({
         description: description.trim(),
         area,
         priority,
-        dueAt: dueAt ? new Date(dueAt).toISOString() : null,
+        dueAt: dueAt && !Number.isNaN(Date.parse(dueAt)) ? new Date(dueAt).toISOString() : null,
       }),
     onSuccess: () => {
       toast({ title: "Pendência criada.", tone: "success" });
@@ -87,8 +88,8 @@ export function NewPending({
       >
         <fieldset disabled={save.isPending} className="grid gap-4">
           {patient ? (
-            <p className="rounded-md border border-clinical-border p-2 text-sm">
-              <strong>Paciente:</strong> {patient.fullName}
+            <p className="text-sm text-clinical-muted">
+              Paciente: <span className="font-medium text-clinical-text">{patient.fullName}</span>
             </p>
           ) : null}
           <Field label="Título">
@@ -145,20 +146,28 @@ export function NewPending({
               </Select>
             </Field>
           </div>
-          <Field label="Prazo (opcional)">
-            <Input
-              type="datetime-local"
-              value={dueAt}
-              onChange={(event) => setDueAt(event.target.value)}
-            />
-          </Field>
+          <CalculatorDateTimeInput label="Prazo (opcional)" value={dueAt} onChange={setDueAt} />
           <ErrorNotice
             error={save.error}
             message="Não foi possível criar a pendência. Confira os campos e tente novamente."
           />
-          <Button type="submit" disabled={!title.trim() || save.isPending}>
-            {save.isPending ? "Criando…" : "Criar pendência"}
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={save.isPending}
+              onClick={() => {
+                if (discardDecision({ dirty, busy: save.isPending }) === "confirm-discard")
+                  setConfirmingDiscard(true);
+                else if (!save.isPending) onClose();
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={!title.trim() || save.isPending}>
+              {save.isPending ? "Criando…" : "Criar pendência"}
+            </Button>
+          </div>
         </fieldset>
       </form>
     </Dialog>

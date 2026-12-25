@@ -25,7 +25,48 @@ export function labValueLabel(value: typeof LabValue.Type, unit: string | null) 
 export function labCollectionDateLabel(date: string) {
   return date.length === 10
     ? `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`
-    : new Date(date).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    : new Date(date).toLocaleString("pt-BR", {
+        timeZone: "America/Sao_Paulo",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+}
+
+/**
+ * Whether a numeric result falls outside the reference range printed on the
+ * report (OCR source). Only unambiguous range spellings are read — "70 a 99",
+ * "70-99", "< 100", "até 200", "> 40", "acima de 40" — anything else returns
+ * null so the UI never invents an abnormal flag without a range.
+ */
+export function labOutsideReferenceRange(
+  value: typeof LabValue.Type,
+  referenceRange: string | null | undefined,
+): boolean | null {
+  if (!referenceRange || typeof value !== "number") return null;
+  const text = referenceRange
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase("pt-BR")
+    .trim();
+  const number = String.raw`\d+(?:[.,]\d+)?`;
+  const parse = (raw: string) => Number(raw.replace(",", "."));
+  const between = new RegExp(`^(${number})\\s*(?:a|-|–|—|ate)\\s*(${number})\\b`, "u").exec(text);
+  if (between?.[1] && between[2]) {
+    const low = parse(between[1]);
+    const high = parse(between[2]);
+    if (low > high) return null;
+    return value < low || value > high;
+  }
+  const upper = new RegExp(`^(?:<|<=|≤|ate|abaixo de|maximo de?)\\s*(${number})\\b`, "u").exec(
+    text,
+  );
+  if (upper?.[1]) return value > parse(upper[1]);
+  const lower = new RegExp(`^(?:>|>=|≥|acima de|minimo de?)\\s*(${number})\\b`, "u").exec(text);
+  if (lower?.[1]) return value < parse(lower[1]);
+  return null;
 }
 
 export function reviewRows(proposal: typeof LabExtractionProposal.Type) {

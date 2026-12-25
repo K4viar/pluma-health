@@ -11,6 +11,20 @@ import { nativeBackups } from "../lib/api/native-backups";
 import { queryKeys } from "../lib/api/query-keys";
 import { ErrorNotice } from "./ui-feedback";
 
+/** "1440" -> "1 dia"; "90" -> "1 h 30 min"; below an hour stays in minutes. */
+export function formatIntervalMinutes(value: string): string | null {
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes) || minutes < 60) return null;
+  if (minutes % 1440 === 0) {
+    const days = minutes / 1440;
+    return days === 1 ? "1 dia" : `${days} dias`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const hourLabel = hours === 1 ? "1 hora" : `${hours} horas`;
+  return rest ? `${hourLabel} e ${rest} min` : hourLabel;
+}
+
 type PreflightSource =
   | { kind: "upload"; uploadId: string }
   | { kind: "artifact"; artifactId: string }
@@ -744,229 +758,248 @@ function BackupPolicyForm({ policy, local }: { policy: NativeBackupPolicy; local
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              className="size-4 shrink-0 accent-clinical-primary"
               checked={enabled}
               onChange={(event) => setEnabled(event.target.checked)}
             />
             Ativar histórico clínico automático
           </label>
-          <div className="grid gap-2 rounded-md border border-clinical-border p-3 text-sm">
-            <p>
-              Prontuário concluído, documentos aprovados e adendos, dados clínicos estruturados,
-              exames, áudios arquivados e suas autorizações são preservados.
-            </p>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={transcripts}
-                onChange={(e) => setTranscripts(e.target.checked)}
-              />{" "}
-              Transcrições brutas
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={drafts}
-                onChange={(e) => setDrafts(e.target.checked)}
-              />{" "}
-              Rascunhos e documentos não aprovados
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={scheduling}
-                onChange={(e) => setScheduling(e.target.checked)}
-              />{" "}
-              Agenda e agendamentos
-            </label>
-            <p className="text-clinical-warning-ink">
-              Versões são preservadas sem rotação automática. Preserve a pasta inteira, inclusive
-              .pluma-clinical-v1. Alterar categorias não remove arquivos já publicados.
-            </p>
-          </div>
-          <Field label="Compressão antes da criptografia (novos dados)">
-            <select
-              className="rounded-md border border-clinical-border bg-clinical-surface p-2"
-              value={compressionLevel}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                if (value === 3 || value === 6 || value === 12 || value === 22)
-                  setCompressionLevel(value);
-              }}
-            >
-              <option value={3}>Rápida — Zstd 3</option>
-              <option value={6}>Equilibrada — Zstd 6</option>
-              <option value={12}>Alta — Zstd 12</option>
-              <option value={22}>Máxima — Zstd 22</option>
-            </select>
-          </Field>
-          {local ? (
-            <fieldset className="grid gap-3 rounded-lg border border-clinical-border p-3">
-              <legend className="text-sm font-semibold">
-                Carimbo de tempo que comprova a data (RFC 3161)
-              </legend>
-              <Field label="Frequência">
-                <select
-                  className="rounded-md border border-clinical-border bg-clinical-surface p-2"
-                  value={timestampFrequency}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (
-                      value === "off" ||
-                      value === "consultation" ||
-                      value === "daily" ||
-                      value === "weekly" ||
-                      value === "monthly"
-                    )
-                      setTimestampFrequency(value);
-                  }}
-                >
-                  <option value="off">Desativado</option>
-                  <option value="consultation">
-                    Após atendimentos (verificação a cada minuto)
-                  </option>
-                  <option value="daily">Diária</option>
-                  <option value="weekly">Semanal</option>
-                  <option value="monthly">Mensal</option>
-                </select>
-              </Field>
-              {timestampFrequency !== "off" ? (
-                <>
-                  <Field label="URL HTTPS da autoridade de carimbo">
-                    <input
-                      className="rounded-md border border-clinical-border bg-clinical-surface p-2"
-                      type="url"
-                      required
-                      value={timestampEndpoint}
-                      onChange={(event) => setTimestampEndpoint(event.target.value)}
-                    />
-                  </Field>
-                  <Field label="Certificados de confiança (arquivo PEM)">
-                    <textarea
-                      className="rounded-md border border-clinical-border bg-clinical-surface p-2 font-mono text-xs"
-                      required
-                      rows={5}
-                      value={timestampPem}
-                      onChange={(event) => setTimestampPem(event.target.value)}
-                    />
-                  </Field>
-                  <Field label="Identificador da política (OID, opcional)">
-                    <input
-                      className="rounded-md border border-clinical-border bg-clinical-surface p-2"
-                      value={timestampOid}
-                      onChange={(event) => setTimestampOid(event.target.value)}
-                    />
-                  </Field>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={timestampRevocation}
-                      onChange={(event) => setTimestampRevocation(event.target.checked)}
-                    />{" "}
-                    Exigir evidência de revogação na validação
-                  </label>
-                  <p className="text-sm text-clinical-muted">
-                    Apenas o resumo criptográfico é transmitido. Configure uma autoridade
-                    credenciada na ICP-Brasil se precisar dessa qualificação. A verificação RFC 3161
-                    não comprova por si só o credenciamento. Os lotes são avaliados após as 20h, no
-                    fuso configurado, enquanto o cofre está aberto.
-                  </p>
-                </>
-              ) : null}
-            </fieldset>
-          ) : null}
-          <fieldset className="grid gap-3 rounded-lg border border-clinical-border p-3">
-            <legend className="text-sm font-semibold">Quando criar uma cópia</legend>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={onLock}
-                onChange={(event) => setOnLock(event.target.checked)}
-              />
-              Antes de bloquear o cofre
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={afterConsultation}
-                onChange={(event) => setAfterConsultation(event.target.checked)}
-              />
-              Após concluir atendimentos
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={onClose}
-                onChange={(event) => setOnClose(event.target.checked)}
-              />
-              Ao fechar o aplicativo, se houver alterações
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={dailyEnabled}
-                onChange={(event) => setDailyEnabled(event.target.checked)}
-              />
-              Diariamente em horário definido
-            </label>
-            {dailyEnabled ? (
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Field label="Horário diário">
-                  <Input
-                    type="time"
-                    required
-                    value={dailyAt}
-                    onChange={(event) => setDailyAt(event.target.value)}
-                  />
+          <fieldset disabled={!enabled} className="grid gap-4 disabled:opacity-60">
+            <div className="grid gap-2 rounded-md border border-clinical-border p-3 text-sm">
+              <p>
+                Prontuário concluído, documentos aprovados e adendos, dados clínicos estruturados,
+                exames, áudios arquivados e suas autorizações são preservados.
+              </p>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-clinical-primary"
+                  checked={transcripts}
+                  onChange={(e) => setTranscripts(e.target.checked)}
+                />{" "}
+                Transcrições brutas
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-clinical-primary"
+                  checked={drafts}
+                  onChange={(e) => setDrafts(e.target.checked)}
+                />{" "}
+                Rascunhos e documentos não aprovados
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-clinical-primary"
+                  checked={scheduling}
+                  onChange={(e) => setScheduling(e.target.checked)}
+                />{" "}
+                Agenda e agendamentos
+              </label>
+              <p className="text-clinical-warning-ink">
+                Versões são preservadas sem rotação automática. Preserve a pasta inteira, inclusive
+                .pluma-clinical-v1. Alterar categorias não remove arquivos já publicados.
+              </p>
+            </div>
+            <Field label="Compressão antes da criptografia (novos dados)">
+              <select
+                className="rounded-md border border-clinical-border bg-clinical-surface p-2"
+                value={compressionLevel}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  if (value === 3 || value === 6 || value === 12 || value === 22)
+                    setCompressionLevel(value);
+                }}
+              >
+                <option value={3}>Rápida — Zstd 3</option>
+                <option value={6}>Equilibrada — Zstd 6</option>
+                <option value={12}>Alta — Zstd 12</option>
+                <option value={22}>Máxima — Zstd 22</option>
+              </select>
+            </Field>
+            {local ? (
+              <fieldset className="grid gap-3 rounded-lg border border-clinical-border p-3">
+                <legend className="text-sm font-semibold">
+                  Carimbo de tempo que comprova a data (RFC 3161)
+                </legend>
+                <Field label="Frequência">
+                  <select
+                    className="rounded-md border border-clinical-border bg-clinical-surface p-2"
+                    value={timestampFrequency}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      if (
+                        value === "off" ||
+                        value === "consultation" ||
+                        value === "daily" ||
+                        value === "weekly" ||
+                        value === "monthly"
+                      )
+                        setTimestampFrequency(value);
+                    }}
+                  >
+                    <option value="off">Desativado</option>
+                    <option value="consultation">
+                      Após atendimentos (verificação a cada minuto)
+                    </option>
+                    <option value="daily">Diária</option>
+                    <option value="weekly">Semanal</option>
+                    <option value="monthly">Mensal</option>
+                  </select>
                 </Field>
-                <Field label="Fuso horário (ex.: America/Sao_Paulo)">
-                  <Input
-                    value={timezone}
-                    required
-                    onChange={(event) => setTimezone(event.target.value)}
-                  />
-                </Field>
-              </div>
+                {timestampFrequency !== "off" ? (
+                  <>
+                    <Field label="URL HTTPS da autoridade de carimbo">
+                      <input
+                        className="rounded-md border border-clinical-border bg-clinical-surface p-2"
+                        type="url"
+                        required
+                        value={timestampEndpoint}
+                        onChange={(event) => setTimestampEndpoint(event.target.value)}
+                      />
+                    </Field>
+                    <Field label="Certificados de confiança (arquivo PEM)">
+                      <textarea
+                        className="rounded-md border border-clinical-border bg-clinical-surface p-2 font-mono text-xs"
+                        required
+                        rows={5}
+                        value={timestampPem}
+                        onChange={(event) => setTimestampPem(event.target.value)}
+                      />
+                    </Field>
+                    <Field label="Identificador da política (OID, opcional)">
+                      <input
+                        className="rounded-md border border-clinical-border bg-clinical-surface p-2"
+                        value={timestampOid}
+                        onChange={(event) => setTimestampOid(event.target.value)}
+                      />
+                    </Field>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="size-4 shrink-0 accent-clinical-primary"
+                        checked={timestampRevocation}
+                        onChange={(event) => setTimestampRevocation(event.target.checked)}
+                      />{" "}
+                      Exigir evidência de revogação na validação
+                    </label>
+                    <p className="text-sm text-clinical-muted">
+                      Apenas o resumo criptográfico é transmitido. Configure uma autoridade
+                      credenciada na ICP-Brasil se precisar dessa qualificação. A verificação RFC
+                      3161 não comprova por si só o credenciamento. Os lotes são avaliados após as
+                      20h, no fuso configurado, enquanto o cofre está aberto.
+                    </p>
+                  </>
+                ) : null}
+              </fieldset>
             ) : null}
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={intervalEnabled}
-                onChange={(event) => setIntervalEnabled(event.target.checked)}
-              />
-              Em intervalos regulares
-            </label>
-            <Field label="Intervalo entre cópias (minutos)">
+            <fieldset className="grid gap-3 rounded-lg border border-clinical-border p-3">
+              <legend className="text-sm font-semibold">Quando criar uma cópia</legend>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-clinical-primary"
+                  checked={onLock}
+                  onChange={(event) => setOnLock(event.target.checked)}
+                />
+                Antes de bloquear o cofre
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-clinical-primary"
+                  checked={afterConsultation}
+                  onChange={(event) => setAfterConsultation(event.target.checked)}
+                />
+                Após concluir atendimentos
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-clinical-primary"
+                  checked={onClose}
+                  onChange={(event) => setOnClose(event.target.checked)}
+                />
+                Ao fechar o aplicativo, se houver alterações
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-clinical-primary"
+                  checked={dailyEnabled}
+                  onChange={(event) => setDailyEnabled(event.target.checked)}
+                />
+                Diariamente em horário definido
+              </label>
+              {dailyEnabled ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Field label="Horário diário">
+                    <Input
+                      type="time"
+                      lang="pt-BR"
+                      required
+                      value={dailyAt}
+                      onChange={(event) => setDailyAt(event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Fuso horário (ex.: America/Sao_Paulo)">
+                    <Input
+                      value={timezone}
+                      required
+                      onChange={(event) => setTimezone(event.target.value)}
+                    />
+                  </Field>
+                </div>
+              ) : null}
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-clinical-primary"
+                  checked={intervalEnabled}
+                  onChange={(event) => setIntervalEnabled(event.target.checked)}
+                />
+                Em intervalos regulares
+              </label>
+              <Field label="Intervalo entre cópias (minutos)">
+                <Input
+                  type="number"
+                  min={5}
+                  max={10080}
+                  required
+                  disabled={!intervalEnabled}
+                  value={interval}
+                  onChange={(event) => setInterval(event.target.value)}
+                />
+                {formatIntervalMinutes(interval) ? (
+                  <span className="text-xs font-normal text-clinical-muted">
+                    Equivale a {formatIntervalMinutes(interval)}.
+                  </span>
+                ) : null}
+              </Field>
+            </fieldset>
+            <Field label="Pasta do histórico clínico">
               <Input
-                type="number"
-                min={5}
-                max={10080}
-                required
-                value={interval}
-                onChange={(event) => setInterval(event.target.value)}
+                value={directory}
+                disabled={!local}
+                onChange={(event) => setDirectory(event.target.value)}
               />
             </Field>
+            <Field label="Destinos adicionais (um caminho absoluto por linha)">
+              <textarea
+                className="min-h-24 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-sm"
+                value={mirrors}
+                disabled={!local}
+                onChange={(event) => setMirrors(event.target.value)}
+              />
+            </Field>
+            <p className="text-sm text-clinical-muted">
+              Crie as pastas adicionais antes de salvar. Podem ser pastas sincronizadas pelo
+              OneDrive, Google Drive, Dropbox, iCloud, Nextcloud ou unidades externas. A verificação
+              confirma o arquivo no destino local, não o envio pelo provedor. As cópias pendentes
+              são retomadas após desbloqueio.
+            </p>
           </fieldset>
-          <Field label="Pasta do histórico clínico">
-            <Input
-              value={directory}
-              disabled={!local}
-              onChange={(event) => setDirectory(event.target.value)}
-            />
-          </Field>
-          <Field label="Destinos adicionais (um caminho absoluto por linha)">
-            <textarea
-              className="min-h-24 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-sm"
-              value={mirrors}
-              disabled={!local}
-              onChange={(event) => setMirrors(event.target.value)}
-            />
-          </Field>
-          <p className="text-sm text-clinical-muted">
-            Crie as pastas adicionais antes de salvar. Podem ser pastas sincronizadas pelo OneDrive,
-            Google Drive, Dropbox, iCloud, Nextcloud ou unidades externas. A verificação confirma o
-            arquivo no destino local, não o envio pelo provedor. As cópias pendentes são retomadas
-            após desbloqueio.
-          </p>
         </fieldset>
         <fieldset
           disabled={!local}
@@ -980,140 +1013,156 @@ function BackupPolicyForm({ policy, local }: { policy: NativeBackupPolicy; local
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              className="size-4 shrink-0 accent-clinical-primary"
               checked={recoveryEnabled}
               onChange={(e) => setRecoveryEnabled(e.target.checked)}
             />{" "}
             Ativar recuperação operacional automática
           </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={recoveryIntervalEnabled}
-              onChange={(e) => setRecoveryIntervalEnabled(e.target.checked)}
-            />{" "}
-            Em intervalos regulares
-          </label>
-          <Field label="Intervalo (minutos)">
-            <Input
-              type="number"
-              min={5}
-              max={10080}
-              value={recoveryInterval}
-              onChange={(e) => setRecoveryInterval(e.target.value)}
-            />
-          </Field>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={recoveryDaily}
-              onChange={(e) => setRecoveryDaily(e.target.checked)}
-            />{" "}
-            Diariamente em horário definido
-          </label>
-          {recoveryDaily && (
-            <Field label="Horário">
+          <fieldset disabled={!recoveryEnabled} className="grid gap-4 disabled:opacity-60">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 shrink-0 accent-clinical-primary"
+                checked={recoveryIntervalEnabled}
+                onChange={(e) => setRecoveryIntervalEnabled(e.target.checked)}
+              />{" "}
+              Em intervalos regulares
+            </label>
+            <Field label="Intervalo (minutos)">
               <Input
-                type="time"
-                value={recoveryTime}
-                onChange={(e) => setRecoveryTime(e.target.value)}
+                type="number"
+                min={5}
+                max={10080}
+                disabled={!recoveryIntervalEnabled}
+                value={recoveryInterval}
+                onChange={(e) => setRecoveryInterval(e.target.value)}
+              />
+              {formatIntervalMinutes(recoveryInterval) ? (
+                <span className="text-xs font-normal text-clinical-muted">
+                  Equivale a {formatIntervalMinutes(recoveryInterval)}.
+                </span>
+              ) : null}
+            </Field>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 shrink-0 accent-clinical-primary"
+                checked={recoveryDaily}
+                onChange={(e) => setRecoveryDaily(e.target.checked)}
+              />{" "}
+              Diariamente em horário definido
+            </label>
+            {recoveryDaily && (
+              <Field label="Horário">
+                <Input
+                  type="time"
+                  lang="pt-BR"
+                  value={recoveryTime}
+                  onChange={(e) => setRecoveryTime(e.target.value)}
+                />
+              </Field>
+            )}
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 shrink-0 accent-clinical-primary"
+                checked={recoveryClose}
+                onChange={(e) => setRecoveryClose(e.target.checked)}
+              />{" "}
+              Ao fechar, se houver alterações
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 shrink-0 accent-clinical-primary"
+                checked={recoveryLock}
+                onChange={(e) => setRecoveryLock(e.target.checked)}
+              />{" "}
+              Antes de bloquear o cofre
+            </label>
+            <Field label="Pasta da recuperação operacional">
+              <Input
+                value={recoveryDirectory}
+                onChange={(e) => setRecoveryDirectory(e.target.value)}
               />
             </Field>
-          )}
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={recoveryClose}
-              onChange={(e) => setRecoveryClose(e.target.checked)}
-            />{" "}
-            Ao fechar, se houver alterações
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={recoveryLock}
-              onChange={(e) => setRecoveryLock(e.target.checked)}
-            />{" "}
-            Antes de bloquear o cofre
-          </label>
-          <Field label="Pasta da recuperação operacional">
-            <Input
-              value={recoveryDirectory}
-              onChange={(e) => setRecoveryDirectory(e.target.value)}
-            />
-          </Field>
-          <Field label="Destinos adicionais exclusivos (um caminho por linha)">
-            <textarea
-              className="min-h-24 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-sm"
-              value={recoveryMirrors}
-              onChange={(e) => setRecoveryMirrors(e.target.value)}
-            />
-          </Field>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={deduplicate}
-              onChange={(e) => setDeduplicate(e.target.checked)}
-            />{" "}
-            Reutilizar blocos de cópias completas automáticas (experimental)
-          </label>
-          {deduplicate && (
-            <p className="text-sm text-clinical-muted">
-              Preserve a pasta .pluma-repository-v1 junto com os manifestos. Cópias manuais são
-              portáteis. A retenção limita manifestos, não o espaço ocupado pelos blocos
-              compartilhados. Para recuperar espaço, use a compactação offline verificada em uma
-              nova pasta, sem alterar a original.
-            </p>
-          )}
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={retentionEnabled}
-              onChange={(event) => setRetentionEnabled(event.target.checked)}
-            />
-            Limitar versões automáticas na pasta principal
-          </label>
-          {retentionEnabled ? (
-            <div className="grid gap-3">
-              <p className="text-sm text-clinical-warning-ink">
-                ATENÇÃO: cópias automáticas antigas serão excluídas da pasta principal após uma nova
-                cópia verificada. Cópias manuais, de segurança da restauração, pendentes de
-                replicação e das últimas 24h são preservadas. Pastas adicionais não são limpas
-                automaticamente.
+            <Field label="Destinos adicionais exclusivos (um caminho por linha)">
+              <textarea
+                className="min-h-24 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-sm"
+                value={recoveryMirrors}
+                onChange={(e) => setRecoveryMirrors(e.target.value)}
+              />
+            </Field>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 shrink-0 accent-clinical-primary"
+                checked={deduplicate}
+                onChange={(e) => setDeduplicate(e.target.checked)}
+              />{" "}
+              Reutilizar blocos de cópias completas automáticas (experimental)
+            </label>
+            {deduplicate && (
+              <p className="text-sm text-clinical-muted">
+                Preserve a pasta .pluma-repository-v1 junto com os manifestos. Cópias manuais são
+                portáteis. A retenção limita manifestos, não o espaço ocupado pelos blocos
+                compartilhados. Para recuperar espaço, use a compactação offline verificada em uma
+                nova pasta, sem alterar a original.
               </p>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <Field label="Diárias">
-                  <Input
-                    type="number"
-                    min={1}
-                    max={365}
-                    required
-                    value={daily}
-                    onChange={(event) => setDaily(event.target.value)}
-                  />
-                </Field>
-                <Field label="Semanais">
-                  <Input
-                    type="number"
-                    min={1}
-                    max={104}
-                    required
-                    value={weekly}
-                    onChange={(event) => setWeekly(event.target.value)}
-                  />
-                </Field>
-                <Field label="Mensais">
-                  <Input
-                    type="number"
-                    min={1}
-                    max={120}
-                    required
-                    value={monthly}
-                    onChange={(event) => setMonthly(event.target.value)}
-                  />
-                </Field>
+            )}
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 shrink-0 accent-clinical-primary"
+                checked={retentionEnabled}
+                onChange={(event) => setRetentionEnabled(event.target.checked)}
+              />
+              Limitar versões automáticas na pasta principal
+            </label>
+            {retentionEnabled ? (
+              <div className="grid gap-3">
+                <p className="text-sm text-clinical-warning-ink">
+                  ATENÇÃO: cópias automáticas antigas serão excluídas da pasta principal após uma
+                  nova cópia verificada. Cópias manuais, de segurança da restauração, pendentes de
+                  replicação e das últimas 24h são preservadas. Pastas adicionais não são limpas
+                  automaticamente.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <Field label="Diárias">
+                    <Input
+                      type="number"
+                      min={1}
+                      max={365}
+                      required
+                      value={daily}
+                      onChange={(event) => setDaily(event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Semanais">
+                    <Input
+                      type="number"
+                      min={1}
+                      max={104}
+                      required
+                      value={weekly}
+                      onChange={(event) => setWeekly(event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Mensais">
+                    <Input
+                      type="number"
+                      min={1}
+                      max={120}
+                      required
+                      value={monthly}
+                      onChange={(event) => setMonthly(event.target.value)}
+                    />
+                  </Field>
+                </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
+          </fieldset>
         </fieldset>
         <ErrorNotice
           error={mutation.error}

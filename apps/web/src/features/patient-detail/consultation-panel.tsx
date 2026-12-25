@@ -954,6 +954,7 @@ function EncounterNoteEditor({
             <Input
               value={date}
               type="date"
+              lang="pt-BR"
               onChange={(event) => {
                 setDate(event.target.value);
                 setClinicalReview(undefined);

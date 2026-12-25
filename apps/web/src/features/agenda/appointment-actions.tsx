@@ -156,11 +156,14 @@ export function AppointmentActions({
   canWrite,
   actions,
   align = "end",
+  primaryStart = true,
 }: {
   appointment: Appointment;
   canWrite: boolean;
   actions: ReturnType<typeof useAppointmentActions>;
   align?: "start" | "end";
+  /** Only the next/late appointment of the day gets the primary button. */
+  primaryStart?: boolean;
 }) {
   const { id: appointmentId, patientId, status } = appointment;
   const info = appointmentStatuses[status];
@@ -182,6 +185,7 @@ export function AppointmentActions({
           )}
           {canWrite && patientId && (status === "scheduled" || status === "in_progress") ? (
             <Button
+              variant={primaryStart || status === "in_progress" ? "primary" : "secondary"}
               disabled={
                 actions.start.isPending && actions.start.variables?.appointmentId === appointmentId
               }

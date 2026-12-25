@@ -53,15 +53,14 @@ export function useAsyncClinicalEvaluation<TInput, TResult>(
 
     void evaluate(input, { signal: controller.signal }).then(
       (evaluation) => complete(evaluation, false),
-      (error: unknown) => {
+      () => {
         if (controller.signal.aborted) return;
         complete(
           {
             ok: false,
-            reason:
-              error instanceof Error
-                ? error.message
-                : "Falha ao executar o motor clínico Lean no servidor.",
+            // Runtime failures are infrastructure, not clinical input:
+            // never surface engine/HTTP jargon to the clinician.
+            reason: "Não foi possível calcular agora. Suas entradas foram mantidas.",
           },
           true,
         );

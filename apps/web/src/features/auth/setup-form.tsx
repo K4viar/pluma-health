@@ -85,7 +85,7 @@ export function SetupForm({
           <Input
             value={crm}
             maxLength={120}
-            placeholder="CRM/SP 123456"
+            placeholder="Ex.: CRM/SP 123456"
             onChange={(event) => setCrm(event.target.value)}
           />
         </Field>
@@ -93,7 +93,7 @@ export function SetupForm({
           <Input
             value={specialty}
             maxLength={120}
-            placeholder="Clínica Médica"
+            placeholder="Ex.: Clínica Médica"
             onChange={(event) => setSpecialty(event.target.value)}
           />
         </Field>

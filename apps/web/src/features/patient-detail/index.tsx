@@ -528,8 +528,11 @@ function ScopedPatientDetail({
         onOpenOmni={() => setOmniOpen(true)}
         onPreloadOmni={preloadOmniDialog}
       />
+      {/* isolate: tab buttons are relative z-10 above the sliding indicator;
+          without a stacking context here they paint over the sticky patient
+          header (also z-10, earlier in the DOM) while scrolling. */}
       <div
-        className="no-print relative grid min-w-0 grid-cols-4 gap-0.5 rounded-lg border border-clinical-border bg-clinical-surface p-1 md:flex md:flex-wrap md:gap-1"
+        className="no-print relative isolate grid min-w-0 grid-cols-4 gap-0.5 rounded-lg border border-clinical-border bg-clinical-surface p-1 md:flex md:flex-wrap md:gap-1"
         role="tablist"
         aria-label="Seções do prontuário"
       >
@@ -703,10 +706,11 @@ function ScopedPatientDetail({
                     <>
                       <SectionJump id="patient-exam-requests">Solicitar exames</SectionJump>
                       <SectionJump id="exam-requests-history">
-                        Solicitações anteriores ({examRequests.length})
+                        Solicitações anteriores
+                        {examRequests.length ? ` (${examRequests.length})` : ""}
                       </SectionJump>
                       <SectionJump id="patient-documents-history">
-                        Arquivos ({patientDocuments.length})
+                        Arquivos{patientDocuments.length ? ` (${patientDocuments.length})` : ""}
                       </SectionJump>
                     </>
                   ) : null}
