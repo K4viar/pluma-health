@@ -53,6 +53,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<ToastMessageData[]>([]);
   const [expanded, setExpanded] = useState(false);
   const nextId = useRef(0);
+  const stackRef = useRef<HTMLDivElement>(null);
   const dismiss = useCallback((id: number) => {
     setMessages((current) => {
       const next = current.filter((message) => message.id !== id);
@@ -87,6 +88,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     if (!plain.size) return undefined;
     const dismissPlain = (event: PointerEvent | KeyboardEvent) => {
       if ("repeat" in event && event.repeat) return;
+      if (event.target instanceof Node && stackRef.current?.contains(event.target)) return;
       setMessages((current) => current.filter((message) => !plain.has(message)));
       if (plain.size === messages.length) setExpanded(false);
     };
@@ -107,6 +109,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div
+        ref={stackRef}
         className="no-print pointer-events-none fixed inset-x-3 bottom-3 z-[70] grid justify-items-end sm:left-auto sm:w-96"
         onMouseEnter={() => setExpanded(true)}
         onMouseLeave={() => setExpanded(false)}
