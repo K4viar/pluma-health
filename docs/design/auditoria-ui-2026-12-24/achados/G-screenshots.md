@@ -15,9 +15,10 @@ com cofre sintético temporário:
    com `PLUMA_E2E_SKIP_OCR=1 bun run test:e2e` (ou `playwright.config.ts` com
    `PLUMA_TEST_VAULT_PATH` em diretório temporário próprio).
 2. Use os helpers sintéticos de `quality/e2e/helpers.ts` (`setupFirstAdmin`,
-   `signInAsAdmin` e `syntheticCpf`) para inicializar o cofre e criar paciente /
-   atendimento sintéticos; para avaliar densidade com histórico cheio, popule o
-   cofre temporário via API ou `bun run seed:stress`.
+   `signInAsAdmin`) e `syntheticCpf()` de `tooling/ai-e2e/scenarios.ts` para
+   inicializar o cofre e criar paciente/atendimento sintéticos; para avaliar
+   densidade com histórico cheio, popule o cofre temporário via API ou
+   `bun run seed:stress`.
 3. Navegue pelas rotas listadas na tabela abaixo com Playwright (desktop
    1440×900, mobile 390×844 e dark mode) chamando `page.screenshot()`.
 
