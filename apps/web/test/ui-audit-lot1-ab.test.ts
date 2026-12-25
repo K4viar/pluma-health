@@ -74,6 +74,34 @@ test("A-03: senha do perfil é a mestra inteira, sem truncagem silenciosa", asyn
     for (const input of passwordInputs) {
       expect(input).not.toMatch(/maxlength=/iu);
     }
+
+    const { SetupForm } = await import("../src/features/auth/setup-form");
+    const setupHtml = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(SetupForm, { onSetup: async () => {} }),
+      ),
+    );
+    const setupPasswords = setupHtml.match(/<input[^>]*autoComplete="new-password"[^>]*>/giu) ?? [];
+    expect(setupPasswords).toHaveLength(2);
+    for (const input of setupPasswords) {
+      expect(input).not.toMatch(/maxlength=/iu);
+    }
+
+    const { ConfirmDialog } = await import("../src/components/confirm-dialog");
+    const confirmHtml = renderToStaticMarkup(
+      createElement(ConfirmDialog, {
+        open: true,
+        title: "Confirmar ação",
+        confirmLabel: "Prosseguir",
+        tone: "primary",
+        onConfirm: () => {},
+        onCancel: () => {},
+      }),
+    );
+    expect(confirmHtml).toMatch(/data-dialog-initial-focus=""[^>]*>Cancelar<\/button>/u);
+    expect(confirmHtml).not.toMatch(/data-dialog-initial-focus=""[^>]*>Prosseguir<\/button>/u);
   } finally {
     if (needsWindowStub) {
       if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);

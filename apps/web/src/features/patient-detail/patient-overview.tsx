@@ -900,28 +900,38 @@ export function PatientOverview({
                       "exames",
                       "exam-requests-history",
                       exams.data?.examRequests.length,
+                      "Ver exames",
                     ],
                     [
                       "Receitas",
                       "receitas",
                       "prescriptions-history",
                       prescriptions.data?.prescriptions.length,
+                      "Ver receitas",
                     ],
                     [
                       "Atestados",
                       "atestados",
                       "certificates-history",
                       certificates.data?.medicalCertificates.length,
+                      "Ver atestados",
                     ],
                     [
                       "Laudos e arquivos",
                       "exames",
                       "patient-documents-history",
                       documents.data?.patientDocuments.length,
+                      "Ver arquivos",
                     ],
-                    ["Cadastro", "cadastro", "", undefined],
+                    [
+                      "Cadastro",
+                      "cadastro",
+                      "",
+                      undefined,
+                      canWrite ? "Editar cadastro" : "Ver cadastro",
+                    ],
                   ] as const
-                ).map(([label, tab, hash, count]) => (
+                ).map(([label, tab, hash, count, actionLabel]) => (
                   <li key={label} className="flex items-center justify-between gap-2 py-1">
                     <span className="text-sm text-clinical-text">
                       {label}
@@ -931,15 +941,7 @@ export function PatientOverview({
                         </span>
                       ) : null}
                     </span>
-                    {tabAction(
-                      tab,
-                      label === "Cadastro"
-                        ? canWrite
-                          ? "Editar cadastro"
-                          : "Ver cadastro"
-                        : "Ver",
-                      hash,
-                    )}
+                    {tabAction(tab, actionLabel, hash)}
                   </li>
                 ))}
               </ul>

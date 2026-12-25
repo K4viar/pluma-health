@@ -648,6 +648,14 @@ function ActiveEncounterWorkspace({
                 : "\u00a0"}
           </output>
         ) : null}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="xl:hidden"
+          onClick={() => openTools("conduct")}
+        >
+          Condutas
+        </Button>
         {canWrite && (
           <Button
             size="sm"
@@ -678,7 +686,7 @@ function ActiveEncounterWorkspace({
           />
         </div>
       )}
-      <div className="grid min-w-0 items-start gap-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,27rem)]">
+      <div className="grid min-w-0 items-stretch gap-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,27rem)]">
         <section
           ref={evolutionRef}
           id="encounter-evolution"
@@ -783,11 +791,7 @@ function ActiveEncounterWorkspace({
             className="grid min-w-0 gap-2 py-2"
           >
             {tab.kind === "evolution" && (
-              <details
-                key={active.aiPreference ? "registered" : "pending"}
-                open={!active.aiPreference}
-                className="rounded-lg border border-clinical-border bg-clinical-surface px-3 py-2"
-              >
+              <details className="rounded-lg border border-clinical-border bg-clinical-surface px-3 py-2">
                 <summary className="cursor-pointer text-sm font-medium">
                   Uso de IA ·{" "}
                   {consultationAiPreferenceOptions.find(
@@ -1017,7 +1021,7 @@ function ActiveEncounterWorkspace({
           id="encounter-tools"
           tabIndex={-1}
           aria-label="Ferramentas do atendimento"
-          className="grid min-w-0 gap-2 scroll-mt-44 lg:scroll-mt-48 rounded-md focus-visible:outline-2"
+          className="grid min-w-0 content-start gap-2 scroll-mt-44 lg:scroll-mt-48 rounded-md focus-visible:outline-2"
         >
           <a
             href="#encounter-evolution"
@@ -1025,7 +1029,7 @@ function ActiveEncounterWorkspace({
           >
             Voltar ao registro do atendimento
           </a>
-          <div className="grid gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-1">
+          <div className="grid gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-1 xl:sticky xl:top-[9.625rem] xl:z-[5] xl:shadow-sm">
             <div className="flex flex-wrap gap-1">
               {(
                 [

@@ -183,9 +183,9 @@ function MacrosContent({
       </div>
 
       {libraryPending && (
-        <p className="mb-2 text-sm text-clinical-muted" role="status">
+        <output className="mb-2 block text-sm text-clinical-muted">
           Carregando suas macros da biblioteca…
-        </p>
+        </output>
       )}
       {libraryError && (
         <p className="mb-2 text-sm text-clinical-danger-ink" role="alert">

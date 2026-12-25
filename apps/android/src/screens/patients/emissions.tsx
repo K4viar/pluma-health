@@ -605,7 +605,10 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
             secondary
             disabled={preview.isPending || issue.isPending}
             onPress={() => {
-              if (!confirmDiscard) return setConfirmDiscard(true);
+              if (!confirmDiscard) {
+                setConfirmDiscard(true);
+                return;
+              }
               setConfirmDiscard(false);
               resetSelection();
               void draft.clear().catch(() => undefined);
@@ -938,7 +941,10 @@ export function ExamsPanel(props: PatientPanelProps) {
               secondary
               disabled={review.pending}
               onPress={() => {
-                if (!confirmDiscard) return setConfirmDiscard(true);
+                if (!confirmDiscard) {
+                  setConfirmDiscard(true);
+                  return;
+                }
                 setConfirmDiscard(false);
                 void draft.clear().catch(() => undefined);
               }}
@@ -1192,7 +1198,10 @@ export function CertificatesPanel(props: PatientPanelProps) {
             secondary
             disabled={review.pending}
             onPress={() => {
-              if (!confirmDiscard) return setConfirmDiscard(true);
+              if (!confirmDiscard) {
+                setConfirmDiscard(true);
+                return;
+              }
               setConfirmDiscard(false);
               void draft.clear().catch(() => undefined);
             }}

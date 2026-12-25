@@ -124,7 +124,7 @@ export function LetterheadsSection({ createOpen, closeCreate }: LibrarySectionPr
                 {[item.clinicName, item.physicianName, item.crmUf].filter(Boolean).join(" · ")}
               </p>
               <details className="text-sm">
-                <summary className="flex min-h-10 cursor-pointer items-center text-clinical-muted">
+                <summary className="min-h-10 cursor-pointer py-2 text-clinical-muted">
                   Ver prévia do timbrado
                 </summary>
                 <div className="mt-2">

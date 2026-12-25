@@ -18,6 +18,8 @@ export type SetupValues = {
  * a visible message. On error nothing typed is cleared, so the clinician
  * only fixes what failed; secrets are cleared only after success.
  */
+const profilePasswordMaxLength = 128;
+
 export function SetupForm({
   nameLabel = "Nome completo",
   submitLabel = "Criar administrador",
@@ -37,10 +39,14 @@ export function SetupForm({
   const [password, setPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [pin, setPin] = useState("");
+  const passwordTooLong = password.length > profilePasswordMaxLength;
+  const confirmationTooLong = passwordConfirmation.length > profilePasswordMaxLength;
+  const passwordLengthValid = !passwordTooLong && !confirmationTooLong;
   const passwordsMatch = setupPasswordsMatch(password, passwordConfirmation);
   const pinValid = isValidOptionalPin(pin);
 
   const setupMutation = useMutation({
+    gcTime: 0,
     mutationFn: () =>
       onSetup({
         name: name.trim(),
@@ -62,7 +68,7 @@ export function SetupForm({
       className="grid gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        if (passwordsMatch && pinValid) setupMutation.mutate();
+        if (passwordsMatch && passwordLengthValid && pinValid) setupMutation.mutate();
       }}
     >
       <Field label={nameLabel}>
@@ -98,23 +104,32 @@ export function SetupForm({
           type="password"
           autoComplete="new-password"
           minLength={8}
-          maxLength={128}
           required
+          aria-invalid={passwordTooLong}
           onChange={(event) => setPassword(event.target.value)}
         />
       </Field>
+      {passwordTooLong ? (
+        <p className="text-sm text-clinical-danger-ink" role="alert">
+          A senha do perfil pode ter no máximo {profilePasswordMaxLength} caracteres.
+        </p>
+      ) : null}
       <Field label="Confirmar senha">
         <Input
           value={passwordConfirmation}
           type="password"
           autoComplete="new-password"
           minLength={8}
-          maxLength={128}
           required
-          aria-invalid={passwordConfirmation.length > 0 && !passwordsMatch}
+          aria-invalid={confirmationTooLong || (passwordConfirmation.length > 0 && !passwordsMatch)}
           onChange={(event) => setPasswordConfirmation(event.target.value)}
         />
       </Field>
+      {confirmationTooLong && !passwordTooLong ? (
+        <p className="text-sm text-clinical-danger-ink" role="alert">
+          A confirmação da senha pode ter no máximo {profilePasswordMaxLength} caracteres.
+        </p>
+      ) : null}
       <Field label="PIN rápido opcional (4 a 6 dígitos)">
         <Input
           value={pin}
@@ -143,7 +158,13 @@ export function SetupForm({
       ) : null}
       <Button
         type="submit"
-        disabled={!passwordsMatch || !pinValid || setupMutation.isPending || name.trim().length < 2}
+        disabled={
+          !passwordsMatch ||
+          !passwordLengthValid ||
+          !pinValid ||
+          setupMutation.isPending ||
+          name.trim().length < 2
+        }
       >
         {setupMutation.isPending ? (
           <ActivityIcon kind="vault" size={16} className="text-current" />

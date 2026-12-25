@@ -27,6 +27,7 @@ import {
   type TemplateSection as Block,
 } from "@pluma/client-runtime/template-sections";
 import { snapshotIsDirty } from "../../components/modal-discard";
+import { getAccessEpoch } from "../../lib/access-scope";
 import {
   ClinicalEditor,
   flushClinicalEditor,
@@ -86,6 +87,7 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
   // error. Reversible and non-clinical; signing/issuing never work this way.
   const toggleFavorite = (item: DocumentTemplate) => {
     if (pendingFavorites.has(item.id)) return;
+    const epoch = getAccessEpoch();
     setPendingFavorites((current) => new Set(current).add(item.id));
     void runOptimistic({
       apply: () => {
@@ -100,17 +102,23 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
         return snapshot;
       },
       rollback: (snapshot) => {
+        // Never re-populate cleared private cache after vault lock or sign-out.
+        if (getAccessEpoch() !== epoch) return;
         for (const [queryKey, data] of snapshot) client.setQueryData(queryKey, data);
       },
       persist: async () => {
         await updateLibraryTemplate(item.id, { isFavorite: !item.isFavorite });
-        await client.invalidateQueries({ queryKey: key });
+        if (getAccessEpoch() === epoch) {
+          await client.invalidateQueries({ queryKey: key });
+        }
       },
-      onError: () =>
+      onError: () => {
+        if (getAccessEpoch() !== epoch) return;
         toast({
           title: "Não foi possível atualizar o favorito. A alteração foi desfeita.",
           tone: "danger",
-        }),
+        });
+      },
     }).finally(() =>
       setPendingFavorites((current) => {
         const next = new Set(current);

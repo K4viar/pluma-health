@@ -374,7 +374,7 @@ export function LocalResourcesSection() {
             )}
           </div>
           <details className="rounded-lg border border-clinical-border p-3">
-            <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+            <summary className="min-h-9 cursor-pointer rounded-sm py-1 text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary">
               Catálogo Strata
             </summary>
             <div className="mt-3">

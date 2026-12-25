@@ -216,7 +216,7 @@ export function DocumentReviewOptions({
   );
 }
 
-export function CanonicalDocumentReview({ review }: { review: DocumentReviewResult }) {
+function CanonicalDocumentReview({ review }: { review: DocumentReviewResult }) {
   return (
     <>
       {keyedContent(canonicalReviewSections(review)).map(({ key, value }) => (

@@ -369,7 +369,7 @@ function VaultOnboardingForm({
         </div>
 
         <details className="rounded-lg border border-clinical-border p-3">
-          <summary className="flex min-h-10 cursor-pointer list-none items-center text-xs font-semibold uppercase tracking-wide text-clinical-muted focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+          <summary className="min-h-10 cursor-pointer rounded-sm py-2 text-xs font-semibold uppercase tracking-wide text-clinical-muted focus-visible:outline-2 focus-visible:outline-clinical-primary">
             3. Acesso rápido e bloqueio (opcional)
           </summary>
           <div className="mt-3 grid gap-3">
@@ -404,11 +404,6 @@ function VaultOnboardingForm({
                 onChange={(event) => setPin(event.target.value.replaceAll(/\D/gu, "").slice(0, 6))}
               />
             </Field>
-            {!pinValid ? (
-              <p role="alert" className="text-xs text-clinical-danger-ink">
-                Use entre 4 e 6 dígitos numéricos ou deixe em branco.
-              </p>
-            ) : null}
             <Field label="Bloqueio automático da sessão por inatividade">
               <select
                 className="min-h-11 rounded-md border border-clinical-border bg-clinical-surface px-3 py-2 text-sm text-clinical-text"
@@ -557,7 +552,7 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
       subtitle={
         status.publicProfiles.length > 1
           ? `${status.publicProfiles.length} perfis clínicos cadastrados neste cofre local.`
-          : "Cofre local trancado. Destrance para acessar os prontuários."
+          : "Cofre local trancado. Destranque para acessar os prontuários."
       }
     >
       {status.methods.osKeyring && status.manuallyLocked ? (

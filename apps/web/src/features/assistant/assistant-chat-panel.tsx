@@ -80,7 +80,7 @@ function Message({ message }: { message: AssistantMessage }) {
           {keyedJsonItems(message.citations).map(({ item: citation, key }, index) => (
             <li key={key}>
               <details className="rounded-lg border border-clinical-border bg-clinical-surface">
-                <summary className="flex min-h-10 cursor-pointer items-center px-2 py-1 text-xs font-medium text-clinical-accent">
+                <summary className="min-h-10 cursor-pointer px-2 py-2.5 text-xs font-medium text-clinical-accent">
                   {index + 1}. {citation.title} · {citationLabels[citation.sourceKind]}
                 </summary>
                 <div className="max-w-sm px-3 pb-3 pt-1 text-xs">

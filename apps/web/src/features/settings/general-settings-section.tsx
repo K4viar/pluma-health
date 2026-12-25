@@ -158,7 +158,7 @@ export function GeneralSettingsSection({
         <div className="mt-2 grid gap-2 text-xs">
           {user && roleHasPermission(user.role, "clinical:write") && <SigningDiagnosticsPanel />}
           <details className="grid gap-2">
-            <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+            <summary className="min-h-9 cursor-pointer rounded-sm py-1 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
               Outros métodos e instruções
             </summary>
             <p>

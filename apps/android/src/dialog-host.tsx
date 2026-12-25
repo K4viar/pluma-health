@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { AlertButton, AlertOptions } from "react-native";
 
-export type ConfirmationOptions = AlertOptions & {
+type ConfirmationOptions = AlertOptions & {
   /**
    * Hold-to-delete layer (details #2) for routine non-clinical destruction:
    * the confirming button must be held, inside this same confirmation. It

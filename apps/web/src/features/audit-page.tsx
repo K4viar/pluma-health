@@ -151,7 +151,7 @@ export function AuditPage() {
         {events.length > 0 ? (
           <div className="mb-4 grid gap-3">
             <details className="grid gap-3">
-              <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+              <summary className="min-h-9 cursor-pointer rounded-sm py-1 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
                 Buscar e filtrar
               </summary>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">

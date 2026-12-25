@@ -117,7 +117,7 @@ function Catalog({
         <Input value={query} onChange={(event) => setQuery(event.target.value)} />
       </Field>
       <details className="min-w-0">
-        <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 text-sm font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+        <summary className="min-h-9 cursor-pointer rounded-sm py-1 text-sm font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
           Filtrar
         </summary>
         <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">

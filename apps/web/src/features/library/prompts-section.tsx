@@ -158,7 +158,7 @@ export function PromptsSection({ createOpen, closeCreate }: LibrarySectionProps)
               <p className="text-sm text-clinical-muted">{item.description}</p>
             ) : null}
             <details className="text-sm">
-              <summary className="flex min-h-10 cursor-pointer items-center text-clinical-muted">
+              <summary className="min-h-10 cursor-pointer py-2 text-clinical-muted">
                 Ver texto do prompt
               </summary>
               <p className="mt-2 whitespace-pre-wrap break-words">{item.body}</p>

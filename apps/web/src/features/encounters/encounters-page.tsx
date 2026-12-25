@@ -743,7 +743,7 @@ function StartEncounterDialog({
           )}
         </div>
         <details className="grid gap-3">
-          <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 text-sm font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+          <summary className="min-h-9 cursor-pointer rounded-sm py-1 text-sm font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
             Opções do atendimento
           </summary>
           <div className="grid gap-3 sm:grid-cols-2">

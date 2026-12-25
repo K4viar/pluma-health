@@ -759,16 +759,14 @@ function ChartWorkspace({
       ) : null}
       <TabBar
         label="Seções do prontuário"
-        tabs={[
-          ...tabs
-            .filter(
-              ([id]) =>
-                moreTabs ||
-                ["summary", "consultation", "prescriptions", "exams", "documents"].includes(id) ||
-                id === tab,
-            )
-            .map(([id, label]) => ({ id, label })),
-        ]}
+        tabs={tabs
+          .filter(
+            ([id]) =>
+              moreTabs ||
+              ["summary", "consultation", "prescriptions", "exams", "documents"].includes(id) ||
+              id === tab,
+          )
+          .map(([id, label]) => ({ id, label }))}
         value={tab}
         onChange={setTab}
       />

@@ -873,7 +873,7 @@ export function Action({
  * Extra friction inside an existing confirmation, never a replacement for
  * confirming an irreversible clinical action.
  */
-export function HoldAction({
+function HoldAction({
   label,
   onConfirm,
   disabled,
@@ -886,6 +886,7 @@ export function HoldAction({
   const reduced = useReducedMotion();
   const progress = useAnimatedValue(0);
   const animation = useRef<Animated.CompositeAnimation | null>(null);
+  useEffect(() => () => animation.current?.stop(), []);
   const start = () => {
     if (disabled) return;
     animation.current?.stop();
@@ -1303,51 +1304,6 @@ export function EmptyState({
       )}
       {action ? <View style={styles.emptyAction}>{action}</View> : null}
     </View>
-  );
-}
-
-export function StatCard({
-  icon,
-  label,
-  value,
-  onPress,
-}: {
-  icon: IconName;
-  label: string;
-  value: number | string;
-  onPress?: () => void;
-}) {
-  const { colors } = useTheme();
-  const body = (
-    <>
-      <View style={[styles.statIcon, { backgroundColor: colors.primaryTint }]}>
-        <Icon name={icon} size={17} color={colors.primary} />
-      </View>
-      <Text style={[styles.statValue, { color: colors.text }]}>{value}</Text>
-      <Text style={[styles.statLabel, { color: colors.muted }]}>{label}</Text>
-    </>
-  );
-  const cardStyle = [
-    styles.statCard,
-    {
-      backgroundColor: colors.surface,
-      borderColor: colors.border,
-      shadowColor: colors.shadowColor,
-      elevation: 0,
-    },
-  ];
-  return onPress ? (
-    <ScalePressable
-      scaleTo={0.97}
-      containerStyle={styles.statCardOuter}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [...cardStyle, pressed && { backgroundColor: colors.surfaceSubtle }]}
-    >
-      {body}
-    </ScalePressable>
-  ) : (
-    <View style={[styles.statCardOuter, ...cardStyle]}>{body}</View>
   );
 }
 
@@ -1975,34 +1931,6 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 14, fontWeight: "600", textAlign: "center" },
   emptyText: { fontSize: 12, lineHeight: 17, textAlign: "center" },
   emptyAction: { marginTop: 4 },
-  statCardOuter: {
-    flexBasis: "30%",
-    flexGrow: 1,
-  },
-  statCard: {
-    borderRadius: radius.card,
-    borderWidth: 1,
-    padding: 10,
-    gap: 2,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.02,
-    shadowRadius: 2,
-  },
-  statIcon: {
-    width: 24,
-    height: 24,
-    borderRadius: radius.md,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 4,
-  },
-  statValue: {
-    fontSize: 19,
-    fontWeight: "600",
-    letterSpacing: -0.3,
-    fontVariant: ["tabular-nums"],
-  },
-  statLabel: { fontSize: 11, fontWeight: "500" },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",

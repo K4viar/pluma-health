@@ -217,7 +217,7 @@ function EncounterEditor({
         )}
         <Section title="Atendimento em andamento">
           <Section title="Uso de IA">
-            {encounter.aiPreference && !aiOpen ? (
+            {canWrite && encounter.aiPreference && !aiOpen ? (
               <>
                 <Message>
                   {aiOptions.find(([value]) => value === encounter.aiPreference)?.[1]}
@@ -268,7 +268,7 @@ function EncounterEditor({
                     <Message>{encounter.aiDecisionSupportNote}</Message>
                   ))}
                 {preference.error && <Message error>{preference.error.message}</Message>}
-                {encounter.aiPreference && (
+                {canWrite && encounter.aiPreference && (
                   <Action label="Recolher uso de IA" secondary onPress={() => setAiOpen(false)} />
                 )}
               </>

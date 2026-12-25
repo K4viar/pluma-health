@@ -15,7 +15,7 @@ export function NetworkSettings({
   return (
     <Panel>
       <details>
-        <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 text-sm font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+        <summary className="min-h-9 cursor-pointer rounded-sm py-1 text-sm font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
           Detalhes técnicos
         </summary>
         <dl className="mt-2 divide-y divide-clinical-border/60 text-xs">

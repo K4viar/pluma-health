@@ -28,7 +28,11 @@ import { Button, EmptyState, Field, Input, Select } from "../../components/ui/pr
 import { CalculatorFavoriteButton } from "./calculator-favorite-button";
 
 const route = getRouteApi("/calculators");
-const viewLabels = { all: "Todas", favorites: "Favoritas", recent: "Recentes" };
+const viewOptions = [
+  ["all", "Todas"],
+  ["favorites", "Favoritas"],
+  ["recent", "Recentes"],
+] as const;
 
 export function MedCalcHubPage() {
   const search = route.useSearch();
@@ -150,33 +154,28 @@ export function MedCalcHubPage() {
             />
           </span>
         </Field>
-        <div
-          role="group"
-          aria-label="Exibir calculadoras"
-          className="relative flex flex-wrap gap-1 rounded-lg bg-clinical-surface-subtle p-1"
-        >
+        <fieldset className="relative flex flex-wrap gap-1 rounded-lg border-0 bg-clinical-surface-subtle p-1">
+          <legend className="sr-only">Exibir calculadoras</legend>
           <SlidingIndicator
             activeKey={view}
             className="rounded-md bg-clinical-surface-elevated soft-shadow"
           />
-          {(Object.entries(viewLabels) as Array<[keyof typeof viewLabels, string]>).map(
-            ([value, label]) => (
-              <Button
-                key={value}
-                data-slide-key={value}
-                type="button"
-                variant="ghost"
-                className={`relative z-10 ${view === value ? "font-semibold text-clinical-text" : "text-clinical-muted"}`}
-                aria-pressed={view === value}
-                onClick={() => setFilters({ view: value === "all" ? undefined : value })}
-              >
-                {label}
-              </Button>
-            ),
-          )}
-        </div>
+          {viewOptions.map(([value, label]) => (
+            <Button
+              key={value}
+              data-slide-key={value}
+              type="button"
+              variant="ghost"
+              className={`relative z-10 ${view === value ? "font-semibold text-clinical-text" : "text-clinical-muted"}`}
+              aria-pressed={view === value}
+              onClick={() => setFilters({ view: value === "all" ? undefined : value })}
+            >
+              {label}
+            </Button>
+          ))}
+        </fieldset>
         <details open={Boolean(search.category || search.intent)}>
-          <summary className="flex min-h-10 cursor-pointer items-center text-sm font-medium">
+          <summary className="min-h-10 cursor-pointer py-2 text-sm font-medium">
             Filtrar
             {search.category || search.intent
               ? ` \u00b7 ${(search.category ? 1 : 0) + (search.intent ? 1 : 0)} ativo${search.category && search.intent ? "s" : ""}`

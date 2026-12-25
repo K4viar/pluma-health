@@ -240,9 +240,13 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
 
 function conflictValueLines(value: unknown): string {
   if (value === null || value === undefined) return "Sem valor registrado";
-  if (typeof value !== "object") return String(value);
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value !== "object") return "—";
   if (Array.isArray(value)) return value.map(conflictValueLines).join(", ");
-  const entries = Object.entries(value as Record<string, unknown>);
+  const entries = Object.entries(value);
   if (!entries.length) return "Sem campos preenchidos";
   return entries
     .map(([field, fieldValue]) => {
@@ -251,9 +255,7 @@ function conflictValueLines(value: unknown): string {
         .replace(/[_-]+/gu, " ")
         .replace(/^./u, (initial) => initial.toLocaleUpperCase("pt-BR"));
       const text =
-        fieldValue === null || typeof fieldValue !== "object"
-          ? String(fieldValue ?? "—")
-          : conflictValueLines(fieldValue);
+        fieldValue === null || fieldValue === undefined ? "—" : conflictValueLines(fieldValue);
       return `${label}: ${text}`;
     })
     .join("\n");

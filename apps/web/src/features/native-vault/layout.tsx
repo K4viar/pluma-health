@@ -16,6 +16,7 @@ import { lockErrorMessage } from "../../components/lock-feedback";
 import { Button, LoadingNotice } from "../../components/ui/primitives";
 import { nativeVault, NativeVaultHttpError } from "../../lib/api/native-vault";
 import { clearNativePrivateQueries, nativeKeys } from "../../lib/native-private-state";
+import { authErrorMessage } from "../auth/auth-error";
 import { LoginForm } from "../auth/login-form";
 import { loginTitle } from "../use-login-profile";
 import { SetupForm } from "../auth/setup-form";
@@ -283,7 +284,7 @@ export function NativeVaultLayout() {
           className="fixed bottom-4 left-4 right-4 rounded-md bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
           role="alert"
         >
-          {lockErrorMessage("vault")}
+          {authErrorMessage(lock.error, lockErrorMessage("vault"))}
         </p>
       ) : null}
     </NativeSessionContext.Provider>

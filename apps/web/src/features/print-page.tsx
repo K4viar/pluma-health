@@ -283,7 +283,7 @@ function FormalPrintPage({ kind, id, epoch }: { kind: FormalKind; id: string; ep
           )}
           {historicalArchived.length > 0 && (
             <details className="grid gap-3 rounded-lg border border-clinical-border p-3">
-              <summary className="flex min-h-10 cursor-pointer list-none items-center rounded-sm font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+              <summary className="min-h-10 cursor-pointer rounded-sm py-2 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
                 Versões assinadas anteriores ({historicalArchived.length})
               </summary>
               <div className="mt-3 grid gap-3">

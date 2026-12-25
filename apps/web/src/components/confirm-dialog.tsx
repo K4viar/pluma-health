@@ -46,7 +46,7 @@ export function ConfirmDialog({
         <Button
           type="button"
           variant="secondary"
-          data-dialog-initial-focus={tone === "danger" ? "" : undefined}
+          data-dialog-initial-focus=""
           disabled={pending}
           onClick={onCancel}
         >
@@ -55,7 +55,6 @@ export function ConfirmDialog({
         <Button
           type="button"
           variant={tone}
-          data-dialog-initial-focus={tone === "primary" ? "" : undefined}
           disabled={pending}
           aria-busy={pending}
           onClick={onConfirm}

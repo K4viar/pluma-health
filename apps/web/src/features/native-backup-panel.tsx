@@ -443,7 +443,7 @@ export function NativeBackupPanel() {
       )}
       {policy.data && !managed ? (
         <details className="grid gap-3">
-          <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+          <summary className="min-h-9 cursor-pointer rounded-sm py-1 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
             Avançado: rotinas, agendas, espelhos e retenção
           </summary>
           <BackupPolicyForm
@@ -565,7 +565,7 @@ function JobRow({
       ) : null}
       {job.result?.type === "snapshot" ? (
         <details className="mt-1 text-xs text-clinical-muted">
-          <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+          <summary className="min-h-9 cursor-pointer rounded-sm py-1 focus-visible:outline-2 focus-visible:outline-clinical-primary">
             Detalhes da cópia
           </summary>
           <p className="break-all font-mono">SHA-256: {job.result.sha256}</p>

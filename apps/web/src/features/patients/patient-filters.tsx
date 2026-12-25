@@ -108,7 +108,7 @@ export function PatientFilters({
         open={filtersOpen}
         onToggle={(event) => setFiltersOpen(event.currentTarget.open)}
       >
-        <summary className="flex min-h-10 cursor-pointer items-center text-sm font-medium">
+        <summary className="min-h-10 cursor-pointer py-2 text-sm font-medium">
           Filtros{activeFilters ? ` · ${activeFilters} ativo${activeFilters > 1 ? "s" : ""}` : ""}
         </summary>
         <div className="mt-3 grid gap-3">

@@ -2,7 +2,7 @@ import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
 import { Dialog, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Button, Field, Input, Textarea } from "../../components/ui/primitives";
+import { Button, Field, Input } from "../../components/ui/primitives";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 
 export function GroupBadge({ group }: { group: PatientGroup }) {
@@ -119,7 +119,6 @@ export function GroupEditor({
   }, [confirmingRemove]);
   const client = useQueryClient();
   const [name, setName] = useState(group?.name ?? "");
-  const [description, setDescription] = useState(group?.description ?? "");
   const save = useMutation({
     mutationFn: async (remove: boolean) => {
       if (remove && group) {
@@ -129,7 +128,6 @@ export function GroupEditor({
       const input = {
         name: name.trim(),
         color: group?.color ?? "sage",
-        description: description.trim(),
       };
       const result = group
         ? await workspaceApi.updateGroup(group.id, input)
@@ -203,13 +201,6 @@ export function GroupEditor({
               required
               maxLength={120}
               onChange={(event) => setName(event.target.value)}
-            />
-          </Field>
-          <Field label="Descrição">
-            <Textarea
-              value={description}
-              maxLength={300}
-              onChange={(event) => setDescription(event.target.value)}
             />
           </Field>
           {save.error && <p role="alert">{save.error.message}</p>}

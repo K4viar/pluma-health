@@ -68,7 +68,7 @@ export function CalculatorDiscoverySettings() {
             </p>
           )}
           <details className="grid gap-3">
-            <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+            <summary className="min-h-9 cursor-pointer rounded-sm py-1 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
               Calculadoras da descoberta ({data.excludedIds.length} desativadas)
             </summary>
             <Input
