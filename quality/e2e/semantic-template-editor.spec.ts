@@ -15,6 +15,7 @@ test("author a formatted semantic template and persist the field in a dark mobil
   const editor = dialog.getByRole("textbox", { name: "Conteúdo do modelo" });
   await editor.fill("Texto fixo sintético");
   await editor.press("ControlOrMeta+a");
+  await dialog.getByRole("button", { name: "Mais formatação", exact: true }).click();
   await dialog.getByLabel("Fonte", { exact: true }).selectOption("Georgia");
   await expect(editor.locator("span[data-clinical-typography]").first()).toHaveCSS(
     "font-family",

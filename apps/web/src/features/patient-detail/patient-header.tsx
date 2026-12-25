@@ -1,7 +1,14 @@
 import type { AppointmentConflictReview } from "@pluma/contracts/appointment";
 import { ScheduleReviewField, useScheduleReview } from "../agenda/schedule-review";
 import { clinicTimeZone } from "@pluma/shared/agenda-calendar";
-import { Dialog, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, useToast } from "@pluma/ui";
+import {
+  Dialog,
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSubmenu,
+  useToast,
+} from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
@@ -20,13 +27,13 @@ import {
 } from "lucide-react";
 import {
   ActivityIcon,
-  Badge,
   Button,
   Field,
   Input,
   Select,
   Textarea,
 } from "../../components/ui/primitives";
+import { useConfirmDialog } from "../../components/confirm-dialog";
 import { useDialogFocus } from "../../components/use-dialog-focus";
 import {
   createAppointment,
@@ -34,8 +41,10 @@ import {
   exportPatientChart,
   queryKeys,
 } from "../../lib/api";
+import { workspaceApi } from "../../lib/api/workspace-ops";
 import { localDateTimeInput, parseAppointmentStart } from "../agenda/appointment-editor";
 import { downloadJson, formatAge, formatCpf, formatDate, nextReturnStartAt } from "./helpers";
+import { safetyChipAppearance } from "./safety-chip";
 import type { Patient } from "./types";
 
 export function PatientHeader({
@@ -87,6 +96,14 @@ export function PatientHeader({
   const [exportPurpose, setExportPurpose] = useState("");
   const [exportConfirmation, setExportConfirmation] = useState("");
   const [exportAcknowledged, setExportAcknowledged] = useState(false);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const exportCaseMutation = useMutation({
+    mutationFn: () => workspaceApi.exportCase(patient.id),
+    onSuccess: (data) => {
+      downloadJson("resumo-do-caso.json", data);
+      toast({ title: "Resumo do caso exportado", tone: "success" });
+    },
+  });
   const exportMutation = useMutation({
     mutationFn: () => exportPatientChart(patient.id, exportPurpose.trim()),
     onSuccess: (data) => {
@@ -158,16 +175,20 @@ export function PatientHeader({
             <h1 className="min-w-0 break-words font-serif text-xl leading-tight font-medium tracking-[-0.02em] text-clinical-text [overflow-wrap:anywhere] md:text-[22px]">
               {patient.fullName}
             </h1>
-            <Badge tone="blue">{formatAge(patient.dateOfBirth)} anos</Badge>
             {safetyState === "ready" && activeAllergies.length > 0 ? (
               <span className="inline-flex text-[11px]">
-                <SafetyChip tone="red" label="Alergias" entries={activeAllergies} />
+                <SafetyChip category="allergy" label="Alergias" entries={activeAllergies} />
+              </span>
+            ) : null}
+            {safetyState === "ready" && activeAlerts.length > 0 ? (
+              <span className="inline-flex text-[11px]">
+                <SafetyChip category="alert" label="Alertas" entries={activeAlerts} />
               </span>
             ) : null}
           </div>
           <p className="mt-0.5 truncate font-mono text-[11.5px] tabular-nums text-clinical-muted">
-            {formatDate(patient.dateOfBirth)} · {formatCpf(patient.documentId)} ·{" "}
-            {patient.phone || "sem telefone"}
+            {formatAge(patient.dateOfBirth)} anos · {formatDate(patient.dateOfBirth)} ·{" "}
+            {formatCpf(patient.documentId)} · {patient.phone || "sem telefone"}
           </p>
         </div>
         <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
@@ -185,32 +206,43 @@ export function PatientHeader({
                   ) : (
                     <ClipboardList size={14} />
                   )}
-                  {attendPending ? "Abrindo..." : hasActiveEncounter ? "Retomar" : "Atender"}
+                  {attendPending
+                    ? "Abrindo..."
+                    : hasActiveEncounter
+                      ? "Retomar consulta"
+                      : "Iniciar consulta"}
                 </Button>
               )}
               <Button
                 size="sm"
                 variant="secondary"
                 className="shrink-0 whitespace-nowrap"
+                aria-keyshortcuts="Control+k Meta+k"
                 disabled={!encounterContextReady || safetyState !== "ready"}
                 onClick={onOpenOmni}
                 onMouseEnter={onPreloadOmni}
                 onFocus={onPreloadOmni}
               >
-                <Command size={14} />
-                Omni
+                <Command size={14} aria-hidden="true" />
+                Comando rápido
+                <kbd
+                  aria-hidden="true"
+                  className="hidden text-[10px] text-clinical-muted lg:inline"
+                >
+                  Ctrl+K
+                </kbd>
               </Button>
               {safetyState === "ready" && (
                 <Button
                   size="sm"
                   variant="secondary"
-                  aria-label="Adicionar segurança"
+                  aria-label="Adicionar alergia/alerta"
                   aria-haspopup="dialog"
                   onClick={() => setSafetyAddOpen(true)}
                 >
                   <AlertTriangle size={14} />
-                  <span className="hidden sm:inline">Adicionar segurança</span>
-                  <span className="sm:hidden">Segurança</span>
+                  <span className="hidden sm:inline">Adicionar alergia/alerta</span>
+                  <span className="sm:hidden">Alergia/alerta</span>
                 </Button>
               )}
             </>
@@ -254,28 +286,66 @@ export function PatientHeader({
                 <DropdownMenuSeparator />
               </>
             ) : null}
-            {canExport ? (
-              <DropdownMenuItem onClick={() => setExportDialogOpen(true)}>
-                <Download size={14} aria-hidden="true" />
-                Exportar
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem
-              onClick={() => window.open(`/print/patients/${patient.id}/summary`, "_blank")}
+            <DropdownMenuSubmenu
+              side="left"
+              label={
+                <>
+                  <Download size={14} aria-hidden="true" /> Exportar e imprimir
+                </>
+              }
             >
-              <Printer size={14} aria-hidden="true" />
-              Imprimir/PDF
-            </DropdownMenuItem>
+              {canExport ? (
+                <DropdownMenuItem onClick={() => setExportDialogOpen(true)}>
+                  <Download size={14} aria-hidden="true" />
+                  Exportar prontuário
+                </DropdownMenuItem>
+              ) : null}
+              {canWrite ? (
+                <DropdownMenuItem
+                  disabled={exportCaseMutation.isPending}
+                  onClick={async () => {
+                    if (
+                      await confirm({
+                        title: "Exportar resumo sem criptografia?",
+                        description:
+                          "O texto livre pode identificar o paciente. Revise o arquivo antes de compartilhá-lo.",
+                        confirmLabel: "Exportar mesmo assim",
+                        tone: "danger",
+                      })
+                    )
+                      exportCaseMutation.mutate();
+                  }}
+                >
+                  <Download size={14} aria-hidden="true" />
+                  Exportar resumo do caso
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                onClick={() => window.open(`/print/patients/${patient.id}/summary`, "_blank")}
+              >
+                <Printer size={14} aria-hidden="true" />
+                Imprimir/PDF
+              </DropdownMenuItem>
+            </DropdownMenuSubmenu>
           </DropdownMenu>
         </div>
       </div>
       <div className="-mx-3 min-w-0 border-b border-clinical-border bg-clinical-surface px-3 pb-2 md:-mx-4 md:px-4">
         {appointmentMessage ? (
-          <output className="block mt-2 text-sm text-clinical-success-ink">
-            {appointmentMessage}{" "}
-            <Link to="/agenda" search={scheduledReturnDate ? { date: scheduledReturnDate } : {}}>
-              Ver agenda.
-            </Link>
+          <output className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-clinical-success-ink">
+            <span>
+              {appointmentMessage}{" "}
+              <Link to="/agenda" search={scheduledReturnDate ? { date: scheduledReturnDate } : {}}>
+                Ver agenda.
+              </Link>
+            </span>
+            <button
+              type="button"
+              className="font-medium text-clinical-muted underline-offset-2 hover:underline"
+              onClick={() => setAppointmentMessage("")}
+            >
+              Dispensar
+            </button>
           </output>
         ) : null}
         {appointmentMutation.error ? (
@@ -283,31 +353,34 @@ export function PatientHeader({
             Não foi possível agendar o retorno. Revise os dados e tente novamente.
           </p>
         ) : null}
-        {exportMutation.error ? (
+        {exportMutation.error || exportCaseMutation.error ? (
           <p className="mt-2 text-sm text-clinical-danger-ink" role="alert">
             Não foi possível exportar. Nenhum arquivo foi baixado.
           </p>
         ) : null}
+        {confirmDialog}
         {patient.notes ? (
           <p className="mt-2 text-sm text-clinical-warning-ink">{patient.notes}</p>
         ) : null}
-        <div className="grid gap-1.5">
+        <div className="grid min-h-8 content-center gap-1.5">
           {safetyState === "ready" ? (
             <>
               <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
                 {activeAllergies.length === 0 ? (
-                  <SafetyChip tone="red" label="Alergias" entries={activeAllergies} />
+                  <SafetyChip category="allergy" label="Alergias" entries={activeAllergies} />
                 ) : null}
-                <SafetyChip tone="amber" label="Alertas" entries={activeAlerts} />
+                {activeAlerts.length === 0 ? (
+                  <SafetyChip category="alert" label="Alertas" entries={activeAlerts} />
+                ) : null}
                 <SafetyChip
-                  tone="blue"
+                  category="problem"
                   label="Problemas"
                   entries={activeProblems}
                   compact
                   overviewLink={compactSafety}
                 />
                 <SafetyChip
-                  tone="green"
+                  category="medication"
                   label="Medicamentos"
                   entries={activeMedications}
                   compact
@@ -583,25 +656,32 @@ function ExportPatientDialog({
 }
 
 function SafetyChip({
-  tone,
+  category,
   label,
   entries,
   compact = false,
   overviewLink = false,
 }: {
-  tone: "red" | "amber" | "blue" | "green";
+  category: PatientSafetyEntry["category"];
   label: string;
   entries: PatientSafetyEntry[];
   compact?: boolean;
   overviewLink?: boolean;
 }) {
-  const color = {
-    red: "border-clinical-danger/35 bg-clinical-danger-surface text-clinical-danger-ink",
-    amber: "border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink",
-    blue: "border-clinical-info/35 bg-clinical-info-surface text-clinical-info-ink",
-    green: "border-clinical-success/35 bg-clinical-success-surface text-clinical-success-ink",
-  }[tone];
+  const appearance = safetyChipAppearance(category, entries.length);
+  const color =
+    appearance === "alert"
+      ? category === "allergy"
+        ? "border-clinical-danger/35 bg-clinical-danger-surface text-clinical-danger-ink"
+        : "border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink"
+      : "border-clinical-border bg-clinical-surface-subtle text-clinical-text";
   const text = entries.length ? entries.map((entry) => entry.label).join(", ") : "sem registro";
+  if (appearance === "plain")
+    return (
+      <span className="min-w-0 max-w-full whitespace-normal break-words [overflow-wrap:anywhere] px-1.5 py-0.5 text-clinical-muted">
+        <strong>{label}:</strong> {text}
+      </span>
+    );
   if (compact && entries.length > 3 && overviewLink)
     return (
       <a
@@ -672,14 +752,14 @@ function SafetyQuickAdd({
   return (
     <Dialog
       open
-      title="Adicionar segurança"
+      title="Adicionar alergia/alerta"
       description={`${patient.fullName} · ${formatCpf(patient.documentId)}`}
       onClose={() => {
         if (!mutation.isPending) onClose();
       }}
     >
       <fieldset className="grid min-w-0 gap-3 p-5" disabled={mutation.isPending}>
-        <Field label="Tipo de segurança">
+        <Field label="Tipo">
           <Select
             value={category}
             onChange={(event) =>
@@ -696,7 +776,7 @@ function SafetyQuickAdd({
             <option value="alert">Alerta</option>
           </Select>
         </Field>
-        <Field label="Nome do item de segurança">
+        <Field label="Nome">
           <Input
             data-dialog-initial-focus
             value={label}
@@ -704,7 +784,7 @@ function SafetyQuickAdd({
             onChange={(event) => setLabel(event.target.value)}
           />
         </Field>
-        <Field label="Detalhes do item de segurança">
+        <Field label="Detalhes">
           <Input
             value={details}
             placeholder="Reação, dose, observação"
@@ -721,7 +801,9 @@ function SafetyQuickAdd({
             Cancelar
           </Button>
           <Button disabled={!label.trim() || mutation.isPending} onClick={() => mutation.mutate()}>
-            {mutation.isPending ? "Salvando…" : "Salvar"}
+            {mutation.isPending
+              ? "Adicionando…"
+              : `Adicionar ${{ allergy: "alergia", problem: "problema", medication: "medicamento", alert: "alerta" }[category]}`}
           </Button>
         </div>
       </fieldset>

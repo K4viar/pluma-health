@@ -253,7 +253,7 @@ export function AnimatedDialogCard({
             {
               scale: progress.interpolate({
                 inputRange: [0, 1],
-                outputRange: [0.95, 1],
+                outputRange: [0.98, 1],
               }),
             },
           ],

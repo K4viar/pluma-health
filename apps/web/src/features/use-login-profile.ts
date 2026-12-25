@@ -48,3 +48,11 @@ export function useLoginProfile(data?: {
       setSelection({ profileId: profileLocal.id, method }),
   };
 }
+
+export function loginTitle(
+  profiles: { profiles: readonly PublicAuthProfile[]; profileSelectorEnabled: boolean } | undefined,
+): string {
+  if (profiles?.profileSelectorEnabled === false) return "Entrar no prontuário";
+  if (profiles?.profiles.length === 1) return "Entrar no prontuário";
+  return "Selecionar perfil";
+}

@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Star } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { DropdownMenu, DropdownMenuItem, runOptimistic, useToast } from "@pluma/ui";
+import { ArrowDown, ArrowUp, Ellipsis, Star } from "lucide-react";
 import { useCallback, useDeferredValue, useId, useRef, useState } from "react";
 import { clinicalVisitTypes, type DocumentTemplate } from "@pluma/contracts/clinical/library";
 import type { RichTextContent } from "@pluma/contracts/consultation";
@@ -25,6 +26,7 @@ import {
   updateTemplateSection,
   type TemplateSection as Block,
 } from "@pluma/client-runtime/template-sections";
+import { snapshotIsDirty } from "../../components/modal-discard";
 import {
   ClinicalEditor,
   flushClinicalEditor,
@@ -35,7 +37,6 @@ import {
   EmptyState,
   Field,
   Input,
-  LoadingNotice,
   SectionHeader,
   Select,
   Textarea,
@@ -58,6 +59,7 @@ import {
   useLibraryKey,
   useLibraryWrite,
 } from "./library-controls";
+import { CardsSkeleton } from "../ui-feedback";
 
 const templateVariableLabels: Partial<
   Record<(typeof CLINICAL_TEMPLATE_VARIABLES)[number]["key"], string>
@@ -76,6 +78,47 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
   const { canWrite, canManage } = useLibraryAccess();
   const key = useLibraryKey();
   const write = useLibraryWrite();
+  const client = useQueryClient();
+  const { toast } = useToast();
+  const [pendingFavorites, setPendingFavorites] = useState<ReadonlySet<string>>(new Set());
+  // Optimistic favorite (details #23): the star flips at once, persistence
+  // runs in the background, and a failure rolls the star back with a visible
+  // error. Reversible and non-clinical; signing/issuing never work this way.
+  const toggleFavorite = (item: DocumentTemplate) => {
+    if (pendingFavorites.has(item.id)) return;
+    setPendingFavorites((current) => new Set(current).add(item.id));
+    void runOptimistic({
+      apply: () => {
+        const snapshot = client.getQueriesData<DocumentTemplate[]>({
+          queryKey: [...key, "templates"],
+        });
+        client.setQueriesData<DocumentTemplate[]>({ queryKey: [...key, "templates"] }, (current) =>
+          current?.map((row) =>
+            row.id === item.id ? { ...row, isFavorite: !item.isFavorite } : row,
+          ),
+        );
+        return snapshot;
+      },
+      rollback: (snapshot) => {
+        for (const [queryKey, data] of snapshot) client.setQueryData(queryKey, data);
+      },
+      persist: async () => {
+        await updateLibraryTemplate(item.id, { isFavorite: !item.isFavorite });
+        await client.invalidateQueries({ queryKey: key });
+      },
+      onError: () =>
+        toast({
+          title: "Não foi possível atualizar o favorito. A alteração foi desfeita.",
+          tone: "danger",
+        }),
+    }).finally(() =>
+      setPendingFavorites((current) => {
+        const next = new Set(current);
+        next.delete(item.id);
+        return next;
+      }),
+    );
+  };
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [specialty, setSpecialty] = useState("");
@@ -97,6 +140,18 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
   const filtered = useQuery({
     queryKey: [...key, "templates", filters],
     queryFn: () => listLibraryTemplates(filters),
+    // Keep the previous cards while filtering instead of blanking the list;
+    // never across an access-scope (epoch) or trash-view change.
+    placeholderData: (previous, previousQuery) => {
+      const prevFilters = previousQuery?.queryKey[4];
+      return previousQuery?.queryKey[1] === key[1] &&
+        typeof prevFilters === "object" &&
+        prevFilters !== null &&
+        "trashed" in prevFilters &&
+        prevFilters.trashed === trashed
+        ? previous
+        : undefined;
+    },
     enabled: Boolean(
       deferred || category || specialty || favorites || trashed || sort !== "recent",
     ),
@@ -174,34 +229,93 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
           Lixeira
         </Button>
       </div>
-      <LibraryError error={rows.error ?? write.error} />
-      {rows.isPending ? <LoadingNotice kind="load">Carregando modelos…</LoadingNotice> : null}
-      {rows.data?.length === 0 ? <EmptyState>Nenhum modelo encontrado.</EmptyState> : null}
+      <LibraryError
+        error={rows.error ?? write.error}
+        message={
+          rows.error
+            ? "Não foi possível carregar os modelos."
+            : "Não foi possível salvar a alteração no modelo."
+        }
+        onRetry={rows.error ? () => void rows.refetch() : undefined}
+      />
+      {rows.isPending && !rows.data ? (
+        <CardsSkeleton
+          label="Carregando modelos"
+          className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3"
+        />
+      ) : null}
+      {rows.isFetching && rows.data ? (
+        <output className="text-xs text-clinical-muted">Atualizando modelos…</output>
+      ) : null}
+      {!rows.isPending && rows.data?.length === 0 ? (
+        <EmptyState>
+          <p>Nenhum modelo encontrado.</p>
+          {deferred || category || specialty || favorites || trashed || sort !== "recent" ? (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setSearch("");
+                setCategory("");
+                setSpecialty("");
+                setFavorites(false);
+                setTrashed(false);
+                setSort("recent");
+              }}
+            >
+              Limpar filtros
+            </Button>
+          ) : canWrite ? (
+            <Button variant="secondary" onClick={() => setEditor({})}>
+              Criar primeiro modelo
+            </Button>
+          ) : null}
+        </EmptyState>
+      ) : null}
+      {rows.data?.some((item) => item.purposeTemplate || item.category === "Documento") ? (
+        <p className="text-xs text-clinical-muted">
+          Modelos de finalidade fixa devem ser usados pelo formulário específico do atendimento.
+          Modelos de texto da categoria Documento são para registro interno e não estabelecem
+          finalidade de emissão.
+        </p>
+      ) : null}
       <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         {rows.data?.map((item) => {
           const manage = canWrite && (item.isBuiltin || canManage(item));
           return (
-            <LibraryCard key={item.id}>
+            <LibraryCard
+              key={item.id}
+              onOpen={trashed ? undefined : () => setEditor({ item, preview: true })}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="text-xs text-clinical-muted">
                     {[item.category, item.specialty].filter(Boolean).join(" · ")}
                   </p>
-                  <h3 className="mt-1 font-semibold">{item.title}</h3>
+                  <h3 className="mt-1 font-semibold">
+                    {trashed ? (
+                      item.title
+                    ) : (
+                      <button
+                        type="button"
+                        className="inline-flex min-h-10 items-center rounded text-left hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                        onClick={() => setEditor({ item, preview: true })}
+                      >
+                        {item.title}
+                      </button>
+                    )}
+                  </h3>
                 </div>
                 {canWrite && !trashed ? (
                   <Button
                     variant="ghost"
+                    size="icon"
                     aria-label={
                       item.isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos"
                     }
                     aria-pressed={item.isFavorite}
-                    disabled={write.isPending}
-                    onClick={() =>
-                      write.mutate({
-                        run: () => updateLibraryTemplate(item.id, { isFavorite: !item.isFavorite }),
-                      })
-                    }
+                    aria-busy={pendingFavorites.has(item.id)}
+                    disabled={pendingFavorites.has(item.id)}
+                    onClick={() => toggleFavorite(item)}
                   >
                     <Star
                       size={18}
@@ -217,13 +331,7 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
               ) : null}
               {item.purposeTemplate && (
                 <p className="text-xs text-clinical-info-ink">
-                  Modelo de finalidade fixa · v{item.purposeTemplate.version}. Use o formulário
-                  específico do atendimento.
-                </p>
-              )}
-              {!item.purposeTemplate && item.category === "Documento" && (
-                <p className="text-xs text-clinical-muted">
-                  Modelo de texto para registro interno; não estabelece finalidade de emissão.
+                  Modelo de finalidade fixa · v{item.purposeTemplate.version}
                 </p>
               )}
               {item.isDefault && !trashed ? (
@@ -235,24 +343,30 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                     <Button
                       variant="secondary"
                       disabled={write.isPending}
-                      onClick={() => write.mutate({ run: () => restoreLibraryTemplate(item.id) })}
+                      onClick={() =>
+                        write.mutate({
+                          run: () => restoreLibraryTemplate(item.id),
+                          success: "Modelo restaurado para a biblioteca.",
+                        })
+                      }
                     >
                       Restaurar
                     </Button>
                   ) : null
-                ) : (
-                  <>
-                    <Button variant="ghost" onClick={() => setEditor({ item, preview: true })}>
-                      Visualizar
-                    </Button>
+                ) : manage || (canWrite && !item.purposeTemplate) ? (
+                  <DropdownMenu
+                    label={`Mais ações do modelo ${item.title}`}
+                    align="start"
+                    trigger={<Ellipsis size={19} aria-hidden="true" />}
+                    triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
+                  >
                     {manage && !item.purposeTemplate ? (
-                      <Button variant="ghost" onClick={() => setEditor({ item })}>
+                      <DropdownMenuItem onClick={() => setEditor({ item })}>
                         Editar
-                      </Button>
+                      </DropdownMenuItem>
                     ) : null}
                     {canWrite && !item.purposeTemplate ? (
-                      <Button
-                        variant="ghost"
+                      <DropdownMenuItem
                         disabled={write.isPending}
                         onClick={() =>
                           write.mutate({
@@ -262,11 +376,10 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                         }
                       >
                         {item.isDefault ? "Remover padrão" : "Definir como padrão"}
-                      </Button>
+                      </DropdownMenuItem>
                     ) : null}
                     {manage && item.scope === "personal" ? (
-                      <Button
-                        variant="ghost"
+                      <DropdownMenuItem
                         disabled={write.isPending}
                         onClick={() =>
                           write.mutate({
@@ -274,16 +387,16 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                           })
                         }
                       >
-                        Tornar da organização
-                      </Button>
+                        Tornar da clínica
+                      </DropdownMenuItem>
                     ) : null}
                     {manage ? (
-                      <Button variant="ghost" onClick={() => setRemove(item)}>
+                      <DropdownMenuItem onClick={() => setRemove(item)}>
                         Enviar para lixeira
-                      </Button>
+                      </DropdownMenuItem>
                     ) : null}
-                  </>
-                )}
+                  </DropdownMenu>
+                ) : null}
               </div>
             </LibraryCard>
           );
@@ -370,6 +483,7 @@ function TemplateEditor({
   const [fieldLabel, setFieldLabel] = useState("");
   const [fieldKind, setFieldKind] = useState<ClinicalTemplateFieldKind>("narrative");
   const [fieldInstruction, setFieldInstruction] = useState("");
+  const [editorEdited, setEditorEdited] = useState(false);
   const formId = useId();
   const editorRef = useRef<Editor | null>(null);
   const captureEditor = useCallback((editor: Editor | null) => {
@@ -389,6 +503,26 @@ function TemplateEditor({
   const validFields =
     fields.length === countClinicalTemplateFields(contentJson) &&
     new Set(fields.map(({ id }) => id)).size === fields.length;
+  const [initialSnapshot] = useState(() => ({
+    title,
+    category,
+    specialty,
+    description,
+    workflow,
+    contentJson,
+  }));
+  const dirty =
+    editorEdited ||
+    fieldLabel !== "" ||
+    fieldInstruction !== "" ||
+    snapshotIsDirty(initialSnapshot, {
+      title,
+      category,
+      specialty,
+      description,
+      workflow,
+      contentJson,
+    });
   const canSave = Boolean(
     !write.isPending && title.trim() && category.trim() && hasContent && validFields,
   );
@@ -423,6 +557,7 @@ function TemplateEditor({
       title={item ? "Editar modelo" : "Novo modelo"}
       onClose={onClose}
       busy={write.isPending}
+      dirty={dirty}
     >
       <div className="grid gap-4">
         <form
@@ -715,6 +850,9 @@ function TemplateEditor({
             value={draft.document}
             onChange={(document) => setDraft({ mode: "rich", document })}
             onEdit={() => {
+              // Synchronous dirty flag: onChange is debounced, so Esc right
+              // after typing must still ask before discarding.
+              setEditorEdited(true);
               if (!hasContent) flushClinicalEditor(editorRef.current);
             }}
             onReady={captureEditor}

@@ -2,7 +2,7 @@ import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encou
 import { labAnalyteLabel, labValueLabel } from "@pluma/client-runtime/lab-review";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import type {
   listCertificates,
   listConsultations,
@@ -11,7 +11,6 @@ import type {
   listPrescriptions,
 } from "../../lib/api";
 import {
-  Badge,
   Button,
   EmptyState,
   Field,
@@ -20,6 +19,7 @@ import {
   SectionHeader,
   Select,
 } from "../../components/ui/primitives";
+import { ClickableItem } from "../../components/ui/clickable-item";
 import { certificateLabel, formatDate, formatDateTime } from "./helpers";
 
 export function TimelinePanel({
@@ -41,6 +41,7 @@ export function TimelinePanel({
   acceptedScores: PatientLongitudinalContext["acceptedScores"];
   certificates: Awaited<ReturnType<typeof listCertificates>>["medicalCertificates"];
 }) {
+  const navigate = useNavigate();
   const [typeFilter, setTypeFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(20);
@@ -52,12 +53,14 @@ export function TimelinePanel({
     searchText: string;
     body: ReactNode;
     action?: ReactNode;
+    encounterId?: string;
   }> = [
     ...consultations.map((item) => ({
       id: item.id,
       date: item.consultationDate,
       title: item.title || "Atendimento",
       type: "Consulta",
+      encounterId: item.id,
       action: (
         <Link
           to="/patients/$patientId"
@@ -145,10 +148,7 @@ export function TimelinePanel({
 
   return (
     <Panel>
-      <SectionHeader
-        title="Linha do tempo"
-        description="Registros clínicos em ordem cronológica, dos mais recentes aos mais antigos."
-      />
+      <SectionHeader title="Linha do tempo" />
       <div className="mb-4 grid gap-3 sm:grid-cols-[12rem_1fr]">
         <Field label="Tipo de registro">
           <Select
@@ -198,28 +198,42 @@ export function TimelinePanel({
           <p className="text-xs text-clinical-muted">
             Mostrando {visibleItems.length} de {filteredItems.length} registro(s)
           </p>
-          {visibleItems.map((item) => (
-            <article
-              key={`${item.type}-${item.id}`}
-              className="rounded-md border border-clinical-border bg-clinical-surface p-3"
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Badge>{item.type}</Badge>
-                  <h3 className="min-w-0 break-words text-sm font-semibold text-clinical-text [overflow-wrap:anywhere]">
-                    {item.title}
-                  </h3>
+          {visibleItems.map((item) => {
+            const encounterId = item.encounterId;
+            return (
+              <ClickableItem
+                as="article"
+                key={`${item.type}-${item.id}`}
+                className="rounded-md border border-clinical-border bg-clinical-surface p-3"
+                onActivate={
+                  encounterId
+                    ? () =>
+                        void navigate({
+                          to: "/patients/$patientId",
+                          params: { patientId },
+                          search: { tab: "consulta", encounterId },
+                        })
+                    : undefined
+                }
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="text-xs font-medium text-clinical-muted">{item.type}</span>
+                    <h3 className="min-w-0 break-words text-sm font-semibold text-clinical-text [overflow-wrap:anywhere]">
+                      {item.title}
+                    </h3>
+                  </div>
+                  <time className="text-xs tabular-nums text-clinical-muted" dateTime={item.date}>
+                    {item.date.length === 10 ? formatDate(item.date) : formatDateTime(item.date)}
+                  </time>
                 </div>
-                <time className="text-xs tabular-nums text-clinical-muted" dateTime={item.date}>
-                  {item.date.length === 10 ? formatDate(item.date) : formatDateTime(item.date)}
-                </time>
-              </div>
-              <div className="mt-2 break-words text-sm text-clinical-text [overflow-wrap:anywhere]">
-                {item.body}
-              </div>
-              {item.action ? <div className="mt-2">{item.action}</div> : null}
-            </article>
-          ))}
+                <div className="mt-2 break-words text-sm text-clinical-text [overflow-wrap:anywhere]">
+                  {item.body}
+                </div>
+                {item.action ? <div className="mt-2">{item.action}</div> : null}
+              </ClickableItem>
+            );
+          })}
           {visibleItems.length < filteredItems.length ? (
             <Button variant="secondary" onClick={() => setVisibleLimit(visibleLimit + 20)}>
               Mostrar mais registros

@@ -1,6 +1,7 @@
 import {
   CATALOG,
-  isFuzzySearchReady,
+  canUseFuzzySearch,
+  getFuzzySearchStatus,
   loadFuzzySearch,
   searchCatalog,
   subscribeFuzzySearchReady,
@@ -42,21 +43,26 @@ export function CalculatorQuickSearch({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
-  const isFuzzyReady = useSyncExternalStore(
+  const fuzzyStatus = useSyncExternalStore(
     subscribeFuzzySearchReady,
-    isFuzzySearchReady,
-    () => false,
+    getFuzzySearchStatus,
+    () => "idle" as const,
   );
   const results = !isOpen
     ? []
     : query.trim()
       ? searchCatalog(CATALOG, { search: query, category: null })
       : frequentTools(preferences).map((entry) => ({ entry, approximate: false }));
+  const wantsFuzzy = query.trim().length > 0 && canUseFuzzySearch(query);
+  const searchingSuggestions =
+    wantsFuzzy && results.length === 0 && (fuzzyStatus === "idle" || fuzzyStatus === "loading");
+  const fuzzyFailed = wantsFuzzy && results.length === 0 && fuzzyStatus === "failed";
+  const loadingPreferences = !query.trim() && !preferences.loaded && results.length === 0;
   useEffect(() => {
-    if (isOpen && !isFuzzyReady) {
+    if (isOpen && fuzzyStatus === "idle") {
       void loadFuzzySearch().catch(() => {});
     }
-  }, [isOpen, isFuzzyReady]);
+  }, [isOpen, fuzzyStatus]);
   const selectedIndex = Math.min(activeIndex, results.length - 1);
   const open = useCallback(() => {
     if (dialogRef.current?.open) return;
@@ -66,6 +72,9 @@ export function CalculatorQuickSearch({
     suppressCloseFocusRef.current = false;
     setQuery("");
     setActiveIndex(0);
+    if (getFuzzySearchStatus() === "failed") {
+      void loadFuzzySearch().catch(() => {});
+    }
     dialogRef.current?.showModal();
     setIsOpen(true);
     inputRef.current?.focus();
@@ -79,7 +88,10 @@ export function CalculatorQuickSearch({
           !!target.closest(
             'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
           ));
-      if (!isQuickSearchShortcut(event, editable)) return;
+      // Never stack quick search over an open modal (e.g. NIHSS patient mode).
+      const modalOpen =
+        document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') !== null;
+      if (!isQuickSearchShortcut(event, editable, modalOpen)) return;
       event.preventDefault();
       open();
     };
@@ -127,7 +139,7 @@ export function CalculatorQuickSearch({
         type="button"
         onClick={open}
         aria-keyshortcuts="Control+k Meta+k"
-        className="btn-tactile btn-surface-press inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
+        className="btn-tactile btn-surface-press inline-flex min-h-10 cursor-pointer lg:min-h-8 items-center gap-1.5 rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
       >
         <Search className="size-3.5 text-clinical-muted" aria-hidden="true" /> Buscar
         <kbd
@@ -152,7 +164,7 @@ export function CalculatorQuickSearch({
           const target = openerRef.current?.isConnected ? openerRef.current : triggerRef.current;
           target?.focus();
         }}
-        className="app-dialog-persistent m-auto max-h-[85dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-hidden rounded-xl border border-[var(--clinical-border)] bg-[var(--clinical-surface)] p-0 text-clinical-text shadow-xl backdrop:bg-clinical-text/50 open:flex open:flex-col"
+        className="app-dialog-persistent mx-auto mt-[8dvh] mb-auto h-[min(34rem,85dvh)] w-[calc(100%_-_2rem)] max-w-lg overflow-hidden rounded-xl border border-[var(--clinical-border)] bg-[var(--clinical-surface)] p-0 text-clinical-text shadow-xl backdrop:bg-clinical-text/50 open:flex open:flex-col"
       >
         <div className="flex shrink-0 flex-col px-4 pt-2">
           <div className="flex items-center justify-between gap-2">
@@ -215,12 +227,21 @@ export function CalculatorQuickSearch({
             }}
             className="w-full rounded-lg border border-[var(--clinical-border)] bg-transparent p-3"
           />
-          <p aria-live="polite" className="py-2 text-sm text-clinical-muted">
-            {query.trim()
-              ? `${results.length} ${results.length === 1 ? "resultado" : "resultados"}`
-              : results.length
-                ? "Favoritas e recentes"
-                : "Digite o nome de uma ferramenta ou uma sigla."}
+          <p
+            aria-live="polite"
+            className="flex min-h-9 items-center py-2 text-sm text-clinical-muted"
+          >
+            {searchingSuggestions
+              ? "Buscando…"
+              : loadingPreferences
+                ? "Carregando favoritas e recentes…"
+                : fuzzyFailed
+                  ? "0 resultados (sugestões aproximadas indisponíveis)"
+                  : query.trim()
+                    ? `${results.length} ${results.length === 1 ? "resultado" : "resultados"}`
+                    : results.length
+                      ? "Favoritas e recentes"
+                      : "Digite o nome de uma ferramenta ou uma sigla."}
           </p>
         </div>
         {/* oxlint-disable jsx-a11y/prefer-tag-over-role -- Native selects cannot contain calculator links with modified-click behavior. */}
@@ -229,7 +250,7 @@ export function CalculatorQuickSearch({
           id="quick-search-results"
           role="listbox"
           aria-label="Calculadoras"
-          className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-2"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-2"
         >
           {results.map(({ entry, approximate }, index) => (
             <div
@@ -273,17 +294,30 @@ export function CalculatorQuickSearch({
           ))}
         </div>
         {/* oxlint-enable jsx-a11y/prefer-tag-over-role */}
-        {query.trim() && !results.length ? (
-          <button
-            type="button"
-            className="mx-4 mb-3 min-h-11 self-start rounded-md px-2 text-sm font-semibold text-sage-800 hover:underline dark:text-sage-200"
-            onClick={() => {
-              setSearch("");
-              inputRef.current?.focus();
-            }}
-          >
-            Limpar busca
-          </button>
+        {query.trim() && !results.length && !searchingSuggestions ? (
+          <div className="flex h-14 shrink-0 flex-wrap items-center gap-2 px-4">
+            <button
+              type="button"
+              className="min-h-11 rounded-md px-2 text-sm font-semibold text-sage-800 hover:underline dark:text-sage-200"
+              onClick={() => {
+                setSearch("");
+                inputRef.current?.focus();
+              }}
+            >
+              Limpar busca
+            </button>
+            {fuzzyFailed ? (
+              <button
+                type="button"
+                className="min-h-11 rounded-md px-2 text-sm font-medium text-clinical-muted hover:text-clinical-text hover:underline"
+                onClick={() => {
+                  void loadFuzzySearch().catch(() => {});
+                }}
+              >
+                Tentar sugestões novamente
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </dialog>
     </>

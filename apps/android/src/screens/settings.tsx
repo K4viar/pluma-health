@@ -32,11 +32,14 @@ const pages = [
 >;
 type PageId = (typeof pages)[number][0];
 const groups: ReadonlyArray<{ title: string; ids: readonly PageId[] }> = [
-  { title: "Geral, segurança e IA", ids: ["profile", "clinic", "vault", "ai", "telemetry"] },
+  {
+    title: "Geral, segurança e IA",
+    ids: ["profile", "clinic", "preferences", "vault", "ai", "telemetry"],
+  },
   { title: "Agenda e disponibilidade", ids: ["schedule", "services"] },
   {
     title: "Equipe, dispositivos e integrações",
-    ids: ["preferences", "team", "pairing", "integrations"],
+    ids: ["team", "pairing", "integrations"],
   },
   { title: "Backup e dados", ids: ["backups", "trash"] },
 ];
@@ -115,11 +118,7 @@ export function Settings(props: ScreenProps & { initialPage?: PageId }) {
     );
   }
   return (
-    <Screen
-      title="Configurações"
-      icon="settings"
-      subtitle="Perfil, clínica, segurança e integrações."
-    >
+    <Screen title="Configurações" hideTitle icon="settings">
       <AppearanceSection />
       {groups.map((group) => {
         const items = group.ids.flatMap((id) => allowed.filter(([candidate]) => candidate === id));
@@ -156,7 +155,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
-    minHeight: 38,
+    minHeight: 44,
     borderRadius: 7,
   },
   themePillText: { fontSize: 13 },

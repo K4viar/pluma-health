@@ -4,12 +4,10 @@ import {
   NAVIGATION_CATEGORY_LABELS,
   canUseFuzzySearch,
   clearRecentCalculators,
-  formatCalculatorIntent,
-  formatNavigationCategory,
   hubHistoryState,
   hubReturnFocusId,
   parseHubSearch,
-  isFuzzySearchReady,
+  getFuzzySearchStatus,
   isUnmodifiedPrimaryClick,
   loadFuzzySearch,
   parseHubReturn,
@@ -25,6 +23,7 @@ import {
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { SlidingIndicator } from "@pluma/ui";
 import { Button, EmptyState, Field, Input, Select } from "../../components/ui/primitives";
 import { CalculatorFavoriteButton } from "./calculator-favorite-button";
 
@@ -39,15 +38,16 @@ export function MedCalcHubPage() {
   const query = search.q ?? "";
   const view = search.view ?? "all";
   const inputRef = useRef<HTMLInputElement>(null);
-  const fuzzyReady = useSyncExternalStore(
+  const fuzzyStatus = useSyncExternalStore(
     subscribeFuzzySearchReady,
-    isFuzzySearchReady,
-    () => false,
+    getFuzzySearchStatus,
+    () => "idle" as const,
   );
+  const fuzzyReady = fuzzyStatus === "ready";
   const wantsFuzzy = canUseFuzzySearch(query);
   useEffect(() => {
-    if (wantsFuzzy && !fuzzyReady) void loadFuzzySearch().catch(() => {});
-  }, [wantsFuzzy, fuzzyReady]);
+    if (wantsFuzzy && fuzzyStatus === "idle") void loadFuzzySearch().catch(() => {});
+  }, [wantsFuzzy, fuzzyStatus]);
 
   const favorites = useMemo(() => new Set(preferences.favorites), [preferences.favorites]);
   const recentOrder = useMemo(
@@ -100,6 +100,10 @@ export function MedCalcHubPage() {
   }
 
   const hasFilters = Boolean(query || search.category || search.intent || view !== "all");
+  const searchingSuggestions =
+    wantsFuzzy && (fuzzyStatus === "idle" || fuzzyStatus === "loading") && results.length === 0;
+  const fuzzyFailed = wantsFuzzy && fuzzyStatus === "failed" && results.length === 0;
+  const loadingPreferences = !preferences.loaded && view !== "all" && results.length === 0;
   const aboutState = { hubAboutSearch: search, hubReturn, hubFocusId: focusId };
 
   return (
@@ -113,7 +117,7 @@ export function MedCalcHubPage() {
             id="medcalc-title"
             className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] sm:text-3xl"
           >
-            MedCalc Hub
+            MedCalc
           </h1>
           <p className="mt-1 text-sm text-clinical-muted">
             Calculadoras, escores e conversões para a prática clínica.
@@ -124,93 +128,129 @@ export function MedCalcHubPage() {
           state={aboutState}
           className="inline-flex min-h-10 items-center rounded-md text-sm font-medium text-clinical-primary underline underline-offset-4"
         >
-          Sobre e privacidade
+          Sobre o MedCalc
         </Link>
       </header>
 
-      <div className="soft-shadow grid gap-2.5 rounded-lg border border-clinical-border bg-clinical-surface p-3 sm:grid-cols-3">
-        <div className="sm:col-span-3">
-          <Field label="Buscar calculadoras">
-            <span className="relative block">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-clinical-muted"
-                aria-hidden="true"
-              />
-              <Input
-                ref={inputRef}
-                type="search"
-                placeholder="Nome ou sigla, como HEART"
-                maxLength={200}
-                value={query}
-                className="pl-9"
-                onChange={(event) => setFilters({ q: event.target.value || undefined })}
-              />
-            </span>
-          </Field>
+      <div className="soft-shadow grid gap-2.5 rounded-lg border border-clinical-border bg-clinical-surface p-3">
+        <Field label="Buscar calculadoras">
+          <span className="relative block">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-clinical-muted"
+              aria-hidden="true"
+            />
+            <Input
+              ref={inputRef}
+              type="search"
+              placeholder="Nome ou sigla, como HEART"
+              maxLength={200}
+              value={query}
+              className="pl-9"
+              onChange={(event) => setFilters({ q: event.target.value || undefined })}
+            />
+          </span>
+        </Field>
+        <div
+          role="group"
+          aria-label="Exibir calculadoras"
+          className="relative flex flex-wrap gap-1 rounded-lg bg-clinical-surface-subtle p-1"
+        >
+          <SlidingIndicator
+            activeKey={view}
+            className="rounded-md bg-clinical-surface-elevated soft-shadow"
+          />
+          {(Object.entries(viewLabels) as Array<[keyof typeof viewLabels, string]>).map(
+            ([value, label]) => (
+              <Button
+                key={value}
+                data-slide-key={value}
+                type="button"
+                variant="ghost"
+                className={`relative z-10 ${view === value ? "font-semibold text-clinical-text" : "text-clinical-muted"}`}
+                aria-pressed={view === value}
+                onClick={() => setFilters({ view: value === "all" ? undefined : value })}
+              >
+                {label}
+              </Button>
+            ),
+          )}
         </div>
-        <Field label="Categoria">
-          <Select
-            value={search.category ?? ""}
-            onChange={(event) =>
-              setFilters({
-                category: parseHubSearch({ category: event.target.value }).category,
-              })
-            }
-          >
-            <option value="">Todas as categorias</option>
-            {Object.entries(NAVIGATION_CATEGORY_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Finalidade clínica">
-          <Select
-            value={search.intent ?? ""}
-            onChange={(event) =>
-              setFilters({
-                intent: parseHubSearch({ intent: event.target.value }).intent,
-              })
-            }
-          >
-            <option value="">Todas as finalidades</option>
-            {Object.entries(CALCULATOR_INTENT_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Exibir">
-          <Select
-            value={view}
-            onChange={(event) =>
-              setFilters({
-                view:
-                  event.target.value === "all"
-                    ? undefined
-                    : parseHubSearch({ view: event.target.value }).view,
-              })
-            }
-          >
-            {Object.entries(viewLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <details open={Boolean(search.category || search.intent)}>
+          <summary className="flex min-h-10 cursor-pointer items-center text-sm font-medium">
+            Filtrar
+            {search.category || search.intent
+              ? ` \u00b7 ${(search.category ? 1 : 0) + (search.intent ? 1 : 0)} ativo${search.category && search.intent ? "s" : ""}`
+              : ""}
+          </summary>
+          <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
+            <Field label="Categoria">
+              <Select
+                value={search.category ?? ""}
+                onChange={(event) =>
+                  setFilters({
+                    category: parseHubSearch({ category: event.target.value }).category,
+                  })
+                }
+              >
+                <option value="">Todas as categorias</option>
+                {Object.entries(NAVIGATION_CATEGORY_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Finalidade clínica">
+              <Select
+                value={search.intent ?? ""}
+                onChange={(event) =>
+                  setFilters({
+                    intent: parseHubSearch({ intent: event.target.value }).intent,
+                  })
+                }
+              >
+                <option value="">Todas as finalidades</option>
+                {Object.entries(CALCULATOR_INTENT_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {view === "recent" && preferences.recent.length > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="justify-self-start"
+                onClick={() => void clearRecentCalculators()}
+              >
+                Limpar histórico
+              </Button>
+            ) : null}
+          </div>
+        </details>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <output className="block text-sm text-clinical-muted">
-          {results.length} {results.length === 1 ? "resultado" : "resultados"}
+          {loadingPreferences
+            ? view === "favorites"
+              ? "Carregando favoritas…"
+              : "Carregando recentes…"
+            : searchingSuggestions
+              ? "Buscando…"
+              : fuzzyFailed
+                ? "0 resultados (sugestões aproximadas indisponíveis)"
+                : `${results.length} ${results.length === 1 ? "resultado" : "resultados"}`}
         </output>
         <div className="flex flex-wrap gap-1">
-          {view === "recent" && preferences.recent.length > 0 ? (
-            <Button type="button" variant="ghost" onClick={() => void clearRecentCalculators()}>
-              Limpar histórico
+          {fuzzyFailed ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => void loadFuzzySearch().catch(() => {})}
+            >
+              Tentar sugestões novamente
             </Button>
           ) : null}
           {hasFilters ? (
@@ -223,11 +263,17 @@ export function MedCalcHubPage() {
 
       {results.length === 0 ? (
         <EmptyState>
-          {candidates.length === 0 && view === "favorites"
-            ? "Marque uma calculadora com a estrela para encontrá-la aqui."
-            : candidates.length === 0 && view === "recent"
-              ? "As calculadoras abertas recentemente aparecerão aqui."
-              : "Nenhuma calculadora corresponde à busca e aos filtros selecionados."}
+          {loadingPreferences
+            ? view === "favorites"
+              ? "Carregando suas calculadoras favoritas…"
+              : "Carregando suas calculadoras recentes…"
+            : searchingSuggestions
+              ? "Buscando calculadoras…"
+              : candidates.length === 0 && view === "favorites"
+                ? "Marque uma calculadora com a estrela para encontrá-la aqui."
+                : candidates.length === 0 && view === "recent"
+                  ? "As calculadoras abertas recentemente aparecerão aqui."
+                  : "Nenhuma calculadora corresponde à busca e aos filtros selecionados."}
         </EmptyState>
       ) : (
         <ul className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
@@ -263,27 +309,10 @@ export function MedCalcHubPage() {
                     entryKey={entry.key}
                     name={entry.name}
                     favorite={favorites.has(entry.key)}
+                    loading={!preferences.loaded}
                   />
                 </div>
                 <p className="text-sm leading-relaxed text-clinical-muted">{entry.description}</p>
-                <div className="mt-auto flex flex-wrap gap-1.5 text-xs font-medium">
-                  {entry.categories.map((category) => (
-                    <span
-                      key={category}
-                      className="rounded-full bg-sage-50 px-2 py-1 text-sage-800 dark:bg-sage-950 dark:text-sage-200"
-                    >
-                      {formatNavigationCategory(category)}
-                    </span>
-                  ))}
-                  {entry.intents.map((intent) => (
-                    <span
-                      key={intent}
-                      className="rounded-full bg-periwinkle-50 px-2 py-1 text-periwinkle-800 dark:bg-periwinkle-950 dark:text-periwinkle-200"
-                    >
-                      {formatCalculatorIntent(intent)}
-                    </span>
-                  ))}
-                </div>
               </li>
             );
           })}

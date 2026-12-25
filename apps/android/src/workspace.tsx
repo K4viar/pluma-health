@@ -1,6 +1,7 @@
 import { invalidateDraftSnapshot } from "@pluma/client-runtime/operations";
 import { invalidatePatientDirectory } from "./directory-query";
 import { ClinicalAlerts, useClinicalAlert } from "./clinical-alert";
+import { useDialogConfirmation } from "./dialog-host";
 import { useCallback, useEffect, useState } from "react";
 import {
   Animated,
@@ -44,6 +45,7 @@ import {
   Divider,
   IconButton,
   Message,
+  ModalConfirmationHost,
   Screen,
   SearchField,
   Section,
@@ -182,10 +184,10 @@ const routeTitles: Record<Route["name"], string> = {
   encounters: "Atendimentos",
   patients: "Pacientes",
   chart: "Prontuário",
-  capture: "Captura móvel",
+  capture: "Gravar atendimento",
   microphone: "Microfone",
   print: "Impressão",
-  calculators: "MedCalc Hub",
+  calculators: "Calculadoras",
   calculator: "Calculadora",
   assistant: "Assistente Clínico",
   pending: "Pendências",
@@ -221,7 +223,7 @@ function MenuMatches({
   return (
     <>
       <Section title="Pacientes" icon="users">
-        <Load query={patient}>
+        <Load query={patient} skeleton="detail">
           {(r) =>
             r.patients.length ? (
               r.patients.map((p, index) => (
@@ -329,11 +331,7 @@ function Page({ route, ...props }: ScreenProps & { route: Route }) {
       return <Library {...props} />;
     case "alerts":
       return (
-        <Screen
-          title="Notificações"
-          subtitle="Avisos clínicos e operacionais da clínica."
-          icon="bell"
-        >
+        <Screen title="Notificações" hideTitle icon="bell">
           <Alerts {...props} />
         </Screen>
       );
@@ -372,28 +370,28 @@ function MicrophoneHeaderButton({
       border: colors.dangerBorder,
       iconColor: colors.danger,
       dotColor: colors.danger,
-      label: `Função Microfone · Gravando${mic ? ` (${mic.patientName})` : ""}`,
+      label: `Microfone · Gravando${mic ? ` (${mic.patientName})` : ""}`,
     },
     transitioning: {
       bg: colors.warningSurface,
       border: colors.warningBorder,
       iconColor: colors.warning,
       dotColor: colors.warning,
-      label: "Função Microfone · Preparando ou salvando gravação",
+      label: "Microfone · Preparando ou salvando gravação",
     },
     connected: {
       bg: colors.successSurface,
       border: colors.successBorder,
       iconColor: colors.success,
       dotColor: colors.success,
-      label: `Função Microfone · Celular conectado${mic ? ` (${mic.patientName})` : ""}`,
+      label: `Microfone · Celular conectado${mic ? ` (${mic.patientName})` : ""}`,
     },
     idle: {
       bg: colors.surfaceSubtle,
       border: colors.border,
       iconColor: colors.muted,
       dotColor: null,
-      label: "Função Microfone · Nenhum microfone conectado",
+      label: "Microfone · Nenhum microfone conectado",
     },
   }[state];
 
@@ -523,6 +521,7 @@ function ShellBody({
   visible: boolean;
 }) {
   const showAlert = useClinicalAlert();
+  const dialogConfirmation = useDialogConfirmation();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const [history, setHistory] = useState<Route[]>([{ name: "home" }]);
@@ -537,6 +536,10 @@ function ShellBody({
     setQuickCreateOpen(false);
     setFilter("");
   }, []);
+  const closeModalsOrConfirmation = useCallback(() => {
+    if (dialogConfirmation?.confirmation) dialogConfirmation.finish();
+    else closeModals();
+  }, [closeModals, dialogConfirmation]);
   const back = useCallback(
     () =>
       void hub.afterCapture(() => {
@@ -587,7 +590,7 @@ function ShellBody({
   useEffect(() => {
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
       if (drawerOpen || searchOpen || quickCreateOpen) {
-        closeModals();
+        closeModalsOrConfirmation();
         return true;
       }
       if (history.length === 1) return false;
@@ -595,7 +598,7 @@ function ShellBody({
       return true;
     });
     return () => listener.remove();
-  }, [history.length, back, drawerOpen, searchOpen, quickCreateOpen, closeModals]);
+  }, [history.length, back, drawerOpen, searchOpen, quickCreateOpen, closeModalsOrConfirmation]);
 
   const route = history[history.length - 1] ?? { name: "home" };
   const isDetail = detailRoutes.has(route.name) || history.length > 1;
@@ -653,28 +656,6 @@ function ShellBody({
           {canWriteClinical && route.name !== "microphone" ? (
             <MicrophoneHeaderButton hub={hub} onPress={() => open({ name: "microphone" })} />
           ) : null}
-          <IconButton
-            icon="search"
-            label="Busca global"
-            size={headerIconSize}
-            onPress={() => setSearchOpen(true)}
-          />
-          {canQuickCreate ? (
-            <IconButton
-              icon="plus"
-              label="Criar novo"
-              variant="primary"
-              size={34}
-              iconSize={17}
-              onPress={() => setQuickCreateOpen(true)}
-            />
-          ) : null}
-          <IconButton
-            icon="lock-keyhole"
-            label="Bloquear sessão"
-            size={headerIconSize}
-            onPress={onLock}
-          />
         </View>
       </View>
 
@@ -724,7 +705,7 @@ function ShellBody({
             paddingBottom: insets.bottom,
           },
         ]}
-        onClose={closeModals}
+        onClose={closeModalsOrConfirmation}
       >
         <View style={[styles.drawerHeader, { borderBottomColor: colors.border }]}>
           <BrandMark size="sm" subtitle="Prontuário local" />
@@ -786,8 +767,10 @@ function ShellBody({
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.drawerNav}>
           {navigationGroups.map((group) => {
-            const items = group.items.filter((item) =>
-              roleHasPermission(user.role, item.permission),
+            const items = group.items.filter(
+              (item) =>
+                roleHasPermission(user.role, item.permission) &&
+                !bottomTabs.some((tab) => tab.name === item.route.name),
             );
             if (!items.length) return null;
             return (
@@ -918,6 +901,7 @@ function ShellBody({
             />
           </View>
         </View>
+        <ModalConfirmationHost backgroundColor={colors.surface} active={drawerOpen && visible} />
       </AnimatedDrawerModal>
 
       <Modal
@@ -926,7 +910,8 @@ function ShellBody({
         statusBarTranslucent
         navigationBarTranslucent
         onRequestClose={() => {
-          if (Keyboard.isVisible()) Keyboard.dismiss();
+          if (dialogConfirmation?.confirmation) dialogConfirmation.finish();
+          else if (Keyboard.isVisible()) Keyboard.dismiss();
           else closeModals();
         }}
       >
@@ -979,6 +964,7 @@ function ShellBody({
               <MenuMatches hub={hub} open={open} filter={filter.trim()} />
             ) : null}
           </Screen>
+          <ModalConfirmationHost backgroundColor={colors.bg} active={searchOpen && visible} />
         </View>
       </Modal>
 
@@ -994,7 +980,7 @@ function ShellBody({
             paddingBottom: 12 + insets.bottom,
           },
         ]}
-        onClose={closeModals}
+        onClose={closeModalsOrConfirmation}
       >
         <View style={[styles.sheetHandle, { backgroundColor: colors.borderStrong }]} />
         <View style={styles.sheetHeader}>
@@ -1027,7 +1013,7 @@ function ShellBody({
               />
               <Row
                 icon="mic"
-                title="Função Microfone"
+                title="Microfone"
                 detail="Usar este celular como microfone da consulta aberta"
                 onPress={() => open({ name: "microphone" })}
               />
@@ -1059,6 +1045,7 @@ function ShellBody({
             />
           ) : null}
         </View>
+        <ModalConfirmationHost active={quickCreateOpen && visible} />
       </AnimatedSheetModal>
     </View>
   );

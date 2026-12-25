@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Badge, Button } from "../../components/ui/primitives";
 import { clinicalApi } from "../../lib/api";
 import { dataSize } from "./local-resource-progress";
+import { ErrorNotice } from "../ui-feedback";
 
 export function StrataCatalog({ managedAssistantActive }: { managedAssistantActive: boolean }) {
   const catalog = useMutation({ mutationFn: clinicalApi.strataModelCatalog });
@@ -27,11 +28,7 @@ export function StrataCatalog({ managedAssistantActive }: { managedAssistantActi
               : "Consultar catálogo do Strata"}
         </Button>
       </div>
-      {catalog.error && (
-        <p role="alert" className="text-sm">
-          {catalog.error.message}
-        </p>
-      )}
+      <ErrorNotice error={catalog.error} message="Não foi possível consultar o catálogo Strata." />
       {catalog.data && (
         <>
           <p className="text-sm text-clinical-muted">

@@ -7,7 +7,7 @@ import type {
 import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
 import { newId } from "@pluma/shared/ids";
 import { formatDate, formatDateTime } from "@pluma/shared/patient-display";
-import { ArcRings, useToast } from "@pluma/ui";
+import { ArcRings } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import {
@@ -31,6 +31,7 @@ import {
   Textarea,
 } from "../../components/ui/primitives";
 import { nativeDeltas } from "../../lib/api/native-deltas";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 
 const deltaStatusKey = ["nativeVault", "deltaStatus"] as const;
 const isCalendarDate = Schema.is(calendarDateSchema);
@@ -115,7 +116,6 @@ function ConflictValue({ value }: { value: JsonValue }) {
 
 export function VaultDeltaPanel() {
   const client = useQueryClient();
-  const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const notifiedApplyJob = useRef<string | null>(null);
 
@@ -179,9 +179,8 @@ export function VaultDeltaPanel() {
   useEffect(() => {
     if (!applyResult || !applyJobId || notifiedApplyJob.current === applyJobId) return;
     notifiedApplyJob.current = applyJobId;
-    toast({ title: "Delta aplicado ao cofre", tone: "success" });
     void client.invalidateQueries({ queryKey: deltaStatusKey });
-  }, [applyJobId, applyResult, client, toast]);
+  }, [applyJobId, applyResult, client]);
 
   const exportMutation = useMutation({
     mutationFn: async () => {
@@ -209,7 +208,6 @@ export function VaultDeltaPanel() {
     },
     onSuccess: (receipt) => {
       setExportedReceipt(receipt);
-      toast({ title: "Arquivo .plumadelta exportado", tone: "success" });
     },
   });
 
@@ -301,15 +299,19 @@ export function VaultDeltaPanel() {
               mesmo cofre (por exemplo, consultório e casa), sem expor prontuários ou credenciais.
             </p>
           </div>
-          {status ? (
-            <Badge tone={conflictIds.length > 0 ? "amber" : "green"}>
-              {conflictIds.length > 0
-                ? `${conflictIds.length} ${conflictIds.length === 1 ? "conflito pendente" : "conflitos pendentes"}`
-                : "Histórico sincronizado"}
+          {status && conflictIds.length > 0 ? (
+            <Badge tone="amber">
+              {conflictIds.length}{" "}
+              {conflictIds.length === 1 ? "conflito pendente" : "conflitos pendentes"}
             </Badge>
           ) : null}
         </div>
 
+        {!status && !statusQuery.isError ? (
+          <div className="mt-4">
+            <LoadingNotice kind="load">Verificando o estado da sincronização…</LoadingNotice>
+          </div>
+        ) : null}
         {status ? (
           <div className="mt-4 grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-4 text-sm">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -380,7 +382,7 @@ export function VaultDeltaPanel() {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              disabled={busy || (status !== undefined && status.latestDeviceSeq === 0)}
+              disabled={busy || !status || status.latestDeviceSeq === 0}
               onClick={() => exportMutation.mutate()}
               data-testid="delta-export-button"
             >
@@ -471,7 +473,7 @@ export function VaultDeltaPanel() {
                 decorative
                 className="text-clinical-primary"
               />
-              <span>Validando assinatura, integridade Merkle e cadeias do delta...</span>
+              <span>Validando assinatura e integridade do arquivo de sincronização...</span>
             </output>
           ) : null}
 
@@ -569,11 +571,12 @@ export function VaultDeltaPanel() {
           ) : null}
         </div>
 
-        {failure ? (
-          <p role="alert" className="mt-4 text-sm text-clinical-danger-ink">
-            {failure.message}
-          </p>
-        ) : null}
+        <ErrorNotice
+          error={failure}
+          message="Não foi possível concluir a sincronização entre cofres. Nenhum registro foi alterado por esta tentativa."
+          onRetry={statusQuery.error ? () => void statusQuery.refetch() : undefined}
+          className="mt-4"
+        />
       </Panel>
 
       <Panel className="min-w-0">
@@ -596,16 +599,35 @@ export function VaultDeltaPanel() {
           aqui qual versão deve prevalecer com justificativa auditável.
         </p>
 
-        {conflictIds.length > 0 ? (
+        {conflictIds.length === 0 && !status && !statusQuery.isError ? (
+          <div className="mt-3">
+            <LoadingNotice kind="load">Verificando conflitos de sincronização…</LoadingNotice>
+          </div>
+        ) : conflictIds.length === 0 && !status && statusQuery.isError ? (
+          <div className="mt-3 grid justify-items-start gap-2">
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              Não foi possível verificar os conflitos de sincronização.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={statusQuery.isFetching}
+              onClick={() => void statusQuery.refetch()}
+            >
+              Tentar novamente
+            </Button>
+          </div>
+        ) : conflictIds.length > 0 ? (
           <ul className="mt-4 grid gap-2" data-testid="delta-conflicts-list">
-            {conflictIds.map((streamId) => (
+            {conflictIds.map((streamId, conflictIndex) => (
               <li
                 key={streamId}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink"
               >
                 <div className="flex items-center gap-2">
                   <AlertTriangle size={15} aria-hidden="true" />
-                  <span className="font-mono text-xs">{streamId}</span>
+                  <span>Conflito de sincronização {conflictIndex + 1}</span>
                 </div>
                 <Button
                   type="button"
@@ -624,25 +646,30 @@ export function VaultDeltaPanel() {
           </p>
         )}
 
-        <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-clinical-border pt-3">
-          <div className="min-w-60 flex-1">
-            <Field label="Abrir revisão por ID de fluxo (UUID, opcional)">
-              <Input
-                value={manualConflictStreamId}
-                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                onChange={(event) => setManualConflictStreamId(event.target.value)}
-              />
-            </Field>
+        <details className="mt-4 border-t border-clinical-border pt-3">
+          <summary className="cursor-pointer text-sm font-medium text-clinical-muted">
+            Abrir revisão por identificador (avançado)
+          </summary>
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <div className="min-w-60 flex-1">
+              <Field label="Abrir revisão por ID de fluxo (UUID, opcional)">
+                <Input
+                  value={manualConflictStreamId}
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  onChange={(event) => setManualConflictStreamId(event.target.value)}
+                />
+              </Field>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!manualConflictStreamId.trim()}
+              onClick={() => setActiveConflictStreamId(manualConflictStreamId.trim())}
+            >
+              Abrir revisão
+            </Button>
           </div>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={!manualConflictStreamId.trim()}
-            onClick={() => setActiveConflictStreamId(manualConflictStreamId.trim())}
-          >
-            Abrir revisão
-          </Button>
-        </div>
+        </details>
 
         {activeConflictStreamId ? (
           <ConflictResolverCard
@@ -700,7 +727,10 @@ function ConflictResolverCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h4 className="font-semibold text-clinical-text">Revisão de conflito</h4>
-          <p className="font-mono text-xs text-clinical-muted">{streamId}</p>
+          <details className="text-xs text-clinical-muted">
+            <summary className="cursor-pointer">Detalhes técnicos</summary>
+            <p className="font-mono">{streamId}</p>
+          </details>
         </div>
         <Button type="button" size="sm" variant="ghost" onClick={onClose}>
           Fechar
@@ -708,14 +738,13 @@ function ConflictResolverCard({
       </div>
 
       {reviewQuery.isPending ? (
-        <LoadingNotice kind="load">Carregando versões em conflito...</LoadingNotice>
+        <RowsSkeleton label="Carregando versões em conflito" rows={2} />
       ) : null}
 
-      {reviewQuery.error ? (
-        <p role="alert" className="text-sm text-clinical-danger-ink">
-          {reviewQuery.error.message}
-        </p>
-      ) : null}
+      <ErrorNotice
+        error={reviewQuery.error}
+        message="Não foi possível concluir a operação de sincronização."
+      />
 
       {review ? (
         <>
@@ -785,11 +814,10 @@ function ConflictResolverCard({
             />
           </Field>
 
-          {resolveMutation.error ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {resolveMutation.error.message}
-            </p>
-          ) : null}
+          <ErrorNotice
+            error={resolveMutation.error}
+            message="Não foi possível concluir a operação de sincronização."
+          />
 
           <div className="flex flex-wrap gap-2">
             <Button

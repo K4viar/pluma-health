@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import type { PatientOverviewSummary } from "@pluma/contracts/ai/assistant";
 import { Link } from "@tanstack/react-router";
-import { Sparkles } from "lucide-react";
 import { Button } from "../../components/ui/primitives";
 import { useAccessScope } from "../../lib/access-scope";
 import { getAiSettings, queryKeys } from "../../lib/api";
@@ -93,10 +92,7 @@ function SummaryRequest({
       aria-label="Síntese longitudinal por IA"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-medium">
-          <Sparkles size={15} aria-hidden="true" />
-          Síntese longitudinal por IA
-        </h3>
+        <h3 className="text-sm font-medium">Síntese longitudinal por IA</h3>
         {result.isFetching ? (
           <Button
             size="sm"
@@ -111,28 +107,17 @@ function SummaryRequest({
             variant="ai"
             disabled={!ready || missingProvider || !providers.isSuccess}
             onClick={() => {
-              force.current = false;
+              force.current = Boolean(result.data);
               void result.refetch();
             }}
           >
-            {result.data ? "Verificar atualização" : "Gerar síntese"}
+            {result.data ? "Gerar novamente" : "Gerar síntese"}
           </Button>
         )}
-        {data ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              force.current = true;
-              void result.refetch();
-            }}
-          >
-            Gerar novamente
-          </Button>
-        ) : null}
       </div>
       <p className="mt-1 text-xs leading-relaxed text-clinical-muted">
-        Prévia para conferência médica, baseada em registros selecionados. Não altera o prontuário.
+        Prévia para conferência médica, baseada em registros selecionados. Não altera o prontuário;
+        confira as fontes antes de utilizar.
       </p>
       {missingProvider ? (
         <p className="mt-1 text-xs">
@@ -249,10 +234,6 @@ function SummaryRequest({
               </li>
             ))}
           </ul>
-          <p className="text-xs text-clinical-muted">
-            Referências identificam os trechos selecionados pelo modelo, mas não garantem a exatidão
-            da interpretação. Confira antes de utilizar.
-          </p>
         </div>
       ) : null}
     </section>
