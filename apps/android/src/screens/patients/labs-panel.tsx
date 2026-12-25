@@ -1,7 +1,11 @@
 import { buildLabChartGroups } from "@pluma/client-runtime/clinical-trends";
 import { consultationAllowsAi, type Consultation } from "@pluma/contracts/consultation";
 import type { VersionedEncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
-import { labCollectionDateLabel, labValueLabel } from "@pluma/client-runtime/lab-review";
+import {
+  labCollectionDateLabel,
+  labOutsideReferenceRange,
+  labValueLabel,
+} from "@pluma/client-runtime/lab-review";
 import { labAnalyteLabel } from "@pluma/contracts/clinical/lab-measurement";
 import {
   censorOperators,
@@ -21,7 +25,6 @@ import { DateField } from "../../date-field";
 import { useClinicalAlert } from "../../clinical-alert";
 import { FeedbackSlot, useSuccessNotice } from "../../feedback";
 import { Skeleton } from "../../skeleton";
-import { outsideReference } from "../../lab-reference";
 import { ClinicalTrends } from "./clinical-trends";
 import { LabImport } from "./lab-import";
 import type { PatientPanelProps } from "./types";
@@ -142,7 +145,8 @@ function ScopedLabsPanel({
             {lab.ocrSource?.referenceRange ? (
               <Message>{`Referência informada: ${lab.ocrSource.referenceRange}`}</Message>
             ) : null}
-            {outsideReference(lab.value, lab.unit, lab.ocrSource?.referenceRange) === true ? (
+            {labOutsideReferenceRange(lab.value, lab.ocrSource?.referenceRange, lab.unit) ===
+            true ? (
               <Message strong>Fora da referência informada</Message>
             ) : null}
           </Section>

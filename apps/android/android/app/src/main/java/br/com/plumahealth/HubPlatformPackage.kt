@@ -18,6 +18,8 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.uimanager.ViewManager
 import android.util.Base64
 import java.security.MessageDigest
+import java.util.GregorianCalendar
+import java.util.Locale
 import java.util.UUID
 import okhttp3.Cookie
 import com.facebook.react.modules.network.CookieJarContainer
@@ -158,18 +160,23 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
         }
         activity.runOnUiThread {
             try {
+                val initialYear = year.toInt()
+                val initialMonth = (month.toInt() - 1).coerceIn(0, 11)
+                val lastDay = GregorianCalendar(initialYear, initialMonth, 1)
+                    .getActualMaximum(GregorianCalendar.DAY_OF_MONTH)
                 val dialog = DatePickerDialog(
                     activity,
                     { _, pickedYear, pickedMonth, pickedDay ->
                         settle(
-                            "%04d-%02d-%02d".format(pickedYear, pickedMonth + 1, pickedDay)
+                            "%04d-%02d-%02d".format(Locale.US, pickedYear, pickedMonth + 1, pickedDay)
                         )
                     },
-                    year.toInt(),
-                    (month.toInt() - 1).coerceIn(0, 11),
-                    day.toInt().coerceIn(1, 31),
+                    initialYear,
+                    initialMonth,
+                    day.toInt().coerceIn(1, lastDay),
                 )
                 dialog.setOnCancelListener { settle(null) }
+                dialog.setOnDismissListener { settle(null) }
                 dialog.show()
             } catch (error: Exception) {
                 if (!settled) {
@@ -199,13 +206,14 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
                 val dialog = TimePickerDialog(
                     activity,
                     { _, pickedHour, pickedMinute ->
-                        settle("%02d:%02d".format(pickedHour, pickedMinute))
+                        settle("%02d:%02d".format(Locale.US, pickedHour, pickedMinute))
                     },
                     hour.toInt().coerceIn(0, 23),
                     minute.toInt().coerceIn(0, 59),
                     true,
                 )
                 dialog.setOnCancelListener { settle(null) }
+                dialog.setOnDismissListener { settle(null) }
                 dialog.show()
             } catch (error: Exception) {
                 if (!settled) {

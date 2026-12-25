@@ -10,6 +10,7 @@ import {
   formatLabValue,
   labUnitCompatible,
   labValueKind,
+  normalizeLabUnit,
   parseLabValue,
 } from "@pluma/contracts/clinical/lab-measurement";
 import { Schema } from "effect";
@@ -35,38 +36,53 @@ export function labCollectionDateLabel(date: string) {
       });
 }
 
-/**
- * Whether a numeric result falls outside the reference range printed on the
- * report (OCR source). Only unambiguous range spellings are read — "70 a 99",
- * "70-99", "< 100", "até 200", "> 40", "acima de 40" — anything else returns
- * null so the UI never invents an abnormal flag without a range.
- */
+const interval = /^(\d+(?:[.,]\d+)?)\s*(?:a|[-–—]|at[eé])\s*(\d+(?:[.,]\d+)?)\s*(.*)$/iu;
+const limit =
+  /^(<=|>=|[<>≤≥]|at[eé]|abaixo de|acima de|m[áa]ximo de|m[íi]nimo de)\s*(\d+(?:[.,]\d+)?)\s*(.*)$/iu;
+
+function referenceNumber(text: string) {
+  return Number(text.replace(",", "."));
+}
+
+/** Compare only a complete, unambiguous printed interval in the result's units. */
 export function labOutsideReferenceRange(
-  value: typeof LabValue.Type,
+  value: unknown,
   referenceRange: string | null | undefined,
+  resultUnit: string | null,
 ): boolean | null {
-  if (!referenceRange || typeof value !== "number") return null;
-  const text = referenceRange
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("pt-BR")
-    .trim();
-  const number = String.raw`\d+(?:[.,]\d+)?`;
-  const parse = (raw: string) => Number(raw.replace(",", "."));
-  const between = new RegExp(`^(${number})\\s*(?:a|-|–|—|ate)\\s*(${number})\\b`, "u").exec(text);
-  if (between?.[1] && between[2]) {
-    const low = parse(between[1]);
-    const high = parse(between[2]);
-    if (low > high) return null;
-    return value < low || value > high;
+  if (!referenceRange || typeof value !== "number" || !Number.isFinite(value)) return null;
+  const text = referenceRange.trim();
+  const range = interval.exec(text);
+  const match = range ?? limit.exec(text);
+  if (!match) return null;
+  const [, first, last, suffix] = match;
+  if (!first || !last) return null;
+  if (suffix && (!resultUnit || normalizeLabUnit(suffix) !== normalizeLabUnit(resultUnit)))
+    return null;
+  const bound = referenceNumber(last);
+  if (!Number.isFinite(bound)) return null;
+  if (range) {
+    const low = referenceNumber(first);
+    if (low > bound) return null;
+    return value < low || value > bound;
   }
-  const upper = new RegExp(`^(?:<|<=|≤|ate|abaixo de|maximo de?)\\s*(${number})\\b`, "u").exec(
-    text,
-  );
-  if (upper?.[1]) return value > parse(upper[1]);
-  const lower = new RegExp(`^(?:>|>=|≥|acima de|minimo de?)\\s*(${number})\\b`, "u").exec(text);
-  if (lower?.[1]) return value < parse(lower[1]);
-  return null;
+  switch (first.toLocaleLowerCase("pt-BR")) {
+    case "<":
+    case "abaixo de":
+      return value >= bound;
+    case ">":
+    case "acima de":
+      return value <= bound;
+    case "<=":
+    case "≤":
+    case "até":
+    case "ate":
+    case "máximo de":
+    case "maximo de":
+      return value > bound;
+    default:
+      return value < bound;
+  }
 }
 
 export function reviewRows(proposal: typeof LabExtractionProposal.Type) {

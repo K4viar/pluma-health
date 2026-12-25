@@ -387,6 +387,7 @@ function ScopedLabsPanel({
                 const outsideRange = labOutsideReferenceRange(
                   lab.value,
                   lab.ocrSource?.referenceRange,
+                  lab.unit,
                 );
                 return (
                   <li key={lab.id} className="rounded-md border border-clinical-border p-3">

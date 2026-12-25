@@ -169,6 +169,14 @@ function Access({
         : 0,
     );
     current.current = next;
+    setLockWarning(
+      next.kind === "ready" &&
+        inactivityLockPhase({
+          timeoutMinutes: next.timeout,
+          lastActiveAt: lastActiveRef.current,
+          now: Date.now(),
+        }).phase === "warning",
+    );
     setGate(next);
     setVisible(AppState.currentState === "active");
   }, [hub, lastActiveRef]);
@@ -240,10 +248,7 @@ function Access({
   }, [refresh]);
   const timeout = gate.kind === "ready" ? gate.timeout : null;
   useEffect(() => {
-    if (!visible || timeout === null) {
-      setLockWarning(false);
-      return undefined;
-    }
+    if (!visible || timeout === null) return undefined;
     const timer = setInterval(() => {
       const { phase } = inactivityLockPhase({
         timeoutMinutes: timeout,
@@ -465,15 +470,18 @@ function Access({
       );
       break;
   }
+  function recordActivity() {
+    if (!visible) return;
+    if (inactivityExpired(gate, lastActiveRef.current)) {
+      void lock();
+      return;
+    }
+    lastActiveRef.current = Date.now();
+    if (timeout !== null) hub.setTransferDeadline(lastActiveRef.current + timeout * 60000);
+    setLockWarning(false);
+  }
   return (
-    <View
-      style={{ flex: 1 }}
-      onTouchStart={() => {
-        if (!visible) return;
-        lastActiveRef.current = Date.now();
-        if (timeout !== null) hub.setTransferDeadline(lastActiveRef.current + timeout * 60000);
-      }}
-    >
+    <View style={{ flex: 1 }} onTouchStart={recordActivity}>
       <View
         style={visible ? { flex: 1 } : [StyleSheet.absoluteFill, { opacity: 0 }]}
         pointerEvents={visible ? "auto" : "none"}
@@ -488,16 +496,7 @@ function Access({
               <Message>
                 Bloqueio automático por inatividade. Qualquer toque mantém a sessão aberta.
               </Message>
-              <Action
-                variant="secondary"
-                label="Manter sessão ativa"
-                onPress={() => {
-                  lastActiveRef.current = Date.now();
-                  if (timeout !== null)
-                    hub.setTransferDeadline(lastActiveRef.current + timeout * 60000);
-                  setLockWarning(false);
-                }}
-              />
+              <Action variant="secondary" label="Manter sessão ativa" onPress={recordActivity} />
             </View>
           </Banner>
         </View>

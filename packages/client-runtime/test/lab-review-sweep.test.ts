@@ -7,15 +7,50 @@ test("lab date label has no seconds", () => {
   expect(labCollectionDateLabel("2025-09-02")).toBe("02/09/2025");
 });
 
-test("outside reference range only with an unambiguous printed range", () => {
-  expect(labOutsideReferenceRange(142, "70 a 99 mg/dL")).toBe(true);
-  expect(labOutsideReferenceRange(85, "70-99")).toBe(false);
-  expect(labOutsideReferenceRange(152, "Até 130 mg/dL")).toBe(true);
-  expect(labOutsideReferenceRange(43, "> 40")).toBe(false);
-  expect(labOutsideReferenceRange(7.8, "Inferior a 5,7%")).toBeNull();
-  expect(labOutsideReferenceRange(142, null)).toBeNull();
-  expect(labOutsideReferenceRange(142, undefined)).toBeNull();
-  expect(labOutsideReferenceRange({ kind: "qualitative", text: "Positivo" }, "70 a 99")).toBeNull();
+test("compare numeric results only with the complete printed reference and compatible units", () => {
+  expect(labOutsideReferenceRange(142, "70 a 99 mg/dL", "mg/dL")).toBe(true);
+  expect(labOutsideReferenceRange(85, "70-99", null)).toBe(false);
+  expect(labOutsideReferenceRange(99, "70 – 99 mg/dl", "mg/dL")).toBe(false);
+  expect(labOutsideReferenceRange(152, "Até 130 mg/dL", "mg/dL")).toBe(true);
+  expect(labOutsideReferenceRange(43, "> 40", null)).toBe(false);
+  expect(labOutsideReferenceRange(250, "< 200 mg/dL", "mg/dL")).toBe(true);
+  expect(labOutsideReferenceRange(30, "> 40", "mg/dL")).toBe(true);
+  expect(labOutsideReferenceRange(5.5, "4,0 - 5,6 %", "%")).toBe(false);
+  for (const op of ["<", ">", "abaixo de", "acima de"]) {
+    expect(labOutsideReferenceRange(5.7, op + " 5,7%", "%")).toBe(true);
+  }
+  for (const op of ["<=", ">=", "≤", "≥", "até"]) {
+    expect(labOutsideReferenceRange(5.7, op + " 5,7%", "%")).toBe(false);
+  }
+  expect(labOutsideReferenceRange(5.8, "<=5,7%", "%")).toBe(true);
+  expect(labOutsideReferenceRange(5.6, ">=5,7%", "%")).toBe(true);
+});
+
+test("do not flag ambiguous, censored or incomparable results", () => {
+  for (const range of [
+    null,
+    undefined,
+    "",
+    "ver laudo",
+    "99-70",
+    "70–99 (adulto)",
+    "70-99 ou 110",
+    "< 5,7.3",
+    "70 - 99 mmol/L",
+    "70 - 99 Mg/dL",
+  ]) {
+    expect(labOutsideReferenceRange(142, range, "mg/dL")).toBeNull();
+  }
+  expect(labOutsideReferenceRange(120, "70 - 99 mg/dL", null)).toBeNull();
+  expect(labOutsideReferenceRange(7.8, "Inferior a 5,7%", "%")).toBeNull();
+  expect(
+    labOutsideReferenceRange({ kind: "qualitative", text: "Positivo" }, "70 a 99", null),
+  ).toBeNull();
+  expect(
+    labOutsideReferenceRange({ kind: "censored", operator: "<", threshold: 5 }, "70 - 99", "mg/dL"),
+  ).toBeNull();
+  expect(labOutsideReferenceRange("positivo", "negativo", null)).toBeNull();
+  expect(labOutsideReferenceRange(Number.NaN, "70-99", null)).toBeNull();
 });
 
 test("chart y domain snaps to round ticks", () => {

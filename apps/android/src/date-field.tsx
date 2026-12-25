@@ -24,10 +24,13 @@ type PickerModule = {
   pickDate(year: number, month: number, day: number): Promise<string | null>;
   pickTime(hour: number, minute: number): Promise<string | null>;
 };
-const picker = NativeModules.PlumaHubPlatform as Partial<PickerModule> | undefined;
-const nativeAvailable = typeof picker?.pickDate === "function";
+const picker: PickerModule | undefined = NativeModules.PlumaHubPlatform;
 
-async function runPicker(value: string, format: DateFieldFormat): Promise<string | null> {
+async function runPicker(
+  module: PickerModule,
+  value: string,
+  format: DateFieldFormat,
+): Promise<string | null> {
   const now = new Date();
   const seed = pickerSeed(value, format) ?? {
     year: now.getFullYear(),
@@ -38,7 +41,7 @@ async function runPicker(value: string, format: DateFieldFormat): Promise<string
   };
   const parts = { ...seed };
   if (format !== "time") {
-    const picked = await picker!.pickDate!(seed.year, seed.month, seed.day);
+    const picked = await module.pickDate(seed.year, seed.month, seed.day);
     if (!picked) return null;
     const [year, month, day] = picked.split("-").map(Number);
     parts.year = year!;
@@ -46,13 +49,14 @@ async function runPicker(value: string, format: DateFieldFormat): Promise<string
     parts.day = day!;
   }
   if (format !== "date") {
-    const picked = await picker!.pickTime!(seed.hour, seed.minute);
+    const picked = await module.pickTime(seed.hour, seed.minute);
     if (!picked) return null;
     const [hour, minute] = picked.split(":").map(Number);
     parts.hour = hour!;
     parts.minute = minute!;
   }
-  return composeDateValue(parts, format, new Date().getTimezoneOffset());
+  const selected = new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+  return composeDateValue(parts, format, selected.getTimezoneOffset());
 }
 
 export function DateField({
@@ -77,7 +81,7 @@ export function DateField({
   const { colors } = useTheme();
   const [picking, setPicking] = useState(false);
   const [pickError, setPickError] = useState<string | null>(null);
-  if (!nativeAvailable) {
+  if (typeof picker?.pickDate !== "function" || typeof picker.pickTime !== "function") {
     return (
       <Field
         label={label}
@@ -100,7 +104,7 @@ export function DateField({
     if (disabled || picking) return;
     setPicking(true);
     setPickError(null);
-    const result = await runPicker(value, format).catch(() => undefined);
+    const result = await runPicker(picker, value, format).catch(() => undefined);
     if (result === undefined) {
       setPickError("Não foi possível abrir o seletor. Tente novamente.");
     } else if (result !== null) {
