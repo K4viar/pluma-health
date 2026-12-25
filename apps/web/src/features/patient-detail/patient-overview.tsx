@@ -156,7 +156,7 @@ function PreviewList({
             key={row.id}
             className={`min-w-0 py-2 first:pt-0 last:pb-0 ${
               row.action
-                ? "relative -mx-2 rounded-md px-2 transition-colors duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle focus-within:bg-clinical-surface-subtle focus-within:ring-2 focus-within:ring-clinical-primary/40"
+                ? "relative -mx-2 rounded-md px-2 transition-colors duration-[var(--motion-duration-fast)] has-[a:not([download])]:hover:bg-clinical-surface-subtle has-[a:not([download])]:focus-within:bg-clinical-surface-subtle has-[a:not([download])]:focus-within:ring-2 has-[a:not([download])]:focus-within:ring-clinical-primary/40"
                 : ""
             }`}
           >
@@ -186,7 +186,7 @@ function PreviewList({
               </p>
             ) : null}
             {row.action ? (
-              <div className="mt-1 [&_a]:after:absolute [&_a]:after:inset-0 [&_a]:after:rounded-md">
+              <div className="mt-1 [&_a:not([download])]:after:absolute [&_a:not([download])]:after:inset-0 [&_a:not([download])]:after:rounded-md">
                 {row.action}
               </div>
             ) : null}

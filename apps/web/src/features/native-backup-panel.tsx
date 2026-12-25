@@ -207,7 +207,7 @@ export function NativeBackupPanel() {
                 const confirmed = await confirm({
                   title: "Descartar prévias pendentes?",
                   description:
-                    "As cópias que ainda aguardam replicação serão descartadas e não poderão ser recuperadas.",
+                    "As prévias de restauração e os arquivos temporários que você enviou serão descartados. As cópias de segurança e a fila de replicação serão mantidas.",
                   confirmLabel: "Descartar prévias",
                   tone: "danger",
                 });

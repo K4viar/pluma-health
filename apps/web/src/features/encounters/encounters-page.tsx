@@ -83,6 +83,7 @@ function EncountersList() {
   };
   const [renaming, setRenaming] = useState<GlobalEncounter | null>(null);
   const [rename, setRename] = useState("");
+  const [batchFailure, setBatchFailure] = useState<string | null>(null);
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const canWrite = roleHasPermission(session.data?.user?.role ?? "viewer", "clinical:write");
   const debouncedSearch = useDebouncedValue(search, 200);
@@ -108,6 +109,9 @@ function EncountersList() {
     ]);
   };
   const change = useMutation({
+    onMutate: () => {
+      setBatchFailure(null);
+    },
     mutationFn: async (
       action:
         | { type: "rename"; row: GlobalEncounter; title: string }
@@ -115,49 +119,98 @@ function EncountersList() {
         | { type: "restoreMany"; rows: readonly GlobalEncounter[] }
         | { type: "trash"; rows: readonly GlobalEncounter[] },
     ) => {
-      if (action.type === "rename")
+      if (action.type === "rename") {
         await updateConsultation(action.row.id, {
           title: action.title,
           expectedUpdatedAt: action.row.updatedAt,
         });
-      if (action.type === "restore") await restoreConsultation(action.row.id);
-      if (action.type === "restoreMany") {
-        const results = await Promise.allSettled(
-          action.rows.map(({ id }) => restoreConsultation(id)),
-        );
-        const failure = results.find((result) => result.status === "rejected");
-        if (failure) throw failure.reason;
+        return {
+          succeeded: [action.row],
+          failed: [] as { row: GlobalEncounter; message: string }[],
+        };
       }
-      if (action.type === "trash") {
-        const results = await Promise.allSettled(
-          action.rows.map(({ id }) => trashConsultation(id)),
-        );
-        const failure = results.find((result) => result.status === "rejected");
-        if (failure) throw failure.reason;
+      if (action.type === "restore") {
+        await restoreConsultation(action.row.id);
+        return {
+          succeeded: [action.row],
+          failed: [] as { row: GlobalEncounter; message: string }[],
+        };
       }
+      const runItem =
+        action.type === "restoreMany"
+          ? (row: GlobalEncounter) => restoreConsultation(row.id)
+          : (row: GlobalEncounter) => trashConsultation(row.id);
+      const results = await Promise.allSettled(action.rows.map((row) => runItem(row)));
+      const succeeded: GlobalEncounter[] = [];
+      const failed: { row: GlobalEncounter; message: string }[] = [];
+      results.forEach((result, index) => {
+        const row = action.rows[index];
+        if (!row) return;
+        if (result.status === "fulfilled") succeeded.push(row);
+        else
+          failed.push({
+            row,
+            message:
+              result.reason instanceof Error
+                ? result.reason.message
+                : "Não foi possível concluir a operação.",
+          });
+      });
+      if (succeeded.length === 0 && failed.length > 0) {
+        throw new Error(failed[0]?.message ?? "Não foi possível concluir a operação.");
+      }
+      return { succeeded, failed };
     },
-    onSuccess: (_data, action) => {
+    onSuccess: (outcome, action) => {
       setRenaming(null);
+      if (action.type === "trash") {
+        const movedIds = new Set(outcome.succeeded.map(({ id }) => id));
+        setSelected((previous) => new Set([...previous].filter((id) => !movedIds.has(id))));
+        if (outcome.succeeded.length > 0) {
+          // Trashing is reversible (Restaurar exists), so it runs directly and
+          // offers Desfazer only for the rows that were actually moved.
+          const movedRows = outcome.succeeded;
+          toast({
+            title:
+              movedRows.length === 1
+                ? "Atendimento enviado para a lixeira"
+                : `${movedRows.length} atendimentos enviados para a lixeira`,
+            tone: "success",
+            action: {
+              label: "Desfazer",
+              onClick: () => change.mutate({ type: "restoreMany", rows: movedRows }),
+            },
+          });
+        }
+        if (outcome.failed.length > 0) {
+          const detail = outcome.failed[0]?.message ?? "";
+          setBatchFailure(
+            outcome.failed.length === 1
+              ? `1 atendimento não pôde ser enviado para a lixeira: ${detail}`
+              : `${outcome.failed.length} atendimentos não puderam ser enviados para a lixeira: ${detail}`,
+          );
+        }
+        return;
+      }
       setSelected(new Set());
       if (action.type === "restore" || action.type === "restoreMany") {
-        toast({ title: "Atendimento restaurado", tone: "success" });
-      }
-      if (action.type === "trash") {
-        // Trashing is reversible (Restaurar exists), so it runs directly and
-        // offers Desfazer instead of a confirmation modal. The old reason
-        // field was optional, not an audit requirement.
-        const rows = action.rows;
-        toast({
-          title:
-            rows.length === 1
-              ? "Atendimento enviado para a lixeira"
-              : `${rows.length} atendimentos enviados para a lixeira`,
-          tone: "success",
-          action: {
-            label: "Desfazer",
-            onClick: () => change.mutate({ type: "restoreMany", rows }),
-          },
-        });
+        if (outcome.succeeded.length > 0) {
+          toast({
+            title:
+              outcome.succeeded.length === 1
+                ? "Atendimento restaurado"
+                : `${outcome.succeeded.length} atendimentos restaurados`,
+            tone: "success",
+          });
+        }
+        if (outcome.failed.length > 0) {
+          const detail = outcome.failed[0]?.message ?? "";
+          setBatchFailure(
+            outcome.failed.length === 1
+              ? `1 atendimento não pôde ser restaurado: ${detail}`
+              : `${outcome.failed.length} atendimentos não puderam ser restaurados: ${detail}`,
+          );
+        }
       }
     },
     onSettled: (_data, _error, action) =>
@@ -424,7 +477,16 @@ function EncountersList() {
           ))}
         </ul>
       )}
-      {change.error && !renaming && <p role="alert">{change.error.message}</p>}
+      {change.error && !renaming && (
+        <p role="alert" className="text-sm text-clinical-danger-ink">
+          {change.error.message}
+        </p>
+      )}
+      {batchFailure && !renaming && (
+        <p role="alert" className="text-sm text-clinical-danger-ink">
+          {batchFailure}
+        </p>
+      )}
       {canWrite && (creating || createRequested) && (
         <StartEncounterDialog
           close={closeCreate}

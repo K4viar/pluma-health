@@ -261,7 +261,7 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                 ) : manage || (canWrite && !item.purposeTemplate) ? (
                   <DropdownMenu
                     label={`Mais ações do modelo ${item.title}`}
-                    align="end"
+                    align="start"
                     trigger={<Ellipsis size={19} aria-hidden="true" />}
                     triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
                   >

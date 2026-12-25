@@ -194,7 +194,7 @@ export function Row({
     <ScalePressable
       scaleTo={0.985}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,

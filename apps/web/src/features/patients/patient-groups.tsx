@@ -156,11 +156,12 @@ export function GroupEditor({
         confirmingRemove ? "Remover grupo de pacientes?" : group ? "Editar grupo" : "Novo grupo"
       }
       onClose={() => {
+        if (save.isPending) return;
         // Esc/Fechar first leaves the removal question, then closes.
         if (confirmingRemove) {
           save.reset();
           setConfirmingRemove(false);
-        } else if (!save.isPending) onClose();
+        } else onClose();
       }}
     >
       {confirmingRemove && group ? (

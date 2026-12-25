@@ -531,10 +531,20 @@ function Collection({
 }: ScreenProps & { kind: Kind; createOpen: boolean; closeCreate: () => void }) {
   const [trashed, setTrashed] = useState(false);
   const [edit, setEdit] = useState<Entry | "new" | null>(null);
+  const [viewingKnowledgeId, setViewingKnowledgeId] = useState<string | null>(null);
   const search = useSubmittedSearch();
   const items = useQuery({
     queryKey: ["library", kind, trashed],
     queryFn: () => list(hub, kind, trashed),
+  });
+  const viewingKnowledge = useQuery({
+    queryKey: ["library", "knowledge", viewingKnowledgeId],
+    queryFn: () =>
+      hub.request(
+        "/api/library/knowledge/" + encodeURIComponent(viewingKnowledgeId ?? ""),
+        single.knowledge,
+      ),
+    enabled: kind === "knowledge" && viewingKnowledgeId !== null,
   });
   const results = useQuery({
     queryKey: ["knowledge-search", search.search],
@@ -608,31 +618,47 @@ function Collection({
         />
       ) : null}
 
+      {kind === "knowledge" && viewingKnowledgeId ? (
+        <Dialog
+          title={viewingKnowledge.data?.document.title ?? "Documento da base"}
+          onClose={() => setViewingKnowledgeId(null)}
+        >
+          <Load query={viewingKnowledge}>
+            {({ document: doc }) => (
+              <View style={styles.collection}>
+                <Message muted>
+                  {[doc.category, doc.fileName, doc.sourceReference].filter(Boolean).join(" · ")}
+                </Message>
+                <Message>{doc.contentText}</Message>
+              </View>
+            )}
+          </Load>
+          <ActionRow>
+            <Action
+              variant="secondary"
+              label="Fechar"
+              onPress={() => setViewingKnowledgeId(null)}
+            />
+          </ActionRow>
+        </Dialog>
+      ) : null}
+
       {kind === "knowledge" && !!search.search ? (
         <Section title="Trechos encontrados (BM25)" icon="search">
           <Load query={results}>
             {(r) =>
               r.hits.length ? (
-                r.hits.map((h, index) => {
-                  const entry = items.data?.find((item) => item.id === h.documentId);
-                  const editable =
-                    write &&
-                    entry &&
-                    !entry.builtin &&
-                    (entry.owner === user.id ||
-                      (user.role === "admin" && entry.scope === "organization"));
-                  return (
-                    <Row
-                      key={h.documentId}
-                      icon="book-open"
-                      title={h.title}
-                      detail={h.excerpt}
-                      last={index === r.hits.length - 1}
-                      accessibilityLabel={"Abrir documento " + h.title}
-                      onPress={editable && entry ? () => setEdit(entry) : undefined}
-                    />
-                  );
-                })
+                r.hits.map((h, index) => (
+                  <Row
+                    key={h.documentId}
+                    icon="book-open"
+                    title={h.title}
+                    detail={h.excerpt}
+                    last={index === r.hits.length - 1}
+                    accessibilityLabel={"Abrir documento " + h.title}
+                    onPress={() => setViewingKnowledgeId(h.documentId)}
+                  />
+                ))
               ) : (
                 <Message muted>Nenhum trecho encontrado.</Message>
               )

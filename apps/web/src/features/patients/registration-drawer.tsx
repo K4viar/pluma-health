@@ -157,27 +157,30 @@ export function RegistrationForm({
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const wasConfirmingDiscard = useRef(false);
-  const dirty =
-    !registered &&
-    (snapshotIsDirty(
-      { ...emptyPatient, fullName: appointmentPatientName?.slice(0, 200) ?? "" },
-      form,
-    ) ||
-      Boolean(cns || maritalStatus || cep || noCep || phones.length));
+  const basicDirty = snapshotIsDirty(
+    { ...emptyPatient, fullName: appointmentPatientName?.slice(0, 200) ?? "" },
+    form,
+  );
+  const optionalDirty = Boolean(cns || maritalStatus || cep || noCep || phones.length);
+  const dirty = registered ? optionalDirty : basicDirty || optionalDirty;
+  const finishWithoutOptional = () => {
+    if (registeredRef.current && forAppointment) {
+      onCreated(registeredRef.current);
+      return;
+    }
+    onBack?.();
+  };
   const requestBack = () => {
     if (save.isPending) return;
     if (confirmingDiscard) {
       setConfirmingDiscard(false);
       return;
     }
-    // Already registered: going back links the created patient instead of
-    // silently dropping the registration.
-    if (registeredRef.current && forAppointment) {
-      onCreated(registeredRef.current);
+    if (dirty) {
+      setConfirmingDiscard(true);
       return;
     }
-    if (dirty) setConfirmingDiscard(true);
-    else onBack?.();
+    finishWithoutOptional();
   };
   useEffect(() => {
     if (embedded) formRef.current?.querySelector<HTMLElement>("input")?.focus();
@@ -201,9 +204,13 @@ export function RegistrationForm({
       {confirmingDiscard ? (
         <div className={embedded ? "" : "p-5"}>
           <DiscardConfirmation
-            description="Os dados do cadastro ainda não foram salvos e serão perdidos."
+            description={
+              registered
+                ? "O paciente já foi cadastrado, mas os dados opcionais alterados ainda não foram salvos e serão perdidos."
+                : "Os dados do cadastro ainda não foram salvos e serão perdidos."
+            }
             onContinue={() => setConfirmingDiscard(false)}
-            onDiscard={() => onBack?.()}
+            onDiscard={finishWithoutOptional}
           />
         </div>
       ) : null}

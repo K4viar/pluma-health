@@ -653,42 +653,61 @@ export function Section({
     },
     style,
   ];
-  const content = (
-    <>
-      {title || description || action ? (
-        <View style={[styles.sectionHeader, stacked && styles.pageHeaderStacked]}>
-          <View style={[styles.sectionHeaderLeft, stacked && { flex: 0 }]}>
-            {icon ? <Icon name={icon} size={17} color={colors.muted} /> : null}
-            <View style={styles.sectionHeaderCopy}>
-              {title ? (
-                <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
-                  {title}
-                </Text>
-              ) : null}
-              {description ? (
-                <Text style={[styles.sectionDescription, { color: colors.muted }]}>
-                  {description}
-                </Text>
-              ) : null}
-            </View>
+  const header =
+    title || description || action ? (
+      <View style={[styles.sectionHeader, stacked && styles.pageHeaderStacked]}>
+        <View style={[styles.sectionHeaderLeft, stacked && { flex: 0 }]}>
+          {icon ? <Icon name={icon} size={17} color={colors.muted} /> : null}
+          <View style={styles.sectionHeaderCopy}>
+            {title ? (
+              <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
+                {title}
+              </Text>
+            ) : null}
+            {description ? (
+              <Text style={[styles.sectionDescription, { color: colors.muted }]}>
+                {description}
+              </Text>
+            ) : null}
           </View>
-          {action ? <View style={styles.sectionHeaderAction}>{action}</View> : null}
         </View>
+        {action ? <View style={styles.sectionHeaderAction}>{action}</View> : null}
+      </View>
+    ) : null;
+  // Keep a stable View root with children as a sibling of the pressable header
+  // so toggling `onPress` never unmounts nested editors or local drafts.
+  return (
+    <View style={cardStyle}>
+      {header ? (
+        onPress ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={accessibilityLabel ?? title}
+            onPress={onPress}
+            style={({ pressed }) => [
+              { borderRadius: 8 },
+              pressed && { backgroundColor: colors.surfaceSubtle },
+            ]}
+          >
+            {header}
+          </Pressable>
+        ) : (
+          header
+        )
       ) : null}
-      {children}
-    </>
-  );
-  return onPress ? (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? title}
-      onPress={onPress}
-      style={({ pressed }) => [...cardStyle, pressed && { backgroundColor: colors.surfaceSubtle }]}
-    >
-      {content}
-    </Pressable>
-  ) : (
-    <View style={cardStyle}>{content}</View>
+      {!header && onPress ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
+          onPress={onPress}
+          style={({ pressed }) => [pressed && { backgroundColor: colors.surfaceSubtle }]}
+        >
+          {children}
+        </Pressable>
+      ) : (
+        children
+      )}
+    </View>
   );
 }
 

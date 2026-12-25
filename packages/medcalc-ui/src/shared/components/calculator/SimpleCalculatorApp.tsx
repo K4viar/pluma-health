@@ -104,6 +104,7 @@ export function SimpleCalculatorApp<TInput>({
   const [confirmingClear, setConfirmingClear] = useState(false);
   const cancelClearRef = useRef<HTMLButtonElement>(null);
   const clearButtonRef = useRef<HTMLButtonElement>(null);
+  const clearPromptRef = useRef<HTMLDivElement>(null);
   const returnClearFocus = useRef(false);
   const [hasConfirmedDefaults, setHasConfirmedDefaults] = useState(!requiresDefaultConfirmation);
   const formId = useId();
@@ -189,14 +190,17 @@ export function SimpleCalculatorApp<TInput>({
   useEffect(() => {
     if (confirmingClear) {
       cancelClearRef.current?.focus();
+      const prompt = clearPromptRef.current;
+      if (!prompt) return undefined;
       const handleKeyDown = (event: KeyboardEvent) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
+        event.stopPropagation();
         returnClearFocus.current = true;
         setConfirmingClear(false);
       };
-      document.addEventListener("keydown", handleKeyDown);
-      return () => document.removeEventListener("keydown", handleKeyDown);
+      prompt.addEventListener("keydown", handleKeyDown);
+      return () => prompt.removeEventListener("keydown", handleKeyDown);
     }
     if (returnClearFocus.current) {
       returnClearFocus.current = false;
@@ -479,6 +483,7 @@ export function SimpleCalculatorApp<TInput>({
 
               {confirmingClear ? (
                 <div
+                  ref={clearPromptRef}
                   className="grid gap-2 print:hidden"
                   role="alertdialog"
                   aria-label="Limpar entradas"

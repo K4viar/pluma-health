@@ -110,7 +110,7 @@ export function LetterheadsSection({ createOpen, closeCreate }: LibrarySectionPr
                 <div className="flex flex-wrap gap-2">
                   <DropdownMenu
                     label={`Mais ações do timbrado ${item.name}`}
-                    align="end"
+                    align="start"
                     trigger={<Ellipsis size={19} aria-hidden="true" />}
                     triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
                   >

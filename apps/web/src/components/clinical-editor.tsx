@@ -837,12 +837,14 @@ export function ClinicalEditor({
   }, [activeOptionId]);
   useEffect(() => {
     if (!panel && !focusMode) return undefined;
+    const macrosDialogOpen = macrosOpen && !macrosInline;
     function handleOverlayKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || macrosOpen) return;
-      if (event.key === "Escape" && closeOverlay()) {
+      if (event.defaultPrevented || macrosDialogOpen) return;
+      if (event.key === "Escape" && !macrosOpen && closeOverlay()) {
         event.preventDefault();
       } else if (event.key === "Tab" && focusMode) {
-        const selector = 'button:enabled, select:enabled, input:enabled, [contenteditable="true"]';
+        const selector =
+          'button:enabled, select:enabled, input:enabled, textarea:enabled, [contenteditable="true"]';
         const controls = [
           ...(wrapperRef.current?.querySelectorAll<HTMLElement>(selector) ?? []),
         ].filter((element) => element.tabIndex >= 0 && element.getClientRects().length > 0);
@@ -859,7 +861,7 @@ export function ClinicalEditor({
     }
     document.addEventListener("keydown", handleOverlayKey);
     return () => document.removeEventListener("keydown", handleOverlayKey);
-  }, [focusMode, macrosOpen, panel]);
+  }, [focusMode, macrosInline, macrosOpen, panel]);
 
   if (!editor || !formatting) {
     return (
