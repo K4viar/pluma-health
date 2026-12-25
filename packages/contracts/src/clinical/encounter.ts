@@ -3,6 +3,13 @@ import { ActorIdString, UuidString, withFieldDefault } from "../schema";
 import { Struct, Schema } from "effect";
 import { idSchema, isoDateTimeSchema, jsonValueSchema, calendarDateSchema } from "../shared";
 
+import { clinicalVisitTypeSchema } from "./template-workflow";
+export {
+  clinicalVisitTypeSchema,
+  clinicalVisitTypes,
+  type ClinicalVisitType,
+} from "./template-workflow";
+
 const richTextContentSchema = Schema.StructWithRest(
   Schema.Struct({
     type: Schema.String,
@@ -70,6 +77,7 @@ export const consultationSchema = Schema.Struct({
   yjsSnapshotBlobId: Schema.optional(UuidString),
   modality: Schema.optional(Schema.Literals(["in_person", "telemedicine"])),
   backgroundContext: Schema.optional(Schema.String.check(Schema.isMaxLength(8000))),
+  visitType: Schema.optionalKey(Schema.NullOr(clinicalVisitTypeSchema)),
   templateId: Schema.optional(Schema.NullOr(idSchema)),
   createdByUserId: Schema.String,
   startedAt: isoDateTimeSchema,
@@ -178,6 +186,7 @@ const consultationUpdate = Schema.Struct({
   richTextContentJson: Schema.optional(richTextContentSchema),
   modality: Schema.optional(Schema.Literals(["in_person", "telemedicine"])),
   backgroundContext: Schema.optional(Schema.String.check(Schema.isMaxLength(8000))),
+  visitType: Schema.optionalKey(Schema.NullOr(clinicalVisitTypeSchema)),
   templateId: Schema.optional(Schema.NullOr(idSchema)),
 }).mapFields(Struct.map(Schema.mutableKey));
 export const updateConsultationInputSchema = consultationUpdate.check(
@@ -198,7 +207,11 @@ export const startConsultationInputSchema = Schema.Struct({
   title: Schema.optional(Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200))),
   modality: Schema.optional(Schema.Literals(["in_person", "telemedicine"])),
   backgroundContext: Schema.optional(Schema.String.check(Schema.isMaxLength(8000))),
+  visitType: Schema.optionalKey(Schema.NullOr(clinicalVisitTypeSchema)),
   templateId: Schema.optional(Schema.NullOr(idSchema)),
+  expectedTemplateContentRevision: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  ),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const completeConsultationInputSchema = Schema.Struct({

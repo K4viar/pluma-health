@@ -1,13 +1,19 @@
+import { labUnitCompatible } from "@pluma/contracts/clinical/lab-measurement";
 import { useChartCommitGuard } from "./chart-commit-guard";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   labAnalyteLabel,
   labApproval,
+  labReviewNotices,
   reviewRows,
   type LabReviewRow,
 } from "@pluma/client-runtime/lab-review";
-import { ocrMediaTypes, type LabExtractionProposal } from "@pluma/contracts/ai/ocr";
+import {
+  labReviewNeedsPartialAcknowledgement,
+  ocrMediaTypes,
+  type LabExtractionProposal,
+} from "@pluma/contracts/ai/ocr";
 import { DotSquare } from "@pluma/ui";
 import { Button, Field, Input } from "../../components/ui/primitives";
 import { clinicalApi } from "../../lib/api/client";
@@ -96,7 +102,8 @@ function LabImportDialog({
         ? "device"
         : "server");
   const ocrStatus = setup.data?.services.find((service) => service.id === "ocr");
-  const approval = proposal ? labApproval(rows, proposal.revision) : null;
+  const [acknowledged, setAcknowledged] = useState(false);
+  const approval = proposal ? labApproval(rows, proposal, acknowledged) : null;
   const guard = useChartCommitGuard();
   const checkContext = () => guard({ patientId, consultationId });
   const save = useMutation({
@@ -128,6 +135,7 @@ function LabImportDialog({
       if (signal.aborted) return;
       setProposal(undefined);
       setRows([]);
+      setAcknowledged(false);
       save.reset();
       const input = await readOcrUpload(file, signal);
       checkContext();
@@ -328,6 +336,38 @@ function LabImportDialog({
                 </p>
               )}
               <p>Ao confirmar, o laudo original será arquivado com os exames selecionados.</p>
+              <p>Inclua somente os resultados atuais que você conferiu no original.</p>
+              {proposal.reviewSummary.notices.length > 0 && (
+                <details>
+                  <summary>
+                    Linhas excluídas ou com ressalvas (
+                    {proposal.reviewSummary.notices.length + proposal.reviewSummary.unlistedNotices}
+                    )
+                  </summary>
+                  <ul>
+                    {labReviewNotices(proposal).map((notice) => (
+                      <li key={notice}>{notice}</li>
+                    ))}
+                  </ul>
+                  {proposal.reviewSummary.unlistedNotices > 0 && (
+                    <p>
+                      Mais {proposal.reviewSummary.unlistedNotices} avisos não exibidos. Confira as
+                      páginas acima.
+                    </p>
+                  )}
+                </details>
+              )}
+              {labReviewNeedsPartialAcknowledgement(proposal.reviewSummary) && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={acknowledged}
+                    disabled={save.isPending}
+                    onChange={(event) => setAcknowledged(event.target.checked)}
+                  />{" "}
+                  Conferi a leitura parcial e as omissões no original.
+                </label>
+              )}
               {!rows.length && (
                 <p>Nenhum exame compatível foi reconhecido. Confira o texto do laudo.</p>
               )}
@@ -349,6 +389,12 @@ function LabImportDialog({
                   <blockquote className="break-words text-sm text-clinical-muted">
                     Página {source.evidence.page} · {source.evidence.excerpt}
                   </blockquote>
+                  {source.priorResultText && (
+                    <p>Anterior (não importado): {source.priorResultText}</p>
+                  )}
+                  {source.referenceRange && (
+                    <p>Referência (não importada): {source.referenceRange}</p>
+                  )}
                   {source.collectionEvidence && (
                     <p className="break-words text-sm text-clinical-muted">
                       Página {source.collectionEvidence.page} · {source.collectionEvidence.excerpt}
@@ -362,10 +408,16 @@ function LabImportDialog({
                           onChange={(event) => edit(source.id, { value: event.target.value })}
                         />
                       </Field>
-                      <Field label={!source.unit ? "Unidade · ausente no laudo" : "Unidade"}>
+                      <Field
+                        label={
+                          !source.unit && !labUnitCompatible(source.analyte, source.value, null)
+                            ? "Unidade · ausente no laudo"
+                            : "Unidade"
+                        }
+                      >
                         <Input
                           value={unit}
-                          aria-invalid={typeof source.value === "number" && !unit.trim()}
+                          aria-invalid={!labUnitCompatible(source.analyte, source.value, unit)}
                           onChange={(event) => edit(source.id, { unit: event.target.value })}
                         />
                       </Field>

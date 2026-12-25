@@ -2,6 +2,8 @@ import { Schema } from "effect";
 import { EvidenceRef } from "../primitives/provenance";
 import { UuidString } from "../schema";
 import { calendarDateSchema, isoDateTimeSchema } from "../shared";
+import { LabValue, OcrLabAnalyte } from "../clinical/lab-measurement";
+export { LabValue, OcrLabAnalyte, ocrLabAnalyteLabels } from "../clinical/lab-measurement";
 
 export const ocrMaxBytes = 10 * 1024 * 1024;
 
@@ -40,55 +42,9 @@ export const OcrExtractionResult = Schema.Struct({
       blocks: Schema.Array(excerpt).check(Schema.isMaxLength(500)),
     }),
   ).check(Schema.isMaxLength(10)),
-});
-
-export const OcrLabAnalyte = Schema.Literals([
-  "creatinine",
-  "egfr",
-  "urea",
-  "hemoglobin",
-  "platelets",
-  "leukocytes",
-  "sodium",
-  "potassium",
-  "hba1c",
-  "glucose",
-  "tsh",
-  "ast",
-  "alt",
-  "bilirubin_total",
-  "bilirubin_direct",
-  "bilirubin_indirect",
-  "crp",
-  "inr",
-]);
-
-export const ocrLabAnalyteLabels: Record<typeof OcrLabAnalyte.Type, string> = {
-  egfr: "TFGe",
-  creatinine: "Creatinina sérica",
-  urea: "Ureia",
-  hemoglobin: "Hemoglobina",
-  platelets: "Plaquetas",
-  leukocytes: "Leucócitos",
-  sodium: "Sódio",
-  potassium: "Potássio",
-  hba1c: "HbA1c",
-  glucose: "Glicemia",
-  tsh: "TSH",
-  ast: "Aspartato aminotransferase (AST/TGO)",
-  alt: "Alanina aminotransferase (ALT/TGP)",
-  bilirubin_total: "Bilirrubina total",
-  bilirubin_direct: "Bilirrubina direta",
-  bilirubin_indirect: "Bilirrubina indireta",
-  crp: "Proteína C reativa",
-  inr: "INR",
-};
+}).check(Schema.makeFilter(({ pages }) => pages.every((item, index) => item.page === index + 1)));
 
 const labText = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(120));
-export const LabValue = Schema.Union([
-  Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
-  Schema.Struct({ kind: Schema.Literal("qualitative"), text: labText }),
-]);
 
 const ocrEvidence = EvidenceRef.pipe(
   Schema.fieldsAssign({ sourceKind: Schema.Literal("lab_result"), page, excerpt }),
@@ -100,11 +56,75 @@ const reviewedFields = {
   collectionDate: Schema.NullOr(calendarDateSchema),
 };
 
+export const labReviewNoticeKinds = [
+  "prior_or_reference",
+  "ambiguous_result",
+  "unsupported_label",
+  "long_line",
+  "candidate_limit",
+  "blank_page",
+  "collection_unresolved",
+] as const;
+const noticeKind = Schema.Literals(labReviewNoticeKinds);
+export type LabReviewNoticeKind = typeof noticeKind.Type;
+const count = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 320_000 }));
+const lineNumber = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32_001 }));
+const reviewCounts = Schema.Struct({
+  prior_or_reference: count,
+  ambiguous_result: count,
+  unsupported_label: count,
+  long_line: count,
+  candidate_limit: count,
+  blank_page: count,
+  collection_unresolved: count,
+});
+export const LabReviewNotice = Schema.Struct({
+  kind: noticeKind,
+  page,
+  line: Schema.NullOr(lineNumber),
+  excerpt: Schema.NullOr(excerpt),
+});
+export const LabExtractionReviewSummary = Schema.Struct({
+  currentCandidates: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 80 })),
+  counts: reviewCounts,
+  notices: Schema.Array(LabReviewNotice).check(Schema.isMaxLength(80)),
+  unlistedNotices: count,
+}).check(
+  Schema.makeFilter(
+    ({ counts, notices, unlistedNotices }) =>
+      labReviewNoticeKinds.reduce((sum, kind) => sum + counts[kind], 0) ===
+        notices.length + unlistedNotices &&
+      labReviewNoticeKinds.every(
+        (kind) => notices.filter((notice) => notice.kind === kind).length <= counts[kind],
+      ),
+  ),
+);
+export function labReviewNeedsPartialAcknowledgement(
+  summary: typeof LabExtractionReviewSummary.Type,
+) {
+  return (
+    summary.counts.ambiguous_result +
+      summary.counts.unsupported_label +
+      summary.counts.long_line +
+      summary.counts.candidate_limit +
+      summary.counts.blank_page >
+    0
+  );
+}
+
 export const OcrLabSource = Schema.Struct({
   recognition: Schema.optional(Schema.Literal("device")),
   extracted: Schema.Struct(reviewedFields),
   proposalId: UuidString,
   rawLabel: labText,
+  line: Schema.optionalKey(lineNumber),
+  reviewCoverage: Schema.optionalKey(
+    Schema.Struct({
+      currentCandidates: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 80 })),
+      counts: reviewCounts,
+      partialReviewAcknowledged: Schema.Boolean,
+    }),
+  ),
   evidence: ocrEvidence,
   collectionEvidence: Schema.NullOr(ocrEvidence),
   referenceRange: Schema.NullOr(labText),
@@ -120,6 +140,8 @@ export const LabExtractionRow = Schema.Struct({
   ...proposedFields,
   analyte: OcrLabAnalyte,
   rawLabel: labText,
+  line: lineNumber,
+  priorResultText: Schema.NullOr(labText),
   referenceRange: Schema.NullOr(labText),
   evidence: ocrEvidence,
   collectionEvidence: Schema.NullOr(ocrEvidence),
@@ -132,12 +154,16 @@ export const LabExtractionProposal = Schema.Struct({
   revision: Schema.NonEmptyString,
   approvalRequired: Schema.Literal(true),
   rows: Schema.Array(LabExtractionRow).check(Schema.isMaxLength(80)),
+  reviewSummary: LabExtractionReviewSummary,
   report: OcrExtractionResult,
-});
+}).check(
+  Schema.makeFilter(({ rows, reviewSummary }) => rows.length === reviewSummary.currentCandidates),
+);
 
 export const ApproveLabExtractionInput = Schema.Struct({
   approved: Schema.Literal(true),
   expectedRevision: Schema.NonEmptyString,
+  partialReviewAcknowledged: Schema.optionalKey(Schema.Literal(true)),
   rows: Schema.NonEmptyArray(
     Schema.Struct({ ...proposedFields, collectionDate: calendarDateSchema }),
   ).check(Schema.isMaxLength(80)),

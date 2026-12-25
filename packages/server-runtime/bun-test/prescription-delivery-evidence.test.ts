@@ -71,6 +71,8 @@ test("delivery evidence survives encounter closure but refuses new facts or a ne
         },
       }),
     );
+    // Seed at a clock where both measurements are valid, then evaluate an earlier review instant.
+    clock = base + 120000;
     for (const [value, at] of [
       [80, base - 60000],
       [10, base + 120000],

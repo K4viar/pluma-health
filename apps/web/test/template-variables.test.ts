@@ -1,9 +1,9 @@
 import type { RichTextContent } from "@pluma/contracts/consultation";
 import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
-import { formatAge } from "@pluma/shared/patient-display";
 import { expect, test } from "bun:test";
 import type { Patient } from "../src/features/patient-detail/types";
 import {
+  clinicalVariableSource,
   CLINICAL_TEMPLATE_VARIABLES,
   buildClinicalEditorVariables,
   buildClinicalVariableMap,
@@ -59,7 +59,7 @@ test("formats clinical variables and includes only active allergies and problems
     }),
   ).toEqual({
     "paciente.nome": "Joana da Silva",
-    "paciente.idade": `${formatAge(patient.dateOfBirth)} anos`,
+    "paciente.idade": "35 anos",
     "paciente.nascimento": "20/03/1990",
     "paciente.cpf": "000.000.000-00",
     data: "09/08/2025",
@@ -84,15 +84,15 @@ test("handles optional date, clinician, CPF and safety entries", () => {
     "paciente.cpf": "",
     profissional: "",
     crm: "",
-    alergias: "Sem alergias registradas",
-    problemas: "Sem problemas ativos registrados",
+    alergias: "",
+    problemas: "",
   });
-  expect(values.data).toMatch(/^\d{2}\/\d{2}\/\d{4}$/u);
+  expect(values.data).toBe("");
   expect(buildClinicalVariableMap({ patient, clinician: null })).toMatchObject({
     profissional: "",
     crm: "",
-    alergias: "Sem alergias registradas",
-    problemas: "Sem problemas ativos registrados",
+    alergias: "",
+    problemas: "",
   });
 });
 
@@ -114,6 +114,7 @@ test("exposes each clinical variable and its resolved value to the editor", () =
     CLINICAL_TEMPLATE_VARIABLES.map((variable) => ({
       ...variable,
       value: values[variable.key] ?? "",
+      source: clinicalVariableSource(variable.key),
     })),
   );
 });
@@ -169,7 +170,7 @@ test("resolves marked text in headings, nested lists, tasks and tables, preservi
   );
 });
 
-test("omits empty text nodes and treats replacement values as literal text", () => {
+test("preserves unresolved placeholders and treats replacement values as literal text", () => {
   const input: RichTextContent = {
     type: "doc",
     content: [
@@ -184,7 +185,10 @@ test("omits empty text nodes and treats replacement values as literal text", () 
   expect(resolveTemplateVariables(input, { crm: "", profissional: "$& {{crm}}" })).toEqual({
     type: "doc",
     content: [
-      { type: "paragraph", content: [] },
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: "{{crm}}", marks: [{ type: "bold" }] }],
+      },
       { type: "paragraph", content: [{ type: "text", text: "$& {{crm}} {{toString}}" }] },
       { type: "paragraph" },
     ],

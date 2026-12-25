@@ -1,3 +1,4 @@
+import { localCalendarDay } from "@pluma/shared/agenda-calendar";
 import type { ScoreProposalCard, TriStateField } from "@pluma/contracts/medcalc/extraction";
 import type { PendingReviewItem } from "@pluma/contracts/realtime/audio-stream";
 import { jsonValueSchema, type JsonValue } from "@pluma/contracts/shared";
@@ -58,8 +59,10 @@ function observations(
 }
 
 // Date-only observations overlap every precise observation on that day.
+const observationDay = (date: string) =>
+  date.length === 10 ? date : localCalendarDay(new Date(date));
 function sameObservationTime(a: string, b: string) {
-  if (a.length === 10 || b.length === 10) return a.slice(0, 10) === b.slice(0, 10);
+  if (a.length === 10 || b.length === 10) return observationDay(a) === observationDay(b);
   return Date.parse(a) === Date.parse(b);
 }
 
@@ -85,7 +88,8 @@ function eligibleScoreSources(sources: readonly ScoreSource[]) {
   const cleanStructured = manualSignalsQualifier
     ? []
     : sources.filter(
-        ({ sourceKind, text }) =>
+        ({ sourceKind, text, exactScoreEvidence }) =>
+          exactScoreEvidence !== false &&
           (sourceKind === "lab_result" ||
             sourceKind === "vital_sign" ||
             sourceKind === "structured_chart") &&

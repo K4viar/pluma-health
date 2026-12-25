@@ -1,3 +1,6 @@
+import { ReturnReviewPanel } from "./care-plan-panel";
+import { clinicalVisitTypes, type ClinicalVisitType } from "@pluma/contracts/clinical/library";
+import { ClinicalDraftShortcut, ReturnPlanCopy } from "./return-plan-copy";
 import { SelectedDocumentRevisionHistory } from "./revision-history";
 import {
   classifyHandoverResource,
@@ -168,6 +171,9 @@ function EncounterEditor({
             editable={editable}
           />
         ))}
+      {section === "editor" && encounter.status === "in_progress" && (
+        <ReturnReviewPanel props={props} consultationId={encounter.id} />
+      )}
       <View style={{ display: section === "editor" ? "flex" : "none" }}>
         {canWrite && aiAllowed && (
           <Section title="Gravação do atendimento">
@@ -257,6 +263,27 @@ function EncounterEditor({
               }
             />
           ))}
+          {canWrite && (
+            <>
+              <ClinicalDraftShortcut
+                hub={hub}
+                encounter={encounter}
+                assessment={form.assessment}
+                plan={form.plan}
+                disabled={!editable || needsReview}
+                change={(field, text) => setForm((current) => ({ ...current, [field]: text }))}
+              />
+              <ReturnPlanCopy
+                key={encounter.id}
+                hub={hub}
+                patientId={patient.id}
+                consultationId={encounter.id}
+                plan={form.plan}
+                disabled={!editable || needsReview}
+                onApply={(plan) => setForm((current) => ({ ...current, plan }))}
+              />
+            </>
+          )}
           {canWrite && needsReview && (
             <Section title="Revisar versão atual">
               <Message>Confira os valores registrados com seu rascunho antes de salvar.</Message>
@@ -374,7 +401,19 @@ function EncounterEditor({
           )}
         </Section>
         {link.client && connected ? (
-          <SharedNote client={link.client} editable={editable} manual={!aiAllowed} />
+          <SharedNote
+            key={encounter.id}
+            hub={hub}
+            visitType={encounter.visitType ?? null}
+            variableContext={{
+              patient,
+              clinician: props.user,
+              consultationDate: encounter.consultationDate,
+            }}
+            client={link.client}
+            editable={editable}
+            manual={!aiAllowed}
+          />
         ) : (
           <Section title="Evolução">
             <Message>
@@ -756,9 +795,14 @@ export function ConsultationPanel({
     await queries.invalidateQueries({ queryKey: ["chart", patient.id, "consultations"] });
     await queries.invalidateQueries({ queryKey: ["encounters"] });
   };
+  const [visitType, setVisitType] = useState<ClinicalVisitType | "">("");
   const start = useMutation({
     mutationFn: () =>
-      hub.consultations.startConsultation({ patientId: patient.id, appointmentId: null }),
+      hub.consultations.startConsultation({
+        patientId: patient.id,
+        appointmentId: null,
+        ...(visitType && { visitType }),
+      }),
     onSuccess: ({ consultation }) => refresh(consultation.id),
   });
   const reopen = useMutation({
@@ -775,6 +819,14 @@ export function ConsultationPanel({
       {!selected && (
         <Section title="Atendimento">
           <Message>Nenhum atendimento selecionado.</Message>
+          {canWrite && (
+            <SelectField
+              label="Tipo de consulta"
+              options={[["", "Não informado"], ...clinicalVisitTypes]}
+              value={visitType}
+              onChange={setVisitType}
+            />
+          )}
           {canWrite && (
             <Action
               label="Iniciar atendimento"

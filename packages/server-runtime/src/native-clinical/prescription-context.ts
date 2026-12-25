@@ -1,8 +1,10 @@
+import { currentLabTimeline } from "./lab-readers";
 import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
 import { normalizeMedicationSafetyText } from "@pluma/clinical-domain/medication-safety";
 import { EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
 import {
   listPatientLabTimeline,
+  labAvailableAt,
   listPatientVitals,
   renalMeasurements,
 } from "@pluma/projections/longitudinal";
@@ -19,7 +21,7 @@ export function encounterClinicalChart(context: ClinicalContext, id: string, act
     const patient = context.patient(encounter.patientId);
     if (active && encounter.status !== "in_progress")
       throw new AppError("O atendimento já foi concluído.", 409);
-    const timeline = listPatientLabTimeline(vault, patient.id);
+    const timeline = currentLabTimeline(listPatientLabTimeline(vault, patient.id));
     const chart = safetyChart(context, patient.id);
     const vitals = listPatientVitals(vault, patient.id);
     const cutoff = Math.min(Date.now(), clinicDayBoundary(encounter.consultationDate, "end"));
@@ -34,7 +36,9 @@ export function encounterClinicalChart(context: ClinicalContext, id: string, act
         )
         .toSorted((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label))
         .map(({ label }) => normalizeMedicationSafetyText(label)),
-      labs: timeline.filter(({ latest }) => latest <= cutoff).map(({ lab }) => lab),
+      labs: timeline
+        .filter((entry) => labAvailableAt(entry, cutoff))
+        .map(({ lab, latest }) => ({ ...lab, latest })),
       vitals: vitals.filter(({ takenAt }) => Date.parse(takenAt) <= cutoff),
     };
   });
@@ -48,7 +52,7 @@ export function rxPatient({
   labs,
   vitals,
 }: ReturnType<typeof encounterClinicalChart>): RxPatientContext {
-  const renal = renalMeasurements(labs);
+  const renal = renalMeasurements(labs, (lab) => lab.latest);
   const date = encounter.consultationDate;
   const ageYears =
     Number(date.slice(0, 4)) -

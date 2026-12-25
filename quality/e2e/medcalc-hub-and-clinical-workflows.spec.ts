@@ -1,11 +1,18 @@
 import type { Locator } from "@playwright/test";
+import { clinicLocalDateTime } from "../../packages/shared/src/agenda-calendar";
 import { Schema } from "effect";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import {
   documentReviewResultSchema,
   confirmDocumentReviewResultSchema,
 } from "@pluma/contracts/clinical/document-review";
-import { requireReviewableDocument, syntheticReviewWarnings } from "../fixtures/document-review";
+import {
+  prepareSyntheticDocument,
+  confirmSyntheticDocument,
+  syntheticExamRequestContent,
+  requireReviewableDocument,
+  syntheticReviewWarnings,
+} from "../fixtures/document-review";
 import { startClinicalAiFixture } from "./clinical-ai-fixture";
 import {
   createPatientAndOpen,
@@ -426,7 +433,14 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
         has: page.getByRole("heading", { name: "Exames laboratoriais" }),
       })
       .filter({ has: page.getByRole("button", { name: "Creatinina sérica", exact: true }) });
+    // Both results came from one collection. Date-only rows cannot establish this for renal dosing.
+    const collectedAt = clinicLocalDateTime(new Date(consultation.startedAt)).slice(0, 16);
+    const setCollectionInstant = async () => {
+      await labs.getByLabel("Precisão da coleta").selectOption("datetime");
+      await labs.getByLabel("Data e hora da medição (São Paulo)").fill(collectedAt);
+    };
     await labs.getByRole("button", { name: "Creatinina sérica", exact: true }).click();
+    await setCollectionInstant();
     await expect(labs.getByLabel("Unidade", { exact: true })).toHaveValue("mg/dL");
     await labs.getByLabel("Valor", { exact: true }).fill("1.0");
     await labs.getByRole("button", { name: "Registrar resultado" }).click();
@@ -434,6 +448,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     await expect(creatinine).toContainText("1 mg/dL");
     await expect(creatinine).toContainText("Creatinina mais recente");
     await labs.getByRole("button", { name: "TFGe", exact: true }).click();
+    await setCollectionInstant();
     await labs.getByLabel("Valor", { exact: true }).fill("90");
     await labs.getByRole("button", { name: "Registrar resultado" }).click();
     await expect(labs.getByRole("listitem").filter({ hasText: "TFGe" })).toContainText("90 mL/min");
@@ -608,3 +623,111 @@ async function setLocalModel(provider: Locator, url: string, model: string) {
   await provider.getByLabel("URL do provedor").fill(url);
   await provider.getByLabel("Modelo").fill(model);
 }
+
+test("tracked exam opens an explicit result review without closing the identically named sibling", async ({
+  page,
+  native,
+}) => {
+  test.setTimeout(115000);
+  await signInAsAdmin(page);
+  const create = await page.request.post(native.apiUrl + "/api/patients", {
+    headers: { Origin: native.webUrl },
+    data: {
+      requestId: crypto.randomUUID(),
+      demographics: {
+        fullName: "Paciente fictício de acompanhamento",
+        documentId: "93541134780",
+        dateOfBirth: "1990-01-01",
+        sexGender: "not_disclosed",
+      },
+    },
+  });
+  expect(create.status(), await create.text()).toBe(201);
+  const { patient } = Schema.decodeUnknownSync(
+    Schema.Struct({ patient: Schema.Struct({ id: Schema.String }) }),
+  )(await create.json());
+  const send = async (path: string, method: "POST", body: unknown) => {
+    const res = await page.request.fetch(native.apiUrl + path, {
+      headers: { Origin: native.webUrl },
+      method,
+      data: body,
+    });
+    return new Response(await res.text(), { status: res.status() });
+  };
+  const reviewed = requireReviewableDocument(
+    await prepareSyntheticDocument(send, {
+      target: { operation: "create" },
+      editorScope: { kind: "outside", patientId: patient.id, consultationId: null },
+      mode: "clinical_record",
+      content: syntheticExamRequestContent({
+        requestedExams: ["Painel fictício", "Painel fictício"],
+        minimumNecessaryConfirmed: true,
+        clinicalIndication: "Indicação sintética de verificação",
+        outsideEncounterReason: "Fora de consulta por solicitação sintética",
+      }),
+    }),
+  );
+  const warnings = syntheticReviewWarnings(reviewed);
+  await confirmSyntheticDocument(send, reviewed, {
+    requestId: crypto.randomUUID(),
+    ...(warnings.length
+      ? {
+          warningOverride: {
+            reviewedWarnings: warnings,
+            acknowledged: true,
+            reason: "Revisão do exemplo sintético.",
+          },
+        }
+      : {}),
+  });
+  const lab = await send("/api/patients/" + patient.id + "/labs", "POST", {
+    requestId: crypto.randomUUID(),
+    analyte: "creatinine",
+    unit: "mg/dL",
+    value: 1.5,
+    measuredAt: "2020-01-02T10:00:00Z",
+  });
+  expect(lab.status, await lab.text()).toBe(201);
+  const visit = await send("/api/consultations/start", "POST", {
+    patientId: patient.id,
+    appointmentId: null,
+  });
+  expect(visit.status).toBe(201);
+  const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await visit.json());
+  await page.goto("/patients/" + patient.id);
+  await page.getByRole("tab", { name: "Exames", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Acompanhamento de exames" }),
+    order = panel.locator("details").first();
+  await order.locator(":scope > summary").click();
+  const first = order
+    .locator("details")
+    .filter({ has: page.locator("summary").filter({ hasText: "1. Painel fictício" }) });
+  await first.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await first.getByRole("checkbox", { name: /Creatinina.*1,5/iu }).check();
+  await first.getByLabel("Nota clínica ou motivo").fill("Laudo sintético recebido.");
+  await first.getByRole("button", { name: "Registrar recebimento completo", exact: true }).click();
+  await expect(first.locator("summary")).toContainText("Aguardando revisão");
+  await first.locator("summary").click();
+  await first.getByLabel("Retorno vinculado à revisão").selectOption(consultation.id);
+  await first.getByLabel("Nota clínica ou motivo").fill("Revisão concluída no retorno sintético.");
+  await first.getByRole("button", { name: "Confirmar revisão e encerrar", exact: true }).click();
+  await expect(first.locator("summary")).toContainText("Encerrado");
+  await first.locator("summary").click();
+  await expect(first.getByLabel("Retorno vinculado à revisão")).toHaveValue(consultation.id);
+  await expect(first.getByText(/^Retorno vinculado: /u)).toContainText(consultation.id.slice(0, 8));
+  await first
+    .getByLabel("Nota clínica ou motivo")
+    .fill("Registro complementar, sem mudança do retorno.");
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().includes("/exam-tracking/items/"),
+    ),
+    first.getByRole("button", { name: "Confirmar revisão e encerrar", exact: true }).click(),
+  ]);
+  expect(saved.status()).toBe(200);
+  expect(saved.request().postDataJSON().returnConsultationId).toBe(consultation.id);
+  await expect(order.locator("summary").filter({ hasText: "2. Painel fictício" })).toContainText(
+    "Aguardando resultado",
+  );
+});

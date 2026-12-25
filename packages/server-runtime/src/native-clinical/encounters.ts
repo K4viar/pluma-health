@@ -14,6 +14,7 @@ import type { ClinicalFormDraftType, Consultation } from "@pluma/contracts/consu
 import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
 import { renderRichTextToHtml, withRenderedHtml } from "@pluma/clinical-domain/payload";
+import { structureOnlyTemplate } from "./template-catalog";
 import { NativeLibrary } from "./library";
 import type { ClinicalContext } from "./context";
 export function requireEncounterAi(encounter: Consultation, expectedChoiceAt?: string | null) {
@@ -98,15 +99,45 @@ export class NativeEncounters {
     const library = new NativeLibrary(this.context);
     const template =
       data.templateId === undefined
-        ? library.listTemplates().find((item) => item.isDefault && !item.purposeTemplate)
+        ? library
+            .listTemplates()
+            .find(
+              (item) =>
+                item.isDefault &&
+                !!item.contentRevision &&
+                !item.purposeTemplate &&
+                (!item.workflow || item.workflow.kind === "evolution") &&
+                structureOnlyTemplate(item.contentJson) &&
+                (!item.workflow ||
+                  !item.workflow.visitTypes.length ||
+                  (!!data.visitType && item.workflow.visitTypes.includes(data.visitType))),
+            )
         : data.templateId
           ? library.getTemplate(data.templateId)
           : undefined;
-    if (template?.purposeTemplate)
+    if (
+      template?.purposeTemplate ||
+      (template?.workflow &&
+        (template.workflow.kind !== "evolution" ||
+          (template.workflow.visitTypes.length > 0 &&
+            (!data.visitType || !template.workflow.visitTypes.includes(data.visitType)))))
+    )
       throw new AppError(
         "Use o formulário correspondente ao documento estruturado, não a evolução.",
         400,
       );
+    if (
+      data.expectedTemplateContentRevision &&
+      (!data.templateId || data.expectedTemplateContentRevision !== template?.contentRevision)
+    )
+      throw new AppError("O modelo mudou. Confira o conteúdo novamente.", 409);
+    if (
+      data.templateId &&
+      template &&
+      !structureOnlyTemplate(template.contentJson) &&
+      !data.expectedTemplateContentRevision
+    )
+      throw new AppError("Confira a revisão exata do modelo antes de aplicar texto clínico.", 409);
     const richTextContentJson = template?.contentJson ?? {
       type: "doc",
       content: [{ type: "paragraph" }],
@@ -137,6 +168,7 @@ export class NativeEncounters {
         renderedHtml: renderRichTextToHtml(richTextContentJson),
         modality: data.modality ?? appointment?.modality ?? "in_person",
         backgroundContext: data.backgroundContext ?? "",
+        ...(data.visitType && { visitType: data.visitType }),
         templateId: template?.id ?? null,
         createdByUserId: this.context.actor.id,
         startedAt: now,
@@ -226,6 +258,7 @@ export class NativeEncounters {
         renderedHtml: renderRichTextToHtml(richTextContentJson),
         modality: data.modality ?? current.modality,
         backgroundContext: data.backgroundContext ?? current.backgroundContext,
+        ...(data.visitType !== undefined && { visitType: data.visitType }),
         templateId: data.templateId === undefined ? current.templateId : data.templateId,
         updatedAt,
       },

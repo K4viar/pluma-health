@@ -1,3 +1,8 @@
+import {
+  disputedLabAnalytes,
+  normalizeLabAnalyte,
+  normalizeLabUnit,
+} from "@pluma/contracts/clinical/lab-measurement";
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
 import type { VitalSigns, vitalSignsViewSchema } from "@pluma/contracts/clinical-summary";
 import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
@@ -11,8 +16,10 @@ export function latestMeasurements(labs: readonly Lab[]): Lab[] {
   type Sample = { lab: Lab; day: string; time: number; index: number };
   type Group = { day: string; latestTime: number; dateOnly: boolean; samples: Sample[] };
   const groups = new Map<string, Group>();
+  const disputed = disputedLabAnalytes(labs);
   labs.forEach((lab, index) => {
-    const key = JSON.stringify([lab.analyte, lab.unit]);
+    if (disputed.has(normalizeLabAnalyte(lab.analyte))) return;
+    const key = JSON.stringify([normalizeLabAnalyte(lab.analyte), normalizeLabUnit(lab.unit)]);
     const collectionDay = day(lab.measuredAt);
     let group = groups.get(key);
     if (group && collectionDay < group.day) return;

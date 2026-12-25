@@ -1,6 +1,7 @@
+import { useClinicalMacros } from "../lib/use-clinical-macros";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { normalizeMacroTrigger, useClinicalMacros } from "../lib/editor-preferences";
+import { normalizeMacroTrigger } from "../lib/editor-preferences";
 import type { ClinicalMacro } from "../lib/editor-preferences";
 import { Button, Field, Input, Textarea } from "./ui/primitives";
 import { useDialogFocus } from "./use-dialog-focus";
@@ -23,10 +24,10 @@ function MacrosDialogContent({ onClose }: { onClose: () => void }) {
   const [confirmReset, setConfirmReset] = useState(false);
   useDialogFocus(dialogRef, onClose, true, true);
 
-  function saveMacro(event: FormEvent<HTMLFormElement>) {
+  async function saveMacro(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
-      upsertMacro(draft);
+      await upsertMacro(draft);
     } catch (cause) {
       setStatus("");
       setError(macroError(cause, "Não foi possível salvar a macro."));
@@ -44,9 +45,9 @@ function MacrosDialogContent({ onClose }: { onClose: () => void }) {
     triggerRef.current?.focus();
   }
 
-  function deleteMacro(macro: ClinicalMacro) {
+  async function deleteMacro(macro: ClinicalMacro) {
     try {
-      removeMacro(macro.id);
+      await removeMacro(macro.id);
     } catch {
       setStatus("");
       setError("Não foi possível excluir a macro.");
@@ -72,7 +73,7 @@ function MacrosDialogContent({ onClose }: { onClose: () => void }) {
     setStatus("");
     let count;
     try {
-      count = importMacrosJson(await file.text());
+      count = await importMacrosJson(await file.text());
     } catch (cause) {
       setError(macroError(cause, "Não foi possível importar as macros."));
       return;
@@ -87,9 +88,9 @@ function MacrosDialogContent({ onClose }: { onClose: () => void }) {
     );
   }
 
-  function restoreDefaults() {
+  async function restoreDefaults() {
     try {
-      resetMacros();
+      await resetMacros();
     } catch {
       setStatus("");
       setError("Não foi possível restaurar as macros padrão.");
@@ -119,7 +120,7 @@ function MacrosDialogContent({ onClose }: { onClose: () => void }) {
             Macros de texto
           </h2>
           <p className="mt-1 text-sm text-clinical-muted">
-            Atalhos de texto locais deste dispositivo (sem dados de pacientes).
+            Atalhos pessoais na biblioteca criptografada. Não inclua dados de pacientes.
           </p>
         </div>
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>

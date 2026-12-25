@@ -1,6 +1,8 @@
 import { requireEncounterAi } from "./encounters";
-import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
+import { validateLabMeasurement } from "@pluma/clinical-domain/lab-measurement";
 import { extractReportLabs, refineLabLabels } from "@pluma/ai-pipeline";
+import { labReviewNeedsPartialAcknowledgement } from "@pluma/contracts/ai/ocr";
+import { labValueKind } from "@pluma/contracts/clinical/lab-measurement";
 import type {
   ApproveLabExtractionInput,
   LabExtractionProposal,
@@ -12,7 +14,7 @@ import { aiSettings, AiSettingsService } from "../services/ai-settings";
 import { patientPii } from "../services/patient-pii";
 import { readVaultSession } from "../auth/local-auth";
 import { parseClinicalEntity, readClinicalRecordPayload } from "@pluma/clinical-facts/record";
-import { listPatientLabs, versionedLabResult } from "@pluma/projections/longitudinal";
+import { versionedLabResult } from "@pluma/projections/longitudinal";
 import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
 import type { Vault } from "@pluma/vault-store";
@@ -51,15 +53,27 @@ function chartRevision(
 ) {
   context.link(patientId, consultationId);
   const patient = context.patient(patientId);
-  const encounter = consultationId ? context.require("consultation", consultationId) : null;
-  if (encounter && encounter.entity.status !== "in_progress")
-    throw new AppError("O atendimento já foi concluído.", 409);
-  if (encounter) requireEncounterAi(encounter.entity, expectedChoiceAt);
+  const visits = context.listIncludingDeleted("consultation", patientId);
+  const labs = context.listIncludingDeleted("labResult", patientId);
+  if (
+    context.vault.readStreamConflict(patientId) ||
+    [...visits, ...labs].some((record) => context.vault.readStreamConflict(record.streamId))
+  )
+    throw new AppError("Resolva o conflito no prontuário antes de revisar o laudo.", 409);
+  const active = visits.filter((r) => !r.deleted && r.entity.status === "in_progress");
+  if (
+    consultationId
+      ? active.length !== 1 || active[0]?.entityId !== consultationId
+      : active.length > 0
+  )
+    throw new AppError("O atendimento ativo mudou. Reabra o laudo no contexto correto.", 409);
+  if (active[0]) requireEncounterAi(active[0].entity, expectedChoiceAt);
   return context.intent({
     vaultId: context.vault.vaultId,
-    patient: patient.updatedAt,
-    encounter: encounter?.revision.version ?? null,
-    labs: listPatientLabs(context.vault, patientId).map(({ id, revision }) => [id, revision]),
+    patient: patient.revision.head,
+    consultationId,
+    visits: visits.map((r) => r.revision.head).toSorted(),
+    labs: labs.map((r) => r.revision.head).toSorted(),
   });
 }
 
@@ -114,9 +128,8 @@ export function proposeLabs(
   context.expected(current.sessionId, before.sessionId);
   context.expected(current.revision, before.revision);
   const proposalId = newId();
-  const rows = extractReportLabs(report, proposalId, aliases).map((row) =>
-    Object.assign(row, { id: newId() }),
-  );
+  const { rows: candidates, reviewSummary } = extractReportLabs(report, proposalId, aliases);
+  const rows = candidates.map((row) => Object.assign(row, { id: newId() }));
   const pending = {
     ...current,
     original: { mediaType: original.mediaType, contentBase64: original.contentBase64 },
@@ -125,6 +138,7 @@ export function proposeLabs(
     patientId,
     consultationId,
     proposalId,
+    reviewSummary,
     rows,
   };
   if (rows.length) {
@@ -132,9 +146,12 @@ export function proposeLabs(
     const sessionCount = [...entries.values()].filter(
       (entry) => entry.sessionId === current.sessionId,
     ).length;
+    const retainedSize = (entry: Pending) =>
+      entry.original.contentBase64.length +
+      Buffer.byteLength(JSON.stringify([entry.rows, entry.reviewSummary]));
     const retainedBytes = [...entries.values()].reduce(
-      (sum, entry) => sum + entry.original.contentBase64.length,
-      original.contentBase64.length,
+      (sum, entry) => sum + retainedSize(entry),
+      retainedSize(pending),
     );
     if (entries.size >= 32 || sessionCount >= 4 || retainedBytes > 64 * 1024 * 1024)
       throw new AppError(
@@ -153,6 +170,7 @@ export function proposeLabs(
     patientId,
     consultationId,
     proposalId,
+    reviewSummary,
     rows,
     revision: current.revision,
     approvalRequired: true,
@@ -173,23 +191,32 @@ export function approveLabs(
   const intent = { operation: "ocr_lab_approval", patientId, proposalId, sessionId, input };
   const entries = pendingReviews(context.vault);
   const release = () => entries.delete(proposalId);
-  const replay = context.replay("labResult", proposalId, intent);
+  const replay = context.replayLab(proposalId, intent);
   if (replay) {
     return {
       labs: input.rows.map(({ id }) => {
-        if (id === replay.entity.id) return { ...replay.entity, revision: replay.version };
+        if (id === replay.id) return replay;
+        const issued = context.replayLab(id, intent);
+        if (issued) return issued;
+        // Older batches indexed just their first row. Read the original
+        // version, never the later corrected projection, for an exact retry.
         const current = context.require("labResult", id);
-        if (current.revision.version === 1) return versionedLabResult(current);
         const first = context.vault
           .readStream(current.streamId)
           .find((fact) => fact.header.streamSeq === 1);
         if (!first) throw missingProposal();
         const payload = readClinicalRecordPayload(first.content.payload);
-        if (payload.kind !== "labResult" || payload.entityId !== id) throw missingProposal();
+        if (
+          payload.kind !== "labResult" ||
+          payload.entityId !== id ||
+          payload.intent !== context.intent(intent) ||
+          payload.actor.id !== context.actor.id
+        )
+          throw missingProposal();
         const entity = parseClinicalEntity("labResult", payload.entity);
         if (entity.ocrSource?.proposalId !== proposalId || entity.patientId !== patientId)
           throw missingProposal();
-        return { ...entity, revision: first.header.streamSeq };
+        return { ...entity, revision: first.header.streamSeq, sourceHead: first.contentHash };
       }),
       release,
     };
@@ -199,29 +226,40 @@ export function approveLabs(
   context.expected(pending.revision, input.expectedRevision);
   context.expected(chartRevision(context, patientId, pending.consultationId), pending.revision);
 
+  if (
+    labReviewNeedsPartialAcknowledgement(pending.reviewSummary) &&
+    !input.partialReviewAcknowledged
+  )
+    throw new AppError("Confira as omissões da leitura parcial antes de aprovar.");
   const reviewedAt = context.now();
+  const dateOfBirth = context.patient(patientId).dateOfBirth;
   const ids = new Set<string>();
   const entriesToSave = input.rows.map(({ id, value, unit, collectionDate }) => {
     const source = pending.rows.find((row) => row.id === id);
     if (!source || ids.has(id))
       throw new AppError("Os exames não correspondem à revisão do laudo.");
     ids.add(id);
-    if (typeof value === "number" && !unit)
-      throw new AppError("Informe a unidade do resultado numérico.");
-    if (clinicDayBoundary(collectionDate, "start") > Date.parse(reviewedAt))
-      throw new AppError("A data da coleta não pode estar no futuro.");
+    if (labValueKind(value) !== labValueKind(source.value))
+      throw new AppError("O tipo de resultado mudou; registre a correção manualmente.");
+    const measurement = validateLabMeasurement(
+      { analyte: source.analyte, value, unit, measuredAt: collectionDate },
+      { now: new Date(reviewedAt), dateOfBirth },
+    );
     return {
       id,
       patientId,
       consultationId: pending.consultationId,
-      analyte: source.analyte,
-      value,
-      unit,
-      measuredAt: collectionDate,
+      ...measurement,
       ocrSource: {
         ...(pending.recognition && { recognition: pending.recognition }),
         proposalId,
         rawLabel: source.rawLabel,
+        line: source.line,
+        reviewCoverage: {
+          currentCandidates: pending.rows.length,
+          counts: pending.reviewSummary.counts,
+          partialReviewAcknowledged: input.partialReviewAcknowledged === true,
+        },
         evidence: source.evidence,
         collectionEvidence: source.collectionEvidence,
         referenceRange: source.referenceRange,
@@ -255,7 +293,7 @@ export function approveLabs(
       };
     context.save("labResult", record.id, record, intent, {
       reason: "Resultados de laudo conferidos e aprovados pelo profissional",
-      ...(index === 0 && { requestId: proposalId }),
+      requestId: index === 0 ? proposalId : record.id,
     });
     return versionedLabResult(context.require("labResult", record.id));
   });
@@ -273,4 +311,9 @@ export function discardLabReview(
   const pending = entries.get(proposalId);
   if (pending?.sessionId === sessionId && pending.patientId === patientId)
     entries.delete(proposalId);
+}
+
+export function clearLabReviews(vault: Vault) {
+  pendingByVault.get(vault)?.clear();
+  pendingByVault.delete(vault);
 }

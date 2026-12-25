@@ -1,3 +1,5 @@
+import { carePlanViewSchema, type CarePlanCommand } from "@pluma/contracts/clinical/care-plan";
+import { returnReviewSchema } from "@pluma/contracts/clinical/return-review";
 import { Schema, Struct } from "effect";
 import { requestJson, type RpcMethod } from "@pluma/client-runtime/rpc";
 import { TransportError } from "@pluma/contracts/errors";
@@ -103,6 +105,14 @@ export type NotificationPreferenceInput = Omit<
 >;
 
 export const workspaceApi = {
+  carePlan: (patientId: string) => apiFetch(carePlanViewSchema, `patients/${patientId}/care-plan`),
+  confirmCarePlan: (patientId: string, input: CarePlanCommand) =>
+    apiFetch(carePlanViewSchema, `patients/${patientId}/care-plan`, "$post", input),
+  returnReview: (patientId: string, consultationId: string) =>
+    apiFetch(returnReviewSchema, `patients/${patientId}/return-review`, "$get", undefined, {
+      consultationId,
+    }),
+
   listPatients: (
     input: {
       search: string;
