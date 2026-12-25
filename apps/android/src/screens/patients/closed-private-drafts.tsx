@@ -4,6 +4,7 @@ import { readClosedPrivateDrafts } from "@pluma/client-runtime/operations";
 import type { Consultation } from "@pluma/contracts/consultation";
 import type { PatientPanelProps } from "./types";
 import { Action, Message, Section } from "../../ui";
+import { Skeleton } from "../../skeleton";
 
 export function ClosedPrivateDrafts({
   props,
@@ -40,7 +41,7 @@ export function ClosedPrivateDrafts({
             emitidos.
           </Message>
           {drafts.isPending ? (
-            <Message activity="load">Carregando…</Message>
+            <Skeleton format="list" rows={2} />
           ) : drafts.error ? (
             <Message error>Não foi possível recuperar os rascunhos desta sessão.</Message>
           ) : !drafts.data?.length ? (

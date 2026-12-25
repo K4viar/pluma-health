@@ -1,4 +1,4 @@
-import { GoogleSignIn } from "../auth/google-sign-in";
+import { authErrorMessage } from "../auth/auth-error";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
 import type { NativeUserSession } from "@pluma/contracts/native-auth";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -13,10 +13,12 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AppShell } from "../../components/app-shell";
-import { Button, Field, Input, LoadingNotice } from "../../components/ui/primitives";
+import { Button, LoadingNotice } from "../../components/ui/primitives";
 import { nativeVault, NativeVaultHttpError } from "../../lib/api/native-vault";
 import { clearNativePrivateQueries, nativeKeys } from "../../lib/native-private-state";
-import { useLoginProfile } from "../use-login-profile";
+import { LoginForm } from "../auth/login-form";
+import { loginTitle } from "../use-login-profile";
+import { SetupForm } from "../auth/setup-form";
 import { Gate, RecoveryKeyReceiptPanel, VaultAccessForm } from "./access-form";
 
 const NativeSessionContext = createContext<{ user: NativeUserSession; vaultId: string } | null>(
@@ -181,25 +183,28 @@ export function NativeVaultLayout() {
 
   if (transportFailed || !online || status.isError || (open && (setup.isError || session.isError)))
     return (
-      <Gate title="Servidor indisponível">
+      <Gate title={!online ? "Sem conexão de rede" : "Servidor indisponível"}>
         <p className="text-sm text-clinical-muted">
-          Nenhum dado do paciente é mantido nesta tela sem conexão.
+          {!online
+            ? "Este computador está sem conexão de rede. Nenhum dado do paciente é mantido nesta tela; o acesso volta quando a conexão retornar."
+            : "Não foi possível falar com o servidor local. Nenhum dado do paciente é mantido nesta tela sem conexão."}
         </p>
         <Button
           className="mt-4"
+          disabled={!online}
           onClick={() => {
             setTransportFailed(false);
             void client.invalidateQueries({ queryKey: nativeKeys.root });
           }}
         >
-          Tentar novamente
+          {online ? "Tentar novamente" : "Aguardando conexão…"}
         </Button>
       </Gate>
     );
 
   if (lock.isPending || signingOut)
     return (
-      <Gate title={signingOut ? "Encerrando sessão" : "Bloqueando cofre"}>
+      <Gate title={signingOut ? "Encerrando sessão" : "Trancando cofre"}>
         <LoadingNotice kind="assemble" size={26}>
           {signingOut
             ? "Aguarde a confirmação do servidor."
@@ -279,7 +284,7 @@ export function NativeVaultLayout() {
           className="fixed bottom-4 left-4 right-4 rounded-md bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
           role="alert"
         >
-          {lock.error.message}
+          {authErrorMessage(lock.error, "Não foi possível trancar o cofre. Tente novamente.")}
         </p>
       ) : null}
     </NativeSessionContext.Provider>
@@ -287,93 +292,17 @@ export function NativeVaultLayout() {
 }
 
 function InitialAdminForm() {
-  const [name, setName] = useState("");
-  const [crm, setCrm] = useState("");
-  const [specialty, setSpecialty] = useState("");
-  const [password, setPassword] = useState("");
-  const [pin, setPin] = useState("");
   const client = useQueryClient();
-
-  const mutation = useMutation({
-    mutationKey: nativeKeys.session,
-    gcTime: 0,
-    mutationFn: () =>
-      nativeVault.setup({
-        name: name.trim(),
-        ...(crm.trim() ? { crm: crm.trim() } : {}),
-        ...(specialty.trim() ? { specialty: specialty.trim() } : {}),
-        password,
-        ...(pin.length > 0 ? { pin } : {}),
-      }),
-    onSuccess: () => {
-      client.setQueryData(nativeKeys.setup, { needsSetup: false });
-      client.setQueryData(nativeKeys.session, { authenticated: false, user: null });
-    },
-    onSettled: () => {
-      setName("");
-      setCrm("");
-      setSpecialty("");
-      setPassword("");
-      setPin("");
-    },
-  });
-
   return (
     <Gate title="Criar administrador">
-      <form
-        autoComplete="off"
-        className="grid gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          mutation.mutate();
+      <SetupForm
+        nameLabel="Nome do administrador"
+        onSetup={async (values) => {
+          await nativeVault.setup(values);
+          client.setQueryData(nativeKeys.setup, { needsSetup: false });
+          client.setQueryData(nativeKeys.session, { authenticated: false, user: null });
         }}
-      >
-        <Field label="Nome do administrador">
-          <Input
-            required
-            minLength={2}
-            maxLength={120}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </Field>
-        <Field label="CRM / UF (opcional)">
-          <Input maxLength={120} value={crm} onChange={(event) => setCrm(event.target.value)} />
-        </Field>
-        <Field label="Especialidade (opcional)">
-          <Input
-            maxLength={120}
-            value={specialty}
-            onChange={(event) => setSpecialty(event.target.value)}
-          />
-        </Field>
-        <Field label="Senha">
-          <Input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={8}
-            maxLength={128}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </Field>
-        <Field label="PIN rápido opcional (4 a 6 dígitos)">
-          <Input
-            type="password"
-            inputMode="numeric"
-            maxLength={6}
-            value={pin}
-            onChange={(event) => setPin(event.target.value.replaceAll(/\D/gu, "").slice(0, 6))}
-          />
-        </Field>
-        {mutation.error ? (
-          <p role="alert" className="text-sm text-clinical-danger-ink">
-            {mutation.error.message}
-          </p>
-        ) : null}
-        <Button disabled={mutation.isPending}>Criar administrador</Button>
-      </form>
+      />
     </Gate>
   );
 }
@@ -386,193 +315,23 @@ function NativeLoginForm() {
     queryFn: ({ signal }) => nativeVault.profiles(signal),
     retry: false,
   });
-  const { login, selectProfile } = useLoginProfile(profilesQuery.data);
-  const [identifier, setIdentifier] = useState("");
-  const [pin, setPin] = useState("");
-  const [password, setPassword] = useState("");
-
-  const activeProfile = login.kind === "profile" ? login.profile : null;
-
-  const pinMutation = useMutation({
-    mutationKey: nativeKeys.session,
-    gcTime: 0,
-    mutationFn: (userId: string) => nativeVault.signInPin({ userId, pin }),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: nativeKeys.session });
-      await navigate({ to: "/vault/patients" });
-    },
-    onError: () => {
-      void client.invalidateQueries({ queryKey: ["nativeVault", "profiles"] });
-    },
-    onSettled: () => setPin(""),
-  });
-
-  const passwordMutation = useMutation({
-    mutationKey: nativeKeys.session,
-    gcTime: 0,
-    mutationFn: (identity: { userId: string } | { identifier: string }) =>
-      nativeVault.signInPassword({ ...identity, password }),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: nativeKeys.session });
-      await navigate({ to: "/vault/patients" });
-    },
-    onSettled: () => setPassword(""),
-  });
-
-  const signingIn = pinMutation.isPending || passwordMutation.isPending;
-
   return (
-    <Gate
-      title={
-        login.kind === "identifier"
-          ? "Entrar no prontuário"
-          : activeProfile
-            ? activeProfile.name
-            : "Selecionar perfil"
-      }
-    >
-      <GoogleSignIn />
-      <div className="grid gap-4">
-        {profilesQuery.isPending ? (
-          <LoadingNotice kind="load">Carregando perfis...</LoadingNotice>
-        ) : login.kind === "identifier" ? (
-          <form
-            autoComplete="off"
-            className="grid gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              passwordMutation.mutate({ identifier: identifier.trim() });
-            }}
-          >
-            <p className="text-sm text-clinical-muted">
-              Por segurança, a lista de perfis fica oculta em acessos pela rede local.
-            </p>
-            <Field label="E-mail ou nome do perfil">
-              <Input
-                required
-                autoComplete="username"
-                value={identifier}
-                onChange={(event) => setIdentifier(event.target.value)}
-              />
-            </Field>
-            <Field label="Senha">
-              <Input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </Field>
-            {passwordMutation.error ? (
-              <p role="alert" className="text-sm text-clinical-danger-ink">
-                {passwordMutation.error.message}
-              </p>
-            ) : null}
-            <Button disabled={signingIn || identifier.trim().length === 0 || password.length === 0}>
-              Entrar
-            </Button>
-          </form>
-        ) : (
-          <>
-            {login.profiles.length > 1 ? (
-              <div className="grid gap-2">
-                {login.profiles.map((profile) => (
-                  <Button
-                    key={profile.id}
-                    type="button"
-                    variant={activeProfile?.id === profile.id ? "primary" : "secondary"}
-                    disabled={signingIn}
-                    onClick={() => {
-                      selectProfile(profile);
-                      setPin("");
-                      setPassword("");
-                      pinMutation.reset();
-                      passwordMutation.reset();
-                    }}
-                  >
-                    {profile.name}
-                  </Button>
-                ))}
-              </div>
-            ) : null}
-            {login.kind === "profile" && login.method === "pin" ? (
-              <form
-                autoComplete="off"
-                className="grid gap-4"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  pinMutation.mutate(login.profile.id);
-                }}
-              >
-                <Field label="PIN rápido (4 a 6 dígitos)">
-                  <Input
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={6}
-                    required
-                    value={pin}
-                    onChange={(event) =>
-                      setPin(event.target.value.replaceAll(/\D/gu, "").slice(0, 6))
-                    }
-                  />
-                </Field>
-                {pinMutation.error ? (
-                  <p role="alert" className="text-sm text-clinical-danger-ink">
-                    {pinMutation.error.message}
-                  </p>
-                ) : null}
-                <Button disabled={signingIn || pin.length < 4}>Desbloquear</Button>
-                <button
-                  type="button"
-                  className="text-left text-sm font-medium text-clinical-primary hover:underline"
-                  disabled={signingIn}
-                  onClick={() => selectProfile(login.profile, "password")}
-                >
-                  Usar senha
-                </button>
-              </form>
-            ) : login.kind === "profile" ? (
-              <form
-                autoComplete="off"
-                className="grid gap-4"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  passwordMutation.mutate({ userId: login.profile.id });
-                }}
-              >
-                <Field label="Senha">
-                  <Input
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                  />
-                </Field>
-                {passwordMutation.error ? (
-                  <p role="alert" className="text-sm text-clinical-danger-ink">
-                    {passwordMutation.error.message}
-                  </p>
-                ) : null}
-                <Button disabled={signingIn}>Entrar</Button>
-                {login.canUsePin ? (
-                  <button
-                    type="button"
-                    className="text-left text-sm font-medium text-clinical-primary hover:underline"
-                    disabled={signingIn}
-                    onClick={() => selectProfile(login.profile, "pin")}
-                  >
-                    Usar PIN rápido
-                  </button>
-                ) : null}
-              </form>
-            ) : (
-              <LoadingNotice kind="load">Carregando perfis...</LoadingNotice>
-            )}
-          </>
-        )}
-      </div>
+    <Gate title={loginTitle(profilesQuery.data)}>
+      <LoginForm
+        profiles={profilesQuery.data}
+        profilesError={profilesQuery.isError}
+        profilesPending={profilesQuery.isPending}
+        onRetryProfiles={() => void profilesQuery.refetch()}
+        signInWithPin={(input) => nativeVault.signInPin(input)}
+        signInWithPassword={(input) => nativeVault.signInPassword(input)}
+        onSignedIn={async () => {
+          await client.invalidateQueries({ queryKey: nativeKeys.session });
+          await navigate({ to: "/vault/patients" });
+        }}
+        onPinError={() => {
+          void client.invalidateQueries({ queryKey: ["nativeVault", "profiles"] });
+        }}
+      />
     </Gate>
   );
 }

@@ -6,8 +6,14 @@ export interface CalculatorPreferences {
   recent: { key: string; openedAt: number }[];
 }
 
+export interface CalculatorPreferencesState extends CalculatorPreferences {
+  /** False until the persisted preferences have been read at least once. */
+  loaded: boolean;
+}
+
 const storageKey = "medcalc-tools";
 const emptyPreferences: CalculatorPreferences = { favorites: [], recent: [] };
+const emptyPreferencesState: CalculatorPreferencesState = { ...emptyPreferences, loaded: false };
 const listeners = new Set<() => void>();
 
 function decodePreferences(raw: unknown): CalculatorPreferences {
@@ -58,14 +64,15 @@ function readLegacy(): string | null | undefined {
 type Edit = (current: CalculatorPreferences) => CalculatorPreferences;
 const pending: Edit[] = [];
 let stored = parsePreferences(readLegacy() ?? null);
-let snapshot = stored;
+let loaded = false;
+let snapshot: CalculatorPreferencesState = { ...stored, loaded };
 let observedMarker: number | undefined;
 let connected = false;
 let queue = Promise.resolve();
 let channel: BroadcastChannel | undefined;
 
 function publish() {
-  snapshot = pending.reduce((current, edit) => edit(current), stored);
+  snapshot = { ...pending.reduce((current, edit) => edit(current), stored), loaded };
   listeners.forEach((listener) => listener());
 }
 
@@ -149,7 +156,15 @@ function synchronize(write: boolean) {
       database.close();
     }
   };
-  queue = queue.then(task).catch(() => {});
+  queue = queue
+    .then(task)
+    .catch(() => {})
+    .then(() => {
+      if (!loaded) {
+        loaded = true;
+        publish();
+      }
+    });
   return queue;
 }
 
@@ -195,7 +210,7 @@ export function useCalculatorPreferences() {
   return useSyncExternalStore(
     subscribe,
     () => snapshot,
-    () => emptyPreferences,
+    () => emptyPreferencesState,
   );
 }
 

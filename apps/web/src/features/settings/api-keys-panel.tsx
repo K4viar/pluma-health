@@ -11,11 +11,11 @@ import {
   EmptyState,
   Field,
   Input,
-  LoadingNotice,
   Panel,
   SectionHeader,
   Select,
 } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
 
@@ -58,15 +58,21 @@ export function ApiKeysPanel() {
           </Button>
         }
       />
-      {(revoke.error || list.error) && (
-        <p role="alert" className="mb-3 text-sm">
-          {revoke.error?.message ?? list.error?.message}
-        </p>
-      )}
+      <ErrorNotice
+        error={list.error}
+        message="Não foi possível carregar as chaves de API."
+        onRetry={() => void list.refetch()}
+        className="mb-3"
+      />
+      <ErrorNotice
+        error={revoke.error}
+        message="Não foi possível revogar a chave. Ela continua ativa."
+        className="mb-3"
+      />
       {!list.error &&
         !list.data?.keys.length &&
         (list.isPending ? (
-          <LoadingNotice kind="load">Carregando chaves...</LoadingNotice>
+          <RowsSkeleton label="Carregando chaves" rows={3} />
         ) : (
           <EmptyState>Nenhuma chave criada.</EmptyState>
         ))}
@@ -80,20 +86,17 @@ export function ApiKeysPanel() {
               <div className="flex flex-wrap items-center gap-2">
                 <KeyRound size={15} className="text-clinical-muted" />
                 <strong className="break-all">{key.name}</strong>
-                <Badge tone={key.revokedAt ? "slate" : "green"}>
-                  {key.revokedAt ? "Revogada" : "Ativa"}
-                </Badge>
+                {key.revokedAt ? <Badge tone="slate">Revogada</Badge> : null}
               </div>
               <p className="text-sm text-clinical-muted">
                 <code>{key.tokenPrefix}…</code> · {key.keyType === "member" ? "Membro" : "Sistema"}
               </p>
-              <div className="flex flex-wrap gap-1">
-                {key.scopes.map((scope) => (
-                  <Badge key={scope}>
-                    {scopes.find(([value]) => value === scope)?.[1] ?? scope}
-                  </Badge>
-                ))}
-              </div>
+              <p className="text-sm text-clinical-muted">
+                Permissões:{" "}
+                {key.scopes
+                  .map((scope) => scopes.find(([value]) => value === scope)?.[1] ?? scope)
+                  .join(", ")}
+              </p>
             </div>
             {!key.revokedAt && (
               <Button
@@ -109,7 +112,7 @@ export function ApiKeysPanel() {
                   if (approved) revoke.mutate(key.id);
                 }}
               >
-                Revogar
+                Revogar chave
               </Button>
             )}
           </li>
@@ -145,7 +148,7 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
           toast({ title: "Chave de API criada.", tone: "success" });
           void client.invalidateQueries({ queryKey: workspaceKey("keys") });
         } catch (error) {
-          setFeedback(error instanceof Error ? error.message : "Não foi possível gerar a chave.");
+          setFeedback("Não foi possível gerar a chave. Confira os dados e tente novamente.");
         }
       },
       async () => {
@@ -181,16 +184,15 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
                 try {
                   await navigator.clipboard.writeText(token);
                   setFeedback("Chave copiada.");
-                  toast({ title: "Chave copiada.", tone: "success" });
                 } catch {
                   setFeedback("Selecione e copie a chave manualmente.");
                 }
               }}
             >
               <Copy size={16} />
-              Copiar
+              Copiar chave
             </Button>
-            <Button onClick={onClose}>Concluir</Button>
+            <Button onClick={onClose}>Fechar</Button>
           </div>
           {feedback && <output className="block text-sm">{feedback}</output>}
         </div>
@@ -210,19 +212,19 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
               onChange={(event) => setName(event.target.value)}
             />
           </Field>
-          <Field label="Tipo">
+          <Field label="Tipo de chave">
             <Select
               value={keyType}
               onChange={(event) =>
                 setKeyType(event.target.value === "system" ? "system" : "member")
               }
             >
-              <option value="member">Membro</option>
-              <option value="system">Sistema</option>
+              <option value="member">Membro — age em nome de um profissional</option>
+              <option value="system">Sistema — integração automática, sem usuário</option>
             </Select>
           </Field>
           <fieldset className="grid gap-2 rounded-lg border border-clinical-border p-3">
-            <legend className="px-1 text-sm font-semibold">Escopos</legend>
+            <legend className="px-1 text-sm font-semibold">Permissões da chave</legend>
             <label className="flex items-center gap-2 text-sm font-semibold">
               <input
                 type="checkbox"
@@ -257,16 +259,21 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
               {feedback}
             </p>
           )}
-          <Button type="submit" disabled={pending || !name.trim() || !selected.length}>
-            {pending ? (
-              <>
-                <ActivityIcon kind="process" size={16} className="text-current" />
-                <span>Gerando...</span>
-              </>
-            ) : (
-              "Gerar chave"
-            )}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" disabled={pending} onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={pending || !name.trim() || !selected.length}>
+              {pending ? (
+                <>
+                  <ActivityIcon kind="process" size={16} className="text-current" />
+                  <span>Gerando...</span>
+                </>
+              ) : (
+                "Gerar chave"
+              )}
+            </Button>
+          </div>
         </form>
       )}
     </Dialog>

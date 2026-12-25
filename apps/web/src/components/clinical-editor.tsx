@@ -1,3 +1,4 @@
+import { useClinicalMacros } from "../lib/use-clinical-macros";
 import type { RichTextContent } from "@pluma/contracts/consultation";
 import {
   clinicalFontSizes,
@@ -56,15 +57,12 @@ import {
 import type { FormEvent, ReactNode } from "react";
 import type { Doc } from "yjs";
 import { structureClinicalNote } from "../lib/clinical-note-structuring";
-import {
-  normalizeMacroTrigger,
-  useClinicalMacros,
-  useEditorPreferences,
-} from "../lib/editor-preferences";
+import { useEditorPreferences } from "../lib/editor-preferences";
 import type { ClinicalMacro, EditorPreferences } from "../lib/editor-preferences";
 import { readRichText, toEditorContent } from "../lib/rich-text";
 import { useLocalDictation } from "../lib/use-local-dictation";
-import { ClinicalMacrosDialog } from "./clinical-editor-macros-dialog";
+import { ClinicalMacrosDialog, ClinicalMacrosPanel } from "./clinical-editor-macros-dialog";
+import { Tooltip } from "@pluma/ui";
 import { Button, Field, Input, LoadingNotice, Select } from "./ui/primitives";
 
 const alignments = [
@@ -231,6 +229,7 @@ export interface ClinicalEditorVariable {
   key: string;
   label: string;
   value?: string;
+  source?: string;
 }
 
 export function createClinicalEditorExtensions(
@@ -271,6 +270,7 @@ type EditorChoice = {
   id: string;
   label: string;
   detail?: string;
+  revision?: string;
   run: EditorCommand | "soap";
 };
 
@@ -374,17 +374,22 @@ function choicesFor(
       )
       .map((macro) => ({
         id: macro.id,
+        ...(macro.revision && { revision: macro.revision }),
         label: macro.trigger + " · " + macro.label,
         detail: macro.text,
         run: (chain) => chain.insertContent({ type: "text", text: macro.text + " " }),
       }));
   }
 
-  const variableChoices = (variables ?? []).map(({ key, label, value }): EditorChoice => ({
+  const variableChoices = (variables ?? []).map(({ key, label, value, source }): EditorChoice => ({
     id: "variable-" + key,
     label,
-    detail: "{{" + key + "}}",
-    run: (chain) => chain.insertContent({ type: "text", text: value ?? "{{" + key + "}}" }),
+    detail: source
+      ? value
+        ? source + ": " + value
+        : "Não informado · " + source
+      : "{{" + key + "}}",
+    run: (chain) => chain.insertContent({ type: "text", text: value || "{{" + key + "}}" }),
   }));
   return [...slashChoices, ...variableChoices].filter(({ label, detail }) =>
     searchable(label + " " + (detail ?? "")).includes(query),
@@ -457,6 +462,7 @@ export function ClinicalEditor({
   onReady,
   editable = true,
   allowDictation = true,
+  clinicalShortcuts = false,
   placeholder,
   variables,
   ariaLabel = "Evolução detalhada",
@@ -471,6 +477,7 @@ export function ClinicalEditor({
   onReady?: (editor: Editor | null) => void;
   editable?: boolean;
   allowDictation?: boolean;
+  clinicalShortcuts?: boolean;
   placeholder?: string;
   variables?: readonly ClinicalEditorVariable[];
   ariaLabel?: string;
@@ -478,10 +485,11 @@ export function ClinicalEditor({
 }) {
   const { state: dictationState, toggle } = useLocalDictation(editable && allowDictation);
   const { preferences, updatePreferences, resetPreferences } = useEditorPreferences();
-  const { macros } = useClinicalMacros();
+  const { macros, verifyMacro } = useClinicalMacros(clinicalShortcuts);
   const [copyFeedback, setCopyFeedback] = useState("");
   const [panel, setPanel] = useState<EditorPanel | null>(null);
   const [macrosOpen, setMacrosOpen] = useState(false);
+  const [macrosInline, setMacrosInline] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [showTypography, setShowTypography] = useState(false);
   const [dismissedTrigger, setDismissedTrigger] = useState("");
@@ -533,7 +541,11 @@ export function ClinicalEditor({
       extensions: createClinicalEditorExtensions(
         yjsDoc,
         yjsField,
-        placeholder === undefined ? undefined : { placeholder },
+        placeholder !== undefined
+          ? { placeholder }
+          : clinicalShortcuts
+            ? undefined
+            : { placeholder: "Registre a evolução clínica... Digite / para comandos." },
       ),
       ...(!yjsDoc && { content: toEditorContent(value ?? emptyDoc) }),
       editable,
@@ -560,7 +572,7 @@ export function ClinicalEditor({
         onEditRef.current?.(remote);
       },
     },
-    [yjsDoc, yjsField, placeholder],
+    [yjsDoc, yjsField, placeholder, clinicalShortcuts],
   );
 
   useLayoutEffect(() => {
@@ -677,9 +689,21 @@ export function ClinicalEditor({
     else setPanel("soap");
   }
 
-  function executeChoice(current: Editor, choice: EditorChoice) {
+  async function executeChoice(current: Editor, choice: EditorChoice) {
     const currentTrigger = readTrigger(current.state);
     if (!currentTrigger || triggerKey(currentTrigger) !== menuKey) return;
+    if (choice.revision) {
+      const checked = current.state.doc;
+      try {
+        await verifyMacro(choice.id, choice.revision);
+      } catch (e) {
+        setCopyFeedback(e instanceof Error ? e.message : "Não foi possível conferir a frase.");
+        return;
+      }
+      if (current.isDestroyed || !current.isEditable || checked !== current.state.doc) return;
+      const active = readTrigger(current.state);
+      if (!active || triggerKey(active) !== menuKey) return;
+    }
     const chain = current.chain().focus().deleteRange(currentTrigger);
     if (choice.run === "soap") {
       chain.run();
@@ -733,16 +757,8 @@ export function ClinicalEditor({
 
     const choice = choices[selectedIndex];
     if (!choice) return false;
-    executeChoice(editor, choice);
+    void executeChoice(editor, choice);
     return true;
-  });
-
-  const expandMacro = useEffectEvent((state: Editor["state"], from: number) => {
-    const token = readTrigger(state, from);
-    if (token?.marker !== ";") return null;
-    const shortcut = normalizeMacroTrigger(";" + token.query);
-    const macro = macros.find((item) => item.trigger === shortcut);
-    return macro ? { from: token.from, text: macro.text + " " } : null;
   });
 
   useEffect(() => {
@@ -751,13 +767,6 @@ export function ClinicalEditor({
       editorProps: {
         ...editor.options.editorProps,
         handleKeyDown: (_view, event) => handleEditorKey(event),
-        handleTextInput(view, from, to, text) {
-          if (text !== " " || from !== to || view.composing) return false;
-          const expansion = expandMacro(view.state, from);
-          if (!expansion) return false;
-          view.dispatch(view.state.tr.insertText(expansion.text, expansion.from, to));
-          return true;
-        },
       },
     });
   }, [editor]);
@@ -898,35 +907,33 @@ export function ClinicalEditor({
             aria-label="Formatação da evolução"
             className="flex min-w-0 flex-wrap items-center gap-0.5 rounded-t-md border border-b-0 border-clinical-border bg-clinical-surface-subtle/80 px-1.5 py-1 backdrop-blur-sm"
           >
-            {yjsDoc && !focusMode && (
-              <Button
-                type="button"
-                size="sm"
-                variant={showTypography ? "secondary" : "ghost"}
-                aria-expanded={showTypography}
-                onClick={() => setShowTypography(!showTypography)}
+            <Button
+              type="button"
+              size="sm"
+              variant={showTypography ? "secondary" : "ghost"}
+              aria-expanded={showTypography}
+              onClick={() => setShowTypography(!showTypography)}
+            >
+              Mais formatação
+            </Button>
+            <>
+              <Select
+                aria-label="Título"
+                className="w-auto min-w-28 text-xs!"
+                value={formatting.level}
+                onChange={(event) => {
+                  const level = levels.find((item) => String(item) === event.target.value);
+                  run((chain) => (level ? chain.setHeading({ level }) : chain.setParagraph()));
+                }}
               >
-                Estilos
-              </Button>
-            )}
-            {(!yjsDoc || focusMode || showTypography) && (
-              <>
-                <Select
-                  aria-label="Título"
-                  className="w-auto min-w-28 text-xs!"
-                  value={formatting.level}
-                  onChange={(event) => {
-                    const level = levels.find((item) => String(item) === event.target.value);
-                    run((chain) => (level ? chain.setHeading({ level }) : chain.setParagraph()));
-                  }}
-                >
-                  <option value="0">Texto normal</option>
-                  {levels.map((level) => (
-                    <option key={level} value={level}>
-                      Título {level}
-                    </option>
-                  ))}
-                </Select>
+                <option value="0">Texto normal</option>
+                {levels.map((level) => (
+                  <option key={level} value={level}>
+                    Título {level}
+                  </option>
+                ))}
+              </Select>
+              {showTypography && (
                 <div className="flex flex-wrap items-center gap-1">
                   <Select
                     aria-label="Fonte"
@@ -1011,9 +1018,12 @@ export function ClinicalEditor({
                     Limpar estilo
                   </Button>
                 </div>
-              </>
-            )}
-            {[inlineTools, blockTools].map((group, index) => (
+              )}
+            </>
+            {[
+              showTypography ? inlineTools : inlineTools.filter(({ name }) => name === "bold"),
+              showTypography ? blockTools : blockTools.filter(({ name }) => name === "bulletList"),
+            ].map((group, index) => (
               <div key={index === 0 ? "inline" : "block"} className="flex items-center gap-0.5">
                 <ToolbarDivider />
                 {group.map(({ name, label, Icon, run: command }) => (
@@ -1026,7 +1036,7 @@ export function ClinicalEditor({
                     <Icon size={15} />
                   </ToolbarButton>
                 ))}
-                {index === 1 ? (
+                {index === 1 && showTypography ? (
                   <>
                     <ToolbarButton
                       label="Subir hierarquia"
@@ -1046,66 +1056,74 @@ export function ClinicalEditor({
                 ) : null}
               </div>
             ))}
-            <div className="flex items-center gap-0.5">
-              <ToolbarDivider />
-              {alignments.map(({ value: align, label, Icon }) => (
-                <ToolbarButton
-                  key={align}
-                  label={label}
-                  active={formatting.align === align}
-                  onClick={() =>
-                    run((chain) =>
-                      chain.updateAttributes(formatting.level ? "heading" : "paragraph", {
-                        textAlign: align,
-                      }),
-                    )
-                  }
-                >
-                  <Icon size={15} />
-                </ToolbarButton>
-              ))}
-            </div>
+            {showTypography && (
+              <div className="flex items-center gap-0.5">
+                <ToolbarDivider />
+                {alignments.map(({ value: align, label, Icon }) => (
+                  <ToolbarButton
+                    key={align}
+                    label={label}
+                    active={formatting.align === align}
+                    onClick={() =>
+                      run((chain) =>
+                        chain.updateAttributes(formatting.level ? "heading" : "paragraph", {
+                          textAlign: align,
+                        }),
+                      )
+                    }
+                  >
+                    <Icon size={15} />
+                  </ToolbarButton>
+                ))}
+              </div>
+            )}
             <div className="flex items-center gap-0.5">
               <ToolbarDivider />
               <ToolbarButton label="Inserir tabela" onClick={() => run(insertTable)}>
                 <Table2 size={15} />
               </ToolbarButton>
-              <ToolbarButton
-                label="Inserir link"
-                active={formatting.isLink}
-                expanded={panel === "link"}
-                controls={panel === "link" ? panelId : undefined}
-                onClick={() => {
-                  if (panel === "link") closePanel();
-                  else setPanel("link");
-                }}
-              >
-                <Link2 size={15} />
-              </ToolbarButton>
-              <ToolbarButton
-                label="Linha divisória"
-                onClick={() => run((chain) => chain.setHorizontalRule())}
-              >
-                <Minus size={15} />
-              </ToolbarButton>
+              {showTypography && (
+                <>
+                  <ToolbarButton
+                    label="Inserir link"
+                    active={formatting.isLink}
+                    expanded={panel === "link"}
+                    controls={panel === "link" ? panelId : undefined}
+                    onClick={() => {
+                      if (panel === "link") closePanel();
+                      else setPanel("link");
+                    }}
+                  >
+                    <Link2 size={15} />
+                  </ToolbarButton>
+                  <ToolbarButton
+                    label="Linha divisória"
+                    onClick={() => run((chain) => chain.setHorizontalRule())}
+                  >
+                    <Minus size={15} />
+                  </ToolbarButton>
+                </>
+              )}
             </div>
-            <div className="flex items-center gap-0.5">
-              <ToolbarDivider />
-              <ToolbarButton
-                label="Desfazer (Ctrl+Z)"
-                disabled={!(yjsDoc ? collaborativeHistory.canUndo : formatting.canUndo)}
-                onClick={() => run((chain) => chain.undo())}
-              >
-                <Undo2 size={15} />
-              </ToolbarButton>
-              <ToolbarButton
-                label="Refazer (Ctrl+Y)"
-                disabled={!(yjsDoc ? collaborativeHistory.canRedo : formatting.canRedo)}
-                onClick={() => run((chain) => chain.redo())}
-              >
-                <Redo2 size={15} />
-              </ToolbarButton>
-            </div>
+            {showTypography && (
+              <div className="flex items-center gap-0.5">
+                <ToolbarDivider />
+                <ToolbarButton
+                  label="Desfazer (Ctrl+Z)"
+                  disabled={!(yjsDoc ? collaborativeHistory.canUndo : formatting.canUndo)}
+                  onClick={() => run((chain) => chain.undo())}
+                >
+                  <Undo2 size={15} />
+                </ToolbarButton>
+                <ToolbarButton
+                  label="Refazer (Ctrl+Y)"
+                  disabled={!(yjsDoc ? collaborativeHistory.canRedo : formatting.canRedo)}
+                  onClick={() => run((chain) => chain.redo())}
+                >
+                  <Redo2 size={15} />
+                </ToolbarButton>
+              </div>
+            )}
             <div className="flex items-center gap-0.5">
               <ToolbarDivider />
               {allowDictation && (
@@ -1297,16 +1315,33 @@ export function ClinicalEditor({
             Copiar
           </Button>
           {copyFeedback ? <output>{copyFeedback}</output> : null}
-          <Button type="button" variant="ghost" size="sm" onClick={() => setMacrosOpen(true)}>
-            Macros (;)
-          </Button>
+          {editable && clinicalShortcuts ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={macrosOpen}
+              onClick={() => {
+                // Inside a modal, macros are a panel of that same modal,
+                // never a second dialog stacked on top of it.
+                setMacrosInline(Boolean(wrapperRef.current?.closest("dialog[open]")));
+                setMacrosOpen((open) => !open);
+              }}
+            >
+              Macros (;)
+            </Button>
+          ) : null}
           {preferences.showWordCount ? (
             <span className="tabular-nums">
               {formatting.words} {formatting.words === 1 ? "palavra" : "palavras"} ·{" "}
               {formatting.characters} {formatting.characters === 1 ? "caractere" : "caracteres"}
             </span>
           ) : null}
-          {editable ? <span className="ml-auto">/ comandos · ; macros</span> : null}
+          {editable ? (
+            <span className="ml-auto">
+              {clinicalShortcuts ? "/ comandos · ; macros" : "/ comandos"}
+            </span>
+          ) : null}
         </div>
 
         {!allowDictation && editable && formatting.aiFields > 0 && (
@@ -1326,7 +1361,13 @@ export function ClinicalEditor({
           </p>
         ) : null}
       </div>
-      <ClinicalMacrosDialog open={macrosOpen} onClose={() => setMacrosOpen(false)} />
+      {macrosInline ? (
+        macrosOpen ? (
+          <ClinicalMacrosPanel onClose={() => setMacrosOpen(false)} />
+        ) : null
+      ) : (
+        <ClinicalMacrosDialog open={macrosOpen} onClose={() => setMacrosOpen(false)} />
+      )}
     </div>
   );
 }
@@ -1353,27 +1394,28 @@ function ToolbarButton({
   label: string;
 }) {
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className={
-        "min-h-9 min-w-9 md:min-h-8 md:min-w-8 " +
-        (active
-          ? "bg-clinical-primary/15 text-clinical-primary! hover:bg-clinical-primary/20!"
-          : "")
-      }
-      disabled={disabled}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-      aria-controls={controls}
-      aria-expanded={expanded}
-      aria-pressed={active}
-    >
-      {children}
-    </Button>
+    <Tooltip label={label}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className={
+          "min-h-9 min-w-9 md:min-h-8 md:min-w-8 " +
+          (active
+            ? "bg-clinical-primary/15 text-clinical-primary! hover:bg-clinical-primary/20!"
+            : "")
+        }
+        disabled={disabled}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onClick}
+        aria-label={label}
+        aria-controls={controls}
+        aria-expanded={expanded}
+        aria-pressed={active}
+      >
+        {children}
+      </Button>
+    </Tooltip>
   );
 }
 

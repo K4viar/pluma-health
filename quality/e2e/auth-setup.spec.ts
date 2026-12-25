@@ -28,7 +28,7 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
   await expectNoSeriousAccessibilityViolations(page);
 
   await page.getByRole("button", { name: "Ajuda", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Ajuda rápida" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ajuda e atalhos" })).toBeVisible();
   await page.keyboard.press("Escape");
 
   const initial: LocalResourcesStatus = {

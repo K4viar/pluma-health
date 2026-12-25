@@ -92,7 +92,7 @@ export async function runLabRefinement(
   const aliases = await Effect.runPromise(
     refineLabLabels(report, {}).pipe(Effect.provide(ctx.registry)),
   );
-  return { aliases, rows: extractReportLabs(report, sourceId, aliases) };
+  return { aliases, rows: extractReportLabs(report, sourceId, aliases).rows };
 }
 const norm = (s: string) =>
   s

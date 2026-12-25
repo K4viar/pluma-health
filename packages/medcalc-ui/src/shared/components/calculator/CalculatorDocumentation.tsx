@@ -1,4 +1,4 @@
-import { DotSquare } from "@pluma/ui";
+import { CalculatorLoadingInline } from "./CalculatorLoading";
 import { useEffect, useState, useCallback, useRef } from "react";
 import type { CalculatorMetadata, CalculatorTool } from "../../../registry/contracts";
 import {
@@ -91,6 +91,7 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
   const phase = useRef<DocumentationState["status"] | "idle">("idle");
   const retryAfterReconnect = useRef(false);
   const statusRef = useRef<HTMLOutputElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
   const focusedRetry = useRef<HTMLButtonElement | null>(null);
   const focusAfterRetry = useRef(false);
@@ -154,19 +155,14 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
       state.status === "ready" &&
       (document.activeElement === focusedRetry.current || document.activeElement === document.body)
     )
-      statusRef.current?.focus();
+      (statusRef.current ?? summaryRef.current)?.focus();
     focusedRetry.current = null;
   }, [state.status]);
   const { doc } = state;
-  const statusMessage = !requested
-    ? "A documentação completa é carregada ao abrir a consulta abaixo."
-    : state.status === "failed"
+  const statusMessage =
+    state.status === "failed"
       ? state.message
-      : state.status === "loading"
-        ? "Carregando a documentação deste instrumento… O cálculo continua disponível."
-        : doc.prepared
-          ? "Documentação completa carregada."
-          : "Documentação disponível; confira os limites e o estado da revisão abaixo.";
+      : "Carregando a documentação deste instrumento… O cálculo continua disponível.";
   return (
     <section
       id="references"
@@ -178,48 +174,6 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
       <h2 id="references-title" className="font-bold">
         Método, referências e limites
       </h2>
-      <p className="mt-1 text-xs text-clinical-muted">
-        Implementação {doc.version}. {doc.review}
-      </p>
-      {evidenceHref ? (
-        <p className="mt-2">
-          <a
-            href={evidenceHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-block min-h-11 py-3 text-sage-800 underline underline-offset-2 dark:text-sage-200"
-          >
-            Fundamentação científica: regras, fontes e provas
-            <span className="sr-only"> (abre em nova aba)</span>
-          </a>
-        </p>
-      ) : null}
-      <output
-        id="references-status"
-        ref={statusRef}
-        aria-live="polite"
-        aria-atomic="true"
-        tabIndex={-1}
-        className="mt-2 flex items-center gap-2 rounded text-xs text-clinical-muted focus:outline-none focus:ring-2 focus:ring-sage-500 focus:ring-offset-2 focus:ring-offset-clinical-bg"
-      >
-        {requested && state.status === "loading" ? (
-          <DotSquare animation="read" size={16} decorative className="text-clinical-primary" />
-        ) : null}
-        <span>{statusMessage}</span>
-      </output>
-      {requested && (state.status === "failed" || (state.status === "loading" && attempt > 0)) ? (
-        <button
-          ref={retryRef}
-          type="button"
-          aria-disabled={state.status === "loading"}
-          aria-controls="references-content"
-          aria-describedby="references-status"
-          className="mt-2 min-h-11 rounded text-sage-800 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500 aria-disabled:cursor-wait aria-disabled:opacity-60 dark:text-sage-200"
-          onClick={retry}
-        >
-          Tentar carregar a documentação novamente
-        </button>
-      ) : null}
       <details
         className="mt-2"
         aria-busy={requested && state.status === "loading"}
@@ -228,6 +182,7 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
         }}
       >
         <summary
+          ref={summaryRef}
           className="cursor-pointer py-2 font-semibold"
           onMouseEnter={() => setRequested(true)}
           onFocus={() => setRequested(true)}
@@ -235,6 +190,50 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
           Consultar documentação de {doc.name}
         </summary>
         <div id="references-content" className="mt-2 space-y-3">
+          <p className="text-xs text-clinical-muted">{doc.review}</p>
+          {evidenceHref ? (
+            <p>
+              <a
+                href={evidenceHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block min-h-11 py-3 text-sage-800 underline underline-offset-2 dark:text-sage-200"
+              >
+                Fundamentação científica: regras, fontes e provas
+                <span className="sr-only"> (abre em nova aba)</span>
+              </a>
+            </p>
+          ) : null}
+          {requested && state.status !== "ready" ? (
+            <output
+              id="references-status"
+              ref={statusRef}
+              aria-live="polite"
+              aria-atomic="true"
+              tabIndex={-1}
+              className="flex items-center gap-2 rounded text-xs text-clinical-muted focus:outline-none focus:ring-2 focus:ring-sage-500 focus:ring-offset-2 focus:ring-offset-clinical-bg"
+            >
+              {state.status === "loading" ? (
+                <CalculatorLoadingInline>{statusMessage}</CalculatorLoadingInline>
+              ) : (
+                <span>{statusMessage}</span>
+              )}
+            </output>
+          ) : null}
+          {requested &&
+          (state.status === "failed" || (state.status === "loading" && attempt > 0)) ? (
+            <button
+              ref={retryRef}
+              type="button"
+              aria-disabled={state.status === "loading"}
+              aria-controls="references-content"
+              aria-describedby="references-status"
+              className="min-h-11 rounded text-sage-800 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500 aria-disabled:cursor-wait aria-disabled:opacity-60 dark:text-sage-200"
+              onClick={retry}
+            >
+              Tentar carregar a documentação novamente
+            </button>
+          ) : null}
           <DocumentationContent doc={doc} />
         </div>
       </details>

@@ -50,7 +50,7 @@ try {
     await page.getByLabel("Senha mestra do cofre", { exact: true }).fill(vaultRecoveryPassphrase);
     const [unlocked] = await Promise.all([
       page.waitForResponse(origin + "/api/vault/unlock"),
-      page.getByRole("button", { name: "Abrir cofre", exact: true }).click(),
+      page.getByRole("button", { name: "Destrancar cofre", exact: true }).click(),
     ]);
     expect(unlocked.ok()).toBe(true);
     await signInAsAdmin(page, origin);

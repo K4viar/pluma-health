@@ -1,11 +1,13 @@
+import { clinicalVisitTypes, type ClinicalVisitType } from "@pluma/contracts/clinical/library";
+import { richTextToPlainText } from "@pluma/shared/rich-text";
 import { listLibraryTemplates } from "../../lib/api/library";
 import type {
   EncounterModality,
   GlobalEncounterListQuery,
 } from "@pluma/contracts/clinical/encounter-documents";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { DropdownMenu, DropdownMenuItem, Skeleton, useToast } from "@pluma/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CollapseItem, DropdownMenu, DropdownMenuItem, Skeleton, useToast } from "@pluma/ui";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   CheckSquare,
@@ -17,7 +19,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Badge,
   Button,
@@ -28,6 +30,8 @@ import {
   Select,
   Textarea,
 } from "../../components/ui/primitives";
+import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
+import { ListSkeleton, UpdatingNotice } from "../../components/page-skeleton";
 import { useAccessScope } from "../../lib/access-scope";
 import {
   getSession,
@@ -79,23 +83,31 @@ function EncountersList() {
     if (createRequested) void navigate({ to: "/encounters", search: {}, replace: true });
   };
   const [renaming, setRenaming] = useState<GlobalEncounter | null>(null);
+  // Single-row trash collapses first (details #20); bulk trash is the mass
+  // exception and updates at once. Undo already rides the toast.
+  const [leavingId, setLeavingId] = useState<string | null>(null);
+  const focusAfterCollapse = useRef<string | null>(null);
   const [rename, setRename] = useState("");
-  const [trash, setTrash] = useState<readonly GlobalEncounter[]>([]);
-  const [reason, setReason] = useState("");
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const canWrite = roleHasPermission(session.data?.user?.role ?? "viewer", "clinical:write");
   const debouncedSearch = useDebouncedValue(search, 200);
+  const searching = debouncedSearch.trim().length > 0;
   const query = {
     search: debouncedSearch || undefined,
-    month: trashed
-      ? undefined
-      : `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`,
+    // Search spans every month; the month filter only applies to browsing.
+    month:
+      trashed || searching
+        ? undefined
+        : `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`,
     sort,
     status: trashed ? undefined : status,
   };
   const encounters = useQuery({
     queryKey: [...baseKey, query, trashed],
     queryFn: () => listGlobalEncounters(query, trashed),
+    // Switching month/search/filter keeps the previous list (labelled as
+    // updating) instead of blanking back to a skeleton.
+    placeholderData: keepPreviousData,
   });
   const refresh = async (items: readonly { patientId: string }[]) => {
     await Promise.all([
@@ -111,7 +123,8 @@ function EncountersList() {
       action:
         | { type: "rename"; row: GlobalEncounter; title: string }
         | { type: "restore"; row: GlobalEncounter }
-        | { type: "trash"; rows: readonly GlobalEncounter[]; reason?: string | undefined },
+        | { type: "restoreMany"; rows: readonly GlobalEncounter[] }
+        | { type: "trash"; rows: readonly GlobalEncounter[] },
     ) => {
       if (action.type === "rename")
         await updateConsultation(action.row.id, {
@@ -119,9 +132,16 @@ function EncountersList() {
           expectedUpdatedAt: action.row.updatedAt,
         });
       if (action.type === "restore") await restoreConsultation(action.row.id);
+      if (action.type === "restoreMany") {
+        const results = await Promise.allSettled(
+          action.rows.map(({ id }) => restoreConsultation(id)),
+        );
+        const failure = results.find((result) => result.status === "rejected");
+        if (failure) throw failure.reason;
+      }
       if (action.type === "trash") {
         const results = await Promise.allSettled(
-          action.rows.map(({ id }) => trashConsultation(id, action.reason)),
+          action.rows.map(({ id }) => trashConsultation(id)),
         );
         const failure = results.find((result) => result.status === "rejected");
         if (failure) throw failure.reason;
@@ -129,26 +149,42 @@ function EncountersList() {
     },
     onSuccess: (_data, action) => {
       setRenaming(null);
-      setTrash([]);
       setSelected(new Set());
-      if (action.type === "restore") {
+      if (action.type === "restore" || action.type === "restoreMany") {
         toast({ title: "Atendimento restaurado", tone: "success" });
       }
       if (action.type === "trash") {
+        // Trashing is reversible (Restaurar exists), so it runs directly and
+        // offers Desfazer instead of a confirmation modal. The old reason
+        // field was optional, not an audit requirement.
+        const rows = action.rows;
         toast({
           title:
-            action.rows.length === 1
+            rows.length === 1
               ? "Atendimento enviado para a lixeira"
-              : `${action.rows.length} atendimentos enviados para a lixeira`,
+              : `${rows.length} atendimentos enviados para a lixeira`,
           tone: "success",
+          action: {
+            label: "Desfazer",
+            onClick: () => change.mutate({ type: "restoreMany", rows }),
+          },
         });
       }
     },
-    onSettled: (_data, _error, action) =>
-      refresh(action.type === "trash" ? action.rows : [action.row]),
+    onSettled: (_data, _error, action) => {
+      if (action.type === "trash") setLeavingId(null);
+      return refresh(
+        action.type === "trash" || action.type === "restoreMany" ? action.rows : [action.row],
+      );
+    },
   });
   const rows = encounters.data?.encounters ?? [];
   const chosen = rows.filter(({ id }) => selected.has(id));
+  const trashSingle = (row: GlobalEncounter) => {
+    const index = rows.findIndex((item) => item.id === row.id);
+    focusAfterCollapse.current = rows[index + 1]?.id ?? rows[index - 1]?.id ?? null;
+    setLeavingId(row.id);
+  };
   const open = (
     encounter: { id: string; patientId: string },
     options?: { review?: 1; capture?: 1; info?: 1 },
@@ -165,11 +201,13 @@ function EncountersList() {
         <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
           Atendimentos
         </h1>
-        {canWrite && (
+        {session.isPending ? (
+          <Skeleton className="h-10 w-44" />
+        ) : canWrite ? (
           <Button onClick={() => setCreating(true)}>
             <Plus size={17} /> Novo Atendimento
           </Button>
-        )}
+        ) : null}
       </header>
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-3">
         <div className="relative min-w-48 flex-1">
@@ -182,7 +220,7 @@ function EncountersList() {
             aria-label="Buscar atendimento"
             className="pl-9"
             maxLength={160}
-            placeholder="Buscar atendimento..."
+            placeholder="Buscar atendimento em todos os meses..."
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
@@ -190,7 +228,23 @@ function EncountersList() {
             }}
           />
         </div>
-        {!trashed && (
+        {!trashed && searching && (
+          <span className="flex items-center gap-2 text-sm text-clinical-muted">
+            Busca em todos os meses
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearch("");
+                setSelected(new Set());
+              }}
+            >
+              Limpar busca
+            </Button>
+          </span>
+        )}
+        {!trashed && !searching && (
           <>
             <div className="flex items-center gap-1">
               <Button
@@ -286,11 +340,8 @@ function EncountersList() {
             {selecting && chosen.length > 0 && (
               <Button
                 variant="secondary"
-                onClick={() => {
-                  change.reset();
-                  setReason("");
-                  setTrash(chosen);
-                }}
+                disabled={change.isPending}
+                onClick={() => change.mutate({ type: "trash", rows: chosen })}
               >
                 Enviar selecionados para lixeira ({chosen.length})
               </Button>
@@ -298,120 +349,163 @@ function EncountersList() {
           </div>
         )}
       </div>
+      {encounters.isFetching && !encounters.isPending ? (
+        <div className="flex justify-end">
+          <UpdatingNotice />
+        </div>
+      ) : null}
       {encounters.isPending && (
-        <output className="grid gap-2">
-          <span className="sr-only">Carregando atendimentos...</span>
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-        </output>
+        <div className="rounded-xl border border-clinical-border bg-clinical-surface px-4">
+          <ListSkeleton rows={5} />
+        </div>
       )}
       {encounters.error && (
-        <EmptyState>
-          <p role="alert">{encounters.error.message}</p>
+        <div
+          role="alert"
+          className="rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-4 text-sm text-clinical-danger-ink"
+        >
+          <p className="font-medium">Não foi possível carregar os atendimentos.</p>
+          <p className="mt-1">{encounters.error.message}</p>
           <Button variant="secondary" className="mt-2" onClick={() => void encounters.refetch()}>
             Tentar novamente
           </Button>
-        </EmptyState>
+        </div>
       )}
-      {encounters.isSuccess && !rows.length && (
-        <EmptyState>Nenhum atendimento encontrado.</EmptyState>
+      {encounters.isSuccess && !encounters.isFetching && !rows.length && (
+        <EmptyState>
+          <span className="grid justify-items-center gap-2">
+            <span>
+              {trashed
+                ? searching
+                  ? "Nenhum atendimento na lixeira corresponde a esta busca."
+                  : "A lixeira está vazia."
+                : searching
+                  ? "Nenhum atendimento corresponde a esta busca em nenhum mês."
+                  : status
+                    ? `Nenhum atendimento ${status === "completed" ? "concluído" : "em andamento"} em ${monthLabel}.`
+                    : `Nenhum atendimento em ${monthLabel}.`}
+            </span>
+            {searching && (
+              <Button
+                variant="secondary"
+                className="mt-2"
+                onClick={() => {
+                  setSearch("");
+                  setSelected(new Set());
+                }}
+              >
+                Limpar busca
+              </Button>
+            )}
+          </span>
+        </EmptyState>
       )}
       {rows.length > 0 && (
         <ul className="divide-y divide-clinical-border rounded-xl border border-clinical-border bg-clinical-surface">
           {rows.map((row) => (
-            <li key={row.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-              {selecting && (
-                <input
-                  aria-label={`Selecionar ${row.title}, ${row.patientName}`}
-                  type="checkbox"
-                  checked={selected.has(row.id)}
-                  onChange={(event) => {
-                    const next = new Set(selected);
-                    if (event.target.checked) next.add(row.id);
-                    else next.delete(row.id);
-                    setSelected(next);
-                  }}
-                />
-              )}
-              <div className="min-w-0 flex-1 basis-40">
-                {trashed ? (
-                  <p className="font-semibold">{row.title}</p>
-                ) : (
-                  <button
-                    className="rounded text-left font-semibold hover:underline focus-visible:outline-2"
-                    type="button"
-                    onClick={() => void open(row)}
-                  >
-                    {row.title}
-                  </button>
-                )}
-                <p className="break-words text-sm text-clinical-muted">
-                  {row.patientName} · {formatDate(row.consultationDate)}
-                </p>
-              </div>
-              <div className="ml-auto flex shrink-0 items-center gap-2">
-                <Badge tone={row.status === "completed" ? "slate" : "blue"}>
-                  {row.status === "completed" ? "Concluído" : "Em andamento"}
-                </Badge>
-                {trashed ? (
-                  canWrite && (
-                    <Button
-                      variant="secondary"
-                      disabled={change.isPending}
-                      onClick={() => change.mutate({ type: "restore", row })}
-                    >
-                      Restaurar
-                    </Button>
-                  )
-                ) : (
-                  <DropdownMenu
-                    label={`Ações de ${row.title}`}
-                    align="end"
-                    trigger={<MoreHorizontal size={19} aria-hidden="true" />}
-                    triggerClassName="flex size-11 items-center justify-center hover:bg-clinical-surface-subtle"
-                  >
-                    <DropdownMenuItem onClick={() => void open(row)}>
-                      Abrir atendimento
-                    </DropdownMenuItem>
-                    {canWrite && (
-                      <DropdownMenuItem
-                        onClick={() => {
-                          if (row.status === "in_progress") void open(row, { info: 1 });
-                          else {
-                            change.reset();
-                            setRename(row.title);
-                            setRenaming(row);
-                          }
-                        }}
+            <li key={row.id}>
+              <CollapseItem
+                leaving={leavingId === row.id}
+                onCollapsed={() => {
+                  change.mutate({ type: "trash", rows: [row] });
+                  const target = focusAfterCollapse.current;
+                  if (target)
+                    document
+                      .querySelector<HTMLElement>(`[data-encounter-open="${target}"]`)
+                      ?.focus();
+                }}
+              >
+                <div
+                  className={`flex flex-wrap items-center gap-3 px-4 py-3 ${trashed ? "" : clickableRowClass}`}
+                  onClick={trashed ? undefined : rowActivationHandler(() => void open(row))}
+                >
+                  {selecting && (
+                    <input
+                      aria-label={`Selecionar ${row.title}, ${row.patientName}`}
+                      type="checkbox"
+                      checked={selected.has(row.id)}
+                      onChange={(event) => {
+                        const next = new Set(selected);
+                        if (event.target.checked) next.add(row.id);
+                        else next.delete(row.id);
+                        setSelected(next);
+                      }}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1 basis-40">
+                    {trashed ? (
+                      <p className="font-semibold">{row.title}</p>
+                    ) : (
+                      <button
+                        data-encounter-open={row.id}
+                        className="inline-flex min-h-10 items-center rounded text-left font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                        type="button"
+                        onClick={() => void open(row)}
                       >
-                        Renomear
-                      </DropdownMenuItem>
+                        {row.title}
+                      </button>
                     )}
-                    {canWrite && row.status === "in_progress" && (
-                      <DropdownMenuItem onClick={() => void open(row, { review: 1 })}>
-                        Finalizar atendimento
-                      </DropdownMenuItem>
+                    <p className="break-words text-sm text-clinical-muted">
+                      {row.patientName} · {formatDate(row.consultationDate)}
+                    </p>
+                  </div>
+                  <div className="ml-auto flex shrink-0 items-center gap-2">
+                    {row.status === "completed" ? (
+                      <span className="text-sm text-clinical-muted">Concluído</span>
+                    ) : (
+                      <Badge tone="blue">Em andamento</Badge>
                     )}
-                    {canWrite && (
-                      <DropdownMenuItem
-                        onClick={() => {
-                          change.reset();
-                          setReason("");
-                          setTrash([row]);
-                        }}
+                    {trashed ? (
+                      canWrite && (
+                        <Button
+                          variant="secondary"
+                          disabled={change.isPending}
+                          onClick={() => change.mutate({ type: "restore", row })}
+                        >
+                          Restaurar
+                        </Button>
+                      )
+                    ) : canWrite ? (
+                      <DropdownMenu
+                        label={`Ações de ${row.title}`}
+                        align="end"
+                        trigger={<MoreHorizontal size={19} aria-hidden="true" />}
+                        triggerClassName="flex size-11 items-center justify-center hover:bg-clinical-surface-subtle"
                       >
-                        Enviar para lixeira
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenu>
-                )}
-              </div>
+                        {canWrite && (
+                          <DropdownMenuItem
+                            onClick={() => {
+                              if (row.status === "in_progress") void open(row, { info: 1 });
+                              else {
+                                change.reset();
+                                setRename(row.title);
+                                setRenaming(row);
+                              }
+                            }}
+                          >
+                            {row.status === "in_progress" ? "Editar informações" : "Renomear"}
+                          </DropdownMenuItem>
+                        )}
+                        {canWrite && row.status === "in_progress" && (
+                          <DropdownMenuItem onClick={() => void open(row, { review: 1 })}>
+                            Finalizar atendimento
+                          </DropdownMenuItem>
+                        )}
+                        {canWrite && (
+                          <DropdownMenuItem onClick={() => trashSingle(row)}>
+                            Enviar para lixeira
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenu>
+                    ) : null}
+                  </div>
+                </div>
+              </CollapseItem>
             </li>
           ))}
         </ul>
       )}
-      {change.error && !renaming && !trash.length && <p role="alert">{change.error.message}</p>}
+      {change.error && !renaming && <p role="alert">{change.error.message}</p>}
       {canWrite && (creating || createRequested) && (
         <StartEncounterDialog
           close={closeCreate}
@@ -458,43 +552,6 @@ function EncountersList() {
           </form>
         </dialog>
       )}
-      {canWrite && trash.length > 0 && (
-        <dialog
-          ref={showDialog}
-          className={dialogClass}
-          aria-label="Enviar para lixeira"
-          onCancel={() => setTrash([])}
-        >
-          <form
-            className="grid gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              change.mutate({ type: "trash", rows: trash, reason: reason.trim() || undefined });
-            }}
-          >
-            <h2 className="text-lg font-semibold">Enviar para lixeira</h2>
-            <p>
-              {trash.length === 1 ? trash[0]?.title : `${trash.length} atendimentos selecionados`}
-            </p>
-            <Field label="Motivo (opcional)">
-              <Textarea
-                value={reason}
-                maxLength={500}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </Field>
-            {change.error && <p role="alert">{change.error.message}</p>}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => setTrash([])}>
-                Cancelar
-              </Button>
-              <Button type="submit" variant="danger" disabled={change.isPending}>
-                Confirmar envio
-              </Button>
-            </div>
-          </form>
-        </dialog>
-      )}
     </div>
   );
 }
@@ -514,7 +571,8 @@ function StartEncounterDialog({
   const [patientId, setPatientId] = useState("");
   const [modality, setModality] = useState<EncounterModality>("in_person");
   const [audio, setAudio] = useState(false);
-  const [templateId, setTemplateId] = useState<string>();
+  const [selected, setSelected] = useState<{ id: string; revision: string } | null>(null);
+  const [visitType, setVisitType] = useState<ClinicalVisitType | null>(null);
   const [context, setContext] = useState("");
   const [title, setTitle] = useState("");
   const search = useDebouncedValue(name.trim(), 200);
@@ -527,8 +585,17 @@ function StartEncounterDialog({
     queryKey: [...queryKeys.clinicalLibraryRoot, "templates"],
     queryFn: () => listLibraryTemplates(),
   });
-  const effectiveTemplateId =
-    templateId ?? templates.data?.find(({ isDefault }) => isDefault)?.id ?? "";
+  const available = templates.data?.filter(
+    (item) =>
+      !item.purposeTemplate &&
+      (!item.workflow ||
+        (item.workflow.kind === "evolution" &&
+          (!item.workflow.visitTypes.length ||
+            (!!visitType && item.workflow.visitTypes.includes(visitType))))),
+  );
+  const selectedTemplate = available?.find(
+    (item) => item.id === selected?.id && item.contentRevision === selected?.revision,
+  );
   const start = useMutation({
     mutationFn: () =>
       startConsultation({
@@ -537,7 +604,11 @@ function StartEncounterDialog({
         modality,
         title: title.trim() || undefined,
         backgroundContext: context.trim(),
-        templateId: effectiveTemplateId || null,
+        visitType,
+        templateId: selectedTemplate?.id ?? null,
+        ...(selectedTemplate?.contentRevision && {
+          expectedTemplateContentRevision: selectedTemplate.contentRevision,
+        }),
       }),
     onSuccess: ({ consultation }) => onStarted(consultation, audio),
   });
@@ -552,7 +623,13 @@ function StartEncounterDialog({
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (patientId && !templates.isPending && !start.isPending) start.mutate();
+          if (
+            patientId &&
+            !templates.isPending &&
+            !start.isPending &&
+            !(selected && !selectedTemplate)
+          )
+            start.mutate();
         }}
       >
         <h2 id="start-encounter-heading" className="text-lg font-semibold">
@@ -594,60 +671,111 @@ function StartEncounterDialog({
             </div>
           )}
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Modalidade">
+        <details className="grid gap-3">
+          <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 text-sm font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+            Opções do atendimento
+          </summary>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Modalidade">
+              <Select
+                value={modality}
+                onChange={(event) =>
+                  setModality(event.target.value === "telemedicine" ? "telemedicine" : "in_person")
+                }
+              >
+                <option value="in_person">Presencial</option>
+                <option value="telemedicine">Telemedicina</option>
+              </Select>
+            </Field>
+            <Field label="Áudio">
+              <Select
+                value={audio ? "yes" : "no"}
+                onChange={(event) => setAudio(event.target.value === "yes")}
+              >
+                <option value="no">Sem áudio</option>
+                <option value="yes">Com transcrição de áudio</option>
+              </Select>
+            </Field>
+          </div>
+          <Field label="Tipo de consulta">
             <Select
-              value={modality}
-              onChange={(event) =>
-                setModality(event.target.value === "telemedicine" ? "telemedicine" : "in_person")
-              }
+              value={visitType ?? ""}
+              onChange={(event) => {
+                setVisitType(
+                  clinicalVisitTypes.find(([id]) => id === event.target.value)?.[0] ?? null,
+                );
+                setSelected(null);
+              }}
             >
-              <option value="in_person">Presencial</option>
-              <option value="telemedicine">Telemedicina</option>
+              <option value="">Não informado</option>
+              {clinicalVisitTypes.map(([id, visitLabel]) => (
+                <option key={id} value={id}>
+                  {visitLabel}
+                </option>
+              ))}
             </Select>
           </Field>
-          <Field label="Áudio">
+          <Field label="Modelo inicial">
             <Select
-              value={audio ? "yes" : "no"}
-              onChange={(event) => setAudio(event.target.value === "yes")}
+              value={selectedTemplate?.id ?? ""}
+              disabled={templates.isPending}
+              onChange={(event) => {
+                const item = available?.find((t) => t.id === event.target.value);
+                setSelected(
+                  item?.contentRevision ? { id: item.id, revision: item.contentRevision } : null,
+                );
+              }}
             >
-              <option value="no">Sem áudio</option>
-              <option value="yes">Com transcrição de áudio</option>
+              <option value="">Evolução em branco</option>
+              {available?.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.isFavorite ? "★ " : ""}
+                  {template.title}
+                  {template.isDefault ? " (Padrão)" : ""}
+                </option>
+              ))}
             </Select>
           </Field>
-        </div>
-        <Field label="Modelo inicial">
-          <Select
-            value={effectiveTemplateId}
-            disabled={templates.isPending}
-            onChange={(event) => setTemplateId(event.target.value)}
-          >
-            <option value="">Evolução em branco</option>
-            {templates.data?.map((template) => (
-              <option key={template.id} value={template.id}>
-                {template.isFavorite ? "★ " : ""}
-                {template.title}
-                {template.isDefault ? " (Padrão)" : ""}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Título do atendimento">
-          <Input
-            value={title}
-            maxLength={200}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder="Atendimento"
-          />
-        </Field>
-        <Field label="Contexto prévio do paciente">
-          <Textarea
-            value={context}
-            maxLength={8000}
-            placeholder="Medicamentos, exames e registros anteriores"
-            onChange={(event) => setContext(event.target.value)}
-          />
-        </Field>
+          {selectedTemplate && (
+            <p className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-clinical-surface-subtle p-2 text-sm">
+              Conteúdo inicial a conferir: {richTextToPlainText(selectedTemplate.contentJson)}
+            </p>
+          )}
+          <Field label="Título do atendimento">
+            <Input
+              value={title}
+              maxLength={200}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Atendimento"
+            />
+          </Field>
+          <Field label="Contexto prévio do paciente">
+            <Textarea
+              value={context}
+              maxLength={8000}
+              placeholder="Medicamentos, exames e registros anteriores"
+              onChange={(event) => setContext(event.target.value)}
+            />
+          </Field>
+        </details>
+        {templates.error && (
+          <p role="alert" className="text-sm text-clinical-danger-ink">
+            Não foi possível carregar os modelos. Você pode iniciar com a evolução em branco ou{" "}
+            <button
+              type="button"
+              className="font-medium underline"
+              onClick={() => void templates.refetch()}
+            >
+              tentar carregar os modelos novamente
+            </button>
+            .
+          </p>
+        )}
+        {selected && !selectedTemplate && (
+          <p role="alert" className="text-sm text-clinical-danger-ink">
+            O modelo mudou. Abra as opções e selecione novamente ou escolha a evolução em branco.
+          </p>
+        )}
         {start.error && <p role="alert">{start.error.message}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" onClick={close} disabled={start.isPending}>
@@ -656,7 +784,11 @@ function StartEncounterDialog({
           <Button
             type="submit"
             disabled={
-              !patientId || templates.isPending || start.isPending || title.trim().length === 1
+              !patientId ||
+              templates.isPending ||
+              start.isPending ||
+              title.trim().length === 1 ||
+              Boolean(selected && !selectedTemplate)
             }
           >
             {start.isPending ? "Iniciando..." : "Iniciar atendimento"}

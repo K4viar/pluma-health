@@ -34,7 +34,7 @@ export function AgendaFilters({
   setClinician: (clinician: string) => void;
 }) {
   return (
-    <div className="grid gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-3">
+    <div className="flex flex-wrap items-end gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <fieldset
           aria-label="Visualização da agenda"
@@ -94,20 +94,22 @@ export function AgendaFilters({
               Mostrando apenas {periodLabel("Dia", dateFilter, [dateFilter])}.
             </span>
             <Button type="button" variant="secondary" onClick={() => updateSearch({ date: null })}>
-              Ver próximos
+              Ver próximos horários
             </Button>
           </div>
         ) : null}
-        <Field label="Profissionais">
-          <Select value={clinician} onChange={(event) => setClinician(event.target.value)}>
-            <option value="">Todos</option>
-            {professionals?.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {(professionals?.length ?? 0) > 1 ? (
+          <Field label="Profissionais">
+            <Select value={clinician} onChange={(event) => setClinician(event.target.value)}>
+              <option value="">Todos</option>
+              {professionals?.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
         <Field label="Status">
           <Select
             value={status ?? ""}

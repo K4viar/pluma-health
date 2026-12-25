@@ -179,11 +179,7 @@ function FormalPrintScreen({
       )
     : undefined;
   return (
-    <Screen
-      title={titles[kind]}
-      icon="printer"
-      subtitle="Revisão da modalidade e do documento original."
-    >
+    <Screen title={titles[kind]} icon="printer">
       <Action icon="arrow-left" label="Voltar" variant="ghost" onPress={back} />
       {!ready && !sourceQuery.isError && !output.isError && !archives.isError && (
         <Message activity="load">Conferindo a revisão documental…</Message>

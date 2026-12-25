@@ -57,7 +57,7 @@ export function Modal({
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      className={`no-print overflow-auto border border-clinical-border bg-clinical-surface-elevated p-0 text-clinical-text shadow-xl backdrop:bg-clinical-bg/70 ${position} ${className}`}
+      className={`no-print overflow-auto border border-clinical-border bg-clinical-surface-elevated p-0 text-clinical-text shadow-xl ${position} ${className}`}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

@@ -6,7 +6,7 @@ import type { ResolveAcousticUncertaintyInput } from "@pluma/contracts/realtime/
 import { useEffect, useRef, useState } from "react";
 import { AppState, NativeModules } from "react-native";
 import type { Hub } from "../../hub";
-import { Action, Dialog, Field, Message } from "../../ui";
+import { Action, ActionRow, Dialog, Field, Message } from "../../ui";
 import { labelOf } from "../medcalc/form";
 
 const player: { play(wav: string): Promise<void>; stop(): void } | null =
@@ -168,16 +168,28 @@ export function AudioReviewDialog({
         </>
       )}
       <Action
-        label="Ignorar"
+        label="Ignorar ponto de áudio"
         secondary
         disabled={busy}
         onPress={() => resolve({ status: "dismissed", reviewTimeMs: elapsed() })}
       />
       {total > 1 && (
-        <>
-          <Action label="Ponto anterior" secondary disabled={busy} onPress={() => move(-1)} />
-          <Action label="Próximo ponto" secondary disabled={busy} onPress={() => move(1)} />
-        </>
+        <ActionRow spread>
+          <Action
+            size="sm"
+            label="Ponto anterior"
+            secondary
+            disabled={busy}
+            onPress={() => move(-1)}
+          />
+          <Action
+            size="sm"
+            label="Próximo ponto"
+            secondary
+            disabled={busy}
+            onPress={() => move(1)}
+          />
+        </ActionRow>
       )}
     </Dialog>
   );

@@ -16,12 +16,12 @@ import { specializedLimitations } from "@pluma/medcalc-presentation/native-form"
 import type { ScreenProps } from "../navigation";
 import {
   Action,
-  ActionRow,
   Badge,
   EmptyState,
   Banner,
   SelectField,
   Field,
+  IconButton,
   Message,
   Screen,
   SearchField,
@@ -156,6 +156,7 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
   const [category, setCategory] = useState("");
   const [view, setView] = useState("all");
   const [about, setAbout] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   if (about)
     return (
       <Screen title="Sobre e privacidade">
@@ -174,11 +175,7 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
     );
 
   return (
-    <Screen
-      title="MedCalc Hub"
-      icon="calculator"
-      subtitle="Instrumentos clínicos, escores e calculadoras."
-    >
+    <Screen title="Calculadoras" hideTitle icon="calculator">
       <Section>
         <SearchField label="Buscar calculadoras" value={search} onChangeText={setSearch} />
         <SegmentedControl
@@ -187,16 +184,26 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
           onChange={setView}
           label="Exibir calculadoras"
         />
-
-        <SelectField
-          label="Categoria"
-          options={[["", "Todas as categorias"], ...Object.entries(categories)]}
-          value={category}
-          onChange={setCategory}
+        {view !== "all" && (
+          <Message muted>{view === "favorites" ? "Favoritas" : "Recentes"} nesta sessão</Message>
+        )}
+        <Action
+          secondary
+          label={filtersOpen ? "Recolher filtros" : category ? "Filtrar · 1 ativo" : "Filtrar"}
+          onPress={() => setFiltersOpen(!filtersOpen)}
         />
-
-        {view === "recent" && preferences.data.recent.length > 0 && (
-          <Action secondary label="Limpar recentes" onPress={preferences.clear} />
+        {filtersOpen && (
+          <>
+            <SelectField
+              label="Categoria"
+              options={[["", "Todas as categorias"], ...Object.entries(categories)]}
+              value={category}
+              onChange={setCategory}
+            />
+            {view === "recent" && preferences.data.recent.length > 0 && (
+              <Action secondary label="Limpar recentes" onPress={preferences.clear} />
+            )}
+          </>
         )}
         {(search !== "" || category !== "" || view !== "all") && (
           <Action
@@ -324,28 +331,24 @@ function Instrument({
     refetchOnMount: false,
   });
   const favorite = preferences.data.favorites.includes(descriptor.id);
+  const [referencesOpen, setReferencesOpen] = useState(false);
   return (
     <Screen
       title={descriptor.name}
       icon="calculator"
       subtitle={descriptor.description}
       scrollRef={screenRef}
-    >
-      <Section>
-        <ActionRow>
-          <Badge tone="primary">{categoryLabel(descriptor.category)}</Badge>
-          <Badge>Versão {descriptor.clinicalVersion}</Badge>
-        </ActionRow>
-        <Action
-          secondary
+      action={
+        <IconButton
           icon="star"
           label={favorite ? "Remover das favoritas" : "Favoritar calculadora"}
-          onPress={() => {
-            preferences.favorite(descriptor.id);
-          }}
+          active={favorite}
+          onPress={() => preferences.favorite(descriptor.id)}
         />
-      </Section>
-      <Load query={form}>
+      }
+    >
+      <Message muted>{categoryLabel(descriptor.category)}</Message>
+      <Load query={form} skeleton="detail">
         {(node) => (
           <>
             {descriptor.id === "new-ballard-score" && <BallardStimuli root={node} />}
@@ -359,27 +362,39 @@ function Instrument({
           </>
         )}
       </Load>
-      <Section title="Referências e verificação" icon="book-open">
-        {keyedContent(descriptor.references).map(({ key, value: reference }) => (
-          <Message key={key}>{reference}</Message>
-        ))}
-        {descriptor.verification.provenProperties.length > 0 && (
-          <Section title="Propriedades verificadas">
-            {keyedContent(descriptor.verification.provenProperties).map(
-              ({ key, value: property }) => (
-                <Message key={key}>{property}</Message>
-              ),
-            )}
-          </Section>
-        )}
-        {descriptor.verification.unverifiedScope.length > 0 && (
-          <Section title="Escopo ainda não verificado">
-            {keyedContent(descriptor.verification.unverifiedScope).map(({ key, value: scope }) => (
-              <Message key={key}>{scope}</Message>
-            ))}
-          </Section>
-        )}
-      </Section>
+      <Action
+        secondary
+        icon="book-open"
+        label={referencesOpen ? "Recolher referências e verificação" : "Referências e verificação"}
+        onPress={() => setReferencesOpen(!referencesOpen)}
+      />
+      {referencesOpen && (
+        <Section title="Referências e verificação">
+          {keyedContent(descriptor.references).map(({ key, value: reference }) => (
+            <Message key={key}>{reference}</Message>
+          ))}
+          {descriptor.verification.provenProperties.length > 0 && (
+            <>
+              <Message strong>Propriedades verificadas</Message>
+              {keyedContent(descriptor.verification.provenProperties).map(
+                ({ key, value: property }) => (
+                  <Message key={key}>{property}</Message>
+                ),
+              )}
+            </>
+          )}
+          {descriptor.verification.unverifiedScope.length > 0 && (
+            <>
+              <Message strong>Escopo ainda não verificado</Message>
+              {keyedContent(descriptor.verification.unverifiedScope).map(
+                ({ key, value: scope }) => (
+                  <Message key={key}>{scope}</Message>
+                ),
+              )}
+            </>
+          )}
+        </Section>
+      )}
       <Action variant="ghost" icon="arrow-left" label="Voltar às calculadoras" onPress={back} />
     </Screen>
   );
@@ -632,6 +647,7 @@ function InstrumentForm({
   const [panel, setPanel] = useState("input");
   const [measurements, setMeasurements] = useState<readonly MeasurementRecord[]>([]);
   const [editingMeasurementId, setEditingMeasurementId] = useState<string | null>(null);
+  const [usedDataOpen, setUsedDataOpen] = useState(false);
   const measurementId = useRef(0);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
@@ -764,11 +780,11 @@ function InstrumentForm({
       {panel === "input" && (
         <>
           <Section title="Dados do instrumento">
-            <Banner tone={ready ? "success" : "info"}>
+            <Message muted>
               {ready
                 ? "Dados prontos para avaliação. Campos não informados continuam ausentes."
                 : "Preencha os campos obrigatórios. Nenhuma opção clínica é selecionada automaticamente."}
-            </Banner>
+            </Message>
             {pediatric && !ageGroup && (
               <Message>
                 Informe a idade para mostrar as respostas adequadas ao desenvolvimento.
@@ -917,19 +933,18 @@ function InstrumentForm({
                 measurements={measurements.map(({ sample }) => sample)}
               />
             )}
-          <Section title="Dados utilizados">
-            {form?.review.map((item) => (
-              <Row key={item.path} title={item.label} detail={item.value} />
-            ))}
-          </Section>
           <Action
             secondary
-            label="Editar dados utilizados"
-            onPress={() => {
-              setPanel("input");
-              navigate();
-            }}
+            label={usedDataOpen ? "Recolher dados utilizados" : "Ver dados utilizados"}
+            onPress={() => setUsedDataOpen(!usedDataOpen)}
           />
+          {usedDataOpen && (
+            <Section title="Dados utilizados">
+              {form?.review.map((item) => (
+                <Row key={item.path} title={item.label} detail={item.value} />
+              ))}
+            </Section>
+          )}
           <Action
             variant="ghost"
             label="Nova avaliação"
@@ -1006,7 +1021,11 @@ function Result({
   return (
     <Section title={heading}>
       {presentation ? (
-        <ResultMetrics metrics={presentation.metrics} ink={toneColor} surface={toneSurface} />
+        <ResultMetrics
+          metrics={presentation.metrics}
+          ink={colors.text}
+          surface={colors.surfaceSubtle}
+        />
       ) : (
         (typeof primary === "number" || typeof primary === "string") && (
           <View style={{ backgroundColor: toneSurface, borderRadius: 12, padding: 16, gap: 6 }}>

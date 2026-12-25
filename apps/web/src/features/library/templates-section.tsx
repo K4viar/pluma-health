@@ -1,7 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Star } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { DropdownMenu, DropdownMenuItem, runOptimistic, useToast } from "@pluma/ui";
+import { ArrowDown, ArrowUp, Ellipsis, Star } from "lucide-react";
 import { useCallback, useDeferredValue, useId, useRef, useState } from "react";
-import type { DocumentTemplate } from "@pluma/contracts/clinical/library";
+import { clinicalVisitTypes, type DocumentTemplate } from "@pluma/contracts/clinical/library";
 import type { RichTextContent } from "@pluma/contracts/consultation";
 import { newId } from "@pluma/shared/ids";
 import {
@@ -13,6 +14,9 @@ import {
 } from "@pluma/shared/rich-text";
 import type { Editor } from "@tiptap/react";
 import {
+  workflowChoices,
+  workflowEditor,
+  encodeWorkflow,
   createTemplateSection,
   createTemplateSections,
   readTemplateSections,
@@ -22,6 +26,7 @@ import {
   updateTemplateSection,
   type TemplateSection as Block,
 } from "@pluma/client-runtime/template-sections";
+import { snapshotIsDirty } from "../../components/modal-discard";
 import {
   ClinicalEditor,
   flushClinicalEditor,
@@ -32,7 +37,6 @@ import {
   EmptyState,
   Field,
   Input,
-  LoadingNotice,
   SectionHeader,
   Select,
   Textarea,
@@ -55,6 +59,7 @@ import {
   useLibraryKey,
   useLibraryWrite,
 } from "./library-controls";
+import { CardsSkeleton } from "../ui-feedback";
 
 const templateVariableLabels: Partial<
   Record<(typeof CLINICAL_TEMPLATE_VARIABLES)[number]["key"], string>
@@ -73,6 +78,47 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
   const { canWrite, canManage } = useLibraryAccess();
   const key = useLibraryKey();
   const write = useLibraryWrite();
+  const client = useQueryClient();
+  const { toast } = useToast();
+  const [pendingFavorites, setPendingFavorites] = useState<ReadonlySet<string>>(new Set());
+  // Optimistic favorite (details #23): the star flips at once, persistence
+  // runs in the background, and a failure rolls the star back with a visible
+  // error. Reversible and non-clinical; signing/issuing never work this way.
+  const toggleFavorite = (item: DocumentTemplate) => {
+    if (pendingFavorites.has(item.id)) return;
+    setPendingFavorites((current) => new Set(current).add(item.id));
+    void runOptimistic({
+      apply: () => {
+        const snapshot = client.getQueriesData<DocumentTemplate[]>({
+          queryKey: [...key, "templates"],
+        });
+        client.setQueriesData<DocumentTemplate[]>({ queryKey: [...key, "templates"] }, (current) =>
+          current?.map((row) =>
+            row.id === item.id ? { ...row, isFavorite: !item.isFavorite } : row,
+          ),
+        );
+        return snapshot;
+      },
+      rollback: (snapshot) => {
+        for (const [queryKey, data] of snapshot) client.setQueryData(queryKey, data);
+      },
+      persist: async () => {
+        await updateLibraryTemplate(item.id, { isFavorite: !item.isFavorite });
+        await client.invalidateQueries({ queryKey: key });
+      },
+      onError: () =>
+        toast({
+          title: "Não foi possível atualizar o favorito. A alteração foi desfeita.",
+          tone: "danger",
+        }),
+    }).finally(() =>
+      setPendingFavorites((current) => {
+        const next = new Set(current);
+        next.delete(item.id);
+        return next;
+      }),
+    );
+  };
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [specialty, setSpecialty] = useState("");
@@ -94,6 +140,10 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
   const filtered = useQuery({
     queryKey: [...key, "templates", filters],
     queryFn: () => listLibraryTemplates(filters),
+    // Keep the previous cards while filtering instead of blanking the list;
+    // never across an access-scope (epoch) change.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === key[1] ? previous : undefined,
     enabled: Boolean(
       deferred || category || specialty || favorites || trashed || sort !== "recent",
     ),
@@ -171,34 +221,91 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
           Lixeira
         </Button>
       </div>
-      <LibraryError error={rows.error ?? write.error} />
-      {rows.isPending ? <LoadingNotice kind="load">Carregando modelos…</LoadingNotice> : null}
-      {rows.data?.length === 0 ? <EmptyState>Nenhum modelo encontrado.</EmptyState> : null}
+      <LibraryError
+        error={rows.error ?? write.error}
+        message={
+          rows.error
+            ? "Não foi possível carregar os modelos."
+            : "Não foi possível salvar a alteração no modelo."
+        }
+        onRetry={rows.error ? () => void rows.refetch() : undefined}
+      />
+      {rows.isPending && !rows.data ? (
+        <CardsSkeleton
+          label="Carregando modelos"
+          className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3"
+        />
+      ) : null}
+      {rows.isFetching && rows.data ? (
+        <output className="text-xs text-clinical-muted">Atualizando modelos…</output>
+      ) : null}
+      {!rows.isPending && rows.data?.length === 0 ? (
+        <EmptyState>
+          <p>Nenhum modelo encontrado.</p>
+          {deferred || category || specialty || favorites || trashed || sort !== "recent" ? (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setSearch("");
+                setCategory("");
+                setSpecialty("");
+                setFavorites(false);
+                setTrashed(false);
+                setSort("recent");
+              }}
+            >
+              Limpar filtros
+            </Button>
+          ) : canWrite ? (
+            <Button onClick={() => setEditor({})}>Novo modelo</Button>
+          ) : null}
+        </EmptyState>
+      ) : null}
+      {rows.data?.some((item) => item.purposeTemplate || item.category === "Documento") ? (
+        <p className="text-xs text-clinical-muted">
+          Modelos de finalidade fixa devem ser usados pelo formulário específico do atendimento.
+          Modelos de texto da categoria Documento são para registro interno e não estabelecem
+          finalidade de emissão.
+        </p>
+      ) : null}
       <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         {rows.data?.map((item) => {
           const manage = canWrite && (item.isBuiltin || canManage(item));
           return (
-            <LibraryCard key={item.id}>
+            <LibraryCard
+              key={item.id}
+              onOpen={trashed ? undefined : () => setEditor({ item, preview: true })}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="text-xs text-clinical-muted">
                     {[item.category, item.specialty].filter(Boolean).join(" · ")}
                   </p>
-                  <h3 className="mt-1 font-semibold">{item.title}</h3>
+                  <h3 className="mt-1 font-semibold">
+                    {trashed ? (
+                      item.title
+                    ) : (
+                      <button
+                        type="button"
+                        className="inline-flex min-h-10 items-center rounded text-left hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                        onClick={() => setEditor({ item, preview: true })}
+                      >
+                        {item.title}
+                      </button>
+                    )}
+                  </h3>
                 </div>
                 {canWrite && !trashed ? (
                   <Button
                     variant="ghost"
+                    size="icon"
                     aria-label={
                       item.isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos"
                     }
                     aria-pressed={item.isFavorite}
-                    disabled={write.isPending}
-                    onClick={() =>
-                      write.mutate({
-                        run: () => updateLibraryTemplate(item.id, { isFavorite: !item.isFavorite }),
-                      })
-                    }
+                    aria-busy={pendingFavorites.has(item.id)}
+                    disabled={pendingFavorites.has(item.id)}
+                    onClick={() => toggleFavorite(item)}
                   >
                     <Star
                       size={18}
@@ -214,13 +321,7 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
               ) : null}
               {item.purposeTemplate && (
                 <p className="text-xs text-clinical-info-ink">
-                  Modelo de finalidade fixa · v{item.purposeTemplate.version}. Use o formulário
-                  específico do atendimento.
-                </p>
-              )}
-              {!item.purposeTemplate && item.category === "Documento" && (
-                <p className="text-xs text-clinical-muted">
-                  Modelo de texto para registro interno; não estabelece finalidade de emissão.
+                  Modelo de finalidade fixa · v{item.purposeTemplate.version}
                 </p>
               )}
               {item.isDefault && !trashed ? (
@@ -232,24 +333,30 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                     <Button
                       variant="secondary"
                       disabled={write.isPending}
-                      onClick={() => write.mutate({ run: () => restoreLibraryTemplate(item.id) })}
+                      onClick={() =>
+                        write.mutate({
+                          run: () => restoreLibraryTemplate(item.id),
+                          success: "Modelo restaurado para a biblioteca.",
+                        })
+                      }
                     >
                       Restaurar
                     </Button>
                   ) : null
-                ) : (
-                  <>
-                    <Button variant="ghost" onClick={() => setEditor({ item, preview: true })}>
-                      Visualizar
-                    </Button>
+                ) : manage || (canWrite && !item.purposeTemplate) ? (
+                  <DropdownMenu
+                    label={`Mais ações do modelo ${item.title}`}
+                    align="end"
+                    trigger={<Ellipsis size={19} aria-hidden="true" />}
+                    triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
+                  >
                     {manage && !item.purposeTemplate ? (
-                      <Button variant="ghost" onClick={() => setEditor({ item })}>
+                      <DropdownMenuItem onClick={() => setEditor({ item })}>
                         Editar
-                      </Button>
+                      </DropdownMenuItem>
                     ) : null}
                     {canWrite && !item.purposeTemplate ? (
-                      <Button
-                        variant="ghost"
+                      <DropdownMenuItem
                         disabled={write.isPending}
                         onClick={() =>
                           write.mutate({
@@ -259,11 +366,10 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                         }
                       >
                         {item.isDefault ? "Remover padrão" : "Definir como padrão"}
-                      </Button>
+                      </DropdownMenuItem>
                     ) : null}
                     {manage && item.scope === "personal" ? (
-                      <Button
-                        variant="ghost"
+                      <DropdownMenuItem
                         disabled={write.isPending}
                         onClick={() =>
                           write.mutate({
@@ -271,16 +377,16 @@ export function TemplatesSection({ createOpen, closeCreate }: LibrarySectionProp
                           })
                         }
                       >
-                        Tornar da organização
-                      </Button>
+                        Tornar da clínica
+                      </DropdownMenuItem>
                     ) : null}
                     {manage ? (
-                      <Button variant="ghost" onClick={() => setRemove(item)}>
+                      <DropdownMenuItem onClick={() => setRemove(item)}>
                         Enviar para lixeira
-                      </Button>
+                      </DropdownMenuItem>
                     ) : null}
-                  </>
-                )}
+                  </DropdownMenu>
+                ) : null}
               </div>
             </LibraryCard>
           );
@@ -353,6 +459,12 @@ function TemplateEditor({
   const [title, setTitle] = useState(item?.title ?? "");
   const [category, setCategory] = useState(item?.category ?? "Anamnese");
   const [specialty, setSpecialty] = useState(item?.specialty ?? "Geral");
+  const [workflow, setWorkflowValue] = useState(() => workflowEditor(item?.workflow));
+  const [workflowChanged, setWorkflowChanged] = useState(false);
+  const setWorkflow = (next: typeof workflow) => {
+    setWorkflowValue(next);
+    setWorkflowChanged(true);
+  };
   const [description, setDescription] = useState(item?.description ?? "");
   const [draft, setDraft] = useState<TemplateDraft>(() => ({
     mode: "rich",
@@ -361,6 +473,7 @@ function TemplateEditor({
   const [fieldLabel, setFieldLabel] = useState("");
   const [fieldKind, setFieldKind] = useState<ClinicalTemplateFieldKind>("narrative");
   const [fieldInstruction, setFieldInstruction] = useState("");
+  const [editorEdited, setEditorEdited] = useState(false);
   const formId = useId();
   const editorRef = useRef<Editor | null>(null);
   const captureEditor = useCallback((editor: Editor | null) => {
@@ -380,6 +493,24 @@ function TemplateEditor({
   const validFields =
     fields.length === countClinicalTemplateFields(contentJson) &&
     new Set(fields.map(({ id }) => id)).size === fields.length;
+  const [initialSnapshot] = useState(() => ({
+    title,
+    category,
+    specialty,
+    description,
+    contentJson,
+  }));
+  const dirty =
+    editorEdited ||
+    fieldLabel !== "" ||
+    fieldInstruction !== "" ||
+    snapshotIsDirty(initialSnapshot, {
+      title,
+      category,
+      specialty,
+      description,
+      contentJson,
+    });
   const canSave = Boolean(
     !write.isPending && title.trim() && category.trim() && hasContent && validFields,
   );
@@ -414,6 +545,7 @@ function TemplateEditor({
       title={item ? "Editar modelo" : "Novo modelo"}
       onClose={onClose}
       busy={write.isPending}
+      dirty={dirty}
     >
       <div className="grid gap-4">
         <form
@@ -444,6 +576,7 @@ function TemplateEditor({
               return;
             const data = {
               title: title.trim(),
+              ...((!item || workflowChanged) && { workflow: encodeWorkflow(workflow) }),
               category: category.trim(),
               specialty: specialty.trim(),
               description: description.trim(),
@@ -452,7 +585,12 @@ function TemplateEditor({
             write.mutate({
               run: () =>
                 item
-                  ? updateLibraryTemplate(item.id, data)
+                  ? updateLibraryTemplate(item.id, {
+                      ...data,
+                      ...(item.contentRevision && {
+                        expectedContentRevision: item.contentRevision,
+                      }),
+                    })
                   : createLibraryTemplate({
                       ...data,
                       isDefault: false,
@@ -463,6 +601,81 @@ function TemplateEditor({
             });
           }}
         >
+          <Field label="Uso do modelo">
+            <Select
+              value={workflow.kind}
+              onChange={(e) =>
+                setWorkflow({
+                  ...workflow,
+                  kind: workflowChoices.find(([id]) => id === e.target.value)?.[0] ?? "evolution",
+                })
+              }
+            >
+              {workflowChoices.map(([id, text]) => (
+                <option key={id} value={id}>
+                  {text}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {(workflow.kind === "evolution" || workflow.kind === "plan") && (
+            <fieldset>
+              <legend>Tipos de consulta (nenhum = todos)</legend>
+              {clinicalVisitTypes.map(([id, text]) => (
+                <label className="mr-3 inline-flex gap-1" key={id}>
+                  <input
+                    type="checkbox"
+                    checked={workflow.visits.includes(id)}
+                    onChange={(e) =>
+                      setWorkflow({
+                        ...workflow,
+                        visits: e.target.checked
+                          ? [...workflow.visits, id]
+                          : workflow.visits.filter((v) => v !== id),
+                      })
+                    }
+                  />
+                  {text}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {workflow.kind === "phrase" && (
+            <Field label="Campo da frase">
+              <Select
+                value={workflow.target}
+                onChange={(e) => {
+                  const target = e.target.value;
+                  if (target === "evolution" || target === "assessment" || target === "plan")
+                    setWorkflow({ ...workflow, target });
+                }}
+              >
+                <option value="evolution">Evolução</option>
+                <option value="assessment">Avaliação</option>
+                <option value="plan">Conduta</option>
+              </Select>
+            </Field>
+          )}
+          {(workflow.kind === "phrase" || workflow.kind === "plan") && (
+            <Field label="Atalho da biblioteca">
+              <Input
+                placeholder=";conduta_geral"
+                value={workflow.shortcut}
+                required={workflow.kind === "phrase"}
+                pattern=";[a-z0-9_\-]{1,40}"
+                onChange={(e) => setWorkflow({ ...workflow, shortcut: e.target.value })}
+              />
+            </Field>
+          )}
+          {workflow.kind === "exam_request" && (
+            <Field label="Exames do modelo (um por linha)">
+              <Textarea
+                required
+                value={workflow.exams}
+                onChange={(e) => setWorkflow({ ...workflow, exams: e.target.value })}
+              />
+            </Field>
+          )}
           <Field label="Título">
             <Input
               required
@@ -625,6 +838,9 @@ function TemplateEditor({
             value={draft.document}
             onChange={(document) => setDraft({ mode: "rich", document })}
             onEdit={() => {
+              // Synchronous dirty flag: onChange is debounced, so Esc right
+              // after typing must still ask before discarding.
+              setEditorEdited(true);
               if (!hasContent) flushClinicalEditor(editorRef.current);
             }}
             onReady={captureEditor}

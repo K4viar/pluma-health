@@ -2,6 +2,7 @@ import type { VaultInactivityTimeout } from "@pluma/contracts/vault";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, KeyRound, LockKeyhole, Printer, ShieldCheck } from "lucide-react";
 import { useState } from "react";
+import { BlurSwap } from "@pluma/ui";
 import { ActivityIcon, Button, Field, Input, Panel } from "../../components/ui/primitives";
 import {
   clearPrivateClientState,
@@ -13,6 +14,7 @@ import { queryKeys } from "../../lib/api";
 import { nativeVault } from "../../lib/api/native-vault";
 import { nativeKeys, vaultStatusKey } from "../../lib/native-private-state";
 import { copyText } from "./copy-text";
+import { ErrorNotice } from "../ui-feedback";
 
 const timeoutOptions: ReadonlyArray<{ label: string; value: string }> = [
   { label: "Desativado", value: "" },
@@ -119,8 +121,8 @@ export function VaultSecurityPanel() {
       <Panel>
         <h2 className="text-lg font-semibold">Segurança do cofre hospedado</h2>
         <p className="mt-1 text-sm text-clinical-muted">
-          O serviço administra a custódia e a abertura do cofre criptografado. Você pode bloquear
-          sua sessão individual sem interromper o acesso de outros profissionais.
+          O serviço administra a custódia e a abertura do cofre criptografado. Bloqueie sua sessão
+          pelo botão de bloqueio no cabeçalho, sem interromper o acesso de outros profissionais.
         </p>
       </Panel>
     );
@@ -131,8 +133,8 @@ export function VaultSecurityPanel() {
         <div>
           <h2 className="text-lg font-semibold">Segurança do cofre local</h2>
           <p className="mt-1 text-sm text-clinical-muted">
-            Controle os envelopes da chave mestra (VMK) em vault.meta.json, o auto-desbloqueio do
-            SO, o tempo de inatividade e o bloqueio completo do banco criptografado.
+            Senha que protege o cofre, abertura automática neste computador, bloqueio por
+            inatividade e trancamento completo.
           </p>
         </div>
         <Button
@@ -145,6 +147,11 @@ export function VaultSecurityPanel() {
         </Button>
       </div>
 
+      <ErrorNotice
+        error={lockVaultMutation.error}
+        message="Não foi possível trancar o cofre. Ele continua aberto; tente novamente."
+        className="mt-4"
+      />
       <div className="mt-5 grid gap-5 xl:grid-cols-2">
         <div className="grid gap-3 rounded-lg border border-clinical-border p-4">
           <div className="flex items-center gap-2 font-medium text-clinical-text">
@@ -154,12 +161,12 @@ export function VaultSecurityPanel() {
           <p className="text-sm text-clinical-muted">
             {unlockedStatus?.methods.osKeyringAvailable
               ? unlockedStatus.methods.osKeyring
-                ? "Ativo: a VMK pode ser destravada automaticamente usando o chaveiro do sistema."
+                ? "Ativo: o cofre abre automaticamente usando o chaveiro seguro deste computador."
                 : "Disponível, mas desativado neste computador."
               : (unlockedStatus?.methods.osKeyringUnavailableReason ??
                 "Indisponível neste sistema operacional.")}
           </p>
-          <Field label="Senha mestra atual do cofre">
+          <Field label="Senha mestra atual do cofre (mínimo 12 caracteres)">
             <Input
               type="password"
               autoComplete="off"
@@ -202,11 +209,10 @@ export function VaultSecurityPanel() {
               </Button>
             )}
           </div>
-          {osUnlockMutation.error ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {osUnlockMutation.error.message}
-            </p>
-          ) : null}
+          <ErrorNotice
+            error={osUnlockMutation.error}
+            message="Não foi possível concluir a operação no cofre. A configuração anterior continua válida."
+          />
           {osUnlockMutation.isSuccess ? (
             <output className="block text-sm text-clinical-primary">
               Configuração de auto-desbloqueio atualizada.
@@ -234,6 +240,10 @@ export function VaultSecurityPanel() {
               ))}
             </select>
           </Field>
+          <ErrorNotice
+            error={inactivityMutation.error}
+            message="Não foi possível alterar o tempo de inatividade. O valor anterior continua valendo."
+          />
           {inactivityMutation.isSuccess ? (
             <output className="block text-sm text-clinical-primary">
               Tempo de inatividade atualizado.
@@ -246,9 +256,9 @@ export function VaultSecurityPanel() {
             Seletor de perfis na rede local ou Tailscale
           </h3>
           <p className="text-sm text-clinical-muted">
-            Por padrão, a lista clicável de perfis fica visível apenas neste computador (127.0.0.1 /
-            ::1). Em outros equipamentos da rede local ou do Tailscale, os profissionais entram com
-            e-mail ou nome cadastrado e senha sem enumerar perfis.
+            Por padrão, a lista clicável de perfis fica visível apenas neste computador. Em outros
+            equipamentos da rede local ou do Tailscale, cada profissional digita e-mail ou nome
+            cadastrado e senha, sem ver a lista de perfis.
           </p>
           <label className="flex items-start gap-3 text-sm">
             <input
@@ -262,11 +272,10 @@ export function VaultSecurityPanel() {
               Exibir lista de perfis clicáveis em acessos pela rede local ou Tailscale
             </span>
           </label>
-          {lanSelectorMutation.error ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {lanSelectorMutation.error.message}
-            </p>
-          ) : null}
+          <ErrorNotice
+            error={lanSelectorMutation.error}
+            message="Não foi possível concluir a operação no cofre. A configuração anterior continua válida."
+          />
           {lanSelectorMutation.isSuccess ? (
             <output className="block text-sm text-clinical-primary">
               Política de seletor de perfis em acessos remotos atualizada.
@@ -280,10 +289,10 @@ export function VaultSecurityPanel() {
             <span>Gerar nova Chave de Recuperação</span>
           </div>
           <p className="text-sm text-clinical-muted">
-            Invalida a chave de recuperação anterior e gera uma nova chave de 256 bits para a mesma
-            VMK.
+            Invalida a chave de recuperação anterior e gera uma nova para o mesmo cofre. Guarde a
+            nova chave fora deste computador.
           </p>
-          <Field label="Senha mestra atual do cofre">
+          <Field label="Senha mestra atual do cofre (mínimo 12 caracteres)">
             <Input
               type="password"
               autoComplete="off"
@@ -307,11 +316,10 @@ export function VaultSecurityPanel() {
                 : "Gerar nova chave de recuperação"}
             </Button>
           </div>
-          {regenRecoveryMutation.error ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {regenRecoveryMutation.error.message}
-            </p>
-          ) : null}
+          <ErrorNotice
+            error={regenRecoveryMutation.error}
+            message="Não foi possível concluir a operação no cofre. A configuração anterior continua válida."
+          />
           {freshRecoveryKey ? (
             <div className="grid gap-2 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3">
               <p className="font-mono text-[11px] font-medium tracking-[0.08em] text-clinical-warning-ink uppercase">
@@ -328,12 +336,14 @@ export function VaultSecurityPanel() {
                     void copyText(freshRecoveryKey).then(() => setCopiedRecovery(true));
                   }}
                 >
-                  {copiedRecovery ? <Check size={14} /> : <Copy size={14} />}
-                  {copiedRecovery ? "Copiada" : "Copiar"}
+                  <BlurSwap swapKey={copiedRecovery ? "copiada" : "copiar"}>
+                    {copiedRecovery ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedRecovery ? "Chave copiada" : "Copiar chave de recuperação"}
+                  </BlurSwap>
                 </Button>
                 <Button type="button" variant="secondary" onClick={() => window.print()}>
                   <Printer size={14} />
-                  Imprimir
+                  Imprimir chave de recuperação
                 </Button>
               </div>
             </div>
@@ -352,10 +362,10 @@ export function VaultSecurityPanel() {
         <div className="md:col-span-3">
           <h3 className="font-medium text-clinical-text">Trocar senha mestra do cofre</h3>
           <p className="mt-1 text-sm text-clinical-muted">
-            Re-encapsula a mesma VMK com a nova senha mestra sem reescrever os prontuários.
+            Troca a senha que protege o cofre sem reescrever os prontuários.
           </p>
         </div>
-        <Field label="Senha mestra atual">
+        <Field label="Senha mestra atual (mínimo 12 caracteres)">
           <Input
             type="password"
             autoComplete="off"
@@ -365,7 +375,7 @@ export function VaultSecurityPanel() {
             onChange={(event) => setMasterCurrent(event.target.value)}
           />
         </Field>
-        <Field label="Nova senha mestra">
+        <Field label="Nova senha mestra (mínimo 12 caracteres)">
           <Input
             type="password"
             autoComplete="new-password"
@@ -397,18 +407,15 @@ export function VaultSecurityPanel() {
             {rotateMasterMutation.isPending ? (
               <ActivityIcon kind="vault" size={16} className="text-current" />
             ) : null}
-            {rotateMasterMutation.isPending
-              ? "Re-encapsulando senha mestra..."
-              : "Trocar senha mestra"}
+            {rotateMasterMutation.isPending ? "Trocando senha mestra..." : "Trocar senha mestra"}
           </Button>
-          {rotateMasterMutation.error ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {rotateMasterMutation.error.message}
-            </p>
-          ) : null}
+          <ErrorNotice
+            error={rotateMasterMutation.error}
+            message="Não foi possível concluir a operação no cofre. A configuração anterior continua válida."
+          />
           {rotateMasterMutation.isSuccess ? (
             <output className="block text-sm text-clinical-primary">
-              Senha mestra atualizada com a mesma VMK.
+              Senha mestra atualizada.
             </output>
           ) : null}
         </div>

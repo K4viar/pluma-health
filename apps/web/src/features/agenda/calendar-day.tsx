@@ -29,9 +29,9 @@ function percent(minutes: number) {
 }
 
 const appointmentColors: Record<AppointmentStatus, string> = {
-  scheduled: "border-clinical-primary/40 bg-clinical-accent-surface text-clinical-text",
+  scheduled: "border-clinical-border bg-clinical-surface-subtle text-clinical-text",
   in_progress: "border-clinical-info/40 bg-clinical-info-surface text-clinical-info",
-  completed: "border-clinical-success/40 bg-clinical-success-surface text-clinical-success",
+  completed: "border-clinical-border bg-clinical-surface-subtle text-clinical-muted",
   no_show: "border-clinical-warning/40 bg-clinical-warning-surface text-clinical-warning",
   cancelled: "border-clinical-danger/40 bg-clinical-danger-surface text-clinical-danger",
 };
@@ -71,6 +71,11 @@ export function CalendarDay({
         onClick={(event) => onInspect(appointment.id, event.currentTarget)}
       >
         {formatAppointmentTime(appointment.startsAt)} · {appointment.patientName}
+        {appointment.status === "in_progress" ||
+        appointment.status === "no_show" ||
+        appointment.status === "cancelled"
+          ? " · " + appointmentStatuses[appointment.status].label
+          : ""}
         {conflict ? " · " + googleCalendarConflictLabel : ""}
       </button>
     );

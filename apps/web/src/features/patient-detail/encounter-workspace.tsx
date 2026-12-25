@@ -1,3 +1,4 @@
+import { ReturnReviewPanel } from "./care-plan-panel";
 import { RevisionHistory, SelectedDocumentRevisionHistory } from "./revision-history";
 import {
   classifyHandoverResource,
@@ -44,7 +45,7 @@ import {
 } from "@pluma/contracts/consultation";
 import type { EncounterDocument } from "@pluma/contracts/clinical/encounter-documents";
 import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
-import { DropdownMenu, DropdownMenuItem, useToast } from "@pluma/ui";
+import { DropdownMenu, DropdownMenuItem, SlidingIndicator, useToast } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
 import {
@@ -69,7 +70,6 @@ import {
 } from "react";
 import {
   ActivityIcon,
-  Badge,
   Button,
   Field,
   Input,
@@ -133,8 +133,7 @@ import { EncounterTranscripts, useEncounterLive } from "./encounter-live";
 import { ExamRequestPanel } from "./exam-request-panel";
 import { formatDate, formatDateTime } from "./helpers";
 import { LabsPanel } from "./labs-panel";
-import { PrescriptionPanel, type IncomingRxDraft } from "./prescription-panel";
-import type { RxDraftApplication } from "./rx-library";
+import { PrescriptionPanel } from "./prescription-panel";
 import { RecordList } from "./record-list";
 import { VitalsPanel } from "./vitals-panel";
 import type { Patient } from "./types";
@@ -295,6 +294,24 @@ const baseTabs = [
   { kind: "evolution", label: "Evolução principal" },
 ] as const;
 
+function linkedRecordsSummary(
+  vitals: number,
+  prescriptions: number,
+  examRequests: number,
+  certificates: number,
+) {
+  return (
+    [
+      vitals ? `${vitals} sinais` : null,
+      prescriptions ? `${prescriptions} receitas` : null,
+      examRequests ? `${examRequests} exames` : null,
+      certificates ? `${certificates} atestados` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "Nenhum registro vinculado"
+  );
+}
+
 function reveal(section: HTMLElement | null) {
   if (!section) return;
   section.focus({ preventScroll: true });
@@ -404,8 +421,6 @@ function ActiveEncounterWorkspace({
     plan: active.plan ?? "",
     clinicalContext: richTextToPlainText(active.richTextContentJson),
   }));
-  const [incomingRxDraft, setIncomingRxDraft] = useState<IncomingRxDraft | null>(null);
-  const rxDraftNonce = useRef(0);
   const activeProblemsText = safetyEntries
     .filter((entry) => entry.category === "problem" && entry.status === "active")
     .map((entry) => [entry.label, entry.details].filter(Boolean).join(" "))
@@ -419,12 +434,6 @@ function ActiveEncounterWorkspace({
     clinicalContext: [liveClinicalContext.clinicalContext ?? "", transcriptText]
       .filter(Boolean)
       .join("\n"),
-  };
-  const applyReferenceRxDraft = (application: RxDraftApplication) => {
-    rxDraftNonce.current += 1;
-    setIncomingRxDraft({ ...application, nonce: rxDraftNonce.current });
-    setDock("conduct");
-    setConduct("Receitas");
   };
   const [confirmingCompletion, setConfirmingCompletion] = useState(reviewOnOpen);
   const [printing, setPrinting] = useState(false);
@@ -476,7 +485,7 @@ function ActiveEncounterWorkspace({
           purpose !== "specialized_report" &&
           purpose !== "guidance"
         )
-          throw new Error("Use os formulários de atestados e exames nas Condutas rápidas.");
+          throw new Error("Use os formulários de atestados e exames nas Condutas.");
         const kind =
           purpose === "referral" ? "referral" : purpose === "guidance" ? "guidance" : "report";
         return createEncounterDocument(active.id, {
@@ -547,6 +556,12 @@ function ActiveEncounterWorkspace({
   const linkedPrescriptions = prescriptions.filter((item) => item.consultationId === active.id);
   const linkedExamRequests = examRequests.filter((item) => item.consultationId === active.id);
   const linkedCertificates = certificates.filter((item) => item.consultationId === active.id);
+  const linkedSummary = linkedRecordsSummary(
+    linkedVitals.length,
+    linkedPrescriptions.length,
+    linkedExamRequests.length,
+    linkedCertificates.length,
+  );
   const canReviewCompletion =
     canWrite &&
     recordsState === "ready" &&
@@ -593,11 +608,8 @@ function ActiveEncounterWorkspace({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <h2 className="break-words text-sm font-semibold md:text-base">{active.title}</h2>
-            <Badge tone="blue">
-              {active.modality === "telemedicine" ? "Telemedicina" : "Presencial"}
-            </Badge>
             <span className="text-xs text-clinical-muted">
-              Em andamento ·{" "}
+              {active.modality === "telemedicine" ? "Telemedicina" : "Presencial"} · Em andamento ·{" "}
               <time dateTime={active.startedAt}>{formatDateTime(active.startedAt)}</time>
             </span>
           </div>
@@ -627,45 +639,25 @@ function ActiveEncounterWorkspace({
             }
             onClick={() => setPrinting(true)}
           >
-            <Printer size={14} /> Assinar e imprimir
+            <Printer size={14} /> Imprimir documentos
           </Button>
         </div>
       </header>
 
-      <nav
-        aria-label="Etapas do atendimento"
-        className="sticky top-11 z-[6] flex flex-wrap items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1 lg:top-28"
-      >
-        {canWrite && aiAllowed && (
-          <a
-            href="#encounter-recording"
-            className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-medium text-clinical-primary focus-visible:outline-2"
+      <div className="sticky top-11 z-[6] flex flex-wrap items-center justify-end gap-2 rounded-md border border-clinical-border bg-clinical-surface p-1 lg:top-28">
+        {canWrite && aiAllowed ? (
+          <output
+            data-testid="encounter-proposal-generation"
+            aria-hidden={!recording && !generation ? true : undefined}
+            className="min-h-4 flex-1 px-2 text-xs text-clinical-muted"
           >
-            Gravação
-          </a>
-        )}
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={async () => {
-            if (tab.kind === "evolution" || (await selectTab({ kind: "evolution" })))
-              requestAnimationFrame(() => reveal(evolutionRef.current));
-          }}
-        >
-          Evolução
-        </Button>
-        {canWrite && aiAllowed && (
-          <Button
-            size="sm"
-            variant={generation === "ready" || generation === "partial" ? "secondary" : "ghost"}
-            onClick={() => openTools("ai")}
-          >
-            <Sparkles size={14} /> Revisar propostas
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" onClick={() => openTools("conduct")}>
-          Condutas
-        </Button>
+            {recording
+              ? "Você pode escrever a evolução durante a gravação."
+              : generation
+                ? encounterProposalGenerationLabel[generation]
+                : "\u00a0"}
+          </output>
+        ) : null}
         {canWrite && (
           <Button
             size="sm"
@@ -675,17 +667,7 @@ function ActiveEncounterWorkspace({
             <CheckCircle2 size={14} /> Revisar e concluir
           </Button>
         )}
-        {canWrite && aiAllowed && (recording || generation) && (
-          <output
-            data-testid="encounter-proposal-generation"
-            className="px-2 text-xs text-clinical-muted"
-          >
-            {recording
-              ? "Você pode escrever a evolução durante a gravação."
-              : generation && encounterProposalGenerationLabel[generation]}
-          </output>
-        )}
-      </nav>
+      </div>
 
       {canWrite && aiAllowed && (
         <div
@@ -715,7 +697,7 @@ function ActiveEncounterWorkspace({
         >
           <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1 rounded-t-lg border border-clinical-border bg-clinical-surface p-1 sm:flex-nowrap">
             <div
-              className="flex min-w-0 basis-full flex-wrap sm:flex-1"
+              className="relative flex min-w-0 basis-full flex-wrap sm:flex-1"
               role="tablist"
               tabIndex={-1}
               aria-label="Documentos do atendimento"
@@ -739,16 +721,22 @@ function ActiveEncounterWorkspace({
                 }
               }}
             >
+              <SlidingIndicator
+                activeKey={tabKey(tab)}
+                mode="underline"
+                className="bg-clinical-primary"
+              />
               {tabs.map((item) => (
                 <button
                   key={tabKey(item)}
+                  data-slide-key={tabKey(item)}
                   type="button"
                   role="tab"
                   id={`${paneId}-${tabKey(item)}`}
                   aria-controls={paneId}
                   aria-selected={tabKey(tab) === tabKey(item)}
                   tabIndex={tabKey(tab) === tabKey(item) ? 0 : -1}
-                  className={`min-h-9 max-w-52 break-words rounded-md border-b-2 px-2 py-1.5 text-left text-xs font-medium leading-tight [overflow-wrap:anywhere] transition-[color,border-color,background-color] duration-[var(--motion-duration-fast)] hover:text-clinical-text focus-visible:outline-2 md:text-[13px] ${tabKey(tab) === tabKey(item) ? "border-clinical-primary text-clinical-text" : "border-transparent text-clinical-muted"}`}
+                  className={`relative z-10 min-h-9 max-w-52 break-words rounded-md px-2 py-1.5 text-left text-xs font-medium leading-tight [overflow-wrap:anywhere] transition-colors duration-[var(--motion-duration-fast)] hover:text-clinical-text focus-visible:outline-2 md:text-[13px] ${tabKey(tab) === tabKey(item) ? "text-clinical-text" : "text-clinical-muted"}`}
                   onClick={() => {
                     if (tabKey(item) !== tabKey(tab)) void selectTab(item);
                   }}
@@ -805,7 +793,11 @@ function ActiveEncounterWorkspace({
             className="grid min-w-0 gap-2 py-2"
           >
             {tab.kind === "evolution" && (
-              <details className="rounded-lg border border-clinical-border bg-clinical-surface px-3 py-2">
+              <details
+                key={active.aiPreference ? "registered" : "pending"}
+                open={!active.aiPreference}
+                className="rounded-lg border border-clinical-border bg-clinical-surface px-3 py-2"
+              >
                 <summary className="cursor-pointer text-sm font-medium">
                   Uso de IA ·{" "}
                   {consultationAiPreferenceOptions.find(
@@ -878,6 +870,9 @@ function ActiveEncounterWorkspace({
                   {aiNote.isError && <p role="alert">{aiNote.error.message}</p>}
                 </div>
               </details>
+            )}
+            {active.status === "in_progress" && tab.kind === "information" && (
+              <ReturnReviewPanel patientId={patient.id} consultationId={active.id} />
             )}
             <ConsultationPanel
               encounter={active}
@@ -954,8 +949,13 @@ function ActiveEncounterWorkspace({
                 onTrash={() => documentAction.mutate({ kind: "trash", id: document.id })}
               />
             )}
-            {tab.kind === "document" && !document && (
-              <output className="block">Documento indisponível.</output>
+            {tab.kind === "document" && !document && !documents.error && (
+              <div className="grid justify-items-start gap-2">
+                <output className="block">Documento indisponível.</output>
+                <Button variant="secondary" onClick={() => void documents.refetch()}>
+                  Recarregar documentos
+                </Button>
+              </div>
             )}
             {documents.error && (
               <Panel>
@@ -996,12 +996,9 @@ function ActiveEncounterWorkspace({
               </p>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div aria-label="Registros vinculados" className="flex flex-wrap gap-1">
-                <Badge tone="slate">{linkedVitals.length} sinais</Badge>
-                <Badge tone="slate">{linkedPrescriptions.length} receitas</Badge>
-                <Badge tone="slate">{linkedExamRequests.length} exames</Badge>
-                <Badge tone="slate">{linkedCertificates.length} atestados</Badge>
-              </div>
+              <p aria-label="Registros vinculados" className="text-xs text-clinical-muted">
+                {linkedSummary}
+              </p>
             </div>
           </div>
         </section>
@@ -1024,15 +1021,20 @@ function ActiveEncounterWorkspace({
               {(
                 [
                   { id: "transcript", label: "Transcrição" },
-                  { id: "ai", label: "Propostas IA" },
-                  { id: "conduct", label: "Condutas rápidas" },
+                  { id: "ai", label: "Revisar propostas" },
+                  { id: "conduct", label: "Condutas" },
                 ] as const
               )
                 .filter(({ id }) => aiAllowed || id === "conduct")
                 .map(({ id, label }) => (
                   <Button
                     key={id}
-                    variant={visibleDock === id ? "secondary" : "ghost"}
+                    variant={
+                      visibleDock === id ||
+                      (id === "ai" && (generation === "ready" || generation === "partial"))
+                        ? "secondary"
+                        : "ghost"
+                    }
                     aria-pressed={visibleDock === id}
                     onClick={() => openTools(id)}
                   >
@@ -1121,8 +1123,6 @@ function ActiveEncounterWorkspace({
                 onInsertScore={(summary) => noteActions.current?.insertScore(summary) ?? false}
                 onScoreApproved={refreshers.longitudinal}
                 onPrescriptionApproved={refreshers.prescriptions}
-                clinicalContext={rxSuggestionContext}
-                onApplyRxDraft={applyReferenceRxDraft}
               />
             </div>
           )}
@@ -1167,7 +1167,6 @@ function ActiveEncounterWorkspace({
                     onSaved={refreshers.prescriptions}
                     showHistory={!canWrite}
                     clinicalContext={rxSuggestionContext}
-                    incomingDraft={incomingRxDraft}
                   />
                 ) : (
                   <Panel>
@@ -1294,7 +1293,7 @@ function ActiveEncounterWorkspace({
             {adding === "template" && (
               <p className="text-xs text-clinical-muted">
                 Para certificados e solicitações de exame, use os formulários específicos nas
-                Condutas rápidas.
+                Condutas.
               </p>
             )}
             <Field label="Título do documento">

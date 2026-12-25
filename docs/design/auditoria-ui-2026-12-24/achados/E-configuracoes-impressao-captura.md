@@ -24,55 +24,55 @@ carregando/vazio/erro/sucesso/sem-permissão implementada no código conta 1.
 
 ### 1.1 Configurações — Perfil e agenda (`/settings`, `settings/settings-page.tsx`)
 
-| Seção / painel | Estados auditados | C | V | E | S | Sem permissão |
-|---|---|---|---|---|---|---|
-| Shell: sub-nav 14 seções, lazy por seção | nav perfil, nav admin visível/oculta, carregando seção (chunk), erro de chunk, aviso restrito | ● | — | ● | — | ● |
-| `general` Aparência | tema claro/escuro/sistema, modo performance on/off | — | — | — | — | — |
-| `general` Editor clínico | 3 selects, contador on/off, restaurar padrões | — | — | — | — | — |
-| `general` Modal de macros | lista (com/sem macros personalizadas), nova, editar, excluir, exportar, importar (erro/sucesso), confirmar restaurar padrões, erro, sucesso | — | △ | ● | ● | — |
-| `general` Sessão ativa | com/sem CRM, com/sem especialidade, conectado/reconectando | △ | — | — | — | — |
-| `general` Meu perfil clínico | formulário, salvando, sucesso, erro | — | — | ● | ● | — |
-| `general` Meu PIN | não configurado, configurado, bloqueado após erros, ativar/alterar, remover, sucesso, erro | — | ● | ● | ● | — |
-| `general` Alterar senha | formulário, sucesso, erro | — | — | ● | ● | — |
-| `general` Assinatura ICP-Brasil | consultando métodos, erro de consulta, 8 métodos disponível/opcional/indisponível, identidade vinculada/não, certificados Windows (lista/vazio/erro, vencendo), teste de assinatura por método (aguardando/erro/sucesso), baixar VIDaaS Connect (pendente/erro) | ● | ● | ● | ● | painel some sem `clinical:write` |
-| `general` Google Agenda | carregando vínculo, desconectado, aguardando autorização, conectado, sincronizando, token expirado, erro, escolher calendário/direção, salvar | ● | — | ● | ● | sem botões sem `clinical:write` |
-| `general` Documentação | link único | — | — | — | — | — |
-| `access` Endereços | verificando, erro+retry, só-local (admin/não-admin), lista de endpoints, copiar link, testar conexão (pendente/ok/erro) | △ | ● | ● | ● | aviso p/ não-admin |
-| `access` Modal conectar celular (QR) | verificando endereços, sem rota HTTPS, gerar QR, QR gerado, copiar link/token, erro | ● | ● | ● | ● | sem token p/ não-admin |
-| `access` Configurar Tailscale | porta válida/inválida, comando copiado, erro ao copiar | — | — | ● | ● | só admin |
-| `access` Banco e rede | com dados, sem dados ("—") | ○ | — | — | — | — |
-| `schedule` Horários | selecionar profissional, erro, editor de faixas, vazio de faixas, modal nova/editar faixa, remover faixa | ○ | ● | ● | ● | painel some sem `clinical:write` |
-| `schedule` Bloqueios | formulário aberto/fechado, carregando, vazio ativo/encerrado, lista, remover, erro | ● | ● | ● | ● | ações gated |
-| `schedule` Feriados | oculto, carregando, vazio, lista bloqueado/liberado, ver mais, erro | ● | ● | ● | — | switch gated |
-| `schedule` Locais | carregando, vazio, lista, modal novo local, remover, erro | ● | ● | ● | ● | ações gated |
-| `services` | carregando, busca sem resultado, lista ativo/inativo, modal novo/editar, modal remover, erro, somente leitura | ● | ● | ● | ● | sem botões |
-| `notifications` | carregando, erro+retry, permissão do navegador (concedida/bloqueada/indisponível/não pedida), matriz categorias×tempos, prazos, resumo diário, salvando, sucesso, erro, somente leitura | ● | — | ● | ● | form desabilitado |
-| `trash` (+ `/settings/trash`) | sem permissão, carregando, vazio, lista com filtro/busca, erro, restaurado | ● | ● | ● | ● | ● |
+| Seção / painel                           | Estados auditados                                                                                                                                                                                                                                               | C   | V   | E   | S   | Sem permissão                    |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | --- | --- | --- | -------------------------------- |
+| Shell: sub-nav 14 seções, lazy por seção | nav perfil, nav admin visível/oculta, carregando seção (chunk), erro de chunk, aviso restrito                                                                                                                                                                   | ●   | —   | ●   | —   | ●                                |
+| `general` Aparência                      | tema claro/escuro/sistema, modo performance on/off                                                                                                                                                                                                              | —   | —   | —   | —   | —                                |
+| `general` Editor clínico                 | 3 selects, contador on/off, restaurar padrões                                                                                                                                                                                                                   | —   | —   | —   | —   | —                                |
+| `general` Modal de macros                | lista (com/sem macros personalizadas), nova, editar, excluir, exportar, importar (erro/sucesso), confirmar restaurar padrões, erro, sucesso                                                                                                                     | —   | △   | ●   | ●   | —                                |
+| `general` Sessão ativa                   | com/sem CRM, com/sem especialidade, conectado/reconectando                                                                                                                                                                                                      | △   | —   | —   | —   | —                                |
+| `general` Meu perfil clínico             | formulário, salvando, sucesso, erro                                                                                                                                                                                                                             | —   | —   | ●   | ●   | —                                |
+| `general` Meu PIN                        | não configurado, configurado, bloqueado após erros, ativar/alterar, remover, sucesso, erro                                                                                                                                                                      | —   | ●   | ●   | ●   | —                                |
+| `general` Alterar senha                  | formulário, sucesso, erro                                                                                                                                                                                                                                       | —   | —   | ●   | ●   | —                                |
+| `general` Assinatura ICP-Brasil          | consultando métodos, erro de consulta, 8 métodos disponível/opcional/indisponível, identidade vinculada/não, certificados Windows (lista/vazio/erro, vencendo), teste de assinatura por método (aguardando/erro/sucesso), baixar VIDaaS Connect (pendente/erro) | ●   | ●   | ●   | ●   | painel some sem `clinical:write` |
+| `general` Google Agenda                  | carregando vínculo, desconectado, aguardando autorização, conectado, sincronizando, token expirado, erro, escolher calendário/direção, salvar                                                                                                                   | ●   | —   | ●   | ●   | sem botões sem `clinical:write`  |
+| `general` Documentação                   | link único                                                                                                                                                                                                                                                      | —   | —   | —   | —   | —                                |
+| `access` Endereços                       | verificando, erro+retry, só-local (admin/não-admin), lista de endpoints, copiar link, testar conexão (pendente/ok/erro)                                                                                                                                         | △   | ●   | ●   | ●   | aviso p/ não-admin               |
+| `access` Modal conectar celular (QR)     | verificando endereços, sem rota HTTPS, gerar QR, QR gerado, copiar link/token, erro                                                                                                                                                                             | ●   | ●   | ●   | ●   | sem token p/ não-admin           |
+| `access` Configurar Tailscale            | porta válida/inválida, comando copiado, erro ao copiar                                                                                                                                                                                                          | —   | —   | ●   | ●   | só admin                         |
+| `access` Banco e rede                    | com dados, sem dados ("—")                                                                                                                                                                                                                                      | ○   | —   | —   | —   | —                                |
+| `schedule` Horários                      | selecionar profissional, erro, editor de faixas, vazio de faixas, modal nova/editar faixa, remover faixa                                                                                                                                                        | ○   | ●   | ●   | ●   | painel some sem `clinical:write` |
+| `schedule` Bloqueios                     | formulário aberto/fechado, carregando, vazio ativo/encerrado, lista, remover, erro                                                                                                                                                                              | ●   | ●   | ●   | ●   | ações gated                      |
+| `schedule` Feriados                      | oculto, carregando, vazio, lista bloqueado/liberado, ver mais, erro                                                                                                                                                                                             | ●   | ●   | ●   | —   | switch gated                     |
+| `schedule` Locais                        | carregando, vazio, lista, modal novo local, remover, erro                                                                                                                                                                                                       | ●   | ●   | ●   | ●   | ações gated                      |
+| `services`                               | carregando, busca sem resultado, lista ativo/inativo, modal novo/editar, modal remover, erro, somente leitura                                                                                                                                                   | ●   | ●   | ●   | ●   | sem botões                       |
+| `notifications`                          | carregando, erro+retry, permissão do navegador (concedida/bloqueada/indisponível/não pedida), matriz categorias×tempos, prazos, resumo diário, salvando, sucesso, erro, somente leitura                                                                         | ●   | —   | ●   | ●   | form desabilitado                |
+| `trash` (+ `/settings/trash`)            | sem permissão, carregando, vazio, lista com filtro/busca, erro, restaurado                                                                                                                                                                                      | ●   | ●   | ●   | ●   | ●                                |
 
 Subtotal perfil e agenda: ~86 estados.
 
 ### 1.2 Configurações — Administração (gate `settings:manage`; `ai` exige `clinical:write`)
 
-| Seção / painel | C | V | E | S | Sem permissão |
-|---|---|---|---|---|---|
-| Aviso de acesso restrito (deep-link) | ○ flash (E-01) | — | — | — | ● |
-| `vault` cofre local (5 sub-cards: auto-desbloqueio, inatividade, LAN, chave de recuperação, senha mestra, trancar) | ○ defaults falsos (E-03) | — | △ | ● | ● shell |
-| `vault` cofre hospedado (managed) | ○ idem | — | ○ | — | ● shell |
-| `data` histórico clínico + jobs | ○ | ● mas pisca (E-04) | △ erro em outro painel | △ linha do job | ● |
-| `data` recuperação + jobs | ○ | ○ lista vazia muda | ● | △ | ● |
-| `data` restaurar (upload/prévia/aplicar) | △ | — | ● | ● | oculta se managed |
-| `data` rotinas (2 fieldsets) | ○ ausente até policy | — | ● | ○ salvar sem feedback | oculta se managed |
-| `data` delta exportar/importar | △ | △ conflitos pisca vazio | ● no fim do painel | ● toast+recibo | oculta se managed |
-| `data` conflitos + resolvedor inline | ● | ● | ● | ○ fecha sem aviso | ● |
-| `data` dados locais do Desktop | — | some fora do Electron | ● | — | ● |
-| `team` usuários (criar+lista) | ○ | ○ | ● único | ● | △ |
-| `team` sessões / redefinir senha inline | ● | ● mas também no erro | △ | ● | — |
-| `team` pareamento QR + histórico | ●/○ | ●/○ oculto | ● | ●/○ revogar sem feedback | ● |
-| `telemetry` preferências + diagnósticos | △ texto | △ tabela vazia | △ sem retry | ○ | ● |
-| `resources` lista, lote, detalhe, progresso, Strata, importar | ● | ○ "0 de 0" | ● retry | △ | ● + não-suportado |
-| `ai` execução nativa, guia/serviços, 6 provedores, calculadoras | △ | ● | △ | ● | clinician edita; managed leitura |
-| `integrations` chaves API + modal token; MCP + modal salvar/testar | ● | ● | △ sem retry | ● | ● shell |
-| `documents` cabeçalho/rodapé | ● mas erro=loading eterno (E-02) | — | ● mutação | ● | ● shell |
+| Seção / painel                                                                                                     | C                                | V                       | E                      | S                        | Sem permissão                    |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------- | ----------------------- | ---------------------- | ------------------------ | -------------------------------- |
+| Aviso de acesso restrito (deep-link)                                                                               | ○ flash (E-01)                   | —                       | —                      | —                        | ●                                |
+| `vault` cofre local (5 sub-cards: auto-desbloqueio, inatividade, LAN, chave de recuperação, senha mestra, trancar) | ○ defaults falsos (E-03)         | —                       | △                      | ●                        | ● shell                          |
+| `vault` cofre hospedado (managed)                                                                                  | ○ idem                           | —                       | ○                      | —                        | ● shell                          |
+| `data` histórico clínico + jobs                                                                                    | ○                                | ● mas pisca (E-04)      | △ erro em outro painel | △ linha do job           | ●                                |
+| `data` recuperação + jobs                                                                                          | ○                                | ○ lista vazia muda      | ●                      | △                        | ●                                |
+| `data` restaurar (upload/prévia/aplicar)                                                                           | △                                | —                       | ●                      | ●                        | oculta se managed                |
+| `data` rotinas (2 fieldsets)                                                                                       | ○ ausente até policy             | —                       | ●                      | ○ salvar sem feedback    | oculta se managed                |
+| `data` delta exportar/importar                                                                                     | △                                | △ conflitos pisca vazio | ● no fim do painel     | ● toast+recibo           | oculta se managed                |
+| `data` conflitos + resolvedor inline                                                                               | ●                                | ●                       | ●                      | ○ fecha sem aviso        | ●                                |
+| `data` dados locais do Desktop                                                                                     | —                                | some fora do Electron   | ●                      | —                        | ●                                |
+| `team` usuários (criar+lista)                                                                                      | ○                                | ○                       | ● único                | ●                        | △                                |
+| `team` sessões / redefinir senha inline                                                                            | ●                                | ● mas também no erro    | △                      | ●                        | —                                |
+| `team` pareamento QR + histórico                                                                                   | ●/○                              | ●/○ oculto              | ●                      | ●/○ revogar sem feedback | ●                                |
+| `telemetry` preferências + diagnósticos                                                                            | △ texto                          | △ tabela vazia          | △ sem retry            | ○                        | ●                                |
+| `resources` lista, lote, detalhe, progresso, Strata, importar                                                      | ●                                | ○ "0 de 0"              | ● retry                | △                        | ● + não-suportado                |
+| `ai` execução nativa, guia/serviços, 6 provedores, calculadoras                                                    | △                                | ●                       | △                      | ●                        | clinician edita; managed leitura |
+| `integrations` chaves API + modal token; MCP + modal salvar/testar                                                 | ●                                | ●                       | △ sem retry            | ●                        | ● shell                          |
+| `documents` cabeçalho/rodapé                                                                                       | ● mas erro=loading eterno (E-02) | —                       | ● mutação              | ●                        | ● shell                          |
 
 Subtotal administração: ~98 estados. Fato transversal: **nenhum skeleton** nas
 configurações (grep `Skeleton` = 0 no escopo); o padrão é `LoadingNotice`
@@ -81,18 +81,18 @@ usado em vault, backup, usuários, pareamento e status do delta.
 
 ### 1.3 Auditoria, impressão, captura, cofre nativo, 404
 
-| Rota / estado | C | V | E | S | Sem permissão |
-|---|---|---|---|---|---|
-| `/audit` sem `audit:read` (aviso + voltar) | — | — | — | — | ● |
-| `/audit` lista (skeleton, eventos, filtros busca/tipo/período, ocultar leituras, exportar CSV, copiar ID) | ● skeleton | ● 3 vazios distintos | ● +retry | ● toast | ● |
-| `/print/*` formal ×3 (receita/exame/atestado): acesso indisponível, conferindo revisão, erro+retry, bloqueado/não dispensável, papel imprimível, candidato eletrônico elegível/não elegível, original assinado, original histórico, erro ao imprimir | ● | — | ● | ● | ● |
-| `/print/patients/$id/summary`: preparando, erro, documento + imprimir | ● | — | △ sem retry (E-30) | ● | via gate |
-| Documento impresso (4 tipos) | — | blocos "Sem registro." | — | — | — |
-| `/capture/$encounterId` token QR: auth expirada, conectando/conectado/offline, idle/iniciando/gravando/finalizando, aviso, erro, wake lock (ativo/indisponível/pendente), notas editável/não, transcrição vazia/prévia/final, abrir no app Android, confirmar sair gravando | △ | ● | ● | ● | ● token |
-| `/capture` sessão: sem IA/concluído, erro do atendimento, sem transcrição configurada, idem gravação/notas/transcrição | △ | ● | ● | ● | botão desabilitado |
-| `/vault/patients`: busca (carregando/erro/vazia/lista/paginação), cadastro (formulário/erro/sem permissão) | ● | ● | ● | navega ao detalhe | cadastro some |
-| `/vault/patients/$id`: carregando, erro+voltar, somente leitura, edição+motivo, sucesso, conflito 409+recarregar | ● | — | ● | ● | ● |
-| 404 clínico e 404 cofre nativo | — | — | — | — | — |
+| Rota / estado                                                                                                                                                                                                                                                               | C          | V                      | E                  | S                 | Sem permissão      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------- | ------------------ | ----------------- | ------------------ |
+| `/audit` sem `audit:read` (aviso + voltar)                                                                                                                                                                                                                                  | —          | —                      | —                  | —                 | ●                  |
+| `/audit` lista (skeleton, eventos, filtros busca/tipo/período, ocultar leituras, exportar CSV, copiar ID)                                                                                                                                                                   | ● skeleton | ● 3 vazios distintos   | ● +retry           | ● toast           | ●                  |
+| `/print/*` formal ×3 (receita/exame/atestado): acesso indisponível, conferindo revisão, erro+retry, bloqueado/não dispensável, papel imprimível, candidato eletrônico elegível/não elegível, original assinado, original histórico, erro ao imprimir                        | ●          | —                      | ●                  | ●                 | ●                  |
+| `/print/patients/$id/summary`: preparando, erro, documento + imprimir                                                                                                                                                                                                       | ●          | —                      | △ sem retry (E-30) | ●                 | via gate           |
+| Documento impresso (4 tipos)                                                                                                                                                                                                                                                | —          | blocos "Sem registro." | —                  | —                 | —                  |
+| `/capture/$encounterId` token QR: auth expirada, conectando/conectado/offline, idle/iniciando/gravando/finalizando, aviso, erro, wake lock (ativo/indisponível/pendente), notas editável/não, transcrição vazia/prévia/final, abrir no app Android, confirmar sair gravando | △          | ●                      | ●                  | ●                 | ● token            |
+| `/capture` sessão: sem IA/concluído, erro do atendimento, sem transcrição configurada, idem gravação/notas/transcrição                                                                                                                                                      | △          | ●                      | ●                  | ●                 | botão desabilitado |
+| `/vault/patients`: busca (carregando/erro/vazia/lista/paginação), cadastro (formulário/erro/sem permissão)                                                                                                                                                                  | ●          | ●                      | ●                  | navega ao detalhe | cadastro some      |
+| `/vault/patients/$id`: carregando, erro+voltar, somente leitura, edição+motivo, sucesso, conflito 409+recarregar                                                                                                                                                            | ●          | —                      | ●                  | ●                 | ●                  |
+| 404 clínico e 404 cofre nativo                                                                                                                                                                                                                                              | —          | —                      | —                  | —                 | —                  |
 
 Subtotal: ~54 estados. **Total da área E: ~238 estados auditados.**
 
@@ -407,10 +407,11 @@ descrições; o rótulo e o controle já dizem.
 Lixeira com busca + 9 pílulas de tipo sempre visíveis
 (`settings/trash-data-section.tsx:83-115`); serviços com busca permanente
 (`settings/services-settings-section.tsx:132-140`); auditoria com 3 filtros
-+ checkbox + exportar para os últimos 100 eventos (`audit-page.tsx:159-223`),
-subtítulo que repete o título (149-151) e ícone decorativo ocupando o lugar
-de ação do cabeçalho (157). Correção: busca/filtro recolhidos ou só quando a
-lista passa de um tamanho útil; cortar subtítulo e ícone.
+
+- checkbox + exportar para os últimos 100 eventos (`audit-page.tsx:159-223`),
+  subtítulo que repete o título (149-151) e ícone decorativo ocupando o lugar
+  de ação do cabeçalho (157). Correção: busca/filtro recolhidos ou só quando a
+  lista passa de um tamanho útil; cortar subtítulo e ícone.
 
 **E-34 — Notificações: matriz sem explicação das categorias · #4/#5 · baixa · P.**
 `settings/notifications-settings-section.tsx:172-219` — grade categorias ×

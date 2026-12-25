@@ -58,7 +58,7 @@ async function initialize(page: Page, webUrl: string, administrator: string = ad
     page.getByRole("heading", { name: "Configurar cofre local", exact: true }),
   ).toBeVisible();
   await page.getByLabel("Nome completo", { exact: true }).fill(administrator);
-  await page.getByLabel("Senha mestra (mínimo 12 caracteres)", { exact: true }).fill(recovery);
+  await page.getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true }).fill(recovery);
   await page.getByLabel("Confirmar senha mestra", { exact: true }).fill(recovery);
   await page
     .getByRole("button", { name: "Criar cofre e gerar chave de recuperação", exact: true })
@@ -71,6 +71,7 @@ async function initialize(page: Page, webUrl: string, administrator: string = ad
   await expect(page.getByRole("heading", { name: "Pacientes", exact: true })).toBeVisible();
 }
 async function createPatient(page: Page) {
+  await page.getByText("Cadastrar paciente", { exact: true }).click();
   await page.getByLabel("Nome completo", { exact: true }).fill(patientName);
   await page.getByLabel("Nascimento", { exact: true }).fill("01/01/1990");
   await page.getByLabel("CPF", { exact: true }).fill("52998224725");
@@ -161,10 +162,10 @@ test("native browser setup, patient corrections, audited search and lock never p
   await expect(page.getByRole("heading", { name: `Olá, ${adminName}`, exact: true })).toBeVisible();
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveCount(0);
   await page.getByLabel("Senha mestra do cofre", { exact: true }).fill("WRONG_SYNTHETIC_RECOVERY");
-  await page.getByRole("button", { name: "Abrir cofre", exact: true }).click();
+  await page.getByRole("button", { name: "Destrancar cofre", exact: true }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await page.getByLabel("Senha mestra do cofre", { exact: true }).fill(recovery);
-  await page.getByRole("button", { name: "Abrir cofre", exact: true }).click();
+  await page.getByRole("button", { name: "Destrancar cofre", exact: true }).click();
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveValue(patientName);
   await page.getByRole("button", { name: "Bloquear sessão", exact: true }).click();
   await expect(page.getByRole("heading", { name: adminName, exact: true })).toBeVisible();
@@ -338,7 +339,7 @@ test("native browser changes recovery and access secrets through real cofre cont
     await page.getByRole("button", { name: "Cofre e segurança", exact: true }).click();
     await page.getByRole("button", { name: "Trancar cofre", exact: true }).click();
     await page.getByLabel("Senha mestra do cofre", { exact: true }).fill(recovery + "NEW");
-    await page.getByRole("button", { name: "Abrir cofre", exact: true }).click();
+    await page.getByRole("button", { name: "Destrancar cofre", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Configurações", exact: true })).toBeVisible();
     await page.keyboard.press("Control+l");
     await expect(page).toHaveURL(native.webUrl + "/login");

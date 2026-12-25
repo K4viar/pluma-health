@@ -154,7 +154,7 @@ export function WaitingList({
                           size="sm"
                           variant="danger"
                           icon="trash-2"
-                          label="Remover"
+                          label="Remover da lista de espera"
                           confirm={"Remover " + entry.patientName + " da lista de espera?"}
                           run={() =>
                             hub.request(endpoint + "/" + entry.id, deleted, { method: "DELETE" })

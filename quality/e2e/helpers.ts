@@ -22,7 +22,7 @@ export async function setupFirstAdmin(page: Page, { origin = "", axeLegacyMode =
   ).toBeVisible();
   await page.getByLabel("Nome completo", { exact: true }).fill(adminName);
   await page
-    .getByLabel("Senha mestra (mínimo 12 caracteres)", { exact: true })
+    .getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true })
     .fill(vaultRecoveryPassphrase);
   await page.getByLabel("Confirmar senha mestra", { exact: true }).fill(vaultRecoveryPassphrase);
   await expectNoSeriousAccessibilityViolations(page, axeLegacyMode);
@@ -106,7 +106,10 @@ export async function createPatientAndOpen(
   await drawer.getByLabel("Nascimento", { exact: true }).fill(birthDate);
   if (input.sex) await drawer.getByLabel("Sexo/gênero").selectOption(input.sex);
   await drawer.getByLabel("CPF").fill(input.cpf);
-  await drawer.getByLabel("Telefone").fill(input.phone ?? "(11) 99999-0000");
+  // Minimal registration drawer (B-10) has no phone field; it lives in Cadastro.
+  const phoneField = drawer.getByLabel("Telefone");
+  if (await phoneField.isVisible().catch(() => false))
+    await phoneField.fill(input.phone ?? "(11) 99999-0000");
   const submit = drawer.getByRole("button", { name: "Criar e abrir prontuário" });
   await expect(submit).toBeEnabled();
   const [created] = await Promise.all([
