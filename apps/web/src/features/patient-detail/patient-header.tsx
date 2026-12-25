@@ -195,15 +195,20 @@ export function PatientHeader({
                 size="sm"
                 variant="secondary"
                 className="shrink-0 whitespace-nowrap"
-                aria-label="Comando rápido"
+                aria-keyshortcuts="Control+k Meta+k"
                 disabled={!encounterContextReady || safetyState !== "ready"}
                 onClick={onOpenOmni}
                 onMouseEnter={onPreloadOmni}
                 onFocus={onPreloadOmni}
               >
-                <Command size={14} />
+                <Command size={14} aria-hidden="true" />
                 Comando rápido
-                <kbd className="hidden text-[10px] text-clinical-muted lg:inline">Ctrl+K</kbd>
+                <kbd
+                  aria-hidden="true"
+                  className="hidden text-[10px] text-clinical-muted lg:inline"
+                >
+                  Ctrl+K
+                </kbd>
               </Button>
               {safetyState === "ready" && (
                 <Button

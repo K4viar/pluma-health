@@ -2,6 +2,8 @@ import type { VaultInactivityTimeout } from "@pluma/contracts/vault";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, KeyRound, LockKeyhole, Printer, ShieldCheck } from "lucide-react";
 import { useState } from "react";
+import { flushSync } from "react-dom";
+import { runLockAction } from "../../components/lock-feedback";
 import { ActivityIcon, Button, Field, Input, Panel } from "../../components/ui/primitives";
 import {
   clearPrivateClientState,
@@ -11,6 +13,7 @@ import {
 } from "../../lib/access-scope";
 import { queryKeys } from "../../lib/api";
 import { nativeVault } from "../../lib/api/native-vault";
+import { withAsyncCleanup } from "../../lib/async-cleanup";
 import { nativeKeys, vaultStatusKey } from "../../lib/native-private-state";
 import { copyText } from "./copy-text";
 
@@ -99,15 +102,22 @@ export function VaultSecurityPanel() {
 
   const lockVaultMutation = useMutation({
     gcTime: 0,
-    mutationFn: () => nativeVault.lock(),
-    onMutate: () => {
-      pausePrivateAccess();
-      client.setQueryData(queryKeys.session, { authenticated: false, user: null });
-      void clearPrivateClientState(client);
-    },
-    onSettled: () => {
-      resumePrivateAccess();
-      void refreshStatus();
+    mutationFn: async () => {
+      flushSync(() => {
+        pausePrivateAccess();
+      });
+      await withAsyncCleanup(
+        async () => {
+          await client.cancelQueries({ queryKey: ["session"] });
+          await clearPrivateClientState(client);
+          await runLockAction("vault", () => nativeVault.lock());
+          client.setQueryData(queryKeys.session, { authenticated: false, user: null });
+        },
+        async () => {
+          resumePrivateAccess();
+          await refreshStatus();
+        },
+      );
     },
   });
 

@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AppShell } from "../../components/app-shell";
+import { lockErrorMessage } from "../../components/lock-feedback";
 import { Button, Field, Input, LoadingNotice } from "../../components/ui/primitives";
 import { nativeVault, NativeVaultHttpError } from "../../lib/api/native-vault";
 import { clearNativePrivateQueries, nativeKeys } from "../../lib/native-private-state";
@@ -131,8 +132,8 @@ export function NativeVaultLayout() {
     mutationFn: async () => {
       await clearNativePrivateQueries(client);
       await client.cancelQueries({ queryKey: nativeKeys.session });
-      client.setQueryData(nativeKeys.session, { authenticated: false, user: null });
       await nativeVault.lock();
+      client.setQueryData(nativeKeys.session, { authenticated: false, user: null });
       await client.invalidateQueries({ queryKey: nativeKeys.status });
     },
   });
@@ -146,14 +147,13 @@ export function NativeVaultLayout() {
   const signOut = async () => {
     setSigningOut(true);
     await client.cancelQueries({ queryKey: nativeKeys.session });
-    client.setQueryData(nativeKeys.session, { authenticated: false, user: null });
     await clearNativePrivateQueries(client);
     await withAsyncCleanup(
       async () => {
         await nativeVault.lockSession();
+        client.setQueryData(nativeKeys.session, { authenticated: false, user: null });
       },
       async () => {
-        client.setQueryData(nativeKeys.session, { authenticated: false, user: null });
         setSigningOut(false);
       },
     );
@@ -280,7 +280,7 @@ export function NativeVaultLayout() {
           className="fixed bottom-4 left-4 right-4 rounded-md bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
           role="alert"
         >
-          {lock.error.message}
+          {lockErrorMessage("vault")}
         </p>
       ) : null}
     </NativeSessionContext.Provider>

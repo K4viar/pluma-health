@@ -92,79 +92,82 @@ function savedRecord(value: unknown): Saved {
 
 function synchronize(write: boolean) {
   const task = async () => {
-    const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const open = indexedDB.open(storageKey, 1);
-      open.addEventListener("upgradeneeded", () => open.result.createObjectStore("preferences"));
-      open.addEventListener("success", () => resolve(open.result));
-      open.addEventListener("error", () => reject(open.error));
-    });
     try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = database.transaction("preferences", "readwrite");
-        const store = tx.objectStore("preferences");
-        const request = store.get("current");
-        let next: Saved;
-        let applied = 0;
-        let newEpoch = false;
-        request.addEventListener("success", () => {
-          try {
-            const raw: unknown = request.result;
-            const marker = readLegacy();
-            if (raw === undefined) {
-              if (marker === undefined) {
-                tx.abort();
-                return;
-              }
-              next = { epoch: 1, preferences: parsePreferences(marker) };
-              newEpoch = true;
-            } else {
-              next = savedRecord(raw);
-              if (marker === null && observedMarker === next.epoch) {
-                next = { epoch: next.epoch + 1, preferences: emptyPreferences };
-                newEpoch = true;
-              }
-            }
-            if (write) {
-              applied = pending.length;
-              next.preferences = pending.reduce((current, edit) => edit(current), next.preferences);
-            }
-            if (newEpoch || applied > 0)
-              store.put({ epoch: next.epoch, ...next.preferences }, "current");
-          } catch {
-            tx.abort();
-          }
-        });
-        tx.addEventListener("abort", () => reject(tx.error));
-        tx.addEventListener("complete", () => {
-          stored = next.preferences;
-          pending.splice(0, applied);
-          if (newEpoch) {
-            try {
-              localStorage.setItem(storageKey, String(next.epoch));
-            } catch {
-              observedMarker = undefined;
-            }
-          }
-          if (readLegacy() === String(next.epoch)) observedMarker = next.epoch;
-          publish();
-          // eslint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel is scoped by origin and has no targetOrigin parameter.
-          if (newEpoch || applied > 0) channel?.postMessage(null);
-          resolve();
-        });
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open(storageKey, 1);
+        open.addEventListener("upgradeneeded", () => open.result.createObjectStore("preferences"));
+        open.addEventListener("success", () => resolve(open.result));
+        open.addEventListener("error", () => reject(open.error));
       });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = database.transaction("preferences", "readwrite");
+          const store = tx.objectStore("preferences");
+          const request = store.get("current");
+          let next: Saved;
+          let applied = 0;
+          let newEpoch = false;
+          request.addEventListener("success", () => {
+            try {
+              const raw: unknown = request.result;
+              const marker = readLegacy();
+              if (raw === undefined) {
+                if (marker === undefined) {
+                  tx.abort();
+                  return;
+                }
+                next = { epoch: 1, preferences: parsePreferences(marker) };
+                newEpoch = true;
+              } else {
+                next = savedRecord(raw);
+                if (marker === null && observedMarker === next.epoch) {
+                  next = { epoch: next.epoch + 1, preferences: emptyPreferences };
+                  newEpoch = true;
+                }
+              }
+              if (write) {
+                applied = pending.length;
+                next.preferences = pending.reduce(
+                  (current, edit) => edit(current),
+                  next.preferences,
+                );
+              }
+              if (newEpoch || applied > 0)
+                store.put({ epoch: next.epoch, ...next.preferences }, "current");
+            } catch {
+              tx.abort();
+            }
+          });
+          tx.addEventListener("abort", () => reject(tx.error));
+          tx.addEventListener("complete", () => {
+            stored = next.preferences;
+            loaded = true;
+            pending.splice(0, applied);
+            if (newEpoch) {
+              try {
+                localStorage.setItem(storageKey, String(next.epoch));
+              } catch {
+                observedMarker = undefined;
+              }
+            }
+            if (readLegacy() === String(next.epoch)) observedMarker = next.epoch;
+            publish();
+            // eslint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel is scoped by origin and has no targetOrigin parameter.
+            if (newEpoch || applied > 0) channel?.postMessage(null);
+            resolve();
+          });
+        });
+      } finally {
+        database.close();
+      }
     } finally {
-      database.close();
-    }
-  };
-  queue = queue
-    .then(task)
-    .catch(() => {})
-    .then(() => {
       if (!loaded) {
         loaded = true;
         publish();
       }
-    });
+    }
+  };
+  queue = queue.then(task).catch(() => {});
   return queue;
 }
 

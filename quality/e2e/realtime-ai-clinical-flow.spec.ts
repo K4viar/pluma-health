@@ -353,7 +353,9 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     });
     expect(refused.status()).toBe(409);
     expect(await refused.json()).toMatchObject({ code: "PrescriptionSafetyBlockedError" });
-    await expect(desktop.getByText("0 receitas", { exact: true })).toBeVisible();
+    await expect(desktop.getByLabel("Registros vinculados")).toHaveText(
+      "Nenhum registro vinculado",
+    );
 
     await desktop.getByRole("tab", { name: "Informações", exact: true }).click();
     const pregnancyReview = desktop.getByRole("combobox", { name: "Gestação", exact: true });

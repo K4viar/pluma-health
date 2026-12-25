@@ -58,7 +58,7 @@ async function initialize(page: Page, webUrl: string, administrator: string = ad
     page.getByRole("heading", { name: "Configurar cofre local", exact: true }),
   ).toBeVisible();
   await page.getByLabel("Nome completo", { exact: true }).fill(administrator);
-  await page.getByLabel("Senha mestra (mínimo 12 caracteres)", { exact: true }).fill(recovery);
+  await page.getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true }).fill(recovery);
   await page.getByLabel("Confirmar senha mestra", { exact: true }).fill(recovery);
   await page
     .getByRole("button", { name: "Criar cofre e gerar chave de recuperação", exact: true })
@@ -301,12 +301,16 @@ test("native browser changes recovery and access secrets through real cofre cont
     await page.getByRole("link", { name: "Cofre", exact: true }).click();
     await expect(page).toHaveURL(native.webUrl + "/settings?section=vault");
     await expect(page.getByRole("heading", { name: "Configurações", exact: true })).toBeVisible();
-    await page.getByLabel("Senha mestra atual", { exact: true }).fill(recovery);
-    await page.getByLabel("Nova senha mestra", { exact: true }).fill(recovery + "NEW");
+    await page
+      .getByLabel("Senha mestra atual (mínimo 12 caracteres)", { exact: true })
+      .fill(recovery);
+    await page
+      .getByLabel("Nova senha mestra (mínimo 12 caracteres)", { exact: true })
+      .fill(recovery + "NEW");
     await page.getByLabel("Confirmar nova senha mestra", { exact: true }).fill(recovery + "NEW");
     await page.getByRole("button", { name: "Trocar senha mestra", exact: true }).click();
     await expect(
-      page.getByRole("status").filter({ hasText: "Senha mestra atualizada com a mesma VMK." }),
+      page.getByRole("status").filter({ hasText: "Senha mestra atualizada." }),
     ).toBeVisible();
     expect(
       (
@@ -317,7 +321,9 @@ test("native browser changes recovery and access secrets through real cofre cont
     ).toBe(200);
     await page.getByRole("button", { name: "Perfil", exact: true }).click();
     await page.getByLabel("Senha atual", { exact: true }).fill(recovery);
-    await page.getByLabel("Nova senha", { exact: true }).fill(password + "NEW");
+    await page
+      .getByLabel("Nova senha (mínimo 8 caracteres)", { exact: true })
+      .fill(password + "NEW");
     await page.getByLabel("Confirmar nova senha", { exact: true }).fill(password + "NEW");
     const passwordResponse = page.waitForResponse(
       (response) => response.url() === native.apiUrl + "/api/auth/change-password",

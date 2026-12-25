@@ -4,9 +4,6 @@ import { getAccessEpoch, useAccessScope } from "./access-scope";
 import { getConsultation, queryKeys } from "./api";
 import { consultationAiStatus } from "./consultation-ai-status";
 
-export { consultationAiStatus } from "./consultation-ai-status";
-export type { ConsultationAiStatus } from "./consultation-ai-status";
-
 // Undefined is unresolved scope. Null denotes a genuinely standalone operation.
 export function useConsultationAiChoice(
   consultationId: string | null | undefined,

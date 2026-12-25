@@ -22,7 +22,7 @@ export async function setupFirstAdmin(page: Page, { origin = "", axeLegacyMode =
   ).toBeVisible();
   await page.getByLabel("Nome completo", { exact: true }).fill(adminName);
   await page
-    .getByLabel("Senha mestra (mínimo 12 caracteres)", { exact: true })
+    .getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true })
     .fill(vaultRecoveryPassphrase);
   await page.getByLabel("Confirmar senha mestra", { exact: true }).fill(vaultRecoveryPassphrase);
   await expectNoSeriousAccessibilityViolations(page, axeLegacyMode);

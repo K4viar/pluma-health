@@ -301,6 +301,20 @@ function reveal(section: HTMLElement | null) {
   section.scrollIntoView({ block: "start" });
 }
 
+function formatLinkedRecordSummary(counts: {
+  vitals: number;
+  prescriptions: number;
+  examRequests: number;
+  certificates: number;
+}): string {
+  const parts: string[] = [];
+  if (counts.vitals > 0) parts.push(`${counts.vitals} sinais`);
+  if (counts.prescriptions > 0) parts.push(`${counts.prescriptions} receitas`);
+  if (counts.examRequests > 0) parts.push(`${counts.examRequests} exames`);
+  if (counts.certificates > 0) parts.push(`${counts.certificates} atestados`);
+  return parts.length > 0 ? parts.join(" · ") : "Nenhum registro vinculado";
+}
+
 function ActiveEncounterWorkspace({
   canWrite,
   patient,
@@ -1002,14 +1016,12 @@ function ActiveEncounterWorkspace({
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p aria-label="Registros vinculados" className="text-xs text-clinical-muted">
-                {[
-                  linkedVitals.length ? `${linkedVitals.length} sinais` : null,
-                  linkedPrescriptions.length ? `${linkedPrescriptions.length} receitas` : null,
-                  linkedExamRequests.length ? `${linkedExamRequests.length} exames` : null,
-                  linkedCertificates.length ? `${linkedCertificates.length} atestados` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "Nenhum registro vinculado"}
+                {formatLinkedRecordSummary({
+                  vitals: linkedVitals.length,
+                  prescriptions: linkedPrescriptions.length,
+                  examRequests: linkedExamRequests.length,
+                  certificates: linkedCertificates.length,
+                })}
               </p>
             </div>
           </div>

@@ -74,7 +74,9 @@ test("managed assistant credentials stay out of personal provider edits", async 
   const stt = providers.getByRole("group", { name: "Transcrição de áudio" });
   await stt.getByLabel("Provedor", { exact: true }).selectOption("nemotron");
   await providers.getByRole("button", { name: "Salvar provedores de IA" }).click();
-  await expect(providers.getByText("Provedores de IA salvos.")).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Configurações de IA atualizadas" }),
+  ).toBeVisible();
   expect(writes).toEqual([{ stt: { kind: "nemotron" } }]);
 });
 
@@ -268,7 +270,9 @@ test("Login recovery, local deidentifier settings, and Audit use the Brazilian P
   const localUrl = `http://127.0.0.1:${await freePort()}/v1`;
   await setLocalModel(deidentifier, localUrl, "test-deidentifier");
   await save.click();
-  await expect(providers.getByRole("status")).toHaveText("Provedores de IA salvos.");
+  await expect(
+    page.getByRole("status").filter({ hasText: "Configurações de IA atualizadas" }),
+  ).toBeVisible();
   await expect(providers.getByRole("alert")).toHaveCount(0);
   await page.reload();
   await expect(deidentifier.getByLabel("Provedor", { exact: true })).toHaveValue("local");
@@ -300,10 +304,12 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   const providers = page.getByTestId("ai-settings-section");
   const rxProvider = providers.getByRole("group", { name: "Seleção de prescrições" });
   const saveProviders = providers.getByRole("button", { name: "Salvar provedores de IA" });
-  const savedProviders = providers.getByRole("status");
+  const savedProviders = page
+    .getByRole("status")
+    .filter({ hasText: "Configurações de IA atualizadas" });
   await setLocalModel(rxProvider, `http://127.0.0.1:${await freePort()}/v1`, "rx");
   await saveProviders.click();
-  await expect(savedProviders).toHaveText("Provedores de IA salvos.");
+  await expect(savedProviders).toBeVisible();
 
   const patientName = "Paciente Renal E2E";
   await createPatientAndOpen(page, {
@@ -412,7 +418,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     await page.getByRole("button", { name: "Preparar IA", exact: true }).click();
     await setLocalModel(rxProvider, ai.baseUrl, "rx");
     await saveProviders.click();
-    await expect(savedProviders).toHaveText("Provedores de IA salvos.");
+    await expect(savedProviders).toBeVisible();
     await page.goto(encounterUrl);
     await expect(page.getByLabel("Motivo do atendimento")).toHaveValue(/Pneumonia/u);
 
@@ -536,10 +542,10 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     });
     await expect(dialog).toBeHidden();
 
-    const count = page.getByText("1 receitas", { exact: true });
-    await expect(count).toBeVisible();
+    const count = page.getByLabel("Registros vinculados");
+    await expect(count).toContainText("1 receitas");
     await page.reload();
-    await expect(count).toBeVisible();
+    await expect(count).toContainText("1 receitas");
     await page.getByRole("tab", { name: "Receitas", exact: true }).click();
     const prescription = page.getByRole("article").filter({ hasText: "amoxicilina" });
     await expect(prescription).toContainText("15 cápsulas");

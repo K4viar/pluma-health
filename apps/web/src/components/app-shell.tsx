@@ -48,7 +48,12 @@ import { nativeVault } from "../lib/api/native-vault";
 import { nativeKeys, vaultStatusKey } from "../lib/native-private-state";
 import { resolveLoadState } from "../lib/load-state";
 import { DesktopRemoteBadge, DesktopWindowStrip } from "./desktop-window-chrome";
-import { lockErrorMessage } from "./lock-feedback";
+import {
+  clearPendingLockError,
+  lockErrorMessage,
+  runLockAction,
+  subscribeLockErrors,
+} from "./lock-feedback";
 import { HeaderStatusBar } from "./header-status-bar";
 import { Button } from "./ui/primitives";
 import {
@@ -78,6 +83,12 @@ function SessionLayout() {
   const isMedCalcRoute = pathname === "/calculators" || pathname.startsWith("/calculators/");
   const isPrintRoute = pathname.startsWith("/print/");
   const sessionQuery = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
+
+  useEffect(() => {
+    if (sessionQuery.data && !sessionQuery.data.authenticated) {
+      clearPendingLockError();
+    }
+  }, [sessionQuery.data]);
 
   if (
     resolveLoadState({ isError: sessionQuery.isError, isPending: sessionQuery.isLoading }) ===
@@ -200,10 +211,19 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       ? vaultStatusQuery.data.inactivityTimeoutMinutes
       : null;
 
+  useEffect(
+    () =>
+      subscribeLockErrors((kind) => {
+        toast({ title: lockErrorMessage(kind), tone: "danger" });
+      }),
+    [toast],
+  );
+
   const { mutate: lockCurrentSession, isPending: lockingSession } = useMutation({
-    onError: () => toast({ title: lockErrorMessage("session"), tone: "danger" }),
     mutationFn: async () => {
       const sessionKey = queryKeys.session;
+      const action = variant.kind === "native" ? variant.signOut : lockSession;
+      let locked = false;
       flushSync(() => {
         pausePrivateAccess();
       });
@@ -211,7 +231,8 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
         async () => {
           await queryClient.cancelQueries({ queryKey: ["session"] });
           await clearPrivateClientState(queryClient);
-          await (variant.kind === "native" ? variant.signOut : lockSession)();
+          await runLockAction("session", action);
+          locked = true;
           queryClient.setQueryData(sessionKey, { authenticated: false, user: null });
           queryClient.setQueriesData(
             { queryKey: ["session"] },
@@ -222,15 +243,12 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
           }
         },
         async () => {
-          queryClient.setQueryData(sessionKey, { authenticated: false, user: null });
-          queryClient.setQueriesData(
-            { queryKey: ["session"] },
-            { authenticated: false, user: null },
-          );
           resumePrivateAccess();
           if (variant.kind !== "native") {
             await queryClient.invalidateQueries({ queryKey: ["session"] });
-            await queryClient.invalidateQueries({ queryKey: queryKeys.authProfiles });
+            if (locked) {
+              await queryClient.invalidateQueries({ queryKey: queryKeys.authProfiles });
+            }
           }
         },
       );
@@ -238,7 +256,6 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   });
 
   const lockVaultMutation = useMutation({
-    onError: () => toast({ title: lockErrorMessage("vault"), tone: "danger" }),
     mutationFn: async () => {
       const sessionKey = queryKeys.session;
       flushSync(() => {
@@ -248,7 +265,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
         async () => {
           await queryClient.cancelQueries({ queryKey: ["session"] });
           await clearPrivateClientState(queryClient);
-          await nativeVault.lock();
+          await runLockAction("vault", () => nativeVault.lock());
           queryClient.setQueryData(sessionKey, { authenticated: false, user: null });
         },
         async () => {

@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { lockErrorMessage } from "../src/components/lock-feedback";
+import {
+  clearPendingLockError,
+  lockErrorMessage,
+  reportLockError,
+  subscribeLockErrors,
+} from "../src/components/lock-feedback";
 import {
   onboardingMasterPasswordMaxLength,
   profilePasswordFromMaster,
@@ -24,11 +29,28 @@ test("A-03: senha do perfil é a mestra inteira, sem truncagem silenciosa", () =
   ).toThrow(/também será a senha do seu perfil/u);
 });
 
-test("A-06: falha de lock diz que continua aberto/ativa e pede nova tentativa", () => {
+test("A-06: falha de lock diz que continua aberto/ativa e sobrevive ao remount do Shell", () => {
   expect(lockErrorMessage("vault")).toContain("continua aberto");
   expect(lockErrorMessage("vault")).toContain("tente novamente");
   expect(lockErrorMessage("session")).toContain("continua ativa");
   expect(lockErrorMessage("session")).toContain("tente novamente");
+
+  clearPendingLockError();
+  reportLockError("session", { status: 500 });
+  const received: string[] = [];
+  const unsubscribe = subscribeLockErrors((kind) => received.push(kind));
+  expect(received).toEqual(["session"]);
+
+  reportLockError("vault", { status: 503 });
+  expect(received).toEqual(["session", "vault"]);
+
+  unsubscribe();
+  reportLockError("session", { status: 401 });
+  reportLockError("vault", { status: 423 });
+  const ignored: string[] = [];
+  const unsubscribeIgnored = subscribeLockErrors((kind) => ignored.push(kind));
+  expect(ignored).toEqual([]);
+  unsubscribeIgnored();
 });
 
 test("B-11: vazio é texto comum; alergia/alerta ativos destacam; resto é neutro", () => {

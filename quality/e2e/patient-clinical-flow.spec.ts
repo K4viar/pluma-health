@@ -90,7 +90,7 @@ test("clinician completes one linked encounter from note through clinical docume
   );
   await expect(page).toHaveURL(/tab=consulta/u);
   await expect(
-    page.getByRole("tabpanel", { name: "Consulta" }).getByText(/^Em andamento ·/u),
+    page.getByRole("tabpanel", { name: "Consulta" }).getByText(/Presencial · Em andamento ·/u),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Registro do atendimento" })).toBeVisible();
   expect(openEncounterMs[0]).toBeLessThan(1_000);
@@ -351,7 +351,8 @@ test("clinician completes one linked encounter from note through clinical docume
   await expect(
     tools.getByText("Sinais vitais salvos no prontuário.", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("1 sinais", { exact: true })).toBeVisible();
+  const linkedRecords = page.getByLabel("Registros vinculados");
+  await expect(linkedRecords).toContainText("1 sinais");
 
   await selectConduct("Receitas");
   await expect(page.getByText("Atenção: alergia estruturada")).toBeVisible();
@@ -389,7 +390,7 @@ test("clinician completes one linked encounter from note through clinical docume
     .getByLabel("Motivo da decisão clínica")
     .fill("Uso registrado apenas para validar o fluxo de segurança E2E.");
   await prescriptionReview.getByRole("button", { name: "Confirmar emissão" }).press("Enter");
-  await expect(page.getByText("1 receitas", { exact: true })).toBeVisible();
+  await expect(linkedRecords).toContainText("1 receitas");
 
   await selectConduct("Exames");
   await page.getByRole("button", { name: "Revisar solicitação" }).press("Enter");
@@ -399,7 +400,7 @@ test("clinician completes one linked encounter from note through clinical docume
   ).toBeVisible();
   await captureUx("exam-review");
   await examReview.getByRole("button", { name: "Confirmar emissão" }).press("Enter");
-  await expect(page.getByText("1 exames", { exact: true })).toBeVisible();
+  await expect(linkedRecords).toContainText("1 exames");
 
   await selectConduct("Atestados");
   await page.getByRole("button", { name: "Revisar atestado" }).press("Enter");
@@ -409,13 +410,16 @@ test("clinician completes one linked encounter from note through clinical docume
   ).toBeVisible();
   await captureUx("certificate-review");
   await certificateReview.getByRole("button", { name: "Confirmar emissão" }).press("Enter");
-  await expect(page.getByText("1 atestados", { exact: true })).toBeVisible();
+  await expect(linkedRecords).toContainText("1 atestados");
   await page.setViewportSize({ width: 390, height: 844 });
   const documentTabs = page.getByRole("tablist", { name: "Documentos do atendimento" });
   expect(await documentTabs.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
     await documentTabs.evaluate((element) => element.clientWidth),
   );
-  await page.getByRole("button", { name: "Condutas", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Etapas do atendimento" })
+    .getByRole("button", { name: "Condutas", exact: true })
+    .click();
   await expect(tools).toBeFocused();
   await tools.getByRole("button", { name: "Receitas", exact: true }).click();
   await expect(tools.getByRole("heading", { name: "Receitas", exact: true })).toBeInViewport();
@@ -618,12 +622,10 @@ test("manual follow-up: Web keeps three distinct lines through review, rejects t
   await reconcile.getByRole("button", { name: "Confirmar que não há alergia conhecida" }).click();
   await expect(reconcile).toContainText("Ausência conhecida confirmada");
   await page.getByRole("button", { name: "Adicionar alergia/alerta" }).click();
-  await page.getByLabel("Nome").fill(scenario.allergy.label);
-  await page.getByLabel("Detalhes").fill(scenario.allergy.details);
-  await page
-    .getByRole("dialog", { name: "Adicionar alergia/alerta" })
-    .getByRole("button", { name: "Adicionar alergia", exact: true })
-    .click();
+  const safetyDialog = page.getByRole("dialog", { name: "Adicionar alergia/alerta" });
+  await safetyDialog.getByLabel("Nome").fill(scenario.allergy.label);
+  await safetyDialog.getByLabel("Detalhes").fill(scenario.allergy.details);
+  await safetyDialog.getByRole("button", { name: "Adicionar alergia", exact: true }).click();
   await expect(page.getByText("Alergias: Dipirona")).toBeVisible();
   await expect(reconcile).toContainText("conciliação necessária");
   await reconcile.getByRole("button", { name: "Confirmar lista de alergias ativas" }).click();
@@ -687,7 +689,7 @@ test("manual follow-up: Web keeps three distinct lines through review, rejects t
     .getByLabel("Motivo da decisão clínica")
     .fill("Itens fictícios conferidos no cenário sintético");
   await dialog.getByRole("button", { name: "Confirmar emissão" }).click();
-  await expect(page.getByText("1 receitas", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Registros vinculados")).toContainText("1 receitas");
   expect(await list()).toEqual([
     expect.objectContaining({
       patientId,
