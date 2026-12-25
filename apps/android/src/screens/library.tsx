@@ -539,6 +539,14 @@ function Collection({
 }: ScreenProps & { kind: Kind; createOpen: boolean; closeCreate: () => void }) {
   const [trashed, setTrashed] = useState(false);
   const [edit, setEdit] = useState<Entry | "new" | null>(null);
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleExpanded = (id: string) =>
+    setExpandedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const search = useSubmittedSearch();
   const items = useQuery({
     queryKey: ["library", kind, trashed],
@@ -652,6 +660,15 @@ function Collection({
                 !row.builtin &&
                 (row.owner === user.id || (user.role === "admin" && row.scope === "organization"));
               const url = path(kind) + "/" + encodeURIComponent(row.id);
+              const queryText = search.search.trim().toLocaleLowerCase("pt-BR");
+              const matchIndex = queryText
+                ? row.text.toLocaleLowerCase("pt-BR").indexOf(queryText)
+                : -1;
+              const matchHidden =
+                matchIndex > 40 ||
+                (matchIndex >= 0 && row.text.slice(0, matchIndex).includes("\n"));
+              const longBody = row.text.includes("\n") || row.text.length > 60;
+              const expanded = expandedIds.has(row.id) || matchHidden;
               return (
                 <Section key={row.id} title={row.title}>
                   <View style={styles.badgeRow}>
@@ -669,7 +686,7 @@ function Collection({
                     </Message>
                     {row.active === false ? <Badge tone="slate">Inativa</Badge> : null}
                   </View>
-                  <Message muted lines={2}>
+                  <Message muted lines={expanded ? undefined : 2}>
                     {row.text}
                   </Message>
                   {row.template?.purposeTemplate && (
@@ -686,6 +703,14 @@ function Collection({
                   {row.description ? <Message muted>{row.description}</Message> : null}
                   {row.reference ? <Message muted>{row.reference}</Message> : null}
                   <ActionRow>
+                    {longBody && !matchHidden ? (
+                      <Action
+                        size="sm"
+                        variant="ghost"
+                        label={expanded ? "Ver menos" : "Ver mais"}
+                        onPress={() => toggleExpanded(row.id)}
+                      />
+                    ) : null}
                     {!trashed && kind === "prompts" && write ? (
                       <Action
                         size="sm"

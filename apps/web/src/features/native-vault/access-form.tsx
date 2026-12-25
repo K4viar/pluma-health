@@ -243,6 +243,9 @@ function VaultOnboardingForm({
   const [localRecoveryKey, setLocalRecoveryKey] = useState<string | null>(null);
 
   const pinValid = pin.length === 0 || /^\d{4,6}$/u.test(pin);
+  const masterPasswordTooLong = masterPassword.length > onboardingMasterPasswordMaxLength;
+  const confirmationTooLong = confirmation.length > onboardingMasterPasswordMaxLength;
+  const passwordLengthValid = !masterPasswordTooLong && !confirmationTooLong;
   const passwordsMatch = masterPassword === confirmation;
 
   const createMutation = useMutation({
@@ -299,7 +302,7 @@ function VaultOnboardingForm({
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (passwordsMatch && pinValid) createMutation.mutate();
+          if (passwordsMatch && passwordLengthValid && pinValid) createMutation.mutate();
         }}
       >
         <div className="grid gap-3 rounded-lg border border-clinical-border p-3">
@@ -345,12 +348,18 @@ function VaultOnboardingForm({
               type="password"
               autoComplete="new-password"
               minLength={12}
-              maxLength={onboardingMasterPasswordMaxLength}
               required
+              aria-invalid={masterPasswordTooLong}
               value={masterPassword}
               onChange={(event) => setMasterPassword(event.target.value)}
             />
           </Field>
+          {masterPasswordTooLong ? (
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              A senha mestra do onboarding pode ter no máximo {onboardingMasterPasswordMaxLength}{" "}
+              caracteres, pois ela também será a senha do seu perfil.
+            </p>
+          ) : null}
           <p className="text-sm text-clinical-muted">
             Esta também será a senha do seu perfil para entrar no prontuário. Você poderá trocá-la
             depois em Configurações.
@@ -360,13 +369,18 @@ function VaultOnboardingForm({
               type="password"
               autoComplete="new-password"
               minLength={12}
-              maxLength={onboardingMasterPasswordMaxLength}
               required
-              aria-invalid={confirmation.length > 0 && !passwordsMatch}
+              aria-invalid={confirmationTooLong || (confirmation.length > 0 && !passwordsMatch)}
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
             />
           </Field>
+          {confirmationTooLong && !masterPasswordTooLong ? (
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              A confirmação da senha mestra pode ter no máximo {onboardingMasterPasswordMaxLength}{" "}
+              caracteres.
+            </p>
+          ) : null}
           {confirmation.length > 0 && !passwordsMatch ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">
               As senhas mestras não coincidem.
@@ -441,7 +455,7 @@ function VaultOnboardingForm({
             createMutation.isPending ||
             name.trim().length < 2 ||
             masterPassword.length < 12 ||
-            masterPassword.length > onboardingMasterPasswordMaxLength ||
+            !passwordLengthValid ||
             !passwordsMatch ||
             !pinValid
           }

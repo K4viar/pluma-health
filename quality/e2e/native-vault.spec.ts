@@ -58,11 +58,22 @@ async function initialize(page: Page, webUrl: string, administrator: string = ad
     page.getByRole("heading", { name: "Configurar cofre local", exact: true }),
   ).toBeVisible();
   await page.getByLabel("Nome completo", { exact: true }).fill(administrator);
-  await page.getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true }).fill(recovery);
-  await page.getByLabel("Confirmar senha mestra", { exact: true }).fill(recovery);
-  await page
-    .getByRole("button", { name: "Criar cofre e gerar chave de recuperação", exact: true })
-    .click();
+  const masterInput = page.getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true });
+  const confirmInput = page.getByLabel("Confirmar senha mestra", { exact: true });
+  const submitButton = page.getByRole("button", {
+    name: "Criar cofre e gerar chave de recuperação",
+    exact: true,
+  });
+  const overlong = "a".repeat(129);
+  await masterInput.fill(overlong);
+  await confirmInput.fill(overlong);
+  await expect(masterInput).toHaveValue(overlong);
+  await expect(confirmInput).toHaveValue(overlong);
+  await expect(page.getByRole("alert")).toContainText("no máximo 128 caracteres");
+  await expect(submitButton).toBeDisabled();
+  await masterInput.fill(recovery);
+  await confirmInput.fill(recovery);
+  await submitButton.click();
   await expect(
     page.getByRole("heading", { name: "Guarde sua Chave de Recuperação", exact: true }),
   ).toBeVisible();

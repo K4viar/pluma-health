@@ -7,7 +7,7 @@ import {
   hubHistoryState,
   hubReturnFocusId,
   parseHubSearch,
-  isFuzzySearchReady,
+  getFuzzySearchStatus,
   isUnmodifiedPrimaryClick,
   loadFuzzySearch,
   parseHubReturn,
@@ -37,15 +37,16 @@ export function MedCalcHubPage() {
   const query = search.q ?? "";
   const view = search.view ?? "all";
   const inputRef = useRef<HTMLInputElement>(null);
-  const fuzzyReady = useSyncExternalStore(
+  const fuzzyStatus = useSyncExternalStore(
     subscribeFuzzySearchReady,
-    isFuzzySearchReady,
-    () => false,
+    getFuzzySearchStatus,
+    () => "idle" as const,
   );
+  const fuzzyReady = fuzzyStatus === "ready";
   const wantsFuzzy = canUseFuzzySearch(query);
   useEffect(() => {
-    if (wantsFuzzy && !fuzzyReady) void loadFuzzySearch().catch(() => {});
-  }, [wantsFuzzy, fuzzyReady]);
+    if (wantsFuzzy && fuzzyStatus === "idle") void loadFuzzySearch().catch(() => {});
+  }, [wantsFuzzy, fuzzyStatus]);
 
   const favorites = useMemo(() => new Set(preferences.favorites), [preferences.favorites]);
   const recentOrder = useMemo(
@@ -98,7 +99,9 @@ export function MedCalcHubPage() {
   }
 
   const hasFilters = Boolean(query || search.category || search.intent || view !== "all");
-  const searchingSuggestions = wantsFuzzy && !fuzzyReady && results.length === 0;
+  const searchingSuggestions =
+    wantsFuzzy && (fuzzyStatus === "idle" || fuzzyStatus === "loading") && results.length === 0;
+  const fuzzyFailed = wantsFuzzy && fuzzyStatus === "failed" && results.length === 0;
   const loadingPreferences = !preferences.loaded && view !== "all" && results.length === 0;
   const aboutState = { hubAboutSearch: search, hubReturn, hubFocusId: focusId };
 
@@ -211,9 +214,20 @@ export function MedCalcHubPage() {
               : "Carregando recentes…"
             : searchingSuggestions
               ? "Buscando…"
-              : `${results.length} ${results.length === 1 ? "resultado" : "resultados"}`}
+              : fuzzyFailed
+                ? "0 resultados (sugestões aproximadas indisponíveis)"
+                : `${results.length} ${results.length === 1 ? "resultado" : "resultados"}`}
         </output>
         <div className="flex flex-wrap gap-1">
+          {fuzzyFailed ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => void loadFuzzySearch().catch(() => {})}
+            >
+              Tentar sugestões novamente
+            </Button>
+          ) : null}
           {view === "recent" && preferences.recent.length > 0 ? (
             <Button type="button" variant="ghost" onClick={() => void clearRecentCalculators()}>
               Limpar histórico

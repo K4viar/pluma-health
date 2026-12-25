@@ -214,49 +214,49 @@ function EncountersList() {
           </span>
         )}
         {!trashed && !searching && (
-          <>
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                aria-label="Mês anterior"
-                onClick={() => {
-                  setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1));
-                  setSelected(new Set());
-                }}
-              >
-                <ChevronLeft size={18} />
-              </Button>
-              <span className="min-w-32 text-center text-sm">
-                {monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1)}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                aria-label="Mês seguinte"
-                onClick={() => {
-                  setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1));
-                  setSelected(new Set());
-                }}
-              >
-                <ChevronRight size={18} />
-              </Button>
-            </div>
-            <Select
-              className="w-auto"
-              aria-label="Status"
-              value={status ?? ""}
-              onChange={(event) => {
-                const value = event.target.value;
-                setStatus(value === "completed" || value === "in_progress" ? value : undefined);
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              aria-label="Mês anterior"
+              onClick={() => {
+                setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1));
                 setSelected(new Set());
               }}
             >
-              <option value="">Todos</option>
-              <option value="in_progress">Em andamento</option>
-              <option value="completed">Concluídos</option>
-            </Select>
-          </>
+              <ChevronLeft size={18} />
+            </Button>
+            <span className="min-w-32 text-center text-sm">
+              {monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1)}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              aria-label="Mês seguinte"
+              onClick={() => {
+                setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1));
+                setSelected(new Set());
+              }}
+            >
+              <ChevronRight size={18} />
+            </Button>
+          </div>
+        )}
+        {!trashed && (
+          <Select
+            className="w-auto"
+            aria-label="Status"
+            value={status ?? ""}
+            onChange={(event) => {
+              const value = event.target.value;
+              setStatus(value === "completed" || value === "in_progress" ? value : undefined);
+              setSelected(new Set());
+            }}
+          >
+            <option value="">Todos</option>
+            <option value="in_progress">Em andamento</option>
+            <option value="completed">Concluídos</option>
+          </Select>
         )}
         <Select
           className="w-auto"
@@ -350,7 +350,9 @@ function EncountersList() {
                   ? "Nenhum atendimento na lixeira corresponde a esta busca."
                   : "A lixeira está vazia."
                 : searching
-                  ? "Nenhum atendimento corresponde a esta busca em nenhum mês."
+                  ? status
+                    ? `Nenhum atendimento ${status === "completed" ? "concluído" : "em andamento"} corresponde a esta busca em nenhum mês.`
+                    : "Nenhum atendimento corresponde a esta busca em nenhum mês."
                   : status
                     ? `Nenhum atendimento ${status === "completed" ? "concluído" : "em andamento"} em ${monthLabel}.`
                     : `Nenhum atendimento em ${monthLabel}.`}

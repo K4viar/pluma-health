@@ -1015,14 +1015,28 @@ function ActiveEncounterWorkspace({
               </p>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p aria-label="Registros vinculados" className="text-xs text-clinical-muted">
-                {formatLinkedRecordSummary({
-                  vitals: linkedVitals.length,
-                  prescriptions: linkedPrescriptions.length,
-                  examRequests: linkedExamRequests.length,
-                  certificates: linkedCertificates.length,
-                })}
-              </p>
+              {recordsState === "ready" ? (
+                <p aria-label="Registros vinculados" className="text-xs text-clinical-muted">
+                  {formatLinkedRecordSummary({
+                    vitals: linkedVitals.length,
+                    prescriptions: linkedPrescriptions.length,
+                    examRequests: linkedExamRequests.length,
+                    certificates: linkedCertificates.length,
+                  })}
+                </p>
+              ) : recordsState === "loading" ? (
+                <output aria-label="Registros vinculados" className="text-xs text-clinical-muted">
+                  Carregando sinais e documentos do atendimento...
+                </output>
+              ) : (
+                <p
+                  role="alert"
+                  aria-label="Registros vinculados"
+                  className="text-xs text-clinical-danger-ink"
+                >
+                  Não foi possível carregar os registros vinculados.
+                </p>
+              )}
             </div>
           </div>
         </section>

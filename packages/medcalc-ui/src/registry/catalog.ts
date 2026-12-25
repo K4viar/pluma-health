@@ -162,10 +162,21 @@ export interface CatalogResult {
 
 type FuseConstructor = typeof Fuse;
 
+export type FuzzySearchStatus = "idle" | "loading" | "ready" | "failed";
+
 let loadedFuse: FuseConstructor | null = null;
 let fuseLoadPromise: Promise<FuseConstructor> | null = null;
+let fuzzySearchStatus: FuzzySearchStatus = "idle";
 const fuzzyReadyListeners = new Set<() => void>();
 const fuzzyIndexes = new WeakMap<readonly CatalogEntry[], Fuse<SearchDocument>>();
+
+function notifyFuzzyReadyListeners() {
+  for (const listener of fuzzyReadyListeners) listener();
+}
+
+export function getFuzzySearchStatus(): FuzzySearchStatus {
+  return fuzzySearchStatus;
+}
 
 export function isFuzzySearchReady(): boolean {
   return loadedFuse !== null;
@@ -176,17 +187,24 @@ export function canUseFuzzySearch(search: string): boolean {
   return terms.length > 0 && !terms.some((term) => term.length < 5);
 }
 
-export function loadFuzzySearch(): Promise<void> {
+export function loadFuzzySearch(
+  loader: () => Promise<{ default: FuseConstructor }> = () => import("fuse.js"),
+): Promise<void> {
   if (loadedFuse) return Promise.resolve();
   if (!fuseLoadPromise) {
-    fuseLoadPromise = import("fuse.js")
+    fuzzySearchStatus = "loading";
+    notifyFuzzyReadyListeners();
+    fuseLoadPromise = loader()
       .then((module) => {
         loadedFuse = module.default;
-        for (const listener of fuzzyReadyListeners) listener();
+        fuzzySearchStatus = "ready";
+        notifyFuzzyReadyListeners();
         return loadedFuse;
       })
       .catch((error) => {
         fuseLoadPromise = null;
+        fuzzySearchStatus = "failed";
+        notifyFuzzyReadyListeners();
         throw error;
       });
   }

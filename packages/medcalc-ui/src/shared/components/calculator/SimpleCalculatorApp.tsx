@@ -79,6 +79,8 @@ type SimpleCalculatorAppProps<TInput> = CalculatorAppProps & {
   requiresDefaultConfirmation?: boolean;
 };
 
+const DEFAULT_INVALID_REASON = "Revise as entradas para calcular.";
+
 export function SimpleCalculatorApp<TInput>({
   meta,
   parseInput,
@@ -90,7 +92,7 @@ export function SimpleCalculatorApp<TInput>({
   inputActions,
   yesNoPresentation = "buttons",
   requiresDefaultConfirmation: defaultConfirmation,
-  invalidReason = "Revise as entradas para calcular.",
+  invalidReason = DEFAULT_INVALID_REASON,
 }: SimpleCalculatorAppProps<TInput>) {
   const requiresDefaultConfirmation = defaultConfirmation ?? fields.some(usesChecklistDraft);
   const cancelTransfer = useCancelPatientTransfer();
@@ -155,6 +157,10 @@ export function SimpleCalculatorApp<TInput>({
         : hasUnconfirmedDefaults && parsed.input !== null
           ? "awaiting-confirmation"
           : "incomplete";
+  const hasCustomInvalidReason = invalidReason !== DEFAULT_INVALID_REASON;
+  const formStatusMessage =
+    failureReason ??
+    (reviewState === "incomplete" && hasCustomInvalidReason ? invalidReason : undefined);
   const resultId = `${formId}-result`;
   const firstDanger = evaluation?.ok
     ? evaluation.value.interpretation.warnings.findIndex((warning) => warning.level === "danger")
@@ -224,7 +230,7 @@ export function SimpleCalculatorApp<TInput>({
                   <CalculatorFormStatus
                     state={reviewState}
                     items={statusItems}
-                    message={failureReason ?? undefined}
+                    message={formStatusMessage}
                   />
                   <CalculatorResultNavigation
                     state={reviewState}

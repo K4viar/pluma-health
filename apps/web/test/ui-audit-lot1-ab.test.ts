@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   clearPendingLockError,
   lockErrorMessage,
@@ -20,13 +23,57 @@ test("A-01/A-02: erro de carregamento nunca vira loading nem vazio", () => {
   expect(resolveLoadState({ isError: false, isPending: false, isEmpty: false })).toBe("ready");
 });
 
-test("A-03: senha do perfil é a mestra inteira, sem truncagem silenciosa", () => {
+test("A-03: senha do perfil é a mestra inteira, sem truncagem silenciosa", async () => {
   const atLimit = "a".repeat(onboardingMasterPasswordMaxLength);
   expect(profilePasswordFromMaster(atLimit)).toBe(atLimit);
   expect(profilePasswordFromMaster("senha-mestra-sintetica")).toBe("senha-mestra-sintetica");
   expect(() =>
     profilePasswordFromMaster("a".repeat(onboardingMasterPasswordMaxLength + 1)),
   ).toThrow(/também será a senha do seu perfil/u);
+
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  if (!originalWindow) {
+    Object.defineProperty(globalThis, "window", {
+      value: {
+        location: { protocol: "http:", origin: "http://127.0.0.1:5173", hostname: "127.0.0.1" },
+      },
+      configurable: true,
+    });
+  }
+  try {
+    const { VaultAccessForm } = await import("../src/features/native-vault/access-form");
+    const client = new QueryClient();
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(VaultAccessForm, {
+          status: {
+            state: "uninitialized",
+            initialized: false,
+            managed: false,
+            inactivityTimeoutMinutes: null,
+            exposeProfilesOnLan: false,
+            methods: {
+              masterPassword: true,
+              recoveryKey: true,
+              osKeyring: false,
+              osKeyringAvailable: false,
+              osKeyringUnavailableReason: null,
+            },
+            publicProfiles: [],
+          },
+        }),
+      ),
+    );
+    const passwordInputs = html.match(/<input[^>]*autoComplete="new-password"[^>]*>/giu) ?? [];
+    expect(passwordInputs).toHaveLength(2);
+    for (const input of passwordInputs) {
+      expect(input).not.toMatch(/maxlength=/iu);
+    }
+  } finally {
+    if (!originalWindow) Reflect.deleteProperty(globalThis, "window");
+  }
 });
 
 test("A-06: falha de lock diz que continua aberto/ativa e sobrevive ao remount do Shell", () => {

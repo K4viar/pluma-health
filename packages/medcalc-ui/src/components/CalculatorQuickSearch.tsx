@@ -1,7 +1,7 @@
 import {
   CATALOG,
   canUseFuzzySearch,
-  isFuzzySearchReady,
+  getFuzzySearchStatus,
   loadFuzzySearch,
   searchCatalog,
   subscribeFuzzySearchReady,
@@ -43,24 +43,26 @@ export function CalculatorQuickSearch({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
-  const isFuzzyReady = useSyncExternalStore(
+  const fuzzyStatus = useSyncExternalStore(
     subscribeFuzzySearchReady,
-    isFuzzySearchReady,
-    () => false,
+    getFuzzySearchStatus,
+    () => "idle" as const,
   );
   const results = !isOpen
     ? []
     : query.trim()
       ? searchCatalog(CATALOG, { search: query, category: null })
       : frequentTools(preferences).map((entry) => ({ entry, approximate: false }));
+  const wantsFuzzy = query.trim().length > 0 && canUseFuzzySearch(query);
   const searchingSuggestions =
-    query.trim().length > 0 && results.length === 0 && canUseFuzzySearch(query) && !isFuzzyReady;
+    wantsFuzzy && results.length === 0 && (fuzzyStatus === "idle" || fuzzyStatus === "loading");
+  const fuzzyFailed = wantsFuzzy && results.length === 0 && fuzzyStatus === "failed";
   const loadingPreferences = !query.trim() && !preferences.loaded && results.length === 0;
   useEffect(() => {
-    if (isOpen && !isFuzzyReady) {
+    if (isOpen && fuzzyStatus === "idle") {
       void loadFuzzySearch().catch(() => {});
     }
-  }, [isOpen, isFuzzyReady]);
+  }, [isOpen, fuzzyStatus]);
   const selectedIndex = Math.min(activeIndex, results.length - 1);
   const open = useCallback(() => {
     if (dialogRef.current?.open) return;
@@ -70,6 +72,9 @@ export function CalculatorQuickSearch({
     suppressCloseFocusRef.current = false;
     setQuery("");
     setActiveIndex(0);
+    if (getFuzzySearchStatus() === "failed") {
+      void loadFuzzySearch().catch(() => {});
+    }
     dialogRef.current?.showModal();
     setIsOpen(true);
     inputRef.current?.focus();
@@ -224,11 +229,13 @@ export function CalculatorQuickSearch({
               ? "Buscando…"
               : loadingPreferences
                 ? "Carregando favoritas e recentes…"
-                : query.trim()
-                  ? `${results.length} ${results.length === 1 ? "resultado" : "resultados"}`
-                  : results.length
-                    ? "Favoritas e recentes"
-                    : "Digite o nome de uma ferramenta ou uma sigla."}
+                : fuzzyFailed
+                  ? "0 resultados (sugestões aproximadas indisponíveis)"
+                  : query.trim()
+                    ? `${results.length} ${results.length === 1 ? "resultado" : "resultados"}`
+                    : results.length
+                      ? "Favoritas e recentes"
+                      : "Digite o nome de uma ferramenta ou uma sigla."}
           </p>
         </div>
         {/* oxlint-disable jsx-a11y/prefer-tag-over-role -- Native selects cannot contain calculator links with modified-click behavior. */}
@@ -282,16 +289,29 @@ export function CalculatorQuickSearch({
         </div>
         {/* oxlint-enable jsx-a11y/prefer-tag-over-role */}
         {query.trim() && !results.length && !searchingSuggestions ? (
-          <button
-            type="button"
-            className="mx-4 mb-3 min-h-11 self-start rounded-md px-2 text-sm font-semibold text-sage-800 hover:underline dark:text-sage-200"
-            onClick={() => {
-              setSearch("");
-              inputRef.current?.focus();
-            }}
-          >
-            Limpar busca
-          </button>
+          <div className="mx-4 mb-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="min-h-11 rounded-md px-2 text-sm font-semibold text-sage-800 hover:underline dark:text-sage-200"
+              onClick={() => {
+                setSearch("");
+                inputRef.current?.focus();
+              }}
+            >
+              Limpar busca
+            </button>
+            {fuzzyFailed ? (
+              <button
+                type="button"
+                className="min-h-11 rounded-md px-2 text-sm font-medium text-clinical-muted hover:text-clinical-text hover:underline"
+                onClick={() => {
+                  void loadFuzzySearch().catch(() => {});
+                }}
+              >
+                Tentar sugestões novamente
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </dialog>
     </>
