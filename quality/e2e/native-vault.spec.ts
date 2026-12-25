@@ -58,11 +58,22 @@ async function initialize(page: Page, webUrl: string, administrator: string = ad
     page.getByRole("heading", { name: "Configurar cofre local", exact: true }),
   ).toBeVisible();
   await page.getByLabel("Nome completo", { exact: true }).fill(administrator);
-  await page.getByLabel("Senha mestra (mínimo 12 caracteres)", { exact: true }).fill(recovery);
-  await page.getByLabel("Confirmar senha mestra", { exact: true }).fill(recovery);
-  await page
-    .getByRole("button", { name: "Criar cofre e gerar chave de recuperação", exact: true })
-    .click();
+  const masterInput = page.getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true });
+  const confirmInput = page.getByLabel("Confirmar senha mestra", { exact: true });
+  const submitButton = page.getByRole("button", {
+    name: "Criar cofre e gerar chave de recuperação",
+    exact: true,
+  });
+  const overlong = "a".repeat(129);
+  await masterInput.fill(overlong);
+  await confirmInput.fill(overlong);
+  await expect(masterInput).toHaveValue(overlong);
+  await expect(confirmInput).toHaveValue(overlong);
+  await expect(page.getByRole("alert")).toContainText("no máximo 128 caracteres");
+  await expect(submitButton).toBeDisabled();
+  await masterInput.fill(recovery);
+  await confirmInput.fill(recovery);
+  await submitButton.click();
   await expect(
     page.getByRole("heading", { name: "Guarde sua Chave de Recuperação", exact: true }),
   ).toBeVisible();
@@ -71,6 +82,7 @@ async function initialize(page: Page, webUrl: string, administrator: string = ad
   await expect(page.getByRole("heading", { name: "Pacientes", exact: true })).toBeVisible();
 }
 async function createPatient(page: Page) {
+  await page.getByText("Cadastrar paciente", { exact: true }).click();
   await page.getByLabel("Nome completo", { exact: true }).fill(patientName);
   await page.getByLabel("Nascimento", { exact: true }).fill("01/01/1990");
   await page.getByLabel("CPF", { exact: true }).fill("52998224725");
@@ -161,10 +173,10 @@ test("native browser setup, patient corrections, audited search and lock never p
   await expect(page.getByRole("heading", { name: `Olá, ${adminName}`, exact: true })).toBeVisible();
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveCount(0);
   await page.getByLabel("Senha mestra do cofre", { exact: true }).fill("WRONG_SYNTHETIC_RECOVERY");
-  await page.getByRole("button", { name: "Abrir cofre", exact: true }).click();
+  await page.getByRole("button", { name: "Destrancar cofre", exact: true }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await page.getByLabel("Senha mestra do cofre", { exact: true }).fill(recovery);
-  await page.getByRole("button", { name: "Abrir cofre", exact: true }).click();
+  await page.getByRole("button", { name: "Destrancar cofre", exact: true }).click();
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveValue(patientName);
   await page.getByRole("button", { name: "Bloquear sessão", exact: true }).click();
   await expect(page.getByRole("heading", { name: adminName, exact: true })).toBeVisible();
@@ -200,7 +212,7 @@ test("native browser preserves a stale correction and removes private UI after l
   await page.getByRole("button", { name: "Recarregar cadastro" }).click();
   await expect(page.getByLabel("Telefone", { exact: true })).toHaveValue("11777777777");
   await context.setOffline(true);
-  await expect(page.getByRole("heading", { name: "Servidor indisponível" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sem conexão de rede" })).toBeVisible();
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveCount(0);
   await context.setOffline(false);
   await expect(page.getByLabel("Nome completo", { exact: true })).toHaveValue(patientName);
@@ -301,12 +313,16 @@ test("native browser changes recovery and access secrets through real cofre cont
     await page.getByRole("link", { name: "Cofre", exact: true }).click();
     await expect(page).toHaveURL(native.webUrl + "/settings?section=vault");
     await expect(page.getByRole("heading", { name: "Configurações", exact: true })).toBeVisible();
-    await page.getByLabel("Senha mestra atual", { exact: true }).fill(recovery);
-    await page.getByLabel("Nova senha mestra", { exact: true }).fill(recovery + "NEW");
+    await page
+      .getByLabel("Senha mestra atual (mínimo 12 caracteres)", { exact: true })
+      .fill(recovery);
+    await page
+      .getByLabel("Nova senha mestra (mínimo 12 caracteres)", { exact: true })
+      .fill(recovery + "NEW");
     await page.getByLabel("Confirmar nova senha mestra", { exact: true }).fill(recovery + "NEW");
     await page.getByRole("button", { name: "Trocar senha mestra", exact: true }).click();
     await expect(
-      page.getByRole("status").filter({ hasText: "Senha mestra atualizada com a mesma VMK." }),
+      page.getByRole("status").filter({ hasText: "Senha mestra atualizada." }),
     ).toBeVisible();
     expect(
       (
@@ -317,7 +333,9 @@ test("native browser changes recovery and access secrets through real cofre cont
     ).toBe(200);
     await page.getByRole("button", { name: "Perfil", exact: true }).click();
     await page.getByLabel("Senha atual", { exact: true }).fill(recovery);
-    await page.getByLabel("Nova senha", { exact: true }).fill(password + "NEW");
+    await page
+      .getByLabel("Nova senha (mínimo 8 caracteres)", { exact: true })
+      .fill(password + "NEW");
     await page.getByLabel("Confirmar nova senha", { exact: true }).fill(password + "NEW");
     const passwordResponse = page.waitForResponse(
       (response) => response.url() === native.apiUrl + "/api/auth/change-password",
@@ -336,10 +354,30 @@ test("native browser changes recovery and access secrets through real cofre cont
       page.getByRole("status").filter({ hasText: "Senha do perfil alterada." }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Cofre e segurança", exact: true }).click();
+    let delayVaultStatus = true;
+    await page.route(native.apiUrl + "/api/vault/status", async (route) => {
+      if (delayVaultStatus) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      await route.continue();
+    });
+    let delaySessionAfterUnlock = false;
+    await page.route(native.apiUrl + "/api/session", async (route) => {
+      if (delaySessionAfterUnlock) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      await route.continue();
+    });
     await page.getByRole("button", { name: "Trancar cofre", exact: true }).click();
     await page.getByLabel("Senha mestra do cofre", { exact: true }).fill(recovery + "NEW");
-    await page.getByRole("button", { name: "Abrir cofre", exact: true }).click();
+    delayVaultStatus = false;
+    delaySessionAfterUnlock = true;
+    await page.getByRole("button", { name: "Destrancar cofre", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings(?:\?|$)/u);
     await expect(page.getByRole("heading", { name: "Configurações", exact: true })).toBeVisible();
+    delaySessionAfterUnlock = false;
+    await page.unroute(native.apiUrl + "/api/vault/status");
+    await page.unroute(native.apiUrl + "/api/session");
     await page.keyboard.press("Control+l");
     await expect(page).toHaveURL(native.webUrl + "/login");
     await page.getByLabel("Senha do perfil", { exact: true }).fill(password + "NEW");

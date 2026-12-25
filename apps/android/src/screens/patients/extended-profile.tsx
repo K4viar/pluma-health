@@ -381,14 +381,7 @@ export function ExtendedProfile({
   }
   return (
     <>
-      <Section
-        title="Perfil ampliado"
-        description={
-          canWrite
-            ? "Revise as alterações antes de salvar o perfil."
-            : "Dados complementares do paciente."
-        }
-      >
+      <Section title="Perfil ampliado">
         {stale ? (
           <Banner tone="warning">
             O perfil foi alterado enquanto você editava. Suas alterações estão preservadas abaixo;

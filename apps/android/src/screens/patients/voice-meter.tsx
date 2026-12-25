@@ -75,10 +75,14 @@ export function VoiceLevelMeter({
           </Text>
         ) : null}
       </View>
-      {silentAlert && !compact ? (
-        <Banner tone="warning">
-          {`Sem captação de voz há ${silenceSeconds}s. Confira se o microfone não está obstruído ou mudo.`}
-        </Banner>
+      {!compact ? (
+        <View style={[styles.silenceSlot, active && styles.silenceSlotReserved]}>
+          {silentAlert ? (
+            <Banner tone="warning">
+              {`Sem captação de voz há ${silenceSeconds}s. Confira se o microfone não está obstruído ou mudo.`}
+            </Banner>
+          ) : null}
+        </View>
       ) : null}
     </View>
   );
@@ -90,5 +94,12 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   bars: { flexDirection: "row", alignItems: "center", gap: 3 },
   bar: { borderRadius: 999 },
-  label: { fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  label: {
+    fontSize: 12,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+    minWidth: 96,
+  },
+  silenceSlot: { width: "100%" },
+  silenceSlotReserved: { minHeight: 54 },
 });

@@ -4,12 +4,10 @@ import { Link } from "@tanstack/react-router";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { auditTypeLabel } from "@pluma/shared/audit-labels";
 import { useToast } from "@pluma/ui";
-import { FileClock } from "lucide-react";
 import { useState } from "react";
 import { getSession, listAuditEvents, queryKeys } from "../lib/api";
 import { ListSkeleton } from "../components/page-skeleton";
 import {
-  Badge,
   Button,
   EmptyState,
   Field,
@@ -146,52 +144,51 @@ export function AuditPage() {
         <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
           Auditoria
         </h1>
-        <p className="mt-1 text-sm text-clinical-muted">
-          Registro operacional das ações principais no prontuário local.
-        </p>
       </div>
 
       <Panel>
-        <SectionHeader
-          title="Eventos recentes"
-          action={<FileClock className="text-clinical-primary" size={20} />}
-        />
+        <SectionHeader title="Eventos recentes" />
         {events.length > 0 ? (
           <div className="mb-4 grid gap-3">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">
-              <Field label="Buscar eventos">
-                <Input
-                  type="search"
-                  placeholder="Buscar ação, registro ou ID..."
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </Field>
-              <Field label="Tipo de registro">
-                <Select
-                  value={entityFilter}
-                  onChange={(event) => setEntityFilter(event.target.value)}
-                >
-                  <option value="">Todos os tipos</option>
-                  {entityTypes.map((type) => (
-                    <option value={type} key={type}>
-                      {entityTypeLabels[type]}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Período">
-                <Select
-                  value={period.days}
-                  onChange={(event) => changePeriod(Number(event.target.value))}
-                >
-                  <option value={0}>Todos os períodos</option>
-                  <option value={1}>Hoje</option>
-                  <option value={7}>Últimos 7 dias</option>
-                  <option value={30}>Últimos 30 dias</option>
-                </Select>
-              </Field>
-            </div>
+            <details className="grid gap-3">
+              <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+                Buscar e filtrar
+              </summary>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">
+                <Field label="Buscar eventos">
+                  <Input
+                    type="search"
+                    placeholder="Buscar ação, registro ou ID..."
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </Field>
+                <Field label="Tipo de registro">
+                  <Select
+                    value={entityFilter}
+                    onChange={(event) => setEntityFilter(event.target.value)}
+                  >
+                    <option value="">Todos os tipos</option>
+                    {entityTypes.map((type) => (
+                      <option value={type} key={type}>
+                        {entityTypeLabels[type]}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Período">
+                  <Select
+                    value={period.days}
+                    onChange={(event) => changePeriod(Number(event.target.value))}
+                  >
+                    <option value={0}>Todos os períodos</option>
+                    <option value={1}>Hoje</option>
+                    <option value={7}>Últimos 7 dias</option>
+                    <option value={30}>Últimos 30 dias</option>
+                  </Select>
+                </Field>
+              </div>
+            </details>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="flex min-h-9 flex-wrap items-center gap-x-2 text-sm text-clinical-text">
                 <input
@@ -233,10 +230,8 @@ export function AuditPage() {
                       {auditTypeLabel(event.type)}
                     </span>
                     {isReadEvent(event) ? (
-                      <Badge>Leitura</Badge>
-                    ) : (
-                      <Badge tone="blue">Alteração</Badge>
-                    )}
+                      <span className="text-xs text-clinical-muted">Leitura</span>
+                    ) : null}
                   </div>
                   <time
                     dateTime={event.createdAt}

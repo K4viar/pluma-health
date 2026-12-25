@@ -14,7 +14,14 @@ import type { RevisionEntityType } from "@pluma/contracts/revision";
 import { patientExtendedProfileSchema } from "@pluma/contracts/clinical/workspace-ops";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { ScrollView, View, Text } from "react-native";
 import type { ScreenProps } from "../../navigation";
 import {
@@ -31,9 +38,11 @@ import {
   Message,
   Screen,
   Section,
+  SelectField,
   TabBar,
 } from "../../ui";
 import { useTheme } from "../../theme";
+import { Skeleton } from "../../skeleton";
 import { ConsultationPanel } from "./consultation";
 import { PatientDocumentsPanel } from "./documents";
 import { ExtendedProfile } from "./extended-profile";
@@ -190,7 +199,7 @@ function ClinicalHistory({
           />
         ))}
       </ScrollView>
-      {other.isPending && <Message activity="search">Carregando demais registros…</Message>}
+      {other.isPending && <Skeleton format="list" rows={2} />}
       {other.error && (
         <>
           <Message error>{other.error.message}</Message>
@@ -204,26 +213,51 @@ function ClinicalHistory({
         </>
       )}
       {filtered.length === 0 && other.isSuccess && (
-        <EmptyState icon="file-text" title="Nenhum registro encontrado">
-          Os registros do paciente aparecerão aqui.
+        <EmptyState
+          title="Nenhum registro encontrado"
+          action={
+            search.trim() || kind ? (
+              <Action
+                size="sm"
+                secondary
+                label="Limpar busca e filtro"
+                onPress={() => {
+                  setSearch("");
+                  setKind("");
+                  setLimit(20);
+                }}
+              />
+            ) : undefined
+          }
+        >
+          {search.trim() || kind
+            ? "Nenhum registro corresponde à busca ou ao filtro atual."
+            : "Os registros do paciente aparecerão aqui."}
         </EmptyState>
       )}
       {filtered.slice(0, limit).map((row) => (
-        <Section key={`${row.kind}:${row.id}`} title={row.kind}>
+        <Section
+          key={`${row.kind}:${row.id}`}
+          title={row.kind}
+          accessibilityLabel={
+            row.consultation
+              ? "Abrir atendimento: " + row.title
+              : row.print
+                ? "Prévia de impressão: " + row.title
+                : undefined
+          }
+          onPress={
+            row.consultation
+              ? () => inspect(row.id)
+              : row.print
+                ? () => {
+                    if (row.print) open({ name: "print", kind: row.print, id: row.id });
+                  }
+                : undefined
+          }
+        >
           <Message>{row.title}</Message>
           <Message>{labCollectionDateLabel(row.date)}</Message>
-          {row.consultation && (
-            <Action label="Abrir atendimento" secondary onPress={() => inspect(row.id)} />
-          )}
-          {row.print && (
-            <Action
-              label="Prévia de impressão"
-              secondary
-              onPress={() => {
-                if (row.print) open({ name: "print", kind: row.print, id: row.id });
-              }}
-            />
-          )}
         </Section>
       ))}
       {limit < filtered.length && (
@@ -294,6 +328,7 @@ function RevisionsPanel({
       ];
     },
   });
+  const [search, setSearch] = useState("");
   const history = useQuery({
     queryKey: ["chart", patient.id, "revisions", target.type, target.id],
     queryFn: () => hub.records.listClinicalRevisions(target.type, target.id),
@@ -312,19 +347,46 @@ function RevisionsPanel({
   return (
     <Section title="Revisões">
       {extra.error && <Message error>{extra.error.message}</Message>}
-      <ActionRow>
-        {targets.map((item) => (
-          <FilterChip
-            key={`${item.type}:${item.id}`}
-            label={item.label}
-            active={item.id === target.id && item.type === target.type}
-            onPress={() => {
-              setTarget(item);
-            }}
-          />
-        ))}
-      </ActionRow>
-      {history.isPending && <Message activity="load">Carregando revisões…</Message>}
+      <Field label="Buscar registro" value={search} onChangeText={setSearch} />
+      {[...new Set(targets.map((item) => item.type))].map((type) => {
+        const items = targets.filter(
+          (item) =>
+            item.type === type &&
+            item.label
+              .toLocaleLowerCase("pt-BR")
+              .includes(search.trim().toLocaleLowerCase("pt-BR")),
+        );
+        if (!items.length) return null;
+        return (
+          <Fragment key={type}>
+            <Message muted>
+              {{
+                patient: "Cadastro",
+                clinicalSummary: "Resumo clínico",
+                consultation: "Atendimentos",
+                vitalSigns: "Sinais vitais",
+                prescription: "Receitas",
+                examRequest: "Exames",
+                medicalCertificate: "Atestados",
+                patientSafetyEntry: "Segurança clínica",
+                labResult: "Resultados laboratoriais",
+                encounterDocument: "Documentos do atendimento",
+                examOrderItem: "Acompanhamento de exames",
+                patientCarePlan: "Plano longitudinal",
+              }[type] ?? type}
+            </Message>
+            {items.map((item) => (
+              <Action
+                key={`${item.type}:${item.id}`}
+                label={item.label}
+                secondary={!(item.id === target.id && item.type === target.type)}
+                onPress={() => setTarget(item)}
+              />
+            ))}
+          </Fragment>
+        );
+      })}
+      {history.isPending && <Skeleton format="list" rows={2} />}
       {history.error && <Message error>{history.error.message}</Message>}
       {history.data && (
         <RevisionEntries key={target.type + ":" + target.id} revisions={history.data.revisions} />
@@ -384,12 +446,15 @@ function RegistrationPanel(props: PatientPanelProps) {
         />
       </Section>
       <Section title="Grupos">
+        {groups.isPending && <Skeleton format="list" rows={2} />}
         {groups.error && <Message error>{groups.error.message}</Message>}
+        {groups.isSuccess && groups.data.groups.length === 0 && (
+          <Message muted>Nenhum grupo cadastrado.</Message>
+        )}
         {groups.data?.groups.map((item) => (
           <SwitchRow
             key={item.id}
             label={item.name}
-            description="Grupo de pacientes"
             value={item.patientIds.includes(patient.id)}
             disabled={!canEdit || assign.isPending}
             onValueChange={() => assign.mutate(item)}
@@ -397,6 +462,7 @@ function RegistrationPanel(props: PatientPanelProps) {
         ))}
         {assign.error && <Message error>{assign.error.message}</Message>}
       </Section>
+      {profile.isPending && <Skeleton format="detail" />}
       {profile.error && <Message error>{profile.error.message}</Message>}
       {profile.data && (
         <ExtendedProfile key={patient.id} props={props} profile={profile.data.profile} />
@@ -449,6 +515,7 @@ function ChartWorkspace({
     };
   }, []);
   const [selection, setSelection] = useState(encounterId);
+  const [moreTabs, setMoreTabs] = useState(false);
   const [headerDialog, setHeaderDialog] = useState<"return" | "safety" | "export">();
   const patientQuery = useQuery({
     queryKey: ["chart", patientId, "patient"],
@@ -474,7 +541,7 @@ function ChartWorkspace({
   });
   if (!canRead || !patient || patient.id !== patientId)
     return (
-      <Screen title="Prontuário">
+      <Screen title="Prontuário" hideTitle>
         {!canRead ? (
           <Message error>Acesso indisponível.</Message>
         ) : patientQuery.error ? (
@@ -488,7 +555,7 @@ function ChartWorkspace({
             />
           </>
         ) : (
-          <Message activity="search">Carregando prontuário…</Message>
+          <Skeleton format="detail" />
         )}
       </Screen>
     );
@@ -534,15 +601,15 @@ function ChartWorkspace({
             <Text style={{ color: colors.muted, fontSize: 13 }}>
               {[
                 formatDate(patient.dateOfBirth),
+                patient.dateOfBirth && Number.isFinite(formatAge(patient.dateOfBirth))
+                  ? `${formatAge(patient.dateOfBirth)} anos`
+                  : null,
                 patient.documentId ? formatCpf(patient.documentId) : "sem CPF",
                 patient.phone || "sem telefone",
               ]
                 .filter(Boolean)
                 .join(" · ")}
             </Text>
-            {patient.dateOfBirth && Number.isFinite(formatAge(patient.dateOfBirth)) ? (
-              <Badge tone="blue">{formatAge(patient.dateOfBirth)} anos</Badge>
-            ) : null}
             {active && (
               <Badge tone="green" dot>
                 Em atendimento
@@ -556,7 +623,7 @@ function ChartWorkspace({
               icon="clipboard-list"
               size="sm"
               secondary
-              label={active ? "Retomar atendimento" : "Atender"}
+              label={active ? "Retomar atendimento" : "Iniciar atendimento"}
               onPress={() => {
                 setSelection(active?.id);
                 setTab("consultation");
@@ -584,69 +651,84 @@ function ChartWorkspace({
               icon="send"
               size="sm"
               secondary
-              label="Exportar"
+              label="Exportar prontuário"
               onPress={() => setHeaderDialog("export")}
             />
           )}
         </ActionRow>
         {patient.notes ? <Banner tone="warning">{patient.notes}</Banner> : null}
-        {safety.isPending ? (
-          <Message muted activity="load">
-            Carregando informações de segurança…
-          </Message>
-        ) : safety.isError ? (
-          <Banner tone="danger">
-            Segurança clínica indisponível. Não prescreva até recarregar os alertas.
-          </Banner>
-        ) : (
-          <>
-            <ActionRow>
-              {(
-                [
-                  ["allergy", "Alergias", "red", summaryQuery.data?.clinicalSummary.allergies],
-                  ["alert", "Alertas", "amber", undefined],
+        {/* Faixa de segurança com altura reservada: alergias/alertas não
+            empurram abas e conteúdo quando chegam (F-30). */}
+        <View style={{ minHeight: 84, gap: 8 }}>
+          {safety.isPending ? (
+            <Skeleton format="list" rows={1} />
+          ) : safety.isError ? (
+            <Banner tone="danger">
+              Segurança clínica indisponível. Não prescreva até recarregar os alertas.
+            </Banner>
+          ) : (
+            <>
+              <ActionRow>
+                {(
                   [
-                    "problem",
-                    "Problemas",
-                    "blue",
-                    summaryQuery.data?.clinicalSummary.activeProblems,
-                  ],
-                  [
-                    "medication",
-                    "Medicamentos",
-                    "green",
-                    summaryQuery.data?.clinicalSummary.currentMedications,
-                  ],
-                ] as const
-              ).map(([category, label, tone, summaryFallback]) => {
-                const entries = safety.data.entries.filter(
-                  (entry) =>
-                    entry.patientId === patientId &&
-                    entry.status === "active" &&
-                    entry.category === category,
-                );
-                const emptyText = summaryFallback?.trim()
-                  ? "ver resumo (sem item estruturado)"
-                  : "sem registro";
-                return (
-                  <Badge key={category} tone={tone}>
-                    {label}:{" "}
-                    {entries.length ? entries.map((entry) => entry.label).join(", ") : emptyText}
-                  </Badge>
-                );
-              })}
-            </ActionRow>
-            {canWrite ? (
-              <Action
-                icon="triangle-alert"
-                size="sm"
-                variant="ghost"
-                label="Adicionar segurança"
-                onPress={() => setHeaderDialog("safety")}
-              />
-            ) : null}
-          </>
-        )}
+                    ["allergy", "Alergias", "red", summaryQuery.data?.clinicalSummary.allergies],
+                    ["alert", "Alertas", "amber", undefined],
+                    [
+                      "problem",
+                      "Problemas",
+                      "blue",
+                      summaryQuery.data?.clinicalSummary.activeProblems,
+                    ],
+                    [
+                      "medication",
+                      "Medicamentos",
+                      "green",
+                      summaryQuery.data?.clinicalSummary.currentMedications,
+                    ],
+                  ] as const
+                ).map(([category, label, tone, summaryFallback]) => {
+                  const entries = safety.data.entries.filter(
+                    (entry) =>
+                      entry.patientId === patientId &&
+                      entry.status === "active" &&
+                      entry.category === category,
+                  );
+                  const emptyText = summaryFallback?.trim()
+                    ? "ver resumo (sem item estruturado)"
+                    : "sem registro";
+                  const text = `${label}: ${
+                    entries.length ? entries.map((entry) => entry.label).join(", ") : emptyText
+                  }`;
+                  return entries.length && (category === "allergy" || category === "alert") ? (
+                    <Badge key={category} tone={tone}>
+                      {text}
+                    </Badge>
+                  ) : (
+                    <Text
+                      key={category}
+                      style={{
+                        color: entries.length ? colors.text : colors.muted,
+                        fontSize: 13,
+                        fontWeight: entries.length ? "600" : "400",
+                      }}
+                    >
+                      {text}
+                    </Text>
+                  );
+                })}
+              </ActionRow>
+              {canWrite ? (
+                <Action
+                  icon="triangle-alert"
+                  size="sm"
+                  variant="ghost"
+                  label="Adicionar alergia ou alerta"
+                  onPress={() => setHeaderDialog("safety")}
+                />
+              ) : null}
+            </>
+          )}
+        </View>
       </Section>
       {headerDialog === "return" && canWrite ? (
         <Dialog
@@ -668,7 +750,7 @@ function ChartWorkspace({
       )}
       {headerDialog === "safety" && canWrite && safety.isSuccess ? (
         <Dialog
-          title="Adicionar segurança"
+          title="Adicionar alergia ou alerta"
           subtitle={patient.fullName}
           onClose={() => setHeaderDialog(undefined)}
         >
@@ -677,14 +759,28 @@ function ChartWorkspace({
       ) : null}
       <TabBar
         label="Seções do prontuário"
-        tabs={tabs.map(([id, label]) => ({ id, label }))}
+        tabs={[
+          ...tabs
+            .filter(
+              ([id]) =>
+                moreTabs ||
+                ["summary", "consultation", "prescriptions", "exams", "documents"].includes(id) ||
+                id === tab,
+            )
+            .map(([id, label]) => ({ id, label })),
+        ]}
         value={tab}
         onChange={setTab}
+      />
+      <Action
+        label={moreTabs ? "Recolher seções" : "Mais seções"}
+        secondary
+        onPress={() => setMoreTabs(!moreTabs)}
       />
       <InterruptedPrivateDraftNotice props={props} />
       {!contextReady &&
         (context.reason === "loading" || (context.reason === "stale" && records.isFetching) ? (
-          <Message activity="load">Carregando contexto do atendimento…</Message>
+          <Skeleton format="detail" />
         ) : (
           <>
             <Message error>Não foi possível confirmar o atendimento deste paciente.</Message>
@@ -698,28 +794,27 @@ function ChartWorkspace({
           </>
         ))}
       {tab === "summary" && contextReady && (
-        <OverviewPanel key={contextKey} {...props} consultations={consultations} />
+        <OverviewPanel
+          key={contextKey}
+          {...props}
+          consultations={consultations}
+          onOpenExams={() => setTab("exams")}
+        />
       )}
       {tab === "timeline" && contextReady && (
         <ClinicalHistory props={props} consultations={consultations} inspect={inspect} />
       )}
       {tab === "consultation" && contextReady && (
         <>
-          {consultations.length > 0 && (
-            <ScrollView
-              horizontal
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ gap: 8 }}
-            >
-              {consultations.map((item) => (
-                <Action
-                  key={item.id}
-                  label={item.title || item.consultationDate}
-                  secondary={selected?.id !== item.id}
-                  onPress={() => inspect(item.id)}
-                />
-              ))}
-            </ScrollView>
+          {consultations.length > 1 && (
+            <SelectField
+              label="Atendimento"
+              value={selected?.id ?? ""}
+              onChange={inspect}
+              options={consultations.map(
+                (item) => [item.id, item.title || item.consultationDate] as const,
+              )}
+            />
           )}
           {selection && !selected ? (
             <Message error>O atendimento não pertence a este prontuário ou foi arquivado.</Message>

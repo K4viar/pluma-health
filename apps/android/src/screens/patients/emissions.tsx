@@ -34,7 +34,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatUserError } from "@pluma/shared/errors";
 import { Schema } from "effect";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import type {
   DocumentReviewResult,
   DocumentTarget,
@@ -48,7 +48,9 @@ import {
   reviewIdentityCheck,
   reviewOptionsError,
 } from "@pluma/client-runtime/document-review-ui";
-import { CanonicalDocumentReview, DocumentReviewOptions } from "./document-review-ui";
+import { DocumentReviewOptions, EmissionReviewStep } from "./document-review-ui";
+import { FeedbackSlot, useSuccessNotice } from "../../feedback";
+import { Skeleton } from "../../skeleton";
 import { stableJsonStringify } from "@pluma/shared/json";
 import {
   type DraftMedication,
@@ -67,7 +69,8 @@ import {
   canApplyObservedMedicationEdit,
   legacyMedicationDraftLineage,
 } from "@pluma/client-runtime/rx-editor";
-import { Action, ActionRow, Field, Message, Section } from "../../ui";
+import { Action, Field, Message, Section } from "../../ui";
+import { Choices } from "../controls";
 import { RxLibrary } from "./rx-library";
 import type { PatientPanelProps } from "./types";
 
@@ -108,6 +111,7 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
     queryFn: () => hub.records.listPatientSafetyEntries(patient.id),
   });
   const draft = usePrivateForm(props, "prescription", prescriptionDraftFields);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const data = draft.value;
   const rows = data ? restoreMedicationRows(data.form.medications, data.form.requestId) : null;
   const form: PrescriptionDraft | null =
@@ -200,6 +204,7 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
   const [options, setOptions] = useState(initialReviewOptions);
   const confirmation = useRef<ConfirmDocumentReview | null>(null);
   const [reason, setReason] = useState("");
+  const [ack, setAck] = useState(false);
   const subject = {
     name: patient.fullName,
     cpf: patient.documentId,
@@ -262,6 +267,7 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
         : undefined,
     );
   };
+  const success = useSuccessNotice();
   const preview = useMutation({
     mutationFn: async ({
       candidate,
@@ -334,6 +340,7 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       if (liveIntent.current === result.intent) {
         setReview(result);
         setReason("");
+        setAck(false);
       }
     },
   });
@@ -342,6 +349,8 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       assertIntent(reviewed.intent);
       draft.assertPreparedReview(reviewed.source, reviewed.result.snapshot.editorScope);
       if (reviewed.result.status !== "reviewable") throw new Error("Emissão bloqueada.");
+      if (reviewed.warnings.length && (!ack || reason.trim().length < 5))
+        throw new Error("Confirme os alertas e a decisão clínica.");
       if (
         stableJsonStringify(targetForReview()) !==
         stableJsonStringify(reviewed.result.snapshot.target)
@@ -361,6 +370,7 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       draft.consumed(reviewed.source);
     },
     onSuccess: async () => {
+      success.show(editing ? "Alteração da receita salva" : "Receita emitida");
       setReview(undefined);
       await queries.invalidateQueries({ queryKey: key });
     },
@@ -417,14 +427,18 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       )}
       <Message muted>{prescriptionDispensationNotice}</Message>
       <RxLibrary hub={hub} patient={patient} encounter={encounter} canWrite={canWrite} />
-      {records.isPending && <Message activity="load">Carregando receitas…</Message>}
+      <FeedbackSlot success={success.notice} />
+      {records.isPending && <Skeleton format="list" rows={2} />}
       {records.error && <Message error>{records.error.message}</Message>}
+      {records.isSuccess && records.data.prescriptions.length === 0 && (
+        <Message muted>Nenhuma receita registrada.</Message>
+      )}
       {records.data?.prescriptions.map((item) => (
         <Section key={item.id}>
           <Message muted>Receita de {formatDateTime(item.createdAt)}</Message>
           <Message>{item.medications.map((med) => med.medicationName).join(", ")}</Message>
           <Action
-            label="Abrir documento e opções de entrega"
+            label="Abrir documento e opções de entrega da receita"
             secondary
             onPress={() => open({ name: "print", kind: "prescription", id: item.id })}
           />
@@ -571,7 +585,8 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
           />
           {optionsError && <Message>{optionsError}</Message>}
           <Action
-            label="Revisar receita"
+            label={preview.isPending ? "Preparando revisão…" : "Revisar receita"}
+            loading={preview.isPending}
             disabled={
               busy ||
               Boolean(optionsError) ||
@@ -584,10 +599,14 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
             }
           />
           <Action
-            label="Cancelar"
+            label={
+              confirmDiscard ? "Confirmar descarte do rascunho" : "Descartar rascunho da receita"
+            }
             secondary
             disabled={preview.isPending || issue.isPending}
             onPress={() => {
+              if (!confirmDiscard) return setConfirmDiscard(true);
+              setConfirmDiscard(false);
               resetSelection();
               void draft.clear().catch(() => undefined);
             }}
@@ -596,39 +615,35 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
         </>
       )}
       {currentReview && (
-        <Section title="Conferir receita">
-          <CanonicalDocumentReview review={currentReview.result} />
-          {currentReview.result.status === "reviewable" && currentReview.warnings.length > 0 && (
-            <Field
-              label="Justificativa clínica após revisar os alertas"
-              multiline
-              value={reason}
-              editable={!busy && issue.variables?.requestId !== currentReview.requestId}
-              onChangeText={setReason}
-            />
-          )}
-          {issue.error && <Message error>{issue.error.message}</Message>}
-          {currentReview.result.status === "reviewable" && (
-            <Action
-              label={editing ? "Confirmar alteração" : "Confirmar emissão"}
-              disabled={
-                busy ||
-                !safety.isSuccess ||
-                (currentReview.warnings.length > 0 && reason.trim().length < 5)
-              }
-              onPress={() => issue.mutate(currentReview)}
-            />
-          )}
-          <Action
-            label="Voltar e corrigir"
-            secondary
-            disabled={preview.isPending || issue.isPending}
-            onPress={() => {
-              setReview(undefined);
-              setReason("");
-            }}
-          />
-        </Section>
+        <EmissionReviewStep
+          review={currentReview.result}
+          warnings={currentReview.result.status === "reviewable" ? currentReview.warnings : []}
+          ack={ack}
+          onAck={setAck}
+          reason={reason}
+          onReason={setReason}
+          reasonLabel="Justificativa clínica após revisar os alertas"
+          confirmLabel={
+            currentReview.result.status !== "reviewable"
+              ? null
+              : issue.isPending
+                ? editing
+                  ? "Salvando alteração…"
+                  : "Emitindo receita…"
+                : editing
+                  ? "Confirmar alteração"
+                  : "Confirmar emissão"
+          }
+          confirmDisabled={busy || !safety.isSuccess}
+          pending={preview.isPending || issue.isPending}
+          error={issue.error ? issue.error.message : null}
+          onConfirm={() => issue.mutate(currentReview)}
+          onBack={() => {
+            setReview(undefined);
+            setReason("");
+            setAck(false);
+          }}
+        />
       )}
     </Section>
   );
@@ -652,6 +667,7 @@ export function ExamsPanel(props: PatientPanelProps) {
     enabled: canWrite,
   });
   const draft = usePrivateForm(props, "examRequest", examDraftFields);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const data = draft.value;
   const editing = data?.editingId
     ? list.data?.examRequests.find((r) => r.id === data.editingId)
@@ -775,18 +791,24 @@ export function ExamsPanel(props: PatientPanelProps) {
     );
   return (
     <>
-      <ExamTrackingPanel key={patient.id} {...props} orders={list.data?.examRequests ?? []} />
+      {!list.isPending && (
+        <ExamTrackingPanel key={patient.id} {...props} orders={list.data?.examRequests ?? []} />
+      )}
       <Section title="Solicitações de exames">
         {draft.notice}
         {stale && <Message error>O documento ou o contexto mudou. Revise a versão atual.</Message>}
+        {list.isPending && <Skeleton format="list" rows={2} />}
         {list.error && <Message error>{list.error.message}</Message>}
+        {list.isSuccess && list.data.examRequests.length === 0 && (
+          <Message muted>Nenhuma solicitação de exames registrada.</Message>
+        )}
         {list.data?.examRequests.map((item) => (
           <Section key={item.id}>
             <Message muted>Solicitação de {formatDateTime(item.createdAt)}</Message>
             <Message>{item.requestedExams.join(", ")}</Message>
             <Message>{item.clinicalIndication}</Message>
             <Action
-              label="Abrir documento e opções de entrega"
+              label="Abrir documento e opções de entrega da solicitação de exames"
               secondary
               onPress={() => open({ name: "print", kind: "examRequest", id: item.id })}
             />
@@ -807,9 +829,12 @@ export function ExamsPanel(props: PatientPanelProps) {
             <Action label="Solicitar exames" onPress={() => start(null)} />
           </>
         )}
-        {data && (
+        {data && review.step}
+        {data && !review.active && (
           <>
-            {review.dialog}
+            {library.error && (
+              <Message error>Não foi possível carregar os modelos de exames.</Message>
+            )}
             {library.data?.templates.flatMap((t) => {
               const preset = t.workflow;
               return preset?.kind === "exam_request" && !t.purposeTemplate
@@ -892,7 +917,8 @@ export function ExamsPanel(props: PatientPanelProps) {
             {optionsError && <Message error>{optionsError}</Message>}
             {review.error && <Message error>{review.error}</Message>}
             <Action
-              label="Revisar solicitação"
+              label={review.pending ? "Preparando revisão…" : "Revisar solicitação"}
+              loading={review.pending}
               disabled={
                 !editable ||
                 !target ||
@@ -904,10 +930,16 @@ export function ExamsPanel(props: PatientPanelProps) {
               onPress={review.prepare}
             />
             <Action
-              label="Cancelar"
+              label={
+                confirmDiscard
+                  ? "Confirmar descarte do rascunho"
+                  : "Descartar rascunho da solicitação"
+              }
               secondary
               disabled={review.pending}
               onPress={() => {
+                if (!confirmDiscard) return setConfirmDiscard(true);
+                setConfirmDiscard(false);
                 void draft.clear().catch(() => undefined);
               }}
             />
@@ -927,6 +959,7 @@ export function CertificatesPanel(props: PatientPanelProps) {
     queryFn: () => hub.documents.listCertificates(patient.id),
   });
   const draft = usePrivateForm(props, "medicalCertificate", certificateDraftFields);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const data = draft.value;
   const editing = data?.editingId
     ? list.data?.medicalCertificates.find((r) => r.id === data.editingId)
@@ -1060,48 +1093,50 @@ export function CertificatesPanel(props: PatientPanelProps) {
     <Section title="Atestados">
       {draft.notice}
       {stale && <Message error>O documento ou o contexto mudou. Revise a versão atual.</Message>}
+      {list.isPending && <Skeleton format="list" rows={2} />}
       {list.error && <Message error>{list.error.message}</Message>}
+      {list.isSuccess && list.data.medicalCertificates.length === 0 && (
+        <Message muted>Nenhum atestado registrado.</Message>
+      )}
       {list.data?.medicalCertificates.map((item) => (
-        <Section key={item.id}>
+        <Fragment key={item.id}>
           <Message>{item.body}</Message>
           <Action
-            label="Abrir documento e opções de entrega"
+            label="Abrir documento e opções de entrega do atestado"
             secondary
             onPress={() => open({ name: "print", kind: "certificate", id: item.id })}
           />
           {canWrite && draft.ready && !data && (
             <Action label="Editar com revisão" secondary onPress={() => start(item)} />
           )}
-        </Section>
+        </Fragment>
       ))}
       {canWrite && draft.ready && !data && (
         <Action label="Novo atestado" onPress={() => start(null)} />
       )}
-      {data && (
+      {data && review.step}
+      {data && !review.active && (
         <>
-          {review.dialog}
-          <ActionRow>
-            {certificateTypes.map(([value, label]) => (
-              <Action
-                key={value}
-                size="sm"
-                label={label}
-                secondary={value !== purpose.kind}
-                disabled={!editable || !!editing}
-                onPress={() => {
-                  change({
-                    certificateType: value,
-                    purpose: emptyCertificatePurpose(value),
-                    body: "",
-                    startDate: null,
-                    durationDays: null,
-                    daysText: "",
-                  });
-                  setOptions(initialReviewOptions());
-                }}
-              />
-            ))}
-          </ActionRow>
+          {purpose.kind !== "internal_legacy" && (
+            <Choices
+              label="Tipo de atestado"
+              variant="segmented"
+              disabled={!editable || !!editing}
+              values={certificateTypes}
+              value={purpose.kind}
+              change={(value) => {
+                change({
+                  certificateType: value,
+                  purpose: emptyCertificatePurpose(value),
+                  body: "",
+                  startDate: null,
+                  durationDays: null,
+                  daysText: "",
+                });
+                setOptions(initialReviewOptions());
+              }}
+            />
+          )}
           <CertificatePurposeFields
             purpose={purpose}
             onChange={(value) => change({ purpose: value })}
@@ -1138,7 +1173,8 @@ export function CertificatesPanel(props: PatientPanelProps) {
           {optionsError && <Message error>{optionsError}</Message>}
           {review.error && <Message error>{review.error}</Message>}
           <Action
-            label="Revisar atestado"
+            label={review.pending ? "Preparando revisão…" : "Revisar atestado"}
+            loading={review.pending}
             disabled={
               !editable ||
               !target ||
@@ -1150,10 +1186,14 @@ export function CertificatesPanel(props: PatientPanelProps) {
             onPress={review.prepare}
           />
           <Action
-            label="Cancelar"
+            label={
+              confirmDiscard ? "Confirmar descarte do rascunho" : "Descartar rascunho do atestado"
+            }
             secondary
             disabled={review.pending}
             onPress={() => {
+              if (!confirmDiscard) return setConfirmDiscard(true);
+              setConfirmDiscard(false);
               void draft.clear().catch(() => undefined);
             }}
           />

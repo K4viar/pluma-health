@@ -18,7 +18,7 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
   try {
     await page.reload();
     await discoveryRequested.promise;
-    await expect(page.getByText("Conferindo o estado do armazenamento local...")).toBeVisible();
+    await expect(page.getByText("Conferindo o cofre local...")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Painel do dia" })).toHaveCount(0);
   } finally {
     allowDiscovery.resolve();
@@ -28,7 +28,7 @@ test("first admin can complete setup and reach the local dashboard", async ({ pa
   await expectNoSeriousAccessibilityViolations(page);
 
   await page.getByRole("button", { name: "Ajuda", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Ajuda rápida" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ajuda e atalhos" })).toBeVisible();
   await page.keyboard.press("Escape");
 
   const initial: LocalResourcesStatus = {

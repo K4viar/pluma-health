@@ -10,11 +10,11 @@ import {
   EmptyState,
   Field,
   Input,
-  LoadingNotice,
   Panel,
   SectionHeader,
   Textarea,
 } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { type PublicMcpServer, workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 
 export function McpPanel() {
@@ -43,15 +43,21 @@ export function McpPanel() {
           </Button>
         }
       />
-      {(list.error || test.error || remove.error) && (
-        <p role="alert" className="mb-3 text-sm">
-          {list.error?.message ?? test.error?.message ?? remove.error?.message}
-        </p>
-      )}
+      <ErrorNotice
+        error={list.error}
+        message="Não foi possível carregar os servidores MCP."
+        onRetry={() => void list.refetch()}
+        className="mb-3"
+      />
+      <ErrorNotice
+        error={test.error ?? remove.error}
+        message="Não foi possível concluir a operação no servidor MCP."
+        className="mb-3"
+      />
       {!list.error &&
         !list.data?.servers.length &&
         (list.isPending ? (
-          <LoadingNotice kind="load">Carregando servidores...</LoadingNotice>
+          <RowsSkeleton label="Carregando servidores" rows={3} />
         ) : (
           <EmptyState>Nenhum servidor configurado.</EmptyState>
         ))}
@@ -65,21 +71,13 @@ export function McpPanel() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Server size={16} className="text-clinical-muted" />
                     <strong className="break-all">{server.name}</strong>
-                    <Badge
-                      tone={
-                        server.lastTestStatus === "ok"
-                          ? "green"
-                          : server.lastTestStatus === "error"
-                            ? "red"
-                            : "slate"
-                      }
-                    >
-                      {server.lastTestStatus === "ok"
-                        ? "Conexão verificada"
-                        : server.lastTestStatus === "error"
-                          ? "Falha na conexão"
-                          : "Não testado"}
-                    </Badge>
+                    {server.lastTestStatus === "error" ? (
+                      <Badge tone="red">Falha na conexão</Badge>
+                    ) : (
+                      <span className="text-xs text-clinical-muted">
+                        {server.lastTestStatus === "ok" ? "Conexão verificada" : "Não testado"}
+                      </span>
+                    )}
                     {!server.active && <Badge>Inativo</Badge>}
                   </div>
                   <p className="mt-1 break-all text-sm text-clinical-muted">{server.url}</p>
@@ -278,11 +276,10 @@ function McpDialog({ server, onClose }: { server: PublicMcpServer | null; onClos
             />
           </Field>
         )}
-        {save.error && (
-          <p role="alert" className="text-sm">
-            {save.error.message}
-          </p>
-        )}
+        <ErrorNotice
+          error={save.error}
+          message="Não foi possível salvar o servidor MCP. Confira os dados e tente novamente."
+        />
         {save.data && (
           <output className="block text-sm">
             <span className="block">{save.data.server.lastTestMessage}</span>
@@ -294,6 +291,9 @@ function McpDialog({ server, onClose }: { server: PublicMcpServer | null; onClos
           </output>
         )}
         <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="secondary" disabled={save.isPending} onClick={onClose}>
+            Cancelar
+          </Button>
           <Button type="submit" disabled={!name.trim() || !url.trim() || save.isPending}>
             Salvar servidor
           </Button>

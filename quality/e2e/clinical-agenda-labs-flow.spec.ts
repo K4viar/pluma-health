@@ -128,7 +128,8 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await expect(appointmentCard.getByText("22:30", { exact: true })).toBeVisible();
   await expectNoSeriousAccessibilityViolations(page);
 
-  await appointmentCard.getByRole("button", { name: "Remarcar" }).click();
+  await appointmentCard.getByRole("button", { name: /Mais ações do agendamento/u }).click();
+  await appointmentCard.getByRole("menuitem", { name: "Remarcar" }).click();
   await expect(appointmentCard.getByLabel("Data e hora", { exact: true })).toBeFocused();
   await appointmentCard.getByLabel("Duração (min)").fill("45");
   await appointmentCard.getByLabel("Motivo", { exact: true }).fill("Retorno confirmado");
@@ -208,7 +209,7 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await expect(
     page.getByText("História clínica sintética", { exact: true }).filter({ visible: true }),
   ).toBeVisible();
-  await page.getByText("Gerenciar exames laboratoriais", { exact: true }).click();
+  await page.getByRole("link", { name: "Ir para exames", exact: true }).click();
   const labsPanel = page
     .getByRole("heading", { name: "Exames laboratoriais", exact: true })
     .locator("xpath=ancestor::section[1]");
@@ -223,7 +224,7 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await labItem.getByLabel("Motivo da correção").fill("Retificação conforme laudo oficial");
   await labItem.getByRole("button", { name: "Salvar correção" }).click();
   await expect(labsPanel.getByText("1,6 mg/dL")).toBeVisible();
-  await page.getByText("Gerenciar exames laboratoriais", { exact: true }).click();
+  await page.getByRole("tab", { name: "Resumo", exact: true }).click();
   await expect(page.getByRole("button", { name: "Registrar resultado", exact: true })).toBeHidden();
   await expect(
     page.getByText("1,6 mg/dL", { exact: true }).filter({ visible: true }),
@@ -327,7 +328,8 @@ test("rescheduling verifies homonym identity and explicitly accepts the current 
   const card = page
     .getByRole("article", { name: "Agendamento de " + fullName })
     .filter({ hasText: "Horário sintético A" });
-  await card.getByRole("button", { name: "Remarcar" }).click();
+  await card.getByRole("button", { name: /Mais ações do agendamento/u }).click();
+  await card.getByRole("menuitem", { name: "Remarcar" }).click();
   const search = card.getByLabel("Paciente vinculado");
   const save = card.getByRole("button", { name: "Salvar alteração" });
   await search.fill("Nome ainda não selecionado");

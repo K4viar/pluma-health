@@ -1,7 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import type { Hub } from "../../hub";
 import { documentLayoutListSchema } from "@pluma/contracts/clinical/document-review";
-import { Action, ActionRow, Field, Message, Section, SelectField } from "../../ui";
+import {
+  Action,
+  Field,
+  Message,
+  Section,
+  SegmentedControl,
+  SelectField,
+  SwitchRow,
+} from "../../ui";
 import {
   canonicalReviewSections,
   documentModeLabels,
@@ -11,7 +20,11 @@ import {
 import type { DocumentMode, DocumentReviewResult } from "@pluma/contracts/clinical/document-review";
 import { keyedContent } from "../../list-content";
 
-const modes: readonly DocumentMode[] = ["clinical_record", "paper", "electronic_candidate"];
+const modeOptions: ReadonlyArray<readonly [DocumentMode, string]> = [
+  ["clinical_record", "Registro interno"],
+  ["paper", "Papel"],
+  ["electronic_candidate", "Eletrônico"],
+];
 
 export function DocumentReviewOptions({
   hub,
@@ -46,101 +59,104 @@ export function DocumentReviewOptions({
         item.sourceHead === options.layout.sourceHead,
     );
   const checked = !!subject.sourceHead && options.checkedDemographicsHead === subject.sourceHead;
+  const [moreOpen, setMoreOpen] = useState(false);
   return (
     <Section title="Modalidade da emissão">
+      <SegmentedControl
+        label="Modalidade da emissão"
+        options={modeOptions}
+        value={options.mode}
+        disabled={disabled}
+        onChange={(mode) =>
+          update({
+            mode,
+            layout: null,
+            checkedDemographicsHead: null,
+            requesterChecked: false,
+            companionChecked: false,
+          })
+        }
+      />
       <Message>{documentModeLabels[options.mode]}</Message>
-      <ActionRow>
-        {modes.map((mode) => (
-          <Action
-            key={mode}
-            label={documentModeLabels[mode]}
-            secondary={mode !== options.mode}
-            disabled={disabled}
-            onPress={() =>
-              update({
-                mode,
-                layout: null,
-                checkedDemographicsHead: null,
-                requesterChecked: false,
-                companionChecked: false,
-              })
-            }
-          />
-        ))}
-      </ActionRow>
       {options.mode !== "clinical_record" && (
         <>
-          <SelectField
-            label="Timbrado decorativo (opcional)"
-            options={[
-              ["", "Sem timbrado adicional"] as const,
-              ...(staleLayout
-                ? [["__stale", "Timbrado alterado; escolha novamente"] as const]
-                : []),
-              ...available.map(
-                (item) => [item.letterheadId, item.name + " · " + item.clinicName] as const,
-              ),
-            ]}
-            value={staleLayout ? "__stale" : (options.layout?.letterheadId ?? "")}
+          <Action
+            secondary
             disabled={disabled}
-            onChange={(value) => {
-              if (value !== "__stale")
-                update({ layout: available.find((item) => item.letterheadId === value) ?? null });
-            }}
+            label={moreOpen ? "Recolher mais opções" : "Mais opções"}
+            onPress={() => setMoreOpen(!moreOpen)}
           />
-          {options.layout && (
-            <Message muted>
-              {(options.layout.hasLogo ? "Com logomarca" : "Sem logomarca") +
-                " · margem " +
-                options.layout.marginMm +
-                " mm. Identidade médica vem do perfil conferido, não do timbrado."}
-            </Message>
-          )}
-          {staleLayout && (
-            <Message error>
-              O timbrado selecionado mudou. Escolha novamente antes de revisar.
-            </Message>
-          )}
-          {layouts.error && (
+          {(moreOpen || options.layout || staleLayout) && (
             <>
-              <Message error>
-                Não foi possível consultar timbrados. Você pode usar o documento sem decoração.
-              </Message>
-              <Action
-                label="Tentar novamente"
-                secondary
+              <SelectField
+                label="Timbrado decorativo (opcional)"
+                options={[
+                  ["", "Sem timbrado adicional"] as const,
+                  ...(staleLayout
+                    ? [["__stale", "Timbrado alterado; escolha novamente"] as const]
+                    : []),
+                  ...available.map(
+                    (item) => [item.letterheadId, item.name + " · " + item.clinicName] as const,
+                  ),
+                ]}
+                value={staleLayout ? "__stale" : (options.layout?.letterheadId ?? "")}
                 disabled={disabled}
-                onPress={() => void layouts.refetch()}
+                onChange={(value) => {
+                  if (value !== "__stale")
+                    update({
+                      layout: available.find((item) => item.letterheadId === value) ?? null,
+                    });
+                }}
               />
+              {options.layout && (
+                <Message muted>
+                  {(options.layout.hasLogo ? "Com logomarca" : "Sem logomarca") +
+                    " · margem " +
+                    options.layout.marginMm +
+                    " mm. Identidade médica vem do perfil conferido, não do timbrado."}
+                </Message>
+              )}
+              {staleLayout && (
+                <Message error>
+                  O timbrado selecionado mudou. Escolha novamente antes de revisar.
+                </Message>
+              )}
+              {layouts.error && (
+                <>
+                  <Message error>
+                    Não foi possível consultar timbrados. Você pode usar o documento sem decoração.
+                  </Message>
+                  <Action
+                    label="Tentar novamente"
+                    secondary
+                    disabled={disabled}
+                    onPress={() => void layouts.refetch()}
+                  />
+                </>
+              )}
             </>
           )}
           <Message>{`Paciente: ${subject.name} · CPF ${subject.cpf ?? "Não informado"}`}</Message>
-          <Action
-            secondary
+          <SwitchRow
+            label="Conferi documento com foto e CPF do paciente"
+            value={checked}
             disabled={disabled || !subject.sourceHead}
-            label={
-              checked
-                ? "Desmarcar conferência do paciente"
-                : "Conferi documento com foto e CPF do paciente"
+            onValueChange={(value) =>
+              update({ checkedDemographicsHead: value ? subject.sourceHead : null })
             }
-            onPress={() => update({ checkedDemographicsHead: checked ? null : subject.sourceHead })}
           />
-          <ActionRow>
-            <Action
-              label="O próprio paciente"
-              secondary={options.requesterKind !== "self"}
-              disabled={disabled}
-              onPress={() => update({ requesterKind: "self", requesterChecked: false })}
-            />
-            <Action
-              label="Representante legal"
-              secondary={options.requesterKind !== "legal_representative"}
-              disabled={disabled}
-              onPress={() =>
-                update({ requesterKind: "legal_representative", requesterChecked: false })
-              }
-            />
-          </ActionRow>
+          <SegmentedControl
+            label="Quem solicita o documento"
+            options={
+              [
+                ["self", "O próprio paciente"],
+                ["legal_representative", "Representante legal"],
+              ] as const
+            }
+            value={options.requesterKind}
+            disabled={disabled}
+            onChange={(requesterKind) => update({ requesterKind, requesterChecked: false })}
+          />
           {options.requesterKind === "legal_representative" && (
             <>
               <Field
@@ -155,15 +171,11 @@ export function DocumentReviewOptions({
                 editable={!disabled}
                 onChangeText={(requesterCpf) => update({ requesterCpf, requesterChecked: false })}
               />
-              <Action
-                secondary
+              <SwitchRow
+                label="Conferi documento com foto, CPF e representação legal"
+                value={options.requesterChecked}
                 disabled={disabled}
-                label={
-                  options.requesterChecked
-                    ? "Desmarcar conferência do representante"
-                    : "Conferi documento com foto, CPF e representação legal"
-                }
-                onPress={() => update({ requesterChecked: !options.requesterChecked })}
+                onValueChange={(requesterChecked) => update({ requesterChecked })}
               />
             </>
           )}
@@ -181,15 +193,11 @@ export function DocumentReviewOptions({
                 editable={!disabled}
                 onChangeText={(companionCpf) => update({ companionCpf, companionChecked: false })}
               />
-              <Action
-                secondary
+              <SwitchRow
+                label="Conferi documento com foto e CPF do acompanhante"
+                value={options.companionChecked}
                 disabled={disabled}
-                label={
-                  options.companionChecked
-                    ? "Desmarcar conferência do acompanhante"
-                    : "Conferi documento com foto e CPF do acompanhante"
-                }
-                onPress={() => update({ companionChecked: !options.companionChecked })}
+                onValueChange={(companionChecked) => update({ companionChecked })}
               />
             </>
           )}
@@ -225,5 +233,81 @@ export function CanonicalDocumentReview({ review }: { review: DocumentReviewResu
         >{`${severity === "blocking" ? "Emissão bloqueada: " : severity === "warning" ? "Atenção: " : ""}${message}${reference ? ` · ${reference}` : ""}`}</Message>
       ))}
     </>
+  );
+}
+
+/**
+ * Single inline review step for every emission (prescription, exam request,
+ * certificate, document, Rx proposal): canonical content, warning
+ * acknowledgement with clinical reason, then explicit confirm or back.
+ */
+export function EmissionReviewStep({
+  review,
+  warnings,
+  ack,
+  onAck,
+  reason,
+  onReason,
+  reasonLabel = "Motivo da decisão clínica",
+  confirmLabel,
+  confirmDisabled = false,
+  pending = false,
+  error,
+  notice,
+  onConfirm,
+  onBack,
+}: {
+  review: DocumentReviewResult;
+  warnings: readonly string[];
+  ack: boolean;
+  onAck: (value: boolean) => void;
+  reason: string;
+  onReason: (value: string) => void;
+  reasonLabel?: string;
+  /** Null hides the confirm action (blocked review). */
+  confirmLabel: string | null;
+  confirmDisabled?: boolean;
+  pending?: boolean;
+  error?: string | null;
+  notice?: string | null;
+  onConfirm: () => void;
+  onBack: () => void;
+}) {
+  return (
+    <Section title="Revisar conteúdo e emissão">
+      <CanonicalDocumentReview review={review} />
+      {warnings.length > 0 && (
+        <>
+          <SwitchRow
+            label="Revisei os alertas e assumo a decisão clínica"
+            value={ack}
+            disabled={pending}
+            onValueChange={onAck}
+          />
+          <Field
+            label={reasonLabel}
+            value={reason}
+            multiline
+            editable={!pending}
+            onChangeText={onReason}
+          />
+        </>
+      )}
+      {notice && <Message error>{notice}</Message>}
+      {error && <Message error>{error}</Message>}
+      {confirmLabel && (
+        <Action
+          label={confirmLabel}
+          loading={pending}
+          disabled={
+            pending ||
+            confirmDisabled ||
+            (warnings.length > 0 && (!ack || reason.trim().length < 5))
+          }
+          onPress={onConfirm}
+        />
+      )}
+      <Action label="Voltar e corrigir" secondary disabled={pending} onPress={onBack} />
+    </Section>
   );
 }

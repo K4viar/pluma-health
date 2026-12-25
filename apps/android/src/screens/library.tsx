@@ -42,7 +42,6 @@ import {
   Section,
   SwitchRow,
   TabBar,
-  StatCard,
 } from "../ui";
 import { Choices, Load, Save, Row, useSubmittedSearch } from "./controls";
 import { TemplateSections } from "./library-template-sections";
@@ -60,28 +59,12 @@ const scopes: ReadonlyArray<readonly [LibraryScope, string]> = [
   ["personal", "Pessoal"],
   ["organization", "Da clínica"],
 ];
-const librarySummary = Schema.Struct({
-  templates: Schema.Number,
-  defaultTemplate: Schema.NullOr(Schema.String),
-  letterheads: Schema.Number,
-  defaultLetterhead: Schema.NullOr(Schema.String),
-  prompts: Schema.Number,
-  knowledge: Schema.Number,
-  memories: Schema.Number,
-});
 const creationLabels: Record<Kind, string> = {
   templates: "Criar modelo de documento",
   letterheads: "Criar timbrado",
   prompts: "Criar prompt",
   knowledge: "Adicionar base de conhecimento",
   memories: "Nova memória",
-};
-const overviewLabels: Record<Kind, string> = {
-  templates: "Modelos de documento",
-  letterheads: "Timbrados",
-  prompts: "Prompts salvos",
-  knowledge: "Bases de conhecimento",
-  memories: "Memórias do assistente",
 };
 const ok = Schema.Struct({ ok: Schema.Literal(true) });
 const hits = Schema.Struct({ hits: Schema.Array(knowledgeSearchHitSchema) });
@@ -320,6 +303,44 @@ function Editor({
       onClose={() => {
         if (!fileImport.busy) close();
       }}
+      footer={
+        <ActionRow>
+          <Save
+            icon="check"
+            label={
+              {
+                templates: "Salvar modelo",
+                letterheads: "Salvar timbrado",
+                prompts: "Salvar prompt",
+                memories: "Salvar memória",
+                knowledge: "Salvar base de conhecimento",
+              }[kind]
+            }
+            disabled={
+              Boolean(fileImport.busy) ||
+              !title.trim() ||
+              (kind === "templates"
+                ? !category.trim() ||
+                  (!entry &&
+                    !templateSections.some(
+                      (section) =>
+                        section.title.trim() ||
+                        section.body.trim() ||
+                        clinicalTemplateFields({ content: section.nodes }).length > 0,
+                    ))
+                : !body.trim())
+            }
+            run={save}
+            done={close}
+          />
+          <Action
+            variant="secondary"
+            label="Cancelar"
+            disabled={Boolean(fileImport.busy)}
+            onPress={close}
+          />
+        </ActionRow>
+      }
     >
       <Field label="Nome" value={title} editable={!fileImport.busy} onChangeText={setTitle} />
       {kind === "knowledge" && (
@@ -489,34 +510,6 @@ function Editor({
             onChangeText={(v) => setHead({ ...head, [key]: v })}
           />
         ))}
-      <ActionRow>
-        <Save
-          icon="check"
-          label="Salvar"
-          disabled={
-            Boolean(fileImport.busy) ||
-            !title.trim() ||
-            (kind === "templates"
-              ? !category.trim() ||
-                (!entry &&
-                  !templateSections.some(
-                    (section) =>
-                      section.title.trim() ||
-                      section.body.trim() ||
-                      clinicalTemplateFields({ content: section.nodes }).length > 0,
-                  ))
-              : !body.trim())
-          }
-          run={save}
-          done={close}
-        />
-        <Action
-          variant="secondary"
-          label="Cancelar"
-          disabled={Boolean(fileImport.busy)}
-          onPress={close}
-        />
-      </ActionRow>
     </Dialog>
   );
 }
@@ -531,10 +524,28 @@ function Collection({
 }: ScreenProps & { kind: Kind; createOpen: boolean; closeCreate: () => void }) {
   const [trashed, setTrashed] = useState(false);
   const [edit, setEdit] = useState<Entry | "new" | null>(null);
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleExpanded = (id: string) =>
+    setExpandedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const [viewingKnowledgeId, setViewingKnowledgeId] = useState<string | null>(null);
   const search = useSubmittedSearch();
   const items = useQuery({
     queryKey: ["library", kind, trashed],
     queryFn: () => list(hub, kind, trashed),
+  });
+  const viewingKnowledge = useQuery({
+    queryKey: ["library", "knowledge", viewingKnowledgeId],
+    queryFn: () =>
+      hub.request(
+        "/api/library/knowledge/" + encodeURIComponent(viewingKnowledgeId ?? ""),
+        single.knowledge,
+      ),
+    enabled: kind === "knowledge" && viewingKnowledgeId !== null,
   });
   const results = useQuery({
     queryKey: ["knowledge-search", search.search],
@@ -553,7 +564,7 @@ function Collection({
           <View style={styles.searchFlex}>
             <SearchField
               label="Buscar na biblioteca"
-              placeholder="Buscar…"
+              placeholder="Buscar na biblioteca"
               value={search.text}
               onChangeText={search.setText}
               onSubmitEditing={search.submit}
@@ -608,8 +619,33 @@ function Collection({
         />
       ) : null}
 
+      {kind === "knowledge" && viewingKnowledgeId ? (
+        <Dialog
+          title={viewingKnowledge.data?.document.title ?? "Documento da base"}
+          onClose={() => setViewingKnowledgeId(null)}
+        >
+          <Load query={viewingKnowledge}>
+            {({ document: doc }) => (
+              <View style={styles.collection}>
+                <Message muted>
+                  {[doc.category, doc.fileName, doc.sourceReference].filter(Boolean).join(" · ")}
+                </Message>
+                <Message>{doc.contentText}</Message>
+              </View>
+            )}
+          </Load>
+          <ActionRow>
+            <Action
+              variant="secondary"
+              label="Fechar"
+              onPress={() => setViewingKnowledgeId(null)}
+            />
+          </ActionRow>
+        </Dialog>
+      ) : null}
+
       {kind === "knowledge" && !!search.search ? (
-        <Section title="Trechos encontrados (BM25)" icon="search">
+        <Section title="Trechos encontrados" icon="search">
           <Load query={results}>
             {(r) =>
               r.hits.length ? (
@@ -620,6 +656,8 @@ function Collection({
                     title={h.title}
                     detail={h.excerpt}
                     last={index === r.hits.length - 1}
+                    accessibilityLabel={"Abrir documento " + h.title}
+                    onPress={() => setViewingKnowledgeId(h.documentId)}
                   />
                 ))
               ) : (
@@ -644,27 +682,35 @@ function Collection({
                 !row.builtin &&
                 (row.owner === user.id || (user.role === "admin" && row.scope === "organization"));
               const url = path(kind) + "/" + encodeURIComponent(row.id);
+              const queryText = search.search.trim().toLocaleLowerCase("pt-BR");
+              const matchIndex = queryText
+                ? row.text.toLocaleLowerCase("pt-BR").indexOf(queryText)
+                : -1;
+              const matchHidden =
+                matchIndex > 40 ||
+                (matchIndex >= 0 && row.text.slice(0, matchIndex).includes("\n"));
+              const longBody = row.text.includes("\n") || row.text.length > 60;
+              const expanded = expandedIds.has(row.id) || matchHidden;
               return (
                 <Section key={row.id} title={row.title}>
                   <View style={styles.badgeRow}>
-                    <Badge tone={row.scope === "organization" ? "blue" : "slate"}>
-                      {row.scope === "organization" ? "Clínica" : "Pessoal"}
-                    </Badge>
-                    {row.builtin ? <Badge tone="sage">Integrado</Badge> : null}
-                    {row.default ? <Badge tone="primary">Padrão</Badge> : null}
-                    {row.favorite ? (
-                      <Badge tone="amber" icon="star">
-                        Favorito
-                      </Badge>
-                    ) : null}
-                    {row.category ? <Badge tone="slate">{row.category}</Badge> : null}
-                    {row.active !== undefined ? (
-                      <Badge tone={row.active ? "green" : "slate"}>
-                        {row.active ? "Ativa" : "Inativa"}
-                      </Badge>
-                    ) : null}
+                    <Message muted>
+                      {[
+                        row.scope === "organization" ? "Clínica" : "Pessoal",
+                        row.builtin ? "Integrado" : null,
+                        row.default ? "Padrão" : null,
+                        row.favorite ? "Favorito" : null,
+                        row.category ?? null,
+                        row.active ? "Ativa" : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Message>
+                    {row.active === false ? <Badge tone="slate">Inativa</Badge> : null}
                   </View>
-                  <Message muted>{row.text}</Message>
+                  <Message muted lines={expanded ? undefined : 2}>
+                    {row.text}
+                  </Message>
                   {row.template?.purposeTemplate && (
                     <Message muted>
                       Modelo de finalidade fixa · v{row.template.purposeTemplate.version}. Use o
@@ -679,6 +725,14 @@ function Collection({
                   {row.description ? <Message muted>{row.description}</Message> : null}
                   {row.reference ? <Message muted>{row.reference}</Message> : null}
                   <ActionRow>
+                    {longBody && !matchHidden ? (
+                      <Action
+                        size="sm"
+                        variant="ghost"
+                        label={expanded ? "Ver menos" : "Ver mais"}
+                        onPress={() => toggleExpanded(row.id)}
+                      />
+                    ) : null}
                     {!trashed && kind === "prompts" && write ? (
                       <Action
                         size="sm"
@@ -701,7 +755,7 @@ function Collection({
                           size="sm"
                           variant="soft"
                           icon="rotate-ccw"
-                          label="Restaurar"
+                          label="Restaurar item"
                           run={async () =>
                             kind === "prompts"
                               ? hub.request(url + "/restore", single.prompts, { method: "POST" })
@@ -713,7 +767,8 @@ function Collection({
                           size="sm"
                           variant="danger"
                           icon="trash-2"
-                          label="Excluir"
+                          label="Excluir item"
+                          holdToConfirm
                           confirm={"Excluir “" + row.title + "”?"}
                           run={() => hub.request(url, ok, { method: "DELETE", body: {} })}
                         />
@@ -734,80 +789,19 @@ function Collection({
 }
 
 export function Library(props: ScreenProps) {
-  const [kind, setKind] = useState<Kind | "overview">("overview");
-  const [create, setCreate] = useState<Kind>();
-  const [menu, setMenu] = useState(false);
-  const canWrite = roleHasPermission(props.user.role, "clinical:write");
-  const summary = useQuery({
-    queryKey: ["library", "summary"],
-    queryFn: () => props.hub.request("/api/library/summary", librarySummary),
-  });
-  const select = (next: Kind | "overview") => {
-    setKind(next);
-    setCreate(undefined);
-  };
+  // Tabs are the navigation and each section owns its create action; there
+  // is no overview duplicating them. Modelos is the landing section.
+  const [kind, setKind] = useState<Kind>("templates");
   return (
-    <Screen
-      title="Biblioteca clínica"
-      subtitle="Modelos, timbrados e referências para o trabalho da clínica."
-      action={
-        canWrite ? <Action icon="plus" label="Criar" onPress={() => setMenu(true)} /> : undefined
-      }
-    >
-      <TabBar
-        label="Seções da biblioteca"
-        tabs={[{ id: "overview", label: "Visão geral" }, ...sections] as const}
-        value={kind}
-        onChange={select}
+    <Screen title="Biblioteca" hideTitle>
+      <TabBar label="Seções da biblioteca" tabs={sections} value={kind} onChange={setKind} />
+      <Collection
+        key={kind}
+        {...props}
+        kind={kind}
+        createOpen={false}
+        closeCreate={() => undefined}
       />
-      {kind === "overview" ? (
-        <Load query={summary}>
-          {(data) => (
-            <View style={styles.collection}>
-              {sections.map((section) => (
-                <StatCard
-                  key={section.id}
-                  icon={section.icon}
-                  label={
-                    overviewLabels[section.id] +
-                    (section.id === "templates" && data.defaultTemplate
-                      ? ` · ${data.defaultTemplate} (padrão)`
-                      : section.id === "letterheads" && data.defaultLetterhead
-                        ? ` · ${data.defaultLetterhead} (padrão)`
-                        : "")
-                  }
-                  value={`${data[section.id]} ${data[section.id] === 1 ? "item" : "itens"}`}
-                  onPress={() => select(section.id)}
-                />
-              ))}
-            </View>
-          )}
-        </Load>
-      ) : (
-        <Collection
-          key={kind}
-          {...props}
-          kind={kind}
-          createOpen={create === kind}
-          closeCreate={() => setCreate(undefined)}
-        />
-      )}
-      {menu && (
-        <Dialog title="Criar na biblioteca" onClose={() => setMenu(false)}>
-          {sections.map((section) => (
-            <Row
-              key={section.id}
-              icon={section.icon}
-              title={creationLabels[section.id]}
-              onPress={() => {
-                setKind(section.id);
-                setCreate(section.id);
-                setMenu(false);
-              }}
-            />
-          ))}
-        </Dialog>
-      )}
     </Screen>
   );
 }

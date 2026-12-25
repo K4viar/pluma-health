@@ -14,7 +14,7 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, type ComponentType } from "react";
 import { RootLayout } from "./components/app-shell";
-import { PageSkeleton } from "./components/page-skeleton";
+import { PageSkeleton, type PageSkeletonVariant } from "./components/page-skeleton";
 import { Panel } from "./components/ui/primitives";
 import { LoginPage, PairingPage, SetupPage } from "./features/auth-pages";
 import { DashboardPage } from "./features/dashboard-page";
@@ -22,6 +22,7 @@ import {
   parseAgendaSearch,
   parsePendingSearch,
   parseAssistantSearch,
+  parseLibrarySearch,
   parsePatientDetailSearch,
   parsePatientsSearch,
   parseSettingsSearch,
@@ -30,7 +31,6 @@ import {
 const loadAgendaPage = () => import("./features/agenda-page");
 const loadEncountersPage = () => import("./features/encounters/encounters-page");
 const loadLibraryHubPage = () => import("./features/library/library-hub-page");
-const loadLibraryPromptsPage = () => import("./features/library/prompts-section");
 const loadAssistantPage = () => import("./features/assistant/assistant-page");
 const loadPendingPage = () => import("./features/pending/pending-page");
 const loadNativeVaultLayout = () => import("./features/native-vault/layout");
@@ -51,9 +51,6 @@ const EncountersPage = lazy(async () => ({
 }));
 const LibraryHubPage = lazy(async () => ({
   default: (await loadLibraryHubPage()).LibraryHubPage,
-}));
-const LibraryPromptsPage = lazy(async () => ({
-  default: (await loadLibraryPromptsPage()).LibraryPromptsPage,
 }));
 const AssistantPage = lazy(async () => ({
   default: (await loadAssistantPage()).AssistantPage,
@@ -98,7 +95,11 @@ const MicrophoneModePage = lazy(async () => ({
 // Expose `.preload()` so TanStack Router `defaultPreload: "intent"` fetches
 // route JS chunks on hover/focus (code only, zero PHI) without using
 // `lazyRouteComponent`'s auto-reload fallback that could discard open drafts.
-function preloadableRoute(loader: () => Promise<unknown>, Component: ComponentType) {
+function preloadableRoute(
+  loader: () => Promise<unknown>,
+  Component: ComponentType,
+  skeleton: PageSkeletonVariant = "page",
+) {
   let loaded = false;
   let pending: Promise<void> | null = null;
   const preload = () => {
@@ -121,7 +122,7 @@ function preloadableRoute(loader: () => Promise<unknown>, Component: ComponentTy
   return Object.assign(
     function PreloadableRouteComponent() {
       return (
-        <RouteSuspense>
+        <RouteSuspense variant={skeleton}>
           <Component />
         </RouteSuspense>
       );
@@ -172,25 +173,34 @@ const agendaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/agenda",
   validateSearch: parseAgendaSearch,
-  component: preloadableRoute(loadAgendaPage, AgendaRoutePage),
+  component: preloadableRoute(loadAgendaPage, AgendaRoutePage, "list"),
 });
 
 const encountersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/encounters",
-  component: preloadableRoute(loadEncountersPage, EncountersPage),
+  component: preloadableRoute(loadEncountersPage, EncountersPage, "list"),
 });
+
+function LibraryRoutePage() {
+  const search = libraryRoute.useSearch();
+  return <LibraryHubPage section={search.section} createIntent={search.new} />;
+}
 
 const libraryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/library",
-  component: preloadableRoute(loadLibraryHubPage, LibraryHubPage),
+  validateSearch: parseLibrarySearch,
+  component: preloadableRoute(loadLibraryHubPage, LibraryRoutePage),
 });
 
+// Prompts have one home: the Prompts tab of the library hub.
 const libraryPromptsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/library/prompts",
-  component: preloadableRoute(loadLibraryPromptsPage, LibraryPromptsPage),
+  beforeLoad: () => {
+    throw redirect({ to: "/library", search: { section: "prompts" }, replace: true });
+  },
 });
 
 const assistantRoute = createRoute({
@@ -245,7 +255,7 @@ const patientsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/patients",
   validateSearch: parsePatientsSearch,
-  component: preloadableRoute(loadPatientsPage, PatientsRoutePage),
+  component: preloadableRoute(loadPatientsPage, PatientsRoutePage, "list"),
 });
 
 const calculatorsRoute = createRoute({
@@ -256,7 +266,7 @@ const calculatorsRoute = createRoute({
     () => import("./features/medcalc/medcalc-hub-page"),
     "MedCalcHubPage",
   ),
-  pendingComponent: PageSkeleton,
+  pendingComponent: CalculatorPageSkeleton,
 });
 
 const calculatorsAboutRoute = createRoute({
@@ -266,7 +276,7 @@ const calculatorsAboutRoute = createRoute({
     () => import("./features/medcalc/medcalc-about-page"),
     "MedCalcAboutPage",
   ),
-  pendingComponent: PageSkeleton,
+  pendingComponent: CalculatorPageSkeleton,
 });
 
 const calculatorRoute = createRoute({
@@ -277,7 +287,7 @@ const calculatorRoute = createRoute({
     () => import("./features/medcalc/medcalc-calculator-page"),
     "MedCalcCalculatorPage",
   ),
-  pendingComponent: PageSkeleton,
+  pendingComponent: CalculatorPageSkeleton,
 });
 
 const legacyCalculatorRoute = createRoute({
@@ -306,7 +316,7 @@ const patientDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/patients/$patientId",
   validateSearch: parsePatientDetailSearch,
-  component: preloadableRoute(loadPatientDetailPage, PatientDetailRoutePage),
+  component: preloadableRoute(loadPatientDetailPage, PatientDetailRoutePage, "detail"),
 });
 
 const auditRoute = createRoute({
@@ -398,6 +408,10 @@ export function createPlumaRouter(queryClient: QueryClient) {
     // Intent preload fetches only the route chunk on hover/focus; route data
     // still loads through queries after navigation, never ahead of it.
     defaultPreload: "intent",
+    // Details #7 prerequisite: returning from a detail restores the list
+    // position instead of losing context. No shared-element expansion —
+    // chart/encounter details are work pages, not quick-look cards.
+    scrollRestoration: true,
   });
 }
 
@@ -406,9 +420,7 @@ function NotFoundPage() {
     <div className="mx-auto max-w-xl">
       <Panel>
         <h1 className="text-xl font-semibold text-clinical-text">Página não encontrada</h1>
-        <p className="mt-2 text-sm text-clinical-muted">
-          O endereço acessado não corresponde a nenhuma tela ativa deste prontuário.
-        </p>
+        <p className="mt-2 text-sm text-clinical-muted">Esta página não existe.</p>
         <div className="mt-4 flex flex-wrap gap-2">
           <Link
             to="/"
@@ -418,7 +430,7 @@ function NotFoundPage() {
           </Link>
           <Link
             to="/patients"
-            className="inline-flex min-h-10 items-center rounded-md border border-clinical-border-strong bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle"
+            className="inline-flex min-h-11 items-center rounded-md border border-clinical-border-strong bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle"
           >
             Ir para pacientes
           </Link>
@@ -445,7 +457,7 @@ function NativeNotFoundPage() {
           </Link>
           <Link
             to="/"
-            className="inline-flex min-h-10 items-center rounded-md border border-clinical-border-strong bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle"
+            className="inline-flex min-h-11 items-center rounded-md border border-clinical-border-strong bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle"
           >
             Ir para o painel clínico
           </Link>
@@ -455,8 +467,18 @@ function NativeNotFoundPage() {
   );
 }
 
-function RouteSuspense({ children }: { children: React.ReactNode }) {
-  return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
+function RouteSuspense({
+  children,
+  variant = "page",
+}: {
+  children: React.ReactNode;
+  variant?: PageSkeletonVariant;
+}) {
+  return <Suspense fallback={<PageSkeleton variant={variant} />}>{children}</Suspense>;
+}
+
+function CalculatorPageSkeleton() {
+  return <PageSkeleton variant="calculator" />;
 }
 const nativeRoute = createRoute({
   getParentRoute: () => rootRoute,

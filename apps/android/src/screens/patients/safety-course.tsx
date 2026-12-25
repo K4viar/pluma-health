@@ -16,18 +16,24 @@ export function SafetyCourse({
   hub,
   canWrite,
   onSaved,
+  onEditingChange,
 }: {
   entry: PatientSafetyEntryView;
   hub: PatientPanelProps["hub"];
   canWrite: boolean;
   onSaved: () => Promise<void>;
+  onEditingChange?: ((editing: boolean) => void) | undefined;
 }) {
   const [draft, set] = useState<CourseDraft | null>(null);
+  const updateDraft = (next: CourseDraft | null) => {
+    set(next);
+    onEditingChange?.(next !== null);
+  };
   const save = useMutation({
     mutationFn: (d: CourseDraft) =>
       hub.records.updatePatientSafetyEntry(d.id, safetyCourseCommand(d)),
     onSuccess: async () => {
-      set(null);
+      updateDraft(null);
       await onSaved();
     },
     onError: onSaved,
@@ -45,7 +51,7 @@ export function SafetyCourse({
           label="Revisar evolução"
           onPress={() => {
             save.reset();
-            set(beginSafetyCourse(entry, () => hub.newRequestId()));
+            updateDraft(beginSafetyCourse(entry, () => hub.newRequestId()));
           }}
         />
       )}
@@ -90,7 +96,12 @@ export function SafetyCourse({
             disabled={!!stale || save.isPending || draft.reason.trim().length < 5}
             onPress={() => save.mutate(draft)}
           />
-          <Action label="Cancelar" secondary disabled={save.isPending} onPress={() => set(null)} />
+          <Action
+            label="Cancelar"
+            secondary
+            disabled={save.isPending}
+            onPress={() => updateDraft(null)}
+          />
         </>
       )}
     </>

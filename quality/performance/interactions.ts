@@ -128,7 +128,7 @@ async function visit(page: Page, url: string, ready: Locator, destination?: stri
       .getByRole("link", { name: destination, exact: true });
   if (link && (await link.isVisible())) await link.click();
   else await page.goto(url);
-  const help = page.getByRole("heading", { name: "Ajuda rápida" });
+  const help = page.getByRole("heading", { name: "Ajuda e atalhos" });
   const failure = page
     .getByRole("alert")
     .filter({ hasText: /Reconecte ao servidor|Não foi possível carregar a agenda/u });
@@ -214,7 +214,7 @@ export async function searchAndOpen(
     );
     await page.getByRole("heading", { name: patient.fullName, exact: true }).first().waitFor();
     const startedAt = await click(
-      page.getByRole("button", { name: "Atender", exact: true }),
+      page.getByRole("button", { name: "Iniciar consulta", exact: true }),
       [
         { selector: "button:disabled", text: "Abrindo..." },
         { selector: "#tab-consulta[aria-selected=true]" },

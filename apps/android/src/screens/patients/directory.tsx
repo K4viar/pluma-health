@@ -20,7 +20,6 @@ import { View } from "react-native";
 import type { ScreenProps } from "../../navigation";
 import {
   Action,
-  ActionRow,
   EmptyState,
   Badge,
   Dialog,
@@ -113,7 +112,16 @@ export function PatientDemographics({
           />
 
           <Action
-            label={initial ? "Salvar cadastro" : "Cadastrar paciente"}
+            label={
+              saving.isPending
+                ? initial
+                  ? "Salvando cadastro…"
+                  : "Cadastrando paciente…"
+                : initial
+                  ? "Salvar cadastro"
+                  : "Cadastrar paciente"
+            }
+            loading={saving.isPending}
             disabled={
               saving.isPending ||
               !isValidCpf(form.documentId) ||
@@ -126,6 +134,11 @@ export function PatientDemographics({
       ) : (
         <Message>{sexes.find(([key]) => key === form.sexGender)?.[1]}</Message>
       )}
+      {editable &&
+        !saving.isPending &&
+        (!isValidCpf(form.documentId) || form.fullName.trim().length < 2 || !form.dateOfBirth) && (
+          <Message muted>Confira nome, CPF válido e data de nascimento para salvar.</Message>
+        )}
       {saving.error && <Message error>{saving.error.message}</Message>}
     </>
   );
@@ -150,14 +163,14 @@ export function PatientDirectory({
   const [groupName, setGroupName] = useState("");
   const [groupId, setGroupId] = useState<string>();
   const [order, setOrder] = useState<"recent" | "name">("recent");
-  const [offset, setOffset] = useState(0);
+  const [limit, setLimit] = useState(25);
   const groups = useQuery({
     queryKey: ["patient-groups"],
     enabled: canRead,
     queryFn: () => hub.request("/api/patient-groups", patientGroupsSchema),
   });
   const patients = useQuery({
-    queryKey: [...patientDirectoryPrefix, search, groupId, order, missing, offset],
+    queryKey: [...patientDirectoryPrefix, search, groupId, order, missing, limit],
     enabled: canRead,
     queryFn: ({ signal }) =>
       hub.request(
@@ -176,8 +189,8 @@ export function PatientDirectory({
             missing,
             order,
             includeCompleteness: true,
-            limit: 25,
-            offset,
+            limit,
+            offset: 0,
           },
         },
       ),
@@ -202,14 +215,14 @@ export function PatientDirectory({
     onSuccess: async ({ group }) => {
       setGroupName("");
       setGroupId(group.id);
-      setOffset(0);
+      setLimit(25);
       await queryClient.invalidateQueries({ queryKey: ["patient-groups"] });
       await invalidatePatientDirectory(queryClient);
     },
   });
   if (!canRead)
     return (
-      <Screen title="Pacientes">
+      <Screen title="Pacientes" hideTitle>
         <Message error>Acesso indisponível.</Message>
       </Screen>
     );
@@ -218,11 +231,10 @@ export function PatientDirectory({
   return (
     <Screen
       title="Pacientes"
+      hideTitle
       icon="users"
       subtitle={
-        total === undefined
-          ? "Diretório clínico"
-          : `${total} ${total === 1 ? "paciente" : "pacientes"}`
+        total === undefined ? undefined : `${total} ${total === 1 ? "paciente" : "pacientes"}`
       }
       action={
         canWrite ? (
@@ -253,7 +265,7 @@ export function PatientDirectory({
           maxLength={120}
           onChangeText={(value) => {
             setSearch(value);
-            setOffset(0);
+            setLimit(25);
           }}
         />
 
@@ -266,7 +278,7 @@ export function PatientDirectory({
           value={order}
           onChange={(next) => {
             setOrder(next);
-            setOffset(0);
+            setLimit(25);
           }}
         />
 
@@ -277,7 +289,7 @@ export function PatientDirectory({
             active={!groupId}
             onPress={() => {
               setGroupId(undefined);
-              setOffset(0);
+              setLimit(25);
             }}
           />
 
@@ -288,7 +300,7 @@ export function PatientDirectory({
               active={group.id === groupId}
               onPress={() => {
                 setGroupId(group.id);
-                setOffset(0);
+                setLimit(25);
               }}
             />
           ))}
@@ -340,7 +352,7 @@ export function PatientDirectory({
               onPress={() => {
                 if (counts) {
                   setMissing(missing === field ? undefined : field);
-                  setOffset(0);
+                  setLimit(25);
                 }
               }}
             />
@@ -363,18 +375,6 @@ export function PatientDirectory({
               value={groupDescription}
               onChangeText={setGroupDescription}
               maxLength={300}
-            />
-
-            <SelectField
-              label="Cor"
-              options={[
-                ["sage", "Verde"],
-                ["blue", "Azul"],
-                ["rose", "Rosa"],
-                ["amber", "Âmbar"],
-              ]}
-              value={groupColor}
-              onChange={setGroupColor}
             />
 
             <Action
@@ -411,18 +411,7 @@ export function PatientDirectory({
                     badge={
                       <View style={{ gap: 4, alignItems: "flex-end" }}>
                         {memberships.get(patient.id)?.map((g) => (
-                          <Badge
-                            key={g.id}
-                            tone={
-                              g.color === "blue"
-                                ? "blue"
-                                : g.color === "rose"
-                                  ? "red"
-                                  : g.color === "amber"
-                                    ? "amber"
-                                    : "sage"
-                            }
-                          >
+                          <Badge key={g.id} tone="slate">
                             {g.name}
                           </Badge>
                         ))}
@@ -433,27 +422,12 @@ export function PatientDirectory({
                   />
                 ))
               )}
-              {totalLocal > 25 && (
-                <ActionRow spread>
-                  <Action
-                    size="sm"
-                    variant="secondary"
-                    icon="chevron-left"
-                    label="Anterior"
-                    disabled={offset === 0}
-                    onPress={() => setOffset(Math.max(0, offset - 25))}
-                  />
-
-                  <Message>{`${offset + 1}–${Math.min(offset + 25, totalLocal)} de ${totalLocal}`}</Message>
-                  <Action
-                    size="sm"
-                    variant="secondary"
-                    icon="chevron-right"
-                    label="Próxima"
-                    disabled={offset + 25 >= totalLocal}
-                    onPress={() => setOffset(offset + 25)}
-                  />
-                </ActionRow>
+              {rows.length < totalLocal && (
+                <Action
+                  secondary
+                  label={`Mostrar mais pacientes (${rows.length} de ${totalLocal})`}
+                  onPress={() => setLimit(limit + 25)}
+                />
               )}
             </>
           )}

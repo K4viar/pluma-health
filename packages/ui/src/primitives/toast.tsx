@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { INTERACTION_TIMING, toastLifetimeMs, toastStackTransform } from "./interaction-logic";
 
 export type ToastInput = {
   title: string;
@@ -26,8 +27,20 @@ const surfaces = {
   info: "bg-clinical-info-surface",
 };
 
+type ToastMessageData = ToastInput & { id: number };
+
+/**
+ * Toast stack (details guide #16): confirmations and undo offers group into
+ * one compact stack — only the front (newest) toast is legible, the ones
+ * behind peek out — and expand on hover/focus, which pauses every timer so
+ * an action such as "Desfazer" never expires while being read. Lifetimes are
+ * generous (plain vs. with action), dismissal is
+ * always manual too, and focus is never stolen. Important errors are not
+ * toasts; they stay persistent where the problem is.
+ */
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [messages, setMessages] = useState<Array<ToastInput & { id: number }>>([]);
+  const [messages, setMessages] = useState<ToastMessageData[]>([]);
+  const [expanded, setExpanded] = useState(false);
   const nextId = useRef(0);
   const dismiss = useCallback((id: number) => {
     setMessages((current) => current.filter((message) => message.id !== id));
@@ -43,38 +56,91 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  // Newest first: index 0 is the front of the stack.
+  const stacked = [...messages].reverse();
+  const paused = expanded;
+
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="no-print pointer-events-none fixed inset-x-3 bottom-3 z-[70] grid justify-items-end gap-2 sm:left-auto sm:w-96">
-        {messages.map(({ id, ...toast }) => (
-          <ToastMessage key={id} id={id} toast={toast} dismiss={dismiss} />
-        ))}
+      <div
+        className="no-print pointer-events-none fixed inset-x-3 bottom-3 z-[70] grid justify-items-end sm:left-auto sm:w-96"
+        onMouseEnter={() => setExpanded(true)}
+        onMouseLeave={() => setExpanded(false)}
+        onFocus={() => setExpanded(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
+        }}
+      >
+        <div className={`relative grid w-full ${expanded ? "gap-2" : ""}`}>
+          {stacked.map((toast, index) => (
+            <ToastMessage
+              key={toast.id}
+              toast={toast}
+              index={index}
+              expanded={expanded}
+              paused={paused}
+              dismiss={dismiss}
+            />
+          ))}
+        </div>
+        {stacked.length > 1 && !expanded ? (
+          <p className="sr-only" role="status">
+            {stacked.length} avisos. Passe o mouse ou foque para ver todos.
+          </p>
+        ) : null}
       </div>
     </ToastContext.Provider>
   );
 }
 
 function ToastMessage({
-  id,
   toast,
+  index,
+  expanded,
+  paused,
   dismiss,
 }: {
-  id: number;
-  toast: ToastInput;
+  toast: ToastMessageData;
+  index: number;
+  expanded: boolean;
+  paused: boolean;
   dismiss: (id: number) => void;
 }) {
-  const onDismiss = useCallback(() => dismiss(id), [dismiss, id]);
-  const { title, description, tone = "neutral", action } = toast;
-  useEffect(() => {
-    if (action) return undefined;
-    const timer = window.setTimeout(() => dismiss(id), 6000);
-    return () => window.clearTimeout(timer);
-  }, [action, dismiss, id]);
+  const { id, title, description, tone = "neutral", action } = toast;
+  const remaining = useRef(
+    toastLifetimeMs(Boolean(action), {
+      plain: INTERACTION_TIMING.toastPlainMs,
+      action: INTERACTION_TIMING.toastActionMs,
+    }),
+  );
+  const startedAt = useRef<number | null>(null);
 
+  useEffect(() => {
+    if (paused) {
+      if (startedAt.current !== null) {
+        remaining.current -= performance.now() - startedAt.current;
+        startedAt.current = null;
+      }
+      return undefined;
+    }
+    startedAt.current = performance.now();
+    const timer = window.setTimeout(() => dismiss(id), Math.max(0, remaining.current));
+    return () => window.clearTimeout(timer);
+  }, [paused, dismiss, id]);
+
+  const transform = toastStackTransform(index, expanded);
+  const behind = !expanded && index > 0;
   return (
     <div
-      className={`app-toast pointer-events-auto grid w-full gap-1 rounded-xl border border-clinical-border-strong p-3 text-clinical-text shadow-lg ${surfaces[tone]}`}
+      aria-hidden={behind || undefined}
+      inert={behind || undefined}
+      className={`app-toast app-toast-stack-item pointer-events-auto grid w-full gap-1 rounded-[18px] border border-clinical-border-strong p-3 text-clinical-text shadow-lg ${surfaces[tone]} ${behind ? "absolute inset-x-0 bottom-0" : "relative"}`}
+      style={{
+        transform: `translateY(${transform.translateY}px) scale(${transform.scale})`,
+        opacity: transform.opacity,
+        zIndex: 100 - index,
+      }}
     >
       <div role={tone === "danger" || tone === "error" ? "alert" : "status"}>
         <p className="text-sm font-semibold">{title}</p>
@@ -86,7 +152,7 @@ function ToastMessage({
             type="button"
             className="min-h-11 rounded-md px-2 text-sm font-semibold text-clinical-primary underline underline-offset-2 transition-colors duration-[var(--motion-duration-fast)] focus-visible:outline-2 focus-visible:outline-clinical-primary"
             onClick={() => {
-              onDismiss();
+              dismiss(id);
               action.onClick();
             }}
           >
@@ -96,7 +162,7 @@ function ToastMessage({
         <button
           type="button"
           className="min-h-11 rounded-md px-2 text-sm text-clinical-text transition-colors duration-[var(--motion-duration-fast)] hover:bg-clinical-surface focus-visible:outline-2 focus-visible:outline-clinical-primary"
-          onClick={onDismiss}
+          onClick={() => dismiss(id)}
         >
           Dispensar
         </button>

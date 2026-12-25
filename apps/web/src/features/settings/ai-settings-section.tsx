@@ -12,11 +12,11 @@ import {
   Button,
   Field,
   Input,
-  LoadingNotice,
   Panel,
   Select,
   SectionHeader,
 } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { getAiSettings, queryKeys, updateAiSettings } from "../../lib/api";
 import {
   emptyProvider,
@@ -52,7 +52,7 @@ export function AiSettingsSection({ manage }: { manage: boolean }) {
               </Button>
             </div>
           ) : (
-            <LoadingNotice kind="load">Carregando provedores de IA...</LoadingNotice>
+            <RowsSkeleton label="Carregando provedores de IA" rows={3} />
           )}
         </div>
       </Panel>
@@ -169,17 +169,15 @@ function AiProviderForm({
             "Salvar provedores de IA"
           )}
         </Button>
-        {mutation.isSuccess && <output className="block">Provedores de IA salvos.</output>}
         {saved.scribe && (
           <Link to="/chat" search={{ new: 1 }} className="text-sm font-medium underline">
             Testar no Assistente Clínico
           </Link>
         )}
-        {mutation.error ? (
-          <p className="text-sm text-clinical-danger-ink" role="alert">
-            {mutation.error.message}
-          </p>
-        ) : null}
+        <ErrorNotice
+          error={mutation.error}
+          message="Não foi possível salvar as configurações de IA. Elas continuam como estavam."
+        />
       </div>
     </form>
   );
@@ -254,10 +252,25 @@ function ProviderFields({
             value="cloud_zdr"
             disabled={role === "stt" || role === "deidentifier" || role === "score_router"}
           >
-            Cloud ZDR
+            Nuvem sem retenção de dados (Cloud ZDR)
           </option>
         </Select>
       </Field>
+      {value.kind === "cloud_zdr" ? (
+        <p className="text-xs text-clinical-muted">
+          Na nuvem sem retenção de dados (ZDR, de Zero Data Retention), o provedor se compromete a
+          não armazenar o conteúdo enviado. A pseudonimização local continua sendo o padrão antes do
+          envio.
+        </p>
+      ) : null}
+      {role === "stt" || role === "deidentifier" ? (
+        <p className="text-xs text-clinical-muted">
+          A opção de nuvem fica indisponível nesta função:{" "}
+          {role === "stt"
+            ? "o áudio da consulta permanece no servidor da clínica."
+            : "a remoção de identificadores precisa acontecer localmente, antes de qualquer envio."}
+        </p>
+      ) : null}
       {role === "stt" ? (
         <p className="text-xs text-clinical-muted">
           {value.kind === "nemotron"
@@ -274,8 +287,8 @@ function ProviderFields({
       ) : null}
       {(role === "score_router" || role === "rx_selector") && value.kind === "d1_2b" ? (
         <p className="text-xs text-clinical-muted">
-          Modelo de decisão Liquid d1-2B Q8_0 na CPU via /v1/systemone (decisão em uma passada sem
-          geração de tokens).
+          Modelo de decisão Liquid d1-2B roda no processador do servidor da clínica e escolhe a
+          calculadora em uma única avaliação.
         </p>
       ) : null}
       {role === "score_extractor" ? (

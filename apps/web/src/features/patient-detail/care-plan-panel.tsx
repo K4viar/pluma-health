@@ -16,6 +16,7 @@ import {
 } from "@pluma/client-runtime/care-plan";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 import { Button, Field, Input, Panel, SectionHeader, Select } from "../../components/ui/primitives";
+import { PanelSkeleton } from "../../components/page-skeleton";
 
 export function CarePlanPanel({ patientId, canWrite }: { patientId: string; canWrite: boolean }) {
   const queries = useQueryClient(),
@@ -49,7 +50,7 @@ export function CarePlanPanel({ patientId, canWrite }: { patientId: string; canW
   return (
     <Panel>
       <SectionHeader title="Plano longitudinal" />
-      {isPending && <p>Carregando plano…</p>}
+      {isPending && <PanelSkeleton rows={3} label="Carregando plano" />}
       {error && <p role="alert">{error.message}</p>}
       {data?.conflicted ? (
         <p role="alert">Há versões divergentes do plano. Resolva o conflito antes de editar.</p>
@@ -244,7 +245,7 @@ export function ReturnReviewPanel({
           </section>
         ))
       ) : (
-        <p>Carregando retorno…</p>
+        <PanelSkeleton rows={2} label="Carregando retorno" />
       )}
     </details>
   );
