@@ -176,6 +176,14 @@ test("reviewed local OCR writes labs shared immediately with the deterministic r
     await dialog.getByText("Página 1", { exact: true }).click();
     await page.screenshot({ path: testInfo.outputPath("ocr-desktop-review.png") });
     await page.keyboard.press("Escape");
+    const discardPrompt = dialog.getByRole("alertdialog", { name: "Descartar alterações?" });
+    await expect(discardPrompt).toBeVisible();
+    await expect(discardPrompt.getByRole("button", { name: "Continuar editando" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(discardPrompt).toBeHidden();
+    await expect(dialog.getByText(/Página 1 · Creatinina: 3,10 mg\/dL/u)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await discardPrompt.getByRole("button", { name: "Descartar", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
     expect(await storedLabs()).toEqual(existingLabs);

@@ -20,7 +20,7 @@ import {
   SectionHeader,
   Select,
 } from "../../components/ui/primitives";
-import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
+import { ClickableItem } from "../../components/ui/clickable-item";
 import { certificateLabel, formatDate, formatDateTime } from "./helpers";
 
 export function TimelinePanel({
@@ -202,40 +202,42 @@ export function TimelinePanel({
           <p className="text-xs text-clinical-muted">
             Mostrando {visibleItems.length} de {filteredItems.length} registro(s)
           </p>
-          {visibleItems.map((item) => (
-            <article
-              key={`${item.type}-${item.id}`}
-              className={`rounded-md border border-clinical-border bg-clinical-surface p-3 ${item.encounterId ? clickableRowClass : ""}`}
-              onClick={
-                item.encounterId
-                  ? rowActivationHandler(
-                      () =>
+          {visibleItems.map((item) => {
+            const encounterId = item.encounterId;
+            return (
+              <ClickableItem
+                as="article"
+                key={`${item.type}-${item.id}`}
+                className="rounded-md border border-clinical-border bg-clinical-surface p-3"
+                onActivate={
+                  encounterId
+                    ? () =>
                         void navigate({
                           to: "/patients/$patientId",
                           params: { patientId },
-                          search: { tab: "consulta", encounterId: item.encounterId as string },
-                        }),
-                    )
-                  : undefined
-              }
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Badge>{item.type}</Badge>
-                  <h3 className="min-w-0 break-words text-sm font-semibold text-clinical-text [overflow-wrap:anywhere]">
-                    {item.title}
-                  </h3>
+                          search: { tab: "consulta", encounterId },
+                        })
+                    : undefined
+                }
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Badge>{item.type}</Badge>
+                    <h3 className="min-w-0 break-words text-sm font-semibold text-clinical-text [overflow-wrap:anywhere]">
+                      {item.title}
+                    </h3>
+                  </div>
+                  <time className="text-xs tabular-nums text-clinical-muted" dateTime={item.date}>
+                    {item.date.length === 10 ? formatDate(item.date) : formatDateTime(item.date)}
+                  </time>
                 </div>
-                <time className="text-xs tabular-nums text-clinical-muted" dateTime={item.date}>
-                  {item.date.length === 10 ? formatDate(item.date) : formatDateTime(item.date)}
-                </time>
-              </div>
-              <div className="mt-2 break-words text-sm text-clinical-text [overflow-wrap:anywhere]">
-                {item.body}
-              </div>
-              {item.action ? <div className="mt-2">{item.action}</div> : null}
-            </article>
-          ))}
+                <div className="mt-2 break-words text-sm text-clinical-text [overflow-wrap:anywhere]">
+                  {item.body}
+                </div>
+                {item.action ? <div className="mt-2">{item.action}</div> : null}
+              </ClickableItem>
+            );
+          })}
           {visibleItems.length < filteredItems.length ? (
             <Button variant="secondary" onClick={() => setVisibleLimit(visibleLimit + 20)}>
               Mostrar mais registros

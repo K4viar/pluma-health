@@ -308,7 +308,7 @@ export function ConfirmationContent({
       <Message>{confirmation.message}</Message>
       {confirmation.buttons.map((button) => (
         <Action
-          key={button.text}
+          key={`${button.style ?? "default"}:${button.text ?? "Fechar"}`}
           label={button.text ?? "Fechar"}
           variant={
             button.style === "cancel"
@@ -324,10 +324,16 @@ export function ConfirmationContent({
   );
 }
 
-export function ModalConfirmationHost({ backgroundColor }: { backgroundColor?: string }) {
+export function ModalConfirmationHost({
+  backgroundColor,
+  active = true,
+}: {
+  backgroundColor?: string;
+  active?: boolean;
+}) {
   const { colors } = useTheme();
   const hostId = useId();
-  const { confirmation, finish } = useDialogHost(hostId, true);
+  const { confirmation, finish } = useDialogHost(hostId, active);
   if (!confirmation || !finish) return null;
   return (
     <View
@@ -337,10 +343,15 @@ export function ModalConfirmationHost({ backgroundColor }: { backgroundColor?: s
         { backgroundColor: backgroundColor ?? colors.surfaceElevated },
       ]}
     >
-      <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
-        {confirmation.title}
-      </Text>
-      <ConfirmationContent confirmation={confirmation} onFinish={finish} />
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.confirmationOverlayContent}
+      >
+        <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
+          {confirmation.title}
+        </Text>
+        <ConfirmationContent confirmation={confirmation} onFinish={finish} />
+      </ScrollView>
     </View>
   );
 }
@@ -476,6 +487,7 @@ export function SelectField<T extends string>({
 }) {
   const { colors } = useTheme();
   const [expanded, setExpanded] = useState(false);
+  const open = expanded && !disabled;
   const selected = options.find(([id]) => id === value)?.[1] ?? "Selecionar";
   return (
     <View style={styles.field}>
@@ -483,24 +495,24 @@ export function SelectField<T extends string>({
       <Pressable
         accessibilityRole="combobox"
         accessibilityLabel={label + ": " + selected}
-        accessibilityState={{ expanded, disabled: Boolean(disabled) }}
+        accessibilityState={{ expanded: open, disabled: Boolean(disabled) }}
         disabled={disabled}
         onPress={() => setExpanded((current) => !current)}
         style={({ pressed }) => [
           styles.selectInput,
           {
             backgroundColor: pressed ? colors.surfaceSubtle : colors.surface,
-            borderColor: expanded ? colors.primary : colors.borderStrong,
+            borderColor: open ? colors.primary : colors.borderStrong,
             opacity: disabled ? 0.6 : 1,
           },
         ]}
       >
         <Text style={[styles.selectText, { color: colors.text }]}>{selected}</Text>
-        <View style={expanded ? styles.selectChevronExpanded : undefined}>
+        <View style={open ? styles.selectChevronExpanded : undefined}>
           <Icon name="chevron-right" size={16} color={colors.muted} />
         </View>
       </Pressable>
-      {expanded ? (
+      {open ? (
         <View
           accessibilityRole="radiogroup"
           accessibilityLabel={label}
@@ -509,9 +521,10 @@ export function SelectField<T extends string>({
           {options.map(([id, title]) => (
             <Pressable
               key={id}
+              disabled={disabled}
               accessibilityRole="radio"
               accessibilityLabel={title}
-              accessibilityState={{ checked: value === id }}
+              accessibilityState={{ checked: value === id, disabled: Boolean(disabled) }}
               onPress={() => {
                 onChange(id);
                 setExpanded(false);
@@ -1614,6 +1627,9 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
+  },
+  confirmationOverlayContent: {
+    flexGrow: 1,
     padding: 16,
     gap: 12,
     justifyContent: "center",

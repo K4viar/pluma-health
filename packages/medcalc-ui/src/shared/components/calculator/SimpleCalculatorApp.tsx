@@ -102,6 +102,9 @@ export function SimpleCalculatorApp<TInput>({
   usePatientTransfer(form, fields, (inputs) => setForm((previous) => ({ ...previous, ...inputs })));
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const cancelClearRef = useRef<HTMLButtonElement>(null);
+  const clearButtonRef = useRef<HTMLButtonElement>(null);
+  const returnClearFocus = useRef(false);
   const [hasConfirmedDefaults, setHasConfirmedDefaults] = useState(!requiresDefaultConfirmation);
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -182,6 +185,25 @@ export function SimpleCalculatorApp<TInput>({
       document.documentElement.style.removeProperty("--medcalc-bottom-bar-offset");
     };
   }, [hasMobileResultBar]);
+
+  useEffect(() => {
+    if (confirmingClear) {
+      cancelClearRef.current?.focus();
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        returnClearFocus.current = true;
+        setConfirmingClear(false);
+      };
+      document.addEventListener("keydown", handleKeyDown);
+      return () => document.removeEventListener("keydown", handleKeyDown);
+    }
+    if (returnClearFocus.current) {
+      returnClearFocus.current = false;
+      clearButtonRef.current?.focus();
+    }
+    return undefined;
+  }, [confirmingClear]);
 
   const hasEntries =
     JSON.stringify(form) !==
@@ -466,9 +488,12 @@ export function SimpleCalculatorApp<TInput>({
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <CalculatorActionButton
+                      ref={cancelClearRef}
                       className="flex-1"
-                      autoFocus
-                      onClick={() => setConfirmingClear(false)}
+                      onClick={() => {
+                        returnClearFocus.current = true;
+                        setConfirmingClear(false);
+                      }}
                     >
                       Cancelar
                     </CalculatorActionButton>
@@ -483,6 +508,7 @@ export function SimpleCalculatorApp<TInput>({
                 </div>
               ) : (
                 <CalculatorActionButton
+                  ref={clearButtonRef}
                   fullWidth
                   className="print:hidden"
                   onClick={() => {

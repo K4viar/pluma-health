@@ -2,7 +2,7 @@ import type { Appointment } from "@pluma/contracts/appointment";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Clock3 } from "lucide-react";
 import { Badge, EmptyState, Panel, SectionHeader } from "../../components/ui/primitives";
-import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
+import { ClickableItem } from "../../components/ui/clickable-item";
 import { AppointmentActions, type useAppointmentActions } from "../agenda/appointment-actions";
 import { formatAppointmentTime } from "../agenda/appointment-editor";
 
@@ -80,22 +80,22 @@ export function TodayQueue({
               appointment.status === "scheduled" &&
               Date.parse(appointment.startsAt) + 5 * 60_000 < now;
             const next = appointment.id === nextAppointmentId;
+            const patientId = appointment.patientId;
             return (
-              <article
+              <ClickableItem
+                as="article"
                 key={appointment.id}
                 aria-label={`Agendamento de ${appointment.patientName}`}
                 className={`flex min-w-0 flex-col gap-2 rounded-md border border-clinical-border px-2.5 py-2 ${
                   next ? "border-clinical-primary/30 bg-clinical-primary/5" : ""
-                } ${appointment.patientId ? clickableRowClass : ""}`}
-                onClick={
-                  appointment.patientId
-                    ? rowActivationHandler(
-                        () =>
-                          void navigate({
-                            to: "/patients/$patientId",
-                            params: { patientId: appointment.patientId as string },
-                          }),
-                      )
+                }`}
+                onActivate={
+                  patientId
+                    ? () =>
+                        void navigate({
+                          to: "/patients/$patientId",
+                          params: { patientId },
+                        })
                     : undefined
                 }
               >
@@ -143,7 +143,7 @@ export function TodayQueue({
                     align="start"
                   />
                 </div>
-              </article>
+              </ClickableItem>
             );
           })}
         </div>

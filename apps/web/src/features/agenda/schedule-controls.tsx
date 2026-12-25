@@ -97,6 +97,7 @@ export function PatientPicker({
   onSelect,
   canRegister = false,
   onRegisterRequest,
+  focusTrigger = 0,
 }: {
   selected: PatientChoice | null;
   onSelect: (patient: PatientChoice | null) => void;
@@ -106,6 +107,7 @@ export function PatientPicker({
    * as a step of that same modal instead of a second drawer on top of it.
    */
   onRegisterRequest?: ((name: string) => void) | undefined;
+  focusTrigger?: number | undefined;
 }) {
   const client = useQueryClient();
   const [term, setTerm] = useState("");
@@ -117,6 +119,9 @@ export function PatientPicker({
     restorePatientFocus.current = false;
     patientInput.current?.focus();
   }, [registration]);
+  useLayoutEffect(() => {
+    if (focusTrigger > 0) patientInput.current?.focus();
+  }, [focusTrigger]);
   const debounced = useDebouncedValue(term, 220);
   const searching = !selected && debounced.trim().length >= 2 && debounced === term;
   const search = useQuery({

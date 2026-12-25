@@ -303,6 +303,7 @@ export function SafetyPanel({
     onSettled: () => queries.invalidateQueries({ queryKey: ["chart", patient.id] }),
   });
   const [statusTarget, setStatusTarget] = useState<PatientSafetyEntry>();
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [category, setCategory] = useState<PatientSafetyEntry["category"]>("allergy");
   const [label, setLabel] = useState("");
   const [details, setDetails] = useState("");
@@ -395,9 +396,15 @@ export function SafetyPanel({
         <Section
           key={entry.id}
           title={`${categoryLabels[entry.category]} · ${entry.label}`}
-          accessibilityLabel={"Editar " + entry.label}
+          accessibilityLabel={
+            canWrite && editing === undefined && !statusTarget && editingCourseId !== entry.id
+              ? "Editar " + entry.label
+              : undefined
+          }
           onPress={
-            canWrite && editing === undefined && !statusTarget ? () => begin(entry) : undefined
+            canWrite && editing === undefined && !statusTarget && editingCourseId !== entry.id
+              ? () => begin(entry)
+              : undefined
           }
         >
           <Message>
@@ -414,6 +421,11 @@ export function SafetyPanel({
               canWrite={canWrite}
               hub={hub}
               onSaved={() => queries.invalidateQueries({ queryKey: key })}
+              onEditingChange={(open) =>
+                setEditingCourseId((current) =>
+                  open ? entry.id : current === entry.id ? null : current,
+                )
+              }
             />
           )}
           {canWrite && editing === undefined && !statusTarget && (

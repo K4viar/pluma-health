@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DiscardConfirmation } from "../../components/discard-confirmation";
 import { discardDecision } from "../../components/modal-discard";
 import { Button, Field, Select } from "../../components/ui/primitives";
-import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
+import { ClickableItem } from "../../components/ui/clickable-item";
 import { useAccessScope } from "../../lib/access-scope";
 import { queryKeys } from "../../lib/api/query-keys";
 import { getSession } from "../../lib/api/session";
@@ -64,12 +64,13 @@ export function LibraryCard({
   onOpen?: (() => void) | undefined;
 }) {
   return (
-    <article
-      className={`grid content-start gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4 ${onOpen ? `${clickableRowClass} hover:border-clinical-border-strong` : ""}`}
-      onClick={onOpen ? rowActivationHandler(onOpen) : undefined}
+    <ClickableItem
+      as="article"
+      className={`grid content-start gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4 ${onOpen ? "hover:border-clinical-border-strong" : ""}`}
+      onActivate={onOpen}
     >
       {children}
-    </article>
+    </ClickableItem>
   );
 }
 
@@ -85,7 +86,7 @@ export function LibraryDialog({
   busy?: boolean;
   /** Unsaved changes: closing asks "Descartar alterações?" in this same modal. */
   dirty?: boolean;
-  children: ReactNode;
+  children: ReactNode | ((controls: { requestClose: () => void }) => ReactNode);
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -102,6 +103,10 @@ export function LibraryDialog({
   }, []);
   // If the work becomes clean (saved) while asking, drop the question.
   const showDiscardConfirmation = confirmingDiscard && dirty;
+  const continueEditing = () => {
+    setConfirmingDiscard(false);
+    closeButtonRef.current?.focus();
+  };
   const requestClose = () => {
     const decision = discardDecision({ dirty, busy });
     if (decision === "blocked") return;
@@ -116,7 +121,7 @@ export function LibraryDialog({
       onCancel={(event) => {
         event.preventDefault();
         // Esc first leaves the discard question, then closes the editor.
-        if (showDiscardConfirmation) setConfirmingDiscard(false);
+        if (showDiscardConfirmation) continueEditing();
         else requestClose();
       }}
     >
@@ -135,16 +140,12 @@ export function LibraryDialog({
         </Button>
       </header>
       {showDiscardConfirmation ? (
-        <DiscardConfirmation
-          onContinue={() => {
-            setConfirmingDiscard(false);
-            closeButtonRef.current?.focus();
-          }}
-          onDiscard={onClose}
-        />
+        <DiscardConfirmation onContinue={continueEditing} onDiscard={onClose} />
       ) : null}
       {/* Kept mounted (hidden) so returning to editing restores the form intact. */}
-      <div hidden={showDiscardConfirmation}>{children}</div>
+      <div hidden={showDiscardConfirmation}>
+        {typeof children === "function" ? children({ requestClose }) : children}
+      </div>
     </dialog>
   );
 }

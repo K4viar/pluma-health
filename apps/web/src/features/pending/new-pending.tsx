@@ -1,7 +1,7 @@
 import type { PendingItem } from "@pluma/contracts/clinical/workspace-ops";
 import { Dialog, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DiscardConfirmation } from "../../components/discard-confirmation";
 import { discardDecision } from "../../components/modal-discard";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
@@ -29,6 +29,18 @@ export function NewPending({
   const [priority, setPriority] = useState<PendingItem["priority"]>("medium");
   const [dueAt, setDueAt] = useState("");
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const returnFormFocus = useRef(false);
+  useEffect(() => {
+    if (!confirmingDiscard && returnFormFocus.current) {
+      returnFormFocus.current = false;
+      titleInputRef.current?.focus();
+    }
+  }, [confirmingDiscard]);
+  const continueEditing = () => {
+    returnFormFocus.current = true;
+    setConfirmingDiscard(false);
+  };
   const dirty = Boolean(
     title || description || dueAt || area !== "clinical" || priority !== "medium",
   );
@@ -54,7 +66,7 @@ export function NewPending({
       open
       title="Nova pendência"
       onClose={() => {
-        if (confirmingDiscard) setConfirmingDiscard(false);
+        if (confirmingDiscard) continueEditing();
         else if (discardDecision({ dirty, busy: save.isPending }) === "confirm-discard")
           setConfirmingDiscard(true);
         else if (!save.isPending) onClose();
@@ -62,7 +74,7 @@ export function NewPending({
     >
       {confirmingDiscard ? (
         <div className="p-5">
-          <DiscardConfirmation onContinue={() => setConfirmingDiscard(false)} onDiscard={onClose} />
+          <DiscardConfirmation onContinue={continueEditing} onDiscard={onClose} />
         </div>
       ) : null}
       <form
@@ -80,6 +92,7 @@ export function NewPending({
           ) : null}
           <Field label="Título">
             <Input
+              ref={titleInputRef}
               required
               value={title}
               maxLength={200}

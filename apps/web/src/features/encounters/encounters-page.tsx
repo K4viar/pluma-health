@@ -30,7 +30,7 @@ import {
   Select,
   Textarea,
 } from "../../components/ui/primitives";
-import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
+import { ClickableItem } from "../../components/ui/clickable-item";
 import { useAccessScope } from "../../lib/access-scope";
 import {
   getSession,
@@ -335,10 +335,11 @@ function EncountersList() {
       {rows.length > 0 && (
         <ul className="divide-y divide-clinical-border rounded-xl border border-clinical-border bg-clinical-surface">
           {rows.map((row) => (
-            <li
+            <ClickableItem
+              as="li"
               key={row.id}
-              className={`flex flex-wrap items-center gap-3 px-4 py-3 ${trashed ? "" : clickableRowClass}`}
-              onClick={trashed ? undefined : rowActivationHandler(() => void open(row))}
+              className="flex flex-wrap items-center gap-3 px-4 py-3"
+              onActivate={trashed ? undefined : () => void open(row)}
             >
               {selecting && (
                 <input
@@ -419,7 +420,7 @@ function EncountersList() {
                   </DropdownMenu>
                 ) : null}
               </div>
-            </li>
+            </ClickableItem>
           ))}
         </ul>
       )}

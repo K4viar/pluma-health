@@ -12,7 +12,6 @@ import {
 } from "@pluma/client-runtime/rx-library";
 import type { RxProtocol } from "@pluma/contracts/rx/protocol";
 import { useToast } from "@pluma/ui";
-import { rowActivationHandler } from "../../components/ui/clickable-row";
 import { AlertTriangle, BookOpen, Copy, Search, Star } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -223,8 +222,7 @@ export function RxProtocolsSection() {
                 return (
                   <div
                     key={protocol.protocolId}
-                    onClick={rowActivationHandler(() => setSelectedId(protocol.protocolId))}
-                    className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 transition-colors focus-within:ring-2 focus-within:ring-clinical-primary/40 ${
+                    className={`relative flex items-start gap-2 rounded-lg border p-2.5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-clinical-primary/40 ${
                       active
                         ? "border-clinical-primary bg-clinical-surface-subtle"
                         : "border-clinical-border bg-clinical-surface hover:border-clinical-border-strong"
@@ -232,7 +230,7 @@ export function RxProtocolsSection() {
                   >
                     <button
                       type="button"
-                      className="grid min-w-0 flex-1 gap-1 text-left focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                      className="grid min-w-0 flex-1 cursor-pointer gap-1 text-left focus:outline-none after:absolute after:inset-0 after:rounded-lg after:content-['']"
                       aria-current={active ? "true" : undefined}
                       onClick={() => setSelectedId(protocol.protocolId)}
                     >
@@ -254,7 +252,7 @@ export function RxProtocolsSection() {
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="size-10 shrink-0 px-0 lg:size-8"
+                      className="relative z-10 size-10 shrink-0 px-0 lg:size-8"
                       aria-label={
                         favorite
                           ? `Remover ${protocol.name} dos favoritos`

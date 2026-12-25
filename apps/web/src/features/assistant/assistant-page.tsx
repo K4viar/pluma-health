@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
 import { ArrowLeft, Ellipsis, MessageCircle, Plus, Search, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { LoadingNotice } from "../../components/ui/primitives";
-import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
+import { ClickableItem } from "../../components/ui/clickable-item";
 import { useAccessScope } from "../../lib/access-scope";
 import {
   deleteAssistantThread,
@@ -282,15 +282,14 @@ function ChatHistory() {
       {Boolean(sorted?.length) && (
         <ul className="divide-y divide-clinical-border rounded-xl border border-clinical-border bg-clinical-surface">
           {sorted?.map((thread) => (
-            <li
+            <ClickableItem
+              as="li"
               key={thread.id}
-              className={`flex flex-wrap items-center gap-2 p-3 ${trashed ? "" : clickableRowClass}`}
-              onClick={
+              className="flex flex-wrap items-center gap-2 p-3"
+              onActivate={
                 trashed
                   ? undefined
-                  : rowActivationHandler(
-                      () => void navigate({ to: "/chat", search: { threadId: thread.id } }),
-                    )
+                  : () => void navigate({ to: "/chat", search: { threadId: thread.id } })
               }
             >
               <div className="mr-auto min-w-36 flex-1">
@@ -422,7 +421,7 @@ function ChatHistory() {
                   </button>
                 </div>
               )}
-            </li>
+            </ClickableItem>
           ))}
         </ul>
       )}

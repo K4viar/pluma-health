@@ -1,7 +1,7 @@
 import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
 import { Dialog, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 
@@ -112,6 +112,18 @@ export function GroupEditor({
 }) {
   const { toast } = useToast();
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const cancelRemoveRef = useRef<HTMLButtonElement>(null);
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
+  const wasConfirmingRemove = useRef(false);
+  useEffect(() => {
+    if (confirmingRemove) {
+      wasConfirmingRemove.current = true;
+      cancelRemoveRef.current?.focus();
+    } else if (wasConfirmingRemove.current) {
+      wasConfirmingRemove.current = false;
+      removeButtonRef.current?.focus();
+    }
+  }, [confirmingRemove]);
   const client = useQueryClient();
   const [name, setName] = useState(group?.name ?? "");
   const [description, setDescription] = useState(group?.description ?? "");
@@ -145,8 +157,10 @@ export function GroupEditor({
       }
       onClose={() => {
         // Esc/Fechar first leaves the removal question, then closes.
-        if (confirmingRemove) setConfirmingRemove(false);
-        else if (!save.isPending) onClose();
+        if (confirmingRemove) {
+          save.reset();
+          setConfirmingRemove(false);
+        } else if (!save.isPending) onClose();
       }}
     >
       {confirmingRemove && group ? (
@@ -157,11 +171,14 @@ export function GroupEditor({
           {save.error && <p role="alert">{save.error.message}</p>}
           <div className="flex flex-wrap justify-end gap-2">
             <Button
+              ref={cancelRemoveRef}
               type="button"
               variant="secondary"
-              autoFocus
               disabled={save.isPending}
-              onClick={() => setConfirmingRemove(false)}
+              onClick={() => {
+                save.reset();
+                setConfirmingRemove(false);
+              }}
             >
               Cancelar
             </Button>
@@ -210,6 +227,7 @@ export function GroupEditor({
           <div className="flex flex-wrap justify-between gap-2">
             {group && (
               <Button
+                ref={removeButtonRef}
                 type="button"
                 variant="danger"
                 disabled={save.isPending}

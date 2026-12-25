@@ -29,11 +29,11 @@ export function snapshotIsDirty(initial: unknown, current: unknown): boolean {
   return JSON.stringify(initial) !== JSON.stringify(current);
 }
 
-type ModalRoot = Pick<ParentNode, "querySelector">;
+type ModalRoot = { querySelector(selectors: string): unknown };
 
 /** True when any modal dialog is already open in the document. */
 export function hasOpenModal(root: ModalRoot): boolean {
-  return root.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') !== null;
+  return root.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') != null;
 }
 
 /**

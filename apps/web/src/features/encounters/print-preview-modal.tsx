@@ -77,9 +77,12 @@ export function PrintPreviewModal({
   const [selected, setSelected] = useState(() => new Set(papers.map(({ id }) => id)));
   const [sharing, setSharing] = useState(false);
   const shareButtonRef = useRef<HTMLButtonElement>(null);
+  const backToPreviewRef = useRef<HTMLButtonElement>(null);
   const returnShareFocus = useRef(false);
   useEffect(() => {
-    if (!sharing && returnShareFocus.current) {
+    if (sharing) {
+      backToPreviewRef.current?.focus();
+    } else if (returnShareFocus.current) {
       returnShareFocus.current = false;
       shareButtonRef.current?.focus();
     }
@@ -157,7 +160,7 @@ export function PrintPreviewModal({
           {sharing ? "Entregar documentos ao paciente" : "Prévia de impressão"}
         </h2>
         {sharing ? (
-          <Button variant="secondary" autoFocus onClick={backToPreview}>
+          <Button ref={backToPreviewRef} variant="secondary" onClick={backToPreview}>
             Voltar à prévia
           </Button>
         ) : null}

@@ -125,7 +125,7 @@ function DocumentDelivery({
   );
 }
 
-export function ShareSignedDocumentsDialog({
+function ShareSignedDocumentsDialog({
   patientName,
   documents,
   onClose,

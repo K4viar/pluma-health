@@ -925,7 +925,7 @@ function ShellBody({
             />
           </View>
         </View>
-        <ModalConfirmationHost backgroundColor={colors.surface} />
+        <ModalConfirmationHost backgroundColor={colors.surface} active={drawerOpen && visible} />
       </AnimatedDrawerModal>
 
       <Modal
@@ -988,7 +988,7 @@ function ShellBody({
               <MenuMatches hub={hub} open={open} filter={filter.trim()} />
             ) : null}
           </Screen>
-          <ModalConfirmationHost backgroundColor={colors.bg} />
+          <ModalConfirmationHost backgroundColor={colors.bg} active={searchOpen && visible} />
         </View>
       </Modal>
 
@@ -1069,7 +1069,7 @@ function ShellBody({
             />
           ) : null}
         </View>
-        <ModalConfirmationHost />
+        <ModalConfirmationHost active={quickCreateOpen && visible} />
       </AnimatedSheetModal>
     </View>
   );

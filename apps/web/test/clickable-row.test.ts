@@ -34,9 +34,20 @@ describe("clickable row activation", () => {
     const handler = rowActivationHandler(() => {
       activations += 1;
     });
-    handler({ button: 0, target: secondaryTarget } as never);
+    handler({ button: 0, target: secondaryTarget });
     expect(activations).toBe(0);
-    handler({ button: 0, target: plainTarget } as never);
+    handler({ button: 0, target: plainTarget });
     expect(activations).toBe(1);
+  });
+
+  it("blocks clicks inside embedded forms and details elements", () => {
+    const formTarget = {
+      closest: (selector: string) => (selector.includes("form") ? {} : null),
+    };
+    const detailsTarget = {
+      closest: (selector: string) => (selector.includes("details") ? {} : null),
+    };
+    expect(shouldActivateRow({ button: 0, target: formTarget })).toBe(false);
+    expect(shouldActivateRow({ button: 0, target: detailsTarget })).toBe(false);
   });
 });

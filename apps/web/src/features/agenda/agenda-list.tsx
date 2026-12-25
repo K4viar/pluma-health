@@ -18,7 +18,7 @@ import {
   Panel,
   SectionHeader,
 } from "../../components/ui/primitives";
-import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
+import { ClickableItem } from "../../components/ui/clickable-item";
 import type { listAppointments } from "../../lib/api";
 import { AppointmentActions, type useAppointmentActions } from "./appointment-actions";
 import { formatAppointmentDate, formatAppointmentTime } from "./appointment-editor";
@@ -102,72 +102,80 @@ export function AgendaList({
         <LoadingNotice kind="load">Carregando agenda...</LoadingNotice>
       ) : appointments.length > 0 ? (
         <div className="divide-y divide-clinical-border">
-          {appointments.map((appointment) => (
-            <article
-              key={appointment.id}
-              aria-label={`Agendamento de ${appointment.patientName}`}
-              className={`-mx-2 grid gap-3 rounded-md px-2 py-3 md:grid-cols-[160px_1fr_auto] md:items-start ${appointment.patientId ? clickableRowClass : ""}`}
-              onClick={
-                appointment.patientId
-                  ? rowActivationHandler(
-                      () =>
+          {appointments.map((appointment) => {
+            const patientId = appointment.patientId;
+            return (
+              <ClickableItem
+                as="article"
+                key={appointment.id}
+                aria-label={`Agendamento de ${appointment.patientName}`}
+                className="-mx-2 grid gap-3 rounded-md px-2 py-3 md:grid-cols-[160px_1fr_auto] md:items-start"
+                onActivate={
+                  patientId
+                    ? () =>
                         void navigate({
                           to: "/patients/$patientId",
-                          params: { patientId: appointment.patientId as string },
-                        }),
-                    )
-                  : undefined
-              }
-            >
-              <div className="font-medium text-clinical-text">
-                <div className="text-xs font-normal text-clinical-muted">
-                  {formatAppointmentDate(appointment.startsAt)}
-                </div>
-                <div className="mt-0.5 flex items-center gap-1.5">
-                  <Clock3 size={14} aria-hidden="true" />
-                  {formatAppointmentTime(appointment.startsAt)}
-                </div>
-                <div className="mt-0.5 text-xs font-normal text-clinical-muted">
-                  {appointment.durationMinutes} min
-                </div>
-              </div>
-              <div>
+                          params: { patientId },
+                        })
+                    : undefined
+                }
+              >
                 <div className="font-medium text-clinical-text">
-                  {appointment.patientId ? (
-                    <Link
-                      to="/patients/$patientId"
-                      params={{ patientId: appointment.patientId }}
-                      className="text-clinical-primary underline underline-offset-4"
-                    >
-                      {appointment.patientName}
-                    </Link>
-                  ) : (
-                    appointment.patientName
-                  )}
-                </div>
-                <div className="text-sm text-clinical-muted">
-                  {appointment.reason || "Sem motivo informado"}
-                </div>
-                {appointmentConflictsWithGoogle(appointment, blocks) && (
-                  <p className="text-sm font-medium text-clinical-warning-ink">
-                    {googleCalendarConflictLabel}
-                  </p>
-                )}
-                {appointment.notes ? (
-                  <div className="mt-1 text-xs text-clinical-muted">{appointment.notes}</div>
-                ) : null}
-                {appointment.teamContext ? (
-                  <div className="mt-1 text-xs text-clinical-muted">{appointment.teamContext}</div>
-                ) : null}
-                {appointment.statusReason ? (
-                  <div className="mt-1 text-xs text-clinical-muted">
-                    Motivo do status: {appointment.statusReason}
+                  <div className="text-xs font-normal text-clinical-muted">
+                    {formatAppointmentDate(appointment.startsAt)}
                   </div>
-                ) : null}
-              </div>
-              <AppointmentActions appointment={appointment} canWrite={canWrite} actions={actions} />
-            </article>
-          ))}
+                  <div className="mt-0.5 flex items-center gap-1.5">
+                    <Clock3 size={14} aria-hidden="true" />
+                    {formatAppointmentTime(appointment.startsAt)}
+                  </div>
+                  <div className="mt-0.5 text-xs font-normal text-clinical-muted">
+                    {appointment.durationMinutes} min
+                  </div>
+                </div>
+                <div>
+                  <div className="font-medium text-clinical-text">
+                    {appointment.patientId ? (
+                      <Link
+                        to="/patients/$patientId"
+                        params={{ patientId: appointment.patientId }}
+                        className="text-clinical-primary underline underline-offset-4"
+                      >
+                        {appointment.patientName}
+                      </Link>
+                    ) : (
+                      appointment.patientName
+                    )}
+                  </div>
+                  <div className="text-sm text-clinical-muted">
+                    {appointment.reason || "Sem motivo informado"}
+                  </div>
+                  {appointmentConflictsWithGoogle(appointment, blocks) && (
+                    <p className="text-sm font-medium text-clinical-warning-ink">
+                      {googleCalendarConflictLabel}
+                    </p>
+                  )}
+                  {appointment.notes ? (
+                    <div className="mt-1 text-xs text-clinical-muted">{appointment.notes}</div>
+                  ) : null}
+                  {appointment.teamContext ? (
+                    <div className="mt-1 text-xs text-clinical-muted">
+                      {appointment.teamContext}
+                    </div>
+                  ) : null}
+                  {appointment.statusReason ? (
+                    <div className="mt-1 text-xs text-clinical-muted">
+                      Motivo do status: {appointment.statusReason}
+                    </div>
+                  ) : null}
+                </div>
+                <AppointmentActions
+                  appointment={appointment}
+                  canWrite={canWrite}
+                  actions={actions}
+                />
+              </ClickableItem>
+            );
+          })}
         </div>
       ) : (
         <EmptyState>Nenhum atendimento encontrado para o filtro selecionado.</EmptyState>

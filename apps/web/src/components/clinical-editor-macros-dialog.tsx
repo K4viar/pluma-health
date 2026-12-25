@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { normalizeMacroTrigger } from "../lib/editor-preferences";
 import type { ClinicalMacro } from "../lib/editor-preferences";
 import { useClinicalMacros } from "../lib/use-clinical-macros";
@@ -29,16 +29,46 @@ function MacrosContent({
   const { macros, upsertMacro, removeMacro, resetMacros, importMacrosJson, exportMacrosJson } =
     useClinicalMacros();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const triggerRef = useRef<HTMLInputElement>(null);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
+  const cancelResetRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const [draft, setDraft] = useState<Omit<ClinicalMacro, "id"> & { id?: string }>(emptyDraft);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const dismissLayer = () => {
+    if (confirmDeleteId) setConfirmDeleteId(null);
+    else if (confirmReset) setConfirmReset(false);
+    else onClose();
+  };
   // Hooks cannot be conditional; the inline panel has no dialog element, so
   // the focus hook only traps/restores around a null ref there.
-  useDialogFocus(dialogRef, onClose, presentation === "dialog", true);
+  useDialogFocus(dialogRef, dismissLayer, presentation === "dialog", true);
+  useEffect(() => {
+    if (presentation === "inline") headingRef.current?.focus();
+  }, [presentation]);
+  useEffect(() => {
+    if (confirmDeleteId) cancelDeleteRef.current?.focus();
+  }, [confirmDeleteId]);
+  useEffect(() => {
+    if (confirmReset) cancelResetRef.current?.focus();
+  }, [confirmReset]);
+  useEffect(() => {
+    if (presentation !== "inline") return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (confirmDeleteId) setConfirmDeleteId(null);
+      else if (confirmReset) setConfirmReset(false);
+      else onClose();
+    };
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [presentation, confirmDeleteId, confirmReset, onClose]);
 
   async function saveMacro() {
     try {
@@ -121,6 +151,7 @@ function MacrosContent({
       <div className="mb-4 flex items-start justify-between gap-2">
         <div>
           <h2
+            ref={headingRef}
             id={titleId}
             className="text-lg font-semibold"
             data-dialog-initial-focus
@@ -153,10 +184,10 @@ function MacrosContent({
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-xs">Excluir a macro {macro.trigger}?</span>
                 <Button
+                  ref={cancelDeleteRef}
                   type="button"
                   variant="ghost"
                   size="sm"
-                  autoFocus
                   onClick={() => setConfirmDeleteId(null)}
                 >
                   Cancelar
@@ -279,7 +310,13 @@ function MacrosContent({
           <Button type="button" variant="danger" size="sm" onClick={() => void restoreDefaults()}>
             Restaurar
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmReset(false)}>
+          <Button
+            ref={cancelResetRef}
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setConfirmReset(false)}
+          >
             Cancelar
           </Button>
         </div>
@@ -297,14 +334,6 @@ function MacrosContent({
       <section
         aria-labelledby={titleId}
         className="mt-2 rounded-xl border border-clinical-border bg-clinical-surface p-4 text-clinical-text"
-        onKeyDown={(event) => {
-          // Esc closes only this panel, not the host modal around it.
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            onClose();
-          }
-        }}
       >
         {body}
       </section>

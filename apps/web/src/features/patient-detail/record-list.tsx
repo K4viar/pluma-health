@@ -49,24 +49,26 @@ export function RecordList({
                 key={item.id}
                 className="rounded-md border border-clinical-border bg-clinical-surface-subtle"
               >
-                <button
-                  type="button"
-                  aria-expanded={expanded}
-                  onClick={() => toggle(item.id)}
-                  className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-left transition-colors duration-[var(--motion-duration-fast)] hover:bg-clinical-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary"
-                >
-                  <span className="min-w-0">
-                    <span className="block break-words text-sm font-semibold text-clinical-text [overflow-wrap:anywhere]">
-                      {item.title}
-                    </span>
-                    <span className="block text-xs text-clinical-muted">{item.subtitle}</span>
-                  </span>
+                <div className="relative flex min-h-11 items-center justify-between gap-3 rounded-md px-3 py-2 transition-colors duration-[var(--motion-duration-fast)] hover:bg-clinical-surface has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-clinical-primary">
+                  <div className="min-w-0">
+                    <h4 className="break-words text-sm font-semibold text-clinical-text [overflow-wrap:anywhere]">
+                      <button
+                        type="button"
+                        aria-expanded={expanded}
+                        onClick={() => toggle(item.id)}
+                        className="cursor-pointer text-left focus:outline-none after:absolute after:inset-0 after:rounded-md after:content-['']"
+                      >
+                        {item.title}
+                      </button>
+                    </h4>
+                    <p className="text-xs text-clinical-muted">{item.subtitle}</p>
+                  </div>
                   <ChevronDown
                     size={18}
                     aria-hidden="true"
                     className={`shrink-0 text-clinical-muted transition-transform duration-[var(--motion-duration-fast)] ${expanded ? "rotate-180" : ""}`}
                   />
-                </button>
+                </div>
                 {expanded ? (
                   <div className="break-words px-3 pb-3 text-sm text-clinical-text [overflow-wrap:anywhere]">
                     {item.body}

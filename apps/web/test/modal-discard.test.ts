@@ -36,8 +36,8 @@ describe("snapshotIsDirty", () => {
 
 describe("hasOpenModal", () => {
   test("detects an open native dialog or aria-modal dialog", () => {
-    const open = { querySelector: () => ({}) } as unknown as ParentNode;
-    const closed = { querySelector: () => null } as unknown as ParentNode;
+    const open = { querySelector: () => ({}) };
+    const closed = { querySelector: () => null };
     expect(hasOpenModal(open)).toBe(true);
     expect(hasOpenModal(closed)).toBe(false);
   });

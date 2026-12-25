@@ -74,6 +74,7 @@ export function NewAppointment({
   const [slotDate, setSlotDate] = useState(seed.startsAt.slice(0, 10));
   // Registration is a step of this same drawer, never a second drawer.
   const [registering, setRegistering] = useState<string | null>(null);
+  const [patientFocusTrigger, setPatientFocusTrigger] = useState(0);
   const registrationClose = useRef<() => void>(() => undefined);
   const services = (config.services.data ?? []).filter(
     (item) =>
@@ -188,28 +189,34 @@ export function NewAppointment({
       </ScheduleDialog>
     );
   }
-  if (registering !== null)
-    return (
-      <ScheduleDialog title="Cadastrar paciente" onClose={() => registrationClose.current()} drawer>
+  const exitRegistration = () => {
+    setRegistering(null);
+    setPatientFocusTrigger((count) => count + 1);
+  };
+  return (
+    <ScheduleDialog
+      title={registering !== null ? "Novo paciente" : "Novo agendamento"}
+      onClose={registering !== null ? () => registrationClose.current() : onClose}
+      drawer
+    >
+      {registering !== null ? (
         <RegistrationForm
+          embedded
           appointmentPatientName={registering}
           onRegistered={() => void client.invalidateQueries({ queryKey: queryKeys.patientsRoot })}
           onCreated={(created) => {
             setPatient(created);
-            setRegistering(null);
+            exitRegistration();
           }}
-          onBack={() => setRegistering(null)}
+          onBack={exitRegistration}
           backLabel="Voltar ao agendamento"
           onCloseRequestReady={(request) => {
             registrationClose.current = request;
           }}
         />
-      </ScheduleDialog>
-    );
-  return (
-    <ScheduleDialog title="Novo agendamento" onClose={onClose} drawer>
+      ) : null}
       <form
-        className="grid gap-3"
+        className={registering !== null ? "hidden" : "grid gap-3"}
         onSubmit={(event) => {
           event.preventDefault();
           if (patient && canBook && !create.isPending) create.mutate(patient);
@@ -220,6 +227,7 @@ export function NewAppointment({
           onSelect={setPatient}
           canRegister={canRegisterPatient}
           onRegisterRequest={setRegistering}
+          focusTrigger={patientFocusTrigger}
         />
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Profissional">

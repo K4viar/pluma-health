@@ -7,7 +7,7 @@ import { Check, ListTodo, Plus, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { ListSkeleton } from "../../components/page-skeleton";
 import { Badge, Button, EmptyState, Input, Select } from "../../components/ui/primitives";
-import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
+import { ClickableItem } from "../../components/ui/clickable-item";
 import { getPatient, getSession, queryKeys } from "../../lib/api";
 import {
   type PendingScope,
@@ -220,83 +220,85 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
         <EmptyState>Nenhuma pendência encontrada.</EmptyState>
       ) : null}
       <ul className="grid gap-2">
-        {list.data?.items.map((item) => (
-          <li
-            key={item.id}
-            className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4 ${item.patientId ? clickableRowClass : ""}`}
-            onClick={
-              item.patientId
-                ? rowActivationHandler(
-                    () =>
+        {list.data?.items.map((item) => {
+          const itemPatientId = item.patientId;
+          return (
+            <ClickableItem
+              as="li"
+              key={item.id}
+              className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4"
+              onActivate={
+                itemPatientId
+                  ? () =>
                       void navigate({
                         to: "/patients/$patientId",
-                        params: { patientId: item.patientId as string },
-                      }),
-                  )
-                : undefined
-            }
-          >
-            <div className="min-w-0 flex-1">
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <Badge tone={priorityTone[item.priority]}>{priorities[item.priority]}</Badge>
-                <span className="text-xs text-clinical-muted">{areas[item.area]}</span>
+                        params: { patientId: itemPatientId },
+                      })
+                  : undefined
+              }
+            >
+              <div className="min-w-0 flex-1">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <Badge tone={priorityTone[item.priority]}>{priorities[item.priority]}</Badge>
+                  <span className="text-xs text-clinical-muted">{areas[item.area]}</span>
+                </div>
+                <h2 className="break-words font-semibold">{item.title}</h2>
+                {item.description && (
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-clinical-muted">
+                    {item.description}
+                  </p>
+                )}
+                {item.dueAt && (
+                  <p className="mt-1 text-sm text-clinical-muted">
+                    Prazo: {new Date(item.dueAt).toLocaleString("pt-BR")}
+                  </p>
+                )}
+                {item.patientId && (
+                  <Link
+                    className="mt-1 inline-flex min-h-10 items-center text-sm text-clinical-primary underline"
+                    to="/patients/$patientId"
+                    params={{ patientId: item.patientId }}
+                  >
+                    Abrir prontuário
+                  </Link>
+                )}
               </div>
-              <h2 className="break-words font-semibold">{item.title}</h2>
-              {item.description && (
-                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-clinical-muted">
-                  {item.description}
-                </p>
+              {canWrite && !item.origin && (
+                <div className="flex flex-wrap items-center gap-1">
+                  <Button
+                    variant="secondary"
+                    disabled={update.isPending}
+                    onClick={() => update.mutate({ item, action: "toggle" })}
+                  >
+                    {item.status === "done" ? (
+                      <>
+                        <Undo2 size={16} />
+                        Reabrir
+                      </>
+                    ) : (
+                      <>
+                        <Check size={16} />
+                        Concluir
+                      </>
+                    )}
+                  </Button>
+                  {/* Kept apart from Concluir so a misclick cannot trash the item. */}
+                  <Button
+                    variant="ghost"
+                    className="ml-6 text-clinical-danger-ink"
+                    aria-label={`Enviar ${item.title} para a lixeira`}
+                    title="Enviar para a lixeira"
+                    disabled={update.isPending}
+                    onClick={() => update.mutate({ item, action: "trash" })}
+                  >
+                    <Trash2 size={16} />
+                    Lixeira
+                  </Button>
+                </div>
               )}
-              {item.dueAt && (
-                <p className="mt-1 text-sm text-clinical-muted">
-                  Prazo: {new Date(item.dueAt).toLocaleString("pt-BR")}
-                </p>
-              )}
-              {item.patientId && (
-                <Link
-                  className="mt-1 inline-flex min-h-10 items-center text-sm text-clinical-primary underline"
-                  to="/patients/$patientId"
-                  params={{ patientId: item.patientId }}
-                >
-                  Abrir prontuário
-                </Link>
-              )}
-            </div>
-            {canWrite && !item.origin && (
-              <div className="flex flex-wrap items-center gap-1">
-                <Button
-                  variant="secondary"
-                  disabled={update.isPending}
-                  onClick={() => update.mutate({ item, action: "toggle" })}
-                >
-                  {item.status === "done" ? (
-                    <>
-                      <Undo2 size={16} />
-                      Reabrir
-                    </>
-                  ) : (
-                    <>
-                      <Check size={16} />
-                      Concluir
-                    </>
-                  )}
-                </Button>
-                {/* Kept apart from Concluir so a misclick cannot trash the item. */}
-                <Button
-                  variant="ghost"
-                  className="ml-6 text-clinical-danger-ink"
-                  aria-label={`Enviar ${item.title} para a lixeira`}
-                  title="Enviar para a lixeira"
-                  disabled={update.isPending}
-                  onClick={() => update.mutate({ item, action: "trash" })}
-                >
-                  <Trash2 size={16} />
-                  Lixeira
-                </Button>
-              </div>
-            )}
-          </li>
-        ))}
+            </ClickableItem>
+          );
+        })}
       </ul>
       {canWrite && creating && (!patientId || patient.isSuccess) && (
         <NewPending
