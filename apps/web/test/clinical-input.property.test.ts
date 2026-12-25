@@ -32,7 +32,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [entry],
     target: "browser",
-    format: "iife",
+    format: "esm",
     files: {
       [entry]: `
       import { generateJSON, getSchema } from "@tiptap/react";
@@ -46,7 +46,10 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Clinical editor fixture");
   browser = await chromium.launch();
   page = await browser.newPage();
-  await page.addScriptTag({ content: await build.outputs[0]!.text() });
+  await page.addScriptTag({ type: "module", content: await build.outputs[0]!.text() });
+  await page.waitForFunction(
+    () => typeof globalThis.clinicalPaste?.createClinicalEditorExtensions === "function",
+  );
 }, 15_000);
 afterAll(async () => {
   await browser?.close();

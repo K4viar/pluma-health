@@ -20,6 +20,7 @@ const revisionGroupLabels: Partial<Record<RevisionEntityType, string>> = {
   prescription: "Receitas",
   examRequest: "Solicitações de exames",
   medicalCertificate: "Atestados",
+  patientCarePlan: "Metas e intervenções",
   patientSafetyEntry: "Segurança clínica",
   labResult: "Resultados laboratoriais",
   vitalSigns: "Sinais vitais",
@@ -65,6 +66,7 @@ export function PatientRevisionPanel({
   const options: Array<{ entityType: RevisionEntityType; entityId: string; label: string }> = [
     patientOption,
     summaryOption,
+    { entityType: "patientCarePlan", entityId: patientId, label: "Plano longitudinal" },
     ...vitals.map((row) => ({
       entityType: "vitalSigns" as const,
       entityId: row.id,

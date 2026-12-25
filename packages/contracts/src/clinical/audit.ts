@@ -84,6 +84,7 @@ const auditEntityTypeSchema = Schema.Literals([
   "googleCalendarBinding",
   "prescription",
   "examRequest",
+  "examOrderItem",
   "patientDocument",
   "patientSafetyEntry",
   "medicalCertificate",

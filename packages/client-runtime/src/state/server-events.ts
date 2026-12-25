@@ -46,6 +46,22 @@ export function applyServerEvent(
         cache.invalidateDraft(key, event.draft.revision);
         break;
       }
+      if (
+        event.patientId &&
+        [
+          "consultation",
+          "patientExtended",
+          "patientSafetyEntry",
+          "clinicalSummary",
+          "pendingItem",
+          "examRequest",
+          "examOrderItem",
+          "patientDocument",
+          "appointment",
+          "labResult",
+        ].includes(event.entityType)
+      )
+        cache.invalidate([...keys.workspaceRoot, "return-review", event.patientId]);
       for (const key of keysForChangedRecord(event, keys)) cache.invalidate(key);
       break;
     case "encounter.focus.changed":
@@ -153,7 +169,12 @@ function keysForChangedRecord(
         pending,
         keys.dashboard,
         ...(patientId
-          ? [keys.patient(patientId), keys.consultations(patientId), keys.timeline(patientId)]
+          ? [
+              keys.patient(patientId),
+              keys.consultations(patientId),
+              keys.examTracking(patientId),
+              keys.timeline(patientId),
+            ]
           : []),
       ];
     case "encounterDocument":
@@ -179,10 +200,30 @@ function keysForChangedRecord(
       ];
     case "prescription":
       return [patient, keys.prescriptions(patientId), timeline];
+    case "examOrderItem":
+      return [
+        keys.examTracking(patientId),
+        keys.revisions("examOrderItem", event.entityId),
+        pending,
+        patient,
+        timeline,
+      ];
     case "examRequest":
-      return [patient, keys.examRequests(patientId), timeline];
+      return [
+        patient,
+        keys.examRequests(patientId),
+        keys.examTracking(patientId),
+        pending,
+        timeline,
+      ];
     case "patientDocument":
-      return [patient, keys.patientDocuments(patientId), timeline];
+      return [
+        patient,
+        keys.patientDocuments(patientId),
+        keys.examTracking(patientId),
+        pending,
+        timeline,
+      ];
     case "medicalCertificate":
       return [patient, keys.certificates(patientId), timeline];
     case "patientSafetyEntry":
@@ -198,7 +239,14 @@ function keysForChangedRecord(
         timeline,
       ];
     case "labResult":
-      return [patient, keys.patientLabs(patientId), keys.patientLongitudinal(patientId), timeline];
+      return [
+        patient,
+        keys.patientLabs(patientId),
+        keys.examTracking(patientId),
+        pending,
+        keys.patientLongitudinal(patientId),
+        timeline,
+      ];
     case "acceptedScore":
       return [patient, keys.patientLongitudinal(patientId), timeline];
     case "transcriptFinal":

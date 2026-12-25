@@ -771,6 +771,7 @@ test("a lab correction invalidates a computed proposal and a partial approval in
       (
         await api.send(labs + "/" + lab.id, "PATCH", {
           expectedRevision: lab.revision,
+          expectedSourceHead: lab.sourceHead,
           value: 11,
           reason: "Correção sintética do laudo",
         })
@@ -2155,3 +2156,41 @@ test("calculator discovery is private, persistent, independent of provider setti
     excludedIds: [],
   });
 });
+
+test("the integrated score reader keeps a censored result visible but does not substitute its threshold or an older exact lab", async () => {
+  const model = responses({ fields: [] }, { fields: [] });
+  const api = await setup({ models: { models: { score_extractor: model } } });
+  const record = async (
+    measuredAt: string,
+    value: typeof VersionedEncounterLabResult.Type.value,
+  ) => {
+    const response = await api.send("/api/patients/" + api.patient.id + "/labs", "POST", {
+      requestId: crypto.randomUUID(),
+      analyte: "Ureia",
+      value,
+      unit: "mmol/L",
+      measuredAt,
+    });
+    expect(response.status).toBe(201);
+    return Schema.decodeUnknownSync(VersionedEncounterLabResult)(await response.json());
+  };
+  const propose = async () => {
+    const response = await api.send(api.path + "/scores/propose", "POST", {
+      calculatorId: "curb-65",
+    });
+    expect(response.status).toBe(200);
+    const [proposal] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(
+      await response.json(),
+    );
+    return proposal?.fields.urea;
+  };
+  const early = await record("2025-08-01", 7);
+  expect(await propose()).toMatchObject({
+    state: "Confirmed",
+    value: { value: 7, unit: "mmol-l" },
+    evidence: { sourceKind: "lab_result", sourceId: early.id },
+  });
+  await record("2025-09-01", { kind: "censored", operator: "<", threshold: 5 });
+  expect(await propose()).toMatchObject({ state: "Missing" });
+  expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain("Ureia: <5 mmol/L");
+}, 30_000);

@@ -223,3 +223,11 @@ aferição corrigida. Uma retificação não recalcula nem reemite receitas ou d
 See [cloud hosting](cloud-hosting.md). Browser Google sign-in is optional and prelinked. Remote Electron HTTPS mode (`--remote-url`) and Android both support opt-in system-browser Google OIDC handoff with PKCE (`/api/auth/google/handoff*`, no clinical session cookie issued to the system browser, verified with synthetic OIDC fixtures on Windows Electron and Android 16 emulator; real Google OAuth client commissioning remains pending). Device/browser-local inference stays unchanged (remote Electron bridge v3 only).
 
 Remote Electron bridge v3 integrates warm native OCR, explicitly selected Nemotron consultation recording, foreground d1-2B decision delegation, server-only hosted deidentification, and fixed-catalog local resource controls. The device operator can revoke execution with `Ctrl+Shift+F8` on Windows, regardless of server role. Windows runtime checks remain pending. Android remains a thin client. See [cloud hosting](cloud-hosting.md).
+
+
+No acompanhamento de pedidos legados, apenas o dispositivo que registrou a versão selecionada
+pode iniciar seus itens pela primeira vez. Isso impede que réplicas desconectadas criem dois
+históricos para a mesma ocorrência. Sincronizados os itens, os demais dispositivos autorizados
+podem receber e revisar resultados normalmente. Pedidos novos já criam seus itens na transação
+de confirmação, em qualquer dispositivo. Se a origem de uma versão antiga não existe mais, ela
+continua legível; um novo pedido exige nova revisão clínica e não reescreve o anterior.

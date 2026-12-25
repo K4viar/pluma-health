@@ -1,3 +1,4 @@
+import { useClinicalMacros } from "../../lib/use-clinical-macros";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { SigningDiagnosticsPanel } from "./signing-diagnostics-panel";
 import { VidaasConnectInstall } from "./vidaas-connect-install";
@@ -10,7 +11,7 @@ import { useId, useState } from "react";
 import { ClinicalMacrosDialog } from "../../components/clinical-editor-macros-dialog";
 import { getDesktopWindow } from "../../components/desktop-window-chrome";
 import { Button, Field, Panel, Select } from "../../components/ui/primitives";
-import { useClinicalMacros, useEditorPreferences } from "../../lib/editor-preferences";
+import { useEditorPreferences } from "../../lib/editor-preferences";
 import { NativeBackupPanel } from "../native-backup-panel";
 import { CalendarPanel } from "./calendar-integration-panel";
 import { SecuritySection } from "./security-section";

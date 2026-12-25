@@ -1107,6 +1107,7 @@ export async function runCaseStage(input: {
         {
           requestId: crypto.randomUUID(),
           expectedRevision: created.revision,
+          expectedSourceHead: created.sourceHead,
           value: lab.correction.value,
           reason: lab.correction.reason,
         },

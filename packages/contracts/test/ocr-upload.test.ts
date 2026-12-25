@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { canonicalBase64DecodedBytes } from "../src/ai/ocr";
+import { Schema } from "effect";
+import { OcrExtractionResult, canonicalBase64DecodedBytes } from "../src/ai/ocr";
 
 test("canonical base64 validation matches decode/re-encode equivalence", () => {
   const cases: ReadonlyArray<readonly [string, number | undefined]> = [
@@ -28,4 +29,11 @@ test("canonical base64 validation matches decode/re-encode equivalence", () => {
   const maxPayload = Buffer.alloc(10 * 1024 * 1024, 0x5a).toString("base64");
   expect(canonicalBase64DecodedBytes(maxPayload)).toBe(10 * 1024 * 1024);
   expect(canonicalBase64DecodedBytes(maxPayload.slice(0, -1) + "!")).toBeUndefined();
+});
+
+const page = (n: number) => ({ page: n, text: "", blocks: [] });
+test("sparse, duplicate or reordered OCR pages are not valid evidence", () => {
+  for (const pages of [[page(2)], [page(1), page(1)], [page(1), page(3)]])
+    expect(Schema.is(OcrExtractionResult)({ pages })).toBe(false);
+  expect(Schema.is(OcrExtractionResult)({ pages: [page(1), page(2)] })).toBe(true);
 });

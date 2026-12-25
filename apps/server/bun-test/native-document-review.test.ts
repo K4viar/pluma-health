@@ -1,7 +1,21 @@
+import { validateDocumentReuseOrigin } from "@pluma/projections/integrity";
+import { examRequestOutputSchema } from "@pluma/contracts/exam-request";
+import {
+  initialTrackingForm,
+  makeTrackingCommand,
+  trackingReturnSelection,
+  trackingActions,
+} from "../../../packages/client-runtime/src/exam-tracking-editor";
+import { ClinicalContext } from "../../../packages/server-runtime/src/native-clinical/context";
+import { readLocalAuthStateReadonly } from "../../../packages/server-runtime/src/auth/local-auth";
+import { examOrderListSchema } from "@pluma/contracts/clinical/exam-order-tracking";
+import { VersionedEncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
 import { chartExportSchema } from "@pluma/contracts/chart-export";
 import { clinicalRevisionListOutputSchema } from "@pluma/contracts/revision";
 import { afterEach, expect, test } from "bun:test";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
+import { publishSnapshot } from "@pluma/vault-store";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import type {
   PrepareDocumentReview,
   ConfirmDocumentReview,
@@ -15,7 +29,7 @@ import {
   consultationOutputSchema,
   clinicalFormDraftOutputSchema,
 } from "@pluma/contracts/consultation";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
 
 const fixtures: Awaited<ReturnType<typeof createNativeHttpFixture>>[] = [];
 afterEach(async () => {
@@ -362,6 +376,12 @@ test("formal identity is explicit, profile ABA invalidates a lease, approved iss
       requester: { kind: "self" },
     },
   };
+  const placeholder = await prepare(api, {
+    ...attested,
+    content: { ...examContent, requestedExams: ["{{selecionar exame}}"] },
+  });
+  expect(placeholder.status).toBe("blocked");
+  expect(placeholder.issues.some((i) => i.code === "document.unresolved_variable")).toBe(true);
   const first = await prepare(api, attested);
   expect(first.status).toBe("reviewable");
   expect(first.snapshot.identity.kind).toBe("complete");
@@ -466,3 +486,400 @@ test("a reviewed Rx is invalidated by new allergy facts and cannot override a bl
     prescriptions: [],
   });
 }, 30000);
+
+test("exam order occurrences stay distinct; complete human review closes only the selected item and correction reopens it", async () => {
+  const api = await fixture(),
+    patient = await api.patient(),
+    other = await api.patient("52998224725");
+  const scope = "/api/patients/" + patient.id,
+    path = scope + "/exam-tracking";
+  const input = outsideExam(patient.id);
+  if (input.content.kind !== "examRequest") throw new Error("Expected exam order");
+  const make = async () =>
+    approval(
+      await prepare(api, {
+        ...input,
+        content: { ...examContent, requestedExams: ["SYNTHETIC PANEL", "SYNTHETIC PANEL"] },
+      }),
+    );
+  const first = await make(),
+    issued = await commit(api, first);
+  await commit(api, first);
+  await commit(api, await make());
+  const list = async () =>
+    Schema.decodeUnknownSync(examOrderListSchema)(await okJson(await api.send(path), 200));
+  const rows = await list();
+  expect(rows.items).toHaveLength(4);
+  expect(new Set(rows.items.map((i) => i.id)).size).toBe(4);
+  const item = rows.items.find((i) => i.orderId === issued.entity.id && i.occurrence === 0)!;
+  expect(item.trackingStatus).toBe("awaiting_result");
+  expect(item.issuedSourceHead).toBe(issued.sourceHead);
+  const itemPath = path + "/items/" + item.id,
+    pending = "/api/pending-items/" + item.id;
+  expect((await api.send(pending, "PATCH", { status: "done" })).status).toBe(409);
+  expect((await api.send(pending, "DELETE", { reason: "Tentativa sintética" })).status).toBe(409);
+  const identify = async () => (await list()).items.find((i) => i.id === item.id)!;
+  const update = async (fields: Record<string, unknown>, status: number) => {
+    const cmd = {
+      expectedSourceHead: (await identify()).sourceHead,
+      requestId: crypto.randomUUID(),
+      ...fields,
+    };
+    const response = await api.send(itemPath, "POST", cmd);
+    await okJson(response, status);
+    return cmd;
+  };
+  await update({ kind: "superseded", reason: "Sem versão posterior" }, 409);
+  await update({ kind: "assign", assigneeUserId: "usuario-inexistente", dueAt: null }, 409);
+  const deadline = "2027-02-12T13:45:00-03:00";
+  await update(
+    { kind: "assign", assigneeUserId: (await identify()).createdByUserId, dueAt: deadline },
+    200,
+  );
+  expect((await identify()).dueAt).toBe(deadline);
+  const result = Schema.decodeUnknownSync(VersionedEncounterLabResult)(
+    await okJson(
+      await api.send(scope + "/labs", "POST", {
+        requestId: crypto.randomUUID(),
+        analyte: "creatinine",
+        value: 1.5,
+        unit: "mg/dL",
+        measuredAt: "2026-11-05T10:00:00Z",
+      }),
+      201,
+    ),
+  );
+  const current = (await list()).candidates.find((c) => c.id === result.id)!;
+  const evidence = [{ id: current.id, kind: current.kind, sourceHead: current.sourceHead }];
+  const receive = {
+    kind: "receive",
+    receipt: "partial",
+    evidence,
+    reason: "Resultado parcial do painel sintético",
+  };
+  expect(
+    (
+      await api.send("/api/patients/" + other.id + "/exam-tracking/items/" + item.id, "POST", {
+        requestId: crypto.randomUUID(),
+        expectedSourceHead: item.sourceHead,
+        ...receive,
+      })
+    ).status,
+  ).toBe(404);
+  const replay = await update(receive, 200);
+  await okJson(await api.send(itemPath, "POST", replay), 200);
+  expect(
+    (await api.send(itemPath, "POST", { ...replay, reason: "Intento diferente" })).status,
+  ).toBe(409);
+  const review = {
+    kind: "review",
+    evidence,
+    receipt: "partial",
+    note: "Revisão parcial sintética.",
+    completed: true,
+    returnConsultationId: null,
+  };
+  await update(review, 409);
+  await update({ ...review, completed: false }, 200);
+  expect((await identify()).open).toBe(true);
+  await update({ ...receive, receipt: "complete" }, 200);
+  expect((await identify()).review).toBeNull();
+  await update(
+    {
+      ...review,
+      receipt: "complete",
+      note: "Revisado; não é necessário um retorno para este resultado.",
+    },
+    200,
+  );
+  expect((await identify()).open).toBe(false);
+  const pendingIds = async () =>
+    Schema.decodeUnknownSync(
+      Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+    )(
+      await okJson(
+        await api.send("/api/pending-items?scope=all&status=open&patientId=" + patient.id),
+        200,
+      ),
+    ).items.map((x) => x.id);
+  expect(await pendingIds()).not.toContain(item.id);
+  expect(await pendingIds()).toHaveLength(3);
+  await okJson(
+    await api.send(scope + "/labs/" + result.id, "PATCH", {
+      expectedRevision: result.revision,
+      expectedSourceHead: current.sourceHead,
+      requestId: crypto.randomUUID(),
+      value: 1.6,
+      reason: "Correção sintética do laudo",
+    }),
+    200,
+  );
+  expect((await identify()).trackingStatus).toBe("needs_review");
+  expect(await pendingIds()).toContain(item.id);
+  await update({ ...review, receipt: "complete" }, 409);
+  expect(
+    (await list()).items.filter((i) => i.id !== item.id).every((i) => i.evidence.length === 0),
+  ).toBe(true);
+  const attach = async (patientId: string, documentType: string, title: string) => {
+    const bytes = Buffer.from("RELATORIO FICTICIO");
+    const reply = await okJson(
+      await api.send("/api/patient-documents", "POST", {
+        requestId: crypto.randomUUID(),
+        patientId,
+        documentType,
+        title,
+        fileName: "resultado.txt",
+        mimeType: "text/plain",
+        sizeBytes: bytes.length,
+        contentBase64: bytes.toString("base64"),
+      }),
+      201,
+    );
+    return Schema.decodeUnknownSync(
+      Schema.Struct({ patientDocument: Schema.Struct({ id: Schema.String }) }),
+    )(reply).patientDocument.id;
+  };
+  const fileId = await attach(patient.id, "exam_result", "Imagem sintética"),
+    foreignId = await attach(other.id, "exam_result", "Laudo externo sintético"),
+    irrelevant = await attach(patient.id, "other", "Arquivo administrativo sintético");
+  const resultList = await list(),
+    source = resultList.candidates.find((c) => c.id === fileId)!;
+  expect(resultList.candidates.some((c) => c.id === irrelevant)).toBe(false);
+  expect(resultList.candidates.some((c) => c.id === foreignId)).toBe(false);
+  expect(source).not.toHaveProperty("contentBase64");
+  const file = { kind: source.kind, id: fileId, sourceHead: source.sourceHead };
+  await update({ ...receive, receipt: "complete", evidence: [{ ...file, id: foreignId }] }, 409);
+  await update({ ...receive, receipt: "complete", evidence: [{ ...file, id: irrelevant }] }, 409);
+  await update({ ...receive, receipt: "complete", evidence: [file] }, 200);
+  const visit = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await okJson(
+      await api.send("/api/consultations/start", "POST", {
+        patientId: patient.id,
+        appointmentId: null,
+      }),
+      201,
+    ),
+  ).consultation;
+  await update(
+    { ...review, receipt: "complete", evidence: [file], returnConsultationId: visit.id },
+    200,
+  );
+  expect((await identify()).review?.returnConsultationId).toBe(visit.id);
+  const linked = await identify(),
+    form = { ...initialTrackingForm(linked), note: "Nota de retorno complementada pelo clínico" };
+  const noteOnly = makeTrackingCommand(linked, form, "review_done", crypto.randomUUID());
+  await okJson(await api.send(itemPath, "POST", noteOnly), 200);
+  expect((await identify()).review?.returnConsultationId).toBe(visit.id);
+  const missingVisit = { ...(await list()), visits: [] };
+  expect(trackingReturnSelection(linked, missingVisit)).toEqual({
+    recorded: "Atendimento indisponível · " + visit.id.slice(0, 8),
+    options: [
+      ["", "Retirar o vínculo com o retorno"],
+      [visit.id, "Atendimento indisponível · " + visit.id.slice(0, 8)],
+    ],
+  });
+  expect(
+    trackingActions(linked, form, missingVisit).find(([kind]) => kind === "review_done")?.[2],
+  ).toBe(false);
+  const updated = await identify();
+  const unlink = makeTrackingCommand(
+    updated,
+    { ...initialTrackingForm(updated), visit: "", note: "Retirar explicitamente o vínculo" },
+    "review_done",
+    crypto.randomUUID(),
+  );
+  await okJson(await api.send(itemPath, "POST", unlink), 200);
+  expect((await identify()).review?.returnConsultationId).toBeNull();
+  await update(
+    { ...review, receipt: "complete", evidence: [file], returnConsultationId: visit.id },
+    200,
+  );
+  const snapshot = await api.runtime.runPromise(
+    Effect.flatMap(VaultLifecycleService, (s) =>
+      s.withVault((v) => Effect.promise(() => publishSnapshot(v, api.directory, api.directory))),
+    ),
+  );
+  const restored = await createNativeHttpFixture(undefined, {
+    snapshot: snapshot.path,
+    passphrase: nativeSyntheticPassphrase,
+  });
+  fixtures.push(restored);
+  const rebuilt = Schema.decodeUnknownSync(examOrderListSchema)(
+    await okJson(await restored.send(path), 200),
+  );
+  expect(rebuilt.items).toEqual((await list()).items);
+  expect(rebuilt.candidates).toEqual((await list()).candidates);
+  const exp = Schema.decodeUnknownSync(chartExportSchema)(
+    await okJson(
+      await restored.send("/api/exports/patients/" + patient.id + "/chart", "POST", {
+        confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+        purpose: "Continuidade sintética.",
+      }),
+      200,
+    ),
+  );
+  expect(exp.examOrderItems.find((i) => i.id === item.id)?.review?.returnConsultationId).toBe(
+    visit.id,
+  );
+  expect(
+    exp.clinicalRevisions.filter((r) => r.entityType === "examOrderItem" && r.entityId === item.id)
+      .length,
+  ).toBeGreaterThan(3);
+}, 30000);
+test("a reused order stays immutable and its exact reviewed origin is rechecked at confirmation", async () => {
+  const api = await fixture(),
+    first = await api.patient(),
+    other = await api.patient("52998224725");
+  const fresh = outsideExam(first.id);
+  const original = await commit(api, approval(await prepare(api, fresh)));
+  if (original.kind !== "examRequest") throw new Error("Unexpected kind");
+  const reuseSource = {
+    kind: "examRequest" as const,
+    sourceId: original.entity.id,
+    sourceHead: original.sourceHead,
+  };
+  const fromOriginal = { ...fresh, reuseSource };
+  expect(
+    (
+      await api.send("/api/document-reviews/prepare", "POST", {
+        ...outsideExam(other.id),
+        reuseSource,
+      })
+    ).status,
+  ).toBe(409);
+  const review = await prepare(api, fromOriginal);
+  expect(review.snapshot.reuseSource).toEqual(reuseSource);
+  const copy = await commit(api, approval(review));
+  expect(copy.entity.id).not.toBe(original.entity.id);
+  expect(copy.entity.issue?.reuseSource).toEqual(reuseSource);
+  const waiting = await prepare(api, fromOriginal);
+  const amended = await prepare(api, {
+    ...fresh,
+    target: {
+      operation: "amend",
+      id: original.entity.id,
+      expectedUpdatedAt: original.entity.updatedAt,
+      expectedSourceHead: original.sourceHead,
+    },
+    content: { ...examContent, requestedExams: ["SYNTHETIC NEW ORDER"] },
+  });
+  const changed = await commit(api, {
+    ...approval(amended),
+    amendmentReason: "Revisão sintética do pedido.",
+  });
+  expect(changed.sourceHead).not.toBe(original.sourceHead);
+  expect((await api.send("/api/document-reviews/confirm", "POST", approval(waiting))).status).toBe(
+    409,
+  );
+  expect((await api.send("/api/document-reviews/prepare", "POST", fromOriginal)).status).toBe(409);
+  // Restore the actual copy after the original has been amended; validate the older source
+  // head, not today's head. Negative controls exercise the reference checker in memory,
+  // without constructing modified vault files or injecting records.
+  const target = { kind: "examRequest" as const, id: copy.entity.id, patientId: first.id };
+  const snapshot = await api.runtime.runPromise(
+    Effect.flatMap(VaultLifecycleService, (s) =>
+      s.withVault((v) =>
+        Effect.promise(async () => {
+          expect(() => validateDocumentReuseOrigin(v, target, reuseSource)).not.toThrow();
+          expect(() =>
+            validateDocumentReuseOrigin(v, { ...target, patientId: other.id }, reuseSource),
+          ).toThrow("Origem histórica");
+          expect(() =>
+            validateDocumentReuseOrigin(v, target, { ...reuseSource, sourceHead: copy.sourceHead }),
+          ).toThrow("Origem histórica");
+          expect(() =>
+            validateDocumentReuseOrigin(v, target, { ...reuseSource, kind: "prescription" }),
+          ).toThrow("Origem histórica");
+          expect(() =>
+            validateDocumentReuseOrigin(v, { ...target, id: original.entity.id }, reuseSource),
+          ).toThrow("Origem histórica");
+          return publishSnapshot(v, api.directory, api.directory);
+        }),
+      ),
+    ),
+  );
+  const restored = await createNativeHttpFixture(undefined, {
+    snapshot: snapshot.path,
+    passphrase: nativeSyntheticPassphrase,
+  });
+  fixtures.push(restored);
+  const restoredCopy = Schema.decodeUnknownSync(examRequestOutputSchema)(
+    await okJson(await restored.send("/api/exam-requests/" + copy.entity.id), 200),
+  );
+  expect(restoredCopy.examRequest.issue?.reuseSource).toEqual(reuseSource);
+  expect(restoredCopy.examRequest.sourceHead).toBe(copy.sourceHead);
+}, 30_000);
+
+test("retry of a confirmed legacy tracking activation survives a later amendment without duplicating work", async () => {
+  const api = await fixture(),
+    patient = await api.patient(),
+    id = crypto.randomUUID(),
+    now = new Date().toISOString();
+  const old = await api.runtime.runPromise(
+    Effect.flatMap(VaultLifecycleService, (s) =>
+      s.withVault((v) =>
+        Effect.sync(() =>
+          v.transaction(() => {
+            const a = readLocalAuthStateReadonly(v).state.users.find(
+              (u) => u.email === api.admin.email,
+            )!;
+            const ctx = new ClinicalContext(v, { id: a.id, name: a.name, role: a.role });
+            ctx.save(
+              "examRequest",
+              id,
+              {
+                id,
+                patientId: patient.id,
+                consultationId: null,
+                createdAt: now,
+                updatedAt: now,
+                createdByUserId: a.id,
+                outsideEncounterReason: examContent.outsideEncounterReason,
+                requestedExams: ["A"],
+                notes: "",
+                clinicalIndication: "Controle",
+                signatureDigital: "Histórico sintético",
+              },
+              null,
+              { reason: "Registro de versão legada sintética" },
+            );
+            return ctx.require("examRequest", id);
+          }),
+        ),
+      ),
+    ),
+  );
+  const path = "/api/patients/" + patient.id + "/exam-tracking/orders/" + id;
+  const cmd = { requestId: crypto.randomUUID(), expectedSourceHead: old.revision.head };
+  expect((await api.send(path, "POST", cmd, "")).status).toBe(401);
+  await okJson(await api.send(path, "POST", cmd), 200);
+  const amend = await prepare(api, {
+    ...outsideExam(patient.id),
+    target: {
+      operation: "amend",
+      id,
+      expectedUpdatedAt: now,
+      expectedSourceHead: old.revision.head,
+    },
+    content: { ...examContent, requestedExams: ["A corrigido"] },
+  });
+  const updated = await commit(api, {
+    ...approval(amend),
+    amendmentReason: "Correção posterior sintética do pedido",
+  });
+  expect(updated.sourceHead).not.toBe(old.revision.head);
+  const before = (await api.clinicalFacts()).filter(
+    (f) => f.content.type === "ExamOrderItemStarted.v1",
+  ).length;
+  const originalReplay = await api.send(path, "POST", cmd);
+  expect(originalReplay.status).toBe(200);
+  expect((await api.send(path, "POST", { ...cmd, requestId: crypto.randomUUID() })).status).toBe(
+    409,
+  );
+  expect(
+    (await api.send(path, "POST", { ...cmd, expectedSourceHead: updated.sourceHead })).status,
+  ).toBe(409);
+  expect(
+    (await api.clinicalFacts()).filter((f) => f.content.type === "ExamOrderItemStarted.v1").length,
+  ).toBe(before);
+});

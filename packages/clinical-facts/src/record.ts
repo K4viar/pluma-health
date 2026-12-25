@@ -10,6 +10,7 @@ import {
 import { clinicalSummarySchema, vitalSignsSchema } from "@pluma/contracts/clinical-summary";
 import { patientSafetyEntrySchema } from "@pluma/contracts/patient-safety";
 import { prescriptionSchema } from "@pluma/contracts/prescription";
+import { examOrderItemSchema } from "@pluma/contracts/clinical/exam-order-tracking";
 import { examRequestSchema } from "@pluma/contracts/exam-request";
 import { AudioArchiveGovernance, patientDocumentSchema } from "@pluma/contracts/patient-document";
 import { medicalCertificateSchema } from "@pluma/contracts/certificate";
@@ -302,6 +303,11 @@ export const clinicalRecordDefinitions = {
     "PrescriptionUpdated.v1",
     "PrescriptionReviewed.v1",
   ]),
+  examOrderItem: recordDefinition(
+    examOrderItemSchema,
+    ["ExamOrderItemStarted.v1", "ExamOrderItemUpdated.v1"],
+    { strict: true },
+  ),
   examRequest: recordDefinition(examRequestSchema, [
     "ExamRequestCreated.v1",
     "ExamRequestUpdated.v1",
@@ -424,6 +430,7 @@ export function prepareClinicalRecord<K extends ClinicalRecordKind>(
   const entity = parseClinicalEntity(input.kind, input.entity);
   validateLongitudinalRecord(entity, input.entityId, actor, input.previous ?? null, input.type);
   const type = input.type ?? (input.previous ? (events[1] ?? events[0]) : events[0]);
+  validateExamTracking(entity, input.previous, actor.id, type);
   validateVitalsCorrection(entity, input.previous, type, input.reason);
   validateArchiveGovernance(entity, actor, input.previous, type);
   validateDocumentApproval(
@@ -490,6 +497,7 @@ export function reduceClinicalRecord(
         fact.content.type,
         payload.tombstone,
       );
+    validateExamTracking(entity, previous, payload.actor.id, fact.content.type);
     validateVitalsCorrection(entity, previous, fact.content.type, payload.reason);
     validateArchiveGovernance(entity, payload.actor, previous, fact.content.type);
     validateDocumentApproval(
@@ -877,4 +885,75 @@ export function prepareTranscriptReview(
     reason: "Revisão de incertezas da transcrição",
     intent: null,
   });
+}
+
+function invalidExamFact(): never {
+  throw new ClinicalFactError("invalid-fact");
+}
+function validateExamTracking(
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  actor: string,
+  type: string,
+) {
+  if (!("issuedSourceHead" in entity && "receipt" in entity)) return;
+  const refs = entity.evidence;
+  if (
+    new Set(refs.map((e) => e.kind + ":" + e.id)).size !== refs.length ||
+    (entity.receipt === "awaiting") !== (refs.length === 0)
+  )
+    invalidExamFact();
+  if (!previous) {
+    if (
+      type !== "ExamOrderItemStarted.v1" ||
+      entity.review ||
+      entity.cancellation ||
+      refs.length ||
+      entity.createdByUserId !== actor ||
+      entity.createdAt !== entity.updatedAt
+    )
+      invalidExamFact();
+  } else {
+    const p = previous.entity;
+    if (!("issuedSourceHead" in p && "receipt" in p) || type !== "ExamOrderItemUpdated.v1")
+      throw new ClinicalFactError("invalid-fact");
+    if (
+      p.cancellation ||
+      p.id !== entity.id ||
+      p.orderId !== entity.orderId ||
+      p.issuedSourceHead !== entity.issuedSourceHead ||
+      p.occurrence !== entity.occurrence ||
+      p.label !== entity.label ||
+      p.patientId !== entity.patientId ||
+      p.consultationId !== entity.consultationId ||
+      p.createdByUserId !== entity.createdByUserId ||
+      p.createdAt !== entity.createdAt ||
+      Date.parse(entity.updatedAt) <= Date.parse(p.updatedAt)
+    )
+      invalidExamFact();
+    if (
+      entity.cancellation &&
+      (entity.cancellation.byUserId !== actor || entity.cancellation.at !== entity.updatedAt)
+    )
+      invalidExamFact();
+    if (
+      entity.review &&
+      (!p.review ||
+        !Schema.toEquivalence(examOrderItemSchema.fields.review)(entity.review, p.review)) &&
+      (entity.review.reviewedByUserId !== actor || entity.review.reviewedAt !== entity.updatedAt)
+    )
+      invalidExamFact();
+  }
+  if (
+    entity.review &&
+    (entity.review.receipt !== entity.receipt ||
+      entity.receipt === "awaiting" ||
+      (entity.review.completed && entity.receipt !== "complete") ||
+      entity.review.resultHeads.length !== refs.length ||
+      entity.review.resultHeads.some(
+        (r, i) =>
+          r.id !== refs[i]?.id || r.sourceHead !== refs[i]?.sourceHead || r.kind !== refs[i]?.kind,
+      ))
+  )
+    invalidExamFact();
 }
