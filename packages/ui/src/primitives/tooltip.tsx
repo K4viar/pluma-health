@@ -62,7 +62,12 @@ export function Tooltip({
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
   };
-  useEffect(() => clearTimer, []);
+  useEffect(
+    () => () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    },
+    [],
+  );
 
   const show = (delay: number) => {
     clearTimer();
@@ -78,10 +83,29 @@ export function Tooltip({
     setVisible(false);
   };
 
+  // WCAG 1.4.13: Escape dismisses a hovered or focused tooltip without moving the pointer.
+  useEffect(() => {
+    if (!visible) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = null;
+      if (grace) grace.set(performance.now());
+      else ownLastClosedAt.current = performance.now();
+      setVisible(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [visible, grace]);
+
   if (!label) return children;
 
+  const existingDescribedBy = children.props["aria-describedby"];
+  const describedBy = visible
+    ? [existingDescribedBy, id].filter(Boolean).join(" ")
+    : existingDescribedBy;
   const trigger = cloneElement(children, {
-    "aria-describedby": visible ? id : children.props["aria-describedby"],
+    "aria-describedby": describedBy,
   });
 
   return (
@@ -100,9 +124,6 @@ export function Tooltip({
       onMouseLeave={hide}
       onFocus={() => show(0)}
       onBlur={hide}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && visible) hide();
-      }}
     >
       {trigger}
       {visible ? (

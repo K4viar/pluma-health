@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -102,6 +103,33 @@ export function PopoverLayer({
     items[next]?.focus();
   }
 
+  useLayoutEffect(() => {
+    const element = panel.current;
+    const anchor = wrapper.current;
+    if (!open || !element || !anchor) return undefined;
+    const clamp = () => {
+      const triggerRect = anchor.getBoundingClientRect();
+      const width = element.offsetWidth;
+      const viewportWidth = window.innerWidth;
+      const margin = 8;
+      const naturalLeft = align === "end" ? triggerRect.right - width : triggerRect.left;
+      const naturalRight = naturalLeft + width;
+      let shift = 0;
+      if (naturalRight > viewportWidth - margin) shift -= naturalRight - (viewportWidth - margin);
+      if (naturalLeft + shift < margin) shift += margin - (naturalLeft + shift);
+      element.style.translate = shift ? `${Math.round(shift)}px 0` : "";
+    };
+    clamp();
+    window.addEventListener("resize", clamp);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(clamp);
+    observer?.observe(element);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", clamp);
+      element.style.translate = "";
+    };
+  }, [open, align]);
+
   useEffect(() => {
     if (!open) return;
     if (menu) {
@@ -121,7 +149,10 @@ export function PopoverLayer({
       : align === "end"
         ? "origin-top-right"
         : "origin-top-left";
-  const panelClassName = `app-popover ${side === "top" ? "app-popover-top" : ""} ${originClassName} absolute z-30 m-0 max-h-[min(22rem,60dvh)] w-max min-w-44 max-w-[calc(100vw-2rem)] overflow-auto rounded-xl border border-clinical-border bg-clinical-surface-elevated p-1.5 text-clinical-text shadow-md ${align === "end" ? "right-0 left-auto" : "left-0 right-auto"} ${side === "top" ? "bottom-full top-auto mb-1.5" : "top-full bottom-auto mt-1.5"} ${className}`;
+  const overflowClassName = menu
+    ? "max-h-[min(22rem,60dvh)] overflow-auto sm:max-h-none sm:overflow-visible"
+    : "max-h-[min(22rem,60dvh)] overflow-auto";
+  const panelClassName = `app-popover ${side === "top" ? "app-popover-top" : ""} ${originClassName} absolute z-30 m-0 ${overflowClassName} w-max min-w-44 max-w-[calc(100vw-2rem)] rounded-xl border border-clinical-border bg-clinical-surface-elevated p-1.5 text-clinical-text shadow-md ${align === "end" ? "right-0 left-auto" : "left-0 right-auto"} ${side === "top" ? "bottom-full top-auto mb-1.5" : "top-full bottom-auto mt-1.5"} ${className}`;
 
   return (
     <div ref={wrapper} className="relative">
@@ -154,8 +185,9 @@ export function PopoverLayer({
           onKeyDown={onKeyDown}
           onBlur={onBlur}
           onClick={(event) => {
-            if (event.target instanceof Element && event.target.closest('[role="menuitem"]'))
-              dismissWithFocus();
+            const item =
+              event.target instanceof Element ? event.target.closest('[role="menuitem"]') : null;
+            if (item && item.getAttribute("aria-haspopup") !== "menu") dismissWithFocus();
           }}
         >
           {children}

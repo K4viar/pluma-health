@@ -61,6 +61,7 @@ export function DropdownMenuSubmenu({
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | null>(null);
+  const focusFrame = useRef<number | null>(null);
   const grace = useRef<{ apex: Point; startedAt: number } | null>(null);
   const panelId = useId();
 
@@ -70,16 +71,24 @@ export function DropdownMenuSubmenu({
     grace.current = null;
   };
 
-  useEffect(() => cancelClose, []);
+  useEffect(
+    () => () => {
+      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+      if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
+    },
+    [],
+  );
 
   // While the cursor is in the safe triangle, keep postponing the close —
   // bounded by the total grace window so the menu never feels stuck.
+  // Once the cursor moves outside both the wrapper and the triangle, close at once.
   useEffect(() => {
     if (!open) return undefined;
     const onMove = (event: globalThis.MouseEvent) => {
       const state = grace.current;
       const rect = panel.current?.getBoundingClientRect();
       if (!state || !rect) return;
+      if (event.target instanceof Node && wrapper.current?.contains(event.target)) return;
       const nearX = side === "right" ? rect.left : rect.right;
       const keep = shouldKeepSubmenuOpen({
         cursor: { x: event.clientX, y: event.clientY },
@@ -93,6 +102,11 @@ export function DropdownMenuSubmenu({
         if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
         const remaining = INTERACTION_TIMING.safeTriangleMs - (performance.now() - state.startedAt);
         closeTimer.current = window.setTimeout(() => setOpen(false), Math.max(0, remaining));
+      } else {
+        if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+        closeTimer.current = null;
+        grace.current = null;
+        setOpen(false);
       }
     };
     document.addEventListener("mousemove", onMove);
@@ -102,7 +116,9 @@ export function DropdownMenuSubmenu({
   const openAndFocus = () => {
     cancelClose();
     setOpen(true);
-    requestAnimationFrame(() => {
+    if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
+    focusFrame.current = requestAnimationFrame(() => {
+      focusFrame.current = null;
       panel.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
     });
   };
@@ -113,11 +129,14 @@ export function DropdownMenuSubmenu({
       apex: { x: event.clientX, y: event.clientY },
       startedAt: performance.now(),
     };
+    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
     closeTimer.current = window.setTimeout(() => setOpen(false), INTERACTION_TIMING.safeTriangleMs);
   };
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    const inPanel = panel.current?.contains(event.target as Node) ?? false;
+  const openKey = side === "left" ? "ArrowLeft" : "ArrowRight";
+  const closeKey = side === "left" ? "ArrowRight" : "ArrowLeft";
+
+  const onTriggerKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && open) {
       event.preventDefault();
       event.stopPropagation();
@@ -126,14 +145,15 @@ export function DropdownMenuSubmenu({
       trigger.current?.focus();
       return;
     }
-    if (!inPanel && (event.key === "ArrowRight" || event.key === "Enter" || event.key === " ")) {
-      if (event.key === "ArrowRight" && side === "left") return;
+    if (event.key === openKey || event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       event.stopPropagation();
       openAndFocus();
-      return;
     }
-    if (inPanel && event.key === "ArrowLeft") {
+  };
+
+  const onPanelKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" || event.key === closeKey) {
       event.preventDefault();
       event.stopPropagation();
       cancelClose();
@@ -141,7 +161,7 @@ export function DropdownMenuSubmenu({
       trigger.current?.focus();
       return;
     }
-    if (inPanel && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+    if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
       event.stopPropagation();
       const items = [
@@ -149,6 +169,7 @@ export function DropdownMenuSubmenu({
           '[role="menuitem"]:not(:disabled)',
         ) ?? []),
       ];
+      if (!items.length) return;
       const current = items.findIndex((item) => item === document.activeElement);
       const next =
         event.key === "Home"
@@ -173,7 +194,6 @@ export function DropdownMenuSubmenu({
         setOpen(true);
       }}
       onMouseLeave={onMouseLeave}
-      onKeyDown={onKeyDown}
     >
       <button
         ref={trigger}
@@ -184,12 +204,14 @@ export function DropdownMenuSubmenu({
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         className={itemClassName}
-        onClick={() => {
+        onKeyDown={onTriggerKeyDown}
+        onClick={(event) => {
+          event.stopPropagation();
           cancelClose();
           setOpen(!open);
         }}
       >
-        <span className="min-w-0 flex-1">{label}</span>
+        <span className="inline-flex min-w-0 flex-1 items-center gap-2">{label}</span>
         <svg
           aria-hidden="true"
           width="14"
@@ -199,7 +221,7 @@ export function DropdownMenuSubmenu({
           stroke="currentColor"
           strokeWidth="2"
           strokeLinecap="round"
-          className={side === "left" ? "rotate-180" : ""}
+          className={`transition-transform duration-[var(--motion-duration-fast)] ${open ? "rotate-90" : ""} ${side === "left" ? "sm:rotate-180" : "sm:rotate-0"}`}
         >
           <path d="m9 6 6 6-6 6" />
         </svg>
@@ -209,8 +231,10 @@ export function DropdownMenuSubmenu({
           ref={panel}
           id={panelId}
           role="menu"
+          tabIndex={-1}
           data-submenu-panel=""
-          className={`app-popover absolute top-0 z-30 m-0 max-h-[min(22rem,60dvh)] w-max min-w-44 max-w-[calc(100vw-2rem)] overflow-auto rounded-xl border border-clinical-border bg-clinical-surface-elevated p-1.5 text-clinical-text shadow-md ${side === "right" ? "left-full origin-top-left" : "right-full origin-top-right"}`}
+          onKeyDown={onPanelKeyDown}
+          className={`app-popover mt-1 ml-2 border-l border-clinical-border pl-1.5 text-clinical-text sm:absolute sm:top-0 sm:z-30 sm:m-0 sm:max-h-[min(22rem,60dvh)] sm:w-max sm:min-w-44 sm:max-w-[calc(100vw-2rem)] sm:overflow-auto sm:rounded-xl sm:border sm:border-clinical-border sm:bg-clinical-surface-elevated sm:p-1.5 sm:shadow-md ${side === "right" ? "sm:left-full sm:origin-top-left" : "sm:right-full sm:origin-top-right"}`}
         >
           {children}
         </div>

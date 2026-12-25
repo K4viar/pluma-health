@@ -26,13 +26,28 @@ export function HoldToDeleteButton({
   const [holding, setHolding] = useState(false);
   const startedAt = useRef<number | null>(null);
   const frame = useRef<number | null>(null);
+  const disabledRef = useRef(disabled);
   const instructionId = useId();
+
+  useEffect(() => {
+    disabledRef.current = disabled;
+    if (disabled && frame.current !== null) {
+      cancelAnimationFrame(frame.current);
+      frame.current = null;
+      startedAt.current = null;
+    }
+  }, [disabled]);
 
   const stopFrame = () => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = null;
   };
-  useEffect(() => stopFrame, []);
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    },
+    [],
+  );
 
   const cancel = () => {
     stopFrame();
@@ -46,11 +61,14 @@ export function HoldToDeleteButton({
     startedAt.current = performance.now();
     setHolding(true);
     const tick = () => {
-      const start = startedAt.current;
-      if (start === null) return;
+      const beganAt = startedAt.current;
+      if (beganAt === null || disabledRef.current) {
+        cancel();
+        return;
+      }
       const now = performance.now();
-      setProgress(holdProgress(start, now, durationMs));
-      if (holdCompleted(start, now, durationMs)) {
+      setProgress(holdProgress(beganAt, now, durationMs));
+      if (holdCompleted(beganAt, now, durationMs)) {
         cancel();
         onConfirm();
         return;
@@ -77,13 +95,15 @@ export function HoldToDeleteButton({
         onBlur={cancel}
         onClick={(event) => event.preventDefault()}
         onKeyDown={(event) => {
-          if (event.key === "Escape") {
+          if (event.key === "Escape" && holding) {
+            event.preventDefault();
+            event.stopPropagation();
             cancel();
             return;
           }
-          if ((event.key === "Enter" || event.key === " ") && !event.repeat) {
+          if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
-            start();
+            if (!event.repeat) start();
           }
         }}
         onKeyUp={(event) => {

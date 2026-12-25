@@ -196,8 +196,16 @@ dialog:modal::backdrop {
     animation: app-pulse-once var(--motion-duration-pulse) var(--ease-standard);
   }
 
+  .app-pulse-once-alt {
+    animation: app-pulse-once-alt var(--motion-duration-pulse) var(--ease-standard);
+  }
+
   .app-blur-swap {
     animation: app-blur-swap var(--motion-duration-swap) var(--ease-standard);
+  }
+
+  .app-blur-swap-alt {
+    animation: app-blur-swap-alt var(--motion-duration-swap) var(--ease-standard);
   }
 
   .app-roll-up {
@@ -209,11 +217,13 @@ dialog:modal::backdrop {
   }
 
   .app-check-circle {
+    --check-length: 63;
     stroke-dasharray: 63;
     animation: app-check-draw var(--motion-duration-checkmark) var(--ease-enter);
   }
 
   .app-check-path {
+    --check-length: 12;
     stroke-dasharray: 12;
     animation: app-check-draw var(--motion-duration-checkmark) var(--ease-enter);
   }
@@ -224,6 +234,10 @@ dialog:modal::backdrop {
 
   .app-error-shake {
     animation: app-error-shake var(--motion-duration-shake) var(--ease-standard);
+  }
+
+  .app-error-shake-alt {
+    animation: app-error-shake-alt var(--motion-duration-shake) var(--ease-standard);
   }
 
   ::view-transition-group(root),
@@ -340,7 +354,35 @@ dialog:modal::backdrop {
   }
 }
 
+@keyframes app-pulse-once-alt {
+  0% {
+    transform: scale(1);
+  }
+
+  40% {
+    transform: scale(1.25);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
 @keyframes app-blur-swap {
+  from {
+    opacity: 0.4;
+    filter: blur(4px);
+    transform: scale(0.94);
+  }
+
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+}
+
+@keyframes app-blur-swap-alt {
   from {
     opacity: 0.4;
     filter: blur(4px);
@@ -376,7 +418,7 @@ dialog:modal::backdrop {
 
 @keyframes app-check-draw {
   from {
-    stroke-dashoffset: 63;
+    stroke-dashoffset: var(--check-length, 63);
   }
 
   to {
@@ -385,6 +427,25 @@ dialog:modal::backdrop {
 }
 
 @keyframes app-error-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  25% {
+    transform: translateX(-7px);
+  }
+
+  50% {
+    transform: translateX(7px);
+  }
+
+  75% {
+    transform: translateX(-4px);
+  }
+}
+
+@keyframes app-error-shake-alt {
   0%,
   100% {
     transform: translateX(0);

@@ -30,7 +30,10 @@ export function SlidingIndicator({
       const tab = container.querySelector<HTMLElement>(
         `[data-slide-key="${CSS.escape(activeKey)}"]`,
       );
-      if (!tab) return;
+      if (!tab) {
+        setBox(null);
+        return;
+      }
       setBox({
         x: tab.offsetLeft,
         y: mode === "underline" ? tab.offsetTop + tab.offsetHeight - 2 : tab.offsetTop,
@@ -42,6 +45,10 @@ export function SlidingIndicator({
     const frame = requestAnimationFrame(() => setReady(true));
     const observer = new ResizeObserver(measure);
     observer.observe(container);
+    const activeTab = container.querySelector<HTMLElement>(
+      `[data-slide-key="${CSS.escape(activeKey)}"]`,
+    );
+    if (activeTab) observer.observe(activeTab);
     window.addEventListener("resize", measure);
     return () => {
       cancelAnimationFrame(frame);

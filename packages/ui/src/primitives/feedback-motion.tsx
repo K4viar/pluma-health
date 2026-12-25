@@ -30,9 +30,8 @@ export function PulseOnChange({
   if (seen.value !== value) setSeen({ value, pulses: seen.pulses + 1 });
   return (
     <span
-      key={seen.pulses}
       data-pulse-count={seen.pulses}
-      className={`inline-block tabular-nums ${seen.pulses > 0 ? "app-pulse-once" : ""} ${className}`}
+      className={`inline-block tabular-nums ${seen.pulses > 0 ? (seen.pulses % 2 === 1 ? "app-pulse-once" : "app-pulse-once-alt") : ""} ${className}`}
     >
       {children}
     </span>
@@ -58,8 +57,7 @@ export function BlurSwap({
   if (seen.swapKey !== swapKey) setSeen({ swapKey, swaps: seen.swaps + 1 });
   return (
     <span
-      key={seen.swaps}
-      className={`inline-flex items-center gap-1.5 ${seen.swaps > 0 ? "app-blur-swap" : ""} ${className}`}
+      className={`inline-flex items-center gap-1.5 ${seen.swaps > 0 ? (seen.swaps % 2 === 1 ? "app-blur-swap" : "app-blur-swap-alt") : ""} ${className}`}
     >
       {children}
     </span>
@@ -183,9 +181,13 @@ export function ErrorShake({
   className?: string;
   children: ReactNode;
 }) {
-  return (
-    <div key={shakeKey} className={`${shakeKey > 0 ? "app-error-shake" : ""} ${className}`}>
-      {children}
-    </div>
-  );
+  // Alternate two identical animation classes instead of changing `key`, so
+  // React never unmounts the input inside and keyboard focus stays put.
+  const shakeClass =
+    shakeKey > 0
+      ? shakeKey % 2 === 1
+        ? "app-error-shake"
+        : "app-error-shake app-error-shake-alt"
+      : "";
+  return <div className={`${shakeClass} ${className}`}>{children}</div>;
 }

@@ -113,6 +113,9 @@ test.skipIf(!existsSync(chromium.executablePath()))(
               <DropdownMenuItem onClick={() => setChosenAction("Por e-mail")}>Por e-mail</DropdownMenuItem>
               <DropdownMenuItem onClick={() => setChosenAction("Copiar link")}>Copiar link</DropdownMenuItem>
             </DropdownMenuSubmenu>
+            <DropdownMenuSubmenu label="Imprimir à esquerda" side="left">
+              <DropdownMenuItem onClick={() => setChosenAction("Resumo PDF")}>Resumo PDF</DropdownMenuItem>
+            </DropdownMenuSubmenu>
             <DropdownMenuItem>Item final</DropdownMenuItem>
           </DropdownMenu>
           <Tooltip label="Negrito"><button aria-label="Negrito">B</button></Tooltip>
@@ -258,7 +261,31 @@ test.skipIf(!existsSync(chromium.executablePath()))(
         await farItem.click();
         await browserExpect(page.getByTestId("chosen-action")).toHaveText("Copiar link");
 
-        // Instant tooltips: first waits, neighbour inside the grace window is instant.
+        // Clicking a submenu trigger toggles it without closing the parent menu (touch/click),
+        // and side="left" opens with ArrowLeft and closes back with ArrowRight.
+        await page.getByRole("button", { name: "Exportar", exact: true }).click();
+        const leftSubTrigger = page.getByRole("menuitem", { name: "Imprimir à esquerda" });
+        await leftSubTrigger.click();
+        const pdfItem = page.getByRole("menuitem", { name: "Resumo PDF" });
+        await browserExpect(pdfItem).toBeVisible();
+        await leftSubTrigger.focus();
+        await page.keyboard.press("Escape");
+        await browserExpect(pdfItem).toBeHidden();
+        await browserExpect(leftSubTrigger).toBeFocused();
+        await page.keyboard.press("ArrowLeft");
+        await browserExpect(pdfItem).toBeFocused();
+        await page.keyboard.press("ArrowRight");
+        await browserExpect(pdfItem).toBeHidden();
+        await browserExpect(leftSubTrigger).toBeFocused();
+        await leftSubTrigger.click();
+        await browserExpect(page.getByRole("menu", { name: "Exportar" })).toHaveClass(
+          /\bsm:overflow-visible\b/u,
+        );
+        await pdfItem.click();
+        await browserExpect(page.getByTestId("chosen-action")).toHaveText("Resumo PDF");
+
+        // Instant tooltips: first waits, neighbour inside the grace window is instant,
+        // and Escape dismisses a hovered tooltip even without keyboard focus.
         const bold = page.getByRole("button", { name: "Negrito" });
         await bold.hover();
         await browserExpect(page.getByRole("tooltip", { name: "Negrito" })).toBeHidden();
@@ -269,6 +296,8 @@ test.skipIf(!existsSync(chromium.executablePath()))(
         await browserExpect(page.getByRole("tooltip", { name: "Itálico" })).toBeVisible({
           timeout: 300,
         });
+        await page.keyboard.press("Escape");
+        await browserExpect(page.getByRole("tooltip", { name: "Itálico" })).toBeHidden();
 
         // Hold to delete: a quick press cancels, a sustained press confirms.
         const hold = page.getByRole("button", { name: "Segure para apagar item" });
@@ -302,9 +331,17 @@ test.skipIf(!existsSync(chromium.executablePath()))(
         await browserExpect(page.getByText("↑1")).toBeVisible();
         await page.getByRole("button", { name: "Copiar", exact: true }).click();
         await browserExpect(page.getByRole("button", { name: "Copiado" })).toBeVisible();
-        await page.getByRole("button", { name: "Tentar PIN" }).click();
+        // ErrorShake keeps the wrapped input mounted and focused across consecutive refusals.
+        const pinInput = page.getByLabel("PIN");
+        await pinInput.focus();
+        await pinInput.fill("1234");
+        await page.getByRole("button", { name: "Tentar PIN" }).dispatchEvent("click");
         await browserExpect(page.getByRole("alert")).toHaveText("PIN inválido.");
         await browserExpect(page.locator(".app-error-shake")).toBeVisible();
+        await browserExpect(pinInput).toBeFocused();
+        await page.getByRole("button", { name: "Tentar PIN" }).dispatchEvent("click");
+        await browserExpect(page.locator(".app-error-shake-alt")).toBeVisible();
+        await browserExpect(pinInput).toBeFocused();
 
         await page.getByText("Aviso três").hover();
         await browserExpect(page.getByText("Aviso um")).toBeVisible();

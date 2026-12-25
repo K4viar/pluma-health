@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { INTERACTION_TIMING } from "./interaction-logic";
 
 /**
@@ -21,39 +21,52 @@ export function CollapseItem({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState<number | undefined>(undefined);
   const done = useRef(false);
+  const onCollapsedRef = useRef(onCollapsed);
+  useLayoutEffect(() => {
+    onCollapsedRef.current = onCollapsed;
+  }, [onCollapsed]);
 
   useLayoutEffect(() => {
+    const element = ref.current;
     if (!leaving) {
       done.current = false;
-      setHeight(undefined);
-      return;
+      if (element) element.style.height = "";
+      return undefined;
     }
-    const element = ref.current;
-    if (!element) return;
+    if (!element) return undefined;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced) {
       if (!done.current) {
         done.current = true;
-        onCollapsed();
+        onCollapsedRef.current();
       }
-      return;
+      return undefined;
     }
-    setHeight(element.getBoundingClientRect().height);
-    requestAnimationFrame(() => requestAnimationFrame(() => setHeight(0)));
-  }, [leaving, onCollapsed]);
-
-  useEffect(() => {
-    if (!leaving || height !== 0) return undefined;
-    const timer = window.setTimeout(() => {
-      if (!done.current) {
-        done.current = true;
-        onCollapsed();
-      }
-    }, INTERACTION_TIMING.collapseMs);
-    return () => window.clearTimeout(timer);
-  }, [leaving, height, onCollapsed]);
+    let firstFrame: number | null = null;
+    let secondFrame: number | null = null;
+    let timer: number | null = null;
+    element.style.height = `${element.getBoundingClientRect().height}px`;
+    firstFrame = requestAnimationFrame(() => {
+      firstFrame = null;
+      secondFrame = requestAnimationFrame(() => {
+        secondFrame = null;
+        element.style.height = "0px";
+        timer = window.setTimeout(() => {
+          timer = null;
+          if (!done.current) {
+            done.current = true;
+            onCollapsedRef.current();
+          }
+        }, INTERACTION_TIMING.collapseMs);
+      });
+    });
+    return () => {
+      if (firstFrame !== null) cancelAnimationFrame(firstFrame);
+      if (secondFrame !== null) cancelAnimationFrame(secondFrame);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [leaving]);
 
   return (
     <div
@@ -61,7 +74,6 @@ export function CollapseItem({
       aria-hidden={leaving || undefined}
       inert={leaving || undefined}
       className={`${leaving ? "app-collapse-item pointer-events-none overflow-hidden opacity-0" : ""} ${className}`}
-      style={leaving && height !== undefined ? { height } : undefined}
     >
       {children}
     </div>

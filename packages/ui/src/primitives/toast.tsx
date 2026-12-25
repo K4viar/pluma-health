@@ -43,7 +43,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [expanded, setExpanded] = useState(false);
   const nextId = useRef(0);
   const dismiss = useCallback((id: number) => {
-    setMessages((current) => current.filter((message) => message.id !== id));
+    setMessages((current) => {
+      const next = current.filter((message) => message.id !== id);
+      if (next.length === 0) setExpanded(false);
+      return next;
+    });
   }, []);
 
   const value = useMemo(
@@ -57,8 +61,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 
   // Newest first: index 0 is the front of the stack.
-  const stacked = [...messages].reverse();
-  const paused = expanded;
+  const stacked = messages.toReversed();
+  const isExpanded = expanded && stacked.length > 0;
+  const paused = isExpanded;
 
   return (
     <ToastContext.Provider value={value}>
@@ -72,22 +77,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
         }}
       >
-        <div className={`relative grid w-full ${expanded ? "gap-2" : ""}`}>
+        <div className={`relative grid w-full ${isExpanded ? "gap-2" : ""}`}>
           {stacked.map((toast, index) => (
             <ToastMessage
               key={toast.id}
               toast={toast}
               index={index}
-              expanded={expanded}
+              expanded={isExpanded}
               paused={paused}
               dismiss={dismiss}
             />
           ))}
         </div>
-        {stacked.length > 1 && !expanded ? (
-          <p className="sr-only" role="status">
+        {stacked.length > 1 && !isExpanded ? (
+          <output className="sr-only">
             {stacked.length} avisos. Passe o mouse ou foque para ver todos.
-          </p>
+          </output>
         ) : null}
       </div>
     </ToastContext.Provider>
