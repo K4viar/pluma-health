@@ -64,6 +64,10 @@ interface ApiRpcNode extends RpcEndpoint {
   readonly patients: RpcEndpoint & {
     readonly search: RpcEndpoint;
     readonly ":id": RpcEndpoint & {
+      readonly "exam-tracking": RpcEndpoint & {
+        readonly orders: { readonly ":orderId": RpcEndpoint };
+        readonly items: { readonly ":itemId": RpcEndpoint };
+      };
       readonly "clinical-summary": RpcEndpoint;
       readonly safety: RpcEndpoint & { readonly review: RpcEndpoint };
       readonly "vital-signs": RpcEndpoint & { readonly ":vitalId": RpcEndpoint };

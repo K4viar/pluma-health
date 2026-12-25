@@ -7,7 +7,7 @@ import type {
 } from "@pluma/contracts/realtime/protocol";
 import type { YjsRoomMetadata, YjsSyncFrame } from "@pluma/contracts/realtime/yjs-sync";
 import type { JsonValue } from "@pluma/contracts/shared";
-import { readYjsNote } from "./yjs-note";
+import { readYjsNote, yjsChildren } from "./yjs-note";
 import { Clock, Context, Effect, Layer, Schedule } from "effect";
 import * as Y from "yjs";
 import type { PresenceDetails, RoomPresence } from "./presence";
@@ -98,34 +98,6 @@ interface Room {
   revision: number;
   committedRevision: number;
   emptySince: number | null;
-}
-
-function yjsChildren(nodes: readonly JsonValue[]): (Y.XmlElement | Y.XmlText)[] {
-  return nodes.flatMap((node): (Y.XmlElement | Y.XmlText)[] => {
-    if (!node || typeof node !== "object" || Array.isArray(node) || typeof node.type !== "string")
-      return [];
-    if (node.type === "text" && typeof node.text === "string") {
-      const text = new Y.XmlText();
-      const marks = Array.isArray(node.marks) ? node.marks : [];
-      const attributes = Object.fromEntries(
-        marks.flatMap((mark) =>
-          mark && typeof mark === "object" && !Array.isArray(mark) && typeof mark.type === "string"
-            ? [[mark.type, mark.attrs ?? {}]]
-            : [],
-        ),
-      );
-      text.insert(0, node.text, attributes);
-      return [text];
-    }
-    const element = new Y.XmlElement<Record<string, JsonValue>>(node.type);
-    if (node.attrs && typeof node.attrs === "object" && !Array.isArray(node.attrs)) {
-      for (const [attribute, value] of Object.entries(node.attrs))
-        element.setAttribute(attribute, value);
-    }
-    if (Array.isArray(node.content)) element.insert(0, yjsChildren(node.content));
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Yjs serializes validated JSON attributes, but XmlFragment.insert fixes the attribute type to string.
-    return [element as unknown as Y.XmlElement];
-  });
 }
 
 function makeRoom(): Room {

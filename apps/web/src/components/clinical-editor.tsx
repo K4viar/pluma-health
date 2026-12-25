@@ -1,3 +1,4 @@
+import { useClinicalMacros } from "../lib/use-clinical-macros";
 import type { RichTextContent } from "@pluma/contracts/consultation";
 import {
   clinicalFontSizes,
@@ -56,11 +57,7 @@ import {
 import type { FormEvent, ReactNode } from "react";
 import type { Doc } from "yjs";
 import { structureClinicalNote } from "../lib/clinical-note-structuring";
-import {
-  normalizeMacroTrigger,
-  useClinicalMacros,
-  useEditorPreferences,
-} from "../lib/editor-preferences";
+import { useEditorPreferences } from "../lib/editor-preferences";
 import type { ClinicalMacro, EditorPreferences } from "../lib/editor-preferences";
 import { readRichText, toEditorContent } from "../lib/rich-text";
 import { useLocalDictation } from "../lib/use-local-dictation";
@@ -231,6 +228,7 @@ export interface ClinicalEditorVariable {
   key: string;
   label: string;
   value?: string;
+  source?: string;
 }
 
 export function createClinicalEditorExtensions(
@@ -271,6 +269,7 @@ type EditorChoice = {
   id: string;
   label: string;
   detail?: string;
+  revision?: string;
   run: EditorCommand | "soap";
 };
 
@@ -374,17 +373,22 @@ function choicesFor(
       )
       .map((macro) => ({
         id: macro.id,
+        ...(macro.revision && { revision: macro.revision }),
         label: macro.trigger + " · " + macro.label,
         detail: macro.text,
         run: (chain) => chain.insertContent({ type: "text", text: macro.text + " " }),
       }));
   }
 
-  const variableChoices = (variables ?? []).map(({ key, label, value }): EditorChoice => ({
+  const variableChoices = (variables ?? []).map(({ key, label, value, source }): EditorChoice => ({
     id: "variable-" + key,
     label,
-    detail: "{{" + key + "}}",
-    run: (chain) => chain.insertContent({ type: "text", text: value ?? "{{" + key + "}}" }),
+    detail: source
+      ? value
+        ? source + ": " + value
+        : "Não informado · " + source
+      : "{{" + key + "}}",
+    run: (chain) => chain.insertContent({ type: "text", text: value || "{{" + key + "}}" }),
   }));
   return [...slashChoices, ...variableChoices].filter(({ label, detail }) =>
     searchable(label + " " + (detail ?? "")).includes(query),
@@ -457,6 +461,7 @@ export function ClinicalEditor({
   onReady,
   editable = true,
   allowDictation = true,
+  clinicalShortcuts = false,
   placeholder,
   variables,
   ariaLabel = "Evolução detalhada",
@@ -471,6 +476,7 @@ export function ClinicalEditor({
   onReady?: (editor: Editor | null) => void;
   editable?: boolean;
   allowDictation?: boolean;
+  clinicalShortcuts?: boolean;
   placeholder?: string;
   variables?: readonly ClinicalEditorVariable[];
   ariaLabel?: string;
@@ -478,7 +484,7 @@ export function ClinicalEditor({
 }) {
   const { state: dictationState, toggle } = useLocalDictation(editable && allowDictation);
   const { preferences, updatePreferences, resetPreferences } = useEditorPreferences();
-  const { macros } = useClinicalMacros();
+  const { macros, verifyMacro } = useClinicalMacros(clinicalShortcuts);
   const [copyFeedback, setCopyFeedback] = useState("");
   const [panel, setPanel] = useState<EditorPanel | null>(null);
   const [macrosOpen, setMacrosOpen] = useState(false);
@@ -678,9 +684,21 @@ export function ClinicalEditor({
     else setPanel("soap");
   }
 
-  function executeChoice(current: Editor, choice: EditorChoice) {
+  async function executeChoice(current: Editor, choice: EditorChoice) {
     const currentTrigger = readTrigger(current.state);
     if (!currentTrigger || triggerKey(currentTrigger) !== menuKey) return;
+    if (choice.revision) {
+      const checked = current.state.doc;
+      try {
+        await verifyMacro(choice.id, choice.revision);
+      } catch (e) {
+        setCopyFeedback(e instanceof Error ? e.message : "Não foi possível conferir a frase.");
+        return;
+      }
+      if (current.isDestroyed || !current.isEditable || checked !== current.state.doc) return;
+      const active = readTrigger(current.state);
+      if (!active || triggerKey(active) !== menuKey) return;
+    }
     const chain = current.chain().focus().deleteRange(currentTrigger);
     if (choice.run === "soap") {
       chain.run();
@@ -734,16 +752,8 @@ export function ClinicalEditor({
 
     const choice = choices[selectedIndex];
     if (!choice) return false;
-    executeChoice(editor, choice);
+    void executeChoice(editor, choice);
     return true;
-  });
-
-  const expandMacro = useEffectEvent((state: Editor["state"], from: number) => {
-    const token = readTrigger(state, from);
-    if (token?.marker !== ";") return null;
-    const shortcut = normalizeMacroTrigger(";" + token.query);
-    const macro = macros.find((item) => item.trigger === shortcut);
-    return macro ? { from: token.from, text: macro.text + " " } : null;
   });
 
   useEffect(() => {
@@ -752,13 +762,6 @@ export function ClinicalEditor({
       editorProps: {
         ...editor.options.editorProps,
         handleKeyDown: (_view, event) => handleEditorKey(event),
-        handleTextInput(view, from, to, text) {
-          if (text !== " " || from !== to || view.composing) return false;
-          const expansion = expandMacro(view.state, from);
-          if (!expansion) return false;
-          view.dispatch(view.state.tr.insertText(expansion.text, expansion.from, to));
-          return true;
-        },
       },
     });
   }, [editor]);
@@ -1298,16 +1301,21 @@ export function ClinicalEditor({
             Copiar
           </Button>
           {copyFeedback ? <output>{copyFeedback}</output> : null}
-          {editable ? (
+          {editable && clinicalShortcuts ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               aria-expanded={macrosOpen}
               onClick={() => {
-                // Inside a modal, macros are a panel of that same modal,
-                // never a second dialog stacked on top of it.
-                setMacrosInline(Boolean(wrapperRef.current?.closest("dialog[open]")));
+                // Inside a modal or focus mode, macros are a panel of that
+                // same modal, never a second dialog stacked on top of it.
+                setMacrosInline(
+                  Boolean(
+                    focusMode ||
+                    wrapperRef.current?.closest('dialog[open], [role="dialog"][aria-modal="true"]'),
+                  ),
+                );
                 setMacrosOpen((open) => !open);
               }}
             >
@@ -1320,7 +1328,11 @@ export function ClinicalEditor({
               {formatting.characters} {formatting.characters === 1 ? "caractere" : "caracteres"}
             </span>
           ) : null}
-          {editable ? <span className="ml-auto">/ comandos · ; macros</span> : null}
+          {editable ? (
+            <span className="ml-auto">
+              {clinicalShortcuts ? "/ comandos · ; macros" : "/ comandos"}
+            </span>
+          ) : null}
         </div>
 
         {!allowDictation && editable && formatting.aiFields > 0 && (
@@ -1340,13 +1352,15 @@ export function ClinicalEditor({
           </p>
         ) : null}
       </div>
-      {macrosInline ? (
-        macrosOpen ? (
-          <ClinicalMacrosPanel onClose={() => setMacrosOpen(false)} />
-        ) : null
-      ) : (
-        <ClinicalMacrosDialog open={macrosOpen} onClose={() => setMacrosOpen(false)} />
-      )}
+      {editable && clinicalShortcuts ? (
+        macrosInline ? (
+          macrosOpen ? (
+            <ClinicalMacrosPanel onClose={() => setMacrosOpen(false)} />
+          ) : null
+        ) : (
+          <ClinicalMacrosDialog open={macrosOpen} onClose={() => setMacrosOpen(false)} />
+        )
+      ) : null}
     </div>
   );
 }

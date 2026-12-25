@@ -1,4 +1,7 @@
+import { examOrderOriginSchema, examOrderStatusSchema } from "./exam-order-tracking";
 import { Schema, Struct } from "effect";
+import { patientCareGoalSchema, patientCareInterventionSchema } from "./care-plan";
+export { patientCareGoalSchema } from "./care-plan";
 import { withFieldDefault } from "../schema";
 import { idSchema, isoDateTimeSchema, localDateSchema } from "../shared";
 
@@ -21,14 +24,6 @@ export const patientVaccineSchema = Schema.Struct({
   dose: Schema.String.check(Schema.isMaxLength(80)),
   administeredOn: Schema.NullOr(localDateSchema),
   notes: Schema.String.check(Schema.isMaxLength(300)),
-}).mapFields(Struct.map(Schema.mutableKey));
-
-export const patientCareGoalSchema = Schema.Struct({
-  id: idSchema,
-  title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
-  status: Schema.Literals(["active", "achieved", "paused"]),
-  targetDate: Schema.NullOr(localDateSchema),
-  notes: Schema.String.check(Schema.isMaxLength(500)),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const patientGroupSchema = Schema.Struct({
@@ -61,6 +56,9 @@ export const patientExtendedProfileSchema = Schema.Struct({
   companions: Schema.Array(patientCompanionSchema).pipe(Schema.mutable),
   vaccines: Schema.Array(patientVaccineSchema).pipe(Schema.mutable),
   careGoals: Schema.Array(patientCareGoalSchema).pipe(Schema.mutable),
+  careInterventions: Schema.optionalKey(
+    Schema.Array(patientCareInterventionSchema).pipe(Schema.mutable),
+  ),
   consentNotes: Schema.String.check(Schema.isMaxLength(2000)),
   archivedAt: Schema.NullOr(isoDateTimeSchema),
   updatedAt: isoDateTimeSchema,
@@ -107,6 +105,8 @@ export const pendingItemSchema = Schema.Struct({
   title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
   description: Schema.String.check(Schema.isMaxLength(2000)),
   area: pendingItemAreaSchema,
+  origin: Schema.optionalKey(examOrderOriginSchema),
+  trackingStatus: Schema.optionalKey(examOrderStatusSchema),
   status: pendingItemStatusSchema,
   priority: Schema.Literals(["low", "medium", "high"]),
   assigneeUserId: Schema.NullOr(Schema.String),

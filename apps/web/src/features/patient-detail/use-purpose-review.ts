@@ -4,12 +4,14 @@ import {
   reviewLayoutRequest,
   reviewIdentityCheck,
   assertPreparedIdentity,
+  assertReviewedReuse,
   type DocumentReviewSubject,
   type ReviewOptions,
 } from "@pluma/client-runtime/document-review-ui";
 import type { DocumentContent } from "@pluma/contracts/clinical/document-purpose";
 import type {
   DocumentReviewResult,
+  DocumentReuseSource,
   DocumentTarget,
   ConfirmDocumentReviewResult,
   ConfirmDocumentReview,
@@ -28,6 +30,7 @@ export function usePurposeReview({
   draft,
   editor,
   target,
+  reuseSource,
   content,
   options,
   subject,
@@ -38,6 +41,7 @@ export function usePurposeReview({
   draft: Draft;
   editor: Editor;
   target: DocumentTarget | null;
+  reuseSource?: DocumentReuseSource;
   content: DocumentContent;
   options: ReviewOptions;
   subject: DocumentReviewSubject;
@@ -86,6 +90,7 @@ export function usePurposeReview({
       draft.assertPreparedReview(editor, reviewed.token, editorScope);
       const review = await prepareDocumentReview({
         target,
+        ...(reuseSource && { reuseSource }),
         editorScope,
         mode: options.mode,
         content,
@@ -94,6 +99,7 @@ export function usePurposeReview({
       });
       assertIntent(reviewed.key);
       draft.assertPreparedReview(editor, reviewed.token, editorScope);
+      assertReviewedReuse(review.snapshot.reuseSource, reuseSource);
       if (
         review.snapshot.kind !== content.kind ||
         review.snapshot.mode !== options.mode ||

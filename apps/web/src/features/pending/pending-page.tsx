@@ -262,7 +262,7 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
                 </Link>
               )}
             </div>
-            {canWrite && (
+            {canWrite && !item.origin && (
               <div className="flex flex-wrap items-center gap-1">
                 <Button
                   variant="secondary"

@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
-import { normalizeMacroTrigger, useClinicalMacros } from "../lib/editor-preferences";
+import { normalizeMacroTrigger } from "../lib/editor-preferences";
 import type { ClinicalMacro } from "../lib/editor-preferences";
+import { useClinicalMacros } from "../lib/use-clinical-macros";
 import { Button, Field, Input, Textarea } from "./ui/primitives";
 import { useDialogFocus } from "./use-dialog-focus";
 
@@ -39,9 +40,9 @@ function MacrosContent({
   // the focus hook only traps/restores around a null ref there.
   useDialogFocus(dialogRef, onClose, presentation === "dialog", true);
 
-  function saveMacro() {
+  async function saveMacro() {
     try {
-      upsertMacro(draft);
+      await upsertMacro(draft);
     } catch (cause) {
       setStatus("");
       setError(macroError(cause, "Não foi possível salvar a macro."));
@@ -59,9 +60,9 @@ function MacrosContent({
     triggerRef.current?.focus();
   }
 
-  function deleteMacro(macro: ClinicalMacro) {
+  async function deleteMacro(macro: ClinicalMacro) {
     try {
-      removeMacro(macro.id);
+      await removeMacro(macro.id);
     } catch {
       setStatus("");
       setError("Não foi possível excluir a macro.");
@@ -87,7 +88,7 @@ function MacrosContent({
     setStatus("");
     let count;
     try {
-      count = importMacrosJson(await file.text());
+      count = await importMacrosJson(await file.text());
     } catch (cause) {
       setError(macroError(cause, "Não foi possível importar as macros."));
       return;
@@ -102,9 +103,9 @@ function MacrosContent({
     );
   }
 
-  function restoreDefaults() {
+  async function restoreDefaults() {
     try {
-      resetMacros();
+      await resetMacros();
     } catch {
       setStatus("");
       setError("Não foi possível restaurar as macros padrão.");
@@ -128,7 +129,7 @@ function MacrosContent({
             Macros de texto
           </h2>
           <p className="mt-1 text-sm text-clinical-muted">
-            Atalhos de texto locais deste dispositivo (sem dados de pacientes).
+            Atalhos pessoais na biblioteca criptografada. Não inclua dados de pacientes.
           </p>
         </div>
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>
@@ -167,7 +168,7 @@ function MacrosContent({
                   aria-label={`Confirmar exclusão de ${macro.trigger}`}
                   onClick={() => {
                     setConfirmDeleteId(null);
-                    deleteMacro(macro);
+                    void deleteMacro(macro);
                   }}
                 >
                   Excluir
@@ -237,7 +238,7 @@ function MacrosContent({
             type="button"
             size="sm"
             disabled={!draft.trigger.trim() || !draft.label.trim() || !draft.text.trim()}
-            onClick={saveMacro}
+            onClick={() => void saveMacro()}
           >
             Salvar macro
           </Button>
@@ -275,7 +276,7 @@ function MacrosContent({
           <span className="mr-auto">
             Excluir as macros personalizadas e restaurar as quatro padrão?
           </span>
-          <Button type="button" variant="danger" size="sm" onClick={restoreDefaults}>
+          <Button type="button" variant="danger" size="sm" onClick={() => void restoreDefaults()}>
             Restaurar
           </Button>
           <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmReset(false)}>

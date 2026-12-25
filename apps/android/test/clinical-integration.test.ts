@@ -602,11 +602,11 @@ test("Android selected reports stay in review until approval and scanned library
     if (!file) throw new Error("Expected the synthetic SAF selection");
     const proposal = await hub.clinical.extractLabs(patient.id, file, signal);
     const rows = reviewRows(proposal);
-    expect(labApproval(rows, proposal.revision)).toBeNull();
+    expect(labApproval(rows, proposal)).toBeNull();
     expect(await hub.clinical.listPatientLabs(patient.id)).toEqual([]);
     const reviewed = labApproval(
-      rows.map((row) => Object.assign(row, { unit: "mg/dL" })),
-      proposal.revision,
+      rows.map((row) => ({ ...row, included: true, unit: "mg/dL" })),
+      proposal,
     );
     if (!reviewed) throw new Error("Expected a complete review after supplying the missing unit");
     await hub.clinical.approveExtractedLabs(patient.id, proposal.proposalId, reviewed);
@@ -684,3 +684,44 @@ test("Android hub submits the chosen clinic instant and must review live schedul
     await fixture.close();
   }
 }, 25_000);
+
+test("Android manual lab preserves censored and zero values over the native hub", async () => {
+  const fixture = await createAndroidFixture();
+  try {
+    await fixture.login();
+    const { api, hub } = fixture;
+    const patient = await api.patient();
+    const original = await hub.clinical.createLabResult(patient.id, {
+      requestId: hub.newRequestId(),
+      consultationId: null,
+      analyte: "RNI",
+      value: { kind: "censored", operator: "≤", threshold: 0.9 },
+      unit: null,
+      measuredAt: "2025-02-13",
+    });
+    expect(original).toMatchObject({
+      analyte: "inr",
+      unit: null,
+      measuredAt: "2025-02-13",
+      value: { kind: "censored", operator: "≤", threshold: 0.9 },
+    });
+    if (!original.sourceHead) throw new Error("Missing source revision");
+    const corrected = await hub.clinical.correctLabResult(patient.id, original.id, {
+      requestId: hub.newRequestId(),
+      expectedRevision: original.revision,
+      expectedSourceHead: original.sourceHead,
+      value: 0,
+      reason: "Conferido no laudo sintético",
+    });
+    expect(corrected).toMatchObject({
+      value: 0,
+      unit: null,
+      measuredAt: "2025-02-13",
+      revision: 2,
+    });
+    expect(corrected.sourceHead).not.toBe(original.sourceHead);
+    expect(await hub.clinical.listPatientLabs(patient.id)).toEqual([corrected]);
+  } finally {
+    await fixture.close();
+  }
+}, 20000);

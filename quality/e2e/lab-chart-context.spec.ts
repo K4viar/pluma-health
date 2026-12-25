@@ -139,3 +139,54 @@ test("an invalidated outside encounter blocks manual labs, OCR and attachments u
     expect.objectContaining({ consultationId: encounterId }),
   ]);
 });
+
+test("manual lab editor keeps detection limits and qualitative results out of the numeric field", async ({
+  native,
+  page,
+}) => {
+  test.setTimeout(90000);
+  await setupFirstAdmin(page, { origin: native.webUrl });
+  await signInAsAdmin(page, native.webUrl);
+  const created = await page.request.post(native.apiUrl + "/api/patients", {
+    headers: { Origin: native.webUrl },
+    data: {
+      requestId: crypto.randomUUID(),
+      demographics: {
+        fullName: "Paciente sintética valores laboratoriais",
+        documentId: "52998224725",
+        dateOfBirth: "1987-01-01",
+        sexGender: "female",
+      },
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(await created.json());
+  await page.goto(native.webUrl + "/patients/" + patient.id + "?tab=exames");
+  const labs = page.locator("#patient-lab-results");
+  await labs.getByRole("button", { name: "INR", exact: true }).click();
+  await labs.getByLabel("Tipo de valor", { exact: true }).selectOption("censored");
+  await labs.getByLabel("Comparador").selectOption("≤");
+  await labs.getByLabel("Valor", { exact: true }).fill("1,25");
+  await labs.getByLabel("Data da coleta", { exact: true }).fill("2025-03-01");
+  await labs.getByRole("button", { name: "Registrar resultado", exact: true }).click();
+  const row = labs.getByRole("listitem").filter({ hasText: "INR" });
+  await expect(row).toContainText("≤1,25");
+  await expect(row).toContainText("01/03/2025");
+  await row.getByRole("button", { name: "Corrigir", exact: true }).click();
+  await row.getByLabel("Tipo de valor").selectOption("qualitative");
+  await row.getByLabel("Valor", { exact: true }).fill("Não detectado");
+  await row.getByLabel("Motivo da correção").fill("Conferência sintética da classificação");
+  await row.getByRole("button", { name: "Salvar correção", exact: true }).click();
+  await expect(row).toContainText("Não detectado");
+  await expect(row).toContainText("01/03/2025");
+  const history = await page.request.get(native.apiUrl + "/api/patients/" + patient.id + "/labs");
+  expect(await history.json()).toEqual([
+    expect.objectContaining({
+      revision: 2,
+      analyte: "inr",
+      value: { kind: "qualitative", text: "Não detectado" },
+      unit: null,
+      measuredAt: "2025-03-01",
+    }),
+  ]);
+});

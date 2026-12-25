@@ -1,17 +1,27 @@
+import {
+  LabValue,
+  disputedLabAnalytes,
+  normalizeLabAnalyte,
+  normalizeLabUnit,
+  numericLabValue,
+} from "@pluma/contracts/clinical/lab-measurement";
 import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
-import type { EncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
+import type {
+  EncounterLabResult,
+  VersionedEncounterLabResult,
+} from "@pluma/contracts/realtime/encounter-api";
 import type { AcousticUncertainty } from "@pluma/contracts/realtime/audio-stream";
 import { ClinicalFactError } from "@pluma/clinical-facts/patient";
 import { UuidString } from "@pluma/contracts/schema";
 import { Schema } from "effect";
 import type { Vault } from "@pluma/vault-store";
-import { listClinicalRecords } from "./record";
+import { listClinicalRecords, decodeClinicalRecord, nativeClinicalRecordReducer } from "./record";
 import type { ClinicalRecord } from "@pluma/clinical-facts/record";
 
 const decodeUuid = Schema.decodeUnknownSync(UuidString);
 
 export function versionedLabResult({ entity, revision }: ClinicalRecord<"labResult">) {
-  return { ...entity, revision: revision.version };
+  return { ...entity, revision: revision.version, sourceHead: revision.head };
 }
 
 type Lab = typeof EncounterLabResult.Type;
@@ -28,25 +38,66 @@ export function earliestPossibleCollection(lab: Lab) {
     : Date.parse(lab.measuredAt);
 }
 
+const sameLabValue = Schema.toEquivalence(LabValue);
+
+// The latest candidate is not necessarily the last inserted fact. A whole-day
+// collection can overlap a precise one. Only report a winner when every
+// still-possible candidate states the same observation in equivalent units.
+function unambiguousLatest<A extends Lab>(
+  matching: readonly A[],
+  latestCollection: (lab: A) => number,
+) {
+  let latest: A | undefined;
+  let maxStart = -Infinity;
+  let maxEnd = -Infinity;
+  for (const lab of matching) {
+    const end = latestCollection(lab);
+    const start = earliestPossibleCollection(lab);
+    if (!(end >= start)) continue;
+    maxStart = Math.max(start, maxStart);
+    if (end > maxEnd || (end === maxEnd && latest && lab.id > latest.id)) {
+      latest = lab;
+      maxEnd = end;
+    }
+  }
+  if (!latest) return null;
+  const winner = latest;
+  return matching.some(
+    (other) =>
+      latestCollection(other) >= maxStart &&
+      (!sameLabValue(other.value, winner.value) ||
+        normalizeLabUnit(other.unit) !== normalizeLabUnit(winner.unit)),
+  )
+    ? null
+    : winner;
+}
+
+export function latestLabsByAnalyte<A extends Lab>(
+  labs: readonly A[],
+  latestCollection: (lab: A) => number = latestPossibleCollection,
+) {
+  const groups = new Map<string, A[]>();
+  for (const lab of labs) {
+    const key = normalizeLabAnalyte(lab.analyte);
+    const group = groups.get(key);
+    if (group) group.push(lab);
+    else groups.set(key, [lab]);
+  }
+  return new Map(
+    [...groups].map(([key, group]) => [key, unambiguousLatest(group, latestCollection)]),
+  );
+}
+
 export function mostRecentLab<A extends Lab>(
   labs: readonly A[],
   analyte: Lab["analyte"],
   latestCollection: (lab: A) => number = latestPossibleCollection,
 ) {
-  const matching = labs.filter((lab) => lab.analyte === analyte);
-  const last = matching.at(-1);
-  if (!last) return null;
-  const start = earliestPossibleCollection(last);
-  if (
-    matching.some(
-      (other) =>
-        other !== last &&
-        latestCollection(other) >= start &&
-        (other.value !== last.value || other.unit !== last.unit),
-    )
-  )
-    return null;
-  return last;
+  const key = normalizeLabAnalyte(analyte);
+  return unambiguousLatest(
+    labs.filter((lab) => normalizeLabAnalyte(lab.analyte) === key),
+    latestCollection,
+  );
 }
 
 export const mostRecentCreatinine = <A extends Lab>(labs: readonly A[]) =>
@@ -57,15 +108,18 @@ export function renalMeasurementDetails<A extends Lab>(
   latestCollection: (lab: A) => number = latestPossibleCollection,
 ) {
   const creatinine = mostRecentLab(labs, "creatinine", latestCollection);
-  const creatinineLabs = labs.filter((lab) => lab.analyte === "creatinine");
+  const creatinineLabs = labs.filter((lab) => normalizeLabAnalyte(lab.analyte) === "creatinine");
   const serumCreatinineMgDl =
-    creatinine?.unit === "mg/dL" && typeof creatinine.value === "number" && creatinine.value > 0
+    creatinine &&
+    normalizeLabUnit(creatinine.unit) === "mg/dL" &&
+    typeof creatinine.value === "number" &&
+    creatinine.value > 0
       ? creatinine.value
       : undefined;
-  const current = (analyte: string, units: RegExp) => {
+  const current = (analyte: string, unit: string) => {
     const lab = mostRecentLab(labs, analyte, latestCollection);
     if (!lab)
-      return labs.some((entry) => entry.analyte === analyte)
+      return labs.some((entry) => normalizeLabAnalyte(entry.analyte) === analyte)
         ? { value: null, lab: null, status: "inconclusive" as const }
         : { value: undefined, lab: null, status: "missing" as const };
     const start = earliestPossibleCollection(lab);
@@ -82,25 +136,27 @@ export function renalMeasurementDetails<A extends Lab>(
       })
     )
       return { value: null, lab, status: "inconclusive" as const };
-    const unit = lab.unit?.normalize("NFKC").replace(/\s/g, "") ?? "";
-    return units.test(unit) &&
-      typeof lab.value === "number" &&
-      Number.isFinite(lab.value) &&
-      lab.value >= 0
-      ? { value: lab.value, lab, status: "documented" as const }
+    const value = numericLabValue(lab.value);
+    return normalizeLabUnit(lab.unit) === unit && value !== undefined && value >= 0
+      ? { value, lab, status: "documented" as const }
       : { value: null, lab, status: "inconclusive" as const };
   };
   return {
     serumCreatinineMgDl,
-    egfr: current("egfr", /^ml\/min\/1[,.]73m\^?2$/iu),
-    creatinineClearance: current("creatinine_clearance", /^ml\/min$/iu),
-    absoluteGfr: current("absolute_gfr", /^ml\/min$/iu),
+    egfr: current("egfr", "mL/min/1.73 m²"),
+    creatinineClearance: current("creatinine_clearance", "mL/min"),
+    absoluteGfr: current("absolute_gfr", "mL/min"),
   };
 }
 
-export function renalMeasurements(labs: readonly Lab[]) {
-  const { serumCreatinineMgDl, egfr, creatinineClearance, absoluteGfr } =
-    renalMeasurementDetails(labs);
+export function renalMeasurements<A extends Lab>(
+  labs: readonly A[],
+  latestCollection: (lab: A) => number = latestPossibleCollection,
+) {
+  const { serumCreatinineMgDl, egfr, creatinineClearance, absoluteGfr } = renalMeasurementDetails(
+    labs,
+    latestCollection,
+  );
   return {
     serumCreatinineMgDl,
     egfrMlMin173m2: egfr.value,
@@ -109,11 +165,46 @@ export function renalMeasurements(labs: readonly Lab[]) {
   };
 }
 
+export function timedLabRecord(record: ClinicalRecord<"labResult">) {
+  const lab = versionedLabResult(record);
+  const end = latestPossibleCollection(lab);
+  const latest = lab.measuredAt.length === 10 ? Math.min(end, Date.parse(record.recordedAt)) : end;
+  return { lab, latest };
+}
+
+export function labAvailableAt({ lab, latest }: { lab: Lab; latest: number }, cutoff: number) {
+  return earliestPossibleCollection(lab) <= latest && latest <= cutoff;
+}
+
 export function listPatientLabTimeline(vault: Vault, patientId: string) {
   return listClinicalRecords(vault, "labResult", decodeUuid(patientId))
-    .map((record) => {
-      const lab = versionedLabResult(record);
-      return { lab, latest: latestPossibleCollection(lab) };
+    .map((record): { lab: typeof VersionedEncounterLabResult.Type; latest: number } => {
+      const timed = timedLabRecord(record);
+      if (!vault.readStreamConflict(record.streamId)) return timed;
+      const conflict = vault.readConflictProjections(record.streamId, nativeClinicalRecordReducer);
+      if (!conflict) throw new ClinicalFactError("conflict");
+      const affected = new Set([normalizeLabAnalyte(record.entity.analyte)]);
+      for (const { projection } of conflict.alternatives) {
+        const alternative = decodeClinicalRecord(projection.value);
+        if (
+          alternative.kind !== "labResult" ||
+          !("analyte" in alternative.entity) ||
+          alternative.entity.patientId !== patientId ||
+          alternative.entityId !== record.entityId
+        )
+          throw new ClinicalFactError("invalid-fact");
+        affected.add(normalizeLabAnalyte(alternative.entity.analyte));
+      }
+      return {
+        latest: timed.latest,
+        lab: {
+          ...timed.lab,
+          pendingConflict: {
+            analytes: [...affected].toSorted(),
+            alternativeHeads: conflict.alternatives.map((a) => a.fact.contentHash).toSorted(),
+          },
+        },
+      };
     })
     .toSorted((a, b) => a.latest - b.latest || a.lab.id.localeCompare(b.lab.id));
 }
@@ -123,7 +214,9 @@ export function listPatientLabs(vault: Vault, patientId: string) {
 }
 
 export function listPatientCreatinine(vault: Vault, patientId: string) {
-  return listPatientLabs(vault, patientId).filter(({ analyte }) => analyte === "creatinine");
+  return listPatientLabs(vault, patientId).filter(
+    ({ analyte }) => normalizeLabAnalyte(analyte) === "creatinine",
+  );
 }
 
 export function versionedVitalSigns({ entity, revision }: ClinicalRecord<"vitalSigns">) {
@@ -204,11 +297,23 @@ export function listPatientActiveMedications(vault: Vault, patientId: string) {
 
 export function getPatientLongitudinalContext(vault: Vault, patientId: string) {
   return vault.readConsistently(() => {
-    const labs = listPatientLabs(vault, patientId);
+    const timeline = listPatientLabTimeline(vault, patientId);
+    const now = Date.now();
+    const current = timeline
+      .filter(
+        (entry) =>
+          normalizeLabAnalyte(entry.lab.analyte) === "creatinine" && labAvailableAt(entry, now),
+      )
+      .map(({ lab, latest }) => ({ ...lab, latest }));
+    const labs = timeline.map(({ lab }) => lab);
+    const latestId = disputedLabAnalytes(labs).has("creatinine")
+      ? undefined
+      : mostRecentLab(current, "creatinine", (entry) => entry.latest)?.id;
     const safety = listActiveSafetyEntries(vault, patientId);
     return {
       labs,
-      latestCreatinine: mostRecentCreatinine(labs),
+      latestCreatinine:
+        latestId === undefined ? null : (labs.find((lab) => lab.id === latestId) ?? null),
       vitals: listPatientVitals(vault, patientId),
       activeAllergies: safety.filter(({ category }) => category === "allergy"),
       activeMedications: safety.filter(({ category }) => category === "medication"),
