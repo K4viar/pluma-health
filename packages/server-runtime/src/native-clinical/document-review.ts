@@ -1,3 +1,4 @@
+import { trackExamIssue } from "./exam-order-tracking";
 import { decorativeLetterhead } from "./letterhead-review";
 import { Schema } from "effect";
 import { isDeepStrictEqual } from "node:util";
@@ -604,6 +605,11 @@ export class NativeDocumentReviews {
     } else if (active.length) {
       throw new AppError("Existe um atendimento ativo. Confira o contexto do documento.", 409);
     }
+    if (input.reuseSource) {
+      const origin = loadRecord(context, input.reuseSource.kind, input.reuseSource.sourceId);
+      assertPatientRecord(context, origin, editor.patientId);
+      context.expected(origin.revision.head, input.reuseSource.sourceHead);
+    }
     let target: ReviewedRecord | null = null;
     if (input.target.operation !== "create") {
       target = loadRecord(context, content.kind, input.target.id);
@@ -683,6 +689,8 @@ export class NativeDocumentReviews {
   private build(input: PrepareDocumentReview, source: PreparedSource, preparedAt: string) {
     const content = normalizeDocumentPurpose(input.content);
     const scope = this.scope(input, content);
+    if (input.reuseSource && (source.protocol || source.proposal))
+      throw new AppError("Reutilização exige nova revisão manual.", 409);
     const verifiedIdentity = resolveIdentity(this.context, scope.patientId, input, preparedAt);
     const documentDate = clinicDate(preparedAt);
     const requesterRole =
@@ -743,6 +751,18 @@ export class NativeDocumentReviews {
       if (decision.status === "blocked")
         issues.push({ code: decision.code, severity: "blocking", message: decision.guidance });
     }
+    const renderModel = model(content, verifiedIdentity, input.mode, documentDate);
+    if (
+      input.mode !== "clinical_record" &&
+      [renderModel.title, ...renderModel.sections.flatMap((s) => [s.title, ...s.lines])].some(
+        (line) => /\{\{[^{}]+\}\}/u.test(line),
+      )
+    )
+      issues.push({
+        code: "document.unresolved_variable",
+        severity: "blocking",
+        message: "Confirme ou remova as variáveis de modelo não preenchidas antes de emitir.",
+      });
     const snapshot: PreparedDocumentSnapshot = {
       schemaVersion: 1,
       kind: content.kind,
@@ -752,6 +772,7 @@ export class NativeDocumentReviews {
       mode: input.mode,
       identity: verifiedIdentity,
       content,
+      ...(input.reuseSource && { reuseSource: input.reuseSource }),
       preparedAt,
       documentDate,
       purpose: content.purpose,
@@ -769,7 +790,7 @@ export class NativeDocumentReviews {
       ...(scope.layout && { layout: scope.layout }),
       ...(assessment && { prescriptionSafety: assessment }),
       ...(regimeAssessment && { regimeAssessment }),
-      model: model(content, verifiedIdentity, input.mode, documentDate),
+      model: renderModel,
     };
     const unique = [
       ...new Map(issues.map((issue) => [this.context.intent(issue), issue])).values(),
@@ -894,6 +915,7 @@ export class NativeDocumentReviews {
       identity: snapshot.identity,
       purpose: snapshot.purpose,
       provenance: snapshot.provenance,
+      ...(snapshot.reuseSource && { reuseSource: snapshot.reuseSource }),
       ...(snapshot.protocolContextRevision && {
         protocolContextRevision: snapshot.protocolContextRevision,
       }),
@@ -970,6 +992,7 @@ export class NativeDocumentReviews {
           command,
           opts,
         );
+        trackExamIssue(context, context.require("examRequest", id));
         break;
       case "medicalCertificate":
         context.save(

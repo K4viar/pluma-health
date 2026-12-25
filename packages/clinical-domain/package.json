@@ -8,6 +8,7 @@
     "./prescription-assessment": "./src/prescription-assessment.ts",
     "./medication-safety": "./src/medication-safety.ts",
     "./prescription-regime": "./src/prescription-regime.ts",
+    "./lab-measurement": "./src/lab-measurement.ts",
     "./clinic-calendar": "./src/clinic-calendar.ts",
     "./document-purpose": "./src/document-purpose.ts",
     "./payload": "./src/payload.ts",

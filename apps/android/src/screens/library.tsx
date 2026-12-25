@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
+  clinicalVisitTypes,
   documentTemplateSchema,
   savedPromptSchema,
   assistantMemorySchema,
@@ -15,6 +16,9 @@ import {
 import { letterheadSchema } from "@pluma/contracts/clinical/encounter-documents";
 import { clinicalTemplateFields, richTextToPlainText } from "@pluma/shared/rich-text";
 import {
+  workflowChoices,
+  workflowEditor,
+  encodeWorkflow,
   createTemplateSections,
   protectClinicalTemplate,
   readTemplateSections,
@@ -223,6 +227,12 @@ function Editor({
   const [scope, setScope] = useState<LibraryScope>(
     entry?.scope ?? (kind === "knowledge" ? "organization" : "personal"),
   );
+  const [workflow, setWorkflowValue] = useState(() => workflowEditor(entry?.template?.workflow));
+  const [workflowChanged, setWorkflowChanged] = useState(false);
+  const setWorkflow = (next: typeof workflow) => {
+    setWorkflowValue(next);
+    setWorkflowChanged(true);
+  };
   const [description, setDescription] = useState(entry?.description ?? "");
   const [category, setCategory] = useState(
     entry?.category ?? (kind === "knowledge" ? "Protocolo" : "Geral"),
@@ -268,6 +278,10 @@ function Editor({
           description,
           category,
           specialty,
+          ...((!entry || workflowChanged) && { workflow: encodeWorkflow(workflow) }),
+          ...(entry?.template?.contentRevision && {
+            expectedContentRevision: entry.template.contentRevision,
+          }),
           isDefault,
           isFavorite: favorite,
           contentJson: protectClinicalTemplate(
@@ -387,6 +401,61 @@ function Editor({
       ) : null}
       {kind === "templates" ? (
         <>
+          <Choices
+            label="Uso do modelo"
+            values={workflowChoices}
+            value={workflow.kind}
+            change={(selectedKind) => setWorkflow({ ...workflow, kind: selectedKind })}
+          />
+          {(workflow.kind === "evolution" || workflow.kind === "plan") && (
+            <View>
+              <Message>Tipos de consulta (nenhum = todos)</Message>
+              {clinicalVisitTypes.map(([id, label]) => (
+                <SwitchRow
+                  key={id}
+                  label={label}
+                  value={workflow.visits.includes(id)}
+                  onValueChange={(on) =>
+                    setWorkflow({
+                      ...workflow,
+                      visits: on
+                        ? [...workflow.visits, id]
+                        : workflow.visits.filter((v) => v !== id),
+                    })
+                  }
+                />
+              ))}
+            </View>
+          )}
+          {workflow.kind === "phrase" && (
+            <Choices
+              label="Campo da frase"
+              values={
+                [
+                  ["evolution", "Evolução"],
+                  ["assessment", "Avaliação"],
+                  ["plan", "Conduta"],
+                ] as const
+              }
+              value={workflow.target}
+              change={(target) => setWorkflow({ ...workflow, target })}
+            />
+          )}
+          {(workflow.kind === "phrase" || workflow.kind === "plan") && (
+            <Field
+              label="Atalho, por exemplo ;retorno"
+              value={workflow.shortcut}
+              onChangeText={(shortcut) => setWorkflow({ ...workflow, shortcut })}
+            />
+          )}
+          {workflow.kind === "exam_request" && (
+            <Field
+              label="Exames do modelo (um por linha)"
+              multiline
+              value={workflow.exams}
+              onChangeText={(exams) => setWorkflow({ ...workflow, exams })}
+            />
+          )}
           <Field label="Especialidade" value={specialty} onChangeText={setSpecialty} />
           <SwitchRow label="Marcar como favorito" value={favorite} onValueChange={setFavorite} />
         </>

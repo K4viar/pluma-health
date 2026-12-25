@@ -40,6 +40,10 @@ function form(c: Context) {
   return Schema.decodeUnknownSync(clinicalFormDraftTypeSchema)(c.req.param("formType"));
 }
 export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunner): void {
+  const trackingPath = "/api/patients/:id/exam-tracking";
+  app.get(trackingPath, async (c) =>
+    c.json(await run(c, "records:read", (r) => r.examTracking.list(id(c)))),
+  );
   app.post("/api/document-output", async (c) => {
     const input = Schema.decodeUnknownSync(documentOutputInputSchema, {
       onExcessProperty: "error",

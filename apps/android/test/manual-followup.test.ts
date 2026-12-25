@@ -8,6 +8,7 @@ import { Schema } from "effect";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { prescriptionOutputSchema } from "@pluma/contracts/prescription";
 import { manualFollowup as scenario } from "../../../quality/seed/fixtures/manual-followup";
+import { verifyLongitudinalReturn } from "./longitudinal-return-journey";
 import { createAndroidFixture } from "./hub-fixture";
 
 test("manual follow-up: Android issues only the revised lines; a second clinician reads that exact record over HTTP", async () => {
@@ -188,6 +189,7 @@ test("manual follow-up: Android issues only the revised lines; a second clinicia
       patientId: patient.id,
       status: "completed",
     });
+    await verifyLongitudinalReturn(fixture, patient.id, saved.id, examRequest.id);
   } finally {
     await fixture.close();
   }

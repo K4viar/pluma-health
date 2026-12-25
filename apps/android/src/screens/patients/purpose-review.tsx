@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import {
   assertPreparedIdentity,
+  assertReviewedReuse,
   reviewLayoutRequest,
   reviewIdentityCheck,
   type ReviewOptions,
@@ -15,6 +16,7 @@ import type {
   ConfirmDocumentReviewResult,
   ConfirmDocumentReview,
   DocumentReviewResult,
+  DocumentReuseSource,
   DocumentTarget,
   EditorScope,
 } from "@pluma/contracts/clinical/document-review";
@@ -35,6 +37,7 @@ export function usePurposeReview({
   props,
   draft,
   target,
+  reuseSource,
   content,
   options,
   needsCompanion = false,
@@ -44,6 +47,7 @@ export function usePurposeReview({
   props: PatientPanelProps;
   draft: DraftAdapter;
   target: DocumentTarget | null;
+  reuseSource?: DocumentReuseSource;
   content: DocumentContent | null;
   options: ReviewOptions;
   needsCompanion?: boolean;
@@ -90,6 +94,7 @@ export function usePurposeReview({
       draft.assertPreparedReview(reviewed.token, editorScope);
       const review = await hub.documents.prepareDocumentReview({
         target,
+        ...(reuseSource && { reuseSource }),
         editorScope,
         mode: options.mode,
         content: decoded.success,
@@ -98,6 +103,7 @@ export function usePurposeReview({
       });
       verify(reviewed.key);
       draft.assertPreparedReview(reviewed.token, editorScope);
+      assertReviewedReuse(review.snapshot.reuseSource, reuseSource);
       if (
         review.snapshot.kind !== content.kind ||
         review.snapshot.mode !== options.mode ||

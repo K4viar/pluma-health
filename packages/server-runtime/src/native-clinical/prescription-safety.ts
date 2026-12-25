@@ -1,3 +1,4 @@
+import { normalizeLabAnalyte } from "@pluma/contracts/clinical/lab-measurement";
 import type { Prescription, PrescriptionMedication } from "@pluma/contracts/prescription";
 import type {
   PrescriptionClinicalEvidence,
@@ -11,8 +12,8 @@ import { clinicDate, clinicDayBoundary } from "@pluma/clinical-domain/clinic-cal
 import { normalizeMedicationSafetyText } from "@pluma/clinical-domain/medication-safety";
 import { assessCatalogPrescription } from "@pluma/clinical-domain/prescription-assessment";
 import {
-  earliestPossibleCollection,
-  latestPossibleCollection,
+  labAvailableAt,
+  timedLabRecord,
   mostRecentLab,
   renalMeasurementDetails,
   versionedLabResult,
@@ -45,14 +46,8 @@ function reviewedLabs(records: readonly ClinicalRecord<"labResult">[], now: numb
   return records
     .flatMap((record) => {
       if (record.deleted) return [];
-      const lab = versionedLabResult(record);
-      const earliest = earliestPossibleCollection(lab);
-      const recorded = Date.parse(record.recordedAt);
-      const latest =
-        lab.measuredAt.length === 10
-          ? Math.min(latestPossibleCollection(lab), recorded)
-          : latestPossibleCollection(lab);
-      return earliest <= latest && latest <= now ? [{ ...lab, latest }] : [];
+      const entry = timedLabRecord(record);
+      return labAvailableAt(entry, now) ? [{ ...entry.lab, latest: entry.latest }] : [];
     })
     .toSorted((a, b) => a.latest - b.latest || a.id.localeCompare(b.id));
 }
@@ -331,7 +326,7 @@ export function resolvePrescriptionSafety(
       egfr == null &&
       labs.some(
         ({ analyte, latest }) =>
-          (analyte === "egfr" || analyte === "creatinine") && latest > encounterCutoff,
+          ["egfr", "creatinine"].includes(normalizeLabAnalyte(analyte)) && latest > encounterCutoff,
       );
 
     // The protocol engine's encounter-cutoff estimate is not silently treated as current

@@ -330,6 +330,7 @@ const entityTypeLabels = {
   mcpServer: "servidor MCP",
   googleCalendarBinding: "vínculo Google Agenda",
   prescription: "receita",
+  examOrderItem: "acompanhamento de exame",
   examRequest: "solicitação de exame",
   patientDocument: "documento do paciente",
   patientSafetyEntry: "item de segurança clínica",

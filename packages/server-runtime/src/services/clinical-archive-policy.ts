@@ -13,6 +13,7 @@ const required = new Set([
   "patientSafety",
   "prescription",
   "examRequest",
+  "examOrderItem",
   "medicalCertificate",
   "patientDocument",
 ]);

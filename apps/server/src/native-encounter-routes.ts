@@ -1,4 +1,8 @@
 import {
+  examOrderCommandSchema,
+  examOrderEnableSchema,
+} from "@pluma/contracts/clinical/exam-order-tracking";
+import {
   prepareDocumentReviewSchema,
   documentReviewResultSchema,
   confirmDocumentReviewSchema,
@@ -369,6 +373,34 @@ export function registerNativeEncounterRoutes(
       c,
       Schema.Array(PrescriptionProposal),
       Effect.flatMap(EncounterAiService, (service) => service.proposeRx(actor, encounterId)),
+    );
+  });
+  app.post("/api/patients/:patientId/exam-tracking/orders/:orderId", async (c) => {
+    const actor = await input.actor(c, "clinical:write"),
+      command = await body(c, examOrderEnableSchema);
+    return c.json(
+      await execute(
+        c,
+        Effect.flatMap(NativeClinicalService, (service) =>
+          service.perform(actor, (r) =>
+            r.examTracking.enable(id(c, "patientId"), id(c, "orderId"), command),
+          ),
+        ),
+      ),
+    );
+  });
+  app.post("/api/patients/:patientId/exam-tracking/items/:itemId", async (c) => {
+    const actor = await input.actor(c, "clinical:write"),
+      command = await body(c, examOrderCommandSchema);
+    return c.json(
+      await execute(
+        c,
+        Effect.flatMap(NativeClinicalService, (service) =>
+          service.perform(actor, (r) =>
+            r.examTracking.command(id(c, "patientId"), id(c, "itemId"), command),
+          ),
+        ),
+      ),
     );
   });
   app.post("/api/document-reviews/prepare", async (c) => {

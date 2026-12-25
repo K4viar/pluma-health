@@ -1,61 +1,40 @@
 import {
   ApproveLabExtractionInput,
+  labReviewNeedsPartialAcknowledgement,
+  type LabReviewNoticeKind,
   type LabExtractionProposal,
   type LabValue,
   type OcrExtractionResult,
-  OcrLabAnalyte,
-  ocrLabAnalyteLabels,
 } from "@pluma/contracts/ai/ocr";
+import {
+  formatLabValue,
+  labUnitCompatible,
+  labValueKind,
+  parseLabValue,
+} from "@pluma/contracts/clinical/lab-measurement";
 import { Schema } from "effect";
 
-export const absoluteRenalAnalytes = [
-  ["creatinine_clearance", "Depuração de creatinina (ClCr)"],
-  ["absolute_gfr", "TFG absoluta"],
-] as const;
-
-export const lipidAnalytes = [
-  ["total_cholesterol", "Colesterol total"],
-  ["ldl", "Colesterol LDL"],
-  ["hdl", "Colesterol HDL"],
-  ["triglycerides", "Triglicerídeos"],
-] as const;
-
-const knownAnalyte = Schema.is(OcrLabAnalyte);
-
-export function labAnalyteLabel(analyte: string) {
-  return knownAnalyte(analyte)
-    ? ocrLabAnalyteLabels[analyte]
-    : (absoluteRenalAnalytes.find(([key]) => key === analyte)?.[1] ??
-        lipidAnalytes.find(([key]) => key === analyte)?.[1] ??
-        analyte);
-}
-
-export function labValueText(value: typeof LabValue.Type) {
-  return typeof value === "number" ? String(value) : value.text;
-}
+export { labAnalyteLabel } from "@pluma/contracts/clinical/lab-measurement";
 
 export function labValueLabel(value: typeof LabValue.Type, unit: string | null) {
-  const text =
-    typeof value === "number"
-      ? value.toLocaleString("pt-BR", { maximumSignificantDigits: 21 })
-      : value.text;
-  return unit ? `${text} ${unit}` : text;
+  const text = formatLabValue(value, (number) =>
+    number.toLocaleString("pt-BR", { maximumSignificantDigits: 21 }),
+  );
+  return unit ? text + " " + unit : text;
 }
-
 export function labCollectionDateLabel(date: string) {
   return date.length === 10
     ? `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`
-    : new Date(date).toLocaleString("pt-BR");
+    : new Date(date).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
 }
 
 export function reviewRows(proposal: typeof LabExtractionProposal.Type) {
   return proposal.rows.map((source) => ({
     source,
-    included: true,
-    value:
-      typeof source.value === "number"
-        ? source.value.toLocaleString("pt-BR", { useGrouping: false, maximumSignificantDigits: 21 })
-        : source.value.text,
+    included: false,
+    value: formatLabValue(source.value, (n) =>
+      n.toLocaleString("pt-BR", { useGrouping: false, maximumSignificantDigits: 21 }),
+    ),
     unit: source.unit ?? "",
     collectionDate: source.collectionDate ? labCollectionDateLabel(source.collectionDate) : "",
   }));
@@ -68,20 +47,58 @@ export function editedLabValue(raw: string, qualitative: boolean) {
   return /^\d+(?:[.,]\d+)?$/u.test(text) ? Number(text.replace(",", ".")) : NaN;
 }
 
-export function labApproval(rows: readonly LabReviewRow[], expectedRevision: string) {
+export const labNoticeLabels: Record<LabReviewNoticeKind, string> = {
+  prior_or_reference: "Anterior ou referência",
+  ambiguous_result: "Resultado sem associação segura",
+  unsupported_label: "Rótulo não reconhecido",
+  long_line: "Linha longa demais",
+  candidate_limit: "Limite de resultados atingido",
+  blank_page: "Página sem texto",
+  collection_unresolved: "Data de coleta não resolvida",
+};
+export function labReviewNotices(proposal: typeof LabExtractionProposal.Type) {
+  return proposal.reviewSummary.notices.map(
+    (n) =>
+      "Página " +
+      n.page +
+      (n.line ? " · linha " + n.line : "") +
+      " · " +
+      labNoticeLabels[n.kind] +
+      (n.excerpt ? " · " + n.excerpt : ""),
+  );
+}
+export function labApproval(
+  rows: readonly LabReviewRow[],
+  proposal: typeof LabExtractionProposal.Type,
+  partialReviewAcknowledged = false,
+) {
+  if (labReviewNeedsPartialAcknowledgement(proposal.reviewSummary) && !partialReviewAcknowledged)
+    return null;
   const reviewed = rows
     .filter(({ included }) => included)
     .map((row) => ({
       id: row.source.id,
-      value: editedLabValue(row.value, typeof row.source.value !== "number"),
+      value: parseLabValue(row.value, labValueKind(row.source.value)),
+      analyte: row.source.analyte,
       unit: row.unit.trim() || null,
       collectionDate: row.collectionDate.trim().replace(/^(\d{2})\/(\d{2})\/(\d{4})$/u, "$3-$2-$1"),
     }));
-  if (reviewed.some(({ value, unit }) => typeof value === "number" && !unit)) return null;
+  if (
+    reviewed.some(
+      ({ analyte, value, unit }) => value === null || !labUnitCompatible(analyte, value, unit),
+    )
+  )
+    return null;
   const input = Schema.decodeUnknownResult(ApproveLabExtractionInput)({
     approved: true,
-    expectedRevision,
-    rows: reviewed,
+    expectedRevision: proposal.revision,
+    ...(partialReviewAcknowledged && { partialReviewAcknowledged: true }),
+    rows: reviewed.map(({ id, value, unit, collectionDate }) => ({
+      id,
+      value,
+      unit,
+      collectionDate,
+    })),
   });
   return input._tag === "Success" ? input.success : null;
 }

@@ -511,7 +511,12 @@ export function PatientOverview({
                       .filter(({ status }) => status === "completed")
                       .map(({ id, updatedAt }) => [id, updatedAt]),
                     vitalSummarySourceVersion(vitals.data?.vitalSigns ?? []),
-                    longitudinal.data?.labs.map(({ id, revision }) => [id, revision]),
+                    longitudinal.data?.labs.map(({ id, revision, sourceHead, pendingConflict }) => [
+                      id,
+                      revision,
+                      sourceHead,
+                      pendingConflict?.alternativeHeads,
+                    ]),
                   ])}
                   revisionSources={[
                     { id: patient.id, type: "clinicalSummary" },
@@ -861,6 +866,12 @@ export function PatientOverview({
                 description="Resultados mais recentes por analito e unidade; histórico completo disponível abaixo."
                 action={tabAction("exames", "Ir para exames", "patient-lab-results")}
               />
+              {longitudinal.data?.labs.some((lab) => lab.pendingConflict) && (
+                <output>
+                  Há exames com versões divergentes. Esses analitos não têm resultado atual
+                  confirmado. Confira o histórico em Exames e Revisões.
+                </output>
+              )}
               <ResourceContent query={longitudinal}>
                 {({ labs }) => (
                   <PreviewList
@@ -873,7 +884,11 @@ export function PatientOverview({
                         ? { detail: `Ref.: ${lab.ocrSource.referenceRange}` }
                         : {}),
                     }))}
-                    empty="Nenhum resultado registrado."
+                    empty={
+                      labs.some((lab) => lab.pendingConflict)
+                        ? "Nenhum resultado atual confirmado para exibir."
+                        : "Nenhum resultado registrado."
+                    }
                     limit={6}
                   />
                 )}

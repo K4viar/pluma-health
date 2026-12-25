@@ -6,6 +6,10 @@ import {
   type DocumentOutputInput,
   documentOutputSchema,
 } from "@pluma/contracts/clinical/document-review";
+import {
+  examOrderListSchema,
+  type ExamOrderCommand,
+} from "@pluma/contracts/clinical/exam-order-tracking";
 import { Schema } from "effect";
 import type {
   CreateMedicalCertificateInput,
@@ -56,6 +60,21 @@ export function createDocumentOperations(api: RpcClientNode) {
     return Schema.decodeUnknownSync(confirmDocumentReviewResultSchema)(
       await api.api["document-reviews"].confirm.$post({ json: input }),
     );
+  }
+  const tracking = () => api.api.patients[":id"]["exam-tracking"];
+  const ok = Schema.decodeUnknownSync(Schema.Struct({ ok: Schema.Literal(true) }));
+  async function listExamTracking(id: string) {
+    return Schema.decodeUnknownSync(examOrderListSchema)(await tracking().$get({ param: { id } }));
+  }
+  async function enableExamTracking(
+    id: string,
+    orderId: string,
+    input: { expectedSourceHead: string; requestId: string },
+  ) {
+    return ok(await tracking().orders[":orderId"].$post({ param: { id, orderId }, json: input }));
+  }
+  async function updateExamTracking(id: string, itemId: string, command: ExamOrderCommand) {
+    return ok(await tracking().items[":itemId"].$post({ param: { id, itemId }, json: command }));
   }
   async function listExamRequests(patientId: string) {
     const response = await api.api["exam-requests"].$get({ query: { patientId } });
@@ -130,6 +149,9 @@ export function createDocumentOperations(api: RpcClientNode) {
   }
 
   return {
+    listExamTracking,
+    enableExamTracking,
+    updateExamTracking,
     getDocumentOutput,
     prepareDocumentReview,
     confirmDocumentReview,

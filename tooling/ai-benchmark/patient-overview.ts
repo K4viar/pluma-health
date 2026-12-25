@@ -118,6 +118,7 @@ async function runScenario(scenario: Scenario) {
       const original = await lab("creatinine", 9.1, "mg/dL", "2026-11-03");
       await send(path + "/labs/" + original.id, "PATCH", {
         expectedRevision: original.revision,
+        expectedSourceHead: original.sourceHead,
         analyte: "creatinine",
         value: 1.1,
         unit: "mg/dL",

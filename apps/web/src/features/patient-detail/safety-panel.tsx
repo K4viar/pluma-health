@@ -1,3 +1,4 @@
+import { SafetyCourse } from "./safety-course";
 import {
   reviewPresentation,
   createReviewCommands,
@@ -8,6 +9,7 @@ import { Schema } from "effect";
 import { patientSafetyEntrySchema } from "@pluma/contracts/patient-safety";
 import type {
   PatientSafetyEntry,
+  PatientSafetyEntryView,
   SafetyReviewState,
   UpdatePatientSafetyEntryInput,
 } from "@pluma/contracts/patient-safety";
@@ -39,7 +41,7 @@ export function SafetyEntriesPanel({
 }: {
   canWrite: boolean;
   patientId: string;
-  entries: PatientSafetyEntry[];
+  entries: PatientSafetyEntryView[];
   reviews: readonly SafetyReviewState[];
   onSaved: () => Promise<void>;
 }) {
@@ -148,21 +150,27 @@ export function SafetyEntriesPanel({
                 .map((entry) => entry.label)
                 .join("; ") || "Nenhum registrado."}
             </p>
-            {canWrite && review.state !== "none_known" && review.state !== "active_list" && (
-              <Button
-                variant="secondary"
-                disabled={
-                  reviewMutation.isPending ||
-                  !!editing ||
-                  !!statusChange ||
-                  !!form.label.trim() ||
-                  !!form.details.trim()
-                }
-                onClick={() => reviewMutation.mutate(review)}
-              >
-                {display.action}
-              </Button>
+            {review.conflicted && (
+              <p role="alert">Há versões divergentes. Resolva o conflito antes de conciliar.</p>
             )}
+            {canWrite &&
+              !review.conflicted &&
+              review.state !== "none_known" &&
+              review.state !== "active_list" && (
+                <Button
+                  variant="secondary"
+                  disabled={
+                    reviewMutation.isPending ||
+                    !!editing ||
+                    !!statusChange ||
+                    !!form.label.trim() ||
+                    !!form.details.trim()
+                  }
+                  onClick={() => reviewMutation.mutate(review)}
+                >
+                  {display.action}
+                </Button>
+              )}
           </section>
         );
       })}
@@ -283,7 +291,10 @@ export function SafetyEntriesPanel({
                 <div className="mt-1 font-medium text-clinical-text">{entry.label}</div>
                 {entry.details ? <div className="text-clinical-muted">{entry.details}</div> : null}
               </div>
-              {canWrite ? (
+              {(entry.category === "problem" || entry.category === "medication") && (
+                <SafetyCourse entry={entry} canWrite={canWrite} onSaved={onSaved} />
+              )}
+              {canWrite && !entry.conflicted ? (
                 <>
                   <div className="flex gap-2">
                     <Button

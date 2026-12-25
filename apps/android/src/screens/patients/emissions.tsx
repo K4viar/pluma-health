@@ -1,9 +1,15 @@
-import type { ConfirmDocumentReview } from "@pluma/contracts/clinical/document-review";
+import { ExamTrackingPanel } from "./exam-tracking-panel";
+import { formatDateTime } from "@pluma/shared/patient-display";
+import type {
+  ConfirmDocumentReview,
+  DocumentReuseSource,
+} from "@pluma/contracts/clinical/document-review";
 import { usePrivateForm } from "./private-form";
 import { prescriptionDraftFields, examDraftFields, certificateDraftFields } from "./draft-fields";
 import type { CatalogSelection } from "@pluma/contracts/rx/prescription-safety";
 import { prescriptionDispensationNotice } from "@pluma/contracts/prescription";
 import type { MedicalCertificate } from "@pluma/contracts/certificate";
+import { documentTemplateSchema } from "@pluma/contracts/clinical/library";
 import type { ExamRequest } from "@pluma/contracts/exam-request";
 import {
   emptyCertificatePurpose,
@@ -167,8 +173,13 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       setRowEditNotice(formatUserError(cause, "Confira as linhas atuais e repita a edição."));
     }
   };
-  const setForm = (next: PrescriptionDraft, target?: Prescription) =>
+  const setForm = (
+    next: PrescriptionDraft,
+    target?: Prescription,
+    reuseSource?: DocumentReuseSource,
+  ) =>
     draft.edit({
+      ...(reuseSource && { reuseSource }),
       editingId: target?.id ?? null,
       editingUpdatedAt: target?.updatedAt ?? null,
       form: {
@@ -230,6 +241,7 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
     };
   };
   const start = (previous?: Prescription, duplicate = false) => {
+    if (duplicate && (!previous?.sourceHead || previous.patientId !== patient.id)) return;
     setReview(undefined);
     setReason("");
     resetSelection();
@@ -243,10 +255,13 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
         medications: (previous?.medications ?? [emptyMedication]).map((medication) =>
           withMedicationId(medication, hub.newRequestId()),
         ),
-        notes: previous?.notes ?? "",
+        notes: !duplicate ? (previous?.notes ?? "") : "",
         warningOverride: null,
       },
       duplicate ? undefined : previous,
+      duplicate && previous?.sourceHead
+        ? { kind: "prescription", sourceId: previous.id, sourceHead: previous.sourceHead }
+        : undefined,
     );
   };
   const success = useSuccessNotice();
@@ -274,6 +289,7 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       assertIntent(requestedIntent);
       const identityCheck = reviewIdentityCheck(options, subject);
       const result = await hub.documents.prepareDocumentReview({
+        ...(data?.reuseSource && { reuseSource: data.reuseSource }),
         target,
         editorScope: scope,
         mode: options.mode,
@@ -287,6 +303,11 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
         ...(identityCheck && { identityCheck }),
         ...reviewLayoutRequest(options),
       });
+      if (
+        stableJsonStringify(result.snapshot.reuseSource ?? null) !==
+        stableJsonStringify(data?.reuseSource ?? null)
+      )
+        throw new Error("A origem da receita mudou.");
       assertPreparedRxReview(result, {
         subject,
         identityCheck,
@@ -405,12 +426,20 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       {records.error && <Message error>{records.error.message}</Message>}
       {records.data?.prescriptions.map((item) => (
         <Section key={item.id}>
+          <Message muted>Receita de {formatDateTime(item.createdAt)}</Message>
           <Message>{item.medications.map((med) => med.medicationName).join(", ")}</Message>
           <Action
             label="Abrir documento e opções de entrega"
             secondary
             onPress={() => open({ name: "print", kind: "prescription", id: item.id })}
           />
+          {canWrite && draft.ready && !form && item.sourceHead && (
+            <Action
+              label="Renovar a partir desta receita"
+              secondary
+              onPress={() => start(item, true)}
+            />
+          )}
           {canWrite && draft.ready && !form && (
             <Action label="Editar com revisão" secondary onPress={() => start(item)} />
           )}
@@ -418,13 +447,6 @@ export function PrescriptionsPanel(props: PatientPanelProps) {
       ))}
       {canWrite && draft.ready && !form && (
         <Action label="Nova receita" onPress={() => start()} disabled={!safety.isSuccess} />
-      )}
-      {canWrite && draft.ready && !form && records.data?.prescriptions[0] && (
-        <Action
-          label="Duplicar última receita"
-          secondary
-          onPress={() => start(records.data.prescriptions[0], true)}
-        />
       )}
       {canWrite && safety.error && (
         <>
@@ -635,6 +657,15 @@ export function ExamsPanel(props: PatientPanelProps) {
     queryKey: key,
     queryFn: () => hub.documents.listExamRequests(patient.id),
   });
+  const library = useQuery({
+    queryKey: ["library", "exam-templates", hub.http.accessEpoch()],
+    queryFn: () =>
+      hub.request(
+        "/api/library/templates",
+        Schema.Struct({ templates: Schema.Array(documentTemplateSchema) }),
+      ),
+    enabled: canWrite,
+  });
   const draft = usePrivateForm(props, "examRequest", examDraftFields);
   const data = draft.value;
   const editing = data?.editingId
@@ -663,13 +694,22 @@ export function ExamsPanel(props: PatientPanelProps) {
     sourceHead: patient.revision.head,
   };
   const start = (record: ExamRequest | null, duplicate = false) => {
+    if (duplicate && (!record?.sourceHead || record.patientId !== patient.id)) return;
     const edit = !duplicate ? record : null;
     draft.edit({
       requestId: hub.newRequestId(),
+      ...(duplicate &&
+        record?.sourceHead && {
+          reuseSource: {
+            kind: "examRequest" as const,
+            sourceId: record.id,
+            sourceHead: record.sourceHead,
+          },
+        }),
       recordConsultationId: edit ? edit.consultationId : (encounter?.id ?? null),
       exams: record?.requestedExams.join(", ") ?? "",
-      clinicalIndication: record?.clinicalIndication ?? "",
-      notes: record?.notes ?? "",
+      clinicalIndication: edit?.clinicalIndication ?? "",
+      notes: edit?.notes ?? "",
       outsideEncounterReason: edit?.outsideEncounterReason ?? "",
       editingId: edit?.id ?? null,
       editingUpdatedAt: edit?.updatedAt ?? null,
@@ -723,6 +763,7 @@ export function ExamsPanel(props: PatientPanelProps) {
   const review = usePurposeReview({
     props,
     draft,
+    ...(data?.reuseSource && { reuseSource: data.reuseSource }),
     target,
     content,
     options,
@@ -749,6 +790,7 @@ export function ExamsPanel(props: PatientPanelProps) {
     );
   return (
     <>
+      <ExamTrackingPanel key={patient.id} {...props} orders={list.data?.examRequests ?? []} />
       <Section title="Solicitações de exames">
         {draft.notice}
         {stale && <Message error>O documento ou o contexto mudou. Revise a versão atual.</Message>}
@@ -756,6 +798,7 @@ export function ExamsPanel(props: PatientPanelProps) {
         {list.error && <Message error>{list.error.message}</Message>}
         {list.data?.examRequests.map((item) => (
           <Section key={item.id}>
+            <Message muted>Solicitação de {formatDateTime(item.createdAt)}</Message>
             <Message>{item.requestedExams.join(", ")}</Message>
             <Message>{item.clinicalIndication}</Message>
             <Action
@@ -763,6 +806,13 @@ export function ExamsPanel(props: PatientPanelProps) {
               secondary
               onPress={() => open({ name: "print", kind: "examRequest", id: item.id })}
             />
+            {canWrite && draft.ready && !data && item.sourceHead && (
+              <Action
+                label="Reutilizar exames desta solicitação"
+                secondary
+                onPress={() => start(item, true)}
+              />
+            )}
             {canWrite && draft.ready && !data && (
               <Action label="Editar com revisão" secondary onPress={() => start(item)} />
             )}
@@ -771,18 +821,37 @@ export function ExamsPanel(props: PatientPanelProps) {
         {canWrite && draft.ready && !data && (
           <>
             <Action label="Solicitar exames" onPress={() => start(null)} />
-            {list.data?.examRequests[0] && (
-              <Action
-                label="Duplicar última solicitação"
-                secondary
-                onPress={() => start(list.data.examRequests[0] ?? null, true)}
-              />
-            )}
           </>
         )}
         {data && (
           <>
             {review.dialog}
+            {library.data?.templates.flatMap((t) => {
+              const preset = t.workflow;
+              return preset?.kind === "exam_request" && !t.purposeTemplate
+                ? [
+                    <Action
+                      key={t.id}
+                      secondary
+                      disabled={!editable}
+                      label={t.title + " · " + preset.examNames.join(", ")}
+                      onPress={() =>
+                        changeText({
+                          exams: [
+                            ...new Set([
+                              ...exams
+                                .split(",")
+                                .map((n) => n.trim())
+                                .filter(Boolean),
+                              ...preset.examNames,
+                            ]),
+                          ].join(", "),
+                        })
+                      }
+                    />,
+                  ]
+                : [];
+            })}
             <Field
               label="Exames, separados por vírgula ou por linha"
               multiline

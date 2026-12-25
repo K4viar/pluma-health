@@ -81,6 +81,8 @@ test("protocol amendment review refuses a newly effective contraindicating renal
         })
       ).status,
     ).toBe(200);
+    // Seed at a clock where both measurements are valid, then evaluate an earlier review instant.
+    clock = base + 120000;
     for (const [value, at] of [
       [80, base - 60000],
       [10, base + 120000],

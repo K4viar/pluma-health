@@ -1,3 +1,11 @@
+import {
+  normalizeLabAnalyte,
+  disputedLabAnalytes,
+  normalizeLabUnit,
+  numericLabValue,
+  labAnalyteDefinition,
+  labUnitCompatible,
+} from "@pluma/contracts/clinical/lab-measurement";
 import type { VitalSigns } from "@pluma/contracts/clinical-summary";
 import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
@@ -202,16 +210,25 @@ function spansDays(firstBySeries: Map<string, string>, key: string, day: string)
   return false;
 }
 
+function chartableLab(lab: TrendLabRecord) {
+  const value = numericLabValue(lab.value);
+  if (value === undefined || !Number.isFinite(Date.parse(lab.measuredAt))) return null;
+  const label = normalizeLabAnalyte(lab.analyte);
+  const unit = normalizeLabUnit(lab.unit);
+  if (!labUnitCompatible(label, value, unit) || (!unit && !labAnalyteDefinition(label)?.unitless))
+    return null;
+  return { label, unit, value, id: JSON.stringify([label, unit]) };
+}
+
 // Only test availability while the chart is collapsed; no points, sorting or bands are needed.
 export function hasLabTrend(records: readonly TrendLabRecord[]) {
   const days = new Map<string, string>();
-  return records.some(
-    (lab) =>
-      chartableValue(lab.value) &&
-      !!lab.unit?.trim() &&
-      Number.isFinite(Date.parse(lab.measuredAt)) &&
-      spansDays(days, JSON.stringify([lab.analyte, lab.unit]), dayOf(lab.measuredAt)),
-  );
+  const disputed = disputedLabAnalytes(records);
+  return records.some((lab) => {
+    if (disputed.has(normalizeLabAnalyte(lab.analyte))) return false;
+    const series = chartableLab(lab);
+    return series !== null && spansDays(days, series.id, dayOf(lab.measuredAt));
+  });
 }
 
 export function hasVitalTrend(records: readonly VitalSigns[]) {
@@ -292,21 +309,15 @@ export function labTrends(records: readonly TrendLabRecord[]): TrendSeries[] {
     string,
     { id: string; label: string; unit: string | null; points: TrendPoint[] }
   >();
+  const disputed = disputedLabAnalytes(records);
   for (const lab of records) {
-    if (typeof lab.value !== "number" || !lab.unit?.trim()) continue;
-    addTrendPoint(
-      series,
-      JSON.stringify([lab.analyte, lab.unit]),
-      lab.analyte,
-      lab.unit,
-      lab.id,
-      lab.measuredAt,
-      lab.value,
-      {
-        referenceText: lab.ocrSource?.referenceRange ?? null,
-        consultationId: lab.consultationId,
-      },
-    );
+    if (disputed.has(normalizeLabAnalyte(lab.analyte))) continue;
+    const data = chartableLab(lab);
+    if (!data) continue;
+    addTrendPoint(series, data.id, data.label, data.unit, lab.id, lab.measuredAt, data.value, {
+      referenceText: lab.ocrSource?.referenceRange ?? null,
+      consultationId: lab.consultationId,
+    });
   }
   return availableTrends(series);
 }
@@ -490,7 +501,7 @@ export function buildLabChartGroups(
       series: [labeled],
     });
     if (lipid && unit) {
-      const unitKey = unit.trim().toLowerCase();
+      const unitKey = unit;
       const bucket = lipidsByUnit.get(unitKey) ?? [];
       bucket.push({ slot: lipid.slot, series: labeled });
       lipidsByUnit.set(unitKey, bucket);
@@ -643,6 +654,11 @@ export function computeTrendComparison(
   to: TrendSlot | undefined,
 ): TrendComparison | null {
   if (!from || !to) return null;
+  if (
+    from.day === to.day &&
+    (isDateOnly(from.date) || isDateOnly(to.date) || Date.parse(from.date) === Date.parse(to.date))
+  )
+    return null;
   const entries: TrendDelta[] = [];
   for (const series of group.series) {
     const first = from.values[series.id];

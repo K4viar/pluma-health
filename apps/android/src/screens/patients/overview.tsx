@@ -1,3 +1,4 @@
+import { SafetyCourse } from "./safety-course";
 import {
   reviewPresentation,
   createReviewCommands,
@@ -387,15 +388,31 @@ export function SafetyPanel({
                 .map((entry) => entry.label)
                 .join("; ") || "Nenhum registrado."}
             </Message>
-            {canWrite && review.state !== "none_known" && review.state !== "active_list" && (
-              <Action
-                label={reviewMutation.isPending ? "Registrando…" : display.action}
-                loading={reviewMutation.isPending}
-                secondary
-                disabled={reviewMutation.isPending || editing !== undefined || !!statusTarget}
-                onPress={() => reviewMutation.mutate(review)}
-              />
+            {review.conflicted && (
+              <Message error>
+                Há versões divergentes. Resolva o conflito antes de conciliar.
+              </Message>
             )}
+            {canWrite &&
+              !review.conflicted &&
+              review.state !== "none_known" &&
+              review.state !== "active_list" && (
+                <Action
+                  label={
+                    reviewMutation.isPending &&
+                    reviewMutation.variables?.category === review.category
+                      ? "Registrando…"
+                      : display.action
+                  }
+                  loading={
+                    reviewMutation.isPending &&
+                    reviewMutation.variables?.category === review.category
+                  }
+                  secondary
+                  disabled={reviewMutation.isPending || editing !== undefined || !!statusTarget}
+                  onPress={() => reviewMutation.mutate(review)}
+                />
+              )}
           </Section>
         );
       })}
@@ -410,6 +427,14 @@ export function SafetyPanel({
                 : "Inativo"}
           </Message>
           {entry.details && <Message>{entry.details}</Message>}
+          {(entry.category === "problem" || entry.category === "medication") && (
+            <SafetyCourse
+              entry={entry}
+              canWrite={canWrite}
+              hub={hub}
+              onSaved={() => queries.invalidateQueries({ queryKey: key })}
+            />
+          )}
           {canWrite && editing === undefined && !statusTarget && (
             <>
               <Action label="Editar" secondary onPress={() => begin(entry)} />

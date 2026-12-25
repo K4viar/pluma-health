@@ -5,6 +5,7 @@ import { prosemirrorJSONToYDoc, yXmlFragmentToProseMirrorRootNode } from "@tipta
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, XmlElement, XmlText } from "yjs";
 import { createClinicalEditorExtensions } from "../src/components/clinical-editor";
 import {
+  appendReviewedTemplate,
   appendNoteBlock,
   appendNoteTable,
   correctNoteRun,
@@ -422,5 +423,47 @@ test("splitting a protected template block clears fields-only policy on newly au
     expect(clinicalNoteEvidence(json)).toBe("Cefaleia frontal.\nAlergia a dipirona.");
   } finally {
     editor.destroy();
+  }
+});
+
+test("reviewed Android insertion appends marked text and a table without replacing the existing note", () => {
+  const native = new Doc();
+  const fragment = native.getXmlFragment("default");
+  try {
+    appendNoteBlock(fragment, "Evolução prévia preservada", "paragraph");
+    appendReviewedTemplate(fragment, [
+      {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: "Retorno", marks: [{ type: "bold" }] }],
+      },
+      {
+        type: "table",
+        content: [
+          {
+            type: "tableRow",
+            content: [
+              {
+                type: "tableCell",
+                content: [{ type: "paragraph", content: [{ type: "text", text: "Objetivos" }] }],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    const web = current(native);
+    expect(web.child(0).textContent).toBe("Evolução prévia preservada");
+    expect(web.child(1).type.name).toBe("heading");
+    expect(
+      web
+        .child(1)
+        .child(0)
+        .marks.map((m) => m.type.name),
+    ).toContain("bold");
+    expect(web.child(2).type.name).toBe("table");
+    expect(web.child(2).textContent).toBe("Objetivos");
+  } finally {
+    native.destroy();
   }
 });

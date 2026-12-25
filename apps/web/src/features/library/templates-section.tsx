@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Star } from "lucide-react";
 import { useCallback, useDeferredValue, useId, useRef, useState } from "react";
-import type { DocumentTemplate } from "@pluma/contracts/clinical/library";
+import { clinicalVisitTypes, type DocumentTemplate } from "@pluma/contracts/clinical/library";
 import type { RichTextContent } from "@pluma/contracts/consultation";
 import { newId } from "@pluma/shared/ids";
 import {
@@ -13,6 +13,9 @@ import {
 } from "@pluma/shared/rich-text";
 import type { Editor } from "@tiptap/react";
 import {
+  workflowChoices,
+  workflowEditor,
+  encodeWorkflow,
   createTemplateSection,
   createTemplateSections,
   readTemplateSections,
@@ -399,6 +402,12 @@ function TemplateEditor({
   const [title, setTitle] = useState(item?.title ?? "");
   const [category, setCategory] = useState(item?.category ?? "Anamnese");
   const [specialty, setSpecialty] = useState(item?.specialty ?? "Geral");
+  const [workflow, setWorkflowValue] = useState(() => workflowEditor(item?.workflow));
+  const [workflowChanged, setWorkflowChanged] = useState(false);
+  const setWorkflow = (next: typeof workflow) => {
+    setWorkflowValue(next);
+    setWorkflowChanged(true);
+  };
   const [description, setDescription] = useState(item?.description ?? "");
   const [draft, setDraft] = useState<TemplateDraft>(() => ({
     mode: "rich",
@@ -490,6 +499,7 @@ function TemplateEditor({
               return;
             const data = {
               title: title.trim(),
+              ...((!item || workflowChanged) && { workflow: encodeWorkflow(workflow) }),
               category: category.trim(),
               specialty: specialty.trim(),
               description: description.trim(),
@@ -498,7 +508,12 @@ function TemplateEditor({
             write.mutate({
               run: () =>
                 item
-                  ? updateLibraryTemplate(item.id, data)
+                  ? updateLibraryTemplate(item.id, {
+                      ...data,
+                      ...(item.contentRevision && {
+                        expectedContentRevision: item.contentRevision,
+                      }),
+                    })
                   : createLibraryTemplate({
                       ...data,
                       isDefault: false,
@@ -509,6 +524,81 @@ function TemplateEditor({
             });
           }}
         >
+          <Field label="Uso do modelo">
+            <Select
+              value={workflow.kind}
+              onChange={(e) =>
+                setWorkflow({
+                  ...workflow,
+                  kind: workflowChoices.find(([id]) => id === e.target.value)?.[0] ?? "evolution",
+                })
+              }
+            >
+              {workflowChoices.map(([id, text]) => (
+                <option key={id} value={id}>
+                  {text}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {(workflow.kind === "evolution" || workflow.kind === "plan") && (
+            <fieldset>
+              <legend>Tipos de consulta (nenhum = todos)</legend>
+              {clinicalVisitTypes.map(([id, text]) => (
+                <label className="mr-3 inline-flex gap-1" key={id}>
+                  <input
+                    type="checkbox"
+                    checked={workflow.visits.includes(id)}
+                    onChange={(e) =>
+                      setWorkflow({
+                        ...workflow,
+                        visits: e.target.checked
+                          ? [...workflow.visits, id]
+                          : workflow.visits.filter((v) => v !== id),
+                      })
+                    }
+                  />
+                  {text}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {workflow.kind === "phrase" && (
+            <Field label="Campo da frase">
+              <Select
+                value={workflow.target}
+                onChange={(e) => {
+                  const target = e.target.value;
+                  if (target === "evolution" || target === "assessment" || target === "plan")
+                    setWorkflow({ ...workflow, target });
+                }}
+              >
+                <option value="evolution">Evolução</option>
+                <option value="assessment">Avaliação</option>
+                <option value="plan">Conduta</option>
+              </Select>
+            </Field>
+          )}
+          {(workflow.kind === "phrase" || workflow.kind === "plan") && (
+            <Field label="Atalho da biblioteca">
+              <Input
+                placeholder=";conduta_geral"
+                value={workflow.shortcut}
+                required={workflow.kind === "phrase"}
+                pattern=";[a-z0-9_\-]{1,40}"
+                onChange={(e) => setWorkflow({ ...workflow, shortcut: e.target.value })}
+              />
+            </Field>
+          )}
+          {workflow.kind === "exam_request" && (
+            <Field label="Exames do modelo (um por linha)">
+              <Textarea
+                required
+                value={workflow.exams}
+                onChange={(e) => setWorkflow({ ...workflow, exams: e.target.value })}
+              />
+            </Field>
+          )}
           <Field label="Título">
             <Input
               required

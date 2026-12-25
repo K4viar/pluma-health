@@ -1,30 +1,40 @@
 import { buildLabChartGroups } from "@pluma/client-runtime/clinical-trends";
 import { consultationAllowsAi, type Consultation } from "@pluma/contracts/consultation";
+import type { VersionedEncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
+import { labCollectionDateLabel, labValueLabel } from "@pluma/client-runtime/lab-review";
+import { labAnalyteLabel } from "@pluma/contracts/clinical/lab-measurement";
 import {
-  CorrectLabResultInput,
-  CreateLabResultInput,
-  type VersionedEncounterLabResult,
-} from "@pluma/contracts/realtime/encounter-api";
-import {
-  editedLabValue,
-  absoluteRenalAnalytes,
-  labAnalyteLabel,
-  labCollectionDateLabel,
-  labValueLabel,
-  labValueText,
-  lipidAnalytes,
-} from "@pluma/client-runtime/lab-review";
+  censorOperators,
+  dateKinds,
+  labFormChanges,
+  manualLabForm,
+  manualLabPresets,
+  needsUnitChoice,
+  readLabForm,
+  selectLabDateKind,
+  valueKinds,
+} from "@pluma/client-runtime/lab-measurement";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Schema } from "effect";
 import { useState } from "react";
-import { Action, Field, Message, Section } from "../../ui";
+import { Action, Field, Message, Section, SelectField } from "../../ui";
 import { FeedbackSlot, useSuccessNotice } from "../../feedback";
 import { Skeleton } from "../../skeleton";
 import { ClinicalTrends } from "./clinical-trends";
 import { LabImport } from "./lab-import";
 import type { PatientPanelProps } from "./types";
 
-export function LabsPanel({
+const presetOptions = manualLabPresets.map(
+  ({ label, unit }) => [label, unit ? label + " (" + unit + ")" : label] as const,
+);
+export function LabsPanel(props: PatientPanelProps & { consultations?: readonly Consultation[] }) {
+  return (
+    <ScopedLabsPanel
+      key={JSON.stringify([props.patient.id, props.encounter?.id ?? null])}
+      {...props}
+    />
+  );
+}
+function ScopedLabsPanel({
   hub,
   patient,
   encounter,
@@ -40,24 +50,10 @@ export function LabsPanel({
   });
   const success = useSuccessNotice();
   const [editing, setEditing] = useState<typeof VersionedEncounterLabResult.Type | null>();
-  const [form, setForm] = useState({
-    analyte: "",
-    value: "",
-    unit: "",
-    measuredAt: "",
-    reason: "",
-    requestId: "",
-  });
+  const [form, setForm] = useState(() => ({ ...manualLabForm(), reason: "", requestId: "" }));
   const begin = (lab: typeof VersionedEncounterLabResult.Type | null) => {
     setEditing(lab);
-    setForm({
-      analyte: lab?.analyte ?? "",
-      value: lab ? labValueText(lab.value) : "",
-      unit: lab?.unit ?? "",
-      measuredAt: lab?.measuredAt ?? new Date().toISOString(),
-      reason: "",
-      requestId: hub.newRequestId(),
-    });
+    setForm({ ...manualLabForm(lab), reason: "", requestId: hub.newRequestId() });
   };
   const checkContext = () => {
     if (!assertEncounterCurrent) throw new Error("O contexto do atendimento não está disponível.");
@@ -66,44 +62,27 @@ export function LabsPanel({
   const save = useMutation({
     mutationFn: () => {
       checkContext();
-      const measuredAt = form.measuredAt;
-      const valid = editing
-        ? CorrectLabResultInput.fields.measuredAt
-        : CreateLabResultInput.fields.measuredAt;
-      if (!Schema.is(valid)(measuredAt)) throw new Error("Informe uma data e hora válidas.");
-      const base = {
-        requestId: form.requestId,
-        analyte: form.analyte.trim(),
-        value: editedLabValue(form.value, false),
-        unit: form.unit.trim(),
-        measuredAt: measuredAt.length === 10 ? measuredAt : new Date(measuredAt).toISOString(),
-      };
       if (editing) {
-        const parsed = Schema.decodeUnknownResult(CorrectLabResultInput)({
-          ...base,
-          value: editedLabValue(form.value, typeof editing.value !== "number"),
-          unit: base.unit || null,
+        const changes = labFormChanges(form, editing);
+        if (!changes || form.reason.trim().length < 3)
+          throw new Error("Confira as alterações, a unidade e o motivo da correção.");
+        if (!editing.sourceHead) throw new Error("Atualize o histórico antes de corrigir.");
+        return hub.clinical.correctLabResult(patient.id, editing.id, {
+          ...changes,
           expectedRevision: editing.revision,
+          expectedSourceHead: editing.sourceHead,
+          requestId: form.requestId,
           reason: form.reason,
         });
-        if (parsed._tag === "Failure")
-          throw new Error("Confira o valor, a unidade e o motivo da correção.");
-        return hub.clinical.correctLabResult(
-          patient.id,
-          editing.id,
-          Schema.encodeSync(CorrectLabResultInput)(parsed.success),
-        );
       }
-      const parsed = Schema.decodeUnknownResult(CreateLabResultInput)({
-        ...base,
+      const value = readLabForm(form);
+      if (!value)
+        throw new Error("Confira o analito, o tipo de valor, a unidade e a data da coleta.");
+      return hub.clinical.createLabResult(patient.id, {
+        ...value,
+        requestId: form.requestId,
         consultationId: encounter?.id ?? null,
       });
-      if (parsed._tag === "Failure")
-        throw new Error("Confira o analito, o valor, a unidade e a data.");
-      return hub.clinical.createLabResult(
-        patient.id,
-        Schema.encodeSync(CreateLabResultInput)(parsed.success),
-      );
     },
     onSuccess: async () => {
       success.show(editing ? "Correção salva" : "Resultado salvo");
@@ -136,11 +115,21 @@ export function LabsPanel({
       {history.data?.labs.map((lab) => (
         <Section key={lab.id} title={labAnalyteLabel(lab.analyte)}>
           <Message>{`${labValueLabel(lab.value, lab.unit)} · ${labCollectionDateLabel(lab.measuredAt)}`}</Message>
+          {lab.pendingConflict && (
+            <Message error>
+              Versão comum anterior; há correções divergentes. Consulte as versões em Revisões.
+            </Message>
+          )}
           {lab.ocrSource?.referenceRange ? (
             <Message muted>{`Ref.: ${lab.ocrSource.referenceRange}`}</Message>
           ) : null}
           {canWrite && editing === undefined && (
-            <Action label="Corrigir resultado" secondary onPress={() => begin(lab)} />
+            <Action
+              label="Corrigir resultado"
+              disabled={!lab.sourceHead || !!lab.pendingConflict}
+              secondary
+              onPress={() => begin(lab)}
+            />
           )}
         </Section>
       ))}
@@ -152,62 +141,44 @@ export function LabsPanel({
       )}
       {editing !== undefined && (
         <>
-          <Action
-            label="Creatinina sérica (mg/dL)"
-            secondary
+          <SelectField
+            label="Exames frequentes"
+            value={form.analyte}
+            options={presetOptions}
             disabled={save.isPending}
-            onPress={() => setForm({ ...form, analyte: "creatinine", unit: "mg/dL" })}
+            onChange={(analyte) => {
+              const preset = manualLabPresets.find((p) => p.label === analyte);
+              if (preset && (analyte !== form.analyte || preset.unit !== form.unit))
+                setForm({ ...form, analyte, unit: preset.unit, value: "", noUnit: false });
+            }}
           />
-          <Action
-            label="TFGe"
-            secondary
-            onPress={() => setForm({ ...form, analyte: "egfr", unit: "mL/min/1.73 m²" })}
+          <SelectField
+            label="Tipo de valor"
+            options={valueKinds}
+            value={form.kind}
+            disabled={save.isPending}
+            onChange={(kind) => setForm({ ...form, kind, value: "" })}
           />
-          {absoluteRenalAnalytes.map(([analyte, label]) => (
-            <Action
-              key={analyte}
-              label={label + " (mL/min)"}
-              secondary
+          {form.kind === "censored" && (
+            <SelectField
+              label="Comparador"
+              options={censorOperators}
+              value={form.operator}
               disabled={save.isPending}
-              onPress={() => setForm({ ...form, analyte, unit: "mL/min" })}
+              onChange={(operator) => setForm({ ...form, operator })}
             />
-          ))}
-          <Action
-            label="HbA1c (%)"
-            secondary
-            disabled={save.isPending}
-            onPress={() => setForm({ ...form, analyte: "hba1c", unit: "%" })}
-          />
-          <Action
-            label="Hemoglobina (g/dL)"
-            secondary
-            disabled={save.isPending}
-            onPress={() => setForm({ ...form, analyte: "hemoglobin", unit: "g/dL" })}
-          />
-          <Action
-            label="TSH (mUI/L)"
-            secondary
-            disabled={save.isPending}
-            onPress={() => setForm({ ...form, analyte: "tsh", unit: "mUI/L" })}
-          />
-          {lipidAnalytes.map(([analyte, label]) => (
-            <Action
-              key={analyte}
-              label={label + " (mg/dL)"}
-              secondary
-              disabled={save.isPending}
-              onPress={() => setForm({ ...form, analyte, unit: "mg/dL" })}
-            />
-          ))}
+          )}
           <Field
             label="Analito"
             value={form.analyte}
-            onChangeText={(analyte) => setForm({ ...form, analyte })}
+            onChangeText={(analyte) =>
+              setForm({ ...form, analyte, unit: "", value: "", noUnit: false })
+            }
             editable={!save.isPending}
           />
           <Field
             label="Valor"
-            keyboardType={editing && typeof editing.value !== "number" ? "default" : "decimal-pad"}
+            keyboardType={form.kind === "qualitative" ? "default" : "decimal-pad"}
             value={form.value}
             onChangeText={(value) => setForm({ ...form, value })}
             editable={!save.isPending}
@@ -215,14 +186,33 @@ export function LabsPanel({
           <Field
             label="Unidade"
             value={form.unit}
-            onChangeText={(unit) => setForm({ ...form, unit })}
+            onChangeText={(unit) => setForm({ ...form, unit, noUnit: false })}
             editable={!save.isPending}
+          />
+          {needsUnitChoice(form) && (
+            <Action
+              secondary
+              disabled={save.isPending}
+              label={
+                form.noUnit
+                  ? "Sem unidade confirmado (desmarcar)"
+                  : "Confirmar sem unidade conforme o laudo"
+              }
+              onPress={() => setForm({ ...form, noUnit: !form.noUnit })}
+            />
+          )}
+          <SelectField
+            label="Precisão da coleta"
+            options={dateKinds}
+            value={form.dateKind}
+            disabled={save.isPending}
+            onChange={(kind) => setForm({ ...form, ...selectLabDateKind(form, kind) })}
           />
           <Field
             label={
-              editing?.measuredAt.length === 10
+              form.dateKind === "date"
                 ? "Data da coleta (AAAA-MM-DD)"
-                : "Data e hora da medição (ISO 8601)"
+                : "Data e hora em São Paulo (AAAA-MM-DDTHH:MM)"
             }
             value={form.measuredAt}
             onChangeText={(measuredAt) => setForm({ ...form, measuredAt })}
