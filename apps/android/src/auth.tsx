@@ -727,6 +727,11 @@ export function Setup({
               secureTextEntry
               value={master}
               onChangeText={setMaster}
+              error={
+                master.length > 1024
+                  ? "A senha mestra pode ter no máximo 1024 caracteres."
+                  : undefined
+              }
             />
             <Field
               label="Confirmar senha mestra"
@@ -754,7 +759,7 @@ export function Setup({
             password.length > 128 ||
             (createVault && password === master) ||
             (pin !== "" && !/^\d{4,6}$/.test(pin)) ||
-            (createVault && (master.length < 12 || master !== confirm))
+            (createVault && (master.length < 12 || master.length > 1024 || master !== confirm))
           }
           onPress={() =>
             void submit.run(async () => {

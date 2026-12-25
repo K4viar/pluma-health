@@ -151,7 +151,7 @@ export async function createSyntheticGoogleApp(options: {
         profile: {
           name: options.adminName,
           email: options.adminEmail,
-          password: options.masterPassword,
+          password: "SYNTHETIC_GOOGLE_PROFILE_PASSWORD_851a",
         },
       }),
     }),
@@ -222,7 +222,7 @@ export async function startSyntheticGoogleTlsServer(options: {
         profile: {
           name: "Dra. E2E Google",
           email: "google-e2e@example.invalid",
-          password: options.masterPassword,
+          password: "SYNTHETIC_GOOGLE_PROFILE_PASSWORD_851a",
         },
       }),
     }),

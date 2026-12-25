@@ -10,8 +10,9 @@ Purpose-separated HKDF derives keys for distinct uses, including authentication 
 lookup. Changing the recovery passphrase rewraps the VMK.
 
 First-time creation holds the vault lease while it stages the database and journals its unlock
-metadata. The optional first administrator and session are initialized in the staged database
-before publication. Startup removes a partially published database only when its hard link identifies
+metadata. When creation includes the first administrator, the request must supply a profile
+password distinct from the master password. The hub initializes that administrator and session
+in the staged database before publication. Startup removes a partially published database only when its hard link identifies
 the staged file. A completed database and metadata pair survives an interrupted cleanup.
 
 The vault starts locked. Unlocking loads keys on the desktop host (Electron's embedded server).
