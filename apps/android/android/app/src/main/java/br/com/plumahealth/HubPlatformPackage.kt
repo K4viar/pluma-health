@@ -144,7 +144,7 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
     // side never applies a partial edit.
     @ReactMethod
     fun pickDate(year: Double, month: Double, day: Double, promise: Promise) {
-        val activity = currentActivity
+        val activity = context.currentActivity
         if (activity == null) {
             promise.reject("picker_unavailable", "Seletor de data indisponível.")
             return
@@ -182,7 +182,7 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
 
     @ReactMethod
     fun pickTime(hour: Double, minute: Double, promise: Promise) {
-        val activity = currentActivity
+        val activity = context.currentActivity
         if (activity == null) {
             promise.reject("picker_unavailable", "Seletor de horário indisponível.")
             return
