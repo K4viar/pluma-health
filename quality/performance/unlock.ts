@@ -65,12 +65,12 @@ async function enterDashboard(page: Page, manifest: ChaoticClinicManifest) {
   await page.getByLabel("Senha do perfil", { exact: true }).fill(admin.password);
   const submittedAt = performance.now();
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  const searchTrigger = page.getByRole("button", { name: "Buscar", exact: true });
+  const searchTrigger = page.getByRole("button", { name: /^Buscar(?: Ctrl\+K)?$/u });
   await searchTrigger.waitFor();
   const patient = manifest.patients[0]!;
   await searchTrigger.click();
   const patientSearch = page.getByRole("combobox", {
-    name: "Buscar páginas, pacientes e ações",
+    name: "Buscar páginas, pacientes, calculadoras e ações",
   });
   await patientSearch.waitFor();
   await page.keyboard.insertText(patient.cpf);

@@ -210,7 +210,9 @@ const commands = {
   },
   async cliqueDuploEmAcaoAtual(model, { page }) {
     if (model.patient === null) {
-      const search = page.getByRole("banner").getByRole("button", { name: "Buscar", exact: true });
+      const search = page
+        .getByRole("banner")
+        .getByRole("button", { name: /^Buscar(?: Ctrl\+K)?$/u });
       await search.dblclick();
       const dialog = page.getByRole("dialog", { name: "Busca global" });
       await expect(dialog).toHaveCount(1);

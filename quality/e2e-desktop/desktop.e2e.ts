@@ -21,7 +21,7 @@ import {
   openMainNavigation,
   setupFirstAdmin,
   signInAsAdmin,
-  vaultRecoveryPassphrase,
+  vaultMasterPassphrase,
 } from "../e2e/helpers";
 import { configureSyntheticProfessional } from "../fixtures/document-review";
 
@@ -485,7 +485,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
       const reopenedOrigin = new URL(reopenedPage.url()).origin;
       await reopenedPage
         .getByLabel("Senha mestra do cofre", { exact: true })
-        .fill(vaultRecoveryPassphrase);
+        .fill(vaultMasterPassphrase);
       const [unlocked] = await Promise.all([
         reopenedPage.waitForResponse(reopenedOrigin + "/api/vault/unlock"),
         reopenedPage.getByRole("button", { name: "Destrancar cofre", exact: true }).click(),

@@ -103,7 +103,7 @@ test("authorizes in a browser popup and displays read-only busy blocks in the ag
     page.getByText(/blocos de horários ocupados já enviados continuam no Google Agenda/u),
   ).toBeVisible();
   await page.getByRole("button", { name: "Desconectar Google Agenda", exact: true }).press("Enter");
-  await expect(page.getByText("Desconectado", { exact: true })).toBeVisible();
+  await expect(page.getByText("Não conectado", { exact: true })).toBeVisible();
   await page.goto(native.webUrl + "/agenda");
   await expect(page.getByText("Ocupado · Google Agenda", { exact: true })).toHaveCount(0);
 });

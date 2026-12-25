@@ -176,16 +176,16 @@ test("renders vital and lab evolution charts with keyboard inspection, compariso
     page.getByRole("heading", { name: "Evolução dos exames laboratoriais", exact: true }),
   ).toBeVisible();
   await expect(page.locator("figcaption").filter({ hasText: "Creatinina sérica" })).toBeVisible();
-  await page.getByRole("combobox", { name: /Parâmetro/u }).selectOption({
-    label: "Perfil lipídico (mg/dL)",
-  });
+  const lipids = page.getByRole("button", { name: "Perfil lipídico", exact: true });
+  await lipids.click();
+  await expect(lipids).toHaveAttribute("aria-pressed", "true");
   const ldlLegend = page.locator("figure").getByRole("button", { name: "Colesterol LDL" });
   await expect(ldlLegend).toHaveAttribute("aria-pressed", "true");
   await ldlLegend.click();
   await expect(ldlLegend).toHaveAttribute("aria-pressed", "false");
   await ldlLegend.click();
   await expect(ldlLegend).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("figcaption")).toContainText("Perfil lipídico");
+  await expect(page.locator("figcaption")).toContainText("Perfil lipídico · mg/dL");
   await expectNoSeriousAccessibilityViolations(page);
 
   if (shotDir) {

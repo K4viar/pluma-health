@@ -5,7 +5,7 @@ import {
   expectNoSeriousAccessibilityViolations,
   openMainNavigation,
   signInAsAdmin,
-  vaultRecoveryPassphrase,
+  vaultMasterPassphrase,
 } from "./helpers";
 
 test("settings preserve document headers, encrypted backup preflight, and pairing", async ({
@@ -35,13 +35,13 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   await usersPanel.getByRole("button", { name: "Criar usuário" }).click();
   await expect(usersPanel.getByText("Médico E2E")).toBeVisible();
   await usersPanel.getByLabel("Perfil de Médico E2E").selectOption("viewer");
-  await expect(usersPanel.getByText("Perfil atualizado")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Perfil atualizado" })).toBeVisible();
   await usersPanel.getByRole("button", { name: "Redefinir senha" }).click();
   await usersPanel.getByLabel("Nova senha temporária").fill("reset-password-e2e");
   await usersPanel.getByLabel("Confirmar nova senha").fill("reset-password-e2e");
   await usersPanel.getByLabel("Motivo auditável").fill("Solicitação do usuário no teste E2E");
   await usersPanel.getByRole("button", { name: "Confirmar redefinição" }).click();
-  await expect(usersPanel.getByText("Senha redefinida")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Senha redefinida" })).toBeVisible();
 
   await usersPanel.getByLabel("Nome", { exact: true }).fill("Clínico E2E");
   await usersPanel.getByLabel("E-mail (opcional)", { exact: true }).fill("clinico-e2e@example.com");
@@ -69,14 +69,14 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   await page.getByLabel("Arquivo de recuperação (.plumavault)").setInputFiles(downloadPath);
   await page.getByRole("button", { name: "Enviar arquivo criptografado" }).click();
   await expect(page.getByText("Arquivo recebido em área temporária criptografada.")).toBeVisible();
-  await page.getByLabel("Senha de recuperação da cópia").fill(vaultRecoveryPassphrase);
+  await page.getByLabel("Senha de recuperação da cópia").fill(vaultMasterPassphrase);
   await page.getByRole("button", { name: "Validar cópia antes de restaurar" }).click();
   await expect(page.getByText(/Prévia validada:/u)).toBeVisible();
   await page.getByLabel("Digite RESTAURAR para confirmar").fill("RESTAURAR");
   await page.getByRole("button", { name: "Usar na restauração", exact: true }).first().click();
   await expect(page.getByText(/Prévia validada:/u)).toHaveCount(0);
   await expect(page.getByText("Cópia do servidor selecionada para restauração.")).toBeVisible();
-  await page.getByLabel("Senha de recuperação da cópia").fill(vaultRecoveryPassphrase);
+  await page.getByLabel("Senha de recuperação da cópia").fill(vaultMasterPassphrase);
   await page.getByRole("button", { name: "Validar cópia antes de restaurar" }).click();
   await expect(page.getByText(/Prévia validada:/u)).toBeVisible();
   await expect(page.getByLabel("Digite RESTAURAR para confirmar")).toBeEmpty();
