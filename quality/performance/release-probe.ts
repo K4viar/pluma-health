@@ -41,7 +41,11 @@ const app = await launchPackagedClinic(resolve(installed), session, vault);
 try {
   const { page, origin, buildVersion, electronVersion } = await inspectPackagedClinic(app);
   if (mode === "seed") {
-    await setupFirstAdmin(page, { origin, axeLegacyMode: true });
+    await setupFirstAdmin(page, {
+      origin,
+      axeLegacyMode: true,
+      allowLegacyMasterPasswordLabel: true,
+    });
     await signInAsAdmin(page, origin);
     await createPatientAndOpen(page, { name: patient, cpf: "529.982.247-25" });
     writeFileSync(marker, "pluma-candidate-qa-v1\n", { flag: "wx" });
