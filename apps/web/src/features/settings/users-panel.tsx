@@ -97,11 +97,10 @@ function UserManagement({ ownId }: { ownId: string }) {
   });
 
   const revoke = useMutation({
-    mutationFn: revokeUserSession,
-    onSuccess: () =>
-      selected
-        ? client.invalidateQueries({ queryKey: queryKeys.userSessions(selected) })
-        : Promise.resolve(),
+    mutationFn: ({ sessionId }: { userId: string; sessionId: string }) =>
+      revokeUserSession(sessionId),
+    onSuccess: (_data, { userId }) =>
+      client.invalidateQueries({ queryKey: queryKeys.userSessions(userId) }),
   });
 
   const remove = useMutation({
@@ -295,7 +294,7 @@ function UserManagement({ ownId }: { ownId: string }) {
             {selected === user.id ? (
               <div className="mt-3 grid gap-2">
                 <ErrorNotice
-                  error={revoke.error}
+                  error={revoke.variables?.userId === user.id ? revoke.error : null}
                   message="Não foi possível revogar a sessão. Ela continua ativa."
                 />
                 {sessions.isLoading ? (
@@ -319,7 +318,7 @@ function UserManagement({ ownId }: { ownId: string }) {
                       <Button
                         variant="secondary"
                         disabled={revoke.isPending}
-                        onClick={() => revoke.mutate(session.id)}
+                        onClick={() => revoke.mutate({ userId: user.id, sessionId: session.id })}
                       >
                         Revogar sessão
                       </Button>

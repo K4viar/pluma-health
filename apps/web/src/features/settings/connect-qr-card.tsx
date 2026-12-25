@@ -134,17 +134,28 @@ export function ConnectDeviceQrCard({
   // looking valid instead of failing only on the phone.
   const [expiredToken, setExpiredToken] = useState<string | null>(null);
   const generateButtonRef = useRef<HTMLButtonElement>(null);
+  const qrControlsRef = useRef<HTMLDivElement>(null);
+  const shouldRestoreFocusOnExpiry = useRef(false);
   const expiresAtMs = minted ? Date.parse(minted.expiresAt) : Number.NaN;
   const expired = minted !== null && expiredToken === minted.token;
   useEffect(() => {
     if (!minted || !Number.isFinite(expiresAtMs) || expired) return undefined;
     const delay = Math.max(0, expiresAtMs - Date.now() + 50);
     const token = minted.token;
-    const timer = window.setTimeout(() => setExpiredToken(token), delay);
+    const timer = window.setTimeout(() => {
+      const active = document.activeElement;
+      shouldRestoreFocusOnExpiry.current = Boolean(
+        active instanceof Node && qrControlsRef.current?.contains(active),
+      );
+      setExpiredToken(token);
+    }, delay);
     return () => window.clearTimeout(timer);
   }, [minted, expiresAtMs, expired]);
   useEffect(() => {
-    if (expired) generateButtonRef.current?.focus();
+    if (expired && shouldRestoreFocusOnExpiry.current) {
+      shouldRestoreFocusOnExpiry.current = false;
+      generateButtonRef.current?.focus();
+    }
   }, [expired]);
 
   return (
@@ -258,6 +269,7 @@ export function ConnectDeviceQrCard({
 
       {qrResult?.link ? (
         <div
+          ref={qrControlsRef}
           aria-disabled={expired || undefined}
           className={`flex min-w-0 flex-wrap items-center gap-4 rounded-xl border border-clinical-border bg-clinical-surface-subtle p-4 ${expired ? "opacity-50 grayscale" : ""}`}
         >

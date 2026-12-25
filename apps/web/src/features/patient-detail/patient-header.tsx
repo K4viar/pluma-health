@@ -144,7 +144,7 @@ export function PatientHeader({
   );
   return (
     <>
-      <div className="sticky top-11 z-10 -mx-3 -mb-2 flex min-w-0 flex-wrap items-center gap-2 border-b border-clinical-border/60 bg-clinical-surface px-3 py-2 md:-mx-4 md:px-4">
+      <div className="-mx-3 -mb-2 flex min-w-0 flex-wrap items-center gap-2 bg-clinical-surface px-3 py-2 md:-mx-4 md:px-4 lg:sticky lg:top-11 lg:z-10 lg:border-b lg:border-clinical-border/60">
         <Link
           to="/"
           title="Voltar ao painel e agenda"

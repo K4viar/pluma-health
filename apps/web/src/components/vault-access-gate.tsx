@@ -17,6 +17,7 @@ import {
   setAccessVault,
   useAccessScope,
 } from "../lib/access-scope";
+import { clearVaultLockError } from "../lib/vault-lock-feedback";
 import {
   Gate,
   RecoveryKeyReceiptPanel,
@@ -140,6 +141,9 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       status.data?.state === "uninitialized" ||
       status.data?.state === "locked" ||
       status.data?.state === "restoring";
+    if (status.data?.state === "locked" || status.data?.state === "uninitialized") {
+      clearVaultLockError();
+    }
     if (unavailable) client.setQueryData(queryKeys.session, { authenticated: false, user: null });
     const vaultId = open && status.data?.state === "unlocked" ? status.data.vaultId : null;
     const changed = access.vaultId !== vaultId || access.identity !== identity;

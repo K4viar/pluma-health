@@ -136,9 +136,9 @@ export function NewAppointment({
     onError: () => {
       void review.refresh();
     },
-    onSuccess: async (_data, chosen) => {
+    onSuccess: async ({ appointment }, chosen) => {
       toast({
-        title: `Agendamento salvo para ${chosen.fullName}, ${formatAppointmentDate(conflictInput.startsAt)} ${formatAppointmentTime(conflictInput.startsAt)}`,
+        title: `Agendamento salvo para ${chosen.fullName}, ${formatAppointmentDate(appointment.startsAt)} ${formatAppointmentTime(appointment.startsAt)}`,
         tone: "success",
       });
       await Promise.all([

@@ -407,8 +407,12 @@ export function EncounterProposals({
         </>
       )}
       <Action
-        label={scores.isPending ? "Sugerindo escores…" : "Sugerir escores"}
-        loading={scores.isPending}
+        label={
+          scores.isPending && !scores.variables?.selectedId
+            ? "Sugerindo escores…"
+            : "Sugerir escores"
+        }
+        loading={scores.isPending && !scores.variables?.selectedId}
         secondary
         disabled={
           !editable ||
@@ -437,8 +441,12 @@ export function EncounterProposals({
         disabled={!editable || scores.isPending}
       />
       <Action
-        label={scores.isPending ? "Calculando com IA…" : "Calcular com IA"}
-        loading={scores.isPending}
+        label={
+          scores.isPending && Boolean(scores.variables?.selectedId)
+            ? "Calculando com IA…"
+            : "Calcular com IA"
+        }
+        loading={scores.isPending && Boolean(scores.variables?.selectedId)}
         secondary
         disabled={!editable || generating || !calculatorId}
         onPress={() => scores.mutate({ selectedId: calculatorId, signal: startProposal() })}
@@ -452,6 +460,8 @@ export function EncounterProposals({
             !!score.pendingReview?.length ||
             approveScore.isPending ||
             approveScore.data?.proposalId === score.proposalId;
+          const approvingThisScore =
+            approveScore.isPending && approveScore.variables?.proposalId === score.proposalId;
           return (
             <Section key={score.proposalId} title={score.calculatorName}>
               {editable && discovery.preferences.data && (
@@ -490,9 +500,9 @@ export function EncounterProposals({
                       <Message>{`${score.scoreDisplay} · ${score.category} · ${score.interpretation}`}</Message>
                       <Action
                         label={
-                          approveScore.isPending ? "Aprovando escore…" : "Revisar e aprovar escore"
+                          approvingThisScore ? "Aprovando escore…" : "Revisar e aprovar escore"
                         }
-                        loading={approveScore.isPending}
+                        loading={approvingThisScore}
                         secondary
                         disabled={disabled}
                         onPress={() =>

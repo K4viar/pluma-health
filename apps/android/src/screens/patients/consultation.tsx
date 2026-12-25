@@ -445,9 +445,12 @@ function EncounterEditor({
           />
         ) : (
           <Section title="Evolução">
-            <Message muted activity="sync">
-              Sincronizando a evolução… O texto atual fica visível abaixo.
-            </Message>
+            {canWrite &&
+            (link.connection === "connecting" || link.connection === "reconnecting") ? (
+              <Message muted activity="sync">
+                Sincronizando a evolução… O texto atual fica visível abaixo.
+              </Message>
+            ) : null}
             <Message>
               {richTextToPlainText(encounter.richTextContentJson) || "Sem evolução registrada."}
             </Message>

@@ -276,8 +276,8 @@ export function CalculatorQuickSearch({
           ))}
         </div>
         {/* oxlint-enable jsx-a11y/prefer-tag-over-role */}
-        <div className="flex h-14 shrink-0 items-center px-4">
-          {query.trim() && !results.length ? (
+        {query.trim() && !results.length ? (
+          <div className="flex h-14 shrink-0 items-center px-4">
             <button
               type="button"
               className="min-h-11 rounded-md px-2 text-sm font-semibold text-sage-800 hover:underline dark:text-sage-200"
@@ -288,8 +288,8 @@ export function CalculatorQuickSearch({
             >
               Limpar busca
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </dialog>
     </>
   );

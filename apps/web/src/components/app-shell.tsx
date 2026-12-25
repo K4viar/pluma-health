@@ -11,6 +11,7 @@ import {
   PlumaMark,
   ToastProvider,
   usePerformanceMode,
+  useToast,
 } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
@@ -33,7 +34,16 @@ import {
   X,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 import { WebSocketProvider, useWebSocketStatus } from "../features/websocket";
 import {
@@ -42,6 +52,12 @@ import {
   resumePrivateAccess,
   useAccessScope,
 } from "../lib/access-scope";
+import {
+  clearVaultLockError,
+  getVaultLockError,
+  recordVaultLockError,
+  subscribeVaultLockError,
+} from "../lib/vault-lock-feedback";
 import { getSession, lockSession, queryKeys } from "../lib/api";
 import { nativeVault } from "../lib/api/native-vault";
 import { nativeKeys, vaultStatusKey } from "../lib/native-private-state";
@@ -148,8 +164,22 @@ export function AppShell(props: AppShellProps) {
 function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: AppShellProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { toast } = useToast();
   const ws = useWebSocketStatus();
   const access = useAccessScope();
+  const persistedVaultLockFailure = useSyncExternalStore(
+    subscribeVaultLockError,
+    getVaultLockError,
+    () => null,
+  );
+  useEffect(() => {
+    if (persistedVaultLockFailure?.source !== "shell") return;
+    toast({
+      title: "Não foi possível trancar o cofre. Ele continua aberto; tente novamente.",
+      tone: "danger",
+    });
+    clearVaultLockError();
+  }, [persistedVaultLockFailure, toast]);
   const pathname = useLocation({ select: (location) => location.pathname });
   const integratedSlots = useContext(AppShellSlots);
   const [collapsed, setCollapsed] = useState(false);
@@ -213,6 +243,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   const lockVaultMutation = useMutation({
     mutationFn: async () => {
       const sessionKey = queryKeys.session;
+      clearVaultLockError();
       flushSync(() => {
         pausePrivateAccess();
       });
@@ -221,7 +252,13 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
           await queryClient.cancelQueries({ queryKey: ["session"] });
           queryClient.setQueryData(sessionKey, { authenticated: false, user: null });
           await clearPrivateClientState(queryClient);
-          await nativeVault.lock();
+          try {
+            await nativeVault.lock();
+            clearVaultLockError();
+          } catch (error) {
+            recordVaultLockError(error, "shell");
+            throw error;
+          }
         },
         async () => {
           resumePrivateAccess();

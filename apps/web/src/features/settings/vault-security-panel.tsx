@@ -1,7 +1,7 @@
 import type { VaultInactivityTimeout } from "@pluma/contracts/vault";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, KeyRound, LockKeyhole, Printer, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { ActivityIcon, Button, Field, Input, Panel } from "../../components/ui/primitives";
 import {
   clearPrivateClientState,
@@ -9,6 +9,12 @@ import {
   pausePrivateAccess,
   resumePrivateAccess,
 } from "../../lib/access-scope";
+import {
+  clearVaultLockError,
+  getVaultLockError,
+  recordVaultLockError,
+  subscribeVaultLockError,
+} from "../../lib/vault-lock-feedback";
 import { queryKeys } from "../../lib/api";
 import { nativeVault } from "../../lib/api/native-vault";
 import { nativeKeys, vaultStatusKey } from "../../lib/native-private-state";
@@ -98,10 +104,27 @@ export function VaultSecurityPanel() {
     onSettled: () => setRegenPassword(""),
   });
 
+  const persistedLockFailure = useSyncExternalStore(
+    subscribeVaultLockError,
+    getVaultLockError,
+    () => null,
+  );
+  const persistedLockError =
+    persistedLockFailure?.source === "panel" ? persistedLockFailure.error : null;
+
   const lockVaultMutation = useMutation({
     gcTime: 0,
-    mutationFn: () => nativeVault.lock(),
+    mutationFn: async () => {
+      try {
+        await nativeVault.lock();
+        clearVaultLockError();
+      } catch (error) {
+        recordVaultLockError(error, "panel");
+        throw error;
+      }
+    },
     onMutate: () => {
+      clearVaultLockError();
       pausePrivateAccess();
       client.setQueryData(queryKeys.session, { authenticated: false, user: null });
       void clearPrivateClientState(client);
@@ -147,7 +170,7 @@ export function VaultSecurityPanel() {
       </div>
 
       <ErrorNotice
-        error={lockVaultMutation.error}
+        error={lockVaultMutation.error ?? persistedLockError}
         message="Não foi possível trancar o cofre. Ele continua aberto; tente novamente."
         className="mt-4"
       />

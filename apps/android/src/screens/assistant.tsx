@@ -1,7 +1,7 @@
 import { settleAssistantDetail } from "@pluma/client-runtime/assistant";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Schema } from "effect";
 import {
   assistantThreadSchema,
@@ -121,6 +121,7 @@ export function Assistant({
   encounterId,
 }: ScreenProps & { promptId?: string; patientId?: string; encounterId?: string }) {
   const { colors } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
   const [selected, setSelected] = useState<string | null>(null);
   const [mode, setMode] = useState<"active" | "trash">("active");
   const [question, setQuestion] = useState("");
@@ -252,57 +253,69 @@ export function Assistant({
   const effortLabel = { low: "Rápido", medium: "Equilibrado", high: "Profundo" }[effort];
   // Compositor fixo no rodapé, fora da rolagem: o streaming não empurra
   // campo, Enviar nem Cancelar geração para fora da tela (F-59/F-62).
+  // A área variável rola dentro de um teto proporcional à altura disponível
+  // com teclado aberto para manter Enviar/Cancelar sempre alcançáveis.
+  const composerScrollMaxHeight = Math.max(120, Math.min(260, Math.round(windowHeight * 0.42)));
   const composer = thread.data ? (
     <View style={styles.composer}>
-      {!permission && (
-        <Banner>
-          Assistente sem autorização neste atendimento. O histórico continua disponível.
-        </Banner>
-      )}
-      {saved ? (
+      <ScrollView
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        style={{ maxHeight: composerScrollMaxHeight }}
+        contentContainerStyle={styles.composerScrollContent}
+      >
+        {!permission && (
+          <Banner>
+            Assistente sem autorização neste atendimento. O histórico continua disponível.
+          </Banner>
+        )}
+        {saved ? (
+          <Action
+            size="sm"
+            variant="soft"
+            icon="sparkles"
+            label={"Usar prompt: " + saved.name}
+            disabled={!permission || send.isPending}
+            onPress={() => setQuestion(saved.body)}
+          />
+        ) : null}
         <Action
           size="sm"
-          variant="soft"
-          icon="sparkles"
-          label={"Usar prompt: " + saved.name}
+          variant="ghost"
+          icon="sliders-horizontal"
+          label={`Finalidade: ${actionLabel} · ${effortLabel}`}
           disabled={!permission || send.isPending}
-          onPress={() => setQuestion(saved.body)}
+          onPress={() => setOptionsOpen(!optionsOpen)}
         />
-      ) : null}
-      <Action
-        size="sm"
-        variant="ghost"
-        icon="sliders-horizontal"
-        label={`Finalidade: ${actionLabel} · ${effortLabel}`}
-        disabled={!permission || send.isPending}
-        onPress={() => setOptionsOpen(!optionsOpen)}
-      />
-      {optionsOpen ? (
-        <>
-          <Choices label="Finalidade" values={quickActions} value={action} change={setAction} />
-          <Choices
-            label="Esforço"
-            variant="segmented"
-            values={[
-              ["low", "Rápido"],
-              ["medium", "Equilibrado"],
-              ["high", "Profundo"],
-            ]}
-            value={effort}
-            change={setEffort}
-          />
-        </>
-      ) : null}
-      <Field
-        label="Mensagem"
-        placeholder="Descreva o caso, dúvida clínica ou documento…"
-        multiline
-        editable={!!permission && !send.isPending}
-        value={question}
-        onChangeText={setQuestion}
-      />
-      {send.error ? <Banner tone="danger">{send.error.message}</Banner> : null}
-      {notice ? <Banner>{notice}</Banner> : null}
+        {optionsOpen ? (
+          <>
+            <Choices label="Finalidade" values={quickActions} value={action} change={setAction} />
+            <Choices
+              label="Esforço"
+              variant="segmented"
+              values={[
+                ["low", "Rápido"],
+                ["medium", "Equilibrado"],
+                ["high", "Profundo"],
+              ]}
+              value={effort}
+              change={setEffort}
+            />
+          </>
+        ) : null}
+        <Field
+          label="Mensagem"
+          placeholder="Descreva o caso, dúvida clínica ou documento…"
+          multiline
+          editable={!!permission && !send.isPending}
+          value={question}
+          onChangeText={setQuestion}
+          style={styles.composerInput}
+        />
+        {send.error ? <Banner tone="danger">{send.error.message}</Banner> : null}
+        {notice ? <Banner>{notice}</Banner> : null}
+      </ScrollView>
       <ActionRow>
         <Action
           icon="send"
@@ -616,6 +629,8 @@ const styles = StyleSheet.create({
   chatTitle: { flex: 1, fontSize: 15, fontWeight: "700" },
   messageList: { gap: 12 },
   composer: { gap: 8 },
+  composerScrollContent: { gap: 8 },
+  composerInput: { maxHeight: 112 },
   bubble: { borderRadius: 16, borderWidth: 1, padding: 14, gap: 8 },
   userBubble: { alignSelf: "flex-end", width: "92%", borderBottomRightRadius: 4 },
   assistantBubble: { alignSelf: "stretch", borderBottomLeftRadius: 4 },

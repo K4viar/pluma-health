@@ -97,8 +97,6 @@ export function AgendaPage({
       const appointments = await listCalendarAppointments(queryInput, signal);
       return { appointments, total: appointments.length };
     },
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] === queryKeys.appointmentsRoot[1] ? previous : undefined,
   });
   const blocks = useQuery({
     queryKey: schedule.scheduleKeys.resource("blocks", "all"),

@@ -17,6 +17,7 @@ export function NativeExecutionPanel() {
     },
     onSettled: () => status.refetch(),
   });
+  const canManageResources = status.data?.enabled === true && status.data.capabilities.resources;
   const resources = useQuery({
     queryKey: ["device-execution", "resources"],
     queryFn: async ({ signal }) => {
@@ -24,7 +25,7 @@ export function NativeExecutionPanel() {
       if (result.kind !== "resources") throw new Error("Resposta inválida.");
       return result.resources;
     },
-    enabled: status.data?.enabled === true && status.data.capabilities.resources,
+    enabled: canManageResources,
     refetchInterval: 3000,
     retry: false,
   });
@@ -105,12 +106,12 @@ export function NativeExecutionPanel() {
           </p>
         </div>
       )}
-      {status.data?.enabled && resources.isPending ? (
+      {canManageResources && resources.isLoading ? (
         <div className="mt-3">
           <RowsSkeleton label="Carregando recursos locais" rows={2} />
         </div>
       ) : null}
-      {status.data?.enabled && resources.isError ? (
+      {canManageResources && resources.isError ? (
         <ErrorNotice
           error={resources.error}
           message="Não foi possível carregar os recursos locais."
@@ -118,7 +119,7 @@ export function NativeExecutionPanel() {
           className="mt-3"
         />
       ) : null}
-      {status.data?.enabled &&
+      {canManageResources &&
         resources.data?.map((resource) => {
           const busy = Boolean(resource.job && resource.job.phase !== "failed");
           return (
