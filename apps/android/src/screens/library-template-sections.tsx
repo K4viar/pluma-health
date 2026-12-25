@@ -12,6 +12,7 @@ import {
   updateTemplateSection,
   type TemplateSection,
 } from "@pluma/client-runtime/template-sections";
+import { View } from "react-native";
 import { Action, ActionRow, Field, Message, Section, SelectField } from "../ui";
 
 export function TemplateSections({
@@ -27,6 +28,7 @@ export function TemplateSections({
   const [label, setLabel] = useState("");
   const [instruction, setInstruction] = useState("");
   const [kind, setKind] = useState<ClinicalTemplateFieldKind>("narrative");
+  const [previewOpen, setPreviewOpen] = useState(false);
   return (
     <Section title="Seções do documento">
       <Message muted>
@@ -168,22 +170,28 @@ export function TemplateSections({
         label="Adicionar seção"
         onPress={() => change((current) => [...current, createTemplateSection(newKey())])}
       />
-      <Section title="Prévia do modelo">
-        {sections.map((section, index) => {
-          const previewFields = clinicalTemplateFields({ content: section.nodes });
-          const previewText = [
-            section.body.trim(),
-            ...previewFields.map((field) => `[IA: ${field.label}]`),
-          ]
-            .filter(Boolean)
-            .join("\n");
-          return (
-            <Section key={section.key} title={section.title || `Seção ${index + 1}`}>
-              <Message muted={!previewText}>{previewText || "Seção sem texto inicial."}</Message>
-            </Section>
-          );
-        })}
-      </Section>
+      <Action
+        secondary
+        label={previewOpen ? "Recolher prévia do modelo" : "Ver prévia do modelo"}
+        onPress={() => setPreviewOpen(!previewOpen)}
+      />
+      {previewOpen
+        ? sections.map((section, index) => {
+            const previewFields = clinicalTemplateFields({ content: section.nodes });
+            const previewText = [
+              section.body.trim(),
+              ...previewFields.map((field) => `[IA: ${field.label}]`),
+            ]
+              .filter(Boolean)
+              .join("\n");
+            return (
+              <View key={section.key} style={{ gap: 4 }}>
+                <Message strong>{section.title || `Seção ${index + 1}`}</Message>
+                <Message muted={!previewText}>{previewText || "Seção sem texto inicial."}</Message>
+              </View>
+            );
+          })
+        : null}
     </Section>
   );
 }

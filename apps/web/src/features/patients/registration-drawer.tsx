@@ -1,24 +1,14 @@
-import type { PatientPhone } from "@pluma/contracts/clinical/workspace-ops";
 import { isValidCpf, normalizeCpf, type Patient } from "@pluma/contracts/patient";
-import { newId } from "@pluma/shared/ids";
 import { Drawer } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
-import { useDeferredValue, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { DiscardConfirmation } from "../../components/discard-confirmation";
+import { snapshotIsDirty } from "../../components/modal-discard";
 import { emptyPatient, PatientForm, validPatientBirthDate } from "../../components/patient-form";
-import { Button, Field, Input, Select } from "../../components/ui/primitives";
+import { Button } from "../../components/ui/primitives";
 import { createPatient, listPatients, queryKeys } from "../../lib/api";
-import { workspaceApi } from "../../lib/api/workspace-ops";
 import { formatAge } from "../patient-detail/helpers";
-
-const phoneKinds = [
-  ["mobile", "Celular"],
-  ["home", "Residencial"],
-  ["work", "Comercial"],
-  ["whatsapp", "WhatsApp"],
-  ["other", "Outro"],
-] as const;
 
 export function RegistrationDrawer({
   appointmentPatientName,
@@ -31,16 +21,59 @@ export function RegistrationDrawer({
   onCreated: (patient: Pick<Patient, "id" | "fullName">) => void;
   onRegistered: () => void;
 }) {
+  const [pending, setPending] = useState(false);
+  const requestClose = useRef<() => void>(() => undefined);
+  return (
+    <Drawer
+      open
+      title="Novo paciente"
+      onClose={() => {
+        if (!pending) requestClose.current();
+      }}
+    >
+      <RegistrationForm
+        appointmentPatientName={appointmentPatientName}
+        onCreated={onCreated}
+        onRegistered={onRegistered}
+        onBack={onClose}
+        backLabel="Cancelar"
+        onPendingChange={setPending}
+        onCloseRequestReady={(request) => {
+          requestClose.current = request;
+        }}
+      />
+    </Drawer>
+  );
+}
+
+/**
+ * Registration form without its own drawer, so a host dialog (new
+ * appointment) can show it as a step of the same modal instead of stacking
+ * a second drawer. `onBack` returns to the host step; closing with unsaved
+ * data asks first, in place.
+ */
+export function RegistrationForm({
+  appointmentPatientName,
+  onCreated,
+  onRegistered,
+  onBack,
+  backLabel = "Voltar",
+  onPendingChange,
+  onCloseRequestReady,
+}: {
+  appointmentPatientName?: string | undefined;
+  onCreated: (patient: Pick<Patient, "id" | "fullName">) => void;
+  onRegistered: () => void;
+  onBack?: (() => void) | undefined;
+  backLabel?: string;
+  onPendingChange?: ((pending: boolean) => void) | undefined;
+  onCloseRequestReady?: ((request: () => void) => void) | undefined;
+}) {
   const forAppointment = appointmentPatientName !== undefined;
   const [form, setForm] = useState(() => ({
     ...emptyPatient,
     fullName: appointmentPatientName?.slice(0, 200) ?? "",
   }));
-  const [cns, setCns] = useState("");
-  const [maritalStatus, setMaritalStatus] = useState("");
-  const [cep, setCep] = useState("");
-  const [noCep, setNoCep] = useState(false);
-  const [phones, setPhones] = useState<(PatientPhone & { rowId: string })[]>([]);
   const registeredRef = useRef<Patient | null>(null);
   const [registered, setRegistered] = useState(false);
   const cpf = isValidCpf(form.documentId) ? normalizeCpf(form.documentId) : "";
@@ -70,234 +103,135 @@ export function RegistrationDrawer({
   const save = useMutation({
     mutationFn: async () => {
       if (!registeredRef.current) {
-        const patient = (await createPatient(form)).patient;
-        registeredRef.current = patient;
+        registeredRef.current = (await createPatient(form)).patient;
         setRegistered(true);
         onRegistered();
-      }
-      if (cns || maritalStatus || (!noCep && cep) || phones.length) {
-        await workspaceApi.saveExtended(registeredRef.current.id, {
-          expectedUpdatedAt: registeredRef.current.createdAt,
-          cns,
-          maritalStatus,
-          cep: noCep ? "" : cep,
-          additionalPhones: phones.map(({ rowId: _, ...phone }) => phone),
-        });
       }
       return registeredRef.current;
     },
     onSuccess: onCreated,
   });
   const age = validBirth ? formatAge(form.dateOfBirth) : null;
+  const checkingDuplicates = cpfQuery.isFetching || nameQuery.isFetching;
   const ready =
-    registered ||
-    (name.length >= 2 &&
-      cpf &&
-      !duplicates.size &&
-      !cpfQuery.isFetching &&
-      !nameQuery.isFetching &&
-      !cpfQuery.isError &&
-      !nameQuery.isError);
-  const setPhone = (index: number, patch: Partial<PatientPhone>) =>
-    setPhones((previous) =>
-      previous.map((phone, i) => (i === index ? { ...phone, ...patch } : phone)),
+    name.length >= 2 &&
+    cpf &&
+    !duplicates.size &&
+    !checkingDuplicates &&
+    !cpfQuery.isError &&
+    !nameQuery.isError;
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const dirty =
+    !registered &&
+    snapshotIsDirty(
+      { ...emptyPatient, fullName: appointmentPatientName?.slice(0, 200) ?? "" },
+      form,
+    );
+  const requestBack = () => {
+    if (save.isPending) return;
+    if (confirmingDiscard) {
+      setConfirmingDiscard(false);
+      return;
+    }
+    // Already registered: going back links the created patient instead of
+    // silently dropping the registration.
+    if (registeredRef.current && forAppointment) {
+      onCreated(registeredRef.current);
+      return;
+    }
+    if (dirty) setConfirmingDiscard(true);
+    else onBack?.();
+  };
+  useEffect(() => {
+    onPendingChange?.(save.isPending);
+  }, [onPendingChange, save.isPending]);
+  useEffect(() => {
+    onCloseRequestReady?.(requestBack);
+  });
+  if (confirmingDiscard)
+    return (
+      <div className="p-5">
+        <DiscardConfirmation
+          description="Os dados do cadastro ainda não foram salvos e serão perdidos."
+          onContinue={() => setConfirmingDiscard(false)}
+          onDiscard={() => onBack?.()}
+        />
+      </div>
     );
   return (
-    <Drawer
-      open
-      title="Novo paciente"
-      onClose={() => {
-        if (!save.isPending) onClose();
+    <form
+      className="grid gap-5 p-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (ready) save.mutate();
       }}
     >
-      <form
-        className="grid gap-5 p-5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (ready) save.mutate();
-        }}
-      >
-        <fieldset disabled={registered || save.isPending} className="grid gap-2">
-          <PatientForm form={form} setForm={setForm} />
-          {age !== null && age >= 0 && (
-            <p className="text-sm text-clinical-muted">Idade calculada: {age} anos</p>
-          )}
-        </fieldset>
-        {duplicates.size > 0 && !registered && (
-          <output className="grid gap-2 rounded-lg bg-clinical-warning-surface p-3 text-sm">
-            <strong>Paciente possivelmente já cadastrado.</strong>
-            {[...duplicates.values()].map((item) =>
-              forAppointment ? (
-                <Button
-                  key={item.id}
-                  type="button"
-                  variant="secondary"
-                  onClick={() => onCreated(item)}
-                >
-                  Vincular {item.fullName}
-                </Button>
-              ) : (
-                <Link
-                  key={item.id}
-                  to="/patients/$patientId"
-                  params={{ patientId: item.id }}
-                  className="underline"
-                >
-                  Abrir {item.fullName}
-                </Link>
-              ),
-            )}
-          </output>
-        )}
-        {(cpfQuery.error || nameQuery.error) && !registered && (
-          <div role="alert" className="text-sm">
-            Não foi possível verificar duplicidades.
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => {
-                if (cpf) void cpfQuery.refetch();
-                if (name.length >= 2) void nameQuery.refetch();
-              }}
-            >
-              Tentar novamente
-            </Button>
-          </div>
-        )}
-        <details className="rounded-xl border border-clinical-border p-3">
-          <summary className="cursor-pointer text-sm font-semibold">
-            Dados cadastrais opcionais
-          </summary>
-          <div className="mt-3 grid gap-3">
-            <Field label="CNS">
-              <Input value={cns} maxLength={32} onChange={(event) => setCns(event.target.value)} />
-            </Field>
-            <Field label="Estado civil">
-              <Input
-                value={maritalStatus}
-                maxLength={60}
-                onChange={(event) => setMaritalStatus(event.target.value)}
-              />
-            </Field>
-            <Field label="CEP">
-              <Input
-                value={cep}
-                disabled={noCep}
-                maxLength={16}
-                onChange={(event) => setCep(event.target.value)}
-              />
-            </Field>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={noCep}
-                onChange={(event) => setNoCep(event.target.checked)}
-              />
-              Não tenho o CEP
-            </label>
-          </div>
-        </details>
-        <details className="rounded-xl border border-clinical-border p-3">
-          <summary className="cursor-pointer text-sm font-semibold">
-            Telefones adicionais ({phones.length})
-          </summary>
-          {phones.map((phone, index) => (
-            <fieldset
-              key={phone.rowId}
-              className="mt-3 grid gap-3 border-t border-clinical-border pt-3"
-            >
-              <legend className="sr-only">Telefone {index + 1}</legend>
-              <div className="grid grid-cols-[6rem_1fr] gap-2">
-                <Field label="Código">
-                  <Input
-                    value={phone.countryCode}
-                    maxLength={8}
-                    onChange={(event) => setPhone(index, { countryCode: event.target.value })}
-                  />
-                </Field>
-                <Field label="Número">
-                  <Input
-                    type="tel"
-                    required
-                    minLength={3}
-                    maxLength={40}
-                    value={phone.number}
-                    onChange={(event) => setPhone(index, { number: event.target.value })}
-                  />
-                </Field>
-              </div>
-              <Field label="Tipo">
-                <Select
-                  value={phone.kind}
-                  onChange={(event) => {
-                    const kind = phoneKinds.find(([value]) => value === event.target.value)?.[0];
-                    if (kind) setPhone(index, { kind });
-                  }}
-                >
-                  {phoneKinds.map(([kind, label]) => (
-                    <option value={kind} key={kind}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Nota">
-                <Input
-                  value={phone.note}
-                  maxLength={160}
-                  onChange={(event) => setPhone(index, { note: event.target.value })}
-                />
-              </Field>
+      <fieldset disabled={save.isPending} className="grid gap-2">
+        <PatientForm form={form} setForm={setForm} minimal ageYears={age} />
+      </fieldset>
+      {duplicates.size > 0 && (
+        <output className="grid gap-2 rounded-lg bg-clinical-warning-surface p-3 text-sm">
+          <strong>Paciente possivelmente já cadastrado.</strong>
+          {[...duplicates.values()].map((item) =>
+            forAppointment ? (
               <Button
+                key={item.id}
                 type="button"
-                variant="ghost"
-                onClick={() => setPhones((previous) => previous.filter((_, i) => i !== index))}
+                variant="secondary"
+                onClick={() => onCreated(item)}
               >
-                Remover telefone
+                Vincular {item.fullName}
               </Button>
-            </fieldset>
-          ))}
+            ) : (
+              <Link
+                key={item.id}
+                to="/patients/$patientId"
+                params={{ patientId: item.id }}
+                className="underline"
+              >
+                Abrir {item.fullName}
+              </Link>
+            ),
+          )}
+        </output>
+      )}
+      {(cpfQuery.error || nameQuery.error) && (
+        <div role="alert" className="text-sm">
+          Não foi possível verificar duplicidades.
           <Button
             type="button"
             variant="ghost"
-            className="mt-3"
-            onClick={() =>
-              setPhones((previous) => [
-                ...previous,
-                { rowId: newId(), countryCode: "+55", kind: "mobile", note: "", number: "" },
-              ])
-            }
+            onClick={() => {
+              if (cpf) void cpfQuery.refetch();
+              if (name.length >= 2) void nameQuery.refetch();
+            }}
           >
-            <Plus size={15} />
-            Adicionar telefone
-          </Button>
-        </details>
-        <div className="sticky bottom-0 z-10 -mx-5 -mb-5 grid gap-2 border-t border-clinical-border bg-clinical-surface-elevated px-5 py-3">
-          {save.error && (
-            <p role="alert" className="text-sm">
-              {registered ? "Cadastro criado. Dados opcionais pendentes. " : ""}
-              {save.error.message}
-            </p>
-          )}
-          <Button
-            type="submit"
-            disabled={
-              !ready || save.isPending || phones.some(({ number }) => number.trim().length < 3)
-            }
-          >
-            {save.isPending
-              ? "Salvando..."
-              : forAppointment
-                ? registered
-                  ? "Salvar dados opcionais e vincular"
-                  : "Cadastrar e vincular"
-                : registered
-                  ? "Salvar dados opcionais e abrir prontuário"
-                  : "Criar e abrir prontuário"}
+            Tentar novamente
           </Button>
         </div>
-      </form>
-    </Drawer>
+      )}
+      <div className="sticky bottom-0 z-10 -mx-5 -mb-5 grid gap-2 border-t border-clinical-border bg-clinical-surface-elevated px-5 py-3">
+        {save.error && (
+          <p role="alert" className="text-sm">
+            {save.error.message}
+          </p>
+        )}
+        {onBack ? (
+          <Button type="button" variant="secondary" disabled={save.isPending} onClick={requestBack}>
+            {backLabel}
+          </Button>
+        ) : null}
+        <Button type="submit" disabled={!ready || save.isPending}>
+          {save.isPending
+            ? "Salvando..."
+            : checkingDuplicates && name.length >= 2 && cpf
+              ? "Verificando duplicidades…"
+              : forAppointment
+                ? "Cadastrar e vincular"
+                : "Criar e abrir prontuário"}
+        </Button>
+      </div>
+    </form>
   );
 }

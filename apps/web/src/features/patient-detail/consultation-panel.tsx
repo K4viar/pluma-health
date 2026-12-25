@@ -15,7 +15,11 @@ import { useToast } from "@pluma/ui";
 import type { RefObject } from "react";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
 import { readRichText, toEditorContent } from "../../lib/rich-text";
-import { listLibraryTemplates, recordLibraryTemplateUse } from "../../lib/api/library";
+import {
+  getLibraryTemplate,
+  listLibraryTemplates,
+  recordLibraryTemplateUse,
+} from "../../lib/api/library";
 import type { UseQueryResult } from "@tanstack/react-query";
 import {
   consultationAllowsAi,
@@ -75,6 +79,7 @@ import {
   buildClinicalVariableMap,
   resolveTemplateVariables,
 } from "../../lib/template-variables";
+import { ClinicalDraftShortcut, ReturnPlanCopy } from "./return-plan-copy";
 import { EncounterCompletionReview } from "./encounter-completion-review";
 import type { Patient } from "./types";
 
@@ -903,6 +908,34 @@ function EncounterNoteEditor({
               }}
             />
           </Field>
+          {canWrite && (
+            <>
+              <ClinicalDraftShortcut
+                encounterId={encounter.id}
+                patientId={encounter.patientId}
+                visitType={encounter.visitType}
+                assessment={assessment}
+                plan={plan}
+                disabled={saveMutation.isPending}
+                change={(field, value) => {
+                  if (field === "plan") setPlan(value);
+                  else setAssessment(value);
+                  markDirty();
+                }}
+              />
+              <ReturnPlanCopy
+                key={encounter.id}
+                consultationId={encounter.id}
+                patientId={encounter.patientId}
+                disabled={saveMutation.isPending}
+                plan={plan}
+                onApply={(value) => {
+                  setPlan(value);
+                  markDirty();
+                }}
+              />
+            </>
+          )}
         </div>
         <div
           hidden={view !== "information"}
@@ -970,6 +1003,7 @@ function EncounterNoteEditor({
                 <ClinicalTemplatePicker
                   editor={editor}
                   disabled={!canWrite || saveMutation.isPending || recoverRichDraft}
+                  visitType={encounter.visitType ?? null}
                   context={variableContext}
                   label="Aplicar modelo de evolução"
                   placeholder="Modelo"
@@ -979,6 +1013,7 @@ function EncounterNoteEditor({
             </div>
             {synced && realtime ? (
               <ClinicalEditor
+                clinicalShortcuts
                 yjsDoc={realtime.doc}
                 editable={canWrite}
                 allowDictation={consultationAllowsAi(encounter.aiPreference)}
@@ -1082,7 +1117,7 @@ function EncounterNoteEditor({
             </div>
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2 border-t border-clinical-border py-2">
+        <div className="sticky bottom-0 z-[5] flex flex-wrap items-center gap-2 border-t border-clinical-border bg-clinical-surface py-2">
           <Button
             title="Salvar atendimento (Ctrl+S)"
             disabled={!canSave}
@@ -1178,7 +1213,9 @@ export function ClinicalTemplatePicker({
   label,
   placeholder,
   replacementPrompt,
+  visitType,
 }: {
+  visitType?: Consultation["visitType"];
   editor: Editor | null;
   context: Parameters<typeof buildClinicalVariableMap>[0] | undefined;
   disabled: boolean;
@@ -1195,8 +1232,35 @@ export function ClinicalTemplatePicker({
     queryFn: () => listLibraryTemplates(),
   });
   const [insertAtCursor, setInsertAtCursor] = useState(false);
+  const [specialty, setSpecialty] = useState("");
+  const [notice, setNotice] = useState("");
+  const live = useRef<string | null>(null);
+  const stamp = JSON.stringify([
+    context?.patient.id,
+    context?.patient.revision.head,
+    context?.consultationDate,
+    context && buildClinicalVariableMap(context),
+    disabled,
+    visitType,
+  ]);
+  useLayoutEffect(() => {
+    live.current = stamp;
+    return () => {
+      live.current = null;
+    };
+  }, [stamp]);
   const orderedTemplates = templates.data
-    ?.filter((item) => !item.purposeTemplate)
+    ?.filter(
+      (item) =>
+        !item.purposeTemplate &&
+        (!specialty || item.specialty === specialty) &&
+        (!item.workflow ||
+          (visitType !== undefined &&
+            item.workflow.kind !== "exam_request" &&
+            (!("visitTypes" in item.workflow) ||
+              !item.workflow.visitTypes.length ||
+              (!!visitType && item.workflow.visitTypes.includes(visitType))))),
+    )
     .toSorted(
       (a, b) =>
         Number(b.isDefault) - Number(a.isDefault) || Number(b.isFavorite) - Number(a.isFavorite),
@@ -1204,6 +1268,21 @@ export function ClinicalTemplatePicker({
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {notice && <p role="alert">{notice}</p>}
+      <Select
+        value={specialty}
+        aria-label="Especialidade do modelo"
+        onChange={(e) => setSpecialty(e.target.value)}
+      >
+        <option value="">Todas as especialidades</option>
+        {[...new Set(templates.data?.map((t) => t.specialty).filter(Boolean))]
+          .toSorted()
+          .map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+      </Select>
       <Select
         disabled={disabled || !editor || templates.isPending}
         aria-label={label}
@@ -1212,22 +1291,46 @@ export function ClinicalTemplatePicker({
         onChange={async (event) => {
           const template = templates.data?.find(({ id }) => id === event.target.value);
           if (!template || template.purposeTemplate || !editor || editor.isDestroyed) return;
-          if (
-            !insertAtCursor &&
-            !editor.isEmpty &&
-            !(await confirm({
-              title: replacementPrompt,
-              description: "O conteúdo atual será substituído pelo modelo selecionado.",
-              confirmLabel: "Substituir",
-              tone: "danger",
-            }))
-          )
-            return;
-          if (editor.isDestroyed || !editor.isEditable) return;
-
+          const doc = editor.state.doc,
+            cursor = editor.state.selection,
+            epoch = getAccessEpoch();
+          if (epoch === null || !template.contentRevision) return;
           const content = context
             ? resolveTemplateVariables(template.contentJson, buildClinicalVariableMap(context))
             : template.contentJson;
+          setNotice("");
+          if (
+            !(await confirm({
+              title:
+                !insertAtCursor && !editor.isEmpty
+                  ? replacementPrompt
+                  : "Conferir conteúdo do modelo",
+              description: richTextToPlainText(content) || "Estrutura sem texto clínico.",
+              confirmLabel:
+                !insertAtCursor && !editor.isEmpty ? "Substituir" : "Aplicar ao rascunho",
+              tone: !insertAtCursor && !editor.isEmpty ? "danger" : "primary",
+            }))
+          )
+            return;
+          const current = await getLibraryTemplate(template.id).catch((e: unknown) => {
+            setNotice(errorMessage(e));
+            return null;
+          });
+          if (!current) return;
+          {
+            if (
+              current.contentRevision !== template.contentRevision ||
+              epoch !== getAccessEpoch() ||
+              live.current !== stamp ||
+              editor.isDestroyed ||
+              !editor.isEditable ||
+              editor.state.doc !== doc ||
+              !editor.state.selection.eq(cursor)
+            ) {
+              setNotice("O contexto, o modelo ou a evolução mudou. Confira novamente.");
+              return;
+            }
+          }
           const nodes = toEditorContent(content).content;
           const applied = insertAtCursor
             ? nodes?.length &&

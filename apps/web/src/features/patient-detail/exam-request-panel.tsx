@@ -1,6 +1,12 @@
+import { ExamTrackingPanel } from "./exam-tracking-panel";
+import {
+  documentReuseSourceSchema,
+  type DocumentReuseSource,
+} from "@pluma/contracts/clinical/document-review";
 import { useToast } from "@pluma/ui";
 import type { CreateExamRequestInput } from "@pluma/contracts/exam-request";
-import { useQueryClient } from "@tanstack/react-query";
+import { listLibraryTemplates } from "../../lib/api/library";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import {
   examRequestPurposeSchema,
@@ -58,6 +64,11 @@ export function ExamRequestPanel({
 }) {
   const { toast } = useToast();
   const client = useQueryClient();
+  const library = useQuery({
+    queryKey: [...queryKeys.clinicalLibraryRoot, "templates"],
+    queryFn: () => listLibraryTemplates(),
+    enabled: canWrite,
+  });
   const editorHeading = useRef<HTMLDivElement>(null);
   const examsInput = useRef<HTMLInputElement>(null);
   const [requestId, setRequestId] = useState<string>(() => crypto.randomUUID());
@@ -67,6 +78,7 @@ export function ExamRequestPanel({
   const [notes, setNotes] = useState("");
   const [outsideEncounterReason, setOutsideEncounterReason] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [reuseSource, setReuseSource] = useState<DocumentReuseSource | null>(null);
   const [copiedFrom, setCopiedFrom] = useState<string | null>(null);
   const [editingUpdatedAt, setEditingUpdatedAt] = useState<string | null>(null);
   const [editingSourceHead, setEditingSourceHead] = useState<string | null>(null);
@@ -91,6 +103,7 @@ export function ExamRequestPanel({
       editingId,
       editingUpdatedAt,
       copiedFrom,
+      reuseSource,
       purpose,
       editingSourceHead,
     },
@@ -115,6 +128,11 @@ export function ExamRequestPanel({
         typeof payload.editingUpdatedAt === "string" ? payload.editingUpdatedAt : null,
       );
       setEditingId(typeof payload.editingId === "string" ? payload.editingId : null);
+      setReuseSource(
+        payload.reuseSource == null
+          ? null
+          : Schema.decodeUnknownSync(documentReuseSourceSchema)(payload.reuseSource),
+      );
       setCopiedFrom(typeof payload.copiedFrom === "string" ? payload.copiedFrom : null);
       if (payload.purpose !== undefined && !isExamPurpose(payload.purpose))
         throw new Error("Este rascunho contém uma finalidade não reconhecida.");
@@ -196,6 +214,7 @@ export function ExamRequestPanel({
     draft: formDraft,
     editor: editorScope,
     target,
+    ...(reuseSource && { reuseSource }),
     content,
     options,
     subject,
@@ -223,6 +242,7 @@ export function ExamRequestPanel({
         editingId: null,
         editingUpdatedAt: null,
         copiedFrom: null,
+        reuseSource: null,
         purpose: emptyExamRequestPurpose,
         editingSourceHead: null,
       };
@@ -237,6 +257,7 @@ export function ExamRequestPanel({
         setEditingUpdatedAt(null);
         setEditingSourceHead(null);
         setCopiedFrom(null);
+        setReuseSource(null);
         setPurpose(emptyExamRequestPurpose);
         setOptions(initialReviewOptions());
         toast({
@@ -266,6 +287,7 @@ export function ExamRequestPanel({
     setOptions(initialReviewOptions());
     setRecordConsultationId(examRequest.consultationId);
     setCopiedFrom(null);
+    setReuseSource(null);
     setExams(examRequest.requestedExams.join(", "));
     setClinicalIndication(examRequest.clinicalIndication);
     setNotes(examRequest.notes);
@@ -312,7 +334,6 @@ export function ExamRequestPanel({
       >
         <SectionHeader
           title="Exames"
-          description="Selecione os exames, registre a indicação e revise antes de emitir."
           action={
             showHistory && !consultationId ? (
               <SectionJump id="exam-requests-history">
@@ -324,68 +345,104 @@ export function ExamRequestPanel({
       </div>
       {canWrite ? (
         <>
-          {editingId ? (
-            <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
-              Editando uma solicitação emitida. A alteração criará uma revisão auditável.
-            </div>
-          ) : null}
-          {copiedFrom ? (
-            <div className="mb-3 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
-              Dados copiados da solicitação de {copiedFrom}. Revise indicação e exames.
-            </div>
-          ) : null}
-          {consultationId ? (
-            <output className="block mb-3 text-xs text-clinical-muted">
-              {clinicalFormDraftLabel(formDraft.status)}
-            </output>
-          ) : null}
-          {formDraft.error ? (
-            <div
-              className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
-              role="alert"
-            >
-              <p>{formDraft.error}</p>
-              <Button
-                className="mt-2"
-                variant="secondary"
-                onClick={() => void formDraft.retry().catch(() => undefined)}
+          <div className="grid min-h-16 content-center">
+            {editingId ? (
+              <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
+                Editando uma solicitação emitida. A alteração criará uma revisão auditável.
+              </div>
+            ) : null}
+            {copiedFrom ? (
+              <div className="mb-3 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
+                Dados copiados da solicitação de {copiedFrom}. Revise indicação e exames.
+              </div>
+            ) : null}
+            {consultationId ? (
+              <output className="block mb-3 text-xs text-clinical-muted">
+                {clinicalFormDraftLabel(formDraft.status)}
+              </output>
+            ) : null}
+            {formDraft.error ? (
+              <div
+                className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
+                role="alert"
               >
-                Tentar proteger novamente
-              </Button>
-            </div>
-          ) : null}
+                <p>{formDraft.error}</p>
+                <Button
+                  className="mt-2"
+                  variant="secondary"
+                  onClick={() => void formDraft.retry().catch(() => undefined)}
+                >
+                  Tentar proteger novamente
+                </Button>
+              </div>
+            ) : null}
+          </div>
           <div className="grid gap-3">
             <div className="grid gap-3">
               <div className="flex flex-wrap gap-2">
+                {library.data?.flatMap((t) => {
+                  const preset = t.workflow;
+                  return preset?.kind === "exam_request" && !t.purposeTemplate
+                    ? [
+                        <Button
+                          key={t.id}
+                          variant="secondary"
+                          title={preset.examNames.join(", ")}
+                          onClick={() => addExamGroup([...preset.examNames])}
+                        >
+                          {t.title} · {preset.examNames.join(", ")}
+                        </Button>,
+                      ]
+                    : [];
+                })}
                 {Object.entries(groups).map(([label, values]) => (
                   <Button key={label} variant="secondary" onClick={() => addExamGroup(values)}>
                     {label}
                   </Button>
                 ))}
-                {examRequests[0] ? (
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      const previous = examRequests[0];
-                      if (previous) {
-                        setEditingId(null);
-                        setEditingUpdatedAt(null);
-                        setEditingSourceHead(null);
+                {examRequests.length > 0 && (
+                  <Field label="Reutilizar exames de uma solicitação">
+                    <select
+                      className="rounded-md border p-2"
+                      value=""
+                      disabled={
+                        !!(
+                          editingId ||
+                          exams ||
+                          clinicalIndication ||
+                          notes ||
+                          outsideEncounterReason
+                        )
+                      }
+                      onChange={(event) => {
+                        const previous = examRequests.find(
+                          (item) => item.id === event.target.value && item.patientId === patient.id,
+                        );
+                        if (!previous?.sourceHead) return;
                         setPurpose(emptyExamRequestPurpose);
                         setOptions(initialReviewOptions());
                         setRecordConsultationId(consultationId);
                         setCopiedFrom(formatDateTime(previous.createdAt));
+                        setReuseSource({
+                          kind: "examRequest",
+                          sourceId: previous.id,
+                          sourceHead: previous.sourceHead,
+                        });
                         setRequestId(crypto.randomUUID());
                         setExams(previous.requestedExams.join(", "));
-                        setClinicalIndication(previous.clinicalIndication);
-                        setNotes(previous.notes);
-                        setOutsideEncounterReason("");
-                      }
-                    }}
-                  >
-                    Duplicar último
-                  </Button>
-                ) : null}
+                      }}
+                    >
+                      <option value="">Selecionar para novo rascunho</option>
+                      {examRequests
+                        .filter((item) => item.patientId === patient.id && item.sourceHead)
+                        .map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {formatDateTime(item.createdAt)} · {item.requestedExams.join(", ")}
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
+                )}
               </div>
               <Field label="Exames solicitados">
                 <Input
@@ -494,6 +551,14 @@ export function ExamRequestPanel({
         </>
       ) : (
         <p className="text-sm text-clinical-muted">Modo somente leitura.</p>
+      )}
+      {showHistory && (
+        <ExamTrackingPanel
+          key={patient.id}
+          patientId={patient.id}
+          orders={examRequests}
+          canWrite={canWrite}
+        />
       )}
       {showDocuments ? (
         <PatientDocumentsPanel

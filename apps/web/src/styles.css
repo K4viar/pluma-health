@@ -38,6 +38,27 @@
   svg.lucide {
     flex-shrink: 0;
   }
+
+  /* Tabular numbers (#4): values that align in columns or update in place
+     must not change width when a digit changes. Prose keeps proportional
+     figures; tables, times and numeric inputs are the aligned cases. */
+  table,
+  time,
+  input[type="number"],
+  input[type="time"],
+  input[type="date"],
+  [data-numeric] {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Stage the focus (#10): every modal dialog gets the same scrim, dark
+   enough that the background stops competing for reading. The background
+   is inert by the native modal; this makes that visible. Unlayered on
+   purpose so it wins over per-dialog backdrop utilities; full-screen
+   patient mode still opts out with its own important backdrop. */
+dialog:modal::backdrop {
+  background: rgb(0 0 0 / 0.5);
 }
 
 .theme-switching,
@@ -78,7 +99,7 @@
 
   dialog.app-dialog-persistent {
     opacity: 0.01;
-    transform: translateY(8px) scale(0.985);
+    transform: translateY(8px) scale(0.98);
     transition:
       opacity var(--motion-duration-fast) var(--ease-exit),
       transform var(--motion-duration-fast) var(--ease-exit),
@@ -99,7 +120,7 @@
   @starting-style {
     dialog.app-dialog-persistent[open] {
       opacity: 0.01;
-      transform: translateY(8px) scale(0.985);
+      transform: translateY(8px) scale(0.98);
     }
   }
 
@@ -129,9 +150,29 @@
     animation: app-drawer-enter var(--motion-duration-slow) var(--ease-enter);
   }
 
+  /* Origin-aware menus (#5): the panel grows from its trigger corner
+     (transform-origin is set by the primitive), 140ms, clickable at once. */
   .app-popover,
   [popover]:popover-open {
-    animation: app-popover-enter var(--motion-duration-fast) var(--ease-enter);
+    animation: app-popover-enter var(--motion-duration-menu) var(--ease-enter);
+  }
+
+  .app-tooltip {
+    animation: app-tooltip-enter var(--motion-duration-menu) var(--ease-enter);
+  }
+
+  .app-toast-stack-item {
+    transition:
+      transform var(--motion-duration-tabs) var(--ease-enter),
+      opacity var(--motion-duration-tabs) var(--ease-enter);
+  }
+
+  .app-collapse-item {
+    transition:
+      height var(--motion-duration-collapse) var(--ease-standard),
+      opacity var(--motion-duration-collapse) var(--ease-standard),
+      margin var(--motion-duration-collapse) var(--ease-standard),
+      padding var(--motion-duration-collapse) var(--ease-standard);
   }
 
   .app-toast {
@@ -148,12 +189,41 @@
     animation: app-surface-enter var(--motion-duration-normal) var(--ease-enter) backwards;
   }
 
-  .app-route-enter {
-    animation: app-route-enter var(--motion-duration-normal) var(--ease-enter);
+  /* Confirmation feedback (details #6/#8/#12/#18/#22/#24): each animation is
+     a second channel beside legible text/state, runs once, and exists only
+     under no-preference — reduced motion gets the final state immediately. */
+  .app-pulse-once {
+    animation: app-pulse-once var(--motion-duration-pulse) var(--ease-standard);
   }
 
-  .mic-recording-pulse {
-    animation: mic-recording-pulse 1.8s var(--ease-standard) infinite;
+  .app-blur-swap {
+    animation: app-blur-swap var(--motion-duration-swap) var(--ease-standard);
+  }
+
+  .app-roll-up {
+    animation: app-roll-up var(--motion-duration-rolling) var(--ease-enter);
+  }
+
+  .app-roll-down {
+    animation: app-roll-down var(--motion-duration-rolling) var(--ease-enter);
+  }
+
+  .app-check-circle {
+    stroke-dasharray: 63;
+    animation: app-check-draw var(--motion-duration-checkmark) var(--ease-enter);
+  }
+
+  .app-check-path {
+    stroke-dasharray: 12;
+    animation: app-check-draw var(--motion-duration-checkmark) var(--ease-enter);
+  }
+
+  .app-stagger-item {
+    animation: app-surface-enter 250ms var(--ease-enter) backwards;
+  }
+
+  .app-error-shake {
+    animation: app-error-shake var(--motion-duration-shake) var(--ease-standard);
   }
 
   ::view-transition-group(root),
@@ -188,7 +258,7 @@
 @keyframes app-dialog-enter {
   from {
     opacity: 0.01;
-    transform: translateY(8px) scale(0.985);
+    transform: translateY(8px) scale(0.98);
   }
 
   to {
@@ -212,7 +282,19 @@
 @keyframes app-popover-enter {
   from {
     opacity: 0.01;
-    transform: translateY(var(--popover-offset-y, -6px)) scale(0.97);
+    transform: translateY(var(--popover-offset-y, -4px)) scale(0.95);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes app-tooltip-enter {
+  from {
+    opacity: 0.01;
+    transform: translateY(2px) scale(0.97);
   }
 
   to {
@@ -244,28 +326,80 @@
   }
 }
 
-@keyframes app-route-enter {
+@keyframes app-pulse-once {
+  0% {
+    transform: scale(1);
+  }
+
+  40% {
+    transform: scale(1.25);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes app-blur-swap {
   from {
-    opacity: 0.01;
-    transform: translateY(6px);
+    opacity: 0.4;
+    filter: blur(4px);
+    transform: scale(0.94);
   }
 
   to {
     opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+}
+
+@keyframes app-roll-up {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
     transform: translateY(0);
   }
 }
 
-@keyframes mic-recording-pulse {
+@keyframes app-roll-down {
+  from {
+    transform: translateY(-100%);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes app-check-draw {
+  from {
+    stroke-dashoffset: 63;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes app-error-shake {
   0%,
   100% {
-    opacity: 0.7;
-    transform: scale(0.96);
+    transform: translateX(0);
+  }
+
+  25% {
+    transform: translateX(-7px);
   }
 
   50% {
-    opacity: 0.15;
-    transform: scale(1.16);
+    transform: translateX(7px);
+  }
+
+  75% {
+    transform: translateX(-4px);
   }
 }
 
@@ -358,6 +492,14 @@ body::before {
   .btn-tactile:active:not(:disabled),
   .btn-tactile-icon:active:not(:disabled) {
     transform: none;
+  }
+
+  /* Reduced motion: state changes are instant; nothing is communicated by
+     movement alone, so removing it loses no information. */
+  .app-toast-stack-item,
+  .app-collapse-item,
+  .app-tab-indicator {
+    transition: none !important;
   }
 }
 

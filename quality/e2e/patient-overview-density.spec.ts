@@ -111,10 +111,8 @@ test("complex synthetic chart stays readable and clinically important records re
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(size);
-    const shortcuts = page.getByRole("navigation", { name: "Atalhos da visão geral" });
-    if (size.width < 1024) await shortcuts.getByText("Ir para seção", { exact: true }).click();
-    await shortcuts.getByRole("link", { name: "Resultados", exact: true }).click();
-    await expect(page.locator("#overview-labs")).toBeFocused();
+    await expect(page.getByRole("navigation", { name: "Atalhos da visão geral" })).toHaveCount(0);
+    await page.locator("#overview-labs").scrollIntoViewIfNeeded();
     await expect(
       page.getByRole("heading", { name: "Resultados laboratoriais", exact: true }),
     ).toBeInViewport();

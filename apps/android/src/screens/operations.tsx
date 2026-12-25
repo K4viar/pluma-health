@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { auditTypeLabel } from "@pluma/shared/audit-labels";
@@ -23,7 +23,6 @@ import {
   Screen,
   SearchField,
   Section,
-  type BadgeTone,
 } from "../ui";
 import { Choices, Load, Save, dateTime, useSubmittedSearch } from "./controls";
 
@@ -41,11 +40,6 @@ const priorities = [
   ["medium", "Média"],
   ["high", "Alta"],
 ] as const;
-const priorityTone: Record<PendingItem["priority"], BadgeTone> = {
-  low: "slate",
-  medium: "amber",
-  high: "red",
-};
 const notifications = Schema.Struct({ alerts: Schema.Array(notificationAlertSchema) });
 const alertResult = Schema.Struct({ alert: notificationAlertSchema });
 
@@ -117,7 +111,7 @@ export function Pending({ hub, user, open }: ScreenProps) {
   return (
     <Screen
       title="Pendências"
-      subtitle="Tarefas clínicas, administrativas e de acompanhamento."
+      hideTitle
       icon="list-todo"
       action={
         canWrite ? (
@@ -209,13 +203,20 @@ export function Pending({ hub, user, open }: ScreenProps) {
               {items.map((item) => (
                 <Section key={item.id}>
                   <View style={styles.badgeRow}>
-                    <Badge tone={priorityTone[item.priority]}>
-                      {priorities.find(([v]) => v === item.priority)?.[1] ?? item.priority}
-                    </Badge>
-                    <Badge tone="slate">
+                    <Text style={[styles.metaText, { color: colors.muted }]}>
                       {areas.find(([v]) => v === item.area)?.[1] ?? item.area}
-                    </Badge>
-                    {item.status === "done" ? <Badge tone="green">Concluída</Badge> : null}
+                      {" · Prioridade "}
+                      {(
+                        priorities.find(([v]) => v === item.priority)?.[1] ?? item.priority
+                      ).toLocaleLowerCase("pt-BR")}
+                      {item.status === "done" ? " · Concluída" : ""}
+                    </Text>
+                    {item.priority === "high" && item.status === "open" ? (
+                      <Badge tone="red">Prioridade alta</Badge>
+                    ) : null}
+                    {item.status === "open" && item.dueAt && Date.parse(item.dueAt) < Date.now() ? (
+                      <Badge tone="amber">Atrasada</Badge>
+                    ) : null}
                   </View>
                   <Text style={[styles.itemTitle, { color: colors.text }]}>{item.title}</Text>
                   {item.description ? <Message muted>{item.description}</Message> : null}
@@ -236,7 +237,7 @@ export function Pending({ hub, user, open }: ScreenProps) {
                         }}
                       />
                     ) : null}
-                    {canWrite ? (
+                    {canWrite && !item.origin ? (
                       <>
                         <Save
                           size="sm"
@@ -254,7 +255,7 @@ export function Pending({ hub, user, open }: ScreenProps) {
                           size="sm"
                           variant="danger"
                           icon="trash-2"
-                          label="Lixeira"
+                          label="Excluir pendência"
                           confirm={item.title}
                           run={() =>
                             hub.request("/api/pending-items/" + item.id, ok, {
@@ -282,6 +283,7 @@ export function Pending({ hub, user, open }: ScreenProps) {
 
 export function Audit({ hub, user }: ScreenProps) {
   const { colors } = useTheme();
+  const [expandedId, setExpandedId] = useState<string>();
   const allowed = roleHasPermission(user.role, "audit:read");
   const list = useQuery({
     queryKey: ["audit"],
@@ -289,11 +291,7 @@ export function Audit({ hub, user }: ScreenProps) {
     enabled: allowed,
   });
   return (
-    <Screen
-      title="Auditoria"
-      subtitle="Registro operacional das ações principais no prontuário local."
-      icon="file-clock"
-    >
+    <Screen title="Auditoria" hideTitle icon="file-clock">
       {allowed ? (
         <Load query={list}>
           {({ auditEvents }) => (
@@ -328,14 +326,28 @@ export function Audit({ hub, user }: ScreenProps) {
                         </Text>
                       </View>
                       <View style={styles.badgeRow}>
-                        <Badge tone="slate">{entityTypeLabels[e.entityType] ?? e.entityType}</Badge>
-                        <Text
-                          numberOfLines={1}
-                          style={[styles.auditEntityId, { color: colors.muted }]}
+                        <Text style={[styles.metaText, { color: colors.muted }]}>
+                          {entityTypeLabels[e.entityType] ?? e.entityType}
+                        </Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            expandedId === e.id
+                              ? "Ocultar identificador do registro"
+                              : "Mostrar identificador do registro"
+                          }
+                          onPress={() => setExpandedId(expandedId === e.id ? undefined : e.id)}
                         >
+                          <Text style={[styles.metaText, { color: colors.primary }]}>
+                            {expandedId === e.id ? "Ocultar ID" : "Ver ID"}
+                          </Text>
+                        </Pressable>
+                      </View>
+                      {expandedId === e.id ? (
+                        <Text style={[styles.auditEntityId, { color: colors.muted }]}>
                           {e.entityId}
                         </Text>
-                      </View>
+                      ) : null}
                     </View>
                   ))}
                 </View>
@@ -358,6 +370,12 @@ export function Alerts({ hub }: Pick<ScreenProps, "hub">) {
     queryKey: ["notifications"],
     queryFn: () => hub.request("/api/notifications", notifications),
   });
+  const cache = useQueryClient();
+  const markRead = useMutation({
+    mutationFn: (id: string) =>
+      hub.request("/api/notifications/" + id + "/read", alertResult, { method: "POST" }),
+    onSuccess: () => cache.invalidateQueries({ queryKey: ["notifications"] }),
+  });
   return (
     <Load query={list}>
       {({ alerts }) => {
@@ -378,6 +396,7 @@ export function Alerts({ hub }: Pick<ScreenProps, "hub">) {
               ) : undefined
             }
           >
+            {markRead.error ? <Message error>{markRead.error.message}</Message> : null}
             {!alerts.length ? (
               <EmptyState icon="bell" title="Nenhum aviso no momento">
                 Você será notificado sobre pendências, agenda e alertas da clínica.
@@ -387,12 +406,27 @@ export function Alerts({ hub }: Pick<ScreenProps, "hub">) {
                 {alerts.map((a) => {
                   const unread = !a.readAt;
                   return (
-                    <View
+                    <Pressable
                       key={a.id}
-                      style={[
+                      accessibilityRole={unread ? "button" : undefined}
+                      accessibilityLabel={
+                        unread
+                          ? a.title +
+                            (a.body ? ". " + a.body : "") +
+                            ". Toque para marcar como lido."
+                          : undefined
+                      }
+                      accessibilityState={unread ? { disabled: markRead.isPending } : undefined}
+                      disabled={!unread || markRead.isPending}
+                      onPress={() => markRead.mutate(a.id)}
+                      style={({ pressed }) => [
                         styles.alertCard,
                         {
-                          backgroundColor: unread ? colors.primaryTintSubtle : colors.surfaceSubtle,
+                          backgroundColor: pressed
+                            ? colors.surfaceSubtle
+                            : unread
+                              ? colors.primaryTintSubtle
+                              : colors.surfaceSubtle,
                           borderColor: unread ? colors.primaryBorder : colors.border,
                         },
                       ]}
@@ -406,22 +440,8 @@ export function Alerts({ hub }: Pick<ScreenProps, "hub">) {
                         </Text>
                       </View>
                       {a.body ? <Message muted>{a.body}</Message> : null}
-                      {unread ? (
-                        <ActionRow>
-                          <Save
-                            size="sm"
-                            variant="secondary"
-                            icon="check"
-                            label="Marcar como lido"
-                            run={() =>
-                              hub.request("/api/notifications/" + a.id + "/read", alertResult, {
-                                method: "POST",
-                              })
-                            }
-                          />
-                        </ActionRow>
-                      ) : null}
-                    </View>
+                      {unread ? <Message muted>Toque para marcar como lido</Message> : null}
+                    </Pressable>
                   );
                 })}
               </View>

@@ -1,4 +1,7 @@
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
+import { snapshotIsDirty } from "../../components/modal-discard";
 import { useQuery } from "@tanstack/react-query";
+import { Ellipsis } from "lucide-react";
 import { useRef, useState } from "react";
 import type {
   CreateLetterheadInput,
@@ -10,7 +13,6 @@ import {
   Field,
   FileInput,
   Input,
-  LoadingNotice,
   SectionHeader,
   Textarea,
 } from "../../components/ui/primitives";
@@ -30,6 +32,7 @@ import {
   useLibraryKey,
   useLibraryWrite,
 } from "./library-controls";
+import { CardsSkeleton } from "../ui-feedback";
 
 const emptyLetterhead: CreateLetterheadInput = {
   name: "",
@@ -72,9 +75,20 @@ export function LetterheadsSection({ createOpen, closeCreate }: LibrarySectionPr
           canWrite ? <Button onClick={() => setEditor({})}>Criar timbrado</Button> : undefined
         }
       />
-      <LibraryError error={rows.error ?? write.error} />
-      {rows.isPending ? <LoadingNotice kind="load">Carregando timbrados…</LoadingNotice> : null}
-      {rows.data?.length === 0 ? <EmptyState>Nenhum timbrado cadastrado.</EmptyState> : null}
+      <LibraryError
+        error={rows.error ?? write.error}
+        message={
+          rows.error ? "Não foi possível carregar a lista." : "Não foi possível salvar a alteração."
+        }
+        onRetry={rows.error ? () => void rows.refetch() : undefined}
+      />
+      {rows.isPending ? <CardsSkeleton label="Carregando timbrados" /> : null}
+      {!rows.isPending && rows.data?.length === 0 ? (
+        <EmptyState>
+          <p>Nenhum timbrado cadastrado.</p>
+          {canWrite ? <Button onClick={() => setEditor({})}>Criar timbrado</Button> : null}
+        </EmptyState>
+      ) : null}
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.data?.map((item) => {
           const manage = canManage({
@@ -82,34 +96,60 @@ export function LetterheadsSection({ createOpen, closeCreate }: LibrarySectionPr
             scope: item.sharedWithClinic ? "organization" : "personal",
           });
           return (
-            <LibraryCard key={item.id}>
+            <LibraryCard key={item.id} onOpen={manage ? () => setEditor({ item }) : undefined}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-semibold">{item.name}</h3>
+                <h3 className="font-semibold">
+                  {manage ? (
+                    <button
+                      type="button"
+                      className="inline-flex min-h-10 items-center rounded text-left hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                      onClick={() => setEditor({ item })}
+                    >
+                      {item.name}
+                    </button>
+                  ) : (
+                    item.name
+                  )}
+                </h3>
                 <p className="text-xs text-clinical-muted">
                   {item.sharedWithClinic ? "Clínica" : "Pessoal"}
                   {item.isDefault ? " · Padrão" : ""}
                 </p>
               </div>
-              <LetterheadPreview item={item} />
+              <p className="text-sm text-clinical-muted">
+                {[item.clinicName, item.physicianName, item.crmUf].filter(Boolean).join(" · ")}
+              </p>
+              <details className="text-sm">
+                <summary className="flex min-h-10 cursor-pointer items-center text-clinical-muted">
+                  Ver prévia do timbrado
+                </summary>
+                <div className="mt-2">
+                  <LetterheadPreview item={item} />
+                </div>
+              </details>
               {manage ? (
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="ghost" onClick={() => setEditor({ item })}>
-                    Editar
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    disabled={write.isPending}
-                    onClick={() =>
-                      write.mutate({
-                        run: () => updateLibraryLetterhead(item.id, { isDefault: !item.isDefault }),
-                      })
-                    }
+                  <DropdownMenu
+                    label={`Mais ações do timbrado ${item.name}`}
+                    align="end"
+                    trigger={<Ellipsis size={19} aria-hidden="true" />}
+                    triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
                   >
-                    {item.isDefault ? "Remover padrão" : "Definir como padrão"}
-                  </Button>
-                  <Button variant="ghost" onClick={() => setRemove(item)}>
-                    Remover timbrado
-                  </Button>
+                    <DropdownMenuItem
+                      disabled={write.isPending}
+                      onClick={() =>
+                        write.mutate({
+                          run: () =>
+                            updateLibraryLetterhead(item.id, { isDefault: !item.isDefault }),
+                        })
+                      }
+                    >
+                      {item.isDefault ? "Remover padrão" : "Definir como padrão"}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setRemove(item)}>
+                      Remover timbrado
+                    </DropdownMenuItem>
+                  </DropdownMenu>
                 </div>
               ) : null}
             </LibraryCard>
@@ -184,6 +224,7 @@ function LetterheadEditor({
     } = item;
     return fields;
   });
+  const [initialData] = useState(data);
   const [fileError, setFileError] = useState<Error>();
   const [reading, setReading] = useState(false);
   const change = (patch: Partial<CreateLetterheadInput>) =>
@@ -215,6 +256,7 @@ function LetterheadEditor({
       title={item ? "Editar timbrado" : "Criar timbrado"}
       onClose={onClose}
       busy={write.isPending}
+      dirty={snapshotIsDirty(initialData, data)}
     >
       <form
         className="grid gap-4"

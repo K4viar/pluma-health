@@ -21,13 +21,24 @@ import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
 import type { EncounterClientRole } from "@pluma/contracts/realtime/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import { AppState, DeviceEventEmitter, NativeModules, ScrollView } from "react-native";
+import {
+  AppState,
+  DeviceEventEmitter,
+  NativeModules,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import type { Hub } from "../../hub";
 import { requireDevicePermission } from "../../device-permissions";
 import type { ScreenProps } from "../../navigation";
 import { Action, Badge, Message, Screen, Section } from "../../ui";
 import { appendNoteBlock } from "./note-edit";
 import { SharedNote } from "./shared-note";
+import { Skeleton } from "../../skeleton";
+import { useTheme } from "../../theme";
+import { formatDuration } from "./remote-mic-bar";
 
 export const nativeCapturePrint: {
   startCapture(): Promise<void>;
@@ -297,6 +308,7 @@ function EncounterTranscripts({
   );
   return (
     <Section title="Transcrição">
+      {transcripts.isPending && rows.length === 0 && <Skeleton format="list" rows={2} />}
       {transcripts.error && <Message error>{transcripts.error.message}</Message>}
       {rows.map((item) => (
         <Section key={item.turnId}>
@@ -304,7 +316,14 @@ function EncounterTranscripts({
           <Message>{item.text}</Message>
           {editable && (
             <Action
-              label={selection === item.turnId ? "Cancelar atribuição" : "Definir papel clínico"}
+              label={
+                update.isPending
+                  ? "Salvando papel clínico…"
+                  : selection === item.turnId
+                    ? "Cancelar atribuição"
+                    : "Definir papel clínico"
+              }
+              loading={update.isPending}
               secondary
               disabled={update.isPending}
               onPress={() => setSelection(selection === item.turnId ? undefined : item.turnId)}
@@ -334,7 +353,7 @@ function EncounterTranscripts({
         .map(([keyLocal, value]) => (
           <Message key={keyLocal}>{value.text}</Message>
         ))}
-      {rows.length === 0 && Object.keys(feed.interims).length === 0 && !transcripts.error && (
+      {rows.length === 0 && Object.keys(feed.interims).length === 0 && transcripts.isSuccess && (
         <Message>Aguardando transcrição.</Message>
       )}
       {update.error && <Message error>{update.error.message}</Message>}
@@ -358,6 +377,7 @@ export function useNeedsTranscription(hub: Hub, enabled: boolean) {
 }
 
 function CaptureWorkspace({ hub, user, encounterId, patientId, back, open }: CaptureProps) {
+  const { colors } = useTheme();
   const allowedRole = roleHasPermission(user.role, "clinical:write");
   const records = useQuery({
     queryKey: ["chart", patientId, "consultations"],
@@ -391,12 +411,10 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back, open }: Cap
   };
   const visible = allowed && connection === "connected";
   return (
-    <Screen title="Captura móvel" icon="mic" subtitle="Áudio e transcrição do atendimento ativo.">
+    <Screen title="Gravar atendimento" hideTitle icon="mic">
       <Action icon="arrow-left" label="Voltar ao atendimento" secondary onPress={back} />
 
-      {records.isPending && allowedRole && (
-        <Message activity="ping">Verificando acesso ao atendimento…</Message>
-      )}
+      {records.isPending && allowedRole && <Skeleton format="detail" />}
       {!allowed && (!allowedRole || !records.isPending) && (
         <Message error>
           {manual
@@ -406,21 +424,17 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back, open }: Cap
       )}
       {allowed && (
         <Section title="Gravação de áudio" icon="mic">
-          <Badge
-            dot
-            activity={
-              connection === "connected" || connection === "auth-error" ? undefined : "ping"
-            }
-            tone={
-              connection === "connected" ? "green" : connection === "auth-error" ? "red" : "amber"
-            }
-          >
-            {connection === "connected"
-              ? "Conectado"
-              : connection === "auth-error"
-                ? "Acesso encerrado"
-                : "Aguardando conexão"}
-          </Badge>
+          {connection === "connected" ? (
+            <Message muted>Conectado</Message>
+          ) : (
+            <Badge
+              dot
+              activity={connection === "auth-error" ? undefined : "ping"}
+              tone={connection === "auth-error" ? "red" : "amber"}
+            >
+              {connection === "auth-error" ? "Acesso encerrado" : "Aguardando conexão"}
+            </Badge>
+          )}
           {error && <Message error>{error}</Message>}
           {state.error && state.error !== error && <Message error>{state.error}</Message>}
           {state.warning && <Message>{state.warning}</Message>}
@@ -431,9 +445,13 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back, open }: Cap
           {state.phase === "stopping" && (
             <Message activity="wave-upload">Finalizando gravação…</Message>
           )}
-          {state.phase === "recording" && (
-            <Message>{`${state.elapsed} segundos · ${state.queued} quadros pendentes`}</Message>
-          )}
+          <View style={captureStyles.elapsedSlot}>
+            {state.phase === "recording" ? (
+              <Text style={[captureStyles.elapsed, { color: colors.text }]}>
+                {formatDuration(state.elapsed)}
+              </Text>
+            ) : null}
+          </View>
           <Action
             label={labels[state.phase]}
             icon={state.phase === "idle" ? "mic" : "square"}
@@ -457,8 +475,14 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back, open }: Cap
           )}
         </Section>
       )}
-      {visible && client && <SharedNote client={client} editable />}
-      {visible && (
+      {visible && client ? (
+        <SharedNote client={client} editable />
+      ) : allowed && connection !== "auth-error" ? (
+        <Section title="Evolução compartilhada">
+          <Skeleton format="detail" />
+        </Section>
+      ) : null}
+      {visible ? (
         <EncounterTranscripts
           hub={hub}
           patientId={patientId}
@@ -466,7 +490,21 @@ function CaptureWorkspace({ hub, user, encounterId, patientId, back, open }: Cap
           feed={feed}
           editable
         />
-      )}
+      ) : allowed && connection !== "auth-error" ? (
+        <Section title="Transcrição">
+          <Skeleton format="list" rows={2} />
+        </Section>
+      ) : null}
     </Screen>
   );
 }
+
+const captureStyles = StyleSheet.create({
+  elapsedSlot: { minHeight: 24, justifyContent: "center" },
+  elapsed: {
+    fontSize: 16,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    minWidth: 56,
+  },
+});

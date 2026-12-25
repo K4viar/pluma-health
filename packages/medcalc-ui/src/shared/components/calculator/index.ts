@@ -15,6 +15,7 @@ export { CalculatorCheckItem } from "./CalculatorCheckItem";
 export { CalculatorDateInput } from "./CalculatorDateInput";
 export { CalculatorDateTimeInput } from "./CalculatorDateTimeInput";
 export { CalculatorEmptyState } from "./CalculatorEmptyState";
+export { CalculatorLoadingInline, CalculatorLoadingPanel } from "./CalculatorLoading";
 export { CalculatorField } from "./CalculatorField";
 export { CalculatorGrid } from "./CalculatorGrid";
 export { CalculatorMetricCard } from "./CalculatorMetricCard";

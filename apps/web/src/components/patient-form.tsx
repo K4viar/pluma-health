@@ -25,13 +25,18 @@ export const validPatientBirthDate = Schema.is(createPatientInputSchema.fields.d
 export function PatientForm({
   form,
   setForm,
+  minimal = false,
+  ageYears,
 }: {
   form: CreatePatientInput;
   setForm: (next: CreatePatientInput) => void;
+  // Quick registration: identity only (name, birth, sex/gender, CPF).
+  // Contact/address/notes live in the Cadastro tab, not in this step.
+  minimal?: boolean;
+  ageYears?: number | null;
 }) {
   return (
     <div className="grid gap-3">
-      <p className="text-sm text-clinical-muted">Preencha nome completo, nascimento e CPF.</p>
       <Field label="Nome completo">
         <Input
           value={form.fullName}
@@ -46,6 +51,15 @@ export function PatientForm({
           label="Nascimento"
           value={form.dateOfBirth}
           required
+          helperText={
+            minimal ? (
+              <span className="block min-h-4">
+                {ageYears !== null && ageYears !== undefined && ageYears >= 0
+                  ? `Idade: ${ageYears} anos`
+                  : "\u00a0"}
+              </span>
+            ) : undefined
+          }
           error={
             form.dateOfBirth && !validPatientBirthDate(form.dateOfBirth)
               ? "Informe uma data de nascimento válida até hoje."
@@ -86,33 +100,37 @@ export function PatientForm({
           </span>
         ) : null}
       </Field>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Telefone">
-          <Input
-            value={form.phone}
-            onChange={(event) => setForm({ ...form, phone: event.target.value })}
-          />
-        </Field>
-        <Field label="E-mail">
-          <Input
-            value={form.email}
-            type="email"
-            onChange={(event) => setForm({ ...form, email: event.target.value })}
-          />
-        </Field>
-      </div>
-      <Field label="Endereço">
-        <Textarea
-          value={form.address}
-          onChange={(event) => setForm({ ...form, address: event.target.value })}
-        />
-      </Field>
-      <Field label="Notas/alertas">
-        <Textarea
-          value={form.notes}
-          onChange={(event) => setForm({ ...form, notes: event.target.value })}
-        />
-      </Field>
+      {!minimal ? (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Telefone">
+              <Input
+                value={form.phone}
+                onChange={(event) => setForm({ ...form, phone: event.target.value })}
+              />
+            </Field>
+            <Field label="E-mail">
+              <Input
+                value={form.email}
+                type="email"
+                onChange={(event) => setForm({ ...form, email: event.target.value })}
+              />
+            </Field>
+          </div>
+          <Field label="Endereço">
+            <Textarea
+              value={form.address}
+              onChange={(event) => setForm({ ...form, address: event.target.value })}
+            />
+          </Field>
+          <Field label="Notas/alertas">
+            <Textarea
+              value={form.notes}
+              onChange={(event) => setForm({ ...form, notes: event.target.value })}
+            />
+          </Field>
+        </>
+      ) : null}
     </div>
   );
 }

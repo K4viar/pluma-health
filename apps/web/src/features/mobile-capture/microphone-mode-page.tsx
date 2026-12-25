@@ -331,7 +331,9 @@ export function MicrophoneModePage() {
                 )}
                 {mic.localBusy ? (
                   <p className="text-[11px] text-clinical-muted tabular-nums">
-                    {mic.voiceState.acked} quadros confirmados · {mic.voiceState.queued} na fila
+                    {mic.voiceState.queued > 20
+                      ? "Envio do áudio atrasado — verifique a conexão"
+                      : "Áudio conectado"}
                   </p>
                 ) : null}
               </div>

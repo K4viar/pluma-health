@@ -11,11 +11,13 @@ import {
   type RxCatalogOrigin,
 } from "@pluma/client-runtime/rx-library";
 import type { RxProtocol } from "@pluma/contracts/rx/protocol";
-import { useToast } from "@pluma/ui";
+import { PulseOnChange, useToast } from "@pluma/ui";
+import { rowActivationHandler } from "../../components/ui/clickable-row";
 import { AlertTriangle, BookOpen, Copy, Search, Star } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ListSkeleton } from "../../components/page-skeleton";
+import { ErrorNotice } from "../ui-feedback";
 import {
   Badge,
   Button,
@@ -85,19 +87,7 @@ export function RxProtocolsSection() {
   return (
     <section aria-label="Protocolos e anotações de prescrição" className="grid gap-4">
       <Panel className="grid gap-4">
-        <SectionHeader
-          title="Protocolos e anotações de prescrição"
-          description="Acervo organizado de protocolos de referência e protocolos validados para consulta rápida e suporte à prescrição."
-          action={
-            catalog.isSuccess ? (
-              <div className="flex flex-wrap gap-1.5">
-                <Badge tone="blue">{all.length} protocolos</Badge>
-                <Badge tone="amber">{referenceCount} referência</Badge>
-                <Badge tone="green">{validatedCount} validados</Badge>
-              </div>
-            ) : null
-          }
-        />
+        <SectionHeader title="Protocolos e anotações de prescrição" />
 
         <fieldset className="flex flex-wrap gap-1.5 border-0 p-0">
           <legend className="sr-only">Origem dos protocolos</legend>
@@ -106,7 +96,7 @@ export function RxProtocolsSection() {
               ["", `Todos (${all.length})`],
               ["reference", `Referência (${referenceCount})`],
               ["validated", `Validados (${validatedCount})`],
-              ["favorites", `Favoritos (${favoritesCount})`],
+              ["favorites", "Favoritos"],
             ] as const
           ).map(([id, label]) => (
             <Button
@@ -115,9 +105,16 @@ export function RxProtocolsSection() {
               size="sm"
               variant={mode === id ? "primary" : "secondary"}
               aria-pressed={mode === id}
+              aria-label={id === "favorites" ? `Favoritos (${favoritesCount})` : undefined}
               onClick={() => setMode(id)}
             >
-              {label}
+              {id === "favorites" ? (
+                <>
+                  Favoritos (<PulseOnChange value={favoritesCount}>{favoritesCount}</PulseOnChange>)
+                </>
+              ) : (
+                label
+              )}
             </Button>
           ))}
         </fieldset>
@@ -183,14 +180,28 @@ export function RxProtocolsSection() {
           <ListSkeleton rows={6} />
         </Panel>
       ) : catalog.error ? (
-        <Panel>
-          <p role="alert" className="text-sm text-clinical-danger-ink">
-            {catalog.error.message}
-          </p>
-        </Panel>
+        <ErrorNotice
+          error={catalog.error}
+          message="Não foi possível carregar os protocolos de prescrição."
+          onRetry={() => void catalog.refetch()}
+        />
       ) : matches.length === 0 ? (
         <Panel>
-          <EmptyState>Nenhum protocolo corresponde aos filtros selecionados.</EmptyState>
+          <EmptyState>
+            <p>Nenhum protocolo corresponde aos filtros selecionados.</p>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setMode("");
+                setSetting("");
+                setSpecialty("");
+                setQuery("");
+                setDrug("");
+              }}
+            >
+              Limpar filtros
+            </Button>
+          </EmptyState>
         </Panel>
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(280px,0.88fr)_1.4fr]">
@@ -202,7 +213,7 @@ export function RxProtocolsSection() {
               {query || drug || setting || specialty || mode ? (
                 <button
                   type="button"
-                  className="text-clinical-primary underline underline-offset-2"
+                  className="inline-flex min-h-10 items-center text-clinical-primary underline underline-offset-2"
                   onClick={() => {
                     setMode("");
                     setSetting("");
@@ -222,7 +233,8 @@ export function RxProtocolsSection() {
                 return (
                   <div
                     key={protocol.protocolId}
-                    className={`flex items-start gap-2 rounded-lg border p-2.5 transition-colors ${
+                    onClick={rowActivationHandler(() => setSelectedId(protocol.protocolId))}
+                    className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 transition-colors focus-within:ring-2 focus-within:ring-clinical-primary/40 ${
                       active
                         ? "border-clinical-primary bg-clinical-surface-subtle"
                         : "border-clinical-border bg-clinical-surface hover:border-clinical-border-strong"
@@ -242,9 +254,9 @@ export function RxProtocolsSection() {
                         <span>·</span>
                         <span>{rxSettingLabel(protocol.careSetting)}</span>
                         {protocol.issuanceEligible ? (
-                          <Badge tone="green">Validado</Badge>
+                          <span>Validado</span>
                         ) : (
-                          <Badge tone="slate">Referência</Badge>
+                          <Badge tone="amber">Referência</Badge>
                         )}
                       </span>
                     </button>
@@ -252,7 +264,7 @@ export function RxProtocolsSection() {
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-8 w-8 shrink-0 px-0"
+                      className="size-10 shrink-0 px-0 lg:size-8"
                       aria-label={
                         favorite
                           ? `Remover ${protocol.name} dos favoritos`
@@ -309,26 +321,28 @@ function ProtocolReader({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold text-clinical-text">{protocol.name}</h2>
             {protocol.issuanceEligible ? (
-              <Badge tone="green">Protocolo validado</Badge>
+              <span className="text-sm text-clinical-muted">Protocolo validado</span>
             ) : (
               <Badge tone="amber">Acervo clínico · Revisão obrigatória</Badge>
             )}
           </div>
           <p className="text-sm text-clinical-muted">{protocol.indications}</p>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-clinical-muted">
-            <Badge tone="slate">{rxSettingLabel(protocol.careSetting)}</Badge>
-            {protocol.specialties.map((specialty) => (
-              <Badge key={specialty} tone="blue">
-                {specialty}
-              </Badge>
-            ))}
-            <span>{rxAuditLabel(protocol)}</span>
-          </div>
+          <p className="text-xs text-clinical-muted">
+            {[rxSettingLabel(protocol.careSetting), ...protocol.specialties, rxAuditLabel(protocol)]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={onToggleFavorite}>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-pressed={favorite}
+            onClick={onToggleFavorite}
+          >
             <Star size={14} className={favorite ? "fill-current text-clinical-warning" : ""} />
-            {favorite ? "Favorito" : "Favoritar"}
+            {favorite ? "Remover dos favoritos" : "Favoritar"}
           </Button>
           <Button
             type="button"
@@ -392,12 +406,16 @@ function ProtocolReader({
                     Copiar
                   </Button>
                 </div>
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  {option.dosage ? <Badge tone="green">Dose: {option.dosage}</Badge> : null}
-                  {option.route ? <Badge tone="blue">Via: {option.route}</Badge> : null}
-                  {option.frequency ? <Badge tone="slate">{option.frequency}</Badge> : null}
-                  {option.duration ? <Badge tone="slate">{option.duration}</Badge> : null}
-                </div>
+                <p className="text-xs text-clinical-muted">
+                  {[
+                    option.dosage ? `Dose: ${option.dosage}` : null,
+                    option.route ? `Via: ${option.route}` : null,
+                    option.frequency,
+                    option.duration,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
                 {option.instructions ? (
                   <p className="text-xs text-clinical-text">{option.instructions}</p>
                 ) : null}
@@ -440,13 +458,7 @@ function ProtocolReader({
           <h3 className="text-xs font-semibold uppercase tracking-wide text-clinical-muted">
             Termos que acionam sugestão na consulta
           </h3>
-          <div className="flex flex-wrap gap-1.5">
-            {protocol.keywords.map((keyword) => (
-              <Badge key={keyword} tone="slate">
-                {keyword}
-              </Badge>
-            ))}
-          </div>
+          <p className="text-sm text-clinical-muted">{protocol.keywords.join(", ")}</p>
         </div>
       ) : null}
 

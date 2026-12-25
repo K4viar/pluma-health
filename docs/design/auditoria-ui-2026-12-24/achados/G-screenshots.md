@@ -13,85 +13,86 @@ NODE_PATH=$PWD/node_modules PLUMA_TEST_API_URL=http://127.0.0.1:18878 \
 NODE_PATH=$PWD/node_modules PLUMA_TEST_API_URL=http://127.0.0.1:18878 \
   bun ./node_modules/@playwright/test/cli.js test --config ../playwright.capture.config.ts capture2 capture3
 ```
+
 Specs em `~/workspace/pluma-ui-auditoria/capture/`; config em `~/workspace/pluma-ui-auditoria/playwright.capture.config.ts` (mesmos envs do `playwright.config.ts` do repo: `PLUMA_DISABLE_OS_KEYRING=1`, telemetria desligada). Bun local é 1.4.4 (repo fixa 1.5.0) e funcionou. Servidores foram encerrados ao fim de cada run pelo próprio Playwright (portas 18878/15174 livres no fim).
 
 ## Screenshots capturados
 
-| Arquivo | Estado | Rota | Viewport |
-|---|---|---|---|
-| `01-gate-inicial.png` | gate inicial (sem cofre) -> / | `/` | 1440x900 |
-| `02-setup-criar-cofre.png` | setup: criar cofre (formulário vazio) | `/setup` | 1440x900 |
-| `03-login.png` | login após setup (sessão bloqueada) | `/login` | 1440x900 |
-| `04-dashboard-vazio.png` | dashboard / Painel do dia (vazio) | `/` | 1440x900 |
-| `05-agenda.png` | agenda (visão padrão, vazia) | `/agenda` | 1440x900 |
-| `06-agenda-semana.png` | agenda visão Semana | `/agenda?date=2026-12-24` | 1440x900 |
-| `07-pacientes-vazio.png` | pacientes (lista vazia / estado vazio) | `/patients` | 1440x900 |
-| `08-atendimentos.png` | atendimentos (vazio) | `/encounters` | 1440x900 |
-| `09-biblioteca.png` | biblioteca | `/library` | 1440x900 |
-| `10-chat.png` | chat / assistente | `/chat` | 1440x900 |
-| `11-pendencias.png` | pendências | `/pending` | 1440x900 |
-| `12-medcalc-hub.png` | MedCalc hub | `/calculators` | 1440x900 |
-| `13-medcalc-calculadora.png` | MedCalc calculadora: /calculators/about | `/calculators/about` | 1440x900 |
-| `14-configuracoes.png` | configurações (topo) | `/settings` | 1440x900 |
-| `15-configuracoes-meio.png` | configurações (meio da página) | `/settings` | 1440x900 |
-| `16-configuracoes-fim.png` | configurações (fim da página) | `/settings` | 1440x900 |
-| `17-auditoria.png` | auditoria | `/audit` | 1440x900 |
-| `18-cofre.png` | cofre / vault | `/vault/patients` | 1440x900 |
-| `19-dashboard-volta.png` | dashboard (antes da palette) | `/` | 1440x900 |
-| `20-command-palette.png` | command palette aberta (Ctrl+K) | `/` | 1440x900 |
-| `21-modal-novo-paciente.png` | modal/drawer novo paciente | `/patients` | 1440x900 |
-| `22-prontuario-resumo.png` | prontuário: aba Resumo (paciente novo) | `/patients/:id` | 1440x900 |
-| `23-prontuario-linha.png` | prontuário: aba Linha do tempo | `/patients/:id?tab=linha` | 1440x900 |
-| `24-prontuario-consulta.png` | prontuário: aba Consulta | `/patients/:id?tab=consulta` | 1440x900 |
-| `25-prontuario-receitas.png` | prontuário: aba Receitas | `/patients/:id?tab=receitas` | 1440x900 |
-| `26-prontuario-exames.png` | prontuário: aba Exames | `/patients/:id?tab=exames` | 1440x900 |
-| `27-prontuario-atestados.png` | prontuário: aba Atestados | `/patients/:id?tab=atestados` | 1440x900 |
-| `28-prontuario-revisoes.png` | prontuário: aba Revisões | `/patients/:id?tab=revisoes` | 1440x900 |
-| `29-consulta-iniciada.png` | consulta: atendimento iniciado | `/patients/:id?tab=consulta` | 1440x900 |
-| `30-consulta-scroll.png` | consulta: atendimento (scroll) | `/patients/:id?tab=consulta` | 1440x900 |
-| `31-pacientes-com-paciente.png` | pacientes (com 1 paciente) | `/patients` | 1440x900 |
-| `32-dashboard-com-dados.png` | dashboard (após criar paciente/atendimento) | `/` | 1440x900 |
-| `33-atendimentos-com-dados.png` | atendimentos (após iniciar) | `/encounters` | 1440x900 |
-| `34-carregamento.png` | carregamento forçado (API atrasada 2,5s) | `/patients` | 1440x900 |
-| `40-mobile-dashboard.png` | mobile: dashboard | `/` | 390x844 |
-| `41-mobile-agenda.png` | mobile: agenda | `/agenda` | 390x844 |
-| `42-mobile-pacientes.png` | mobile: pacientes | `/patients` | 390x844 |
-| `43-mobile-medcalc.png` | mobile: MedCalc hub | `/calculators` | 390x844 |
-| `44-mobile-configuracoes.png` | mobile: configurações | `/settings` | 390x844 |
-| `45-mobile-prontuario.png` | mobile: prontuário resumo | `/patients/:id` | 390x844 |
-| `50-dark-dashboard.png` | dark mode: dashboard | `/` | 1440x900 |
-| `51-dark-pacientes.png` | dark mode: pacientes | `/patients` | 1440x900 |
-| `60-gate-cofre-trancado.png` | gate: cofre local trancado (senha mestra) | `/login` | 1440x900 |
-| `60b-login-erro.png` | login com senha errada (estado de erro) | `/login` | 1440x900 |
-| `61-medcalc-calculadora-real.png` | MedCalc calculadora /calculators/acute-appendicitis-risk?tool=appendicitis-risk | `/calculators/acute-appendicitis-risk?tool=appendicitis-risk` | 1440x900 |
-| `62-medcalc-calculadora-scroll.png` | MedCalc calculadora (scroll) | `/calculators/acute-appendicitis-risk?tool=appendicitis-risk` | 1440x900 |
-| `63-medcalc-about.png` | MedCalc sobre | `/calculators/about` | 1440x900 |
-| `64-agenda-dia.png` | agenda visão Dia | `/agenda?date=2026-12-24` | 1440x900 |
-| `64-agenda-semana.png` | agenda visão Semana | `/agenda?date=2026-12-24` | 1440x900 |
-| `64-agenda-mes.png` | agenda visão Mês | `/agenda?date=2026-12-24` | 1440x900 |
-| `65-agenda-novo-agendamento.png` | agenda: novo agendamento (modal/drawer) | `/agenda?date=2026-12-24` | 1440x900 |
-| `66-biblioteca-prompts.png` | biblioteca: prompts/modelos | `/library/prompts` | 1440x900 |
-| `67-chat-lista.png` | chat: lista de conversas | `/chat/list` | 1440x900 |
-| `68-configuracoes-lixeira.png` | configurações: lixeira | `/settings/trash` | 1440x900 |
-| `69-pareamento.png` | pareamento de dispositivo | `/` | 1440x900 |
-| `70-microfone.png` | microfone / captura móvel | `/microphone` | 1440x900 |
-| `71-pacientes-busca-vazia.png` | pacientes: busca sem resultado | `/patients` | 1440x900 |
-| `72-menu-novo.png` | menu Novo aberto | `/` | 1440x900 |
-| `73-command-palette-busca.png` | command palette com busca 'paciente' | `/` | 1440x900 |
-| `74-consulta-retomada.png` | consulta retomada (atendimento em andamento) | `/patients/:id?tab=consulta` | 1440x900 |
-| `75-sessao-bloqueada.png` | sessão bloqueada (gate de desbloqueio) | `/login` | 1440x900 |
-| `80-prontuario-resumo-carregado.png` | prontuário Resumo (carregado) | `/patients/:id` | 1440x900 |
-| `81-prontuario-linha-carregada.png` | prontuário aba Linha do tempo (carregada) | `/patients/:id?tab=linha` | 1440x900 |
-| `82-prontuario-consulta-carregada.png` | prontuário aba Consulta (carregada) | `/patients/:id?tab=consulta` | 1440x900 |
-| `83-prontuario-receitas-carregadas.png` | prontuário aba Receitas (carregada) | `/patients/:id?tab=receitas` | 1440x900 |
-| `84-prontuario-exames-carregados.png` | prontuário aba Exames (carregada) | `/patients/:id?tab=exames` | 1440x900 |
-| `85-prontuario-atestados-carregados.png` | prontuário aba Atestados (carregada) | `/patients/:id?tab=atestados` | 1440x900 |
-| `86-prontuario-revisoes-carregadas.png` | prontuário aba Revisões (carregada) | `/patients/:id?tab=revisoes` | 1440x900 |
-| `87-prontuario-cadastro.png` | prontuário aba Cadastro (carregada) | `/patients/:id?tab=cadastro` | 1440x900 |
-| `88-atendimento-iniciado.png` | atendimento iniciado (formulário da consulta) | `/patients/:id?tab=consulta` | 1440x900 |
-| `89-atendimento-scroll.png` | atendimento iniciado (scroll 800) | `/patients/:id?tab=consulta` | 1440x900 |
-| `90-atendimento-fim.png` | atendimento iniciado (fim da página) | `/patients/:id?tab=consulta` | 1440x900 |
-| `91-omni-aberto.png` | Omni aberto no prontuário | `/patients/:id?tab=consulta` | 1440x900 |
+| Arquivo                                  | Estado                                                                          | Rota                                                          | Viewport |
+| ---------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------- |
+| `01-gate-inicial.png`                    | gate inicial (sem cofre) -> /                                                   | `/`                                                           | 1440x900 |
+| `02-setup-criar-cofre.png`               | setup: criar cofre (formulário vazio)                                           | `/setup`                                                      | 1440x900 |
+| `03-login.png`                           | login após setup (sessão bloqueada)                                             | `/login`                                                      | 1440x900 |
+| `04-dashboard-vazio.png`                 | dashboard / Painel do dia (vazio)                                               | `/`                                                           | 1440x900 |
+| `05-agenda.png`                          | agenda (visão padrão, vazia)                                                    | `/agenda`                                                     | 1440x900 |
+| `06-agenda-semana.png`                   | agenda visão Semana                                                             | `/agenda?date=2026-12-24`                                     | 1440x900 |
+| `07-pacientes-vazio.png`                 | pacientes (lista vazia / estado vazio)                                          | `/patients`                                                   | 1440x900 |
+| `08-atendimentos.png`                    | atendimentos (vazio)                                                            | `/encounters`                                                 | 1440x900 |
+| `09-biblioteca.png`                      | biblioteca                                                                      | `/library`                                                    | 1440x900 |
+| `10-chat.png`                            | chat / assistente                                                               | `/chat`                                                       | 1440x900 |
+| `11-pendencias.png`                      | pendências                                                                      | `/pending`                                                    | 1440x900 |
+| `12-medcalc-hub.png`                     | MedCalc hub                                                                     | `/calculators`                                                | 1440x900 |
+| `13-medcalc-calculadora.png`             | MedCalc calculadora: /calculators/about                                         | `/calculators/about`                                          | 1440x900 |
+| `14-configuracoes.png`                   | configurações (topo)                                                            | `/settings`                                                   | 1440x900 |
+| `15-configuracoes-meio.png`              | configurações (meio da página)                                                  | `/settings`                                                   | 1440x900 |
+| `16-configuracoes-fim.png`               | configurações (fim da página)                                                   | `/settings`                                                   | 1440x900 |
+| `17-auditoria.png`                       | auditoria                                                                       | `/audit`                                                      | 1440x900 |
+| `18-cofre.png`                           | cofre / vault                                                                   | `/vault/patients`                                             | 1440x900 |
+| `19-dashboard-volta.png`                 | dashboard (antes da palette)                                                    | `/`                                                           | 1440x900 |
+| `20-command-palette.png`                 | command palette aberta (Ctrl+K)                                                 | `/`                                                           | 1440x900 |
+| `21-modal-novo-paciente.png`             | modal/drawer novo paciente                                                      | `/patients`                                                   | 1440x900 |
+| `22-prontuario-resumo.png`               | prontuário: aba Resumo (paciente novo)                                          | `/patients/:id`                                               | 1440x900 |
+| `23-prontuario-linha.png`                | prontuário: aba Linha do tempo                                                  | `/patients/:id?tab=linha`                                     | 1440x900 |
+| `24-prontuario-consulta.png`             | prontuário: aba Consulta                                                        | `/patients/:id?tab=consulta`                                  | 1440x900 |
+| `25-prontuario-receitas.png`             | prontuário: aba Receitas                                                        | `/patients/:id?tab=receitas`                                  | 1440x900 |
+| `26-prontuario-exames.png`               | prontuário: aba Exames                                                          | `/patients/:id?tab=exames`                                    | 1440x900 |
+| `27-prontuario-atestados.png`            | prontuário: aba Atestados                                                       | `/patients/:id?tab=atestados`                                 | 1440x900 |
+| `28-prontuario-revisoes.png`             | prontuário: aba Revisões                                                        | `/patients/:id?tab=revisoes`                                  | 1440x900 |
+| `29-consulta-iniciada.png`               | consulta: atendimento iniciado                                                  | `/patients/:id?tab=consulta`                                  | 1440x900 |
+| `30-consulta-scroll.png`                 | consulta: atendimento (scroll)                                                  | `/patients/:id?tab=consulta`                                  | 1440x900 |
+| `31-pacientes-com-paciente.png`          | pacientes (com 1 paciente)                                                      | `/patients`                                                   | 1440x900 |
+| `32-dashboard-com-dados.png`             | dashboard (após criar paciente/atendimento)                                     | `/`                                                           | 1440x900 |
+| `33-atendimentos-com-dados.png`          | atendimentos (após iniciar)                                                     | `/encounters`                                                 | 1440x900 |
+| `34-carregamento.png`                    | carregamento forçado (API atrasada 2,5s)                                        | `/patients`                                                   | 1440x900 |
+| `40-mobile-dashboard.png`                | mobile: dashboard                                                               | `/`                                                           | 390x844  |
+| `41-mobile-agenda.png`                   | mobile: agenda                                                                  | `/agenda`                                                     | 390x844  |
+| `42-mobile-pacientes.png`                | mobile: pacientes                                                               | `/patients`                                                   | 390x844  |
+| `43-mobile-medcalc.png`                  | mobile: MedCalc hub                                                             | `/calculators`                                                | 390x844  |
+| `44-mobile-configuracoes.png`            | mobile: configurações                                                           | `/settings`                                                   | 390x844  |
+| `45-mobile-prontuario.png`               | mobile: prontuário resumo                                                       | `/patients/:id`                                               | 390x844  |
+| `50-dark-dashboard.png`                  | dark mode: dashboard                                                            | `/`                                                           | 1440x900 |
+| `51-dark-pacientes.png`                  | dark mode: pacientes                                                            | `/patients`                                                   | 1440x900 |
+| `60-gate-cofre-trancado.png`             | gate: cofre local trancado (senha mestra)                                       | `/login`                                                      | 1440x900 |
+| `60b-login-erro.png`                     | login com senha errada (estado de erro)                                         | `/login`                                                      | 1440x900 |
+| `61-medcalc-calculadora-real.png`        | MedCalc calculadora /calculators/acute-appendicitis-risk?tool=appendicitis-risk | `/calculators/acute-appendicitis-risk?tool=appendicitis-risk` | 1440x900 |
+| `62-medcalc-calculadora-scroll.png`      | MedCalc calculadora (scroll)                                                    | `/calculators/acute-appendicitis-risk?tool=appendicitis-risk` | 1440x900 |
+| `63-medcalc-about.png`                   | MedCalc sobre                                                                   | `/calculators/about`                                          | 1440x900 |
+| `64-agenda-dia.png`                      | agenda visão Dia                                                                | `/agenda?date=2026-12-24`                                     | 1440x900 |
+| `64-agenda-semana.png`                   | agenda visão Semana                                                             | `/agenda?date=2026-12-24`                                     | 1440x900 |
+| `64-agenda-mes.png`                      | agenda visão Mês                                                                | `/agenda?date=2026-12-24`                                     | 1440x900 |
+| `65-agenda-novo-agendamento.png`         | agenda: novo agendamento (modal/drawer)                                         | `/agenda?date=2026-12-24`                                     | 1440x900 |
+| `66-biblioteca-prompts.png`              | biblioteca: prompts/modelos                                                     | `/library/prompts`                                            | 1440x900 |
+| `67-chat-lista.png`                      | chat: lista de conversas                                                        | `/chat/list`                                                  | 1440x900 |
+| `68-configuracoes-lixeira.png`           | configurações: lixeira                                                          | `/settings/trash`                                             | 1440x900 |
+| `69-pareamento.png`                      | pareamento de dispositivo                                                       | `/`                                                           | 1440x900 |
+| `70-microfone.png`                       | microfone / captura móvel                                                       | `/microphone`                                                 | 1440x900 |
+| `71-pacientes-busca-vazia.png`           | pacientes: busca sem resultado                                                  | `/patients`                                                   | 1440x900 |
+| `72-menu-novo.png`                       | menu Novo aberto                                                                | `/`                                                           | 1440x900 |
+| `73-command-palette-busca.png`           | command palette com busca 'paciente'                                            | `/`                                                           | 1440x900 |
+| `74-consulta-retomada.png`               | consulta retomada (atendimento em andamento)                                    | `/patients/:id?tab=consulta`                                  | 1440x900 |
+| `75-sessao-bloqueada.png`                | sessão bloqueada (gate de desbloqueio)                                          | `/login`                                                      | 1440x900 |
+| `80-prontuario-resumo-carregado.png`     | prontuário Resumo (carregado)                                                   | `/patients/:id`                                               | 1440x900 |
+| `81-prontuario-linha-carregada.png`      | prontuário aba Linha do tempo (carregada)                                       | `/patients/:id?tab=linha`                                     | 1440x900 |
+| `82-prontuario-consulta-carregada.png`   | prontuário aba Consulta (carregada)                                             | `/patients/:id?tab=consulta`                                  | 1440x900 |
+| `83-prontuario-receitas-carregadas.png`  | prontuário aba Receitas (carregada)                                             | `/patients/:id?tab=receitas`                                  | 1440x900 |
+| `84-prontuario-exames-carregados.png`    | prontuário aba Exames (carregada)                                               | `/patients/:id?tab=exames`                                    | 1440x900 |
+| `85-prontuario-atestados-carregados.png` | prontuário aba Atestados (carregada)                                            | `/patients/:id?tab=atestados`                                 | 1440x900 |
+| `86-prontuario-revisoes-carregadas.png`  | prontuário aba Revisões (carregada)                                             | `/patients/:id?tab=revisoes`                                  | 1440x900 |
+| `87-prontuario-cadastro.png`             | prontuário aba Cadastro (carregada)                                             | `/patients/:id?tab=cadastro`                                  | 1440x900 |
+| `88-atendimento-iniciado.png`            | atendimento iniciado (formulário da consulta)                                   | `/patients/:id?tab=consulta`                                  | 1440x900 |
+| `89-atendimento-scroll.png`              | atendimento iniciado (scroll 800)                                               | `/patients/:id?tab=consulta`                                  | 1440x900 |
+| `90-atendimento-fim.png`                 | atendimento iniciado (fim da página)                                            | `/patients/:id?tab=consulta`                                  | 1440x900 |
+| `91-omni-aberto.png`                     | Omni aberto no prontuário                                                       | `/patients/:id?tab=consulta`                                  | 1440x900 |
 
 ## Observações de captura (relevantes para a auditoria)
 
@@ -110,4 +111,3 @@ Specs em `~/workspace/pluma-ui-auditoria/capture/`; config em `~/workspace/pluma
 - **Assinatura digital / VIDaaS / SERPRO, backup/restauração, importação de PDF**: fluxos que pedem credencial, arquivo ou confirmação destrutiva; não executados.
 - **Erros de rede/servidor** além do login errado (`60b`): não forçados.
 - **Android/Electron**: só web (Electron renderiza a mesma web; Android é cliente separado, fora deste run).
-

@@ -1,12 +1,13 @@
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import type { PendingItem } from "@pluma/contracts/clinical/workspace-ops";
-import { useToast } from "@pluma/ui";
-import { Link } from "@tanstack/react-router";
+import { RollingNumber, useToast } from "@pluma/ui";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ListTodo, Plus, Trash2, Undo2 } from "lucide-react";
+import { Check, Plus, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
-import { ListSkeleton } from "../../components/page-skeleton";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { Badge, Button, EmptyState, Input, Select } from "../../components/ui/primitives";
+import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
 import { getPatient, getSession, queryKeys } from "../../lib/api";
 import {
   type PendingScope,
@@ -23,9 +24,19 @@ const scopes = [
   ["area", "Da minha área"],
   ["all", "Todas"],
 ] as const;
-const priorityTone = { low: "slate", medium: "amber", high: "red" } as const;
+function overdueLabel(item: PendingItem): string | null {
+  if (item.status !== "open" || !item.dueAt) return null;
+  const elapsed = Date.now() - new Date(item.dueAt).getTime();
+  if (!(elapsed > 0)) return null;
+  const hours = Math.floor(elapsed / 3_600_000);
+  if (hours < 1) return "Vencida há menos de 1 hora";
+  if (hours < 24) return `Vencida há ${hours} ${hours === 1 ? "hora" : "horas"}`;
+  const days = Math.floor(hours / 24);
+  return `Vencida há ${days} ${days === 1 ? "dia" : "dias"}`;
+}
 
 export function PendingPage({ patientId }: { patientId?: string | undefined } = {}) {
+  const navigate = useNavigate();
   const { toast } = useToast();
   const [scope, setScope] = useState<PendingScope>(patientId ? "all" : "mine");
   const [status, setStatus] = useState<PendingItem["status"]>("open");
@@ -69,9 +80,38 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
       workspaceApi.listPending({ scope, status, search: term, ...patientFilter }, signal),
     enabled: status === "done" || Boolean(term),
     refetchInterval: workspaceRefresh,
+    // Keep previous cards while searching/filtering; never across epoch,
+    // scope, status or patient (key: private, epoch, workspace, pending,
+    // scope, status, term, patientId).
+    placeholderData: (previous, previousQuery) => {
+      const k = previousQuery?.queryKey;
+      return k &&
+        k[1] === workspaceKey()[1] &&
+        k[4] === scope &&
+        k[5] === status &&
+        k[7] === (patientId ?? null)
+        ? previous
+        : undefined;
+    },
   });
   const tabQueries = { mine, area, all };
   const list = status === "done" || term ? filtered : tabQueries[scope];
+  const restore = useMutation({
+    mutationFn: (item: PendingItem) => workspaceApi.restore("pendingItem", item.id),
+    onSuccess: () => {
+      toast({ title: "Pendência restaurada.", tone: "success" });
+      return Promise.all([
+        client.invalidateQueries({ queryKey: workspaceKey("pending") }),
+        client.invalidateQueries({ queryKey: workspaceKey("trash") }),
+      ]);
+    },
+    onError: (error) =>
+      toast({
+        title: "Não foi possível restaurar a pendência.",
+        description: error.message,
+        tone: "danger",
+      }),
+  });
   const update = useMutation({
     mutationFn: async ({ item, action }: { item: PendingItem; action: "toggle" | "trash" }) => {
       if (action === "trash")
@@ -82,6 +122,8 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
         });
     },
     onSuccess: (_, { item, action }) => {
+      // Trashing is reversible: execute directly and offer Desfazer in the
+      // toast instead of a confirmation modal.
       toast({
         title:
           action === "trash"
@@ -90,6 +132,14 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
               ? "Pendência concluída."
               : "Pendência reaberta.",
         tone: "success",
+        ...(action === "trash"
+          ? {
+              action: {
+                label: "Desfazer",
+                onClick: () => restore.mutate(item),
+              },
+            }
+          : {}),
       });
       return Promise.all([
         client.invalidateQueries({ queryKey: workspaceKey("pending") }),
@@ -100,10 +150,7 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
   return (
     <div className="grid gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="grid size-12 place-items-center rounded-2xl bg-clinical-accent-surface text-clinical-primary">
-            <ListTodo size={21} />
-          </span>
+        <div>
           <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
             Pendências
           </h1>
@@ -150,7 +197,13 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
             >
               {label}
               <span className="rounded-full bg-clinical-bg/20 px-1.5 py-0.5 text-xs tabular-nums">
-                {tabQueries[value].data?.items.length ?? "–"}
+                {tabQueries[value].data ? (
+                  <>
+                    <RollingNumber value={tabQueries[value].data.items.length} /> em aberto
+                  </>
+                ) : (
+                  "– em aberto"
+                )}
               </span>
             </button>
           ))}
@@ -173,21 +226,20 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
           </Select>
         </div>
       </section>
-      {update.error && (
-        <p role="alert" className="text-sm">
-          {update.error.message}
-        </p>
-      )}
-      {list.error && (
-        <div role="alert" className="text-sm">
-          {list.error.message}{" "}
-          <Button variant="ghost" onClick={() => list.refetch()}>
-            Tentar novamente
-          </Button>
-        </div>
-      )}
-      {list.isPending ? (
-        <ListSkeleton rows={5} />
+      <ErrorNotice
+        error={update.error}
+        message="Não foi possível atualizar a pendência. Ela continua como estava; tente novamente."
+      />
+      <ErrorNotice
+        error={list.error}
+        message="Não foi possível carregar as pendências."
+        onRetry={() => void list.refetch()}
+      />
+      {list.isFetching && list.data ? (
+        <output className="text-xs text-clinical-muted">Atualizando pendências…</output>
+      ) : null}
+      {list.isPending && !list.data ? (
+        <RowsSkeleton label="Carregando pendências" rows={5} rowClassName="min-h-28" />
       ) : !list.error && !list.data?.items.length ? (
         <EmptyState>Nenhuma pendência encontrada.</EmptyState>
       ) : null}
@@ -195,11 +247,29 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
         {list.data?.items.map((item) => (
           <li
             key={item.id}
-            className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4"
+            className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4 ${item.patientId ? clickableRowClass : ""}`}
+            onClick={
+              item.patientId
+                ? rowActivationHandler(
+                    () =>
+                      void navigate({
+                        to: "/patients/$patientId",
+                        params: { patientId: item.patientId as string },
+                      }),
+                  )
+                : undefined
+            }
           >
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <Badge tone={priorityTone[item.priority]}>{priorities[item.priority]}</Badge>
+                {item.priority === "high" ? (
+                  <Badge tone="red">Prioridade alta</Badge>
+                ) : (
+                  <span className="text-xs text-clinical-muted">
+                    Prioridade {priorities[item.priority].toLocaleLowerCase("pt-BR")}
+                  </span>
+                )}
+                {overdueLabel(item) ? <Badge tone="red">{overdueLabel(item)}</Badge> : null}
                 <span className="text-xs text-clinical-muted">{areas[item.area]}</span>
               </div>
               <h2 className="break-words font-semibold">{item.title}</h2>
@@ -209,13 +279,20 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
                 </p>
               )}
               {item.dueAt && (
-                <p className="mt-1 text-sm text-clinical-muted">
+                <p
+                  className={`mt-1 text-sm ${overdueLabel(item) ? "font-medium text-clinical-danger-ink" : "text-clinical-muted"}`}
+                >
                   Prazo: {new Date(item.dueAt).toLocaleString("pt-BR")}
+                </p>
+              )}
+              {item.origin && (
+                <p className="mt-1 text-sm text-clinical-muted">
+                  Exame solicitado — acompanhamento no prontuário, em Exames.
                 </p>
               )}
               {item.patientId && (
                 <Link
-                  className="mt-1 inline-block text-sm text-clinical-primary underline"
+                  className="mt-1 inline-flex min-h-10 items-center text-sm text-clinical-primary underline"
                   to="/patients/$patientId"
                   params={{ patientId: item.patientId }}
                 >
@@ -223,8 +300,8 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
                 </Link>
               )}
             </div>
-            {canWrite && (
-              <div className="flex flex-wrap gap-1">
+            {canWrite && !item.origin && (
+              <div className="flex flex-wrap items-center gap-1">
                 <Button
                   variant="secondary"
                   disabled={update.isPending}
@@ -242,14 +319,17 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
                     </>
                   )}
                 </Button>
+                {/* Kept apart from Concluir so a misclick cannot trash the item. */}
                 <Button
                   variant="ghost"
+                  className="ml-6 text-clinical-danger-ink"
                   aria-label={`Enviar ${item.title} para a lixeira`}
                   title="Enviar para a lixeira"
                   disabled={update.isPending}
                   onClick={() => update.mutate({ item, action: "trash" })}
                 >
                   <Trash2 size={16} />
+                  Lixeira
                 </Button>
               </div>
             )}

@@ -2,7 +2,7 @@ import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encou
 import { labAnalyteLabel, labValueLabel } from "@pluma/client-runtime/lab-review";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import type {
   listCertificates,
   listConsultations,
@@ -11,7 +11,6 @@ import type {
   listPrescriptions,
 } from "../../lib/api";
 import {
-  Badge,
   Button,
   EmptyState,
   Field,
@@ -20,6 +19,7 @@ import {
   SectionHeader,
   Select,
 } from "../../components/ui/primitives";
+import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
 import { certificateLabel, formatDate, formatDateTime } from "./helpers";
 
 export function TimelinePanel({
@@ -41,6 +41,7 @@ export function TimelinePanel({
   acceptedScores: PatientLongitudinalContext["acceptedScores"];
   certificates: Awaited<ReturnType<typeof listCertificates>>["medicalCertificates"];
 }) {
+  const navigate = useNavigate();
   const [typeFilter, setTypeFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(20);
@@ -52,12 +53,14 @@ export function TimelinePanel({
     searchText: string;
     body: ReactNode;
     action?: ReactNode;
+    encounterId?: string;
   }> = [
     ...consultations.map((item) => ({
       id: item.id,
       date: item.consultationDate,
       title: item.title || "Atendimento",
       type: "Consulta",
+      encounterId: item.id,
       action: (
         <Link
           to="/patients/$patientId"
@@ -106,7 +109,12 @@ export function TimelinePanel({
       title: labAnalyteLabel(item.analyte),
       type: "Exame laboratorial",
       searchText: `${labAnalyteLabel(item.analyte)} ${labValueLabel(item.value, item.unit)}`,
-      body: <p>{labValueLabel(item.value, item.unit)}</p>,
+      body: (
+        <p>
+          {item.pendingConflict ? "Versão comum anterior (correções divergentes): " : ""}
+          {labValueLabel(item.value, item.unit)}
+        </p>
+      ),
     })),
     ...acceptedScores.map((item) => ({
       id: item.scoreId,
@@ -140,10 +148,7 @@ export function TimelinePanel({
 
   return (
     <Panel>
-      <SectionHeader
-        title="Linha do tempo"
-        description="Registros clínicos em ordem cronológica, dos mais recentes aos mais antigos."
-      />
+      <SectionHeader title="Linha do tempo" />
       <div className="mb-4 grid gap-3 sm:grid-cols-[12rem_1fr]">
         <Field label="Tipo de registro">
           <Select
@@ -196,11 +201,23 @@ export function TimelinePanel({
           {visibleItems.map((item) => (
             <article
               key={`${item.type}-${item.id}`}
-              className="rounded-md border border-clinical-border bg-clinical-surface p-3"
+              className={`rounded-md border border-clinical-border bg-clinical-surface p-3 ${item.encounterId ? clickableRowClass : ""}`}
+              onClick={
+                item.encounterId
+                  ? rowActivationHandler(
+                      () =>
+                        void navigate({
+                          to: "/patients/$patientId",
+                          params: { patientId },
+                          search: { tab: "consulta", encounterId: item.encounterId as string },
+                        }),
+                    )
+                  : undefined
+              }
             >
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Badge>{item.type}</Badge>
+                  <span className="text-xs font-medium text-clinical-muted">{item.type}</span>
                   <h3 className="min-w-0 break-words text-sm font-semibold text-clinical-text [overflow-wrap:anywhere]">
                     {item.title}
                   </h3>

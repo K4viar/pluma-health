@@ -30,6 +30,7 @@ const recordChangedEntitySchema = Schema.Literals([
   "mcpServer",
   "googleCalendarBinding",
   "prescription",
+  "examOrderItem",
   "examRequest",
   "patientDocument",
   "medicalCertificate",

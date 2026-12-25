@@ -16,6 +16,7 @@ import {
   Panel,
   SectionHeader,
 } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { clinicalApi, queryKeys } from "../../lib/api";
 import { dataSize, LocalResourceProgress, phases } from "./local-resource-progress";
 import { localResourceQuery, workingResource } from "./local-resource-query";
@@ -116,7 +117,7 @@ export function LocalResourcesSection() {
     <Panel>
       <SectionHeader title="Recursos locais" />
       {status.isPending && (
-        <LoadingNotice kind="search">Verificando os recursos deste computador...</LoadingNotice>
+        <RowsSkeleton label="Verificando os recursos deste computador" rows={3} />
       )}
       {status.isError && (
         <div role="alert">
@@ -134,20 +135,28 @@ export function LocalResourcesSection() {
       )}
       {status.data?.supported && (
         <div className="grid gap-4">
-          {working?.job && (
-            <section
-              aria-label="Operação de recurso local em andamento"
-              className="sticky top-11 z-[5] grid gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-2 shadow-sm"
-            >
-              <p className="text-sm font-medium">{functions[working.id].label}</p>
-              <LocalResourceProgress
-                job={working.job}
-                cancel={() => command.mutate({ kind: "cancel", id: working.id })}
-                cancelling={command.isPending || Boolean(status.data.cancelling)}
-                batch={installingAll}
-              />
-            </section>
-          )}
+          {/* Reserved slot: the sticky operation bar never pushes the
+              section when a job starts or finishes. */}
+          <div className="min-h-52">
+            {working?.job ? (
+              <section
+                aria-label="Operação de recurso local em andamento"
+                className="sticky top-11 z-[5] grid gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-2 shadow-sm"
+              >
+                <p className="text-sm font-medium">{functions[working.id].label}</p>
+                <LocalResourceProgress
+                  job={working.job}
+                  cancel={() => command.mutate({ kind: "cancel", id: working.id })}
+                  cancelling={command.isPending || Boolean(status.data.cancelling)}
+                  batch={installingAll}
+                />
+              </section>
+            ) : (
+              <p className="flex min-h-52 items-center rounded-lg border border-dashed border-clinical-border p-3 text-sm text-clinical-muted">
+                Nenhuma operação de recurso local em andamento.
+              </p>
+            )}
+          </div>
           {readyCount > enabledCount && !wait && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3 text-sm">
               <p>
@@ -228,7 +237,7 @@ export function LocalResourcesSection() {
                     command.mutate({ kind: "installAll", ids: failedBatch.map((item) => item.id) })
                   }
                 >
-                  Tentar novamente falhas
+                  Tentar novamente as instalações que falharam
                 </Button>
               )}
             </div>
@@ -294,11 +303,10 @@ export function LocalResourcesSection() {
               </p>
             )}
           </section>
-          {command.error && (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {command.error.message}
-            </p>
-          )}
+          <ErrorNotice
+            error={command.error}
+            message="Não foi possível concluir a operação no recurso local."
+          />
           <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
             <nav
               aria-label="Funções clínicas locais"
@@ -366,11 +374,18 @@ export function LocalResourcesSection() {
               />
             )}
           </div>
-          <StrataCatalog
-            managedAssistantActive={resources.some(
-              (item) => item.id === "assistant" && item.enabled,
-            )}
-          />
+          <details className="rounded-lg border border-clinical-border p-3">
+            <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+              Catálogo Strata
+            </summary>
+            <div className="mt-3">
+              <StrataCatalog
+                managedAssistantActive={resources.some(
+                  (item) => item.id === "assistant" && item.enabled,
+                )}
+              />
+            </div>
+          </details>
           {resources.some((item) => item.id === "assistant" && !item.enabled) && (
             <details className="rounded-lg border border-clinical-border p-3">
               <summary className="cursor-pointer text-sm font-medium">
@@ -439,8 +454,7 @@ function ResourceDetail({
         <p className="text-sm text-clinical-muted">{model}</p>
       </header>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge>{item.installed ? "Instalado" : "Não instalado"}</Badge>
-        {item.installed && <Badge>{label(item)}</Badge>}
+        <span className="text-sm text-clinical-muted">{label(item)}</span>
         {item.update && <Badge>Atualização disponível</Badge>}
       </div>
       <dl className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-x-4 gap-y-1 text-sm">
@@ -525,14 +539,14 @@ function ResourceDetail({
         {item.installed ? (
           <>
             <Button variant="secondary" disabled={wait} onClick={() => run("test")}>
-              Testar
+              Testar recurso
             </Button>
             <Button variant="secondary" disabled={!canChange} onClick={() => run("reinstall")}>
-              Reparar
+              Reparar instalação
             </Button>
             {item.update && (
               <Button disabled={!canChange} onClick={() => run("update")}>
-                Atualizar
+                Atualizar recurso
               </Button>
             )}
             {item.rollback && (
@@ -542,17 +556,18 @@ function ResourceDetail({
             )}
             <Button
               variant="secondary"
-              aria-label="Remover recurso"
+              aria-label={`Remover ${name}`}
               disabled={!canChange}
               onClick={() => setConfirmRemove(true)}
             >
               <Trash2 size={16} aria-hidden="true" />
+              Remover
             </Button>
           </>
         ) : (
           <>
             <Button disabled={wait} onClick={() => run("install")}>
-              Instalar
+              Instalar recurso
             </Button>
             {item.job?.phase === "failed" && (
               <Button variant="secondary" disabled={wait} onClick={() => setConfirmRemove(true)}>

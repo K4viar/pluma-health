@@ -20,6 +20,7 @@ const revisionGroupLabels: Partial<Record<RevisionEntityType, string>> = {
   prescription: "Receitas",
   examRequest: "Solicitações de exames",
   medicalCertificate: "Atestados",
+  patientCarePlan: "Metas e intervenções",
   patientSafetyEntry: "Segurança clínica",
   labResult: "Resultados laboratoriais",
   vitalSigns: "Sinais vitais",
@@ -65,6 +66,7 @@ export function PatientRevisionPanel({
   const options: Array<{ entityType: RevisionEntityType; entityId: string; label: string }> = [
     patientOption,
     summaryOption,
+    { entityType: "patientCarePlan", entityId: patientId, label: "Plano longitudinal" },
     ...vitals.map((row) => ({
       entityType: "vitalSigns" as const,
       entityId: row.id,
@@ -123,10 +125,7 @@ export function PatientRevisionPanel({
   const groups = [...new Set(filtered.map((option) => option.entityType))];
   return (
     <Panel>
-      <SectionHeader
-        title="Revisões clínicas"
-        description="Histórico completo de alterações registradas neste prontuário."
-      />
+      <SectionHeader title="Revisões clínicas" />
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Field label="Buscar registro">
           <Input

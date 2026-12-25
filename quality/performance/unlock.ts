@@ -20,7 +20,7 @@ function publicationProof(vaultPath: string) {
 }
 
 async function measureOpen(page: Page, manifest: ChaoticClinicManifest) {
-  const button = page.getByRole("button", { name: "Abrir cofre", exact: true });
+  const button = page.getByRole("button", { name: "Destrancar cofre", exact: true });
   const admin = manifest.accounts.admin;
   const group = '[role="radiogroup"][aria-label="Perfis locais"]';
   const times: number[] = [];

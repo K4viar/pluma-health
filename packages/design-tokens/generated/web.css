@@ -61,6 +61,14 @@
   --motion-duration-fast: 100ms;
   --motion-duration-normal: 150ms;
   --motion-duration-slow: 210ms;
+  --motion-duration-menu: 140ms;
+  --motion-duration-tabs: 200ms;
+  --motion-duration-collapse: 240ms;
+  --motion-duration-pulse: 300ms;
+  --motion-duration-swap: 180ms;
+  --motion-duration-rolling: 400ms;
+  --motion-duration-checkmark: 600ms;
+  --motion-duration-shake: 300ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);

@@ -1,4 +1,5 @@
-import { Action, ActionRow, Field, Message, Section, SwitchRow } from "../../ui";
+import { Field, Message, Section, SwitchRow } from "../../ui";
+import { Choices } from "../controls";
 import {
   absentDiagnosisDisclosure,
   renewDiagnosisDisclosure,
@@ -33,62 +34,45 @@ export function DiagnosisDisclosureFields({
   };
   return (
     <Section title="Divulgação de diagnóstico/CID">
-      <ActionRow>
-        <Action
-          label="Não incluir"
-          secondary={value.kind !== "absent"}
-          disabled={disabled}
-          onPress={() => choose("absent")}
-        />
-        <Action
-          label="Solicitação expressa"
-          secondary={value.kind !== "requested"}
-          disabled={disabled}
-          onPress={() => choose("requested")}
-        />
-        {!requestOnly && (
-          <>
-            <Action
-              label="Dever legal"
-              secondary={value.kind !== "legal_duty"}
-              disabled={disabled}
-              onPress={() => choose("legal_duty")}
-            />
-            <Action
-              label="Justa causa"
-              secondary={value.kind !== "just_cause"}
-              disabled={disabled}
-              onPress={() => choose("just_cause")}
-            />
-          </>
-        )}
-      </ActionRow>
+      <Choices
+        label="Divulgação de diagnóstico/CID"
+        variant="segmented"
+        disabled={disabled}
+        values={
+          requestOnly
+            ? ([
+                ["absent", "Não incluir"],
+                ["requested", "Solicitação expressa"],
+              ] as const)
+            : ([
+                ["absent", "Não incluir"],
+                ["requested", "Solicitação expressa"],
+                ["legal_duty", "Dever legal"],
+                ["just_cause", "Justa causa"],
+              ] as const)
+        }
+        value={value.kind}
+        change={choose}
+      />
       {value.kind !== "absent" && (
         <>
           {value.kind === "requested" ? (
             <>
-              <ActionRow>
-                <Action
-                  label="Paciente"
-                  secondary={value.requester !== "patient"}
-                  disabled={disabled}
-                  onPress={() =>
-                    onChange({ ...value, requester: "patient", writtenConsentRecorded: false })
-                  }
-                />
-                <Action
-                  label="Representante legal"
-                  secondary={value.requester !== "legal_representative"}
-                  disabled={disabled}
-                  onPress={() =>
-                    onChange({
-                      ...value,
-                      requester: "legal_representative",
-                      writtenConsentRecorded: false,
-                    })
-                  }
-                />
-              </ActionRow>
+              <Choices
+                label="Quem solicitou a divulgação"
+                variant="segmented"
+                disabled={disabled}
+                values={
+                  [
+                    ["patient", "Paciente"],
+                    ["legal_representative", "Representante legal"],
+                  ] as const
+                }
+                value={value.requester}
+                change={(requester) =>
+                  onChange({ ...value, requester, writtenConsentRecorded: false })
+                }
+              />
               <SwitchRow
                 label="Solicitação expressa e concordância escrita registradas"
                 value={value.writtenConsentRecorded}
@@ -363,23 +347,20 @@ export function RichPurposeFields({
               onChange({ ...purpose, summary, minimumNecessaryConfirmed: false })
             }
           />
-          <ActionRow>
-            {(
+          <Choices
+            label="Prioridade do encaminhamento"
+            variant="segmented"
+            disabled={disabled}
+            values={
               [
                 ["not_specified", "Não especificada"],
                 ["routine", "Rotina"],
                 ["urgent", "Urgente"],
               ] as const
-            ).map(([priority, label]) => (
-              <Action
-                key={priority}
-                label={label}
-                secondary={purpose.priority !== priority}
-                disabled={disabled}
-                onPress={() => onChange({ ...purpose, priority })}
-              />
-            ))}
-          </ActionRow>
+            }
+            value={purpose.priority}
+            change={(priority) => onChange({ ...purpose, priority })}
+          />
           <DiagnosisDisclosureFields
             value={purpose.diagnosisDisclosure}
             disabled={disabled}

@@ -33,7 +33,9 @@ export function ResultActions({ text, name }: { text: string; name: string }) {
         />
       </ActionRow>
       <Action variant="ghost" label="Revisar texto do resultado" onPress={() => setPreview(true)} />
-      {copied && <Message>Resultado, entradas utilizadas e referências copiados.</Message>}
+      <View style={{ minHeight: 22 }}>
+        {copied && <Message>Resultado, entradas utilizadas e referências copiados.</Message>}
+      </View>
       {copy.error && (
         <Message error>Não foi possível copiar: {formatUserError(copy.error)}</Message>
       )}

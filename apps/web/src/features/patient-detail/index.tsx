@@ -10,11 +10,13 @@ import {
 } from "@pluma/client-runtime/chart-encounter";
 import { getAccessEpoch, useAccessScope } from "../../lib/access-scope";
 import { ChartCommitGuard, type ClinicalFormTarget } from "./chart-commit-guard";
-import { Skeleton } from "@pluma/ui";
+import { Skeleton, SlidingIndicator } from "@pluma/ui";
 import { consultationAllowsAi } from "@pluma/contracts/consultation";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { ActivityIcon, Panel } from "../../components/ui/primitives";
+import { PanelSkeleton } from "../../components/page-skeleton";
+import { Panel } from "../../components/ui/primitives";
 import { LazySection } from "../../components/lazy-section";
+import { hasOpenModal, shouldOpenQuickDialog } from "../../components/modal-discard";
 import { onlineManager, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -407,8 +409,8 @@ function ScopedPatientDetail({
       if (
         canWrite &&
         contextReady &&
-        (event.ctrlKey || event.metaKey) &&
-        event.key.toLowerCase() === "k"
+        // Never stack the Omni over another open modal (export, safety add…).
+        shouldOpenQuickDialog(event, hasOpenModal(document))
       ) {
         event.preventDefault();
         setOmniOpen(true);
@@ -527,13 +529,18 @@ function ScopedPatientDetail({
         onPreloadOmni={preloadOmniDialog}
       />
       <div
-        className="no-print grid min-w-0 grid-cols-4 gap-0.5 rounded-md border border-clinical-border bg-clinical-surface p-1 md:flex md:flex-wrap md:gap-1"
+        className="no-print relative grid min-w-0 grid-cols-4 gap-0.5 rounded-lg border border-clinical-border bg-clinical-surface p-1 md:flex md:flex-wrap md:gap-1"
         role="tablist"
         aria-label="Seções do prontuário"
       >
+        <SlidingIndicator
+          activeKey={tab}
+          className="rounded-md bg-clinical-surface-subtle ring-1 ring-inset ring-clinical-primary/35"
+        />
         {patientTabs.map(({ id, label }) => (
           <button
             key={id}
+            data-slide-key={id}
             id={`tab-${id}`}
             type="button"
             role="tab"
@@ -541,10 +548,10 @@ function ScopedPatientDetail({
             aria-controls="patient-tab-panel"
             tabIndex={tab === id ? 0 : -1}
             className={[
-              "min-h-11 min-w-0 rounded-md px-1 py-1.5 text-center text-xs font-medium leading-tight break-words md:min-h-9 md:px-2.5 md:whitespace-nowrap transition-[color,border-color] duration-[var(--motion-duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary md:text-[13px]",
+              "relative z-10 min-h-11 min-w-0 rounded-md px-1 py-1.5 text-center text-xs font-medium leading-tight break-words md:min-h-9 md:px-2.5 md:whitespace-nowrap transition-colors duration-[var(--motion-duration-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary md:text-[13px]",
               tab === id
-                ? "bg-clinical-surface-subtle font-semibold text-clinical-primary ring-1 ring-inset ring-clinical-primary/35"
-                : "text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text",
+                ? "font-semibold text-clinical-primary"
+                : "text-clinical-muted hover:text-clinical-text",
             ].join(" ")}
             onClick={() => void selectTab(id)}
             onMouseEnter={() => preloadPatientTab(id)}
@@ -803,7 +810,7 @@ function ScopedPatientDetail({
             )
           ) : null}
           {tab === "cadastro" ? (
-            <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+            <div className="grid min-w-0 max-w-3xl items-start gap-3">
               <PatientEditPanel canWrite={canWrite} patient={patient} onSaved={refreshPatient} />
               <PatientExtendedPanel patient={patient} canWrite={canWrite} />
             </div>
@@ -845,10 +852,9 @@ function DataState({
 }) {
   if (kind === "loading") {
     return (
-      <output className="flex items-center gap-2.5 rounded-md border border-clinical-border bg-clinical-surface p-4 text-sm text-clinical-muted">
-        <ActivityIcon kind="load" size={22} />
-        <span>{message}</span>
-      </output>
+      <div className="rounded-md border border-clinical-border bg-clinical-surface p-4">
+        <PanelSkeleton rows={4} label={message.replace(/\.+$/u, "")} />
+      </div>
     );
   }
   return (
