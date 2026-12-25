@@ -26,7 +26,6 @@ import {
   Field,
   FileInput,
   Input,
-  LoadingNotice,
   Panel,
   Textarea,
 } from "../../components/ui/primitives";
@@ -58,6 +57,26 @@ const conflictFieldLabels = new Map([
 
 function shortId(id: string): string {
   return id.length > 14 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
+}
+
+const conflictTitleFields = ["fullName", "name", "title", "label", "analyte"] as const;
+
+/**
+ * Human triage label for a conflict (E-07), derived only from fields the
+ * review payload already carries. The contract has no record type, patient
+ * name or device name, so anything not present stays unnamed instead of
+ * being invented.
+ */
+function conflictRecordTitle(review: DeltaConflictReview): string | null {
+  const values = [review.commonAncestor.value, ...review.alternatives.map((alt) => alt.value)];
+  for (const value of values) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    for (const field of conflictTitleFields) {
+      const candidate = value[field];
+      if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+    }
+  }
+  return null;
 }
 
 function formatConflictValue(value: JsonValue): string | null {
@@ -309,7 +328,7 @@ export function VaultDeltaPanel() {
 
         {!status && !statusQuery.isError ? (
           <div className="mt-4">
-            <LoadingNotice kind="load">Verificando o estado da sincronização…</LoadingNotice>
+            <RowsSkeleton label="Verificando o estado da sincronização" rows={2} />
           </div>
         ) : null}
         {status ? (
@@ -601,7 +620,7 @@ export function VaultDeltaPanel() {
 
         {conflictIds.length === 0 && !status && !statusQuery.isError ? (
           <div className="mt-3">
-            <LoadingNotice kind="load">Verificando conflitos de sincronização…</LoadingNotice>
+            <RowsSkeleton label="Verificando conflitos de sincronização" rows={2} />
           </div>
         ) : conflictIds.length === 0 && !status && statusQuery.isError ? (
           <div className="mt-3 grid justify-items-start gap-2">
@@ -621,23 +640,12 @@ export function VaultDeltaPanel() {
         ) : conflictIds.length > 0 ? (
           <ul className="mt-4 grid gap-2" data-testid="delta-conflicts-list">
             {conflictIds.map((streamId, conflictIndex) => (
-              <li
+              <ConflictListItem
                 key={streamId}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink"
-              >
-                <div className="flex items-center gap-2">
-                  <AlertTriangle size={15} aria-hidden="true" />
-                  <span>Conflito de sincronização {conflictIndex + 1}</span>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setActiveConflictStreamId(streamId)}
-                >
-                  Revisar conflito
-                </Button>
-              </li>
+                streamId={streamId}
+                index={conflictIndex}
+                onReview={() => setActiveConflictStreamId(streamId)}
+              />
             ))}
           </ul>
         ) : (
@@ -687,6 +695,55 @@ export function VaultDeltaPanel() {
   );
 }
 
+function ConflictListItem({
+  streamId,
+  index,
+  onReview,
+}: {
+  streamId: string;
+  index: number;
+  onReview: () => void;
+}) {
+  // Same query key as the resolver: triage reuses the review the resolver
+  // will open, instead of deciding from a bare identifier.
+  const reviewQuery = useQuery({
+    queryKey: ["nativeVault", "deltaConflict", streamId],
+    queryFn: () => nativeDeltas.reviewConflict(streamId),
+  });
+  const title = reviewQuery.data ? conflictRecordTitle(reviewQuery.data) : null;
+  const latest = reviewQuery.data?.alternatives
+    .map((alt) => alt.recordedAt)
+    .toSorted()
+    .at(-1);
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
+      <div className="flex items-center gap-2">
+        <AlertTriangle size={15} aria-hidden="true" />
+        <span>
+          Conflito de sincronização {index + 1}
+          {title ? (
+            <>
+              {" — "}
+              <strong>{title}</strong>
+            </>
+          ) : reviewQuery.isPending ? (
+            <span className="text-clinical-muted"> — identificando o registro…</span>
+          ) : null}
+          {latest ? (
+            <span className="block text-xs tabular-nums">
+              Versão mais recente em {new Date(latest).toLocaleString("pt-BR")} ·{" "}
+              {reviewQuery.data?.alternatives.length} versões divergentes
+            </span>
+          ) : null}
+        </span>
+      </div>
+      <Button type="button" size="sm" variant="secondary" onClick={onReview}>
+        Revisar conflito{title ? ` de ${title}` : ""}
+      </Button>
+    </li>
+  );
+}
+
 function ConflictResolverCard({
   streamId,
   onClose,
@@ -726,7 +783,10 @@ function ConflictResolverCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h4 className="font-semibold text-clinical-text">Revisão de conflito</h4>
+          <h4 className="font-semibold text-clinical-text">
+            Revisão de conflito
+            {review && conflictRecordTitle(review) ? ` — ${conflictRecordTitle(review)}` : ""}
+          </h4>
           <details className="text-xs text-clinical-muted">
             <summary className="cursor-pointer">Detalhes técnicos</summary>
             <p className="font-mono">{streamId}</p>
@@ -753,7 +813,8 @@ function ConflictResolverCard({
               Versão base (ancestral comum · v{review.commonAncestor.revision.version})
             </p>
             <p className="text-clinical-muted">
-              Gravado em {new Date(review.commonAncestor.recordedAt).toLocaleString("pt-BR")}
+              Gravado em {new Date(review.commonAncestor.recordedAt).toLocaleString("pt-BR")} ·
+              autor (identificador curto) {shortId(review.commonAncestor.actorId)}
             </p>
             <div className="mt-2">
               <ConflictValue value={review.commonAncestor.value} />
@@ -789,7 +850,8 @@ function ConflictResolverCard({
                     {alternative.deleted ? <Badge tone="red">Excluído</Badge> : null}
                   </div>
                   <span className="text-clinical-muted">
-                    {new Date(alternative.recordedAt).toLocaleString("pt-BR")}
+                    {new Date(alternative.recordedAt).toLocaleString("pt-BR")} · autor
+                    (identificador curto) {shortId(alternative.actorId)}
                   </span>
                   <ConflictValue value={alternative.value} />
                 </div>

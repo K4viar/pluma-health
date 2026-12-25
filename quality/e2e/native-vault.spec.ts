@@ -58,21 +58,30 @@ async function initialize(page: Page, webUrl: string, administrator: string = ad
     page.getByRole("heading", { name: "Configurar cofre local", exact: true }),
   ).toBeVisible();
   await page.getByLabel("Nome completo", { exact: true }).fill(administrator);
-  const masterInput = page.getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true });
+  const masterInput = page.getByLabel("Senha mestra (mínimo 12 caracteres)", { exact: true });
   const confirmInput = page.getByLabel("Confirmar senha mestra", { exact: true });
+  const profileInput = page.getByLabel("Senha do perfil (8 a 128 caracteres)", { exact: true });
+  const profileConfirmInput = page.getByLabel("Confirmar senha do perfil", { exact: true });
   const submitButton = page.getByRole("button", {
     name: "Criar cofre e gerar chave de recuperação",
     exact: true,
   });
   const overlong = "a".repeat(129);
-  await masterInput.fill(overlong);
-  await confirmInput.fill(overlong);
-  await expect(masterInput).toHaveValue(overlong);
-  await expect(confirmInput).toHaveValue(overlong);
+  await profileInput.fill(overlong);
+  await profileConfirmInput.fill(overlong);
+  await expect(profileInput).toHaveValue(overlong);
+  await expect(profileConfirmInput).toHaveValue(overlong);
   await expect(page.getByRole("alert")).toContainText("no máximo 128 caracteres");
   await expect(submitButton).toBeDisabled();
+  // Profile password must differ from the master password.
+  await profileInput.fill(recovery);
+  await profileConfirmInput.fill(recovery);
   await masterInput.fill(recovery);
   await confirmInput.fill(recovery);
+  await expect(page.getByRole("alert")).toContainText("deve ser diferente da senha mestra");
+  await expect(submitButton).toBeDisabled();
+  await profileInput.fill(password);
+  await profileConfirmInput.fill(password);
   await submitButton.click();
   await expect(
     page.getByRole("heading", { name: "Guarde sua Chave de Recuperação", exact: true }),

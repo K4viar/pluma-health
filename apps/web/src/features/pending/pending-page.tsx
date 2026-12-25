@@ -1,9 +1,9 @@
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import type { PendingItem } from "@pluma/contracts/clinical/workspace-ops";
-import { RollingNumber, useToast } from "@pluma/ui";
+import { DropdownMenu, DropdownMenuItem, RollingNumber, useToast } from "@pluma/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Plus, Trash2, Undo2 } from "lucide-react";
+import { Check, Ellipsis, Plus, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { Badge, Button, EmptyState, Input, Select } from "../../components/ui/primitives";
@@ -322,18 +322,22 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
                       </>
                     )}
                   </Button>
-                  {/* Kept apart from Concluir so a misclick cannot trash the item. */}
-                  <Button
-                    variant="ghost"
-                    className="ml-6 text-clinical-danger-ink"
-                    aria-label={`Enviar ${item.title} para a lixeira`}
-                    title="Enviar para a lixeira"
-                    disabled={update.isPending}
-                    onClick={() => update.mutate({ item, action: "trash" })}
+                  {/* Rare/destructive action in the overflow menu (D-23):
+                      Concluir stays inline and delimited; trashing needs
+                      two deliberate steps and keeps its Desfazer toast. */}
+                  <DropdownMenu
+                    label={`Mais ações da pendência ${item.title}`}
+                    align="end"
+                    trigger={<Ellipsis size={19} aria-hidden="true" />}
+                    triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
                   >
-                    <Trash2 size={16} />
-                    Lixeira
-                  </Button>
+                    <DropdownMenuItem
+                      disabled={update.isPending}
+                      onClick={() => update.mutate({ item, action: "trash" })}
+                    >
+                      Enviar para a lixeira
+                    </DropdownMenuItem>
+                  </DropdownMenu>
                 </div>
               )}
             </ClickableItem>

@@ -75,8 +75,14 @@ export function VitalCorrection({
         </Message>
       )}
       {save.error && <Message error>{save.error.message}</Message>}
+      {draft.reason.trim().length < 5 && (
+        <Message muted>
+          Informe o motivo da retificação (ao menos 5 caracteres) para confirmar.
+        </Message>
+      )}
       <Action
-        label="Confirmar retificação"
+        label={save.isPending ? "Salvando retificação…" : "Confirmar retificação"}
+        loading={save.isPending}
         disabled={save.isPending || draft.reason.trim().length < 5}
         onPress={() => save.mutate(draft)}
       />

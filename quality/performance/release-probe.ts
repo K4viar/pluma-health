@@ -44,7 +44,7 @@ try {
     await setupFirstAdmin(page, {
       origin,
       axeLegacyMode: true,
-      allowLegacyMasterPasswordLabel: true,
+      legacyOnboarding: true,
     });
     await signInAsAdmin(page, origin);
     await createPatientAndOpen(page, { name: patient, cpf: "529.982.247-25" });

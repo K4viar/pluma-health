@@ -1,6 +1,8 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 export const vaultRecoveryPassphrase = "e2e-native-vault-recovery-password";
+/** Distinct from the profile password, as onboarding now requires. */
+export const vaultMasterPassphrase = "e2e-native-vault-master-password";
 export const apiBaseUrl = process.env.PLUMA_TEST_API_URL ?? "http://127.0.0.1:18877";
 
 export async function createManualPairingToken(page: Page, label: string): Promise<string> {
@@ -20,11 +22,12 @@ export async function setupFirstAdmin(
   {
     origin = "",
     axeLegacyMode = false,
-    allowLegacyMasterPasswordLabel = false,
+    legacyOnboarding = false,
   }: {
     origin?: string;
     axeLegacyMode?: boolean;
-    allowLegacyMasterPasswordLabel?: boolean;
+    /** Previous packaged build: master password doubled as profile password. */
+    legacyOnboarding?: boolean;
   } = {},
 ) {
   await page.goto(origin + "/setup");
@@ -32,13 +35,22 @@ export async function setupFirstAdmin(
     page.getByRole("button", { name: "Criar cofre e gerar chave de recuperação", exact: true }),
   ).toBeVisible();
   await page.getByLabel("Nome completo", { exact: true }).fill(adminName);
-  const masterPasswordInput = allowLegacyMasterPasswordLabel
-    ? page
-        .getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true })
-        .or(page.getByLabel("Senha mestra (mínimo 12 caracteres)", { exact: true }))
-    : page.getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true });
-  await masterPasswordInput.fill(vaultRecoveryPassphrase);
-  await page.getByLabel("Confirmar senha mestra", { exact: true }).fill(vaultRecoveryPassphrase);
+  if (legacyOnboarding) {
+    await page
+      .getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true })
+      .or(page.getByLabel("Senha mestra (mínimo 12 caracteres)", { exact: true }))
+      .fill(adminPassword);
+    await page.getByLabel("Confirmar senha mestra", { exact: true }).fill(adminPassword);
+  } else {
+    await page
+      .getByLabel("Senha do perfil (8 a 128 caracteres)", { exact: true })
+      .fill(adminPassword);
+    await page.getByLabel("Confirmar senha do perfil", { exact: true }).fill(adminPassword);
+    await page
+      .getByLabel("Senha mestra (mínimo 12 caracteres)", { exact: true })
+      .fill(vaultMasterPassphrase);
+    await page.getByLabel("Confirmar senha mestra", { exact: true }).fill(vaultMasterPassphrase);
+  }
   await expectNoSeriousAccessibilityViolations(page, axeLegacyMode);
   const [created] = await Promise.all([
     page.waitForResponse(

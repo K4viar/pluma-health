@@ -10,7 +10,7 @@ import type { Hub } from "../../hub";
 
 export const encounterFields = [
   ["title", "Título"],
-  ["consultationDate", "Data (AAAA-MM-DD)"],
+  ["consultationDate", "Data"],
   ["reasonForEncounter", "Motivo"],
   ["assessment", "Avaliação"],
   ["plan", "Conduta"],

@@ -31,6 +31,7 @@ import {
   SearchField,
   Section,
 } from "../../ui";
+import { DateField } from "../../date-field";
 import { Load, Row } from "../controls";
 
 const sexes = [
@@ -45,7 +46,7 @@ const sexes = [
 const demographicFields = [
   ["fullName", "Nome completo"],
   ["documentId", "CPF"],
-  ["dateOfBirth", "Nascimento (AAAA-MM-DD)"],
+  ["dateOfBirth", "Nascimento"],
   ["phone", "Telefone"],
   ["email", "E-mail"],
   ["address", "Endereço"],
@@ -89,18 +90,29 @@ export function PatientDemographics({
   });
   return (
     <>
-      {demographicFields.map(([key, label]) => (
-        <Field
-          key={key}
-          label={label}
-          value={form[key]}
-          editable={editable && !saving.isPending}
-          keyboardType={
-            key === "documentId" ? "number-pad" : key === "email" ? "email-address" : "default"
-          }
-          onChangeText={(value) => setForm((old) => ({ ...old, [key]: value }))}
-        />
-      ))}
+      {demographicFields.map(([key, label]) =>
+        key === "dateOfBirth" ? (
+          <DateField
+            key={key}
+            label={label}
+            value={form[key]}
+            disabled={!editable || saving.isPending}
+            clearable={false}
+            onChangeText={(value) => setForm((old) => ({ ...old, [key]: value }))}
+          />
+        ) : (
+          <Field
+            key={key}
+            label={label}
+            value={form[key]}
+            editable={editable && !saving.isPending}
+            keyboardType={
+              key === "documentId" ? "number-pad" : key === "email" ? "email-address" : "default"
+            }
+            onChangeText={(value) => setForm((old) => ({ ...old, [key]: value }))}
+          />
+        ),
+      )}
       {editable ? (
         <>
           <SelectField

@@ -5,7 +5,10 @@ import {
 } from "@pluma/contracts/clinical/document-identity";
 import { useState } from "react";
 import { View } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { formatUserError } from "@pluma/shared/errors";
+import { useClinicalAlert } from "../../clinical-alert";
+import { FeedbackSlot, useSuccessNotice } from "../../feedback";
 import { roleHasPermission, type Role } from "@pluma/contracts/permissions";
 import { formatSessionDevice } from "@pluma/shared/session-device";
 import type { UserSession } from "@pluma/contracts/auth";
@@ -13,7 +16,7 @@ import type { AppSettings } from "@pluma/contracts/settings";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";
 import { Action, EmptyState, Field, Message, Section, SelectField } from "../../ui";
-import { Load, Row, Save, dateTime } from "../controls";
+import { Choices, Load, Row, Save, dateTime } from "../controls";
 
 const roles: ReadonlyArray<readonly [Role, string]> = [
   ["viewer", "Leitura"],
@@ -440,22 +443,7 @@ export function VaultSecurity({ hub }: ScreenProps) {
                     ? "Bloqueio após " + s.inactivityTimeoutMinutes + " minutos."
                     : "Bloqueio por inatividade desativado."}
                 </Message>
-                {([5, 15, 30, null] as const).map((v) => {
-                  const active = s.inactivityTimeoutMinutes === v;
-                  return (
-                    <Save
-                      key={String(v)}
-                      variant={active ? "soft" : "secondary"}
-                      icon={active ? "check" : undefined}
-                      label={
-                        v ? "Bloquear após " + v + " min" : "Desativar bloqueio por inatividade"
-                      }
-                      disabled={active}
-                      confirm="Alterar a política de bloqueio do hub?"
-                      run={() => hub.vault.setSecuritySettings({ inactivityTimeoutMinutes: v })}
-                    />
-                  );
-                })}
+                <InactivityTimeout hub={hub} current={s.inactivityTimeoutMinutes} />
               </Section>
               <Section title="Visibilidade de perfis">
                 <Save
@@ -567,5 +555,55 @@ export function VaultSecurity({ hub }: ScreenProps) {
         )
       }
     </Load>
+  );
+}
+
+function InactivityTimeout({ hub, current }: { hub: Hub; current: 5 | 15 | 30 | null }) {
+  const showAlert = useClinicalAlert();
+  const queries = useQueryClient();
+  const success = useSuccessNotice();
+  const save = useMutation({
+    mutationFn: (minutes: 5 | 15 | 30 | null) =>
+      hub.vault.setSecuritySettings({ inactivityTimeoutMinutes: minutes }),
+    onSuccess: async () => {
+      await queries.invalidateQueries();
+      success.show("Política de bloqueio alterada");
+    },
+  });
+  const value = current === null ? "off" : String(current);
+  return (
+    <>
+      <Choices
+        label="Bloquear após"
+        variant="segmented"
+        values={[
+          ["5", "5 min"],
+          ["15", "15 min"],
+          ["30", "30 min"],
+          ["off", "Desativado"],
+        ]}
+        value={value}
+        disabled={save.isPending}
+        change={(next) => {
+          if (next === value) return;
+          const minutes = next === "off" ? null : next === "5" ? 5 : next === "15" ? 15 : 30;
+          showAlert(
+            "Bloqueio por inatividade",
+            minutes
+              ? `Bloquear o hub após ${minutes} minutos de inatividade?`
+              : "Desativar o bloqueio por inatividade do hub?",
+            [
+              { text: "Cancelar", style: "cancel" },
+              { text: "Alterar política", onPress: () => save.mutate(minutes) },
+            ],
+          );
+        }}
+      />
+      {save.isPending && <Message>Alterando política…</Message>}
+      <FeedbackSlot
+        success={success.notice}
+        error={save.error ? formatUserError(save.error) : null}
+      />
+    </>
   );
 }

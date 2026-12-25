@@ -169,23 +169,56 @@ export function SigningDiagnosticsPanel() {
         O certificado confirma o CPF do titular. O CRM informado no perfil não é validado pelo CFM
         neste aplicativo.
       </p>
+      {providers.every((provider) => !provider.ready) && (
+        <p className="text-clinical-warning-ink">
+          Nenhum método de assinatura está disponível neste host ainda. Veja os métodos abaixo e o
+          que falta configurar em cada um.
+        </p>
+      )}
       <ul className="grid gap-2">
-        {providers.map((provider) => (
-          <li key={provider.name} className="rounded border border-clinical-border p-2">
-            <div className="flex flex-wrap justify-between gap-1">
-              <strong>{provider.name}</strong>
-              <span>
-                {provider.ready
-                  ? "Disponível / elegível"
-                  : provider.name.includes("opcional")
-                    ? "Opcional — não configurado"
-                    : "Não disponível neste host"}
-              </span>
-            </div>
-            <p className="text-clinical-muted">{provider.detail}</p>
-          </li>
-        ))}
+        {providers
+          .filter((provider) => provider.ready)
+          .map((provider) => (
+            <li key={provider.name} className="rounded border border-clinical-border p-2">
+              <div className="flex flex-wrap justify-between gap-1">
+                <strong>{provider.name}</strong>
+                <span>
+                  {provider.ready
+                    ? "Disponível / elegível"
+                    : provider.name.includes("opcional")
+                      ? "Opcional — não configurado"
+                      : "Não disponível neste host"}
+                </span>
+              </div>
+              <p className="text-clinical-muted">{provider.detail}</p>
+            </li>
+          ))}
       </ul>
+      {providers.some((provider) => !provider.ready) && (
+        <details className="grid gap-2">
+          <summary className="min-h-10 cursor-pointer py-2 font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary">
+            Outros métodos não disponíveis ou opcionais (
+            {providers.filter((provider) => !provider.ready).length})
+          </summary>
+          <ul className="mt-2 grid gap-2">
+            {providers
+              .filter((provider) => !provider.ready)
+              .map((provider) => (
+                <li key={provider.name} className="rounded border border-clinical-border p-2">
+                  <div className="flex flex-wrap justify-between gap-1">
+                    <strong>{provider.name}</strong>
+                    <span>
+                      {provider.name.includes("opcional")
+                        ? "Opcional — não configurado"
+                        : "Não disponível neste host"}
+                    </span>
+                  </div>
+                  <p className="text-clinical-muted">{provider.detail}</p>
+                </li>
+              ))}
+          </ul>
+        </details>
+      )}
       {certs.data && (
         <div>
           <p className="font-medium">Certificados Windows detectados</p>

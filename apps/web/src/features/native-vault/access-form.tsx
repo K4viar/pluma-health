@@ -8,7 +8,13 @@ import { ActivityIcon, Button, Field, Input, LoadingNotice } from "../../compone
 import { AuthFrame } from "../auth/auth-frame";
 import { nativeVault } from "../../lib/api/native-vault";
 import { nativeKeys } from "../../lib/native-private-state";
-import { onboardingMasterPasswordMaxLength, profilePasswordFromMaster } from "./profile-password";
+import {
+  onboardingMasterPasswordMaxLength,
+  onboardingMasterPasswordMinLength,
+  onboardingPasswordIssues,
+  onboardingProfilePasswordMaxLength,
+  onboardingProfilePasswordMinLength,
+} from "./profile-password";
 import { authErrorMessage } from "../auth/auth-error";
 import { isValidOptionalPin } from "../auth/setup-validation";
 
@@ -185,8 +191,11 @@ export function VaultAccessForm({
     return (
       <Gate title="Ambiente hospedado indisponível">
         <p>
-          O desbloqueio deste cofre é administrado pelo serviço. Aguarde a recuperação do ambiente
-          ou contate o suporte.
+          O desbloqueio deste cofre é administrado pelo serviço hospedeiro; ele não pode ser feito
+          neste computador. Esta tela verifica o ambiente sozinha a cada poucos segundos e abre
+          assim que ele voltar. Se a indisponibilidade persistir, contate o suporte do serviço que
+          hospeda o cofre pelo canal habitual dele — não há canal de suporte dentro do Pluma nesta
+          tela.
         </p>
         <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
           Verificar novamente
@@ -217,16 +226,20 @@ function VaultOnboardingForm({
   const [specialty, setSpecialty] = useState("");
   const [masterPassword, setMasterPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [profilePassword, setProfilePassword] = useState("");
+  const [profileConfirmation, setProfileConfirmation] = useState("");
   const [pin, setPin] = useState("");
   const [enableOsUnlock, setEnableOsUnlock] = useState(false);
   const [inactivity, setInactivity] = useState("15");
   const [localRecoveryKey, setLocalRecoveryKey] = useState<string | null>(null);
 
   const pinValid = isValidOptionalPin(pin);
-  const masterPasswordTooLong = masterPassword.length > onboardingMasterPasswordMaxLength;
-  const confirmationTooLong = confirmation.length > onboardingMasterPasswordMaxLength;
-  const passwordLengthValid = !masterPasswordTooLong && !confirmationTooLong;
-  const passwordsMatch = masterPassword === confirmation;
+  const passwordIssues = onboardingPasswordIssues({
+    masterPassword,
+    masterConfirmation: confirmation,
+    profilePassword,
+    profileConfirmation,
+  });
 
   const createMutation = useMutation({
     mutationKey: nativeKeys.unlock,
@@ -239,7 +252,7 @@ function VaultOnboardingForm({
           name: name.trim(),
           ...(crm.trim() ? { crm: crm.trim() } : {}),
           ...(specialty.trim() ? { specialty: specialty.trim() } : {}),
-          password: profilePasswordFromMaster(masterPassword),
+          password: profilePassword,
           ...(pin.length > 0 ? { pin } : {}),
         },
         enableOsUnlock: status.methods.osKeyringAvailable ? enableOsUnlock : false,
@@ -248,6 +261,8 @@ function VaultOnboardingForm({
     onSuccess: (created) => {
       setMasterPassword("");
       setConfirmation("");
+      setProfilePassword("");
+      setProfileConfirmation("");
       setPin("");
       if (onRecoveryKeyIssued) {
         onRecoveryKeyIssued(created.recoveryKey);
@@ -282,7 +297,7 @@ function VaultOnboardingForm({
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (passwordsMatch && passwordLengthValid && pinValid) createMutation.mutate();
+          if (passwordIssues.valid && pinValid) createMutation.mutate();
         }}
       >
         <div className="grid gap-3 rounded-lg border border-clinical-border p-3">
@@ -317,32 +332,74 @@ function VaultOnboardingForm({
               />
             </Field>
           </div>
+          <Field
+            label={`Senha do perfil (${onboardingProfilePasswordMinLength} a ${onboardingProfilePasswordMaxLength} caracteres)`}
+          >
+            <Input
+              type="password"
+              autoComplete="new-password"
+              minLength={onboardingProfilePasswordMinLength}
+              required
+              aria-invalid={passwordIssues.profileTooLong || passwordIssues.sameAsMaster}
+              value={profilePassword}
+              onChange={(event) => setProfilePassword(event.target.value)}
+            />
+          </Field>
+          <p className="text-sm text-clinical-muted">
+            É a senha para entrar no prontuário no dia a dia. Deve ser diferente da senha mestra do
+            cofre, definida abaixo.
+          </p>
+          {passwordIssues.profileTooLong ? (
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              A senha do perfil pode ter no máximo {onboardingProfilePasswordMaxLength} caracteres.
+            </p>
+          ) : null}
+          {passwordIssues.sameAsMaster ? (
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              A senha do perfil deve ser diferente da senha mestra do cofre.
+            </p>
+          ) : null}
+          <Field label="Confirmar senha do perfil">
+            <Input
+              type="password"
+              autoComplete="new-password"
+              minLength={onboardingProfilePasswordMinLength}
+              required
+              aria-invalid={passwordIssues.profileConfirmationMismatch}
+              value={profileConfirmation}
+              onChange={(event) => setProfileConfirmation(event.target.value)}
+            />
+          </Field>
+          {passwordIssues.profileConfirmationMismatch ? (
+            <p role="alert" className="text-sm text-clinical-danger-ink">
+              As senhas do perfil não coincidem.
+            </p>
+          ) : null}
         </div>
 
         <div className="grid gap-3 rounded-lg border border-clinical-border p-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-clinical-muted">
             2. Senha mestra do cofre
           </p>
-          <Field label={`Senha mestra (12 a ${onboardingMasterPasswordMaxLength} caracteres)`}>
+          <Field label={`Senha mestra (mínimo ${onboardingMasterPasswordMinLength} caracteres)`}>
             <Input
               type="password"
               autoComplete="new-password"
               minLength={12}
               required
-              aria-invalid={masterPasswordTooLong}
+              aria-invalid={passwordIssues.masterTooLong}
               value={masterPassword}
               onChange={(event) => setMasterPassword(event.target.value)}
             />
           </Field>
-          {masterPasswordTooLong ? (
+          {passwordIssues.masterTooLong ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">
-              A senha mestra do onboarding pode ter no máximo {onboardingMasterPasswordMaxLength}{" "}
-              caracteres, pois ela também será a senha do seu perfil.
+              A senha mestra pode ter no máximo {onboardingMasterPasswordMaxLength} caracteres.
             </p>
           ) : null}
           <p className="text-sm text-clinical-muted">
-            Esta também será a senha do seu perfil para entrar no prontuário. Você poderá trocá-la
-            depois em Configurações.
+            Destranca o cofre criptografado. Guarde-a separada da senha do perfil: sem ela e sem a
+            chave de recuperação, o cofre não pode ser aberto.
           </p>
           <Field label="Confirmar senha mestra">
             <Input
@@ -350,18 +407,12 @@ function VaultOnboardingForm({
               autoComplete="new-password"
               minLength={12}
               required
-              aria-invalid={confirmationTooLong || (confirmation.length > 0 && !passwordsMatch)}
+              aria-invalid={passwordIssues.masterConfirmationMismatch}
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
             />
           </Field>
-          {confirmationTooLong && !masterPasswordTooLong ? (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              A confirmação da senha mestra pode ter no máximo {onboardingMasterPasswordMaxLength}{" "}
-              caracteres.
-            </p>
-          ) : null}
-          {confirmation.length > 0 && !passwordsMatch ? (
+          {passwordIssues.masterConfirmationMismatch ? (
             <p role="alert" className="text-sm text-clinical-danger-ink">
               As senhas mestras não coincidem.
             </p>
@@ -437,12 +488,7 @@ function VaultOnboardingForm({
         <Button
           type="submit"
           disabled={
-            createMutation.isPending ||
-            name.trim().length < 2 ||
-            masterPassword.length < 12 ||
-            !passwordLengthValid ||
-            !passwordsMatch ||
-            !pinValid
+            createMutation.isPending || name.trim().length < 2 || !passwordIssues.valid || !pinValid
           }
         >
           {createMutation.isPending ? (
@@ -524,7 +570,11 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
       >
         <p role="alert" className="text-sm text-clinical-danger-ink">
           O acesso foi bloqueado por segurança. Nenhum dado clínico é exibido sem o arquivo de
-          controle íntegro do cofre. Restaure uma cópia válida ou inicialize um novo cofre local.
+          controle íntegro do cofre. Para recuperar: restaure uma cópia válida desse arquivo a
+          partir do backup do cofre, no computador/servidor onde ele fica, ou inicialize um novo
+          cofre local — nenhuma das duas ações é feita nesta tela, para não sobrescrever um cofre
+          recuperável. Depois de restaurar, esta tela detecta sozinha em poucos segundos, ou use
+          “Verificar novamente”.
         </p>
         <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
           Verificar novamente

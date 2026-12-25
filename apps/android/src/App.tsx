@@ -26,6 +26,7 @@ import {
   type CaptureLink,
   type RouteOrderPreference,
 } from "@pluma/client-runtime/connection";
+import { inactivityLockPhase } from "@pluma/client-runtime/session-lock";
 import type { ConnectBundle, ConnectRoute } from "@pluma/contracts/pairing-token";
 import { Login, Setup, Unlock, friendlyError, useSubmit } from "./auth";
 import { makeHub, platform, savePlatformConnection, useSavedRoutesRaw } from "./hub";
@@ -86,8 +87,8 @@ async function readGate(hub: Hub): Promise<Gate> {
 function inactivityExpired(gate: Gate, lastActive: number) {
   return (
     gate.kind === "ready" &&
-    gate.timeout !== null &&
-    Date.now() - lastActive >= gate.timeout * 60000
+    inactivityLockPhase({ timeoutMinutes: gate.timeout, lastActiveAt: lastActive, now: Date.now() })
+      .phase === "expired"
   );
 }
 
@@ -121,6 +122,7 @@ function Access({
   const [gate, setGate] = useState<Gate>({ kind: "checking" });
   const [connected, setConnected] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [lockWarning, setLockWarning] = useState(false);
   const latest = useRef(0);
   const current = useRef(gate);
   const refresh = useCallback(async () => {
@@ -238,9 +240,21 @@ function Access({
   }, [refresh]);
   const timeout = gate.kind === "ready" ? gate.timeout : null;
   useEffect(() => {
-    if (!visible || timeout === null) return undefined;
+    if (!visible || timeout === null) {
+      setLockWarning(false);
+      return undefined;
+    }
     const timer = setInterval(() => {
-      if (inactivityExpired(current.current, lastActiveRef.current)) void lock();
+      const { phase } = inactivityLockPhase({
+        timeoutMinutes: timeout,
+        lastActiveAt: lastActiveRef.current,
+        now: Date.now(),
+      });
+      // Boolean only: the banner appears once in the last minute and
+      // leaves on any touch (which moves lastActiveRef), without
+      // re-rendering the workspace every second.
+      setLockWarning(phase === "warning");
+      if (phase === "expired") void lock();
     }, 1000);
     return () => clearInterval(timer);
   }, [timeout, visible, lock, lastActiveRef]);
@@ -467,6 +481,27 @@ function Access({
       >
         <ClinicalVisibility.Provider value={visible}>{content}</ClinicalVisibility.Provider>
       </View>
+      {visible && lockWarning && gate.kind === "ready" ? (
+        <View style={styles.lockWarning}>
+          <Banner tone="warning" title="A sessão será bloqueada em 1 minuto">
+            <View style={styles.lockWarningCopy}>
+              <Message>
+                Bloqueio automático por inatividade. Qualquer toque mantém a sessão aberta.
+              </Message>
+              <Action
+                variant="secondary"
+                label="Manter sessão ativa"
+                onPress={() => {
+                  lastActiveRef.current = Date.now();
+                  if (timeout !== null)
+                    hub.setTransferDeadline(lastActiveRef.current + timeout * 60000);
+                  setLockWarning(false);
+                }}
+              />
+            </View>
+          </Banner>
+        </View>
+      ) : null}
       {!visible && (
         <AuthFrame icon="shield" title="Pluma Health" subtitle="Prontuário local criptografado">
           <View style={styles.checkingRow}>
@@ -794,4 +829,8 @@ export function App() {
 
 const styles = StyleSheet.create({
   checkingRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
+  // Above the bottom navigation, below nothing interactive: a notice,
+  // not a modal — the clinical task underneath keeps its focus/state.
+  lockWarning: { position: "absolute", left: 16, right: 16, bottom: 88 },
+  lockWarningCopy: { gap: 8 },
 });

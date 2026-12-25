@@ -100,6 +100,12 @@ function ClinicalSummaryForm({
                       <strong>{item.code}</strong> — {item.description}
                     </Button>
                   ))}
+                  {cidQuery.data.items.length === 0 ? (
+                    <p className="text-sm text-clinical-muted">
+                      Nenhuma referência do catálogo local corresponde à busca. O resumo continua
+                      editável manualmente.
+                    </p>
+                  ) : null}
                   <p className="text-xs text-clinical-muted">{cidQuery.data.source}</p>
                 </div>
               ) : null}
@@ -132,6 +138,11 @@ function ClinicalSummaryForm({
           onChange={(value) => setField("importantNotes", value)}
         />
       </fieldset>
+      {canWrite && draft && !stale ? (
+        <output className="mt-2 block text-sm text-clinical-warning-ink">
+          Alterações ainda não salvas.
+        </output>
+      ) : null}
       {canWrite ? (
         <Button
           className="mt-4"
@@ -176,9 +187,6 @@ function ClinicalSummaryForm({
         <p className="mt-2 text-sm text-clinical-danger-ink" role="alert">
           {mutation.error.message}
         </p>
-      ) : null}
-      {mutation.isSuccess ? (
-        <p className="mt-2 text-sm text-clinical-success-ink">Resumo salvo agora.</p>
       ) : null}
       <RevisionHistory
         entityType="clinicalSummary"

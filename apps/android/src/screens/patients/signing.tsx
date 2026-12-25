@@ -351,7 +351,8 @@ function ClinicalSigningAttempt({
             />
           )}
           <Action
-            label="Preparar assinatura"
+            label={task.isPending ? "Preparando assinatura…" : "Preparar assinatura"}
+            loading={task.isPending}
             disabled={
               busy ||
               (!status.data?.bound && !confirmBinding) ||
@@ -368,7 +369,10 @@ function ClinicalSigningAttempt({
             páginas.
           </Message>
           <Action
-            label="Salvar e abrir PDF exato para revisão"
+            label={
+              task.isPending ? "Salvando PDF de revisão…" : "Salvar e abrir PDF exato para revisão"
+            }
+            loading={task.isPending}
             disabled={busy}
             onPress={() => task.mutate("review")}
           />
@@ -385,6 +389,7 @@ function ClinicalSigningAttempt({
                 ? "Conferi as páginas — importar PDF assinado"
                 : "Conferi todas as páginas e autorizo a assinatura"
             }
+            loading={task.isPending}
             disabled={busy || !attempt.reviewedFile}
             onPress={() => task.mutate(provider === "externalPdf" ? "import" : "begin")}
           />
@@ -408,7 +413,8 @@ function ClinicalSigningAttempt({
             autoCapitalize="none"
           />
           <Action
-            label="Assinar e arquivar PDF"
+            label={task.isPending ? "Assinando e arquivando…" : "Assinar e arquivar PDF"}
+            loading={task.isPending}
             disabled={
               busy ||
               !/^(?:[A-Za-z0-9_-]{1,200}|[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{1,200})$/u.test(
@@ -429,7 +435,8 @@ function ClinicalSigningAttempt({
           )}
           {poll.data?.status === "authorized" && (
             <Action
-              label="Assinar e arquivar PDF"
+              label={task.isPending ? "Assinando e arquivando…" : "Assinar e arquivar PDF"}
+              loading={task.isPending}
               disabled={busy}
               onPress={() => task.mutate("finish")}
             />
@@ -442,7 +449,8 @@ function ClinicalSigningAttempt({
       {attempt && (
         <Action
           secondary
-          label="Cancelar"
+          label={cancel.isPending ? "Cancelando…" : "Cancelar"}
+          loading={cancel.isPending}
           disabled={cancel.isPending}
           onPress={() => cancel.mutate()}
         />
@@ -450,7 +458,12 @@ function ClinicalSigningAttempt({
       {result && (
         <>
           <Message>PDF assinado, verificado e arquivado.</Message>
-          <Action label="Salvar PDF assinado" disabled={busy} onPress={() => task.mutate("save")} />
+          <Action
+            label={task.isPending ? "Salvando PDF assinado…" : "Salvar PDF assinado"}
+            loading={task.isPending}
+            disabled={busy}
+            onPress={() => task.mutate("save")}
+          />
         </>
       )}
       {cancel.error && <Message error>{cancel.error.message}</Message>}
@@ -570,14 +583,24 @@ function AndroidExternalRxSection({
         <Action
           variant="secondary"
           size="sm"
-          label="Enviar rascunho"
+          label={
+            action.isPending && action.variables === "draft"
+              ? "Enviando rascunho…"
+              : "Enviar rascunho"
+          }
+          loading={action.isPending && action.variables === "draft"}
           disabled={!confirmed || action.isPending}
           onPress={() => action.mutate("draft")}
         />
         <Action
           variant="secondary"
           size="sm"
-          label="Consultar status"
+          label={
+            action.isPending && action.variables !== "draft"
+              ? "Consultando status…"
+              : "Consultar status"
+          }
+          loading={action.isPending && action.variables !== "draft"}
           disabled={!confirmed || action.isPending}
           onPress={() => action.mutate("status")}
         />

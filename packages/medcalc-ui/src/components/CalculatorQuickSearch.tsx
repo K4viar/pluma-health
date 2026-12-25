@@ -298,7 +298,7 @@ export function CalculatorQuickSearch({
           <div className="flex h-14 shrink-0 flex-wrap items-center gap-2 px-4">
             <button
               type="button"
-              className="min-h-11 rounded-md px-2 text-sm font-semibold text-sage-800 hover:underline dark:text-sage-200"
+              className="min-h-11 rounded-md px-2 text-sm font-semibold text-clinical-primary hover:underline"
               onClick={() => {
                 setSearch("");
                 inputRef.current?.focus();

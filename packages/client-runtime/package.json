@@ -39,7 +39,8 @@
     "./template-sections": "./src/template-sections.ts",
     "./assistant": "./src/assistant/index.ts",
     "./operations": "./src/operations/index.ts",
-    "./rpc/native-vault": "./src/rpc/native-vault.ts"
+    "./rpc/native-vault": "./src/rpc/native-vault.ts",
+    "./session-lock": "./src/session-lock.ts"
   },
   "scripts": {
     "typecheck": "bun check",

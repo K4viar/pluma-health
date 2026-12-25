@@ -401,7 +401,7 @@ function ScopedLabsPanel({
                         <Button
                           type="button"
                           variant="secondary"
-                          className="h-8"
+                          aria-label={`Corrigir ${labAnalyteLabel(lab.analyte)}`}
                           disabled={!!correction || !lab.sourceHead || !!lab.pendingConflict}
                           onClick={() => {
                             correct.reset();
@@ -418,6 +418,19 @@ function ScopedLabsPanel({
                         </Button>
                       ) : null}
                     </div>
+                    {canWrite && !editForm && !lab.sourceHead && !lab.pendingConflict ? (
+                      <p className="mt-1 text-xs text-clinical-muted">
+                        Correção indisponível: a revisão de origem deste resultado não foi
+                        confirmada.{" "}
+                        <button
+                          type="button"
+                          className="min-h-10 font-medium text-clinical-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                          onClick={() => void context.refetch()}
+                        >
+                          Atualizar histórico
+                        </button>
+                      </p>
+                    ) : null}
                     {canWrite && editForm ? (
                       <form
                         className="mt-3 grid gap-3 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3"

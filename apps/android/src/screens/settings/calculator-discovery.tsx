@@ -45,6 +45,7 @@ export function CalculatorDiscoverySettings({ hub, userId }: { hub: Hub; userId:
                 label={
                   data.enabled ? "Desativar descoberta automática" : "Ativar descoberta automática"
                 }
+                loading={change.isPending}
                 disabled={change.isPending}
                 onPress={() => change.mutate({ enabled: !data.enabled })}
               />
@@ -72,10 +73,8 @@ export function CalculatorDiscoverySettings({ hub, userId }: { hub: Hub; userId:
                 <Action
                   key={entry.id}
                   secondary
-                  label={
-                    entry.name +
-                    (data.excludedIds.includes(entry.id) ? " · Desativada" : " · Ativada")
-                  }
+                  checked={!data.excludedIds.includes(entry.id)}
+                  label={entry.name}
                   disabled={change.isPending}
                   onPress={() =>
                     change.mutate({

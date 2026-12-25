@@ -698,10 +698,17 @@ export function Setup({
             onChangeText={setEmail}
           />
           <Field
-            label="Senha do perfil (mínimo 8 caracteres)"
+            label="Senha do perfil (8 a 128 caracteres)"
             secureTextEntry
             value={password}
             onChangeText={setPassword}
+            error={
+              password.length > 128
+                ? "A senha do perfil pode ter no máximo 128 caracteres."
+                : createVault && password.length > 0 && password === master
+                  ? "A senha do perfil deve ser diferente da senha mestra do cofre."
+                  : undefined
+            }
           />
           <Field
             label="PIN rápido opcional (4 a 6 dígitos)"
@@ -744,6 +751,8 @@ export function Setup({
             submit.pending ||
             name.trim().length < 2 ||
             password.length < 8 ||
+            password.length > 128 ||
+            (createVault && password === master) ||
             (pin !== "" && !/^\d{4,6}$/.test(pin)) ||
             (createVault && (master.length < 12 || master !== confirm))
           }

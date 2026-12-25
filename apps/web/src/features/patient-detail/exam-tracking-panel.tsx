@@ -24,6 +24,14 @@ import { Button, Field, Input, Select, Textarea } from "../../components/ui/prim
 import { listExamTracking, updateExamTracking, enableExamTracking, queryKeys } from "../../lib/api";
 import { formatUserError } from "@pluma/shared/errors";
 
+function localDateTimeValue(iso: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function ExamTrackingPanel({
   patientId,
   orders,
@@ -55,15 +63,17 @@ export function ExamTrackingPanel({
       ) : list.error ? (
         <p role="alert">{formatUserError(list.error)}</p>
       ) : list.data.items.length === 0 ? (
-        <p>Nenhum exame em acompanhamento.</p>
+        <p className="text-sm text-clinical-muted">
+          Nenhum exame em acompanhamento ainda. Abra um pedido abaixo para iniciar o acompanhamento
+          desta versão.
+        </p>
       ) : null}
       {enable.error && <p role="alert">{formatUserError(enable.error)}</p>}
       {list.isSuccess &&
         orders.map((o) => (
           <details key={o.id} className="rounded-md border border-clinical-border p-3">
-            <summary>
-              {o.requestedExams.join(", ")} · {new Date(o.createdAt).toLocaleString("pt-BR")} ·{" "}
-              {o.id.slice(0, 8)}
+            <summary className="min-h-10 cursor-pointer py-2 focus-visible:outline-2 focus-visible:outline-clinical-primary">
+              {o.requestedExams.join(", ")} · {new Date(o.createdAt).toLocaleString("pt-BR")}
             </summary>
             {canWrite &&
               o.sourceHead &&
@@ -123,9 +133,16 @@ function TrackingItem({
     selected = new Set(form.evidence.map(evidenceKey));
   return (
     <details className="my-2 rounded-md border border-clinical-border p-2">
-      <summary>
+      <summary className="min-h-10 cursor-pointer py-2 focus-visible:outline-2 focus-visible:outline-clinical-primary">
         {i.occurrence + 1}. {i.label} · {itemStatus(i)}
       </summary>
+      {i.conflict && (
+        <p role="alert" className="text-sm text-clinical-warning-ink">
+          Há versões divergentes deste acompanhamento. A atualização está bloqueada até o conflito
+          ser resolvido na revisão de conflitos de sincronização (Configurações › Backup e dados);
+          nenhuma versão foi escolhida automaticamente.
+        </p>
+      )}
       <p>
         {data.assignees.find((a) => a.id === i.assigneeUserId)?.name ??
           "Sem responsável disponível"}{" "}
@@ -161,7 +178,7 @@ function TrackingItem({
           Vinculado:{" "}
           {data.candidates
             .filter((c) => evidenceKey(c) === evidenceKey(e))
-            .map(candidateLabel)[0] ?? "Versão anterior ou indisponível de " + e.id}
+            .map(candidateLabel)[0] ?? "Versão anterior ou indisponível do resultado vinculado"}
         </p>
       ))}
       {canWrite && !i.conflict && !i.cancellation && (
@@ -180,36 +197,41 @@ function TrackingItem({
               ))}
             </Select>
           </Field>
-          <Field label="Prazo (data e hora com fuso)">
+          <Field label="Prazo">
             <Input
-              placeholder="2027-01-15T15:00:00-03:00"
-              value={form.due}
-              onChange={(e) => setForm({ ...form, due: e.target.value })}
+              type="datetime-local"
+              value={localDateTimeValue(form.due)}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  due: e.target.value ? new Date(e.target.value).toISOString() : "",
+                })
+              }
             />
           </Field>
           <fieldset>
             <legend>Resultados e laudos deste paciente</legend>
             {data.candidates.map((c) => (
-              <label key={evidenceKey(c)} className="block">
+              <label key={evidenceKey(c)} className="flex min-h-10 items-center gap-2">
                 <input
                   type="checkbox"
                   checked={selected.has(evidenceKey(c))}
                   onChange={() => setForm(switchEvidence(form, c))}
                 />{" "}
                 {candidateLabel(c)}
-                {c.archivedOriginId ? " · laudo de origem " + c.archivedOriginId.slice(0, 8) : ""}
+                {c.archivedOriginId ? " · com laudo de origem arquivado" : ""}
               </label>
             ))}
             {form.evidence
               .filter((e) => !live.has(evidenceKey(e)))
               .map((e) => (
-                <label key={evidenceKey(e)} className="block">
+                <label key={evidenceKey(e)} className="flex min-h-10 items-center gap-2">
                   <input
                     type="checkbox"
                     checked
                     onChange={() => setForm(switchEvidence(form, e))}
                   />{" "}
-                  Versão anterior de {e.id}; desmarque para retirar.
+                  Versão anterior do resultado vinculado; desmarque para retirar.
                 </label>
               ))}
           </fieldset>

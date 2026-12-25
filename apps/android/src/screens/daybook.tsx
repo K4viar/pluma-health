@@ -58,6 +58,7 @@ import {
   SegmentedControl,
   type BadgeTone,
 } from "../ui";
+import { DateField } from "../date-field";
 import { Choices, dateTime, Load, Row, Save, useSubmittedSearch } from "./controls";
 import { WaitingList } from "./waitlist";
 import { saveReviewedAppointment } from "./appointment-save";
@@ -566,10 +567,16 @@ export function AppointmentForm({
       <Message>Horário da clínica: America/Sao_Paulo.</Message>
       <View style={styles.fieldRow}>
         <View style={styles.fieldHalf}>
-          <Field label="Data" placeholder="AAAA-MM-DD" value={day} onChangeText={setDay} />
+          <DateField label="Data" value={day} onChangeText={setDay} clearable={false} />
         </View>
         <View style={styles.fieldHalf}>
-          <Field label="Horário" placeholder="09:00" value={time} onChangeText={setTime} />
+          <DateField
+            label="Horário"
+            format="time"
+            value={time}
+            onChangeText={setTime}
+            clearable={false}
+          />
         </View>
       </View>
       <Field

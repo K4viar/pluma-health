@@ -25,7 +25,8 @@ import {
   getSettingsStatus,
   queryKeys,
 } from "../../lib/api";
-import { Button, LoadingNotice, Panel } from "../../components/ui/primitives";
+import { Button, Panel } from "../../components/ui/primitives";
+import { RowsSkeleton } from "../ui-feedback";
 import { LazySection } from "../../components/lazy-section";
 import { lazy } from "react";
 import { nativeVault } from "../../lib/api/native-vault";
@@ -324,7 +325,7 @@ export function SettingsPage() {
               resetKey={activeSection}
               fallback={
                 <Panel>
-                  <LoadingNotice kind="load">Carregando seção…</LoadingNotice>
+                  <RowsSkeleton label="Carregando seção" rows={4} />
                 </Panel>
               }
             >
@@ -408,7 +409,7 @@ export function SettingsPage() {
                   </Panel>
                 ) : (
                   <Panel>
-                    <LoadingNotice kind="load">Carregando cabeçalho de documentos...</LoadingNotice>
+                    <RowsSkeleton label="Carregando cabeçalho de documentos" rows={3} />
                   </Panel>
                 )
               ) : null}

@@ -1,16 +1,61 @@
 /**
- * No onboarding, a senha mestra também vira a senha do perfil inicial
- * (avisado na tela). A senha de perfil aceita no máximo 128 caracteres,
- * então o onboarding limita a mestra a esse tamanho em vez de truncar
- * silenciosamente uma senha maior.
+ * Onboarding asks for two distinct secrets: the vault master password
+ * (unlocks the encrypted vault) and the initial profile password (signs
+ * in to the chart). The create contract already carries them separately
+ * (`masterPassword` 12-1024, `profile.password` 8-128 in
+ * `@pluma/contracts/vault`) and the server hashes/wraps them
+ * independently, so existing vaults and profiles are untouched. The
+ * equality check keeps the separation real instead of nominal: one
+ * leaked secret must not open both doors.
  */
-export const onboardingMasterPasswordMaxLength = 128;
+export const onboardingMasterPasswordMinLength = 12;
+export const onboardingMasterPasswordMaxLength = 1024;
+export const onboardingProfilePasswordMinLength = 8;
+export const onboardingProfilePasswordMaxLength = 128;
 
-export function profilePasswordFromMaster(masterPassword: string): string {
-  if (masterPassword.length > onboardingMasterPasswordMaxLength) {
-    throw new Error(
-      `A senha mestra do onboarding pode ter no máximo ${onboardingMasterPasswordMaxLength} caracteres, pois ela também será a senha do seu perfil.`,
-    );
-  }
-  return masterPassword;
+export type OnboardingPasswordIssues = {
+  masterTooShort: boolean;
+  masterTooLong: boolean;
+  masterConfirmationMismatch: boolean;
+  profileTooShort: boolean;
+  profileTooLong: boolean;
+  profileConfirmationMismatch: boolean;
+  /** Profile password equals the master password. */
+  sameAsMaster: boolean;
+  valid: boolean;
+};
+
+export function onboardingPasswordIssues({
+  masterPassword,
+  masterConfirmation,
+  profilePassword,
+  profileConfirmation,
+}: {
+  masterPassword: string;
+  masterConfirmation: string;
+  profilePassword: string;
+  profileConfirmation: string;
+}): OnboardingPasswordIssues {
+  const issues = {
+    masterTooShort: masterPassword.length < onboardingMasterPasswordMinLength,
+    masterTooLong: masterPassword.length > onboardingMasterPasswordMaxLength,
+    masterConfirmationMismatch:
+      masterConfirmation.length > 0 && masterPassword !== masterConfirmation,
+    profileTooShort: profilePassword.length < onboardingProfilePasswordMinLength,
+    profileTooLong: profilePassword.length > onboardingProfilePasswordMaxLength,
+    profileConfirmationMismatch:
+      profileConfirmation.length > 0 && profilePassword !== profileConfirmation,
+    sameAsMaster: profilePassword.length > 0 && profilePassword === masterPassword,
+  };
+  return {
+    ...issues,
+    valid:
+      !issues.masterTooShort &&
+      !issues.masterTooLong &&
+      masterPassword === masterConfirmation &&
+      !issues.profileTooShort &&
+      !issues.profileTooLong &&
+      profilePassword === profileConfirmation &&
+      !issues.sameAsMaster,
+  };
 }

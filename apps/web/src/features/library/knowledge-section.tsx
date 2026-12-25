@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ocrReportText } from "@pluma/client-runtime/lab-review";
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
+import { Ellipsis } from "lucide-react";
 import { clinicalApi } from "../../lib/api/client";
 import { readKnowledgeFile, ScannedKnowledgePdf } from "../../lib/knowledge-import";
 import { readNativeOcr, useNativeExecution } from "../../lib/native-execution";
@@ -155,13 +157,20 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
               {item.sourceReference || item.fileName}
             </p>
             {canManage(item) ? (
-              <Button
-                className="justify-self-start"
-                variant="ghost"
-                onClick={() => setRemove(item)}
-              >
-                Remover fonte
-              </Button>
+              <div className="flex">
+                {/* No viewer destination exists for a knowledge source
+                    (the list payload omits content), so the card is not
+                    clickable; the one destructive action lives in the
+                    overflow menu like every other library card (D-13). */}
+                <DropdownMenu
+                  label={`Mais ações da fonte ${item.title}`}
+                  align="start"
+                  trigger={<Ellipsis size={19} aria-hidden="true" />}
+                  triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
+                >
+                  <DropdownMenuItem onClick={() => setRemove(item)}>Remover fonte</DropdownMenuItem>
+                </DropdownMenu>
+              </div>
             ) : null}
           </LibraryCard>
         ))}

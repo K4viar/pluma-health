@@ -17,9 +17,11 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Action, Field, Message, Section, SelectField } from "../../ui";
+import { DateField } from "../../date-field";
 import { useClinicalAlert } from "../../clinical-alert";
 import { FeedbackSlot, useSuccessNotice } from "../../feedback";
 import { Skeleton } from "../../skeleton";
+import { outsideReference } from "../../lab-reference";
 import { ClinicalTrends } from "./clinical-trends";
 import { LabImport } from "./lab-import";
 import type { PatientPanelProps } from "./types";
@@ -138,7 +140,10 @@ function ScopedLabsPanel({
               </Message>
             )}
             {lab.ocrSource?.referenceRange ? (
-              <Message muted>{`Ref.: ${lab.ocrSource.referenceRange}`}</Message>
+              <Message>{`Referência informada: ${lab.ocrSource.referenceRange}`}</Message>
+            ) : null}
+            {outsideReference(lab.value, lab.unit, lab.ocrSource?.referenceRange) === true ? (
+              <Message strong>Fora da referência informada</Message>
             ) : null}
           </Section>
         );
@@ -218,15 +223,13 @@ function ScopedLabsPanel({
             disabled={save.isPending}
             onChange={(kind) => setForm({ ...form, ...selectLabDateKind(form, kind) })}
           />
-          <Field
-            label={
-              form.dateKind === "date"
-                ? "Data da coleta (AAAA-MM-DD)"
-                : "Data e hora em São Paulo (AAAA-MM-DDTHH:MM)"
-            }
+          <DateField
+            label={form.dateKind === "date" ? "Data da coleta" : "Data e hora em São Paulo"}
+            format={form.dateKind === "date" ? "date" : "datetime-t"}
             value={form.measuredAt}
             onChangeText={(measuredAt) => setForm({ ...form, measuredAt })}
-            editable={!save.isPending}
+            disabled={save.isPending}
+            clearable={false}
           />
           {editing && (
             <Field

@@ -5,7 +5,8 @@ import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
 import { newId } from "@pluma/shared/ids";
 import { ArcRings } from "@pluma/ui";
 import { useConfirmDialog } from "../components/confirm-dialog";
-import { Button, Field, FileInput, Input, LoadingNotice, Panel } from "../components/ui/primitives";
+import { Button, Field, FileInput, Input, Panel } from "../components/ui/primitives";
+import { RowsSkeleton } from "./ui-feedback";
 import { nativeBackups } from "../lib/api/native-backups";
 import { queryKeys } from "../lib/api/query-keys";
 import { ErrorNotice } from "./ui-feedback";
@@ -155,7 +156,7 @@ export function NativeBackupPanel() {
             </Button>
           </>
         ) : (
-          <LoadingNotice kind="load">Consultando cópias de segurança…</LoadingNotice>
+          <RowsSkeleton label="Consultando cópias de segurança" rows={3} />
         )}
       </Panel>
     );

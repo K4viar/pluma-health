@@ -282,7 +282,7 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
                                   title={title}
                                   description={caption}
                                   leading={
-                                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-200 bg-white/80 text-cyan-700 dark:border-cyan-900/70 dark:bg-cyan-950/50 dark:text-cyan-200">
+                                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-clinical-border bg-clinical-surface-subtle text-clinical-muted">
                                       <Icon className="h-4 w-4" />
                                     </span>
                                   }

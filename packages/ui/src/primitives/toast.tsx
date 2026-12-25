@@ -15,9 +15,15 @@ export type ToastInput = {
   description?: string;
   tone?: "neutral" | "success" | "warning" | "danger" | "error" | "info";
   action?: { label: string; onClick: () => void };
+  /**
+   * Stays until dismissed or removed by the caller (the returned
+   * function), for a condition that remains true — e.g. the session is
+   * about to auto-lock. Still never steals focus.
+   */
+  persistent?: boolean;
 };
 
-const ToastContext = createContext<{ toast: (input: ToastInput) => void } | null>(null);
+const ToastContext = createContext<{ toast: (input: ToastInput) => () => void } | null>(null);
 const surfaces = {
   neutral: "bg-clinical-surface-elevated",
   success: "bg-clinical-success-surface",
@@ -55,9 +61,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       toast(input: ToastInput) {
         const id = nextId.current++;
         setMessages((current) => [...current, { ...input, id }]);
+        return () => dismiss(id);
       },
     }),
-    [],
+    [dismiss],
   );
 
   // Newest first: index 0 is the front of the stack.
@@ -112,7 +119,7 @@ function ToastMessage({
   paused: boolean;
   dismiss: (id: number) => void;
 }) {
-  const { id, title, description, tone = "neutral", action } = toast;
+  const { id, title, description, tone = "neutral", action, persistent } = toast;
   const remaining = useRef(
     toastLifetimeMs(Boolean(action), {
       plain: INTERACTION_TIMING.toastPlainMs,
@@ -122,6 +129,7 @@ function ToastMessage({
   const startedAt = useRef<number | null>(null);
 
   useEffect(() => {
+    if (persistent) return undefined;
     if (paused) {
       if (startedAt.current !== null) {
         remaining.current -= performance.now() - startedAt.current;
@@ -132,7 +140,7 @@ function ToastMessage({
     startedAt.current = performance.now();
     const timer = window.setTimeout(() => dismiss(id), Math.max(0, remaining.current));
     return () => window.clearTimeout(timer);
-  }, [paused, dismiss, id]);
+  }, [persistent, paused, dismiss, id]);
 
   const transform = toastStackTransform(index, expanded);
   const behind = !expanded && index > 0;

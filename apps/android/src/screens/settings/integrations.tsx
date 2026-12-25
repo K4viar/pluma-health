@@ -60,6 +60,8 @@ function ApiKeys({ hub }: { hub: Hub }) {
                   <Message>Revogada</Message>
                 ) : (
                   <Save
+                    size="sm"
+                    variant="danger"
                     label="Revogar chave"
                     confirm={"Revogar o acesso de “" + k.name + "”?"}
                     run={() => hub.request(api + "api-keys/" + k.id, ok, { method: "DELETE" })}

@@ -1,5 +1,7 @@
 package br.com.plumahealth
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.content.ClipData
@@ -135,6 +137,83 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
     fun sha256Base64Url(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    // Native date/time pickers (UI guides audit F-38): platform dialogs keep
+    // TalkBack and keyboard behaviour; resolve null on cancel so the JS
+    // side never applies a partial edit.
+    @ReactMethod
+    fun pickDate(year: Double, month: Double, day: Double, promise: Promise) {
+        val activity = currentActivity
+        if (activity == null) {
+            promise.reject("picker_unavailable", "Seletor de data indisponível.")
+            return
+        }
+        var settled = false
+        fun settle(value: String?) {
+            if (!settled) {
+                settled = true
+                promise.resolve(value)
+            }
+        }
+        activity.runOnUiThread {
+            try {
+                val dialog = DatePickerDialog(
+                    activity,
+                    { _, pickedYear, pickedMonth, pickedDay ->
+                        settle(
+                            "%04d-%02d-%02d".format(pickedYear, pickedMonth + 1, pickedDay)
+                        )
+                    },
+                    year.toInt(),
+                    (month.toInt() - 1).coerceIn(0, 11),
+                    day.toInt().coerceIn(1, 31),
+                )
+                dialog.setOnCancelListener { settle(null) }
+                dialog.show()
+            } catch (error: Exception) {
+                if (!settled) {
+                    settled = true
+                    promise.reject("picker_failed", "Não foi possível abrir o seletor de data.", error)
+                }
+            }
+        }
+    }
+
+    @ReactMethod
+    fun pickTime(hour: Double, minute: Double, promise: Promise) {
+        val activity = currentActivity
+        if (activity == null) {
+            promise.reject("picker_unavailable", "Seletor de horário indisponível.")
+            return
+        }
+        var settled = false
+        fun settle(value: String?) {
+            if (!settled) {
+                settled = true
+                promise.resolve(value)
+            }
+        }
+        activity.runOnUiThread {
+            try {
+                val dialog = TimePickerDialog(
+                    activity,
+                    { _, pickedHour, pickedMinute ->
+                        settle("%02d:%02d".format(pickedHour, pickedMinute))
+                    },
+                    hour.toInt().coerceIn(0, 23),
+                    minute.toInt().coerceIn(0, 59),
+                    true,
+                )
+                dialog.setOnCancelListener { settle(null) }
+                dialog.show()
+            } catch (error: Exception) {
+                if (!settled) {
+                    settled = true
+                    promise.reject("picker_failed", "Não foi possível abrir o seletor de horário.", error)
+                }
+            }
+        }
     }
 
     @ReactMethod

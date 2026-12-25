@@ -345,25 +345,25 @@ export function ExamRequestPanel({
       </div>
       {canWrite ? (
         <>
-          <div className="grid min-h-16 content-center">
+          <div className="grid min-h-16 content-start gap-2 pb-3">
             {editingId ? (
-              <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
+              <div className="rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
                 Editando uma solicitação emitida. A alteração criará uma revisão auditável.
               </div>
             ) : null}
             {copiedFrom ? (
-              <div className="mb-3 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
+              <div className="rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
                 Dados copiados da solicitação de {copiedFrom}. Revise indicação e exames.
               </div>
             ) : null}
             {consultationId ? (
-              <output className="block mb-3 text-xs text-clinical-muted">
+              <output className="block text-xs text-clinical-muted">
                 {clinicalFormDraftLabel(formDraft.status)}
               </output>
             ) : null}
             {formDraft.error ? (
               <div
-                className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
+                className="rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
                 role="alert"
               >
                 <p>{formDraft.error}</p>

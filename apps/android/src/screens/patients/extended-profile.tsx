@@ -13,6 +13,7 @@ import {
 import { formatUserError } from "@pluma/shared/errors";
 import { formatDate } from "@pluma/shared/patient-display";
 import { Action, ActionRow, Banner, Dialog, Field, Message, Section, SelectField } from "../../ui";
+import { DateField } from "../../date-field";
 import { keyedContent } from "../../list-content";
 import type { PatientPanelProps } from "./types";
 
@@ -98,7 +99,7 @@ function validDate(value: string | null) {
   );
 }
 
-function DateField({
+function ProfileDateField({
   label,
   value,
   disabled,
@@ -110,14 +111,12 @@ function DateField({
   change: (value: string | null) => void;
 }) {
   return (
-    <Field
+    <DateField
       label={label}
       value={value ?? ""}
-      editable={!disabled}
-      maxLength={10}
-      placeholder="AAAA-MM-DD"
+      disabled={disabled}
       helper="Deixe em branco se a data não for conhecida."
-      error={validDate(value) ? undefined : "Informe uma data real no formato AAAA-MM-DD."}
+      error={validDate(value) ? undefined : "Informe uma data real."}
       onChangeText={(text) => change(text || null)}
     />
   );
@@ -625,7 +624,7 @@ export function ExtendedProfile({
                 }))
               }
             />
-            <DateField
+            <ProfileDateField
               label="Data da aplicação"
               value={item.administeredOn}
               disabled={disabled}

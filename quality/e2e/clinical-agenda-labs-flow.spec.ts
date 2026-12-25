@@ -204,7 +204,7 @@ test("clinician manages future agenda returns, corrects lab results with revisio
     "História clínica sintética",
   );
   await page.getByRole("button", { name: "Salvar resumo", exact: true }).click();
-  await expect(page.getByText("Resumo salvo agora.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Resumo clínico salvo.", { exact: true })).toBeVisible();
   await summaryDisclosure.press("Enter");
   await expect(
     page.getByText("História clínica sintética", { exact: true }).filter({ visible: true }),

@@ -221,7 +221,10 @@ function FormalPrintScreen({
                 profissional identificado.
               </Message>
               <Action
-                label="Imprimir cópia em papel (sem validade digital)"
+                label={
+                  print.isPending ? "Imprimindo…" : "Imprimir cópia em papel (sem validade digital)"
+                }
+                loading={print.isPending}
                 disabled={print.isPending}
                 onPress={() =>
                   showAlert(
@@ -337,6 +340,7 @@ function ArchivedOriginal({
                 ? "Salvar PDF histórico"
                 : "Salvar PDF assinado para compartilhar"
         }
+        loading={save.isPending}
         disabled={save.isPending}
         onPress={() =>
           showAlert("Salvar arquivo original?", "Confira o destino. O arquivo sairá do cofre.", [
@@ -403,7 +407,8 @@ function ChartSummaryScreen({ hub, id, back }: ScreenProps & { id: string }) {
         <Section title="Cópia interna do prontuário">
           <TextPreview text={query.data} />
           <Action
-            label="Imprimir cópia interna do prontuário"
+            label={print.isPending ? "Imprimindo…" : "Imprimir cópia interna do prontuário"}
+            loading={print.isPending}
             disabled={print.isPending}
             onPress={() => print.mutate(query.data)}
           />

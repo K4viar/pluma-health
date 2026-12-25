@@ -18,6 +18,7 @@ import { copyText } from "../../clipboard";
 import type { ScreenProps } from "../../navigation";
 import { platform, useSavedRoutesRaw, type Hub } from "../../hub";
 import { Action, ActionRow, Badge, EmptyState, Field, Message, Section, SwitchRow } from "../../ui";
+import { DateField } from "../../date-field";
 import { View } from "react-native";
 import { Load, Row, Save, dateTime } from "../controls";
 const ok = Schema.Struct({ ok: Schema.Literal(true) });
@@ -112,11 +113,13 @@ function PreferenceForm({
           onValueChange={(value) => setForm({ ...form, [k]: value })}
         />
       ))}
-      <Field
-        label="Horário do resumo (HH:MM)"
+      <DateField
+        label="Horário do resumo"
+        format="time"
         value={form.dailySummaryTime}
         onChangeText={(v) => setForm({ ...form, dailySummaryTime: v })}
-        editable={write}
+        disabled={!write}
+        clearable={false}
       />
       <Action
         secondary

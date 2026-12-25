@@ -49,6 +49,7 @@ import {
 } from "./encounter-note";
 import { richTextToPlainText } from "@pluma/shared/rich-text";
 import { Action, Field, Message, Section, SelectField, TabBar } from "../../ui";
+import { DateField } from "../../date-field";
 import { Choices } from "../controls";
 import { SharedNote, useEncounterLink, useNeedsTranscription } from "./capture";
 import { EncounterProposals } from "./encounter-proposals";
@@ -274,23 +275,33 @@ function EncounterEditor({
               </>
             )}
           </Section>
-          {encounterFields.map(([key, label]) => (
-            <Field
-              key={key}
-              label={label}
-              value={form[key]}
-              multiline={key !== "title" && key !== "consultationDate"}
-              editable={editable}
-              onChangeText={(value) =>
-                setForm({
-                  ...form,
-                  [key]: value,
-                  ...(key === "consultationDate" &&
-                    value !== form.consultationDate && { clinicalReview: {} }),
-                })
-              }
-            />
-          ))}
+          {encounterFields.map(([key, label]) =>
+            key === "consultationDate" ? (
+              <DateField
+                key={key}
+                label={label}
+                value={form[key]}
+                disabled={!editable}
+                clearable={false}
+                onChangeText={(value) =>
+                  setForm({
+                    ...form,
+                    [key]: value,
+                    ...(value !== form.consultationDate && { clinicalReview: {} }),
+                  })
+                }
+              />
+            ) : (
+              <Field
+                key={key}
+                label={label}
+                value={form[key]}
+                multiline={key !== "title"}
+                editable={editable}
+                onChangeText={(value) => setForm({ ...form, [key]: value })}
+              />
+            ),
+          )}
           {canWrite && (
             <>
               <ClinicalDraftShortcut

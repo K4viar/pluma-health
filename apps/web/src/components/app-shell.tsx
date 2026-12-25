@@ -1,3 +1,4 @@
+import { inactivityWarningDelayMs } from "@pluma/client-runtime/session-lock";
 import { withAsyncCleanup } from "../lib/async-cleanup";
 import type { Role } from "@pluma/contracts/permissions";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -275,11 +276,42 @@ function useSessionLock(variant: AppShellVariant) {
   useEffect(() => {
     if (variant.kind !== "clinical" || !inactivityMinutes) return undefined;
     const timeoutMs = inactivityMinutes * 60_000;
-    let timer = window.setTimeout(() => triggerSessionLock(), timeoutMs);
-    const reset = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => triggerSessionLock(), timeoutMs);
+    const warningDelayMs = inactivityWarningDelayMs(inactivityMinutes);
+    let dismissWarning: (() => void) | undefined;
+    let warningTimer: number | undefined;
+    let timer: number;
+    const clearWarning = () => {
+      dismissWarning?.();
+      dismissWarning = undefined;
     };
+    function schedule() {
+      timer = window.setTimeout(() => {
+        clearWarning();
+        triggerSessionLock();
+      }, timeoutMs);
+      if (warningDelayMs !== null) {
+        warningTimer = window.setTimeout(() => {
+          // Non-interruptive: a persistent toast (role=status, no focus
+          // steal) one minute before the lock. Any activity — including
+          // the action itself — extends the session and removes it.
+          dismissWarning = toast({
+            title: "A sessão será bloqueada em 1 minuto",
+            description:
+              "Bloqueio automático por inatividade. Qualquer atividade mantém a sessão aberta.",
+            tone: "warning",
+            persistent: true,
+            action: { label: "Manter sessão ativa", onClick: reset },
+          });
+        }, warningDelayMs);
+      }
+    }
+    function reset() {
+      window.clearTimeout(timer);
+      if (warningTimer !== undefined) window.clearTimeout(warningTimer);
+      clearWarning();
+      schedule();
+    }
+    schedule();
     const events: ReadonlyArray<keyof WindowEventMap> = [
       "pointerdown",
       "keydown",
@@ -290,9 +322,11 @@ function useSessionLock(variant: AppShellVariant) {
     for (const name of events) window.addEventListener(name, reset, { passive: true });
     return () => {
       window.clearTimeout(timer);
+      if (warningTimer !== undefined) window.clearTimeout(warningTimer);
+      clearWarning();
       for (const name of events) window.removeEventListener(name, reset);
     };
-  }, [variant.kind, inactivityMinutes, triggerSessionLock]);
+  }, [variant.kind, inactivityMinutes, triggerSessionLock, toast]);
 
   return { triggerSessionLock, lockingSession, inactivityMinutes, vaultStatusQuery };
 }
