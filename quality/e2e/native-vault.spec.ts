@@ -342,10 +342,30 @@ test("native browser changes recovery and access secrets through real cofre cont
       page.getByRole("status").filter({ hasText: "Senha do perfil alterada." }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Cofre e segurança", exact: true }).click();
+    let delayVaultStatus = true;
+    await page.route(native.apiUrl + "/api/vault/status", async (route) => {
+      if (delayVaultStatus) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      await route.continue();
+    });
+    let delaySessionAfterUnlock = false;
+    await page.route(native.apiUrl + "/api/session", async (route) => {
+      if (delaySessionAfterUnlock) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      await route.continue();
+    });
     await page.getByRole("button", { name: "Trancar cofre", exact: true }).click();
     await page.getByLabel("Senha mestra do cofre", { exact: true }).fill(recovery + "NEW");
+    delayVaultStatus = false;
+    delaySessionAfterUnlock = true;
     await page.getByRole("button", { name: "Destrancar cofre", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings(?:\?|$)/u);
     await expect(page.getByRole("heading", { name: "Configurações", exact: true })).toBeVisible();
+    delaySessionAfterUnlock = false;
+    await page.unroute(native.apiUrl + "/api/vault/status");
+    await page.unroute(native.apiUrl + "/api/session");
     await page.keyboard.press("Control+l");
     await expect(page).toHaveURL(native.webUrl + "/login");
     await page.getByLabel("Senha do perfil", { exact: true }).fill(password + "NEW");

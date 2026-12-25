@@ -257,20 +257,25 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
 
   const lockVaultMutation = useMutation({
     mutationFn: async () => {
-      const sessionKey = queryKeys.session;
       flushSync(() => {
         pausePrivateAccess();
       });
       await withAsyncCleanup(
         async () => {
           await queryClient.cancelQueries({ queryKey: ["session"] });
+          await queryClient.cancelQueries({ queryKey: nativeKeys.status });
           await clearPrivateClientState(queryClient);
           await runLockAction("vault", () => nativeVault.lock());
-          queryClient.setQueryData(sessionKey, { authenticated: false, user: null });
+          queryClient.removeQueries({ queryKey: ["session"] });
         },
         async () => {
-          resumePrivateAccess();
-          await queryClient.invalidateQueries({ queryKey: nativeKeys.status });
+          await withAsyncCleanup(
+            async () => {
+              await queryClient.cancelQueries({ queryKey: nativeKeys.status });
+              await queryClient.invalidateQueries({ queryKey: nativeKeys.status });
+            },
+            () => resumePrivateAccess(),
+          );
         },
       );
     },

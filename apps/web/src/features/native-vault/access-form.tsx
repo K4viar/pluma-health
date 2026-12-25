@@ -14,7 +14,6 @@ import {
   Panel,
 } from "../../components/ui/primitives";
 import { nativeVault } from "../../lib/api/native-vault";
-import { queryKeys } from "../../lib/api/query-keys";
 import { nativeKeys } from "../../lib/native-private-state";
 import { onboardingMasterPasswordMaxLength, profilePasswordFromMaster } from "./profile-password";
 
@@ -283,8 +282,8 @@ function VaultOnboardingForm({
           setLocalRecoveryKey(null);
           void client.invalidateQueries({ queryKey: nativeKeys.status });
           void client.invalidateQueries({ queryKey: nativeKeys.setup });
-          void client.invalidateQueries({ queryKey: queryKeys.session });
-          void client.invalidateQueries({ queryKey: queryKeys.authProfiles });
+          client.removeQueries({ queryKey: ["session"] });
+          void client.invalidateQueries({ queryKey: ["authProfiles"] });
         }}
       />
     );
@@ -472,8 +471,8 @@ function VaultUnlockForm({ status }: { status: LockedStatus }) {
     client.setQueryData(nativeKeys.status, next);
     void client.invalidateQueries({ queryKey: nativeKeys.status });
     void client.invalidateQueries({ queryKey: nativeKeys.setup });
-    void client.invalidateQueries({ queryKey: queryKeys.session });
-    void client.invalidateQueries({ queryKey: queryKeys.authProfiles });
+    client.removeQueries({ queryKey: ["session"] });
+    void client.invalidateQueries({ queryKey: ["authProfiles"] });
   };
 
   const osMutation = useMutation({

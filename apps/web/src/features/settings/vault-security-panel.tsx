@@ -11,7 +11,6 @@ import {
   pausePrivateAccess,
   resumePrivateAccess,
 } from "../../lib/access-scope";
-import { queryKeys } from "../../lib/api";
 import { nativeVault } from "../../lib/api/native-vault";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
 import { nativeKeys, vaultStatusKey } from "../../lib/native-private-state";
@@ -54,7 +53,7 @@ export function VaultSecurityPanel() {
   const refreshStatus = () =>
     Promise.all([
       client.invalidateQueries({ queryKey: nativeKeys.status }),
-      client.invalidateQueries({ queryKey: queryKeys.authProfiles }),
+      client.invalidateQueries({ queryKey: ["authProfiles"] }),
     ]);
 
   const osUnlockMutation = useMutation({
@@ -109,13 +108,19 @@ export function VaultSecurityPanel() {
       await withAsyncCleanup(
         async () => {
           await client.cancelQueries({ queryKey: ["session"] });
+          await client.cancelQueries({ queryKey: nativeKeys.status });
           await clearPrivateClientState(client);
           await runLockAction("vault", () => nativeVault.lock());
-          client.setQueryData(queryKeys.session, { authenticated: false, user: null });
+          client.removeQueries({ queryKey: ["session"] });
         },
         async () => {
-          resumePrivateAccess();
-          await refreshStatus();
+          await withAsyncCleanup(
+            async () => {
+              await client.cancelQueries({ queryKey: nativeKeys.status });
+              await refreshStatus();
+            },
+            () => resumePrivateAccess(),
+          );
         },
       );
     },

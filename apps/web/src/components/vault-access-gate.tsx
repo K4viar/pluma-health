@@ -141,7 +141,7 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       status.data?.state === "uninitialized" ||
       status.data?.state === "locked" ||
       status.data?.state === "restoring";
-    if (unavailable) client.setQueryData(queryKeys.session, { authenticated: false, user: null });
+    if (unavailable) client.removeQueries({ queryKey: ["session"] });
     const vaultId = open && status.data?.state === "unlocked" ? status.data.vaultId : null;
     const changed = access.vaultId !== vaultId || access.identity !== identity;
     if (access.vaultId !== vaultId) setAccessVault(vaultId);
@@ -168,9 +168,17 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       if (revoking || (code !== 0 && code !== 401 && code !== 423)) return;
       revoking = true;
       if (code === 0) setFrozen(true);
-      client.setQueryData(queryKeys.session, { authenticated: false, user: null });
+      if (code === 401) {
+        client.setQueryData(queryKeys.session, { authenticated: false, user: null });
+      } else {
+        client.removeQueries({ queryKey: ["session"] });
+      }
       setAccessIdentity(null);
-      if (code === 423) void client.invalidateQueries({ queryKey: nativeKeys.status });
+      if (code === 423) {
+        void client
+          .cancelQueries({ queryKey: nativeKeys.status })
+          .then(() => client.invalidateQueries({ queryKey: nativeKeys.status }));
+      }
       void clearPrivateClientState(client).finally(() => {
         revoking = false;
       });
@@ -213,8 +221,8 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
         onConfirmed={() => {
           setPendingRecoveryKey(null);
           void client.invalidateQueries({ queryKey: nativeKeys.status });
-          void client.invalidateQueries({ queryKey: queryKeys.session });
-          void client.invalidateQueries({ queryKey: queryKeys.authProfiles });
+          client.removeQueries({ queryKey: ["session"] });
+          void client.invalidateQueries({ queryKey: ["authProfiles"] });
         }}
       />
     );
@@ -241,7 +249,7 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
             setFrozen(false);
             if (!environmentReady) void environment.refetch();
             else void status.refetch();
-            void client.invalidateQueries({ queryKey: queryKeys.session });
+            client.removeQueries({ queryKey: ["session"] });
           }}
         >
           Reconectar
