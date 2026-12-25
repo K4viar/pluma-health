@@ -1,4 +1,5 @@
 import type { Locator } from "@playwright/test";
+import { clinicLocalDateTime } from "../../packages/shared/src/agenda-calendar";
 import { Schema } from "effect";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import {
@@ -432,7 +433,14 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
         has: page.getByRole("heading", { name: "Exames laboratoriais" }),
       })
       .filter({ has: page.getByRole("button", { name: "Creatinina sérica", exact: true }) });
+    // Both results came from one collection. Date-only rows cannot establish this for renal dosing.
+    const collectedAt = clinicLocalDateTime(new Date(consultation.startedAt)).slice(0, 16);
+    const setCollectionInstant = async () => {
+      await labs.getByLabel("Precisão da coleta").selectOption("datetime");
+      await labs.getByLabel("Data e hora da medição (São Paulo)").fill(collectedAt);
+    };
     await labs.getByRole("button", { name: "Creatinina sérica", exact: true }).click();
+    await setCollectionInstant();
     await expect(labs.getByLabel("Unidade", { exact: true })).toHaveValue("mg/dL");
     await labs.getByLabel("Valor", { exact: true }).fill("1.0");
     await labs.getByRole("button", { name: "Registrar resultado" }).click();
@@ -440,6 +448,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     await expect(creatinine).toContainText("1 mg/dL");
     await expect(creatinine).toContainText("Creatinina mais recente");
     await labs.getByRole("button", { name: "TFGe", exact: true }).click();
+    await setCollectionInstant();
     await labs.getByLabel("Valor", { exact: true }).fill("90");
     await labs.getByRole("button", { name: "Registrar resultado" }).click();
     await expect(labs.getByRole("listitem").filter({ hasText: "TFGe" })).toContainText("90 mL/min");
