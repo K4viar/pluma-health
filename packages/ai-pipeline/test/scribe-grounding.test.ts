@@ -104,6 +104,36 @@ test("a narrative lead-in is not independent evidence of a patient's condition",
   ).toBe("held");
 });
 
+test("a bounded cough qualifier stays attached in an independent clinical list", () => {
+  const text = "Paciente refere tosse seca. Nega febre.";
+  expect(
+    decide("Paciente refere tosse seca.", source(text, "Paciente refere tosse seca.")),
+  ).toMatchObject({ status: "supported", basis: "literal" });
+  expect(decide("Nega febre.", source(text, "Nega febre."))?.status).toBe("supported");
+  expect(
+    decide("Paciente refere tosse produtiva.", source("Paciente refere tosse produtiva. Nega dor."))
+      ?.status,
+  ).toBe("supported");
+  for (const unsafe of [
+    "Paciente refere tosse produtiva.",
+    "Paciente refere tosse.",
+    "Apresenta febre.",
+  ])
+    expect(decide(unsafe, source(text))?.status).toBe("held");
+  for (const contextual of [
+    "Paciente refere tosse seca da vizinha. Nega febre.",
+    "Eu estou repetindo outra pessoa. Paciente refere tosse seca.",
+    "Paciente refere tosse seca. Nega tosse produtiva.",
+    "Paciente refere tosse seca no passado. Nega febre.",
+  ])
+    expect(
+      decide(
+        contextual.includes("Nega febre.") ? "Nega febre." : "Paciente refere tosse seca.",
+        source(contextual),
+      )?.status,
+    ).toBe("held");
+});
+
 test("bounded notation preserves the label, unit, qualifiers and number", () => {
   for (const [original, alternate, unsafe] of [
     ["Frequência cardíaca: 76 bpm.", "FC 76 bpm.", "FR 76 irpm."],
