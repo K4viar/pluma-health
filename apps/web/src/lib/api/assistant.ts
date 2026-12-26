@@ -7,6 +7,7 @@ import {
   assistantSnapshotSchema,
   type AssistantSnapshot,
   patientOverviewResponseSchema,
+  patientOverviewVersionSchema,
   type PatientOverviewSummary,
   createAssistantThreadInputSchema,
   sendAssistantMessageInputSchema,
@@ -135,6 +136,14 @@ export function sendAssistantMessageStream(
       body: JSON.stringify(input),
       signal: options.signal,
     },
+  );
+}
+
+export function patientOverviewVersion(patientId: string, signal: AbortSignal) {
+  return request(
+    "/api/assistant/patients/" + encodeURIComponent(patientId) + "/overview-version",
+    async (response) => decode(patientOverviewVersionSchema, await readJson(response)),
+    { signal },
   );
 }
 

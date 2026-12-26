@@ -306,7 +306,8 @@ function LabImportDialog({
               disabled={reading || save.isPending}
               onChange={(event) => setRefineLabels(event.target.checked)}
             />
-            Revisar rótulos incomuns com IA após desidentificação local (nuvem ZDR)
+            Revisar rótulos incomuns com IA local ou enviar só rótulos pseudonimizados à nuvem ZDR
+            configurada
           </label>
           {reading && (
             <output className="flex items-center gap-2.5 rounded-lg border border-clinical-border bg-clinical-surface-subtle px-3 py-2 text-sm text-clinical-text">

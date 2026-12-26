@@ -14,6 +14,16 @@ const verification = Schema.Struct({ verificationId: ActorIdString });
 
 export const NativeSystemEventSchema = Schema.Union([
   Schema.Struct({
+    type: Schema.Literal("OverviewSourcesSelected.v1"),
+    actor: NativeActorSchema,
+    data: Schema.Struct({
+      patientId: UuidString,
+      snapshot: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+      sources: Schema.Int,
+      followUps: Schema.Int,
+    }),
+  }),
+  Schema.Struct({
     type: Schema.Literal("ArchiveTimestampVerified.v1"),
     actor,
     data: Schema.Struct({

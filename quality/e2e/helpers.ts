@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 export const vaultRecoveryPassphrase = "e2e-native-vault-recovery-password";
@@ -182,13 +183,21 @@ export async function expectNoSeriousAccessibilityViolations(page: Page, legacyM
 }
 
 export async function installSyntheticMicrophone(page: Page) {
-  await page.addInitScript(() => {
+  const fixture = readFileSync(
+    new URL("../../apps/local-ai/portable/speech-test.pcm", import.meta.url),
+  );
+  await page.addInitScript((encoded) => {
+    const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+    const data = new DataView(bytes.buffer);
+    const pcm = Int16Array.from({ length: bytes.length / 2 }, (_, i) => data.getInt16(i * 2, true));
     Object.assign(window, {
       plumaTestPcmCapture(push: (samples: Int16Array) => void, signal: AbortSignal) {
-        const pcm = Int16Array.from({ length: 4000 }, (_, index) =>
-          Math.round(1000 * Math.sin((index * Math.PI) / 40)),
-        );
-        const timer = window.setInterval(() => push(pcm), 250);
+        let offset = 0;
+        const timer = window.setInterval(() => {
+          if (offset + 4000 > pcm.length) offset = 0;
+          push(pcm.slice(offset, offset + 4000));
+          offset += 4000;
+        }, 250);
         signal.addEventListener("abort", () => window.clearInterval(timer), { once: true });
       },
     });
@@ -197,24 +206,27 @@ export async function installSyntheticMicrophone(page: Page) {
     mediaDevices.getUserMedia = async () => {
       const audioContext = new AudioContext();
       await audioContext.resume();
-      const oscillator = audioContext.createOscillator();
-      const gain = audioContext.createGain();
+      const recording = audioContext.createBuffer(1, pcm.length, 16000);
+      recording.copyToChannel(
+        Float32Array.from(pcm, (n) => n / 32768),
+        0,
+      );
+      const player = audioContext.createBufferSource();
+      player.buffer = recording;
+      player.loop = true;
       const destination = audioContext.createMediaStreamDestination();
-      oscillator.frequency.value = 440;
-      gain.gain.value = 0.08;
-      oscillator.connect(gain);
-      gain.connect(destination);
-      oscillator.start();
+      player.connect(destination);
+      player.start();
       const stream = destination.stream;
       for (const track of stream.getTracks()) {
         const originalStop = track.stop.bind(track);
         track.stop = () => {
           originalStop();
-          oscillator.stop();
+          player.stop();
           void audioContext.close().catch(() => undefined);
         };
       }
       return stream;
     };
-  });
+  }, fixture.toString("base64"));
 }

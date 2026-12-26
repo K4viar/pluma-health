@@ -1,3 +1,4 @@
+import { requireUnconflicted } from "../native-clinical/care-plan";
 import {
   formatLabValue,
   labAnalyteLabel,
@@ -7,6 +8,12 @@ import {
 } from "@pluma/contracts/clinical/lab-measurement";
 import type { PrepareAiPrescriptionReview } from "@pluma/contracts/clinical/document-review";
 import type { Prescription } from "@pluma/contracts/prescription";
+import {
+  ScribeDecisions,
+  listScribeReviews,
+  scribeSourceStamp,
+} from "../native-clinical/scribe-review";
+import type { ScribeDecisionInput } from "@pluma/contracts/ai/scribe-decision";
 import { patientPii } from "./patient-pii";
 import { stableJsonStringify } from "@pluma/shared/json";
 import {
@@ -409,6 +416,7 @@ const makeEncounterAi = Effect.gen(function* () {
   const rx = yield* RxSuggestionPipeline;
   const engine = yield* RxProtocolEngine;
   const automatic = new WeakMap<Vault, Map<string, AutomaticProposalRun>>();
+  const scribeDecisions = new ScribeDecisions();
   const proposals = new Map<
     string,
     Pick<
@@ -493,18 +501,29 @@ const makeEncounterAi = Effect.gen(function* () {
   type CollectedSources = {
     readonly input: ReturnType<typeof collect>;
     readonly choiceAt: string | undefined;
+    readonly roomVersion: ReturnType<typeof rooms.readDraftVersion>;
+    readonly noteHead: string;
+    readonly scribeStamp: string | null;
   };
   const collectSources = (
     actor: NativeActor,
     id: string,
     scribeOptions?: typeof ScribeProposalInput.Type,
     expectedChoiceAt?: string | null,
+    includeScribeStamp = false,
   ) =>
     clinical.perform(actor, (repo) => {
       const { encounter } = encounterContext(repo, id, true);
       requireEncounterAi(encounter, expectedChoiceAt);
       return {
         input: collect(repo, id, rooms.readDraftText, scribeOptions),
+        roomVersion: rooms.readDraftVersion(
+          roomKey(vaultAccessId(repo.context.vault), EncounterId.make(id)),
+        ),
+        noteHead: repo.context.require("consultation", id).revision.head,
+        scribeStamp: includeScribeStamp
+          ? scribeSourceStamp(repo.context, encounter.patientId, id, scribeOptions?.templateId)
+          : null,
         choiceAt: encounter.aiPreferenceRecordedAt,
       } satisfies CollectedSources;
     });
@@ -519,8 +538,10 @@ const makeEncounterAi = Effect.gen(function* () {
     // the evidence digest before publishing, so a mid-bundle edit fails the
     // affected stage visibly instead of mixing evidence revisions.
     shared?: CollectedSources,
+    originalScribeStamp: string | null = null,
   ) =>
     Effect.gen(function* () {
+      let verifiedScribeStamp = originalScribeStamp;
       const { input, choiceAt } = shared ?? (yield* collectSources(actor, id, scribeOptions));
       // Recheck before the next stage, not only after expensive model work.
       if (shared)
@@ -530,13 +551,29 @@ const makeEncounterAi = Effect.gen(function* () {
           if (vaultAccessId(repo.context.vault) !== input.vaultId)
             throw new AppError("O cofre ativo mudou.", 409);
         });
-      const output = yield* settings.withSettings(input.config, run(input), {
-        vaultId: input.vaultId,
-        actorId: actor.id,
-        kind: "encounter",
-        subjectId: input.encounterId,
-        patientId: input.patientId,
-      });
+      const output = yield* settings.withSettings(
+        input.config,
+        run(input),
+        {
+          vaultId: input.vaultId,
+          actorId: actor.id,
+          kind: "encounter",
+          subjectId: input.encounterId,
+          patientId: input.patientId,
+        },
+        {
+          actor,
+          vaultId: input.vaultId,
+          verify: (repo) => {
+            const { encounter } = encounterContext(repo, id, true);
+            requireUnconflicted(repo.context, repo.context.require("consultation", id).streamId);
+            requireUnconflicted(repo.context, input.patientId);
+            if (encounter.patientId !== input.patientId)
+              throw new AppError("O prontuário ativo mudou.", 409);
+            requireEncounterAi(encounter, choiceAt ?? null);
+          },
+        },
+      );
       const latest = yield* clinical.perform(actor, (repo) => {
         const { encounter } = encounterContext(repo, id, true);
         requireEncounterAi(encounter);
@@ -544,6 +581,15 @@ const makeEncounterAi = Effect.gen(function* () {
           throw new AppError("A escolha de uso da IA mudou. Gere uma nova proposta.", 409);
         if (vaultAccessId(repo.context.vault) !== input.vaultId)
           throw new AppError("O cofre ativo mudou.", 409);
+        if (
+          originalScribeStamp !== null &&
+          scribeSourceStamp(repo.context, encounter.patientId, id, scribeOptions?.templateId) !==
+            originalScribeStamp
+        )
+          throw new AppError(
+            "As versões das fontes clínicas mudaram. Gere uma nova proposta.",
+            409,
+          );
         if (reviews) {
           const current = encounterEvidence(repo, id, rooms.readDraftText);
           if (
@@ -554,8 +600,17 @@ const makeEncounterAi = Effect.gen(function* () {
           if (
             input.transcriptTurns.some((turn) => turn.uncertainties?.length) &&
             persistProposalReview(repo, input, reviews(output))
-          )
+          ) {
+            // A resolution authored by this very operation advances the transcript head.
+            if (originalScribeStamp !== null)
+              verifiedScribeStamp = scribeSourceStamp(
+                repo.context,
+                encounter.patientId,
+                id,
+                scribeOptions?.templateId,
+              );
             return encounterEvidence(repo, id, rooms.readDraftText);
+          }
         }
         return input;
       });
@@ -566,6 +621,7 @@ const makeEncounterAi = Effect.gen(function* () {
           openAcousticIds: latest.openAcousticIds,
         },
         output,
+        verifiedScribeStamp,
       };
     }).pipe(
       Effect.timeoutOrElse({
@@ -574,6 +630,25 @@ const makeEncounterAi = Effect.gen(function* () {
           Effect.fail(new AppError("O modelo excedeu o prazo para gerar a proposta.", 504)),
       }),
     );
+  const scribeProof = (repo: NativeClinicalRepository, id: string, templateId?: string) => {
+    const data = encounterEvidence(repo, id, rooms.readDraftText);
+    const head = repo.context.require("consultation", id).revision.head;
+    const room = rooms.readDraftVersion(roomKey(data.vaultId, EncounterId.make(id)));
+    const stamp = scribeSourceStamp(repo.context, data.chart.patient.id, id, templateId);
+    return {
+      proof: repo.context.intent([
+        data.clinicalEvidenceDigest,
+        data.noteRevision,
+        room,
+        head,
+        stamp,
+      ]),
+      stamp,
+      head,
+      room,
+      data,
+    };
+  };
   const proposeScribeWithSources = (
     actor: NativeActor,
     id: string,
@@ -581,7 +656,8 @@ const makeEncounterAi = Effect.gen(function* () {
     shared?: CollectedSources,
   ) =>
     Effect.gen(function* () {
-      const { input, output } = yield* fromSources(
+      const snapshot = shared ?? (yield* collectSources(actor, id, options, undefined, true));
+      const { input, output, verifiedScribeStamp } = yield* fromSources(
         actor,
         id,
         (source) =>
@@ -597,9 +673,40 @@ const makeEncounterAi = Effect.gen(function* () {
           }),
         (draft) => [draft],
         options,
-        shared,
+        snapshot,
+        snapshot.scribeStamp,
       );
       const proposal = { ...output, aiChoiceAt: input.noteRevision.aiChoiceAt };
+      const session = yield* ClinicalRequestSession;
+      yield* clinical.perform(actor, (repo) => {
+        const current = scribeProof(repo, id, options?.templateId);
+        const choiceAt = requireEncounterAi(
+          current.data.chart.encounter,
+          input.noteRevision.aiChoiceAt,
+        );
+        if (
+          !choiceAt ||
+          current.data.vaultId !== input.vaultId ||
+          current.head !== snapshot.noteHead ||
+          !isDeepStrictEqual(current.room, snapshot.roomVersion) ||
+          current.stamp !== verifiedScribeStamp ||
+          !isDeepStrictEqual(current.data.noteRevision, input.noteRevision) ||
+          current.data.clinicalEvidenceDigest !== input.clinicalEvidenceDigest
+        )
+          throw new AppError("As fontes clínicas mudaram. Gere uma nova proposta.", 409);
+        scribeDecisions.register(repo.context, {
+          proposal,
+          session,
+          choiceAt,
+          proof: current.proof,
+          noteHead: current.head,
+          configuredModel:
+            proposal.generation === "model"
+              ? input.config.scribe?.model?.slice(0, 300) || null
+              : null,
+          ...(options?.templateId && { templateId: options.templateId }),
+        });
+      });
       yield* publish(
         input.vaultId,
         {
@@ -779,6 +886,26 @@ const makeEncounterAi = Effect.gen(function* () {
         );
       }),
     proposeScribe,
+    decideScribe: (actor: NativeActor, id: string, input: ScribeDecisionInput) =>
+      Effect.gen(function* () {
+        const session = yield* ClinicalRequestSession;
+        return yield* clinical.perform(actor, (repo) =>
+          scribeDecisions.decide(repo.context, id, input, session, (template) => {
+            const { data, proof, room } = scribeProof(repo, id, template);
+            return {
+              proof,
+              roomId: room?.instanceId,
+              roomNote: rooms.readDraftNote(roomKey(data.vaultId, data.encounterId)),
+              notes: [data.collaborativeNote, ...Object.values(data.manualSections)],
+            };
+          }),
+        );
+      }),
+    scribeReceipts: (actor: NativeActor, id: string) =>
+      clinical.perform(actor, (repo) => listScribeReviews(repo.context, id), {
+        operation: "/api/encounters/:encounterId/scribe/decisions",
+        subjectId: id,
+      }),
     proposeScores: (actor: NativeActor, id: string, calculatorId?: string) =>
       Effect.gen(function* () {
         const { input, output } = yield* fromSources(
@@ -818,7 +945,9 @@ const makeEncounterAi = Effect.gen(function* () {
         // against the pre-review evidence digest.
         let sharedOutcome =
           roles.scribe || roles.score || roles.rx
-            ? yield* Effect.result(collectSources(actor, id, undefined, expectedChoiceAt))
+            ? yield* Effect.result(
+                collectSources(actor, id, undefined, expectedChoiceAt, roles.scribe),
+              )
             : undefined;
         let shared = sharedOutcome?._tag === "Success" ? sharedOutcome.success : undefined;
         const scribeRun = yield* !roles.scribe

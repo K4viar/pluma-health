@@ -428,22 +428,6 @@ export function PatientOverview({
                       pendingConflict?.alternativeHeads,
                     ]),
                   ])}
-                  revisionSources={[
-                    { id: patient.id, type: "clinicalSummary" },
-                    ...(safety.data?.entries.map(({ id }) => ({
-                      id,
-                      type: "patientSafetyEntry" as const,
-                    })) ?? []),
-                    ...(longitudinal.data?.labs.map(({ id }) => ({
-                      id,
-                      type: "labResult" as const,
-                    })) ?? []),
-                  ]}
-                  completedIds={
-                    consultations.data?.consultations
-                      .filter(({ status }) => status === "completed")
-                      .map(({ id }) => id) ?? []
-                  }
                 />
               ) : null}
             </Panel>

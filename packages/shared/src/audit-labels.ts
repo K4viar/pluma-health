@@ -46,6 +46,7 @@ const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
   "pairingToken.expired": "Token de pareamento expirado",
   "session.revoked": "Sessão revogada",
   "MaintenanceAdministratorRecovered.v1": "Conta administrativa recuperada",
+  "OverviewSourcesSelected.v1": "Síntese longitudinal selecionada para conferência",
   "PatientChartExported.v1": "Prontuário exportado",
   "SnapshotImportPrepared.v1": "Importação da cópia do cofre preparada",
   "ArchiveTimestampVerified.v1": "Carimbo de tempo verificado",

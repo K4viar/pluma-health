@@ -26,6 +26,7 @@
     "./document-review-ui": "./src/document-review-ui.ts",
     "./document-handover": "./src/document-handover.ts",
     "./google-calendar": "./src/google-calendar.ts",
+    "./scribe-review": "./src/scribe-review.ts",
     "./acoustic-review": "./src/acoustic-review.ts",
     "./vital-correction": "./src/vital-correction.ts",
     "./chart-encounter": "./src/chart-encounter.ts",

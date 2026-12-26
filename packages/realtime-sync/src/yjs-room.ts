@@ -41,8 +41,11 @@ export interface YjsRoomConnection {
   readonly disconnect: () => Effect.Effect<void>;
 }
 
-export interface YjsRoomSnapshot {
+export interface YjsDraftVersion {
+  readonly instanceId: string;
   readonly revision: number;
+}
+export interface YjsRoomSnapshot extends YjsDraftVersion {
   readonly update: Uint8Array;
   readonly stateVector: Uint8Array;
   readonly note: {
@@ -63,6 +66,8 @@ export interface YjsRoomService {
       | { readonly update: Uint8Array }
       | { readonly content: readonly JsonValue[]; readonly seed?: number },
   ) => Effect.Effect<YjsRoomConnection, ValidationError>;
+  readonly readDraftVersion: (encounterId: EncounterId) => YjsDraftVersion | null;
+  readonly readDraftNote: (encounterId: EncounterId) => ReturnType<typeof readYjsNote> | undefined;
   readonly readDraftText: (encounterId: EncounterId) => string | undefined;
   readonly readRoomPeers: (encounterId: EncounterId) => readonly RoomPresence[];
   readonly exportSnapshot: (
@@ -389,6 +394,14 @@ const makeYjsRoomManager = Effect.gen(function* () {
               : new ValidationError({ message: "Vetor de estado Yjs inválido." }),
         }),
       ),
+    readDraftVersion: (encounterId) => {
+      const room = rooms.get(encounterId);
+      return room ? { instanceId: room.doc.guid, revision: room.revision } : null;
+    },
+    readDraftNote: (encounterId) => {
+      const room = rooms.get(encounterId);
+      return room ? readYjsNote(room.doc) : undefined;
+    },
     readDraftText: (encounterId) => {
       const room = rooms.get(encounterId);
       return room ? richTextToPlainText(readYjsNote(room.doc)) : undefined;
@@ -405,6 +418,7 @@ const makeYjsRoomManager = Effect.gen(function* () {
         const fragment = room.doc.getXmlFragment(richNoteField);
         const contentJson = readYjsNote(room.doc);
         return {
+          instanceId: room.doc.guid,
           revision: room.revision,
           update: Y.encodeStateAsUpdate(room.doc),
           stateVector: Y.encodeStateVector(room.doc),

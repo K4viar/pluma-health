@@ -1,3 +1,4 @@
+import { ScribeReviewHistory } from "./scribe-review-history";
 import { ReturnReviewPanel } from "./care-plan-panel";
 import { clinicalVisitTypes, type ClinicalVisitType } from "@pluma/contracts/clinical/library";
 import { ClinicalDraftShortcut, ReturnPlanCopy } from "./return-plan-copy";
@@ -124,6 +125,9 @@ function EncounterEditor({
     onSettled: async () => {
       await queries.invalidateQueries({ queryKey: ["chart", patient.id, "consultations"] });
       await queries.invalidateQueries({ queryKey: ["encounters"] });
+      await queries.invalidateQueries({
+        queryKey: ["chart", patient.id, "scribe-receipts", encounter.id],
+      });
     },
   });
   const busy = save.isPending || protect.isPending || discard.isPending;
@@ -510,6 +514,12 @@ function EncounterEditor({
             </Message>
           </Section>
         )}
+        <ScribeReviewHistory
+          key={encounter.id}
+          hub={hub}
+          encounterId={encounter.id}
+          patientId={patient.id}
+        />
       </View>
     </>
   );
@@ -1003,6 +1013,12 @@ export function ConsultationPanel({
                   <Message>{`Apoio da IA: ${selected.aiDecisionSupportNote}`}</Message>
                 )}
                 <Message>{`Evolução: ${richTextToPlainText(selected.richTextContentJson)}`}</Message>
+                <ScribeReviewHistory
+                  key={selected.id}
+                  hub={props.hub}
+                  encounterId={selected.id}
+                  patientId={patient.id}
+                />
                 {canWrite && !encounter && (
                   <Action
                     label={reopening ? "Cancelar" : "Reabrir com auditoria"}

@@ -66,6 +66,8 @@ test("exam tracking and source document changes refresh the open return-review q
       },
       () => {},
     );
+    expect(invalidations).toContainEqual([...keys.workspaceRoot, "overview-version", "first"]);
+    expect(invalidations).not.toContainEqual([...keys.workspaceRoot, "overview-version", "other"]);
     expect(invalidations).toContainEqual([...keys.workspaceRoot, "return-review", "first"]);
     expect(invalidations).not.toContainEqual([...keys.workspaceRoot, "return-review", "other"]);
     expect(invalidations).not.toContainEqual([...keys.workspaceRoot, "return-review"]);

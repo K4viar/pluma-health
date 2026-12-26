@@ -49,6 +49,7 @@ export interface DecisionModel {
   readonly decide: (
     state: string,
     questions: Readonly<Record<string, SystemOneQuestion>>,
+    beforeSend?: (signal: AbortSignal) => Promise<void>,
   ) => Effect.Effect<Readonly<Record<string, SystemOneAnswer>>, AiPipelineError>;
 }
 
@@ -142,7 +143,12 @@ export function createLlamaSystemOneDecisionModel(
    * when `/tokenize` is absent (404/405/501). Real server/auth/network errors
    * throw immediately instead of silently falling back and stalling on inference.
    */
-  const countTokens = async (text: string, signal: AbortSignal): Promise<number | undefined> => {
+  const countTokens = async (
+    text: string,
+    signal: AbortSignal,
+    beforeSend?: (signal: AbortSignal) => Promise<void>,
+  ): Promise<number | undefined> => {
+    await beforeSend?.(signal);
     const response = await httpFetch(`${base}/tokenize`, {
       method: "POST",
       proxy: false,
@@ -174,12 +180,12 @@ export function createLlamaSystemOneDecisionModel(
   };
 
   return {
-    decide: (state, questions) =>
+    decide: (state, questions, beforeSend) =>
       Effect.gen(function* () {
         const entries = Object.entries(questions);
         if (entries.length === 0) return {};
         const measuredState = yield* Effect.tryPromise({
-          try: (signal) => countTokens(state, signal),
+          try: (signal) => countTokens(state, signal, beforeSend),
           catch: () =>
             new AiPipelineError({
               message: "Falha ao consultar o modelo local de decisão.",
@@ -203,7 +209,7 @@ export function createLlamaSystemOneDecisionModel(
                   exact = cached;
                 } else {
                   // eslint-disable-next-line no-await-in-loop -- Tokenize on the loopback server sequentially to keep request order deterministic.
-                  exact = await countTokens(text, signal);
+                  exact = await countTokens(text, signal, beforeSend);
                   if (exact !== undefined) rememberQuestionTokens(text, exact);
                 }
               }
@@ -265,6 +271,7 @@ export function createLlamaSystemOneDecisionModel(
         for (const chunk of batches) {
           const answers = yield* Effect.tryPromise({
             try: async (signal) => {
+              await beforeSend?.(signal);
               const response = await httpFetch(endpoint, {
                 method: "POST",
                 proxy: false,

@@ -20,11 +20,21 @@ export function ReviewedEncounterProposal({
 }) {
   const { encounterId } = review;
   const ids = [...new Set(event.proposal.pendingReview?.map((item) => item.uncertaintyId))];
-  const resolved = ids.flatMap((id) => {
+  const citationsResolved = ids.flatMap((id) => {
     const entry = review.known.get(id);
     return entry?.point.status && entry.point.status !== "open" ? [entry] : [];
   });
-  let amended = event.kind === "scribe" ? event.proposal : undefined;
+  const revisedSources =
+    event.kind === "scribe" && event.proposal.grounding
+      ? [...review.known.values()].filter(
+          ({ point }) =>
+            point.resolvedAt && Date.parse(point.resolvedAt) > Date.parse(event.proposal.createdAt),
+        )
+      : [];
+  const resolved = [
+    ...new Map([...citationsResolved, ...revisedSources].map((r) => [r.point.id, r])).values(),
+  ];
+  let amended = event.kind === "scribe" && !revisedSources.length ? event.proposal : undefined;
   for (const { point, text } of resolved) {
     if (!amended) break;
     amended = amendScribeReview(amended, point, text);

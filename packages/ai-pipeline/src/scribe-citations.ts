@@ -59,7 +59,8 @@ function inflection(word: string) {
   return base.length >= 4 ? base : word;
 }
 
-export function supportedProse(content: string, readings: readonly string[]) {
+/** Lexical screen for historical acoustic previews only; never a semantic assertion. */
+export function acousticPreviewProse(content: string, readings: readonly string[]) {
   const literals = readings.map(normalize);
   const source = new Set(literals.join(" ").split(" ").filter(Boolean));
   const stems = new Set(Array.from(source, inflection));

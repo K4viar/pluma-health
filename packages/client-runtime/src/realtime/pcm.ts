@@ -1,4 +1,8 @@
-import type { DeviceTranscriptTurn } from "@pluma/contracts/ai/device-execution";
+import {
+  deviceTranscriptBatchBytes,
+  DeviceTranscriptOutbox,
+  type DeviceTranscriptTurn,
+} from "@pluma/contracts/ai/device-execution";
 import { Schema } from "effect";
 import {
   AudioStreamConfig,
@@ -29,7 +33,7 @@ export type PcmAudioStatus =
 export interface PcmAudioStreamSender {
   start(config?: AudioStreamConfig): Promise<void>;
   /** Resolves when the frame enters the local queue. Use stop to await delivery and finalization. */
-  pushPcmChunk(pcm: Int16Array | Uint8Array, turns?: Turns): Promise<void>;
+  pushPcmChunk(pcm: Int16Array | Uint8Array, turns?: Turns | DeviceTranscriptOutbox): Promise<void>;
   stop(turns?: Turns, deviceIncomplete?: true): Promise<void>;
   abortDevice?(): void;
   getStatus(): PcmAudioStatus;
@@ -236,12 +240,17 @@ export function bindAudioSender(transport: {
       if (sequence > maxSequence) throw new Error("Limite da sequência de áudio atingido.");
       if ((recording.config.execution === "device") !== (turns !== undefined))
         throw new Error("Modo de transcrição incompatível.");
-      if (turns && new TextEncoder().encode(JSON.stringify(turns)).length > 180_000)
+      if (
+        turns &&
+        !(turns instanceof DeviceTranscriptOutbox) &&
+        pcmTextEncoder.encode(JSON.stringify(turns)).length > deviceTranscriptBatchBytes
+      )
         throw new Error("Lote de transcrição excede limite.");
-      recording.frames.set(sequence, {
-        bytes: encodePcm(recording.id, sequence, pcm),
-        ...(turns && { turns }),
-      });
+      const bytes = encodePcm(recording.id, sequence, pcm);
+      // Transfer ownership only after frame admission. A rejected frame leaves the finalized
+      // prefix available to the same recording's stop/recovery path.
+      const admittedTurns = turns instanceof DeviceTranscriptOutbox ? turns.drain() : turns;
+      recording.frames.set(sequence, { bytes, ...(admittedTurns && { turns: admittedTurns }) });
       recording.nextSequence++;
       drain();
     },
@@ -262,7 +271,11 @@ export function bindAudioSender(transport: {
       }
       if ((recording.config.execution === "device") !== (turns !== undefined))
         throw new Error("Finalização de dispositivo inválida.");
-      if (turns && new TextEncoder().encode(JSON.stringify(turns)).length > 180_000)
+      if (
+        turns &&
+        !(turns instanceof DeviceTranscriptOutbox) &&
+        pcmTextEncoder.encode(JSON.stringify(turns)).length > deviceTranscriptBatchBytes
+      )
         throw new Error("Lote de transcrição excede limite.");
       if (turns) recording.finalTurns = turns;
       if (deviceIncomplete) recording.deviceIncomplete = true;

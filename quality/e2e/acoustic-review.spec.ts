@@ -39,6 +39,19 @@ test("reviewing the recorded word updates the draft, native score and encrypted 
       },
     });
     expect(settings.status(), await settings.text()).toBe(200);
+    // A validated first-person claim needs a clinician-identified speaker, not an ASR speaker guess.
+    const turns = Schema.decodeUnknownSync(Schema.Array(EncounterTranscript))(
+      await (await page.request.get(base + "/transcripts")).json(),
+    );
+    const first = turns.find((turn) => turn.uncertainties?.some((point) => point.id === "u-polar"));
+    if (!first) throw new Error("Missing archived synthetic turn");
+    expect(first.speaker).toBe("unknown");
+    const speaker = await page.request.patch(base + "/transcripts/" + first.turnId, {
+      headers: { Origin: native.webUrl },
+      data: { speaker: "patient" },
+    });
+    expect(speaker.status(), await speaker.text()).toBe(200);
+    expect(await speaker.json()).toMatchObject({ speaker: "patient", diarizationReconciled: true });
     const connected = Promise.withResolvers<WebSocketRoute>();
     await page.routeWebSocket(/\/ws\/encounters\//u, (socket) => {
       socket.connectToServer();
@@ -217,7 +230,18 @@ test("reviewing the recorded word updates the draft, native score and encrypted 
       engineStamp: { engine: "medcalc-lean" },
     });
     await expect(count).toHaveCount(0);
-    await page.getByRole("button", { name: "Inserir seções sem conflito" }).click();
+    const reviewedClaim = page.getByTestId("scribe-claim").filter({
+      has: page.getByText("Texto proposto: Fico insegura para sair sozinha.", { exact: true }),
+    });
+    await expect(reviewedClaim).toContainText("Entrada do profissional");
+    await expect(reviewedClaim).toContainText("Transcrição · Falante: paciente");
+    await expect(reviewedClaim).toContainText("Fico em segura para sair sozinha.");
+    await reviewedClaim.getByRole("combobox").selectOption("accept");
+    const [receipt] = await Promise.all([
+      page.waitForResponse(base + "/scribe/decisions"),
+      page.getByRole("button", { name: "Confirmar decisões selecionadas" }).click(),
+    ]);
+    expect(receipt.ok(), await receipt.text()).toBe(true);
     const editor = page.getByTestId("clinical-editor-yjs").locator("[contenteditable=true]");
     await expect(editor).toContainText("Fico insegura para sair sozinha.");
     const [rx] = await Promise.all([

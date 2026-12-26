@@ -1,5 +1,7 @@
 import {
   makeModelRegistry,
+  localEndpoint,
+  type ModelDispatchGuard,
   ModelRegistry,
   makePrefixAdmission,
   type ModelRegistryOptions,
@@ -23,10 +25,16 @@ import { AppError } from "@pluma/shared/errors";
 import { Context, Effect, Layer } from "effect";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { NativeClinicalService } from "./native-clinical";
+import {
+  NativeClinicalService,
+  ClinicalRequestSession,
+  type NativeClinicalRepository,
+} from "./native-clinical";
 import { EventBusService } from "../events/event-bus";
+import { requireUnconflicted } from "../native-clinical/care-plan";
 import type { ClinicalContext } from "../native-clinical/context";
-import { stableId } from "./encounter-identity";
+import { stableId, vaultAccessId } from "./encounter-identity";
+import { isDeepStrictEqual } from "node:util";
 import { makePromptCacheAffinity, type PromptCacheScope } from "./prompt-cache-affinity";
 import { readLocalAuthState } from "../auth/local-auth";
 import { GpuScheduler } from "./gpu-scheduler";
@@ -41,10 +49,16 @@ import {
   type LocalAiRuntimeOptions,
 } from "./local-ai-backends";
 
-export function aiSettings(context: ClinicalContext): ClinicianAiSettings {
+const settingsRecord = (context: ClinicalContext) =>
+  context.find("aiSettings", stableId("ai-settings", context.actor.id));
+
+export function aiSettings(
+  context: ClinicalContext,
+  record = settingsRecord(context),
+): ClinicianAiSettings {
   const { vault } = context;
-  const record = context.find("aiSettings", stableId("ai-settings", context.actor.id));
   if (!record) return {};
+  requireUnconflicted(context, record.streamId);
   const keyId = stableId("ai-provider-keys", vault.deviceId, context.actor.id);
   const saved = readLocalAuthState(vault).state.aiProviderKeys?.[keyId];
   const { calculatorDiscovery: _discovery, ...settings } = record.entity;
@@ -235,27 +249,23 @@ export class AiSettingsService extends Context.Service<
     readonly withSettings: <A, E, R>(
       config: ClinicianAiSettings,
       program: Effect.Effect<A, E, R>,
-      cacheScope?: PromptCacheScope,
-    ) => Effect.Effect<A, E | ZdrPolicyViolationError, R>;
+      cacheScope: PromptCacheScope | undefined,
+      authority: DispatchAuthority,
+    ) => Effect.Effect<A, E | ZdrPolicyViolationError | AppError, R>;
   }
 >()("@pluma/AiSettingsService") {}
 
-export function localEndpoint(baseUrl: string): URL {
-  const url = URL.parse(baseUrl);
-  if (
-    !url ||
-    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
-    !["http:", "https:"].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  )
-    throw new ZdrPolicyViolationError({
-      message: "Configure um endpoint local no servidor da clínica.",
-    });
-  return url;
-}
+export { localEndpoint } from "@pluma/ai-pipeline";
+
+type DispatchAuthority = {
+  readonly actor: NativeActor;
+  readonly vaultId: string;
+  readonly sessionId?: string;
+  readonly verify?: (repo: NativeClinicalRepository) => void;
+  readonly scribeText?: "local-or-pseudonymized";
+  /** Give an SSE writer the same private policy check, including after the turn commits. */
+  readonly onRoute?: (check: (repo: NativeClinicalRepository) => void) => void;
+};
 
 export function makeAiSettingsLayer(
   options: ModelRegistryOptions = {},
@@ -322,6 +332,7 @@ export function makeAiSettingsLayer(
         input: ClinicianAiSettings,
         cacheScope?: PromptCacheScope,
         overrides?: typeof DeviceModelOverrides.Service,
+        beforeDispatch?: ModelDispatchGuard,
       ) => {
         for (const role of AiRole.literals) {
           const provider = input[role];
@@ -348,6 +359,7 @@ export function makeAiSettingsLayer(
           });
         return makeModelRegistry(input, {
           ...resolvedOptions,
+          ...(beforeDispatch && { beforeDispatch }),
           ...(cacheScope && { cacheSessionId: (provider) => affinity(cacheScope, provider) }),
           ...(cacheScope &&
             process.env.PLUMA_INKLING_PREFIX_CACHE === "1" && {
@@ -509,25 +521,73 @@ export function makeAiSettingsLayer(
                   ),
                 ),
               ),
-          withSettings: (config, program, cacheScope) =>
-            Effect.flatMap(DeviceModelOverrides, (overrides) =>
-              Effect.try({
-                try: () =>
-                  make(
-                    localAiOptions?.managedResources?.overlay(config) ?? config,
-                    cacheScope,
-                    overrides,
+          withSettings: (config, program, cacheScope, authority) =>
+            Effect.gen(function* () {
+              const overrides = yield* DeviceModelOverrides;
+              const session = authority.sessionId ?? (yield* ClinicalRequestSession);
+              const effective = localAiOptions?.managedResources?.overlay(config) ?? config;
+              const authorized = <T>(read: (repo: NativeClinicalRepository) => T) =>
+                clinical.perform(authority.actor, read).pipe(
+                  Effect.provideService(ClinicalRequestSession, session),
+                  Effect.mapError((error) =>
+                    error instanceof AppError
+                      ? error
+                      : new AppError("Não foi possível confirmar a autorização de IA.", 409),
                   ),
+                );
+              const initialHead = yield* authorized(
+                (repo) => settingsRecord(repo.context)?.revision.head ?? null,
+              );
+              const verifyRoute = (repo: NativeClinicalRepository) => {
+                if (vaultAccessId(repo.context.vault) !== authority.vaultId)
+                  throw new AppError("O cofre ativo mudou.", 409);
+                repo.context.writePermission();
+                const record = settingsRecord(repo.context);
+                const personal = aiSettings(repo.context, record);
+                const now = localAiOptions?.managedResources?.overlay(personal) ?? personal;
+                // A detector or fallback serves its parent route. Restoring the old settings
+                // after revocation cannot revive an already queued operation.
+                if (
+                  (record?.revision.head ?? null) !== initialHead ||
+                  !isDeepStrictEqual(now, effective)
+                )
+                  throw new AppError("A rota de IA mudou. Inicie uma nova operação.", 409);
+              };
+              authority.onRoute?.(verifyRoute);
+              const validate = authorized((repo) => {
+                verifyRoute(repo);
+                authority.verify?.(repo);
+              });
+              const guard: ModelDispatchGuard = async (_role, signal) => {
+                signal?.throwIfAborted();
+                await Effect.runPromise(validate, { ...(signal && { signal }) });
+                signal?.throwIfAborted();
+              };
+              const selected = yield* Effect.try({
+                try: () => {
+                  if (
+                    authority.scribeText === "local-or-pseudonymized" &&
+                    effective.scribe?.kind !== "local" &&
+                    !(
+                      effective.scribe?.kind === "cloud_zdr" &&
+                      effective.scribe.requireDeidentification
+                    )
+                  )
+                    throw new ZdrPolicyViolationError({
+                      message:
+                        "Configure o Scribe local ou uma rota ZDR autorizada com pseudonimização local para revisar os rótulos.",
+                    });
+                  return make(effective, cacheScope, overrides, guard);
+                },
                 catch: (error) =>
                   error instanceof ZdrPolicyViolationError
                     ? error
                     : new ZdrPolicyViolationError({ message: "Configuração de IA inválida." }),
-              }).pipe(
-                Effect.flatMap((registry) =>
-                  Effect.provideService(program, ActiveModelRegistry, registry),
-                ),
-              ),
-            ),
+              });
+              const output = yield* Effect.provideService(program, ActiveModelRegistry, selected);
+              yield* validate;
+              return output;
+            }),
         }),
       );
     }),

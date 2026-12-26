@@ -3,7 +3,15 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createVault, openVault, publishSnapshot, restoreSnapshot } from "@pluma/vault-store";
+import {
+  applyDelta,
+  exportDelta,
+  inspectDelta,
+  createVault,
+  openVault,
+  publishSnapshot,
+  restoreSnapshot,
+} from "@pluma/vault-store";
 import type { Vault } from "@pluma/vault-store";
 import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
 import { prepareTranscriptFinal, prepareTranscriptReview } from "@pluma/clinical-facts/record";
@@ -13,11 +21,17 @@ import { prescriptionAmendmentPatient } from "../src/services/encounter-ai";
 import { NativeClinicalRepository } from "../src/services/native-clinical";
 import { ClinicalContext } from "../src/native-clinical/context";
 import type { NativeActor } from "@pluma/contracts/native-patient";
-import { AudioStreamId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
+import {
+  AudioStreamId,
+  EncounterId,
+  PatientId,
+  TranscriptTurnId,
+} from "@pluma/contracts/primitives/ids";
 import { TranscriptionEngine, transcriptionEngineLayer } from "@pluma/ai-pipeline";
 import { listEncounterTranscriptTurns } from "@pluma/projections/longitudinal";
 import { Effect, Stream } from "effect";
 import { recognizeNemotronFrames } from "../src/services/nemotron-transcription";
+import { resolveAudioUncertainty } from "../src/services/encounter-audio-review";
 import { RecordingTranscripts } from "../src/services/recording-transcripts";
 import {
   createInitialLocalAdmin,
@@ -335,16 +349,25 @@ test("a stalled refinement drain saves each known greedy final once and rejects 
     const layer = transcriptionEngineLayer({
       recognize: ({ frames }) => recognizeNemotronFrames(sidecar.port!, "synthetic", frames),
     });
-    const transcripts = new RecordingTranscripts();
+    const streamId = AudioStreamId.make(crypto.randomUUID());
+    const transcripts = new RecordingTranscripts({
+      streamId,
+      encounterId: EncounterId.make(encounterId),
+      patientId: PatientId.make(patientId),
+    });
     const received = await Effect.runPromise(
       Effect.gen(function* () {
         const engine = yield* TranscriptionEngine;
         return yield* engine
           .transcribe({
-            streamId: AudioStreamId.make(crypto.randomUUID()),
+            streamId,
             encounterId: EncounterId.make(encounterId),
             patientId: PatientId.make(patientId),
-            frames: Stream.succeed(new Uint8Array(8000)),
+            frames: Stream.succeed(
+              readFileSync(
+                join(import.meta.dir, "../../../apps/local-ai/portable/speech-test.pcm"),
+              ).subarray(0, 8000),
+            ),
           })
           .pipe(
             Stream.map((event) => {
@@ -366,12 +389,26 @@ test("a stalled refinement drain saves each known greedy final once and rejects 
     expect(
       listEncounterTranscriptTurns(vault, patientId, encounterId).map(({ text }) => text),
     ).toEqual(["Fala refinada", "Segunda fala"]);
-    perform(({ context }) => transcripts.finish(context, patientId, encounterId));
+    perform(({ context }) => transcripts.finish(context));
     const turns = listEncounterTranscriptTurns(vault, patientId, encounterId);
     expect(turns.map(({ text }) => text)).toEqual(["Fala refinada", "Segunda fala"]);
     expect(received[0]).toMatchObject({ turnId: turns[0]!.turnId });
     expect(turns[0]!.uncertainties?.[0]?.id).not.toBe("u_2-1_0");
     expect(turns[1]!.uncertainties).toBeUndefined();
+    const latest = received.find((e) => e?.kind === "refined");
+    if (!latest || latest.kind !== "refined") throw Error("Falta revisão acústica.");
+    expect(
+      perform(({ context }) =>
+        transcripts.accept(
+          context,
+          { ...latest, patientId: PatientId.make(crypto.randomUUID()) },
+          true,
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      perform(({ context }) => transcripts.forDiarization(context)).map((t) => t.text),
+    ).toEqual(["Fala refinada", "Segunda fala"]);
     const factTypes: string[] = [];
     vault.visitFacts(({ content }) => {
       if (content.type.startsWith("Transcript")) factTypes.push(content.type);
@@ -386,10 +423,118 @@ test("a stalled refinement drain saves each known greedy final once and rejects 
       funnel1Count: 1,
       resolvedByNoteCount: 0,
     });
+    const point = turns[0]!.uncertainties![0]!;
+    const reviewed = perform((repo) =>
+      resolveAudioUncertainty(repo, encounterId, point.id, {
+        status: "edited_manual",
+        chosenText: "revisada",
+        reviewTimeMs: 150,
+      }),
+    );
+    expect(reviewed.status).toBe("edited_manual");
+    expect(
+      perform(({ context }) =>
+        transcripts.accept(
+          context,
+          { ...latest, revision: latest.revision + 1, text: "Alteração atrasada" },
+          true,
+        ),
+      ),
+    ).toBeNull();
+    // The job cannot read or commit its original target after human review changed the head.
+    expect(
+      perform(({ context }) => transcripts.forDiarization(context)).map((t) => t.text),
+    ).toEqual(["Segunda fala"]);
+    expect(
+      listEncounterTranscriptTurns(vault, patientId, encounterId)[0]?.uncertainties?.[0]
+        ?.chosenText,
+    ).toBe("revisada");
   } finally {
     await sidecar.stop(true);
   }
 }, 15000);
+
+test("peer disagreement excludes the common transcript ancestor from acoustic rereads and late writes", async () => {
+  const { vault, perform, patientId, directory } = await fixture();
+  const scope = {
+    streamId: AudioStreamId.make(crypto.randomUUID()),
+    patientId: PatientId.make(patientId),
+    encounterId: EncounterId.make(perform((repo) => repo.encounters.start({ patientId })).id),
+  };
+  const session = new RecordingTranscripts(scope);
+  const greedy = {
+    ...scope,
+    kind: "final",
+    turnId: TranscriptTurnId.make(crypto.randomUUID()),
+    sequence: 0,
+    segment: { id: "s1", speakerId: "v1", revision: 1 },
+    speaker: "unknown",
+    startedAtMs: 0,
+    endedAtMs: 250,
+    recordedAt: new Date().toISOString(),
+    diarizationReconciled: false,
+    text: "Nega febre.",
+  } as const;
+  const saved = perform(({ context }) => session.accept(context, greedy, true));
+  if (!saved || saved.kind !== "final") throw Error("Falta o turno final.");
+  const snapshot = await publishSnapshot(vault, directory, directory);
+  const peerPath = join(directory, "peer.plumavault");
+  await restoreSnapshot(snapshot.path, secret, peerPath, snapshot);
+  const peer = await openVault(peerPath, secret);
+  handles.push(peer);
+  peer.beginSnapshotImport();
+  peer.finishSnapshotImport();
+  for (const [branch, speaker] of [
+    [vault, "clinician"],
+    [peer, "companion"],
+  ] as const) {
+    const previous = getClinicalRecord(branch, "transcriptFinal", saved.turnId)!;
+    branch.append(
+      prepareTranscriptFinal(
+        actor,
+        { ...previous.entity, speaker, diarizationReconciled: true },
+        crypto.randomUUID(),
+        previous,
+      ),
+      nativeVaultReducer,
+    );
+  }
+  const path = exportDelta(peer, { directory }).path;
+  await applyDelta(
+    vault,
+    path,
+    { projection: nativeVaultReducer },
+    {
+      ...inspectDelta(vault, path, { projection: nativeVaultReducer }),
+      confirmation: "APLICAR",
+      safetyDirectory: directory,
+    },
+  );
+  const ancestor = getClinicalRecord(vault, "transcriptFinal", saved.turnId)!;
+  expect(vault.readStreamConflict(ancestor.streamId)?.commonAncestor.contentHash).toBe(
+    ancestor.revision.head,
+  );
+  expect(perform(({ context }) => session.forDiarization(context))).toEqual([]);
+  expect(
+    perform(({ context }) =>
+      session.accept(
+        context,
+        {
+          ...greedy,
+          kind: "refined",
+          segmentId: "s1",
+          speakerId: "v1",
+          revision: 2,
+          segment: { ...greedy.segment, revision: 2 },
+          text: "Nova interpretação",
+          uncertainties: [],
+        },
+        true,
+      ),
+    ),
+  ).toBeNull();
+  expect(vault.readStreamConflict(ancestor.streamId)?.alternatives).toHaveLength(2);
+}, 20000);
 
 test("encounter audio review counters survive replay and restart without rewriting authentication", async () => {
   const { directory, vault, perform, patientId } = await fixture();

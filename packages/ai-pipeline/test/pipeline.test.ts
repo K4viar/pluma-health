@@ -750,7 +750,7 @@ test("scribe writes grounded prose anamnesis, rejects uncited sections, preserve
       },
       {
         section: "História da doença atual",
-        content: "Paciente refere tosse de início recente.",
+        content: "Paciente refere tosse. Paciente refere tosse de início recente.",
         citations: [{ turnIndex: 1, excerpt: "Paciente refere tosse." }],
       },
     ],
@@ -784,8 +784,15 @@ test("scribe writes grounded prose anamnesis, rejects uncited sections, preserve
   expect(proposal.sections).toEqual({
     sintoma: "  sem dor\n",
     sinais: "febre",
-    "História da doença atual": "Paciente refere tosse de início recente.",
+    "História da doença atual": "Paciente refere tosse.",
   });
+  expect(proposal.grounding?.claims).toContainEqual(
+    expect.objectContaining({
+      status: "held",
+      text: "Paciente refere tosse de início recente.",
+      reason: "insufficient_support",
+    }),
+  );
   expect(proposal.sections["adicional"]).toBeUndefined();
   expect(
     proposal.conflicts.map(({ competingSource, competingValue, resolution }) => [

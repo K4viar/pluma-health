@@ -95,6 +95,8 @@ const auditEntityTypeSchema = Schema.Literals([
   "vitalSigns",
   "labResult",
   "acceptedScore",
+  "scribeGeneration",
+  "scribeDecision",
   "transcriptFinal",
   "settings",
   "session",

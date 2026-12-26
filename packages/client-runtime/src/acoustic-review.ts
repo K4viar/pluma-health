@@ -93,7 +93,8 @@ export function amendScribeReview(
     (item) => item.uncertaintyId === point.id && item.targetDomain === "anamnesis",
   );
   if (!items?.length) return draft;
-  if (draft.fieldReviews || point.status === "resolved_by_note") return undefined;
+  if (draft.grounding || draft.fieldReviews || point.status === "resolved_by_note")
+    return undefined;
   const sections = { ...draft.sections };
   for (const section of new Set(items.map((item) => item.targetPath))) {
     const text = sections[section];

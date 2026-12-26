@@ -187,7 +187,9 @@ export function clinicalRecordChange(record: ClinicalRecord): Change | null {
     record.kind === "aiSettings" ||
     record.kind === "backupPolicy" ||
     record.kind === "transcriptFinal" ||
-    record.kind === "acceptedScore"
+    record.kind === "acceptedScore" ||
+    record.kind === "scribeDecision" ||
+    record.kind === "scribeGeneration"
   )
     return null;
   if (record.kind === "encounterDraft" || record.kind === "clinicalFormDraft") {

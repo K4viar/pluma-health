@@ -23,6 +23,13 @@ import { newId } from "@pluma/shared/ids";
 import type { ClinicalContext } from "./context";
 import { builtinDocumentTemplates } from "./template-catalog";
 
+export function templateOverrideId(actorId: string, id: string): string {
+  const hex = createHash("sha256")
+    .update(JSON.stringify(["library-template", actorId, id]))
+    .digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 type TemplateFilters = {
   search?: string | undefined;
   category?: string | undefined;
@@ -86,10 +93,7 @@ export class NativeLibrary {
   }
 
   private templateOverrideId(id: string): string {
-    const hex = createHash("sha256")
-      .update(JSON.stringify(["library-template", this.context.actor.id, id]))
-      .digest("hex");
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+    return templateOverrideId(this.context.actor.id, id);
   }
 
   private resolveTemplate(

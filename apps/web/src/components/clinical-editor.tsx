@@ -146,6 +146,24 @@ const ClinicalTypography = Mark.create({
   },
 });
 
+const ReceiptParagraph = Extension.create({
+  name: "receiptParagraph",
+  addGlobalAttributes() {
+    const privateAttribute = {
+      default: null,
+      rendered: false,
+      keepOnSplit: false,
+      parseHTML: () => null,
+    };
+    return [
+      {
+        types: ["paragraph"],
+        attributes: { scribeDecisionId: privateAttribute, scribeClaimId: privateAttribute },
+      },
+    ];
+  },
+});
+
 const ClinicalTemplatePolicy = Extension.create({
   name: "clinicalTemplatePolicy",
   addGlobalAttributes() {
@@ -243,6 +261,7 @@ export function createClinicalEditorExtensions(
       ...(yjsDoc && { undoRedo: false }),
     }),
     ClinicalAlignment,
+    ReceiptParagraph,
     ClinicalTypography,
     ClinicalTemplateFieldNode,
     ClinicalTemplatePolicy,

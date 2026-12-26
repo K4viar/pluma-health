@@ -2,6 +2,8 @@ import { Schema } from "effect";
 import { OcrUploadInput, OcrExtractionResult, ocrMaxBytes } from "./ocr";
 import { UuidString } from "../schema";
 import { RefinedSegment, TranscriptInterim, TranscriptFinal } from "../realtime/audio-stream";
+import { deviceTranscriptBatchLimit } from "./transcript-outbox";
+export { DeviceTranscriptOutbox, deviceTranscriptBatchBytes } from "./transcript-outbox";
 const turnText = Schema.String.check(Schema.isMaxLength(8000));
 export const DeviceTranscriptTurn = Schema.Union([
   Schema.Struct({
@@ -36,7 +38,8 @@ export const DeviceTranscriptionRequest = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("transcription_cancel"), sessionId: UuidString }),
 ]);
 const transcriptBatch = {
-  turns: Schema.Array(DeviceTranscriptTurn).check(Schema.isMaxLength(128)),
+  turns: Schema.Array(DeviceTranscriptTurn).check(Schema.isMaxLength(deviceTranscriptBatchLimit)),
+  incomplete: Schema.optionalKey(Schema.Literal(true)),
 };
 
 const hint = Schema.String.check(Schema.isMaxLength(512));

@@ -1099,6 +1099,9 @@ export function Workspace({
           return;
         }
         if (event.type === "ai.settings.changed") {
+          void client.invalidateQueries({
+            predicate: (q) => q.queryKey[0] === "chart" && q.queryKey[2] === "overview-version",
+          });
           void client.invalidateQueries({ queryKey: ["ai-settings"] });
           return;
         }
